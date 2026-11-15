@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { PG_CONNECTION_OPTIONS } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
-import { seedDemo, isDomainEmpty } from "@/server/seed/demo";
+import { seedDemo, isDomainEmpty, demoPorClave } from "@/server/seed/demo";
 
 function loadEnvVar(name: string): string | undefined {
   if (process.env[name]) return process.env[name];
@@ -41,17 +41,22 @@ if (!org) {
 }
 
 const force = process.argv.includes("--force");
-if (!force && !(await isDomainEmpty(db, org.id))) {
+const reset = process.argv.includes("--reset");
+const iCliente = process.argv.indexOf("--cliente");
+const cliente = iCliente === -1 ? undefined : process.argv[iCliente + 1];
+const demo = demoPorClave(cliente);
+
+if (!reset && !force && !(await isDomainEmpty(db, org.id))) {
   console.error(
-    "[seed] La organización ya tiene datos. Usa --force para recargar la demo."
+    "[seed] La organización ya tiene datos. Usa --reset (borra los datos de dominio y siembra) o --force."
   );
   await sql.end();
   process.exit(1);
 }
 
-const result = await seedDemo(db, org.id);
+const result = await seedDemo(db, org.id, demo, { reset });
 console.log(
-  `[seed] Ferretería El Martillo cargada: ${result.contacts} contactos, ${result.kbEntries} entradas de KB, 1 corrida de ejemplo`
+  `[seed] ${demo.nombre} cargada: ${result.contacts} contactos, ${result.kbEntries} entradas de KB, 1 corrida de ejemplo`
 );
 await sql.end();
 process.exit(0);
