@@ -364,6 +364,24 @@ código si no la encuentra ni en el registro ni en tu máquina. Así que:
 Caddy emite el certificado HTTPS solo. Verifica con
 `https://crm.tudominio.com/api/health` → `{"ok":true,"version":"2.12.2",…}`.
 
+### Demos y reset (desarrollo)
+
+La instancia trae dos negocios de demostración conmutables. El comando borra
+los datos de dominio (contactos, conversaciones, mensajes, leads, citas,
+Laboratorio, respuestas rápidas y KB) y siembra la demo elegida; conserva la
+organización, el dueño, la marca, la credencial de IA y el pipeline.
+
+```bash
+pnpm seed:ferreteria   # 8 contactos, 8 entradas de KB y una corrida de Laboratorio
+pnpm seed:agencia      # 6 contactos, 13 entradas de KB y una corrida de Laboratorio
+pnpm db:reset          # deja la instancia vacía, sin contactos ni KB
+```
+
+Para un cliente real, usa un Markdown en `docs/clientes/<cliente>.md` y
+`node scripts/cargar-cliente.mjs …` (carga perfil y conocimiento, sin crear
+contactos). El flujo completo está en
+[`docs/clientes/README.md`](docs/clientes/README.md).
+
 ### Otras plataformas: Render, Fly y Railway
 
 Hay un manifest por plataforma en la raíz del repo. Los tres corren la misma

@@ -1,0 +1,107 @@
+# Clientes y demos
+
+Una instancia = un negocio. Para **probar** no hacen falta dos bases ni dos
+procesos: hay dos demos conmutables y un reset.
+
+## Comandos
+
+```bash
+# Demo completa de la ferretería (8 contactos, 8 entradas de KB, Laboratorio)
+pnpm seed:ferreteria
+
+# Demo completa de la agencia de viajes (6 contactos, 13 entradas, Laboratorio)
+pnpm seed:agencia
+
+# Demo de ferretería sin reset (solo si la instancia está vacía)
+pnpm seed:demo
+
+# Dejar la instancia vacía: borra contactos, conversaciones, mensajes,
+# leads, citas, Laboratorio, respuestas rápidas y KB.
+# Conserva organización, dueño, marca, IA y pipeline.
+pnpm db:reset
+
+# Cargar un cliente REAL desde su Markdown (perfil + KB, sin contactos)
+node scripts/cargar-cliente.mjs docs/clientes/agencia-viajes.md \
+  --email dueno@negocio.com
+
+# Cambiar entre Markdowns, respaldando el anterior
+node scripts/cambiar-cliente.mjs --list
+node scripts/cambiar-cliente.mjs agencia-viajes.md --email dueno@negocio.com
+```
+
+`seed:ferreteria` y `seed:agencia` **borran los datos de dominio** de la
+organización y siembran la demo elegida. No borran la organización, el usuario,
+la marca, la credencial de IA ni el pipeline. El agente toma el cambio en
+≤5 minutos (TTL del perfil) o al reiniciar Nea.
+
+## Archivos
+
+| Archivo | Qué es |
+|---|---|
+| `agencia-viajes.md` | Cliente real (Comarca Travel). Donde faltan datos dice «un asesor te lo confirma». |
+| `agencia-viajes-demo.md` | Demo de agencia en Markdown (referencia; la demo completa se siembra con `pnpm seed:agencia`). |
+| `ferreteria-demo.md` | Demo de ferretería en Markdown (referencia; la demo completa se siembra con `pnpm seed:ferreteria`). |
+| `.backups/` | Copias del cliente anterior antes de cada cambio con `cambiar-cliente.mjs`. |
+
+## Qué es demo y qué es cliente real
+
+- **Demo**: datos inventados, para probar el comportamiento del agente. Se
+  siembran con `pnpm seed:ferreteria` / `pnpm seed:agencia`.
+- **Cliente real**: `agencia-viajes.md` (o el Markdown de cada cliente) con sus
+  datos reales. Se carga con `cargar-cliente.mjs`; no crea contactos ni
+  conversaciones, solo perfil y conocimiento.
+- **Producción**: una instancia (y una base) por cliente. No mezcles clientes
+  reales en la misma organización.
+
+## Diagrama
+
+```text
+┌──────────────────────────────┐
+│ docs/clientes/<cliente>.md   │  ← cliente real (Markdown)
+│ o pnpm seed:ferreteria/agencia│  ← demo conmutables
+└──────────────┬───────────────┘
+               │ cargar-cliente / seed
+               ▼
+┌──────────────────────────────┐        ┌──────────────────────────────┐
+│ CRM · Next.js :3200          │  HTTP  │ Nea · FastAPI :8000          │
+│ Ajustes → IA / Marca         │◀──────▶│ turno + herramientas + LLM   │
+│ Bandeja / Pipeline / Lab     │        │ (piensa por el CRM)          │
+└──────────────┬───────────────┘        └──────────────┬───────────────┘
+               │ SQL                                  │ SQL
+               ▼                                      ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ PostgreSQL 16 · vocero-dev-postgres-1 :5432                         │
+│                                                                      │
+│  DB vocero                                                          │
+│  ├─ public                                                          │
+│  │  ├─ organization (marca BeloChat)                                │
+│  │  ├─ agent_profile  (Martillito / Sofía)                          │
+│  │  ├─ kb_entry      (ferretería / agencia)                         │
+│  │  ├─ contact / conversation / message / lead                      │
+│  │  └─ ...                                                          │
+│  └─ nea                                                             │
+│     └─ bot_conversation / bot_message / dispatch_inbox              │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+## Qué viene por defecto
+
+| Qué | ¿Por defecto? | Dónde se llena |
+|---|---|---|
+| Organización y primer dueño | No: primer registro | `/register` |
+| Pipeline (5 etapas) | **Sí**, al registrarse | `on-signup.ts` |
+| Perfil del agente | **Sí, vacío** | `/agent`, Markdown o seed |
+| Knowledge base | **No: vacía** | `/agent`, Markdown o seed |
+| Marca BeloChat | **Sí** | Ajustes → Marca |
+| Proveedor de IA | **No** | Ajustes → IA |
+| WhatsApp | **No** (o mock) | Ajustes → WhatsApp |
+| Contactos y conversaciones | **No**: los crea el uso o el seed | Bandeja o `seed:*` |
+
+## Formato del Markdown
+
+- El bloque `<!-- perfil { ... } -->` es JSON: nombre del agente, tono, saludo,
+  instrucciones, reglas de escalado y herramientas.
+- Cada `##` es un bloque de conocimiento (máx. 8.000 caracteres).
+- `## Preguntas frecuentes` usa `###` para cada pregunta (máx. 500 caracteres)
+  y el texto siguiente es la respuesta (máx. 4.000).
+- Lo que no esté aquí, el agente no lo puede afirmar.
