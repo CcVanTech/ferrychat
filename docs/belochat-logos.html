@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BeloChat — propuestas de logo</title>
+<style>
+  :root{
+    --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc; --card:#ffffff;
+    --indigo:#4f46e5; --cyan:#06b6d4; --deep:#0b1220;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    line-height:1.5; padding:40px 20px 80px;
+  }
+  header{max-width:1100px;margin:0 auto 28px}
+  .kicker{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.03em;margin:6px 0 8px}
+  header p{margin:0;color:var(--muted);max-width:70ch}
+  .grid{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px rgba(15,23,42,.04)}
+  .head{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px}
+  .num{font-size:12px;font-weight:700;color:#fff;background:var(--ink);border-radius:999px;padding:4px 9px;line-height:1.1}
+  .head h2{font-size:17px;margin:0;letter-spacing:-.01em}
+  .head p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+  .previews{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .preview{display:grid;place-items:center;min-height:180px;border-radius:14px;border:1px solid var(--line);padding:16px}
+  .preview.light{background:#fff}
+  .preview.dark{background:var(--deep);border-color:#1e293b;color:#fff}
+  .preview.dark .wordmark{color:#fff}
+  .logo{width:120px;height:120px;display:block}
+  .wordmark{width:250px;height:auto;display:block;color:var(--ink)}
+  .sizes{display:flex;align-items:center;gap:14px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+  .sizes span{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .s64{width:64px;height:64px}.s32{width:32px;height:32px}.s20{width:20px;height:20px}.s16{width:16px;height:16px}
+  .wordmark.small{width:180px}
+  button{
+    margin-top:14px;border:1px solid var(--line);background:#fff;color:var(--ink);
+    border-radius:10px;padding:8px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;
+  }
+  button:hover{background:#f1f5f9}
+  footer{max-width:1100px;margin:28px auto 0;color:var(--muted);font-size:12px}
+  .note{background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;border-radius:12px;padding:10px 14px;font-size:12px;margin-top:16px}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs></defs>
+
+  <!-- 01 · Burbuja B -->
+  <symbol id="logo-burbuja-b" viewBox="0 0 120 120">
+    <defs>
+      <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#06b6d4"/>
+      </linearGradient>
+    </defs>
+    <path d="M22 14h76a18 18 0 0 1 18 18v48a18 18 0 0 1-18 18H60l-22 16 4-16H22A18 18 0 0 1 4 80V32A18 18 0 0 1 22 14Z" fill="url(#g1)"/>
+    <path d="M46 34v52M46 34h14a13 13 0 0 1 0 26H46m0 0h17a13 13 0 0 1 0 26H46"
+          fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+
+  <!-- 02 · Dos burbujas -->
+  <symbol id="logo-dos-burbujas" viewBox="0 0 120 120">
+    <defs>
+      <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#06b6d4"/>
+      </linearGradient>
+    </defs>
+    <path d="M16 16h58a14 14 0 0 1 14 14v24a14 14 0 0 1-14 14H38L22 80l3-12H16A14 14 0 0 1 2 54V30a14 14 0 0 1 14-14Z"
+          fill="#eef2ff" stroke="#4f46e5" stroke-width="6"/>
+    <path d="M48 40h52a16 16 0 0 1 16 16v26a16 16 0 0 1-16 16H68L50 110l3-12H48A16 16 0 0 1 32 82V56a16 16 0 0 1 16-16Z"
+          fill="url(#g2)" stroke="#fff" stroke-width="4"/>
+    <text x="74" y="78" text-anchor="middle" font-family="system-ui,-apple-system,'Segoe UI',sans-serif"
+          font-size="34" font-weight="800" fill="#fff">B</text>
+  </symbol>
+
+  <!-- 03 · B geométrica -->
+  <symbol id="logo-b-geometrica" viewBox="0 0 120 120">
+    <defs>
+      <linearGradient id="g3" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#06b6d4"/>
+      </linearGradient>
+    </defs>
+    <path d="M38 18v84" stroke="url(#g3)" stroke-width="18" stroke-linecap="round"/>
+    <path d="M38 27h20a18 18 0 0 1 0 36H38" fill="none" stroke="url(#g3)" stroke-width="18" stroke-linecap="round"/>
+    <path d="M38 63h24a18 18 0 0 1 0 39H38" fill="none" stroke="url(#g3)" stroke-width="18" stroke-linecap="round"/>
+    <path d="M34 102l-12 10 2-12" fill="#06b6d4"/>
+  </symbol>
+
+  <!-- 04 · Wordmark con burbuja -->
+  <symbol id="logo-wordmark" viewBox="0 0 300 80">
+    <defs>
+      <linearGradient id="g4" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#06b6d4"/>
+      </linearGradient>
+    </defs>
+    <text x="0" y="56" font-family="system-ui,-apple-system,'Segoe UI',sans-serif"
+          font-size="52" font-weight="700" letter-spacing="-2" fill="currentColor">Bel</text>
+    <circle cx="118" cy="38" r="20" fill="url(#g4)"/>
+    <path d="M108 54l-6 12 12-6" fill="url(#g4)"/>
+    <text x="142" y="56" font-family="system-ui,-apple-system,'Segoe UI',sans-serif"
+          font-size="52" font-weight="700" letter-spacing="-2" fill="currentColor">Chat</text>
+  </symbol>
+
+  <!-- 05 · Burbuja mínima -->
+  <symbol id="logo-burbuja-minima" viewBox="0 0 120 120">
+    <defs>
+      <linearGradient id="g5" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#06b6d4"/>
+      </linearGradient>
+    </defs>
+    <path d="M22 16h76a18 18 0 0 1 18 18v48a18 18 0 0 1-18 18H60l-22 16 4-16H22A18 18 0 0 1 4 82V34A18 18 0 0 1 22 16Z"
+          fill="none" stroke="url(#g5)" stroke-width="8"/>
+    <circle cx="42" cy="58" r="7" fill="#4f46e5"/>
+    <circle cx="60" cy="58" r="7" fill="#06b6d4"/>
+    <circle cx="78" cy="58" r="7" fill="#4f46e5"/>
+  </symbol>
+
+  <!-- 06 · App icon -->
+  <symbol id="logo-app" viewBox="0 0 120 120">
+    <defs>
+      <linearGradient id="g6" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#06b6d4"/>
+      </linearGradient>
+    </defs>
+    <rect x="4" y="4" width="112" height="112" rx="28" fill="url(#g6)"/>
+    <path d="M44 32v56M44 32h16a14 14 0 0 1 0 28H44m0 0h19a14 14 0 0 1 0 28H44"
+          fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M40 102l-12 10 2-12" fill="#a5f3fc"/>
+  </symbol>
+</svg>
+
+<header>
+  <div class="kicker">BeloChat · identidad</div>
+  <h1>Propuestas de logo</h1>
+  <p>Seis direcciones para la marca. Todas están en SVG (se pueden exportar con el botón de cada tarjeta), funcionan en claro y oscuro y están pensadas para leerse a 16&nbsp;px. Son conceptos temporales: elige una dirección y se pule el trazo, la tipografía y el color.</p>
+</header>
+
+<main class="grid">
+
+  <section class="card">
+    <div class="head"><span class="num">01</span><div><h2>Burbuja B</h2><p>La más directa: una burbuja de chat con una B recortada. Buena para app y favicon.</p></div></div>
+    <div class="previews">
+      <div class="preview light"><svg class="logo"><use href="#logo-burbuja-b"/></svg></div>
+      <div class="preview dark"><svg class="logo"><use href="#logo-burbuja-b"/></svg></div>
+    </div>
+    <div class="sizes"><svg class="s64"><use href="#logo-burbuja-b"/></svg><svg class="s32"><use href="#logo-burbuja-b"/></svg><svg class="s20"><use href="#logo-burbuja-b"/></svg><svg class="s16"><use href="#logo-burbuja-b"/></svg><span>64 · 32 · 20 · 16 px</span></div>
+    <button data-download="logo-burbuja-b" data-name="belochat-burbuja-b">Descargar SVG</button>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">02</span><div><h2>Dos burbujas</h2><p>Conversación: una burbuja llena y otra de fondo. Más amable, menos corporativa.</p></div></div>
+    <div class="previews">
+      <div class="preview light"><svg class="logo"><use href="#logo-dos-burbujas"/></svg></div>
+      <div class="preview dark"><svg class="logo"><use href="#logo-dos-burbujas"/></svg></div>
+    </div>
+    <div class="sizes"><svg class="s64"><use href="#logo-dos-burbujas"/></svg><svg class="s32"><use href="#logo-dos-burbujas"/></svg><svg class="s20"><use href="#logo-dos-burbujas"/></svg><svg class="s16"><use href="#logo-dos-burbujas"/></svg><span>64 · 32 · 20 · 16 px</span></div>
+    <button data-download="logo-dos-burbujas" data-name="belochat-dos-burbujas">Descargar SVG</button>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">03</span><div><h2>B geométrica</h2><p>Monograma construido con trazos: sobrio, escala bien y no depende del color.</p></div></div>
+    <div class="previews">
+      <div class="preview light"><svg class="logo"><use href="#logo-b-geometrica"/></svg></div>
+      <div class="preview dark"><svg class="logo"><use href="#logo-b-geometrica"/></svg></div>
+    </div>
+    <div class="sizes"><svg class="s64"><use href="#logo-b-geometrica"/></svg><svg class="s32"><use href="#logo-b-geometrica"/></svg><svg class="s20"><use href="#logo-b-geometrica"/></svg><svg class="s16"><use href="#logo-b-geometrica"/></svg><span>64 · 32 · 20 · 16 px</span></div>
+    <button data-download="logo-b-geometrica" data-name="belochat-b-geometrica">Descargar SVG</button>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">04</span><div><h2>Wordmark con burbuja</h2><p>La “o” es una burbuja de chat con cola. Pensado para la barra lateral y la landing.</p></div></div>
+    <div class="previews">
+      <div class="preview light"><svg class="wordmark" viewBox="0 0 300 80"><use href="#logo-wordmark"/></svg></div>
+      <div class="preview dark"><svg class="wordmark" viewBox="0 0 300 80"><use href="#logo-wordmark"/></svg></div>
+    </div>
+    <div class="sizes"><svg class="wordmark small" viewBox="0 0 300 80"><use href="#logo-wordmark"/></svg><span>180 px de ancho</span></div>
+    <button data-download="logo-wordmark" data-name="belochat-wordmark">Descargar SVG</button>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">05</span><div><h2>Burbuja mínima</h2><p>Trazo fino y puntos de “escribiendo…”. La más ligera para interfaces densas.</p></div></div>
+    <div class="previews">
+      <div class="preview light"><svg class="logo"><use href="#logo-burbuja-minima"/></svg></div>
+      <div class="preview dark"><svg class="logo"><use href="#logo-burbuja-minima"/></svg></div>
+    </div>
+    <div class="sizes"><svg class="s64"><use href="#logo-burbuja-minima"/></svg><svg class="s32"><use href="#logo-burbuja-minima"/></svg><svg class="s20"><use href="#logo-burbuja-minima"/></svg><svg class="s16"><use href="#logo-burbuja-minima"/></svg><span>64 · 32 · 20 · 16 px</span></div>
+    <button data-download="logo-burbuja-minima" data-name="belochat-burbuja-minima">Descargar SVG</button>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">06</span><div><h2>App icon</h2><p>La versión para instalar: cuadro redondeado con gradiente, B blanca y cola.</p></div></div>
+    <div class="previews">
+      <div class="preview light"><svg class="logo"><use href="#logo-app"/></svg></div>
+      <div class="preview dark"><svg class="logo"><use href="#logo-app"/></svg></div>
+    </div>
+    <div class="sizes"><svg class="s64"><use href="#logo-app"/></svg><svg class="s32"><use href="#logo-app"/></svg><svg class="s20"><use href="#logo-app"/></svg><svg class="s16"><use href="#logo-app"/></svg><span>64 · 32 · 20 · 16 px</span></div>
+    <button data-download="logo-app" data-name="belochat-app-icon">Descargar SVG</button>
+  </section>
+
+</main>
+
+<footer>
+  <div class="note">Sugerencia: la 01 y la 06 comparten ADN (burbuja + B), así que la marca se reconoce igual en la pestaña, la app instalada y la barra lateral. La 04 es el complemento para textos largos.</div>
+  <p>Archivo temporal de diseño. No está conectado a la app; sirve para elegir dirección antes de tocar `src/lib/brand.ts` y el favicon.</p>
+</footer>
+
+<script>
+  document.querySelectorAll("[data-download]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-download");
+      const symbol = document.getElementById(id);
+      const viewBox = symbol.getAttribute("viewBox");
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${symbol.innerHTML}</svg>`;
+      const blob = new Blob([svg], { type: "image/svg+xml" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${btn.getAttribute("data-name")}.svg`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  });
+</script>
+</body>
+</html>
