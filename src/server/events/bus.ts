@@ -65,15 +65,15 @@ export type SseEvent =
       };
     };
 
-const globalForBus = globalThis as unknown as { __voceroBus?: EventEmitter };
+const globalForBus = globalThis as unknown as { __ferrychatBus?: EventEmitter };
 
 function getBus(): EventEmitter {
-  if (!globalForBus.__voceroBus) {
+  if (!globalForBus.__ferrychatBus) {
     const bus = new EventEmitter();
     bus.setMaxListeners(200);
-    globalForBus.__voceroBus = bus;
+    globalForBus.__ferrychatBus = bus;
   }
-  return globalForBus.__voceroBus;
+  return globalForBus.__ferrychatBus;
 }
 
 export function publish(organizationId: string, event: SseEvent): void {

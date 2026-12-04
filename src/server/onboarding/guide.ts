@@ -8,9 +8,9 @@ import {
 
 /**
  * La guía de inicio: cuatro pasos (cinco con la agenda) y nada más (issue #86).
- * 036 — «Conecta tu agente» es opcional: sin él, Vocero es una bandeja manual.
+ * 036 — «Conecta tu agente» es opcional: sin él, FerryChat es una bandeja manual.
  *
- * Es lo primero que ve quien instala Vocero: configurar el agente, vincular
+ * Es lo primero que ve quien instala FerryChat: configurar el agente, vincular
  * el proveedor de IA, conectar el número y, si la agenda existe en esta
  * instancia, dejarla lista. Al terminar, un botón enciende el agente. Lo
  * demás —la Bandeja, el Pipeline— ya está en el menú; la guía no lo repite.
@@ -31,7 +31,7 @@ export type GuideStep = {
   cta: string;
   /** Lo que falta, cuando no es lo obvio del paso. */
   hint: string | null;
-  /** 036 — No cuenta para `complete`: sin cerebro, Vocero es una bandeja
+  /** 036 — No cuenta para `complete`: sin cerebro, FerryChat es una bandeja
    *  manual, y eso es un producto válido. */
   optional?: boolean;
 };
@@ -47,7 +47,7 @@ export type Guide = {
 
 /** 036 — A dónde lleva «Conecta tu agente»: la receta del par. */
 export const GUIA_DEL_PAR =
-  "https://github.com/kevinrivm/vocero-crm/blob/main/docs/migrar-a-2.0.md#el-par-crm--nea";
+  "https://github.com/kevinrivm/ferrychat/blob/main/docs/migrar-a-2.0.md#el-par-crm--nea";
 
 const ready = (s: ReadinessStep | undefined) => s?.status === "ready";
 
@@ -96,7 +96,7 @@ export function guideFrom(status: OnboardingStatus): Guide {
       key: "brain",
       title: "Conecta tu agente",
       description:
-        "Vocero no trae agente: contesta el que conectas al lado (Nea, o el tuyo). Sin agente, Vocero funciona como bandeja manual y contestas tú.",
+        "FerryChat no trae agente: contesta el que conectas al lado (Nea, o el tuyo). Sin agente, FerryChat funciona como bandeja manual y contestas tú.",
       done: ready(brain),
       href: GUIA_DEL_PAR,
       cta: "Cómo conectarlo",

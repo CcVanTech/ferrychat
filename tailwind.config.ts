@@ -3,8 +3,9 @@ import animate from "tailwindcss-animate";
 
 /**
  * Los nombres semánticos existentes (background, primary, muted…) se remapean
- * a los tokens del sistema de diseño de Vocero (la marca de vocerocrm.com) para
- * que toda la app comparta el tema activo (claro u oscuro, ver globals.css);
+ * a los tokens del sistema de diseño de FerryChat, heredado de Vocero
+ * (vocerocrm.com), para que toda la app comparta el tema activo (claro u
+ * oscuro, ver globals.css);
  * la escala `brand-*` expone el acento white-label y las escalas de estado
  * exponen la tríada tint/soft/text.
  *

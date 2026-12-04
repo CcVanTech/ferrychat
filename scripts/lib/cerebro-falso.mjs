@@ -46,7 +46,7 @@
  * La app (`pnpm dev`) y el guion leen el MISMO archivo de entorno:
  *
  *   APP_BASE_URL=http://localhost:3260        PORT=3260
- *   DATABASE_URL=postgresql://postgres:postgres@localhost:5433/vocero_036_e2e
+ *   DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ferrychat_036_e2e
  *   WA_MOCK_ENABLED=true
  *   META_GRAPH_BASE_URL=http://localhost:3260/api/dev/wa-mock/graph
  *   OPENROUTER_BASE_URL=http://localhost:3260/api/dev/ai-mock

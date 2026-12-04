@@ -111,8 +111,13 @@ describe("zernio · caché de los webhooks", () => {
 
   it("la llave no se usa como clave de la caché en claro", async () => {
     await webhookSecretsFromZernio(TOKEN, SEGMENTO);
-    const mapa = (globalThis as unknown as { __voceroZernioWebhooks: Map<string, unknown> })
-      .__voceroZernioWebhooks;
+    // El nombre de la global es un detalle interno del módulo (lleva el
+    // prefijo de la marca del producto): se busca por sufijo en vez de
+    // cablearlo, para que la prueba no se rompa si ese prefijo cambia.
+    const globo = globalThis as unknown as Record<string, unknown>;
+    const clave = Object.keys(globo).find((k) => k.endsWith("ZernioWebhooks"))!;
+    const mapa = globo[clave] as Map<string, unknown>;
+    expect(mapa).toBeInstanceOf(Map);
     expect([...mapa.keys()].some((k) => k.includes(TOKEN))).toBe(false);
   });
 });

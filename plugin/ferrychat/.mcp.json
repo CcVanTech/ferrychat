@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ferrychat": {
+      "type": "http",
+      "url": "${FERRYCHAT_MCP_URL}",
+      "headers": {
+        "Authorization": "Bearer ${FERRYCHAT_API_KEY}"
+      }
+    }
+  }
+}

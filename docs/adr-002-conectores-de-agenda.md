@@ -38,7 +38,7 @@ lo que dice.
 correcto mientras el CRM no ofreciera la garantía. Al ofrecerla, es el CRM
 quien tiene que poder probarla: con esa memoria del lado del cliente, cualquier
 cerebro conectado por `/api/bot/*` podría reservar un instante que jamás se
-ofreció, y el CRM lo aceptaría. Vocero promete "conecta tu propio cerebro"; una
+ofreció, y el CRM lo aceptaría. FerryChat promete "conecta tu propio cerebro"; una
 promesa así no puede depender de que todos los cerebros se porten bien.
 
 **3. Los proveedores entran como conectores, no como integraciones.** Un

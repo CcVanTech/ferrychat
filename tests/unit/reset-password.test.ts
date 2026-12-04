@@ -71,7 +71,8 @@ describe("reset-password", () => {
     // Congelado a propósito. Si una versión futura de better-auth cambia el
     // formato o los parámetros de scrypt, esto se pone rojo AQUÍ — antes de
     // que las contraseñas ya guardadas dejen de funcionar en producción y
-    // nadie pueda entrar a arreglarlo.
+    // nadie pueda entrar a arreglarlo. La contraseña tampoco se toca: es la
+    // que produce este hash.
     const congelado =
       "181acaf1397646b882722b5b5b7f71e7:b8106a42eb4765159f070a73f3bb5cd2f8839753da5b959dc4096a88e6af95a2622146a025f42c10cf6865fbbd065ecdc04766f19c0ba90992fff8080a5c847e";
     expect(

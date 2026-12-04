@@ -70,9 +70,9 @@ la marca, la credencial de IA ni el pipeline. El agente toma el cambio en
                │ SQL                                  │ SQL
                ▼                                      ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│ PostgreSQL 16 · vocero-dev-postgres-1 :5432                         │
+│ PostgreSQL 16 · ferrychat-dev-postgres-1 :5432                      │
 │                                                                      │
-│  DB vocero                                                          │
+│  DB ferrychat                                                       │
 │  ├─ public                                                          │
 │  │  ├─ organization (marca FerryChat)                               │
 │  │  ├─ agent_profile  (Martillito / Sofía)                          │

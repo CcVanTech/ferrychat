@@ -192,7 +192,7 @@ describe("zernio · el webhook hacia esta instancia", () => {
   const aqui = `https://crm.ejemplo.com/api/webhooks/ig/${SEGMENTO}`;
   const w = (over: Partial<ZernioWebhook> = {}): ZernioWebhook => ({
     _id: "w1",
-    name: "vocero-crm.ejemplo.com",
+    name: "ferrychat.ejemplo.com",
     url: aqui,
     secret: "s",
     events: ["message.received"],

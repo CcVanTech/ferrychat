@@ -87,7 +87,7 @@ describe("client_id por URL (Client ID Metadata Document)", () => {
   });
 
   it("los metadatos del servidor lo anuncian", () => {
-    expect(metadatosServidor("https://a.vocerocrm.com").client_id_metadata_document_supported).toBe(true);
+    expect(metadatosServidor("https://a.ejemplo.com").client_id_metadata_document_supported).toBe(true);
   });
 });
 

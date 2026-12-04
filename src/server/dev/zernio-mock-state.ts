@@ -68,14 +68,14 @@ type ZernioMockState = {
   hits: Record<string, number>;
 };
 
-const g = globalThis as unknown as { __voceroZernioMock?: ZernioMockState };
+const g = globalThis as unknown as { __ferrychatZernioMock?: ZernioMockState };
 
 export function zernioMockState(): ZernioMockState {
-  if (!g.__voceroZernioMock) {
-    g.__voceroZernioMock = { seq: 0, sent: [], reactions: [], accounts: [], webhooks: [], down: [], hits: {} };
+  if (!g.__ferrychatZernioMock) {
+    g.__ferrychatZernioMock = { seq: 0, sent: [], reactions: [], accounts: [], webhooks: [], down: [], hits: {} };
   }
   // Un proceso que venía de antes de la 023 (recarga en caliente).
-  const s = g.__voceroZernioMock;
+  const s = g.__ferrychatZernioMock;
   s.reactions ??= [];
   s.accounts ??= [];
   s.webhooks ??= [];

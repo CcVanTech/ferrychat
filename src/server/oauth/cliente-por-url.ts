@@ -168,7 +168,7 @@ async function descargarJson(url: string): Promise<unknown> {
             cb(null, elegida.address, elegida.family);
           }
         },
-        headers: { "user-agent": "Vocero/1.0 (OAuth)", accept: "application/json" },
+        headers: { "user-agent": "FerryChat/1.0 (OAuth)", accept: "application/json" },
         timeout: ESPERA_MS,
         agent: false,
       },

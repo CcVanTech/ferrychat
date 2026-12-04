@@ -50,7 +50,7 @@ export const TEMAS: Record<TemaId, Tema> = {
     tokens: {},
   },
   vocero: {
-    nombre: "Vocero",
+    nombre: "FerryChat",
     descripcion: "El azul papel frío de la 2.x.",
     modo: "light",
     pareja: "vocero-oscuro",
@@ -92,7 +92,7 @@ export const TEMAS: Record<TemaId, Tema> = {
     },
   },
   "vocero-oscuro": {
-    nombre: "Vocero oscuro",
+    nombre: "FerryChat oscuro",
     descripcion: "El azul marino de la 2.x.",
     modo: "dark",
     pareja: "vocero",
@@ -350,11 +350,11 @@ export const APARIENCIA_POR_DEFECTO: Apariencia = {
 };
 
 /** Cookie con la elección de esta persona en este equipo (D5). */
-export const APARIENCIA_COOKIE = "vocero-apariencia";
+export const APARIENCIA_COOKIE = "ferrychat-apariencia";
 
 /**
  * Lo que vale: la cookie de la persona si es válida; si no, el del negocio;
- * si no, el de Vocero. Nunca lanza: una cookie manipulada cae al siguiente.
+ * si no, el de FerryChat. Nunca lanza: una cookie manipulada cae al siguiente.
  */
 export function resolverApariencia(
   cookie: string | null | undefined,
