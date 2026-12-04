@@ -9,7 +9,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, sync/upstream]
 
 # Tres pushes seguidos a un PR no necesitan tres corridas: manda la última.
 # En `main` no se cancela nada — ahí el historial de qué pasó importa.
@@ -82,6 +82,12 @@ jobs:
       - name: test
         if: ${{ !cancelled() }}
         run: pnpm test
+
+      # La deriva de marca es un fallo más: si un merge del upstream dejó la
+      # marca anterior donde no toca, se ve aquí y no en la rama `main`.
+      - name: rebrand
+        if: ${{ !cancelled() }}
+        run: pnpm rebrand:check
 
       # Va al final porque es el más lento, y porque ya atrapó cosas que los
       # otros tres no ven: Next rechaza exports que no son handlers en un

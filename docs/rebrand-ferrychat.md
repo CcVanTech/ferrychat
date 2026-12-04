@@ -46,15 +46,77 @@ Casos legítimos que el script protege además de la lista anterior:
 del nombre original; si aparece una nueva, añádela al patrón `PROTEGIDO` de
 `scripts/rebrand.mjs` y a esta lista.
 
+## Rama de sincronización
+
+`main` es el producto FerryChat: allí vive el rebrand y allí se trabaja. Para no
+volver a ensuciar `main` en cada sincronización, la integración con el upstream
+pasa por una rama aparte:
+
+| Rama | Qué es |
+|---|---|
+| `main` | El producto FerryChat. |
+| `sync/upstream` | La rama de sincronización: recibe `upstream/main`, se le reaplica el rebrand y desde ahí se mergea a `main`. Solo local hasta que decidas publicarla. |
+
+```bash
+pnpm sync:upstream                           # fetch + merge + rebrand + commit
+git switch main && git merge sync/upstream   # main avanza limpio
+git push origin main
+```
+
+`scripts/sync-upstream.mjs` se niega a correr con el árbol sucio, no abre editor
+si hay conflictos (deja el merge en curso y explica los pasos) y termina con
+`rebrand.mjs --check`. `--dry-run` imprime el plan sin tocar nada y
+`--no-fetch` reutiliza lo que ya hay en local. Nunca hace push ni force.
+
+La primera vez la rama nace del upstream, que no trae `scripts/rebrand.mjs`,
+este script ni esta guía: el script los repone desde la rama del producto antes
+de rebautizar. Lanzarlo desde una rama que tampoco los tenga aborta sin tocar
+nada.
+
+Si la rama aún no existe en local:
+
+```bash
+git branch --no-track sync/upstream upstream/main
+```
+
+`--no-track` importa: sin él, git deja la rama siguiendo a `upstream/main` y un
+`git push` sin destino podría apuntar al repo del upstream.
+
+> **No uses el botón «Sync fork» de GitHub.** Sincroniza `main` directamente con
+> el upstream y se salta el rebrand y la rama de integración: dejaría el
+> producto con marcas de Vocero mezcladas. El sync se hace con
+> `pnpm sync:upstream`.
+
 ## Flujo tras un merge del upstream
+
+Un merge del upstream nunca se hace sobre `main`:
+
+```bash
+pnpm sync:upstream                           # deja sync/upstream rebautizada
+# revisa el resultado: git log, git diff main...sync/upstream
+git switch main && git merge sync/upstream
+pnpm typecheck && pnpm lint && pnpm test
+git push origin main
+```
+
+Si hay conflictos, el script se detiene con el merge en curso y sin abrir
+editor: resuélvelos, `git add`, `git commit` y vuelve a lanzar
+`node scripts/sync-upstream.mjs --no-fetch` para reaplicar el rebrand y cerrar.
+
+A mano, el mismo camino paso a paso:
 
 ```bash
 git fetch upstream
-git merge upstream/main
+git switch sync/upstream
+git merge --no-edit upstream/main
 node scripts/rebrand.mjs          # reaplica el mapeo
-pnpm typecheck && pnpm lint && pnpm test
+git add -A
 git commit -m "chore(rebrand): aplicar FerryChat tras sync con upstream"
+git switch main && git merge sync/upstream
 ```
+
+El CI corre también en `sync/upstream`, con `pnpm rebrand:check` como un gate
+más: si el merge dejó deriva de marca, se ve en la rama antes de tocar `main`.
 
 En CI o local, `node scripts/rebrand.mjs --check` (o `pnpm rebrand:check`)
 detecta deriva sin escribir: sale 1 si habría cambios y 0 si todo está limpio.

@@ -83,6 +83,8 @@ const SALTAR_ENTERO = new Set([
   "tests/unit/olvido-contrato.test.ts",
   // Las propias herramientas del rebautizo definen el mapeo: no se reescriben.
   "scripts/rebrand.mjs",
+  // El sync nombra el upstream a propósito, incluida su URL real.
+  "scripts/sync-upstream.mjs",
   "tests/unit/marca-sin-vocero.test.ts",
   "docs/rebrand-ferrychat.md",
 ]);
@@ -230,7 +232,8 @@ for (const abs of candidatos().sort()) {
   }
 }
 
-// Renames pendientes.
+// Renames pendientes. Se aplican DESPUÉS de reescribir: los cambios se
+// calculan con las rutas viejas, y mover antes dejaría los `write` sin destino.
 const renames = [];
 for (const [desde, hasta] of RENAMES) {
   const absDesde = join(RAIZ, desde);
@@ -254,7 +257,22 @@ if (CHECK) {
 }
 
 for (const c of cambios) writeFileSync(c.abs, c.texto, "utf8");
-for (const r of renames) renameSync(join(RAIZ, r.desde), join(RAIZ, r.hasta));
+// Los renames se repiten hasta que no quede ninguno: el destino de uno puede
+// estar dentro del árbol movido por otro (`plugin/vocero` → `plugin/ferrychat`
+// esconde la skill `configurar-vocero`). En una sola pasada la skill quedaba
+// sin renombrar y el primer sync la commiteaba a medias.
+let quedanRenames = true;
+while (quedanRenames) {
+  quedanRenames = false;
+  for (const [desde, hasta] of RENAMES) {
+    const absDesde = join(RAIZ, desde);
+    const absHasta = join(RAIZ, hasta);
+    if (!existsSync(absDesde) || existsSync(absHasta)) continue;
+    renames.push({ desde, hasta });
+    renameSync(absDesde, absHasta);
+    quedanRenames = true;
+  }
+}
 
 for (const c of cambios) console.log(`${c.rel}: ${c.lineas} línea(s)`);
 for (const r of renames) console.log(`${r.desde} → ${r.hasta}`);
