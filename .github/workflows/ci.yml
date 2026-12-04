@@ -10,6 +10,9 @@ on:
   pull_request:
   push:
     branches: [main, sync/upstream]
+  # Permite lanzarlo a mano desde la pestaña Actions o con
+  # `gh workflow run ci.yml --ref main`, útil tras habilitar Actions en un fork.
+  workflow_dispatch:
 
 # Tres pushes seguidos a un PR no necesitan tres corridas: manda la última.
 # En `main` no se cancela nada — ahí el historial de qué pasó importa.
