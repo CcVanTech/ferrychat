@@ -14,7 +14,7 @@
 export type TipoBorrador = "responder" | "nota";
 export type Almacen = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
-const PREFIJO = "vocero.borrador.";
+const PREFIJO = "ferrychat.borrador.";
 export const CADUCIDAD_MS = 7 * 24 * 3_600_000;
 /** Evento de la ventana con el que la lista se entera de un borrador nuevo. */
 export const EVENTO_BORRADOR = "vocero:borrador";

@@ -1,5 +1,5 @@
 # ============================================================
-# Vocero CRM — Blueprint de Render (render.com/docs/blueprint-spec)
+# FerryChat — Blueprint de Render (render.com/docs/blueprint-spec)
 #
 # Un servicio web desde la imagen publicada (sin build en Render), una base
 # Postgres gestionada y un disco persistente en /data. Se aplica desde el
@@ -33,17 +33,17 @@
 # ============================================================
 services:
   - type: web
-    name: vocero
+    name: ferrychat
     runtime: image
     image:
       # Pública: sin `creds`. Es linux/amd64, lo único que corre Render.
-      url: ghcr.io/kevinrivm/vocero-crm:2.12.2
+      url: ghcr.io/kevinrivm/ferrychat:2.12.2
     plan: starter
     # Misma región para el servicio y la base; no se cambia después.
     # region: oregon   # ohio · virginia · frankfurt · singapore
     healthCheckPath: /api/health
     disk:
-      name: vocero-data
+      name: ferrychat-data
       mountPath: /data
       sizeGB: 1
     envVars:
@@ -54,11 +54,11 @@ services:
         # cámbiala en el panel: de ella sale la URL del webhook.
         fromService:
           type: web
-          name: vocero
+          name: ferrychat
           envVarKey: RENDER_EXTERNAL_URL
       - key: DATABASE_URL
         fromDatabase:
-          name: vocero-db
+          name: ferrychat-db
           property: connectionString
       - key: BETTER_AUTH_SECRET
         generateValue: true
@@ -73,7 +73,7 @@ services:
         sync: false
       - key: META_GRAPH_API_VERSION
         value: v25.0
-      # 2.0 — El agente (Nea, el servicio `vocero-nea` de abajo). La llave
+      # 2.0 — El agente (Nea, el servicio `ferrychat-nea` de abajo). La llave
       # firma el despacho y con ella Nea le contesta al CRM: se genera aquí y
       # Nea la toma de este servicio.
       - key: BOT_API_KEY
@@ -81,7 +81,7 @@ services:
       - key: BRAIN_DISPATCH_URL
         value: http://vocero-nea:8000/vocero/dispatch
       - key: BRAIN_HEALTH_URL
-        value: http://vocero-nea:8000/health
+        value: http://ferrychat-nea:8000/health
       # Opcionales, cuando los tengas (guía en .env.example):
       # - key: OPENROUTER_API_TOKEN
       #   sync: false
@@ -96,7 +96,7 @@ services:
   # Sin llave de IA: piensa por el CRM con la de Ajustes → IA. Sin disco ni
   # dominio. Guía: docs/migrar-a-2.0.md.
   - type: pserv
-    name: vocero-nea
+    name: ferrychat-nea
     runtime: image
     image:
       url: ghcr.io/kevinrivm/nea-agent:2.0.2
@@ -109,19 +109,19 @@ services:
       - key: CRM_BOT_API_KEY
         fromService:
           type: web
-          name: vocero
+          name: ferrychat
           envVarKey: BOT_API_KEY
       - key: DATABASE_URL
         fromDatabase:
-          name: vocero-db
+          name: ferrychat-db
           property: connectionString
       - key: DATABASE_SCHEMA
         value: nea
 
 databases:
-  - name: vocero-db
-    databaseName: vocero
-    user: vocero
+  - name: ferrychat-db
+    databaseName: ferrychat
+    user: ferrychat
     plan: basic-256mb
     postgresMajorVersion: "16"
     # region: oregon   # la misma que el servicio

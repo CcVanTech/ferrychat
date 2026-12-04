@@ -111,8 +111,8 @@ describe("zernio · caché de los webhooks", () => {
 
   it("la llave no se usa como clave de la caché en claro", async () => {
     await webhookSecretsFromZernio(TOKEN, SEGMENTO);
-    const mapa = (globalThis as unknown as { __voceroZernioWebhooks: Map<string, unknown> })
-      .__voceroZernioWebhooks;
+    const mapa = (globalThis as unknown as { __ferrychatZernioWebhooks: Map<string, unknown> })
+      .__ferrychatZernioWebhooks;
     expect([...mapa.keys()].some((k) => k.includes(TOKEN))).toBe(false);
   });
 });

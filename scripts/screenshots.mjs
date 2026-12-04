@@ -39,8 +39,8 @@ const ONLY = (process.env.SCREENSHOTS_ONLY ?? "")
   .map((par) => par.trim().split("="))
   .filter(([ruta, archivo]) => ruta && archivo);
 const VIEWPORT = { width: 1440, height: 900 };
-const EMAIL = process.env.SCREENSHOTS_EMAIL ?? "capturas@vocero.test";
-const PASSWORD = process.env.SCREENSHOTS_PASSWORD ?? "capturas-vocero-123";
+const EMAIL = process.env.SCREENSHOTS_EMAIL ?? "capturas@ferrychat.test";
+const PASSWORD = process.env.SCREENSHOTS_PASSWORD ?? "capturas-ferrychat-123";
 
 await mkdir(OUT, { recursive: true });
 
@@ -57,7 +57,7 @@ const context = await browser.newContext({
 // La Bandeja abre el panel de detalles según esta preferencia de escritorio.
 await context.addInitScript(() => {
   try {
-    localStorage.setItem("vocero.panelOpen", "true");
+    localStorage.setItem("ferrychat.panelOpen", "true");
   } catch {
     // sin almacenamiento no hay preferencia que recordar
   }
@@ -100,7 +100,7 @@ await call("/api/settings/branding", {
   data: { name: "Vocero", accent: "#0d5bff", currency: "MXN" },
 });
 
-await context.addCookies([{ name: "vocero-theme", value: THEME, url: BASE }]);
+await context.addCookies([{ name: "ferrychat-theme", value: THEME, url: BASE }]);
 
 const page = await context.newPage();
 

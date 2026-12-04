@@ -42,7 +42,7 @@ describe("versión de la app", () => {
     expect(llamada).toBeGreaterThan(0);
     const insignia = nav.slice(llamada - 600, llamada + 300);
     expect(insignia).toContain("branding.name");
-    expect(insignia).not.toMatch(/`Vocero \$\{/);
+    expect(insignia).not.toMatch(/`FerryChat \$\{/);
   });
 
   it("docker compose arranca por defecto la imagen de esta misma versión", () => {
@@ -51,7 +51,7 @@ describe("versión de la app", () => {
     // corre la versión anterior mientras el código y el CHANGELOG hablan de
     // la nueva.
     const compose = readFileSync(path.join(RAIZ, "docker-compose.yml"), "utf8");
-    const imagen = compose.match(/image:\s*\S+:\$\{VOCERO_CRM_VERSION:-([^}\s]+)\}/);
+    const imagen = compose.match(/image:\s*\S+:\$\{FERRYCHAT_VERSION:-([^}\s]+)\}/);
     expect(imagen?.[1]).toBe(pkg.version);
   });
 

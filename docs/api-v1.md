@@ -33,17 +33,17 @@ API_V1=on
 
 ```bash
 curl -s https://tu-crm.example.com/api/v1/me \
-  -H "Authorization: Bearer $VOCERO_API_KEY"
+  -H "Authorization: Bearer $FERRYCHAT_API_KEY"
 ```
 
 ```bash
 curl -s "https://tu-crm.example.com/api/v1/contacts?q=martillo" \
-  -H "Authorization: Bearer $VOCERO_API_KEY"
+  -H "Authorization: Bearer $FERRYCHAT_API_KEY"
 ```
 
 ```bash
 curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
-  -H "Authorization: Bearer $VOCERO_API_KEY" \
+  -H "Authorization: Bearer $FERRYCHAT_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"texto":"Llamó para confirmar el pedido"}'
 ```
@@ -129,7 +129,7 @@ Le escribes al agente como si fueras un cliente y devuelve lo que contestó.
 misma llave o con OAuth.
 
 ```bash
-claude mcp add --transport http vocero https://tu-crm.example.com/api/v1/mcp --header "Authorization: Bearer vk_…"
+claude mcp add --transport http ferrychat https://tu-crm.example.com/api/v1/mcp --header "Authorization: Bearer vk_…"
 ```
 
 - **Transporte**: Streamable HTTP sin estado. Cada POST es un mensaje JSON-RPC
@@ -149,11 +149,11 @@ claude mcp add --transport http vocero https://tu-crm.example.com/api/v1/mcp --h
   `read_conversation`, `list_notes`, `add_note`, `list_pipeline_stages`,
   `move_lead`, `list_bookings`, `book_appointment`, `block_time`.
   `tools/list` solo enseña las que la credencial puede usar.
-- **Las guías** «configurar Vocero» y «probar el agente» se sirven como
-  prompts (`configurar_vocero`, `probar_agente`) y las instrucciones del
+- **Las guías** «configurar FerryChat» y «probar el agente» se sirven como
+  prompts (`configurar_ferrychat`, `probar_agente`) y las instrucciones del
   servidor le dicen al modelo que las siga. Una sola fuente
   (`src/server/mcp/guia.ts`, `guia-probar.ts`); el plugin de Claude Code
-  (`plugin/vocero/`) las trae como skills y una prueba exige que digan lo mismo.
+  (`plugin/ferrychat/`) las trae como skills y una prueba exige que digan lo mismo.
 - **El MCP no le escribe al cliente**, ni con `send` («agent first»): mandar por
   máquina es `POST /conversations/{id}/messages` de la API.
 - **Cada herramienta es una llamada a la API v1**, no código aparte: aislamiento,

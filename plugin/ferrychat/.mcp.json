@@ -2,9 +2,9 @@
   "mcpServers": {
     "vocero": {
       "type": "http",
-      "url": "${VOCERO_MCP_URL}",
+      "url": "${FERRYCHAT_MCP_URL}",
       "headers": {
-        "Authorization": "Bearer ${VOCERO_API_KEY}"
+        "Authorization": "Bearer ${FERRYCHAT_API_KEY}"
       }
     }
   }

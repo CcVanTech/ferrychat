@@ -174,7 +174,7 @@ async function main() {
   const cerebro = await levantarCerebroFalso({ base: BASE, botKey: BOT_KEY });
 
   console.log("== Setup ==");
-  const email = "e2e@vocero.test";
+  const email = "e2e@ferrychat.test";
   const password = "password-e2e-123";
   let su = await api("/api/auth/sign-up/email", {
     method: "POST",
