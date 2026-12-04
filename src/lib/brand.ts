@@ -31,7 +31,7 @@ export const BRAND_CYAN_ON_TILE = "#3fdcff";
  * ¿Esta instancia se llama Vocero? Solo entonces se dibuja el logo: una
  * agencia que rebautizó el CRM para su cliente no debe ver la "v" de otro
  * producto en su barra lateral ni en su pestaña. El nombre por defecto es
- * "BeloChat"; una instancia que se llame "Vocero" sí ve la "v".
+ * "FerryChat"; una instancia que se llame "Vocero" sí ve la "v".
  */
 export function isVoceroName(name: string): boolean {
   return name.trim().toLowerCase() === "vocero";

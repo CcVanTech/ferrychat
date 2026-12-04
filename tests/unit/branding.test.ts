@@ -209,9 +209,9 @@ describe("tema oscuro: las superficies se distinguen", () => {
 });
 
 describe("white-label: normalización", () => {
-  it("nombre vacío o nulo → default 'BeloChat'; se recorta a 30", () => {
-    expect(normalizeBranding(null).name).toBe("BeloChat");
-    expect(normalizeBranding({ name: "   " }).name).toBe("BeloChat");
+  it("nombre vacío o nulo → default 'FerryChat'; se recorta a 30", () => {
+    expect(normalizeBranding(null).name).toBe("FerryChat");
+    expect(normalizeBranding({ name: "   " }).name).toBe("FerryChat");
     expect(normalizeBranding({ name: "x".repeat(50) }).name).toHaveLength(30);
   });
 

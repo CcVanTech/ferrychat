@@ -74,7 +74,7 @@ la marca, la credencial de IA ni el pipeline. El agente toma el cambio en
 │                                                                      │
 │  DB vocero                                                          │
 │  ├─ public                                                          │
-│  │  ├─ organization (marca BeloChat)                                │
+│  │  ├─ organization (marca FerryChat)                               │
 │  │  ├─ agent_profile  (Martillito / Sofía)                          │
 │  │  ├─ kb_entry      (ferretería / agencia)                         │
 │  │  ├─ contact / conversation / message / lead                      │
@@ -92,7 +92,7 @@ la marca, la credencial de IA ni el pipeline. El agente toma el cambio en
 | Pipeline (5 etapas) | **Sí**, al registrarse | `on-signup.ts` |
 | Perfil del agente | **Sí, vacío** | `/agent`, Markdown o seed |
 | Knowledge base | **No: vacía** | `/agent`, Markdown o seed |
-| Marca BeloChat | **Sí** | Ajustes → Marca |
+| Marca FerryChat | **Sí** | Ajustes → Marca |
 | Proveedor de IA | **No** | Ajustes → IA |
 | WhatsApp | **No** (o mock) | Ajustes → WhatsApp |
 | Contactos y conversaciones | **No**: los crea el uso o el seed | Bandeja o `seed:*` |
