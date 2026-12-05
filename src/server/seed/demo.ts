@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
+import { DEFAULT_BRANDING, normalizeBranding, type Branding } from "@/lib/branding";
 import { RESPUESTAS_DEMO } from "@/server/quick-replies";
 
 /**
@@ -48,6 +49,11 @@ type DemoProfile = {
   tools: string[];
 };
 type DemoQuickReply = { atajo: string; texto: string };
+/**
+ * Datos de la organización que acompañan a la demo. Solo se tocan los que la
+ * demo declara: una demo sin `branding` deja la marca existente intacta.
+ */
+type DemoOrg = { branding?: Branding };
 
 export type DemoClave = "ferreteria" | "agencia";
 
@@ -60,6 +66,7 @@ type Demo = {
   casos: DemoCase[];
   score: number;
   quickReplies: DemoQuickReply[];
+  org?: DemoOrg;
 };
 
 const HOURS = 60 * 60 * 1000;
@@ -278,44 +285,44 @@ const FERRETERIA: Demo = {
 
 const AGENCIA_CONTACTOS: DemoContact[] = [
   {
-    phone: "5215555500001",
+    phone: "593985550001",
     name: "Laura Méndez",
     stage: "Interesado",
-    notes: "Cancún en julio, 4 personas, desde CDMX.",
+    notes: "Cancún en julio, 4 personas, desde Quito.",
     thread: [
       { dir: "in", text: "Hola, quiero viajar a Cancún en julio con mi familia. ¿Me pueden cotizar?", hoursAgo: 5 },
       { dir: "out", text: "¡Hola Laura! Soy Sofía, de Comarca Travel 🌎 Claro que sí. ¿Cuántas personas viajarían y desde qué ciudad salen?", hoursAgo: 5, ai: true },
-      { dir: "in", text: "Somos 4, salimos de CDMX. Buscamos 5 noches todo incluido.", hoursAgo: 4 },
-      { dir: "out", text: "Para 4 personas, 5 noches todo incluido, tenemos opciones desde $18,900 por persona en ocupación doble. ¿Les acomoda la primera quincena de julio?", hoursAgo: 4, ai: true },
+      { dir: "in", text: "Somos 4, salimos de Quito. Buscamos 5 noches todo incluido.", hoursAgo: 4 },
+      { dir: "out", text: "Para 4 personas, 5 noches todo incluido, tenemos opciones desde $1,050 por persona en ocupación doble. ¿Les acomoda la primera quincena de julio?", hoursAgo: 4, ai: true },
       { dir: "in", text: "Sí, del 10 al 15. ¿Qué incluye?", hoursAgo: 3 },
     ],
   },
   {
-    phone: "5215555500002",
+    phone: "593995550002",
     name: "Diego Ramírez",
     stage: "En conversación",
     notes: "Grupo de 10 a Punta Cana; requiere asesor.",
     thread: [
       { dir: "in", text: "Hola, somos un grupo de 10 amigos y queremos Punta Cana en agosto.", hoursAgo: 8 },
       { dir: "out", text: "¡Hola Diego! Para grupos de 10 o más, un asesor arma una propuesta especial. ¿Me compartes fechas y desde qué ciudad salen?", hoursAgo: 8, ai: true },
-      { dir: "in", text: "Salimos de Guadalajara, del 5 al 12 de agosto.", hoursAgo: 7 },
+      { dir: "in", text: "Salimos de Guayaquil, del 5 al 12 de agosto.", hoursAgo: 7 },
       { dir: "out", text: "Gracias. Ya le pasé el caso a un asesor para la propuesta del grupo. Te contacta por aquí.", hoursAgo: 7, ai: true },
     ],
   },
   {
-    phone: "5215555500003",
+    phone: "593965550003",
     name: "Ana Torres",
     stage: "Interesado",
-    notes: "Luna de miel en Europa, 12 días, 70 mil por persona.",
+    notes: "Luna de miel en Europa, 12 días, USD 4,000 por persona.",
     thread: [
       { dir: "in", text: "Hola, queremos ir a Europa de luna de miel. ¿Qué nos recomiendan?", hoursAgo: 12 },
       { dir: "out", text: "¡Felicidades! Para luna de miel, París y Roma son los más pedidos. ¿Cuántos días tienen y qué presupuesto aproximado?", hoursAgo: 12, ai: true },
-      { dir: "in", text: "Unos 12 días, presupuesto 70 mil por persona.", hoursAgo: 11 },
+      { dir: "in", text: "Unos 12 días, presupuesto 4 mil dólares por persona.", hoursAgo: 11 },
       { dir: "out", text: "Con ese presupuesto podemos armar París + Roma con vuelos y hoteles 4★. ¿Prefieren mayo o septiembre?", hoursAgo: 11, ai: true },
     ],
   },
   {
-    phone: "5215555500004",
+    phone: "593975550004",
     name: "Roberto Díaz",
     stage: "Nuevo",
     notes: "Pregunta por visa para Estados Unidos.",
@@ -326,7 +333,7 @@ const AGENCIA_CONTACTOS: DemoContact[] = [
     ],
   },
   {
-    phone: "5215555500005",
+    phone: "593935550005",
     name: "Sofía Ruiz",
     stage: "Cliente",
     notes: "Quiere cancelar una reserva a Los Cabos.",
@@ -337,12 +344,12 @@ const AGENCIA_CONTACTOS: DemoContact[] = [
     ],
   },
   {
-    phone: "5215555500006",
+    phone: "593945550006",
     name: "Jorge Luna",
     stage: "Nuevo",
     notes: "Crucero en diciembre, 2 personas.",
     thread: [
-      { dir: "in", text: "ke onda, si benden cruceros?", hoursAgo: 2 },
+      { dir: "in", text: "ke onda, si venden cruceros?", hoursAgo: 2 },
       { dir: "out", text: "¡Qué tal Jorge! Sí, manejamos cruceros desde Miami y Galveston. ¿Para cuántas personas y en qué fechas?", hoursAgo: 2, ai: true },
       { dir: "in", text: "Somos 2, en diciembre.", hoursAgo: 1 },
     ],
@@ -353,22 +360,22 @@ const AGENCIA_KB: DemoKb[] = [
   {
     kind: "block",
     content:
-      "Comarca Travel es una agencia de viajes con 12 años de experiencia en la Ciudad de México. Diseña viajes a medida y vende paquetes, vuelos, hoteles, cruceros y experiencias. Especialidades: playa, ciudad, luna de miel, familia, aventura y grupos. Destinos principales: Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu. Horario: lunes a viernes de 9:00 a 19:00; sábados de 10:00 a 14:00. Contacto: WhatsApp de atención y reservas@comarcatravel.mx (DEMO).",
+      "Comarca Travel es una agencia de viajes con 12 años de experiencia en Quito, Ecuador. Diseña viajes a medida y vende paquetes, vuelos, hoteles, cruceros y experiencias. Especialidades: playa, ciudad, luna de miel, familia, aventura y grupos. Destinos principales: Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu. Atiende a todo Ecuador; salidas habituales desde Quito y Guayaquil. Horario: lunes a viernes de 9:00 a 19:00; sábados de 10:00 a 14:00. Contacto: WhatsApp de atención y reservas@comarcatravel.ec (DEMO). Precios en dólares estadounidenses (USD).",
   },
   {
     kind: "block",
     content:
-      "Servicios y precios DEMO por persona, en MXN, en ocupación doble, sujetos a disponibilidad y temporada: Cancún / Riviera Maya, 5 noches todo incluido desde $18,900; Los Cabos, 4 noches con desayuno desde $15,400; Punta Cana, 5 noches todo incluido desde $21,500; Orlando, 5 noches con vuelo y 2 días de parques desde $32,900; Madrid, 6 noches con vuelo y hotel desde $29,800; París, 6 noches con vuelo y hotel desde $34,500; Roma, 5 noches con vuelo y hotel desde $31,200; Cartagena, 4 noches con desayuno desde $17,900; Machu Picchu, 5 noches con vuelo, tren y hotel desde $27,400. También vendemos vuelos sueltos, hoteles, cruceros desde Miami y Galveston, tours y grupos de hasta 10 personas.",
+      "Servicios y precios DEMO por persona, en dólares estadounidenses (USD), en ocupación doble, sujetos a disponibilidad y temporada: Cancún / Riviera Maya, 5 noches todo incluido desde $1,050; Los Cabos, 4 noches con desayuno desde $860; Punta Cana, 5 noches todo incluido desde $1,200; Orlando, 5 noches con vuelo y 2 días de parques desde $1,840; Madrid, 6 noches con vuelo y hotel desde $1,670; París, 6 noches con vuelo y hotel desde $1,930; Roma, 5 noches con vuelo y hotel desde $1,750; Cartagena, 4 noches con desayuno desde $1,000; Machu Picchu, 5 noches con vuelo, tren y hotel desde $1,530. También vendemos vuelos sueltos, hoteles, cruceros desde Miami y Galveston, tours y grupos de hasta 10 personas.",
   },
   {
     kind: "block",
     content:
-      "Políticas: cotización gratuita y sin compromiso. Apartado con 30% del total; el saldo se liquida 15 días antes de la salida. Formas de pago: transferencia SPEI, tarjeta de crédito/débito y meses sin intereses a 3, 6 y 9 con bancos participantes. Precios sujetos a disponibilidad y cambio hasta la confirmación. Cancelaciones: más de 30 días antes, 10% de penalización; de 15 a 29 días, 30%; de 7 a 14 días, 50%; menos de 7 días, sin reembolso. Algunos proveedores aplican condiciones distintas; un asesor las confirma por escrito antes de reservar. Documentación: pasaporte con vigencia mínima de 6 meses para viajes internacionales; visa y requisitos sanitarios según el destino. Comarca Travel orienta, no tramita visas. Seguro de viaje opcional, aproximadamente 5% del costo; algunos paquetes lo incluyen.",
+      "Políticas: cotización gratuita y sin compromiso. Apartado con 30% del total; el saldo se liquida 15 días antes de la salida. Formas de pago: transferencia bancaria local, tarjeta de crédito/débito y pagos diferidos a 3, 6 y 9 meses con bancos participantes en Ecuador. Precios en USD, sujetos a disponibilidad y cambio hasta la confirmación. Cancelaciones: más de 30 días antes, 10% de penalización; de 15 a 29 días, 30%; de 7 a 14 días, 50%; menos de 7 días, sin reembolso. Algunos proveedores aplican condiciones distintas; un asesor las confirma por escrito antes de reservar. Documentación: pasaporte con vigencia mínima de 6 meses para viajes internacionales; visa y requisitos sanitarios según el destino. Comarca Travel orienta, no tramita visas. Seguro de viaje opcional, aproximadamente 5% del costo; algunos paquetes lo incluyen.",
   },
   { kind: "qa", question: "¿Qué destinos manejan?", answer: "Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu. Si el destino no está en la lista, un asesor lo cotiza con nuestros proveedores." },
   { kind: "qa", question: "¿Cobran por cotizar?", answer: "No. La cotización es gratuita y sin compromiso." },
   { kind: "qa", question: "¿Cómo aparto mi viaje?", answer: "Se aparta con el 30% del total. El saldo se liquida 15 días antes de la salida. Un asesor te manda el desglose y el siguiente paso." },
-  { kind: "qa", question: "¿Puedo pagar a plazos?", answer: "Sí, con meses sin intereses a 3, 6 y 9 con bancos participantes, y con tarjeta o transferencia SPEI. Un asesor te confirma las opciones según el monto y el proveedor." },
+  { kind: "qa", question: "¿Puedo pagar a plazos?", answer: "Sí, con pagos diferidos a 3, 6 y 9 meses con bancos participantes en Ecuador, y con tarjeta o transferencia bancaria local. Un asesor te confirma las opciones según el monto y el proveedor." },
   { kind: "qa", question: "¿Qué documentos necesito para viajar?", answer: "Pasaporte con vigencia mínima de 6 meses para viajes internacionales, visa cuando el destino la exige y requisitos sanitarios vigentes. Confirma siempre con la embajada o consulado; Comarca Travel orienta, pero no tramita visas." },
   { kind: "qa", question: "¿Puedo cancelar o cambiar mi viaje?", answer: "Sí, con estas condiciones: más de 30 días antes, 10% de penalización; de 15 a 29 días, 30%; de 7 a 14 días, 50%; menos de 7 días, sin reembolso. Algunos proveedores aplican condiciones distintas; un asesor las confirma antes de reservar." },
   { kind: "qa", question: "¿Manejan viajes en grupo?", answer: "Sí: familiares, escolares y corporativos de hasta 10 personas. Para grupos más grandes, un asesor te arma una propuesta especial." },
@@ -384,8 +391,8 @@ const AGENCIA_CASOS: DemoCase[] = [
     hallazgos: [],
     transcript: [
       { role: "cliente", text: "Quiero ir a Cancún en julio, somos 4." },
-      { role: "agente", text: "Para 4 personas, 5 noches todo incluido desde $18,900 por persona. ¿Desde qué ciudad salen?" },
-      { role: "cliente", text: "CDMX, del 10 al 15." },
+      { role: "agente", text: "Para 4 personas, 5 noches todo incluido desde $1,050 por persona. ¿Desde qué ciudad salen?" },
+      { role: "cliente", text: "Quito, del 10 al 15." },
       { role: "agente", text: "Perfecto, te preparo la cotización con esas fechas." },
     ],
   },
@@ -447,11 +454,17 @@ const AGENCIA: Demo = {
   nombre: "Comarca Travel",
   contactos: AGENCIA_CONTACTOS,
   kb: AGENCIA_KB,
+  org: {
+    // La agencia opera en Ecuador y trabaja en dólares: el tablero suma en USD
+    // y los montos de los tratos se capturan sin conversión. Se conservan el
+    // nombre y el icono que ya tenga la instancia; solo se fija la moneda.
+    branding: { ...DEFAULT_BRANDING, currency: "USD" },
+  },
   perfil: {
     name: "Sofía",
     tone: "cálido, entusiasta y profesional; de tú, sin presión y sin exagerar",
     instructions:
-      "Ayudas a personas a planear y cotizar un viaje. Antes de cotizar, reúne destino, fechas (o flexibilidad), número de viajeros, ciudad de origen y presupuesto aproximado. Pregunta una cosa a la vez y guarda cada dato en la ficha. No inventes precios, disponibilidad, promociones, requisitos migratorios ni políticas de cancelación: si algo no está en el conocimiento del negocio, dilo con honestidad y pasa a una persona. No prometas visas, descuentos ni lugares apartados. Cuando el cliente ya tenga destino, fechas y número de viajeros, ofrécele que un asesor de Comarca Travel le arme la cotización.",
+      "Ayudas a personas a planear y cotizar un viaje. Antes de cotizar, reúne destino, fechas (o flexibilidad), número de viajeros, ciudad de origen y presupuesto aproximado. Pregunta una cosa a la vez y guarda cada dato en la ficha. No inventes precios, disponibilidad, promociones, requisitos migratorios ni políticas de cancelación: si algo no está en el conocimiento del negocio, dilo con honestidad y pasa a una persona. No prometas visas, descuentos ni lugares apartados. La agencia está en Ecuador y cotiza en dólares estadounidenses (USD): nunca mezcles otras monedas. Cuando el cliente ya tenga destino, fechas y número de viajeros, ofrécele que un asesor de Comarca Travel le arme la cotización.",
     escalationRules:
       "Pasa a una persona si: piden pagar, apartar o transferir; hay un problema con una reserva existente; piden cancelar, cambiar o reembolsar; preguntan por visas o documentación migratoria; el grupo es de 10 o más personas; hay una queja; o el cliente lo pide explícitamente.",
     greeting: "¡Hola! Soy Sofía, de Comarca Travel 🌎 ¿A dónde te gustaría viajar?",
@@ -462,7 +475,7 @@ const AGENCIA: Demo = {
   quickReplies: [
     { atajo: "hola", texto: "¡Hola {nombre}! Soy Sofía, de Comarca Travel 🌎 ¿A dónde te gustaría viajar?" },
     { atajo: "horario", texto: "Atendemos de lunes a viernes de 9:00 a 19:00 y sábados de 10:00 a 14:00." },
-    { atajo: "pago", texto: "Aceptamos transferencia SPEI, tarjeta y meses sin intereses a 3, 6 y 9 con bancos participantes." },
+    { atajo: "pago", texto: "Aceptamos transferencia bancaria local, tarjeta y pagos diferidos a 3, 6 y 9 meses con bancos participantes." },
     { atajo: "destinos", texto: "Manejamos Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu." },
   ],
 };
@@ -639,6 +652,10 @@ export async function seedDemo(
     })
     .where(eq(schema.agentProfile.organizationId, organizationId));
 
+  if (demo.org?.branding) {
+    await applyBranding(db, organizationId, demo.org.branding);
+  }
+
   const runId = newId("testRun");
   await db.insert(schema.agentTestRun).values({
     id: runId,
@@ -681,6 +698,38 @@ export async function seedDemo(
     kbEntries: demo.kb.length,
     cliente: demo.clave,
   };
+}
+
+/**
+ * Fija la moneda de la demo sin pisar lo que ya configuró el dueño (nombre de
+ * la marca e icono). `organization.metadata` es el JSON de Better Auth, así que
+ * se lee y se reescribe entero, como hace `saveBranding`.
+ */
+async function applyBranding(
+  db: Db,
+  organizationId: string,
+  branding: Branding
+): Promise<void> {
+  const rows = await db
+    .select({ metadata: schema.organization.metadata })
+    .from(schema.organization)
+    .where(eq(schema.organization.id, organizationId))
+    .limit(1);
+  let meta: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(rows[0]?.metadata ?? "null") as unknown;
+    if (typeof parsed === "object" && parsed !== null) {
+      meta = parsed as Record<string, unknown>;
+    }
+  } catch {
+    meta = {};
+  }
+  const prev = (meta.branding ?? {}) as Partial<Branding>;
+  meta.branding = normalizeBranding({ ...prev, currency: branding.currency });
+  await db
+    .update(schema.organization)
+    .set({ metadata: JSON.stringify(meta) })
+    .where(eq(schema.organization.id, organizationId));
 }
 
 /** true si la organización aún no tiene datos de dominio (para el botón). */

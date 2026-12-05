@@ -49,7 +49,7 @@ pnpm dev                                                   # http://localhost:30
 | `pnpm db:generate` | Genera una migración nueva en `drizzle/` a partir de `src/lib/db/schema.ts` |
 | `pnpm seed:demo` | Carga la Ferretería El Martillo sin reset (solo si la instancia está vacía) |
 | `pnpm seed:ferreteria` | Demo completa de la Ferretería: borra los datos de dominio y siembra contactos, KB y Laboratorio |
-| `pnpm seed:agencia` | Demo completa de Comarca Travel (agencia de viajes) con el mismo reset |
+| `pnpm seed:agencia` | Demo completa de Comarca Travel (agencia de viajes de Ecuador, moneda USD) con el mismo reset |
 | `pnpm db:reset` | Deja la instancia vacía (contactos, conversaciones, leads, KB); conserva organización, dueño, marca, IA y pipeline |
 | `pnpm init-env [--domain x]` | Crea `.env` desde `.env.example` con los secretos generados y `DOMAIN=localhost` (o el dominio dado); nunca pisa uno existente. Lógica en `src/server/doctor/init-env.ts` |
 | `pnpm doctor` | Una línea ✓/✗ por comprobación con el arreglo exacto: variables (mismo esquema zod de `src/lib/env.ts`), `select 1` a `DATABASE_URL`, escritura en `MEDIA_DIR` (y en el bucket con `MEDIA_STORE=bucket`) y, si hay número conectado, el token contra Meta. Sale con 1 si algo obligatorio falla. Lógica en `src/server/doctor/checks.ts` |

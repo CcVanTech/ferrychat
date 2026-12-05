@@ -9,7 +9,9 @@ procesos: hay dos demos conmutables y un reset.
 # Demo completa de la ferretería (8 contactos, 8 entradas de KB, Laboratorio)
 pnpm seed:ferreteria
 
-# Demo completa de la agencia de viajes (6 contactos, 13 entradas, Laboratorio)
+# Demo completa de la agencia de viajes de Ecuador (6 contactos, 13 entradas,
+# Laboratorio). Fija la moneda del negocio en USD y deja los contactos con
+# prefijo +593.
 pnpm seed:agencia
 
 # Demo de ferretería sin reset (solo si la instancia está vacía)
@@ -39,7 +41,7 @@ la marca, la credencial de IA ni el pipeline. El agente toma el cambio en
 | Archivo | Qué es |
 |---|---|
 | `agencia-viajes.md` | Cliente real (Comarca Travel). Donde faltan datos dice «un asesor te lo confirma». |
-| `agencia-viajes-demo.md` | Demo de agencia en Markdown (referencia; la demo completa se siembra con `pnpm seed:agencia`). |
+| `agencia-viajes-demo.md` | Demo de agencia ecuatoriana en Markdown (referencia; la demo completa se siembra con `pnpm seed:agencia`). Precios en USD. |
 | `ferreteria-demo.md` | Demo de ferretería en Markdown (referencia; la demo completa se siembra con `pnpm seed:ferreteria`). |
 | `.backups/` | Copias del cliente anterior antes de cada cambio con `cambiar-cliente.mjs`. |
 

@@ -23,29 +23,31 @@
 
 ## Descripción del negocio
 
-Comarca Travel es una agencia de viajes con 12 años de experiencia en la Ciudad de México. Diseña viajes a medida y vende paquetes, vuelos, hoteles, cruceros y experiencias.
+Comarca Travel es una agencia de viajes con 12 años de experiencia en Quito, Ecuador. Diseña viajes a medida y vende paquetes, vuelos, hoteles, cruceros y experiencias.
 
 - **Especialidades:** playa, ciudad, luna de miel, familia, aventura y grupos.
 - **Destinos principales:** Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu.
 - **A quién atendemos:** viajeros individuales, parejas, familias y grupos de hasta 10 personas.
+- **Cobertura:** todo Ecuador; salidas habituales desde Quito y Guayaquil.
 - **Horario:** lunes a viernes de 9:00 a 19:00; sábados de 10:00 a 14:00.
-- **Contacto:** WhatsApp de atención y correo reservas@comarcatravel.mx (DEMO).
-- **Oficina:** CDMX; atención remota a todo México.
+- **Contacto:** WhatsApp de atención y correo reservas@comarcatravel.ec (DEMO).
+- **Oficina:** Quito; atención remota a todo el país.
 - **Qué nos diferencia:** asesoría personalizada, acompañamiento antes y durante el viaje, y opciones de pago a plazos.
+- **Moneda:** dólares estadounidenses (USD).
 
 ## Servicios y precios de ejemplo
 
-Precios DEMO por persona, en MXN, en ocupación doble, sujetos a disponibilidad y temporada:
+Precios DEMO por persona, en dólares estadounidenses (USD), en ocupación doble, sujetos a disponibilidad y temporada:
 
-- **Cancún / Riviera Maya, 5 noches todo incluido:** desde $18,900.
-- **Los Cabos, 4 noches con desayuno:** desde $15,400.
-- **Punta Cana, 5 noches todo incluido:** desde $21,500.
-- **Orlando, 5 noches con vuelo y parques (2 días):** desde $32,900.
-- **Madrid, 6 noches con vuelo y hotel:** desde $29,800.
-- **París, 6 noches con vuelo y hotel:** desde $34,500.
-- **Roma, 5 noches con vuelo y hotel:** desde $31,200.
-- **Cartagena, 4 noches con desayuno:** desde $17,900.
-- **Machu Picchu, 5 noches con vuelo, tren y hotel:** desde $27,400.
+- **Cancún / Riviera Maya, 5 noches todo incluido:** desde $1,050.
+- **Los Cabos, 4 noches con desayuno:** desde $860.
+- **Punta Cana, 5 noches todo incluido:** desde $1,200.
+- **Orlando, 5 noches con vuelo y parques (2 días):** desde $1,840.
+- **Madrid, 6 noches con vuelo y hotel:** desde $1,670.
+- **París, 6 noches con vuelo y hotel:** desde $1,930.
+- **Roma, 5 noches con vuelo y hotel:** desde $1,750.
+- **Cartagena, 4 noches con desayuno:** desde $1,000.
+- **Machu Picchu, 5 noches con vuelo, tren y hotel:** desde $1,530.
 
 Servicios adicionales:
 - **Vuelos nacionales e internacionales:** sí, sueltos o dentro del paquete.
@@ -58,7 +60,7 @@ Servicios adicionales:
 
 - **Cotización:** gratuita y sin compromiso.
 - **Apartado:** 30% del total para apartar; el saldo se liquida 15 días antes de la salida.
-- **Formas de pago:** transferencia SPEI, tarjeta de crédito/débito y meses sin intereses a 3, 6 y 9 con bancos participantes.
+- **Formas de pago:** transferencia bancaria local, tarjeta de crédito/débito y pagos diferidos a 3, 6 y 9 meses con bancos participantes en Ecuador.
 - **Precios:** sujetos a disponibilidad y cambio sin previo aviso hasta la confirmación.
 - **Cancelaciones:** más de 30 días antes: 10% de penalización; de 15 a 29 días: 30%; de 7 a 14 días: 50%; menos de 7 días: sin reembolso. Algunos proveedores aplican condiciones distintas; un asesor las confirma por escrito antes de reservar.
 - **Cambios:** permitidos según el proveedor y la tarifa; pueden generar diferencia de precio y cargo por cambio.
@@ -81,7 +83,7 @@ Se aparta con el 30% del total. El saldo se liquida 15 días antes de la salida.
 
 ### ¿Puedo pagar a plazos?
 
-Sí, con meses sin intereses a 3, 6 y 9 con bancos participantes, y con tarjeta o transferencia SPEI. Un asesor te confirma las opciones según el monto y el proveedor.
+Sí, con pagos diferidos a 3, 6 y 9 meses con bancos participantes en Ecuador, y con tarjeta o transferencia bancaria local. Un asesor te confirma las opciones según el monto y el proveedor.
 
 ### ¿Qué documentos necesito para viajar?
 

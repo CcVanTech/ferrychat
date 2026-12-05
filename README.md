@@ -373,7 +373,7 @@ organización, el dueño, la marca, la credencial de IA y el pipeline.
 
 ```bash
 pnpm seed:ferreteria   # 8 contactos, 8 entradas de KB y una corrida de Laboratorio
-pnpm seed:agencia      # 6 contactos, 13 entradas de KB y una corrida de Laboratorio
+pnpm seed:agencia      # 6 contactos, 13 entradas de KB, moneda USD y una corrida de Laboratorio
 pnpm db:reset          # deja la instancia vacía, sin contactos ni KB
 ```
 
