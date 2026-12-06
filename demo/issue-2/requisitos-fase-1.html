@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FerryChat · Revisión funcional del issue #3</title>
+<style>
+  @font-face{font-family:Urbanist;src:url("./recursos/urbanist-latin-variable.woff2") format("woff2");font-weight:100 900;font-display:swap}
+  :root{--bg:#fff;--sub:#eef4f0;--line:#e1e9e4;--strong:#cfdad3;--text:#141a17;--muted:#47524d;--ink:#151b18;--blue:#38594e;--marca:#629986;--marca-fg:#0f1419;--tint:#e4eee9;--shadow:0 1px 2px #14281e0a,0 10px 30px -14px #14281e29}
+  *{box-sizing:border-box}body{margin:0;color:var(--text);background:linear-gradient(150deg,#f1eee5,#cde1d5);font:15px/1.5 Urbanist,"Avenir Next",system-ui,sans-serif}
+  a{color:var(--blue)}h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:-.035em}h2{font-size:18px;letter-spacing:-.02em}h3{font-size:15px}button,input,select{font:inherit}button{cursor:pointer} :focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+  .marco{min-height:100dvh;display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;padding:12px}.tarjeta{background:var(--bg);border-radius:24px;box-shadow:var(--shadow)}
+  .riel{display:flex;align-items:center;flex-direction:column;gap:10px;padding:16px 0}.riel a,.marca{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--strong);border-radius:50%;color:var(--muted);text-decoration:none}
+  .riel .marca,.marca-movil{background:var(--marca);border:0;color:var(--marca-fg);border-radius:14px;font-weight:800}.riel .marca{margin-bottom:18px}.riel svg,.menu-movil svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .riel a[aria-current=page]{background:var(--ink);color:white;border-color:transparent}.riel a:hover:not([aria-current]){background:var(--sub)}.riel hr{width:24px;border:0;border-top:1px solid var(--line);margin:2px 0}.riel a[data-id=equipo]{margin-top:auto}
+  .superior{padding:12px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px 18px;flex-wrap:wrap}.superior h1{font-size:17px}.etiqueta,.chip{display:inline-block;width:max-content;max-width:100%;font-size:12px;font-weight:650;padding:3px 9px;border-radius:20px;background:var(--tint);color:var(--blue)}.chip{background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+  .kicker{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}.cuerpo{display:grid;grid-template-columns:192px minmax(0,1fr)}.lateral{border-right:1px solid var(--line);padding:16px 12px}.lateral p{padding:0 10px}.lateral a,.movil a{display:block;padding:10px;border-radius:8px;text-decoration:none;color:var(--muted);font-weight:650;min-height:44px}
+  .lateral a[aria-current],.movil a[aria-current]{background:var(--tint);color:var(--blue)}.marca-barra{display:none}
+  main{padding:24px;min-width:0}.subtitulo,.muted,li{color:var(--muted)}.subtitulo{margin-top:5px;max-width:72ch}
+  fieldset{border:0;margin:16px 0;padding:0;display:flex;gap:8px;flex-wrap:wrap}legend{margin-bottom:5px}label.modo{display:flex;align-items:center;gap:8px;border:1px solid var(--strong);min-height:44px;border-radius:8px;padding:6px 12px;cursor:pointer}label.modo:has(:checked){background:var(--tint);border-color:var(--blue);color:var(--blue)}input[type=radio]{accent-color:var(--blue)}
+   .contenido{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;align-items:start}.panel{border:1px solid var(--line);border-radius:20px;padding:18px;min-width:0}.panel h2{margin-bottom:9px}.vista{margin-top:12px}.fila{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}.fila:last-child{border-bottom:0}.fila strong{overflow-wrap:anywhere}
+  .referencia{margin:0}.captura-app{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg)}.aviso-app{margin:8px 0 0;color:var(--muted);font-size:13px}
+  .escena{position:relative;isolation:isolate;min-height:380px;border:1px solid var(--line);border-radius:12px;background:var(--sub);overflow:hidden}
+  .escena .captura-app{border:0;border-radius:0}.cajon-propuesto{position:absolute;inset:5% 0 0 auto;width:min(380px,86%);overflow:auto;background:var(--bg);border-left:1px solid var(--strong);box-shadow:-12px 0 32px #14281e29;padding:14px}
+  .cajon-propuesto header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.cajon-propuesto h3{margin:0}
+  .bloque-ficha{border:1px solid var(--line);border-radius:14px;padding:10px;margin-top:10px}.bloque-ficha h4{margin:0 0 5px}
+  .control-propuesta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;line-height:1.2;border:1px solid var(--strong);border-radius:999px;padding:6px 12px;color:var(--text);background:var(--bg);font:inherit;font-weight:650;cursor:pointer}
+  .control-propuesta:hover{background:var(--sub)}.control-propuesta.destacado{background:var(--marca);border-color:var(--marca);color:var(--marca-fg)}[hidden]{display:none!important}
+  .anclaje-chat{position:absolute;top:32%;right:4%;max-width:61%;display:grid;justify-items:end;gap:5px}.detalle-producto{background:var(--bg);border:1px solid var(--strong);border-radius:14px;padding:9px 12px;color:var(--text);box-shadow:var(--shadow)}
+  .reabrir{position:absolute;top:8%;right:3%;box-shadow:var(--shadow)}.campos-demo{display:grid;gap:6px;margin-top:8px}.campos-demo input,.campos-demo select{width:100%;min-height:40px;border:1px solid var(--strong);border-radius:10px;padding:6px 9px;background:var(--bg);color:var(--text)}
+  @media(max-width:520px){.cajon-propuesto{width:94%;inset:36px 0 0 auto}.anclaje-chat{top:39%;max-width:68%}}
+   .requisitos-cerrable{margin-top:12px}.requisitos-cerrable summary{cursor:pointer;font-weight:750;min-height:44px;padding:10px 0}.requisitos-cerrable[open] summary{margin-bottom:8px}
+  .tarjetas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tarjetas>div,.mensaje{background:var(--sub);padding:10px;border-radius:8px}.mensaje+.mensaje{margin-top:8px;background:var(--tint)}
+  .tabla{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:8px;border-bottom:1px solid var(--line)}th{background:var(--sub);font-weight:650}
+  .panel ul{padding-left:20px;margin:7px 0 0}.panel li+li{margin-top:6px}.panel h3{margin-top:14px}.nota{margin:13px 0 0;color:var(--muted);font-size:13px}.accion{background:var(--marca);color:var(--marca-fg);border:0;border-radius:999px;padding:8px 14px;min-height:44px;font-weight:700}.ejemplo{margin-top:12px}.ejemplo label{display:block;font-weight:700}.ejemplo input{width:100%;min-height:44px;border:1px solid var(--strong);border-radius:12px;padding:8px;margin:4px 0 8px}.ejemplo p{margin-top:8px}
+  .contacto,.props-contacto{padding:10px 12px;border:1px solid var(--line);border-radius:20px;margin-top:8px}.contacto{display:flex;align-items:center;gap:12px}.contacto p{font-size:13px;color:var(--muted)}.avatar{display:grid;place-items:center;border-radius:50%;width:36px;height:36px;flex:none;background:#6551c2;color:white;font-size:13px;font-weight:700}.contacto .chip{margin-left:auto}.herramientas{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.herramientas span{border-radius:999px;padding:5px 12px;background:var(--tint);font-size:13px}.herramientas .alta{background:var(--marca);color:var(--marca-fg)}
+  .conversacion{border:1px solid var(--line);border-radius:20px;overflow:hidden}.hilo-cabeza,.hilo-pie{padding:10px 12px;background:var(--bg)}.hilo-cabeza{display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--line)}.hilo-pie{color:var(--muted);border-top:1px solid var(--line)}.hilo{background:var(--sub) url("./recursos/claro.svg") center / 520px auto;padding:20px 12px;display:flex;flex-direction:column;gap:9px}.hilo .mensaje{align-self:start;background:var(--ink);color:white;border-radius:16px;max-width:86%;margin:0}.hilo .mensaje+.mensaje{align-self:end;background:var(--bg);color:var(--text);border:1px solid var(--line)}.hilo .kicker{align-self:center;background:var(--bg);border-radius:999px;padding:4px 10px}.hilo-pie span{display:block;border:1px solid var(--line);padding:7px 12px;border-radius:999px}
+  .menu-movil{position:relative}.menu-movil summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;cursor:pointer;border-radius:10px}.menu-movil summary::-webkit-details-marker{display:none}.movil{position:absolute;z-index:2;top:48px;left:0;width:min(17rem,calc(100vw - 16px));max-height:70dvh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:8px}
+  .chat-opciones{display:flex;flex-wrap:wrap;gap:4px 8px;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px}.chat-opciones strong{width:100%;color:var(--text)}.chat-opciones .chip{font-weight:500}
+  .conversacion details summary{cursor:pointer;min-height:44px;padding:11px 12px;font-weight:650}.conversacion details p{padding:0 12px 12px;color:var(--muted)}.hilo-cabeza .chip{margin-left:auto}
+  .hilo-pie fieldset{margin:0 0 6px;gap:6px}.hilo-pie .modo{font-size:13px}.hilo-pie label[for]{font-weight:650}.hilo-pie textarea{display:block;width:100%;font:inherit;border:1px solid var(--strong);border-radius:14px;padding:8px;margin:4px 0 6px;resize:vertical}
+  .privacidad{margin-top:16px;background:var(--sub);border-radius:14px;padding:14px}.privacidad h3{margin-top:0}.privacidad p{margin-top:8px}.revision{margin-top:14px}.revision summary{cursor:pointer;font-weight:750;min-height:44px;padding:10px 0}.revision ul{margin-bottom:8px}
+  @media(max-width:1100px){.contenido{grid-template-columns:1fr}}@media(max-width:1023px){.marco{display:block;padding:0}.tarjeta{border-radius:0}.riel{display:none}.marca-barra{display:flex;align-items:center;gap:4px;padding:2px 8px;border-bottom:1px solid var(--line);font-size:17px;min-height:48px}.marca-movil{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;margin-right:6px}.cuerpo{display:block}.lateral{border-right:0;border-bottom:1px solid var(--line);padding:6px 12px}.lateral p{padding:0}.lateral #areas{display:flex;gap:2px;overflow:auto}.lateral a{white-space:nowrap}.superior{padding:9px 16px}}@media(max-width:700px){main{padding:14px}.panel{padding:14px}.tarjetas{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="marco">
+  <nav id="riel" class="riel tarjeta" aria-label="Secciones de FerryChat"><span class="marca" aria-hidden="true">F</span></nav>
+  <div class="tarjeta">
+    <div class="marca-barra">
+      <details id="menu-movil" class="menu-movil">
+        <summary aria-label="Menú de FerryChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></summary>
+        <nav id="movil" class="movil" aria-label="Secciones de FerryChat"></nav>
+      </details>
+      <span class="marca-movil" aria-hidden="true">F</span><strong>FerryChat</strong>
+    </div>
+    <header class="superior">
+      <div><p class="kicker">FerryChat · Issue #3</p><h1>Requisitos de la fase 1</h1></div>
+      <span class="etiqueta">Maqueta · datos de ejemplo</span>
+    </header>
+    <div class="cuerpo">
+      <nav class="lateral" aria-label="Áreas de análisis">
+        <p class="kicker">Alcance funcional</p><div id="areas"></div>
+      </nav>
+      <main id="principal">
+        <div id="cabecera" tabindex="-1"></div>
+        <fieldset id="modos">
+          <legend class="kicker">Comparar pantallas</legend>
+          <label class="modo"><input type="radio" name="modo" value="actual" checked> FerryChat actual</label>
+          <label class="modo"><input type="radio" name="modo" value="propuesta"> Con lo solicitado</label>
+        </fieldset>
+        <div class="contenido">
+          <section class="panel" aria-labelledby="titulo-vista"><div id="vista"></div></section>
+          <details class="panel requisitos-cerrable" id="panel-requisitos" open><summary>Requisitos, privacidad y aceptación</summary><div id="requisitos"></div></details>
+        </div>
+        <details id="revision" class="panel revision" hidden>
+          <summary>Revisión transversal · decisiones antes del piloto</summary>
+          <p class="muted">Estos son puntos adicionales de análisis, no requisitos textuales del issue.</p>
+          <ul>
+            <li><strong>Permisos por acción:</strong> definir quién ve, crea, edita, exporta y elimina cada dato. Probar que despacho no pueda leer conversaciones ni leads desde fuera de la interfaz, y que el negocio A no llegue a datos del B.</li>
+            <li><strong>Ciclo de vida:</strong> fijar plazos para chats, notas, borradores, direcciones, etiquetas, campañas e importaciones. Definir cómo corregir, entregar o eliminar datos cuando se solicite y cuándo conservar lo necesario por obligaciones o devoluciones.</li>
+            <li><strong>Ciclo del pedido:</strong> acordar descuento único de stock, cancelación, devolución, cambios de cantidad y dos ventas simultáneas. Definir qué ocurre con abonos y usos de promociones al corregir un pedido.</li>
+            <li><strong>Límites entre públicos:</strong> separar nota interna y respuesta; identificar cuándo WhatsApp recibe teléfono y texto; revisar destino de reenvíos, etiquetas y contenido que puede leer el asistente. Los datos de entrega y pago no deberían entrar al contexto del agente por defecto.</li>
+            <li><strong>Contacto comercial:</strong> separar recordatorio de cobro de publicidad, definir qué autorización corresponde, respetar bajas y excluir a quien no debe recibir campañas. Abrir un enlace no confirma un envío.</li>
+            <li><strong>Experiencia y operación:</strong> revisar estados vacíos, errores, recuperación tras importación parcial, uso en móvil y escritorio y confirmaciones en acciones irreversibles. Dejar responsables y criterios de aprobación del piloto por escrito.</li>
+          </ul>
+          <p class="nota">Validar localmente el aviso de privacidad, los acuerdos y la normativa aplicable antes de usar datos reales. Esta revisión no es una certificación legal.</p>
+        </details>
+        <p class="nota"><a href="https://github.com/CcVanTech/ferrychat/issues/3">Leer el issue original</a> · El diseño de las pantallas nuevas es una propuesta. Infraestructura y despliegue quedan fuera de esta revisión.</p>
+      </main>
+    </div>
+  </div>
+</div>
+<script>
+  const $ = id => document.getElementById(id);
+  const filas = (...datos) => datos.map(([nombre,valor]) => `<div class="fila"><strong>${nombre}</strong><span class="chip">${valor}</span></div>`).join("");
+  const tabla = (columnas,filas) => `<div class="tabla"><table><thead><tr>${columnas.map(t=>`<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${filas.map(f=>`<tr>${f.map(t=>`<td>${t}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const chat = `<div class="conversacion">
+    <div class="chat-opciones"><strong>Buscar chats o mensajes</strong><span class="chip">Todas</span><span class="chip">No leídas</span><span class="chip">Esperando</span><span class="chip">Filtros</span></div>
+    <div class="hilo-cabeza"><span class="avatar">ER</span><div><strong>Elena Ruiz</strong><p class="kicker">Ventana abierta</p></div><span class="chip">Fijar chat</span></div>
+    <details><summary>Detalles del chat</summary><p>IA en esta conversación (pausa y reactivación), etapas de Pipeline, ficha y notas del contacto. La opción de eliminar el hilo o el hilo y el contacto depende de los permisos.</p></details>
+    <div class="hilo"><span class="kicker">Hoy</span><div class="mensaje">¿Tienen discos de corte?</div><div class="mensaje">Déjame revisar.</div></div>
+    <details><summary>Acciones del mensaje</summary><p>Responder citando, reenviar, copiar texto y reaccionar, según el mensaje y el canal.</p></details>
+    <div class="hilo-pie">
+      <fieldset id="modo-chat"><legend class="kicker">Qué escribir</legend><label class="modo"><input name="chat" type="radio" value="respuesta" checked> Responder</label><label class="modo"><input name="chat" type="radio" value="nota"> Nota interna</label></fieldset>
+      <label for="texto-chat" id="etiqueta-chat">Respuesta al cliente (simulada)</label>
+      <textarea id="texto-chat" rows="2" aria-describedby="ayuda-chat" autocomplete="off"></textarea>
+      <p id="ayuda-chat" class="nota">Emojis, adjuntar archivos, grabar audio, respuestas rápidas y borradores. Fuera de ventana, se ofrece plantilla si el canal la admite. Nada se envía ni se guarda en esta maqueta.</p>
+    </div></div>`;
+  const contactos = `<div class="herramientas" aria-label="Acciones de referencia, no interactivas"><span class="alta">Nuevo contacto</span><span>Importar</span></div><div class="contacto"><span class="avatar">ER</span><div><strong>Elena Ruiz</strong><p>WhatsApp · Contacto de ejemplo</p></div><span class="chip">Interesado</span></div><div class="contacto"><span class="avatar">ME</span><div><strong>Mateo Estrella</strong><p>WhatsApp · Contacto de ejemplo</p></div><span class="chip">Cliente</span></div>`;
+  const areas = {
+    bandeja:{nombre:"Bandeja", grupo:"Trabajo", desc:"La conversación sigue siendo el punto de partida de la atención.",
+      actual:chat,
+      propuesta:chat + `<div class="props-contacto">${filas(["Producto ofrecido","Disco de corte 4½″"],["Acción de fase 1","Simulación o enlace wa.me"])}</div>`,
+      nuevo:["Guardar producto ofrecido junto al mensaje cuando corresponda.","En el alcance original de fase 1, la atención de prueba es simulada o por enlace wa.me. Esto no pide quitar la conexión real que FerryChat ya tiene."], prueba:"Ver el hilo y su producto ofrecido después de recargar.", duda:"Confirmar si vincular el producto al mensaje es necesario para el piloto; el issue lo incluye en el modelo de datos."},
+    pipeline:{nombre:"Pipeline", grupo:"Trabajo", desc:"Mantener las etapas y el seguimiento comercial; enlazar la venta con su pedido.",
+      actual:`<div class="tarjetas"><div><b>Cotización</b><p>Elena · Herramientas</p></div><div><b>Ganado</b><p>Mateo · Suministros</p></div></div>`,
+      propuesta:`<div class="tarjetas"><div><b>Cotización</b><p>Elena · Herramientas</p></div><div><b>Ganado</b><p>Mateo · Suministros</p><p>Pedido #104 · Abono USD 20,00 · Saldo USD 29,90</p></div></div>`,
+      nuevo:["Vincular un prospecto a un pedido y registrar estado de pago, abonos y saldo.","Guardar fecha y nota del recordatorio de cobro y el código de promoción asociado."], prueba:"Desde un prospecto ganado, identificar el pedido y ver el saldo pendiente sin duplicar el cobro.", duda:"Decidir si los datos de pago se consultan desde el pedido o si existe un flujo legítimo para editarlos también en Pipeline."},
+    contactos:{nombre:"Contactos", grupo:"Trabajo", desc:"El contacto ya existe. Lo nuevo es guardar destinos reutilizables para sus pedidos.",
+      actual:contactos,
+      propuesta:contactos + `<div class="props-contacto"><h3>Direcciones de Elena Ruiz</h3>${filas(["Casa · Quito","Principal"],["Local · Quito","Alternativa"],["Pedidos registrados","2"])}</div>`,
+      nuevo:["Guardar varias direcciones por contacto, identificarlas con una etiqueta y marcar una como principal.","Seleccionar una dirección al crear el pedido y guardar el destino en el pedido."], prueba:"Elegir una dirección alternativa al crear un envío y conservarla en el pedido aunque luego cambie la ficha.", duda:"Confirmar qué campos de dirección se necesitan en el primer piloto."},
+    inventario:{nombre:"Inventario", grupo:"Trabajo", desc:"Catálogo operativo para el equipo. No es el catálogo de solo lectura del asistente del issue #2.",
+      actual:"<p>No existe una pantalla de Inventario ni un registro de existencias. El agente puede tener conocimiento de productos, pero eso no es un saldo de stock.</p>",
+      propuesta:tabla(["Producto / SKU","Precio","Stock / mínimo"],[["Taladro ½″<br>HER-104","USD 49,90","3 / 3 · Bajo"],["Disco de corte<br>ABR-041","USD 2,60","12 / 4"]])+`<form class="ejemplo" id="movimiento"><label for="cantidad">Simular salida de taladros</label><input id="cantidad" type="number" min="0.001" max="3" step="0.001" value="1" required><button class="accion" type="submit">Previsualizar movimiento</button><p id="saldo" role="status"></p></form>`,
+      nuevo:["Alta y edición de productos: SKU único por negocio, unidad, precio, IVA, categoría, descripción, foto, existencias y mínimo.","Registrar entradas, salidas y ajustes con cantidad, motivo, autor y saldo resultante.","Guardar el cambio de stock y su movimiento juntos; al vender o registrar un pedido, descontar las unidades una sola vez."], prueba:"Crear un producto, registrar una venta y verificar el saldo y el movimiento desde otro dispositivo.", duda:"Confirmar el momento del descuento, qué ocurre al cancelar y si se permite stock negativo. El ejemplo solo previsualiza salidas hasta el saldo."},
+    pedidos:{nombre:"Pedidos", grupo:"Trabajo", desc:"Seguimiento de venta, despacho y cobro. La agenda de citas no reemplaza esta pantalla.",
+      actual:"<p>El Pipeline organiza prospectos; no existe la ficha de pedido de venta o de envío.</p>",
+      propuesta:filas(["Pedido #104 · Mateo","Preparando"],["Destino · Casa, Quito","Envío"],["Taladro ½″ × 1","USD 49,90"],["Abono / saldo","USD 20,00 / 29,90"],["Siguiente paso","Imprimir etiqueta"]) + `<p class="nota">Acciones propuestas: cambiar estado de entrega, registrar abono y abrir un recordatorio en WhatsApp.</p>`,
+      nuevo:["Crear un pedido con productos, cantidades y destino; imprimir etiquetas con los datos guardados.","Manejar entrega: pendiente, preparando, en camino y entregado.","Manejar pago: pendiente, abono o completo. Programar el recordatorio de cobro y abrirlo por wa.me, sin envío automático en esta fase."], prueba:"Registrar un pedido con abono, comprobar el saldo e imprimir su etiqueta; el recordatorio debe abrir el texto correcto.", duda:"Acordar cuándo se considera venta y quién puede cambiar el estado de pago frente al estado de despacho."},
+    promociones:{nombre:"Promociones", grupo:"Trabajo", desc:"Los descuentos son reglas del negocio; no son plantillas de mensaje.",
+      actual:"<p>FerryChat permite gestionar plantillas. No hay reglas de descuento ni conteo de usos por código.</p>",
+      propuesta:filas(["HERR15 · Herramientas seleccionadas","15 % · Activa"],["ENVIO5 · Todos los productos","USD 5 · Inactiva"],["Usos de HERR15","3"]),
+      nuevo:["Crear un código único por negocio, con descuento porcentual o por importe.","Elegir si aplica a todos los productos o solo a ciertos SKU; activar y desactivar.","Contabilizar el uso cuando se aplica el código activo."], prueba:"Aplicar un código válido aumenta el contador una vez; un código inactivo no se aplica.", duda:"Confirmar si habrá un máximo de usos, compatibilidad entre promociones y la política ante cancelaciones."},
+    campanas:{nombre:"Mensajes masivos", grupo:"Trabajo", desc:"El issue propone registrar campañas y abrir mensajes manualmente, no automatizar envíos.",
+      actual:"<p>Hay Bandeja, plantillas y respuestas rápidas. No hay una pantalla de campañas masivas.</p>",
+      propuesta:filas(["Clientes frecuentes · Oferta de julio","4 destinatarios · Ejemplo"],["Mensaje preparado","Abrir WhatsApp manualmente"],["Historial de campaña","Registro interno"]),
+      nuevo:["Elegir un segmento, preparar el mensaje y registrar destinatarios y fecha.","Usar enlaces wa.me por destinatario. No afirmar que se entregó un mensaje solo porque se abrió el enlace."], prueba:"La lista de destinatarios se conserva y cada enlace prepara el texto para el contacto correcto.", duda:"Definir segmentos y qué estado puede confirmarse manualmente; no incluir envíos programados reales."},
+    guia:{nombre:"Guía de inicio", grupo:"Agente", desc:"Se conserva la guía que orienta al propietario al abrir la instancia.",
+      actual:filas(["Perfil del agente","Configurar"],["WhatsApp","Conectar"],["Agente externo","Opcional"]),
+      propuesta:filas(["Guía para el propietario","Sin cambio solicitado"]),
+      nuevo:["El issue #3 no pide rehacer la guía de inicio."], prueba:"El propietario sigue pudiendo abrir la guía después de incorporar las nuevas áreas."},
+    agente:{nombre:"Agente", grupo:"Agente", desc:"Se conserva la configuración del asistente de FerryChat.",
+      actual:filas(["Perfil del agente","Configuración"],["Base de conocimiento","Preguntas y respuestas"]),
+      propuesta:filas(["Perfil del agente","Sin cambio solicitado"],["Base de conocimiento","Sin cambio solicitado"]),
+      nuevo:["El issue #3 no pide rediseñar el agente ni conectar una IA nueva. El uso del catálogo por el asistente pertenece al issue #2."],prueba:"La incorporación de las nuevas áreas no elimina el acceso al perfil ni a la base de conocimiento."},
+    lab:{nombre:"Laboratorio", grupo:"Agente", desc:"FerryChat ya cuenta con corridas y resultados del Laboratorio.",
+      actual:filas(["Evaluación de atención","Corrida de ejemplo"],["Resultados","Ver detalle"]),
+      propuesta:filas(["Evaluación de atención","Corrida de ejemplo"],["Evaluaciones y opciones de la demo","Revisar compatibilidad"]),
+      nuevo:["El issue pide conservar evaluaciones y opciones del Laboratorio de la demo. No describe un rediseño del flujo existente."], prueba:"Comprobar qué datos históricos pueden importarse sin alterar las corridas actuales.", duda:"Definir si se deben importar opciones con criterios y ejemplos cuando no existe un campo equivalente."},
+    resultados:{nombre:"Resultados", grupo:"", desc:"Los indicadores del CRM se mantienen tal como están.",
+      actual:filas(["Ventas","Pipeline"],["Agente","Atención"]),
+      propuesta:filas(["Ventas","Sin nuevo reporte requerido"],["Agente","Sin nuevo reporte requerido"]),
+      nuevo:["El issue #3 no pide crear un tablero de inventario o de costos de IA."],prueba:"No introducir aquí indicadores que el issue no define."},
+    equipo:{nombre:"Ajustes / Equipo", grupo:"Cuenta", desc:"Comparar el alta de equipo actual con la invitación y los permisos solicitados.",
+      actual:filas(["Alta inicial","Primer propietario"],["Equipo","Cuenta con contraseña temporal"],["Recuperación de contraseña","Sin correo"]),
+      propuesta:filas(["Alta de miembros","Invitar por correo"],["Inicio de sesión","Aceptar invitación / Recuperar contraseña"],["Administración","Ajustes y equipo"],["Asesoría","Operación + Bandeja, Pipeline y Laboratorio"],["Despacho","Inventario, Envíos y Contactos"]),
+      nuevo:["Aceptar invitación y definir contraseña; recuperar el acceso por correo; el issue pide sin alta pública.","Permisos de administración, asesoría y despacho. El acceso debe restringirse también al operar los datos, no solo ocultar menús.","Si una persona pertenece a varios negocios, elegir el negocio activo; el alta de negocios queda bajo control de plataforma."], prueba:"Un no invitado no se registra, despacho no puede leer datos de ventas y un negocio suspendido pierde el acceso.", duda:"El selector aplica solo si se admite acceso a varios negocios. Aquí se registra la necesidad sin decidir cómo implementarla."},
+    importar:{nombre:"Importar datos", grupo:"Migración", desc:"Recuperar lo que el piloto haya guardado en la demo anterior.",
+      actual:"<p>FerryChat tiene importación de contactos; no equivale a recuperar todas las colecciones de la demo.</p>",
+      propuesta:filas(["Datos detectados · Ejemplo","14 productos / 3 pedidos"],["Destino","Negocio activo"],["Revisión previa","Por validar"]),
+      nuevo:["Un botón lee los datos anteriores desde el navegador y los importa al negocio seleccionado. Incluye colecciones operativas y configuración según sus equivalencias.","Las preferencias locales del dispositivo (tema e impresoras) se quedan en el navegador. Los datos de ejemplo solo se cargan en el negocio Demo."], prueba:"Importar la demo desde el navegador donde se usó y comprobar productos, pedidos, contactos y relaciones en otro dispositivo.", duda:"Definir qué hacer con duplicados, datos inválidos y una importación interrumpida. La revisión previa es una propuesta de UX."}
+  };
+  const ruta = ["bandeja","pipeline","contactos","guia","agente","lab","resultados","equipo"];
+  const privacidad = {
+    bandeja:["Mensajes, notas, archivos, audio, borradores y producto ofrecido pueden revelar datos de la persona. Solo el equipo autorizado ve el hilo; la nota interna nunca sale por WhatsApp ni se incluye en el contexto del asistente.","Probar que un rol sin acceso no encuentre el hilo por búsqueda ni pueda abrir adjuntos. Revisar qué copia un reenvío y en qué dispositivo quedan los borradores."],
+    pipeline:["Prospectos, saldos y recordatorios son información comercial vinculada a personas. Limitarla a ventas y administración; evitar números de tarjeta o referencias bancarias completas en notas. No exponer saldos al equipo de despacho si no los necesita.","Comprobar que despacho no pueda leer ni editar el lead o sus notas de cobro al acceder a un pedido."],
+    contactos:["Guardar solo nombre, medio de contacto y direcciones necesarios para atender o entregar. Evitar exigir cédula sin justificación. Permitir corregir o quitar direcciones y distinguirlas de los destinos ya usados en pedidos legítimos.","Verificar que otro negocio no pueda consultar la ficha ni direcciones. Corregir una dirección no debe modificar un pedido histórico."],
+    inventario:["SKU y precio son datos del negocio. El historial identifica a quien ajustó stock y las fotos podrían incluir personas, documentos o ubicación. Restringir ajustes y acceso al historial; usar fotos del producto, evitar datos personales en motivos y quitar metadatos de ubicación cuando sea posible.","Un usuario de otro negocio no puede abrir la foto ni el historial mediante un enlace directo."],
+    pedidos:["El destino contiene nombre, teléfono y dirección; los pagos incluyen importes y saldos. Mostrar a despacho lo necesario para entregar, sin notas de cobro. Imprimir solo los datos necesarios en etiquetas y no guardar tarjetas ni credenciales.","Verificar que una etiqueta no incluya saldo ni notas internas, y que el recordatorio no se abra para un destinatario equivocado."],
+    promociones:["El código no tiene por qué identificar a nadie. Conservar el contador agregado; mostrar quién usó una promoción solo cuando la operación lo requiera y bajo permisos. No convertir el historial de promociones en un perfil de cliente por defecto.","Validar que el conteo no revele una lista de compradores a personas no autorizadas."],
+    campanas:["El segmento, la lista y el texto pueden revelar datos y hábitos de compra. Revisar la autorización aplicable, excluir bajas y limitar exportaciones. Con wa.me, el número y el texto preparados salen hacia WhatsApp: evitar saldos, direcciones u otros datos privados en campañas.","Probar que una baja quede fuera del segmento y que nunca se exponga una lista de destinatarios a otro cliente."],
+    guia:["Sin datos nuevos solicitados. Usar ejemplos ficticios durante la guía o las capturas del piloto.","Comprobar que pantallas de ejemplo y documentación no incluyan contactos reales."],
+    agente:["El issue #3 no amplía el contexto de IA. Si luego se enlaza el catálogo, compartir solo los campos necesarios del producto, no direcciones, abonos ni notas internas.","Verificar que el asistente no reciba datos de despacho o de pago por agregar un pedido."],
+    lab:["Las evaluaciones pueden contener ejemplos de clientes. Usar datos ficticios o eliminar identificadores antes de trasladar muestras y limitar quién accede a ellas.","Revisar los ejemplos importados para encontrar teléfonos, direcciones, nombres y otros identificadores que no se necesiten."],
+    resultados:["No se solicitan informes nuevos. Mantener los indicadores agregados y evitar incluir contactos, direcciones o textos privados en análisis que no los necesitan.","Si se comparte un resumen de resultados, verificar que no identifique a clientes por defecto."],
+    equipo:["Correo, nombre, rol e invitación son datos de la cuenta. Las invitaciones y enlaces de recuperación deben caducar y ser de un solo uso; no guardar contraseñas en claro ni confirmar a terceros si un correo existe. Al desactivar roles o cuentas, revocar acceso y sesiones.","Intentar reutilizar una invitación y operar con una sesión revocada. Probar aislamiento entre negocios si se habilita el selector."],
+    importar:["La demo puede tener nombres, teléfonos, pedidos, notas y configuraciones viejas. Mostrar qué se va a copiar y a qué negocio, exigir confirmación del operador autorizado, excluir tokens y no guardar registros completos de filas con error.","Importar una muestra con duplicados y un token antiguo: aislar errores, evitar dobles altas y comprobar que no se copia ni se muestra el secreto."],
+  };
+  const propuestos = ["inventario","pedidos","promociones","campanas"];
+  const orden = ["bandeja","pipeline","contactos",...propuestos,"guia","agente","lab","resultados","equipo","importar"];
+  const iconos = {
+    bandeja:"M4 5h16l2 9v5H2v-5z M2 14h6l2 2h4l2-2h6",
+    pipeline:"M3 4h18v16H3z M8 8v8m4-8v5m4-5v8",
+    contactos:"M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2m1-17a4 4 0 0 1 0 8m5 9v-2a5 5 0 0 0-3-4",
+    inventario:"m12 3 9 5v8l-9 5-9-5V8z M3 8l9 5 9-5m-9 5v8",
+    pedidos:"M3 5h18v12H3zM3 17h18m-14 0v3m10-3v3M7 9h10",
+    promociones:"M4 4h8l8 8-8 8-8-8z M8 8h.01",
+    campanas:"M3 10h5l11-5v14L8 14H3z M8 14l2 6",
+    guia:"m3 6 1.5 1.5L7 4m3 2h11M3 12l1.5 1.5L7 10m3 2h11m-18 6 1.5 1.5L7 16m3 2h11",
+    agente:"m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z",
+    lab:"M9 3h6m-5 0v7l-6 8a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-8V3m-6 12h8",
+    resultados:"M3 3v18h18M8 16v-4m5 4V8m5 8V5",
+    equipo:"M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-8 0v6"
+  };
+  const enlaces = (ids,actual,iconosSolo=false) => ids.map(id => {
+    const nombre = areas[id].nombre;
+    const texto = iconosSolo ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${iconos[id]}"/></svg>` : nombre;
+    const divisor = iconosSolo && ["guia","resultados"].includes(id) ? "<hr>" : "";
+    return `${divisor}<a href="#${id}" data-id="${id}" ${id===actual?'aria-current="page"':""} ${iconosSolo?`aria-label="${nombre}" title="${nombre}"`:""}>${texto}</a>`;
+  }).join("");
+  const capturas = {
+    bandeja:"Bandeja de FerryChat: buscador y lista a la izquierda, hilo y compositor a la derecha.",
+    contactos:"Contactos de FerryChat: acciones, filtros y filas con avatar, etapa y datos de contacto.",
+    pipeline:"Pipeline de FerryChat: tablero de etapas con tarjetas de prospectos.",
+  };
+  function interfazPropuesta(id) {
+    if (id === "bandeja") return `<div class="anclaje-chat"><button class="control-propuesta" id="abrir-producto" type="button" aria-expanded="false" aria-controls="producto-chat">Producto ofrecido</button><div id="producto-chat" class="detalle-producto" hidden><strong>Pintura vinílica blanca</strong><p>19 L · SKU PIN-019</p></div></div>`;
+    const contacto = id === "contactos";
+    const titulo = contacto ? "Editar contacto" : "Detalle del trato";
+    const cuerpo = contacto
+      ? `<p><strong>Don Chuy Aguilar</strong> <span class="chip">Cliente</span></p><div class="bloque-ficha"><h4>Direcciones de envío</h4><div id="direcciones-demo">${filas(["Casa · Av. de ejemplo 120","Principal"],["Local · Calle de ejemplo 45","Alternativa"])}</div><button class="control-propuesta destacado" id="agregar-direccion" aria-expanded="false" aria-controls="form-direccion" type="button">Agregar dirección</button><form id="form-direccion" hidden><div class="campos-demo"><label>Etiqueta <input name="etiqueta" required maxlength="35" placeholder="Ej. Bodega"></label><label>Dirección <input name="direccion" required maxlength="70" placeholder="Usa una dirección ficticia"></label><button class="control-propuesta destacado" type="submit">Agregar a la maqueta</button></div></form><p class="nota" id="estado-direccion" role="status">Los cambios no se guardan.</p></div>`
+      : `<p><strong>Jorge Castillo</strong> <span class="chip">Nuevo</span></p><div class="bloque-ficha"><h4>Pedido y cobro</h4><label class="campos-demo">Pedido relacionado<select id="pedido-trato"><option value="104">#104 · Preparando</option><option value="ninguno">Sin pedido asociado</option></select></label><div id="saldo-trato">${filas(["Abono","USD 20,00"],["Saldo","USD 29,90"],["Recordatorio de cobro","Pendiente"])}</div><p class="nota" id="estado-pedido" role="status">Vinculación simulada.</p></div>`;
+    return `<button class="control-propuesta reabrir" id="abrir-ficha" type="button" aria-controls="ficha-propuesta" hidden>${titulo}</button><aside class="cajon-propuesto" id="ficha-propuesta" aria-labelledby="titulo-ficha"><header><h3 id="titulo-ficha">${titulo}</h3><button class="control-propuesta" id="cerrar-ficha" type="button" aria-label="Cerrar ficha propuesta">Cerrar</button></header>${cuerpo}</aside>`;
+  }
+  function vistaFiel(area, id, propuesta) {
+    if (!Object.hasOwn(capturas,id)) return propuesta ? area.propuesta : area.actual;
+    const alt = capturas[id];
+    const imagen = `./recursos/${id}-orca.png`;
+    if (propuesta) return `<figure class="referencia"><div class="escena"><img class="captura-app" src="${imagen}" width="916" height="972" alt="${alt}">${interfazPropuesta(id)}</div><figcaption class="aviso-app">Prototipo: el control nuevo funciona sobre la referencia visual. Los controles de la captura de fondo no son interactivos.</figcaption></figure>`;
+    const referencia = `<figure class="referencia"><a href="${imagen}" aria-label="Abrir captura original de ${area.nombre}"><img class="captura-app" src="${imagen}" width="916" height="972" alt="${alt}"></a><figcaption class="aviso-app">Captura original de Orca · datos ficticios · <a href="${imagen}">ver a tamaño original</a>. Los controles de la captura no son interactivos.</figcaption></figure>`;
+    return referencia;
+  }
+  function mostrar() {
+    const hash = location.hash.slice(1);
+    const id = Object.hasOwn(areas,hash) ? hash : "bandeja";
+    const area = areas[id];
+    const propuesta = document.querySelector("[name=modo]:checked").value === "propuesta";
+    const menu = propuesta ? orden.filter(k=>k!=="importar") : ruta;
+    $("riel").innerHTML = `<span class="marca" aria-hidden="true">F</span>${enlaces(menu,id,true)}`;
+    $("movil").innerHTML = enlaces(menu,id);
+    $("areas").innerHTML = enlaces(orden,id);
+    $("cabecera").innerHTML = `<p class="kicker">${area.grupo || "Seguimiento"}</p><h2>${area.nombre}</h2><p class="subtitulo">${area.desc}</p>`;
+    $("vista").innerHTML = `<h2 id="titulo-vista">${propuesta?"Vista propuesta":"FerryChat actual"}</h2><p class="muted">${Object.hasOwn(capturas,id)?propuesta?"Prueba el cambio dentro de la pantalla.":"Pantalla real de FerryChat, sin redibujar.":"Representación de referencia, no una captura de la aplicación."}</p><div class="vista">${vistaFiel(area,id,propuesta)}</div>`;
+    const [dato,control] = privacidad[id];
+    $("requisitos").innerHTML = `<h2 id="titulo-requisitos">Qué pide el issue</h2><ul>${area.nuevo.map(x=>`<li>${x}</li>`).join("")}</ul><h3>Criterio de aceptación</h3><p class="muted">${area.prueba}</p>${area.duda?`<h3>Por definir</h3><p class="muted">${area.duda}</p>`:""}${propuesta?`<section class="privacidad" aria-labelledby="titulo-privacidad"><h3 id="titulo-privacidad">Privacidad de datos</h3><p>${dato}</p><p><strong>Cómo verificar:</strong> ${control}</p></section>`:""}`;
+    $("revision").hidden = !propuesta;
+    function alternar(boton, destino) {
+      $(boton)?.addEventListener("click",()=>{
+        $(destino).hidden = !$(destino).hidden;
+        $(boton).setAttribute("aria-expanded", String(!$(destino).hidden));
+      });
+    }
+    alternar("abrir-producto","producto-chat");
+    alternar("agregar-direccion","form-direccion");
+    $("cerrar-ficha")?.addEventListener("click",()=>{ $("ficha-propuesta").hidden = true; $("abrir-ficha").hidden = false; $("abrir-ficha").focus(); });
+    $("abrir-ficha")?.addEventListener("click",()=>{ $("ficha-propuesta").hidden = false; $("abrir-ficha").hidden = true; $("cerrar-ficha").focus(); });
+    $("form-direccion")?.addEventListener("submit", evento=>{
+      evento.preventDefault();
+      const datos = new FormData(evento.currentTarget);
+      const etiqueta = String(datos.get("etiqueta")).trim();
+      const direccion = String(datos.get("direccion")).trim();
+      if (!etiqueta || !direccion) { $("estado-direccion").textContent = "Completa ambos campos."; return; }
+      const fila = document.createElement("div");
+      fila.className = "fila";
+      fila.textContent = `${etiqueta} · ${direccion}`;
+      $("direcciones-demo").append(fila);
+      $("estado-direccion").textContent = "Dirección añadida solo a la maqueta.";
+      evento.currentTarget.reset();
+    });
+    $("pedido-trato")?.addEventListener("change",evento=>{
+      const asociado = evento.target.value === "104";
+      $("saldo-trato").hidden = !asociado;
+      $("estado-pedido").textContent = asociado ? "Pedido #104 vinculado en la maqueta." : "Trato sin pedido en la maqueta.";
+    });
+    $("modo-chat")?.addEventListener("change",evento=>{
+      const nota = evento.target.value === "nota";
+      $("etiqueta-chat").textContent = nota ? "Nota interna (simulada)" : "Respuesta al cliente (simulada)";
+      $("texto-chat").value = "";
+      $("ayuda-chat").textContent = nota ? "Solo la ve el equipo autorizado. No se envía al cliente ni al agente. La maqueta no guarda nada." : "Emojis, adjuntar archivos, grabar audio, respuestas rápidas y borradores. Nada se envía ni se guarda en esta maqueta.";
+    });
+    $("movimiento")?.addEventListener("submit",evento=>{
+      evento.preventDefault();
+      const cantidad = $("cantidad").valueAsNumber;
+      $("saldo").textContent = `Salida: ${cantidad.toLocaleString("es")} · Quedarían ${(3-cantidad).toLocaleString("es")} unidades. No se guardó ningún movimiento.`;
+    });
+  }
+  $("modos").addEventListener("change",mostrar);
+  document.addEventListener("click",evento=>{
+    const enlace = evento.target.closest("a[data-id]");
+    if (!enlace || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
+    $("menu-movil").open = false;
+    if (!ruta.includes(enlace.dataset.id)) document.querySelector('[name=modo][value=propuesta]').checked = true;
+    if (location.hash === enlace.hash) { mostrar(); $("cabecera").focus(); }
+  });
+  window.addEventListener("hashchange",()=>{ mostrar(); $("cabecera").focus(); });
+  if (new URLSearchParams(location.search).get("modo") === "propuesta") document.querySelector('[name=modo][value=propuesta]').checked = true;
+  mostrar();
+</script>
+</body>
+</html>
