@@ -13,6 +13,7 @@ import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusChip } from "@/components/ui/status-chip";
+import { Select } from "@/components/ui/select";
 import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
@@ -405,14 +406,13 @@ export function ConversationList({
                 {stages.length > 0 && (
                   <label className="block space-y-1">
                     <span className="kicker text-text-3">Etapa</span>
-                    <select
+                    <Select
                       value={stage}
                       onChange={(e) => setStage(e.target.value)}
                       aria-label="Filtrar por etapa del embudo"
-                      className={cn(
-                        "w-full rounded-md border border-border-strong bg-background px-2 py-1.5 text-[13px]",
-                        FOCO_SEPARADO
-                      )}
+                      size="chip"
+                      variant="chip"
+                      className="w-full"
                     >
                       <option value="all">Toda etapa</option>
                       {stages.map((s) => (
@@ -420,7 +420,7 @@ export function ConversationList({
                           {s}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                 )}
                 {/* Como antes: sin ninguna, la casilla no aparece (salvo que esté marcada). */}

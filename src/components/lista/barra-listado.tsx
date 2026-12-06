@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
 
 /**
  * 080 — Barra de búsqueda de los listados (Pedidos, Inventario).
@@ -123,16 +124,17 @@ export function BarraListado({
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
         {fecha}
-        <select
+        <Select
           aria-label={etiquetaFiltro}
           value={filtro}
           onChange={(e) => onFiltro(e.target.value)}
-          className="h-[34px] max-w-full rounded-md border border-input bg-background px-2.5 text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
+          size="sm"
+          className="max-w-full"
         >
           {filtros.map((o) => (
             <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
           ))}
-        </select>
+        </Select>
         <p role="status" aria-live="polite" className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
           {conteo.visibles} de {conteo.total}
         </p>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import {
   OPCIONES_FILTRO_FECHA,
   fechaISOHoy,
@@ -19,10 +20,6 @@ import {
  * El popover se ancla a la izquierda en pantallas estrechas y a la derecha en
  * las anchas, para no salirse nunca del viewport.
  */
-
-const ESTILO_SELECT =
-  "h-[34px] max-w-full rounded-md border border-input bg-background px-2.5 text-[13px] font-semibold text-foreground " +
-  "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
 
 const ESTILO_FECHA =
   "h-9 w-full rounded-md border border-input bg-background px-2 text-[13px] text-foreground " +
@@ -108,7 +105,7 @@ export function FiltroFechaSelector({
 
   return (
     <div className="relative min-w-0">
-      <select
+      <Select
         aria-label="Filtrar por fecha"
         value={valor.tipo}
         // Un `<select>` en la misma opción no dispara `change`: el clic reabre
@@ -117,7 +114,8 @@ export function FiltroFechaSelector({
           if (valor.tipo === "personalizado") setAbierto(true);
         }}
         onChange={(e) => cambiarTipo(e.target.value)}
-        className={ESTILO_SELECT}
+        size="sm"
+        className="max-w-full"
       >
         {OPCIONES_FILTRO_FECHA.map((o) => (
           <option key={o.valor} value={o.valor}>
@@ -125,7 +123,7 @@ export function FiltroFechaSelector({
             {o.valor === "personalizado" && resumen ? ` · ${resumen}` : ""}
           </option>
         ))}
-      </select>
+      </Select>
 
       {abierto && valor.tipo === "personalizado" && (
         <div

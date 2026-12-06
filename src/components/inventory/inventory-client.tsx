@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { ETIQUETA_ESTADO_DE_STOCK, estadoDeStock, type EstadoDeStock } from "@/lib/inventario";
@@ -403,10 +404,10 @@ export function InventoryClient({ currency }: { currency: string }) {
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       <label className="text-xs text-text-2">Motivo
-                        <select value={motivo} disabled={saving} onChange={(e) => setMotivo(e.target.value)}
-                          className="mt-1 flex h-8 w-full rounded-md border border-input bg-background px-2 text-[13px] focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:opacity-50">
+                        <Select value={motivo} disabled={saving} onChange={(e) => setMotivo(e.target.value)}
+                          size="xs" className="mt-1">
                           {MOTIVOS_AJUSTE[modo].map((m) => <option key={m} value={m}>{m}</option>)}
-                        </select>
+                        </Select>
                       </label>
                       <label className="text-xs text-text-2">Nota (opcional)
                         <Input className="mt-1 h-8 text-[13px]" maxLength={200} value={nota} disabled={saving}
