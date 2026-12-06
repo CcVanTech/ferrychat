@@ -37,6 +37,15 @@ describe("barra lateral agrupada", () => {
     expect(trabajo!.items.at(-1)!.href).toBe("/bookings");
   });
 
+  it("PEDIDOS añade Inventario y Pedidos solo con la bandera encendida", () => {
+    expect(appNavGroups({ role: "member" }).flatMap((g) => g.items.map((i) => i.href)))
+      .not.toContain("/orders");
+    expect(appNavGroups({ pedidos: true, role: "member" }).flatMap((g) => g.items.map((i) => i.href)))
+      .toContain("/inventory");
+    expect(appNavGroups({ pedidos: true, role: "member" }).flatMap((g) => g.items.map((i) => i.href)))
+      .toContain("/orders");
+  });
+
   it("la guía de inicio abre el grupo Agente solo para quien configura", () => {
     for (const role of ["owner", "admin"]) {
       const agente = appNavGroups({ role })[1]!;
