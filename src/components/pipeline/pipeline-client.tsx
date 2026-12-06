@@ -15,7 +15,7 @@ import {
 } from "@dnd-kit/core";
 import { MessageSquareText, Settings2, Trophy, XCircle } from "lucide-react";
 import type { LossReason, PriorityValue, StageDto } from "@/lib/types";
-import { DEFAULT_CURRENCY, formatMoneyCents, sumable } from "@/lib/money";
+import { DEFAULT_CURRENCY, formatMoneyCents, isCurrency, sumable } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,7 @@ export function PipelineClient() {
       leads: BoardLead[];
       currency?: string;
     };
-    if (data.currency) setCurrency(data.currency);
+    if (isCurrency(data.currency)) setCurrency(data.currency);
     setStages(data.stages);
     setLeads(data.leads);
   }, []);
