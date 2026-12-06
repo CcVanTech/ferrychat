@@ -1,0 +1,283 @@
+import { z } from "zod";
+import { parseCsv } from "@/lib/contact-import";
+import { parseMoneyToCents } from "@/lib/money";
+
+/**
+ * 080 — Exportar e importar el catálogo de inventario en CSV: la parte PURA.
+ * La usan el servidor (que decide y escribe) y el diálogo (límites del archivo).
+ *
+ * Decisión: la importación es una CARGA DE CATÁLOGO, no un movimiento de stock.
+ * La columna `existencia` solo vale como existencia INICIAL de un SKU nuevo y
+ * no crea movimiento; en un SKU que ya existe se ignora (se avisa en la fila),
+ * porque cambiar su existencia sin movimiento rompería la trazabilidad.
+ * La existencia de lo existente solo cambia con ajustes.
+ */
+
+export const IMPORT_INVENTARIO_MAX_FILAS = 5000;
+export const IMPORT_INVENTARIO_MAX_BYTES = 1_000_000;
+
+/* ───────────── Exportar ───────────── */
+
+export const CABECERA_CATALOGO = [
+  "sku", "nombre", "unidad", "precio", "iva_puntos_base", "existencia", "minimo", "activo", "actualizado",
+] as const;
+export const CABECERA_MOVIMIENTOS = [
+  "fecha", "articulo", "sku", "tipo", "delta", "saldo", "motivo", "usuario",
+] as const;
+
+/**
+ * Una celda de texto. Una celda que empieza con `= + - @` (o tab/CR) la
+ * interpretaría Excel como fórmula: se antepone `'`. Los números (columnas
+ * numéricas) no pasan por aquí, así que un delta negativo sale intacto.
+ */
+export function celdaTexto(valor: string): string {
+  const seguro = /^[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
+  return /[",;\r\n]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
+}
+
+export function filaCsv(celdas: Array<string | number | boolean | null | undefined>): string {
+  return celdas.map((c) => {
+    if (c === null || c === undefined) return "";
+    if (typeof c === "number") return String(c);
+    if (typeof c === "boolean") return c ? "si" : "no";
+    return celdaTexto(c);
+  }).join(",");
+}
+
+/** BOM al inicio: Excel abre UTF-8 con acentos solo si lo ve. `parseCsv` lo ignora. */
+export function armarCsv(cabecera: readonly string[], filas: string[]): string {
+  return `﻿${[cabecera.join(","), ...filas].join("\r\n")}\r\n`;
+}
+
+/** El precio sale en unidades mayores con dos decimales ("125.50"): lo que `parseMoneyToCents` lee de vuelta. */
+export const precioDeCentavos = (cents: number): string => (cents / 100).toFixed(2);
+
+export type ArticuloCsv = {
+  sku: string; name: string; unit: string; priceMinor: number; taxRateBps: number | null;
+  stock: number; minimumStock: number; active: boolean; updatedAt: Date | string;
+};
+
+export function catalogoACsv(items: ArticuloCsv[]): string {
+  return armarCsv(CABECERA_CATALOGO, items.map((i) => filaCsv([
+    i.sku, i.name, i.unit, precioDeCentavos(i.priceMinor), i.taxRateBps,
+    i.stock, i.minimumStock, i.active, new Date(i.updatedAt).toISOString(),
+  ])));
+}
+
+export type MovimientoCsv = {
+  createdAt: Date | string; itemName: string; itemSku: string; kind: string;
+  quantityDelta: number; stockAfter: number; reason: string; actor: string | null;
+};
+
+export function movimientosACsv(rows: MovimientoCsv[]): string {
+  return armarCsv(CABECERA_MOVIMIENTOS, rows.map((m) => filaCsv([
+    new Date(m.createdAt).toISOString(), m.itemName, m.itemSku, m.kind,
+    m.quantityDelta, m.stockAfter, m.reason, m.actor,
+  ])));
+}
+
+export const nombreArchivoConFecha = (base: string, ahora = new Date()): string =>
+  `${base}-${ahora.toISOString().slice(0, 10)}.csv`;
+
+/* ───────────── Importar: lectura ───────────── */
+
+/** Mayúsculas/minúsculas y espacios sobrantes no distinguen un SKU de otro al comparar. */
+export const normalizarSku = (raw: string): string => raw.replace(/\s+/g, " ").trim();
+export const claveSku = (raw: string): string => normalizarSku(raw).toLowerCase();
+
+const plano = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/[\s-]+/g, "_");
+
+const ALIAS = {
+  sku: ["sku", "codigo", "clave"],
+  name: ["nombre", "name", "producto", "articulo", "descripcion"],
+  unit: ["unidad", "unit"],
+  price: ["precio", "price"],
+  tax: ["iva_puntos_base", "iva_bps", "iva", "impuesto"],
+  stock: ["existencia", "stock", "cantidad"],
+  minimum: ["minimo", "stock_minimo", "min"],
+  active: ["activo", "active", "estado"],
+} as const;
+type Campo = keyof typeof ALIAS;
+
+export type FilaCruda = { linea: number; valores: Partial<Record<Campo, string>> };
+
+export type LecturaCsv =
+  | { ok: true; filas: FilaCruda[]; columnas: Campo[] }
+  | { ok: false; error: string };
+
+export function leerCsvInventario(texto: string): LecturaCsv {
+  if (!texto.trim()) return { ok: false, error: "El archivo está vacío." };
+  const tabla = parseCsv(texto);
+  if (tabla.length === 0) return { ok: false, error: "El archivo está vacío." };
+  const cabecera = tabla[0]!.map(plano);
+  const indice = {} as Partial<Record<Campo, number>>;
+  for (const campo of Object.keys(ALIAS) as Campo[]) {
+    const i = cabecera.findIndex((c) => (ALIAS[campo] as readonly string[]).includes(c));
+    if (i >= 0) indice[campo] = i;
+  }
+  const faltan = (["sku", "name", "price"] as const).filter((c) => indice[c] === undefined);
+  if (faltan.length) {
+    const nombres = { sku: "sku", name: "nombre", price: "precio" } as const;
+    return { ok: false, error: `Faltan columnas obligatorias en la primera fila: ${faltan.map((c) => nombres[c]).join(", ")}.` };
+  }
+  const cuerpo = tabla.slice(1);
+  if (cuerpo.length === 0) return { ok: false, error: "El archivo solo trae la cabecera, sin artículos." };
+  if (cuerpo.length > IMPORT_INVENTARIO_MAX_FILAS) {
+    return { ok: false, error: `El archivo trae ${cuerpo.length} filas; el máximo por importación es ${IMPORT_INVENTARIO_MAX_FILAS}.` };
+  }
+  const filas = cuerpo.map((r, n): FilaCruda => {
+    const valores: FilaCruda["valores"] = {};
+    for (const [campo, i] of Object.entries(indice) as [Campo, number][]) valores[campo] = (r[i] ?? "").trim();
+    return { linea: n + 2, valores };
+  });
+  return { ok: true, filas, columnas: Object.keys(indice) as Campo[] };
+}
+
+/* ───────────── Importar: validación ───────────── */
+
+export type DatosArticulo = {
+  sku: string; name: string; unit: string; priceMinor: number; taxRateBps: number | null;
+  stock: number; minimumStock: number; active: boolean;
+};
+/** Lo que una fila dice: solo los campos que la fila trae con valor. */
+export type CamposFila = Partial<Omit<DatosArticulo, "sku">> & { sku: string };
+
+const entero = (max: number) => z.number().int().min(0).max(max);
+const esquemaFila = z.object({
+  sku: z.string().min(1, "falta el SKU").max(80, "SKU de más de 80 caracteres"),
+  name: z.string().min(1).max(160, "nombre de más de 160 caracteres").optional(),
+  unit: z.string().min(1).max(32, "unidad de más de 32 caracteres").optional(),
+  priceMinor: z.number().int().min(0, "precio negativo").max(Number.MAX_SAFE_INTEGER).optional(),
+  taxRateBps: z.number().int().min(0).max(10_000, "IVA fuera de 0–10000 puntos base").nullable().optional(),
+  stock: entero(2_000_000_000).optional(),
+  minimumStock: entero(2_000_000_000).optional(),
+  active: z.boolean().optional(),
+}).strict();
+
+const SI = new Set(["si", "sí", "1", "true", "yes", "activo", "s"]);
+const NO = new Set(["no", "0", "false", "inactivo", "n"]);
+
+/** Texto de celda a campos tipados; el motivo si una celda no se entiende. */
+export function interpretarFila(fila: FilaCruda): { ok: true; campos: CamposFila } | { ok: false; error: string } {
+  const v = fila.valores;
+  const crudo: Record<string, unknown> = { sku: normalizarSku(v.sku ?? "") };
+  if (v.name) crudo.name = v.name.replace(/\s+/g, " ").trim();
+  if (v.unit) crudo.unit = v.unit.trim();
+  if (v.price) {
+    if (!/\d/.test(v.price)) return { ok: false, error: `precio ilegible: «${v.price}»` };
+    const c = parseMoneyToCents(v.price);
+    if (c === null) return { ok: false, error: `precio ilegible: «${v.price}»` };
+    crudo.priceMinor = c;
+  }
+  const enteroDe = (campo: "tax" | "stock" | "minimum", etiqueta: string): number | undefined | { error: string } => {
+    const t = v[campo];
+    if (!t) return undefined;
+    if (!/^\d+$/.test(t)) return { error: `${etiqueta} debe ser un entero: «${t}»` };
+    return Number(t);
+  };
+  for (const [campo, destino, etiqueta] of [
+    ["tax", "taxRateBps", "IVA (puntos base)"], ["stock", "stock", "existencia"], ["minimum", "minimumStock", "mínimo"],
+  ] as const) {
+    const n = enteroDe(campo, etiqueta);
+    if (typeof n === "object") return { ok: false, error: n.error };
+    if (n !== undefined) crudo[destino] = n;
+  }
+  if (v.active) {
+    const t = v.active.toLowerCase();
+    if (SI.has(t)) crudo.active = true;
+    else if (NO.has(t)) crudo.active = false;
+    else return { ok: false, error: `activo debe ser si/no: «${v.active}»` };
+  }
+  const parsed = esquemaFila.safeParse(crudo);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues.map((i) => i.message).join("; ") };
+  }
+  return { ok: true, campos: parsed.data };
+}
+
+/* ───────────── Importar: decisión ───────────── */
+
+export type Accion = "crear" | "actualizar" | "omitir" | "error";
+export type Cambio = { campo: string; actual: string | number | boolean | null; nuevo: string | number | boolean | null };
+export type FilaPlan = {
+  linea: number; sku: string; accion: Accion; cambios: Cambio[]; error?: string;
+  /** Por qué se omite, o qué parte de la fila se ignoró. */
+  aviso?: string;
+  /** Solo en crear/actualizar: lo que se escribe. */
+  datos?: DatosArticulo;
+  /** Solo en actualizar: id del artículo existente. */
+  itemId?: string;
+};
+export type ResumenPlan = { nuevas: number; actualizan: number; omitidas: number; invalidas: number; filas: number };
+export type ArticuloActual = DatosArticulo & { id: string };
+
+const ETIQUETA: Record<string, string> = {
+  name: "nombre", unit: "unidad", priceMinor: "precio", taxRateBps: "iva_puntos_base",
+  minimumStock: "mínimo", active: "activo",
+};
+const CAMPOS_ACTUALIZABLES = ["name", "unit", "priceMinor", "taxRateBps", "minimumStock", "active"] as const;
+
+/**
+ * Decide qué hace cada fila. `existentes` se indexa por `claveSku`.
+ * `actualizarExistentes: false` deja las filas de SKU existente en «omitir»
+ * (la vista previa las propone como «actualizar» pasando `true`).
+ */
+export function planificarImportacion(
+  filas: FilaCruda[],
+  existentes: Map<string, ArticuloActual>,
+  opciones: { actualizarExistentes: boolean }
+): { filas: FilaPlan[]; resumen: ResumenPlan } {
+  const vistos = new Map<string, number>();
+  const plan = filas.map((fila): FilaPlan => {
+    const sku = normalizarSku(fila.valores.sku ?? "");
+    const base = { linea: fila.linea, sku, cambios: [] as Cambio[] };
+    const leida = interpretarFila(fila);
+    if (!leida.ok) return { ...base, accion: "error", error: leida.error };
+    const clave = claveSku(sku);
+    const previa = vistos.get(clave);
+    if (previa !== undefined) {
+      return { ...base, accion: "error", error: `SKU repetido en el archivo (ya aparece en la fila ${previa})` };
+    }
+    vistos.set(clave, fila.linea);
+    const c = leida.campos;
+    const actual = existentes.get(clave);
+    if (!actual) {
+      if (c.name === undefined) return { ...base, accion: "error", error: "falta el nombre" };
+      if (c.priceMinor === undefined) return { ...base, accion: "error", error: "falta el precio" };
+      const datos: DatosArticulo = {
+        sku, name: c.name, unit: c.unit ?? "pieza", priceMinor: c.priceMinor,
+        taxRateBps: c.taxRateBps ?? null, stock: c.stock ?? 0, minimumStock: c.minimumStock ?? 0, active: c.active ?? true,
+      };
+      return { ...base, accion: "crear", datos, cambios: [
+        { campo: "nombre", actual: null, nuevo: datos.name },
+        { campo: "precio", actual: null, nuevo: datos.priceMinor },
+        { campo: "existencia", actual: null, nuevo: datos.stock },
+      ] };
+    }
+    const cambios: Cambio[] = [];
+    for (const k of CAMPOS_ACTUALIZABLES) {
+      const nuevo = c[k];
+      if (nuevo !== undefined && nuevo !== actual[k]) cambios.push({ campo: ETIQUETA[k]!, actual: actual[k], nuevo });
+    }
+    const ignoraStock = c.stock !== undefined && c.stock !== actual.stock;
+    const aviso = ignoraStock ? "la existencia del archivo se ignora en un SKU existente (cámbiala con un ajuste)" : undefined;
+    if (cambios.length === 0) return { ...base, sku: actual.sku, accion: "omitir", aviso: aviso ?? "sin cambios" };
+    if (!opciones.actualizarExistentes) {
+      return { ...base, sku: actual.sku, accion: "omitir", cambios, aviso: "SKU existente: se omite sin «actualizar existentes»" };
+    }
+    const { id: itemId, ...previo } = actual;
+    const datos: DatosArticulo = { ...previo };
+    for (const k of CAMPOS_ACTUALIZABLES) {
+      const nuevo = c[k];
+      if (nuevo !== undefined) (datos as Record<string, unknown>)[k] = nuevo;
+    }
+    return { ...base, sku: actual.sku, accion: "actualizar", cambios, datos, itemId, aviso };
+  });
+  return { filas: plan, resumen: resumirPlan(plan) };
+}
+
+export function resumirPlan(plan: FilaPlan[]): ResumenPlan {
+  const n = (a: Accion) => plan.filter((f) => f.accion === a).length;
+  return { nuevas: n("crear"), actualizan: n("actualizar"), omitidas: n("omitir"), invalidas: n("error"), filas: plan.length };
+}

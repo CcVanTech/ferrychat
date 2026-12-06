@@ -1,0 +1,73 @@
+/**
+ * 080 — Búsqueda y filtro de los listados de Pedidos e Inventario.
+ *
+ * Puro: el componente decide qué textos y qué estado tiene cada fila; aquí solo
+ * se compara. La búsqueda ignora mayúsculas y acentos («maria» encuentra
+ * «María») y exige que cada término aparezca en algún texto de la fila.
+ */
+
+export const FILTRO_TODOS = "todos";
+
+export function normalizarBusqueda(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export function filtrarListado<T>(
+  items: readonly T[],
+  opciones: {
+    texto: string;
+    filtro: string;
+    textosDe: (item: T) => readonly string[];
+    filtroDe: (item: T) => string;
+  }
+): T[] {
+  const terminos = normalizarBusqueda(opciones.texto).split(/\s+/).filter(Boolean);
+  const conFiltro = opciones.filtro !== FILTRO_TODOS && opciones.filtro !== "";
+  return items.filter((item) => {
+    if (conFiltro && opciones.filtroDe(item) !== opciones.filtro) return false;
+    if (terminos.length === 0) return true;
+    const pajar = opciones
+      .textosDe(item)
+      .map(normalizarBusqueda)
+      .join("\n");
+    return terminos.every((t) => pajar.includes(t));
+  });
+}
+
+/** Cuántas filas hay por valor de filtro (para rotular las opciones). */
+export function contarPorFiltro<T>(
+  items: readonly T[],
+  filtroDe: (item: T) => string
+): Record<string, number> {
+  const cuentas: Record<string, number> = {};
+  for (const item of items) {
+    const k = filtroDe(item);
+    cuentas[k] = (cuentas[k] ?? 0) + 1;
+  }
+  return cuentas;
+}
+
+/** `#pedido=ord_1` → `ord_1`; vacío o de otra clave → `null`. Nunca lanza. */
+export function leerParametroHash(hash: string, clave: string): string | null {
+  const crudo = hash.startsWith("#") ? hash.slice(1) : hash;
+  for (const par of crudo.split("&")) {
+    const i = par.indexOf("=");
+    if (i < 0 || par.slice(0, i) !== clave) continue;
+    try {
+      const valor = decodeURIComponent(par.slice(i + 1)).trim();
+      return valor === "" ? null : valor;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** El hash para abrir `id` (o `""` para cerrar y dejar la pantalla limpia). */
+export function hashDeDetalle(clave: string, id: string | null): string {
+  return id ? `#${clave}=${encodeURIComponent(id)}` : "";
+}

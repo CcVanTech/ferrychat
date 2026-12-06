@@ -1,0 +1,54 @@
+import { withAuth, apiError, parseBody } from "@/lib/api";
+import { z } from "zod";
+import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
+import { and, desc, eq } from "drizzle-orm";
+import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
+import { createDraftOrder } from "@/server/orders/service";
+import { getBranding } from "@/server/branding";
+
+export const dynamic = "force-dynamic";
+
+const draftSchema = z.object({
+  contactId: z.string().min(1),
+  conversationId: z.string().min(1).optional(),
+  deliveryAddress: z.string().trim().max(1000).optional(),
+  lines: z.array(z.object({
+    inventoryItemId: z.string().min(1),
+    quantity: z.number().int().positive().max(100_000),
+  })).min(1).max(100),
+}).strict();
+
+export const GET = withAuth(async (session, request: Request) => {
+  if (!pedidosEnabled()) return pedidosDisabledResponse();
+  const contactId = new URL(request.url).searchParams.get("contactId");
+  if (contactId !== null && !z.string().min(1).safeParse(contactId).success) {
+    return apiError(422, "invalid_query", "contactId inválido");
+  }
+  const orders = await getDb().select({
+    order: schema.customerOrder,
+    contactName: schema.contact.name,
+  }).from(schema.customerOrder)
+    .innerJoin(schema.contact, and(
+      eq(schema.customerOrder.contactId, schema.contact.id),
+      eq(schema.customerOrder.organizationId, schema.contact.organizationId)
+    ))
+    .where(scoped(schema.customerOrder.organizationId, session.organizationId,
+      contactId ? eq(schema.customerOrder.contactId, contactId) : undefined))
+    .orderBy(desc(schema.customerOrder.createdAt));
+  return Response.json({ orders: orders.map(({ order, contactName }) => ({ ...order, contactName })) });
+});
+
+export const POST = withAuth(async (session, request: Request) => {
+  if (!pedidosEnabled()) return pedidosDisabledResponse();
+  const parsed = await parseBody(request, draftSchema);
+  if (!parsed.ok) return parsed.response;
+  const { currency } = await getBranding(session.organizationId);
+  const order = await createDraftOrder({
+    ...parsed.data,
+    organizationId: session.organizationId,
+    currency,
+  });
+  if (!order) return apiError(422, "invalid_order", "Contacto, conversación o artículos inválidos");
+  return Response.json({ order }, { status: 201 });
+});
