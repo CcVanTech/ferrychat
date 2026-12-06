@@ -1,0 +1,580 @@
+#!/usr/bin/env node
+/**
+ * Pruebas de integración de Pedidos e Inventario (080) contra un Postgres
+ * aislado con las migraciones aplicadas.
+ *
+ * Un solo arnés, tres suites, elegidas con `--suite`:
+ *   orders       concurrencia, idempotencia, rollback, cancelación, entrega,
+ *                reapertura y aislamiento por organización
+ *   movimientos  paginación numerada (offset), empates y filtros
+ *   import       vista previa, importación CSV, respaldos y exportación
+ *   all          las tres, en ese orden (default)
+ *
+ * Uso:
+ *   ORDERS_TEST_DATABASE_URL=postgres://... pnpm test:pedidos:postgres
+ *   pnpm test:pedidos:postgres --suite=orders
+ *   pnpm test:pedidos:postgres --suite=import --db=postgres://...
+ *   pnpm test:pedidos:postgres --list
+ *
+ * A propósito NO cae a `DATABASE_URL`: una suite que altera tablas y borra
+ * datos no debe apuntar por accidente a la base de desarrollo.
+ */
+import assert from "node:assert/strict";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { asc, eq, inArray, sql } from "drizzle-orm";
+import * as schema from "../src/lib/db/schema.ts";
+import { newId } from "../src/lib/db/ids.ts";
+
+const SUITES = {
+  orders: "Pedidos: concurrencia, idempotencia, rollback, cancelación, entrega y reapertura",
+  movimientos: "Movimientos: paginación numerada, empates y filtros",
+  import: "Inventario: importación CSV, respaldos y exportación",
+};
+
+const argv = process.argv.slice(2);
+
+function valorDe(nombre) {
+  const conIgual = argv.find((arg) => arg.startsWith(`--${nombre}=`));
+  if (conIgual) return conIgual.slice(nombre.length + 3);
+  const indice = argv.indexOf(`--${nombre}`);
+  return indice >= 0 ? argv[indice + 1] : undefined;
+}
+
+function ayuda() {
+  console.log(`
+Pruebas de Pedidos e Inventario contra Postgres aislado
+
+  --suite=<${Object.keys(SUITES).join("|")}|all>   suite a correr (default: all)
+  --db=<url>                                base aislada (o ORDERS_TEST_DATABASE_URL)
+  --list                                    lista las suites y sale
+  -h, --help                                esta ayuda
+
+Suites:`);
+  for (const [nombre, descripcion] of Object.entries(SUITES)) {
+    console.log(`  ${nombre.padEnd(13)} ${descripcion}`);
+  }
+  console.log();
+}
+
+if (argv.includes("-h") || argv.includes("--help") || argv.includes("--list")) {
+  ayuda();
+  process.exit(0);
+}
+
+const suite = valorDe("suite") ?? "all";
+if (suite !== "all" && !(suite in SUITES)) {
+  console.error(`Suite desconocida: ${suite}. Usa ${Object.keys(SUITES).join(", ")} o all.`);
+  process.exit(1);
+}
+
+const dbUrl = valorDe("db") ?? process.env.ORDERS_TEST_DATABASE_URL;
+if (!dbUrl) {
+  console.error(
+    "Falta la base aislada. Pasa --db=<url> o define ORDERS_TEST_DATABASE_URL.\n" +
+      "No se usa DATABASE_URL a propósito: estas suites crean fixtures y borran datos."
+  );
+  process.exit(1);
+}
+
+process.env.DATABASE_URL = dbUrl;
+process.env.APP_BASE_URL ??= "http://localhost:3000";
+process.env.BETTER_AUTH_SECRET ??= "orders-test-secret-123456789";
+process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
+process.env.META_WEBHOOK_VERIFY_TOKEN ??= "orders-test";
+process.env.META_GRAPH_API_VERSION ??= "v25.0";
+
+const pg = postgres(dbUrl, { max: 4, connection: { TimeZone: "UTC" } });
+const db = drizzle(pg, { schema });
+
+// Los módulos se cargan después de fijar DATABASE_URL; `getEnv()` es perezoso,
+// pero el orden mantiene el arnés a prueba de cambios de inicialización.
+const servicio = await import("@/server/orders/service");
+const { listarMovimientos } = await import("@/server/orders/movimientos");
+const csv = await import("@/server/orders/inventario-csv");
+
+// ─────────────────────────────────────────────────────────────────────────
+// orders
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteOrders() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const userId = newId("member");
+  const contactId = newId("contact");
+  const otherContactId = newId("contact");
+  const actorId = `u_${userId}`;
+  const orgName = "Orders integration";
+
+  const item = async (sku, stock, priceMinor = 1000, id = newId("inventoryItem")) => {
+    await db.insert(schema.inventoryItem).values({
+      id, organizationId: org1, sku, name: sku, unit: "pieza",
+      priceMinor, taxRateBps: 1600, stock, minimumStock: 0,
+    });
+    return id;
+  };
+  const order = (lines, owner = org1) =>
+    servicio.createDraftOrder({
+      organizationId: owner,
+      contactId: owner === org1 ? contactId : otherContactId,
+      currency: "MXN", lines,
+    });
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: orgName, slug: `${org1}-qa` },
+      { id: org2, name: `${orgName} other`, slug: `${org2}-qa` },
+    ]);
+    await db.insert(schema.user).values({
+      id: actorId, name: "QA", email: `${org1}@orders.invalid`,
+    });
+    await db.insert(schema.contact).values([
+      { id: contactId, organizationId: org1, waIdentity: `${org1}-contact`, name: "Cliente QA" },
+      { id: otherContactId, organizationId: org2, waIdentity: `${org2}-contact`, name: "Otro QA" },
+    ]);
+
+    const inStock = await item("STOCK3", 3, 1000, "sku_aaa_stock3");
+    const first = await order([{ inventoryItemId: inStock, quantity: 2 }]);
+    const second = await order([{ inventoryItemId: inStock, quantity: 2 }]);
+    assert.ok(first && second);
+    const race = await Promise.all([
+      servicio.confirmOrder({ organizationId: org1, orderId: first.id, actorUserId: actorId }),
+      servicio.confirmOrder({ organizationId: org1, orderId: second.id, actorUserId: actorId }),
+    ]);
+    assert.equal(race.filter((result) => result.ok && result.changed).length, 1);
+    assert.equal(race.filter((result) => !result.ok && result.reason === "insufficient_stock").length, 1);
+    const [stockAfterRace] = await db.select().from(schema.inventoryItem).where(
+      eq(schema.inventoryItem.id, inStock)
+    );
+    assert.equal(stockAfterRace.stock, 1);
+    const accepted = race[0].ok ? first : second;
+    const repeated = await servicio.confirmOrder({ organizationId: org1, orderId: accepted.id, actorUserId: actorId });
+    assert.deepEqual(repeated, { ok: true, orderId: accepted.id, changed: false });
+    const confirms = await db.select().from(schema.inventoryMovement).where(
+      eq(schema.inventoryMovement.orderId, accepted.id)
+    );
+    assert.equal(confirms.length, 1);
+    const orderEvents = await db.select().from(schema.orderStatusEvent).where(
+      eq(schema.orderStatusEvent.orderId, accepted.id)
+    );
+    assert.equal(orderEvents.length, 1);
+
+    const otherItem = await item("EMPTY", 0, 1000, "sku_zzz_empty");
+    const atomic = await order([
+      { inventoryItemId: inStock, quantity: 1 },
+      { inventoryItemId: otherItem, quantity: 1 },
+    ]);
+    assert.ok(atomic);
+    const failed = await servicio.confirmOrder({ organizationId: org1, orderId: atomic.id, actorUserId: actorId });
+    assert.deepEqual(failed, { ok: false, reason: "insufficient_stock" });
+    const [stillOne] = await db.select().from(schema.inventoryItem).where(
+      eq(schema.inventoryItem.id, inStock)
+    );
+    assert.equal(stillOne.stock, 1, "el rollback debe restaurar el artículo descontado primero");
+
+    const cancellable = await order([{ inventoryItemId: inStock, quantity: 1 }]);
+    assert.ok(cancellable);
+    assert.equal((await servicio.confirmOrder({ organizationId: org1, orderId: cancellable.id, actorUserId: actorId })).ok, true);
+    assert.equal((await servicio.cancelOrder({ organizationId: org1, orderId: cancellable.id, actorUserId: actorId })).changed, true);
+    assert.equal((await servicio.cancelOrder({ organizationId: org1, orderId: cancellable.id, actorUserId: actorId })).changed, false);
+    const [restored] = await db.select().from(schema.inventoryItem).where(
+      eq(schema.inventoryItem.id, inStock)
+    );
+    assert.equal(restored.stock, 1);
+    const reversals = await db.select().from(schema.inventoryMovement).where(
+      eq(schema.inventoryMovement.orderId, cancellable.id)
+    );
+    assert.equal(reversals.length, 2, "un descuento y una reposición, sin duplicados");
+    const adjustment = await servicio.adjustInventory({
+      organizationId: org1, itemId: inStock, delta: 2, reason: "Conteo físico",
+      actorUserId: actorId, idempotencyKey: "qa-ajuste-01",
+    });
+    assert.equal(adjustment.stock, 3);
+    assert.deepEqual(await servicio.adjustInventory({
+      organizationId: org1, itemId: inStock, delta: 2, reason: "Conteo físico",
+      actorUserId: actorId, idempotencyKey: "qa-ajuste-01",
+    }), { stock: 3 });
+    assert.equal(await servicio.adjustInventory({
+      organizationId: org1, itemId: inStock, delta: -9, reason: "No puede quedar negativo",
+      actorUserId: actorId, idempotencyKey: "qa-ajuste-02",
+    }), null);
+    const delivered = await order([{ inventoryItemId: inStock, quantity: 1 }]);
+    assert.ok(delivered);
+    await servicio.confirmOrder({ organizationId: org1, orderId: delivered.id, actorUserId: actorId });
+    await servicio.transitionOrder({ organizationId: org1, orderId: delivered.id, to: "preparando" });
+    await servicio.transitionOrder({ organizationId: org1, orderId: delivered.id, to: "entregado" });
+    const deliveryHistory = await db.select().from(schema.orderStatusEvent).where(
+      eq(schema.orderStatusEvent.orderId, delivered.id)
+    );
+    assert.deepEqual(deliveryHistory.map((event) => event.toStatus), ["confirmado", "preparando", "entregado"]);
+    assert.deepEqual(await servicio.cancelOrder({ organizationId: org1, orderId: delivered.id, actorUserId: actorId }), {
+      ok: false, reason: "invalid_state",
+    });
+
+    // Reabrir como borrador: solo desde cancelado, sin tocar stock, con historial.
+    const stockOf = async () => (await db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, inStock)))[0].stock;
+    assert.deepEqual(await servicio.reopenOrder({ organizationId: org1, orderId: delivered.id, actorUserId: actorId }), {
+      ok: false, reason: "invalid_state",
+    }, "un entregado no se reabre");
+    assert.deepEqual(await servicio.reopenOrder({ organizationId: org1, orderId: "no-existe", actorUserId: actorId }), {
+      ok: false, reason: "not_found",
+    });
+    assert.deepEqual(await servicio.reopenOrder({ organizationId: org2, orderId: cancellable.id, actorUserId: actorId }), {
+      ok: false, reason: "not_found",
+    }, "otro negocio no reabre");
+    const reopenable = await order([{ inventoryItemId: inStock, quantity: 1 }]);
+    assert.ok(reopenable);
+    assert.equal((await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).ok, false, "un borrador no se reabre");
+    await servicio.confirmOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId });
+    assert.equal((await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).ok, false, "un confirmado no se reabre");
+    const before = await stockOf();
+    await servicio.cancelOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId });
+    const afterCancel = await stockOf();
+    assert.equal(afterCancel, before + 1, "cancelar repone");
+    const movementCount = async () =>
+      (await db.select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, reopenable.id))).length;
+    const movementsBefore = await movementCount();
+    assert.deepEqual(await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId }),
+      { ok: true, orderId: reopenable.id, changed: true });
+    assert.equal(await stockOf(), afterCancel, "reabrir no mueve stock");
+    assert.equal(await movementCount(), movementsBefore, "reabrir no crea movimientos");
+    assert.equal((await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).ok, false, "reabrir dos veces falla");
+    // Segundo ciclo: confirmar descuenta de nuevo y volver a cancelar repone sin chocar con las llaves previas.
+    assert.equal((await servicio.confirmOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).changed, true);
+    assert.equal(await stockOf(), afterCancel - 1, "confirmar tras reabrir vuelve a descontar");
+    assert.equal((await servicio.cancelOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).changed, true);
+    assert.equal(await stockOf(), afterCancel, "segundo cancelar repone");
+    const reopenHistory = await db.select().from(schema.orderStatusEvent)
+      .where(eq(schema.orderStatusEvent.orderId, reopenable.id)).orderBy(asc(schema.orderStatusEvent.occurredAt));
+    assert.deepEqual(reopenHistory.map((e) => `${e.fromStatus}>${e.toStatus}`),
+      ["borrador>confirmado", "confirmado>cancelado", "cancelado>borrador", "borrador>confirmado", "confirmado>cancelado"]);
+    const reopenEvent = reopenHistory.find((e) => e.toStatus === "borrador");
+    assert.equal(reopenEvent.actorUserId, actorId);
+    assert.ok(reopenEvent.occurredAt instanceof Date);
+
+    const crossTenant = await servicio.createDraftOrder({
+      organizationId: org2, contactId, currency: "MXN",
+      lines: [{ inventoryItemId: inStock, quantity: 1 }],
+    });
+    assert.equal(crossTenant, null, "un contacto de otro negocio no se acepta");
+    const foreignItemId = newId("inventoryItem");
+    await db.insert(schema.inventoryItem).values({
+      id: foreignItemId, organizationId: org2, sku: "FOREIGN", name: "No visible",
+      unit: "pieza", priceMinor: 1, stock: 5, minimumStock: 0,
+    });
+    assert.equal(await servicio.createDraftOrder({
+      organizationId: org1, contactId, currency: "MXN",
+      lines: [{ inventoryItemId: foreignItemId, quantity: 1 }],
+    }), null, "un artículo de otra organización no se agrega");
+    assert.deepEqual(await servicio.confirmOrder({ organizationId: org2, orderId: accepted.id, actorUserId: actorId }), {
+      ok: false, reason: "not_found",
+    });
+  } finally {
+    await db.delete(schema.inventoryMovement).where(inArray(schema.inventoryMovement.organizationId, [org1, org2])).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, [org1, org2])).catch(() => {});
+    await db.delete(schema.user).where(eq(schema.user.id, actorId)).catch(() => {});
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// movimientos
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteMovimientos() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const itemA = newId("inventoryItem");
+  const itemB = newId("inventoryItem");
+  const itemC = newId("inventoryItem");
+  const contactId = newId("contact");
+  const orderId = newId("customerOrder");
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Mov", slug: `${org1}-qa` }, { id: org2, name: "Mov2", slug: `${org2}-qa` },
+    ]);
+    const base = { unit: "pieza", priceMinor: 100, taxRateBps: null, stock: 1000, minimumStock: 0 };
+    await db.insert(schema.inventoryItem).values([
+      { id: itemA, organizationId: org1, sku: "SKU-ALFA", name: "Artículo Alfa", ...base },
+      { id: itemB, organizationId: org1, sku: "SKU-BETA", name: "Artículo Beta", ...base },
+      { id: itemC, organizationId: org2, sku: "SKU-GAMMA", name: "Artículo Gamma", ...base },
+    ]);
+    await db.insert(schema.contact).values({
+      id: contactId, organizationId: org1, waIdentity: `${org1}-contact`, name: "Cliente QA",
+    });
+    await db.insert(schema.customerOrder).values({
+      id: orderId, organizationId: org1, contactId, currency: "MXN",
+    });
+    // 45 movimientos de org1 con marcas repetidas (empates) y microsegundos; 5 de org2.
+    const t0 = Date.parse("2026-12-01T10:00:00Z");
+    const filas = [];
+    for (let i = 0; i < 45; i++) {
+      filas.push({
+        id: newId("inventoryMovement"), organizationId: org1,
+        inventoryItemId: i % 3 === 0 ? itemB : itemA,
+        // Una fila con motivo y pedido propios para probar `q`.
+        orderId: i === 10 ? orderId : undefined,
+        kind: i % 5 === 0 ? "confirmacion" : "ajuste", quantityDelta: i % 2 ? 1 : -1,
+        stockAfter: 500, reason: i === 10 ? "Compra especial QA" : `m${i}`, idempotencyKey: `k${i}`,
+        createdAt: new Date(t0 + Math.floor(i / 4) * 1000), // grupos de 4 con la misma marca
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      filas.push({
+        id: newId("inventoryMovement"), organizationId: org2, inventoryItemId: itemC,
+        kind: "ajuste", quantityDelta: 1, stockAfter: 5, reason: "ajena", idempotencyKey: `o${i}`,
+        createdAt: new Date(t0),
+      });
+    }
+    await db.insert(schema.inventoryMovement).values(filas);
+
+    const pedir = (extra = {}) => listarMovimientos({ organizationId: org1, limite: 20, pagina: 1, ...extra });
+
+    async function recorrer(extra, limite) {
+      const ids = []; let paginas = 0;
+      const primera = await pedir({ ...extra, limite });
+      for (let p = 1; p <= primera.paginas; p++) {
+        const r = await pedir({ ...extra, limite, pagina: p });
+        assert.equal(r.pagina, p);
+        assert.equal(r.total, primera.total);
+        assert.ok(r.items.length <= limite);
+        ids.push(...r.items.map((m) => m.id));
+        paginas++;
+      }
+      return { ids, paginas, primera };
+    }
+
+    const todo = await recorrer({}, 20);
+    assert.equal(todo.ids.length, 45);
+    assert.equal(new Set(todo.ids).size, 45, "sin repetidos entre páginas");
+    assert.equal(todo.paginas, 3);
+    assert.equal(todo.primera.total, 45);
+    assert.equal(todo.primera.paginas, 3);
+    // Otro tamaño de página: mismo conjunto y orden pese a los empates de marca de tiempo.
+    assert.deepEqual((await recorrer({}, 7)).ids, todo.ids);
+    const completo = await pedir({ limite: 100 });
+    assert.deepEqual(completo.items.map((m) => m.id), todo.ids);
+    assert.equal(completo.paginas, 1);
+    for (let i = 1; i < completo.items.length; i++) {
+      assert.ok(completo.items[i - 1].createdAt >= completo.items[i].createdAt, "más reciente primero");
+    }
+    assert.ok(completo.items.every((m) => m.reason !== "ajena"), "aislamiento por organización");
+
+    // Última página: parcial (45 = 20 + 20 + 5).
+    const ultima = await pedir({ pagina: 3 });
+    assert.equal(ultima.items.length, 5);
+    // Fuera de rango cae a la última válida, sin error; ilegible o <1 cae a la primera.
+    const fuera = await pedir({ pagina: 999 });
+    assert.equal(fuera.pagina, 3);
+    assert.deepEqual(fuera.items.map((m) => m.id), ultima.items.map((m) => m.id));
+    assert.equal((await pedir({ pagina: 0 })).pagina, 1);
+    assert.equal((await pedir({ pagina: Number.NaN })).pagina, 1);
+
+    // Filtros: tipo, artículo, artículo de otra organización y lista vacía.
+    const soloB = await recorrer({ itemId: itemB }, 20);
+    assert.equal(soloB.ids.length, 15);
+    const conf = await pedir({ kind: "confirmacion", limite: 100 });
+    assert.equal(conf.total, 9);
+    assert.ok(conf.items.every((m) => m.kind === "confirmacion"));
+    const ajeno = await pedir({ itemId: itemC });
+    assert.deepEqual({ n: ajeno.items.length, total: ajeno.total, pagina: ajeno.pagina, paginas: ajeno.paginas },
+      { n: 0, total: 0, pagina: 1, paginas: 1 });
+    const vacio = await pedir({ pagina: 5, kind: "cancelacion", itemId: itemC });
+    assert.equal(vacio.items.length, 0);
+    assert.equal(vacio.pagina, 1);
+
+    // Búsqueda `q`: motivo, nombre y SKU del artículo, pedido y organización.
+    const porMotivo = await pedir({ q: "especial", limite: 100 });
+    assert.equal(porMotivo.total, 1);
+    assert.equal(porMotivo.items[0].reason, "Compra especial QA");
+    assert.equal(porMotivo.items[0].orderId, orderId);
+    const porPedido = await pedir({ q: orderId, limite: 100 });
+    assert.equal(porPedido.total, 1);
+    assert.equal(porPedido.items[0].reason, "Compra especial QA");
+    const porSku = await pedir({ q: "SKU-BETA", limite: 100 });
+    assert.equal(porSku.total, 15);
+    assert.ok(porSku.items.every((m) => m.inventoryItemId === itemB));
+    const porNombre = await pedir({ q: "Artículo Alfa", limite: 100 });
+    assert.equal(porNombre.total, 30);
+    assert.ok(porNombre.items.every((m) => m.inventoryItemId === itemA));
+    const ajenoQ = await pedir({ q: "SKU-GAMMA", limite: 100 });
+    assert.equal(ajenoQ.total, 0, "la búsqueda no cruza organizaciones");
+    const org2Q = await listarMovimientos({ organizationId: org2, limite: 100, pagina: 1, q: "SKU-GAMMA" });
+    assert.equal(org2Q.total, 5);
+    // Un comodín escrito por la persona se busca literal, no como `%`.
+    assert.equal((await pedir({ q: "%", limite: 100 })).total, 0);
+
+    // Rango: `desde` inclusivo, `hasta` exclusivo. Las marcas van de t0 a t0+11 s
+    // en grupos de 4; [5 s, 7 s) son los grupos de 5 s y 6 s → 8 filas.
+    const rango = await pedir({ desde: new Date(t0 + 5000), hasta: new Date(t0 + 7000), limite: 100 });
+    assert.equal(rango.total, 8);
+    assert.ok(rango.items.every((m) => {
+      const ms = m.createdAt.getTime();
+      return ms >= t0 + 5000 && ms < t0 + 7000;
+    }));
+    assert.equal((await pedir({ desde: new Date(t0 + 5000), limite: 100 })).total, 25, "desde incluye la frontera");
+    assert.equal((await pedir({ hasta: new Date(t0 + 2000), limite: 100 })).total, 8, "hasta excluye la frontera");
+    assert.equal((await pedir({ desde: new Date(t0 + 6000), hasta: new Date(t0 + 7000), limite: 100 })).total, 4);
+
+    // La exportación respeta los mismos filtros.
+    const exportQ = await csv.exportarMovimientosCsv({ organizationId: org1, q: "especial" });
+    assert.equal(exportQ.csv.trim().split("\r\n").length, 2, "cabecera + una fila");
+    assert.match(exportQ.csv, /Compra especial QA/);
+    const exportRango = await csv.exportarMovimientosCsv({
+      organizationId: org1, desde: new Date(t0 + 5000), hasta: new Date(t0 + 7000),
+    });
+    assert.equal(exportRango.csv.trim().split("\r\n").length, 9, "cabecera + ocho filas");
+    assert.ok(!exportRango.csv.includes("Compra especial QA"));
+  } finally {
+    await db.delete(schema.inventoryMovement).where(inArray(schema.inventoryMovement.organizationId, [org1, org2])).catch(() => {});
+    await db.delete(schema.customerOrder).where(inArray(schema.customerOrder.organizationId, [org1, org2])).catch(() => {});
+    await db.delete(schema.inventoryItem).where(inArray(schema.inventoryItem.organizationId, [org1, org2])).catch(() => {});
+    await db.delete(schema.contact).where(inArray(schema.contact.organizationId, [org1, org2])).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, [org1, org2])).catch(() => {});
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// import
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteImport() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const actorId = `u_${newId("member")}`;
+
+  const catalogo = (org) => db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.organizationId, org));
+  const movimientos = (org) => db.select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, org));
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Import QA", slug: `${org1}-qa` },
+      { id: org2, name: "Import QA otra", slug: `${org2}-qa` },
+    ]);
+    await db.insert(schema.user).values({ id: actorId, name: "QA", email: `${org1}@import.invalid` });
+    await db.insert(schema.inventoryItem).values([
+      { id: "sku_imp_a", organizationId: org1, sku: "EXI-1", name: "Existente", unit: "pieza", priceMinor: 1000, taxRateBps: 1600, stock: 5, minimumStock: 1 },
+      { id: "sku_imp_o", organizationId: org2, sku: "EXI-1", name: "De otra org", unit: "pieza", priceMinor: 777, stock: 9, minimumStock: 0 },
+    ]);
+    const textoCsv = [
+      "sku,nombre,precio,existencia",
+      "EXI-1,Existente renombrado,20.00,99",
+      "NUE-1,Nuevo uno,5.50,12",
+      "nue-1,Duplicado,1,1",
+      "ERR-1,Roto,abc,1",
+    ].join("\n");
+
+    // Vista previa: no escribe nada.
+    const vista = await csv.previsualizarImportacion(org1, textoCsv);
+    assert.ok(vista.ok);
+    assert.deepEqual(vista.resumen, { nuevas: 1, actualizan: 1, omitidas: 0, invalidas: 2, filas: 4 });
+    assert.equal((await catalogo(org1)).length, 1);
+    assert.equal((await db.select().from(schema.inventoryImportBackup)).filter((b) => b.organizationId === org1).length, 0);
+
+    // Sin actualizarExistentes: crea la nueva y omite la existente.
+    const sin = await csv.aplicarImportacion({ organizationId: org1, actorUserId: actorId, csv: textoCsv, actualizarExistentes: false });
+    assert.ok(sin.ok && sin.backupId);
+    assert.deepEqual(sin.resumen, { nuevas: 1, actualizan: 0, omitidas: 1, invalidas: 2, filas: 4 });
+    let items = await catalogo(org1);
+    assert.equal(items.length, 2);
+    const exi = items.find((i) => i.sku === "EXI-1");
+    assert.equal(exi.name, "Existente");
+    assert.equal(exi.priceMinor, 1000);
+    const nue = items.find((i) => i.sku === "NUE-1");
+    assert.equal(nue.stock, 12, "la existencia del CSV es inicial en un SKU nuevo");
+    assert.equal((await movimientos(org1)).length, 0, "importar no crea movimientos");
+
+    // El respaldo contiene el estado previo (solo EXI-1).
+    const [b1] = await db.select().from(schema.inventoryImportBackup).where(eq(schema.inventoryImportBackup.id, sin.backupId));
+    assert.deepEqual(b1.payload.map((i) => i.sku), ["EXI-1"]);
+    assert.equal(b1.payload[0].name, "Existente");
+
+    // Con actualizarExistentes: actualiza datos, conserva la existencia, respalda lo previo.
+    const con = await csv.aplicarImportacion({ organizationId: org1, actorUserId: actorId, csv: textoCsv, actualizarExistentes: true });
+    assert.ok(con.ok && con.backupId && con.backupId !== sin.backupId);
+    // NUE-1 ya existe y no cambia: cuenta como omitida («sin cambios»), no como nueva.
+    assert.deepEqual(con.resumen, { nuevas: 0, actualizan: 1, omitidas: 1, invalidas: 2, filas: 4 });
+    items = await catalogo(org1);
+    const exi2 = items.find((i) => i.sku === "EXI-1");
+    assert.equal(exi2.name, "Existente renombrado");
+    assert.equal(exi2.priceMinor, 2000);
+    assert.equal(exi2.stock, 5, "la existencia de un SKU existente no cambia por CSV");
+    assert.equal(items.length, 2);
+    assert.equal((await movimientos(org1)).length, 0);
+    const [b2] = await db.select().from(schema.inventoryImportBackup).where(eq(schema.inventoryImportBackup.id, con.backupId));
+    assert.equal(b2.payload.find((i) => i.sku === "EXI-1").name, "Existente", "el respaldo trae el estado previo");
+    assert.equal(b2.payload.length, 2);
+
+    // Respaldo como CSV: propio sí, de otra organización no.
+    const csvRespaldo = await csv.respaldoComoCsv(org1, con.backupId);
+    assert.match(csvRespaldo, /EXI-1,Existente,pieza,10\.00/);
+    assert.equal(await csv.respaldoComoCsv(org2, con.backupId), null);
+
+    // Aislamiento: la otra organización no cambió, y su SKU igual no se tocó.
+    const otra = await catalogo(org2);
+    assert.equal(otra.length, 1);
+    assert.deepEqual([otra[0].name, otra[0].priceMinor, otra[0].stock], ["De otra org", 777, 9]);
+    const exportOtra = await csv.exportarCatalogoCsv(org2);
+    assert.ok(exportOtra.includes("De otra org") && !exportOtra.includes("NUE-1"));
+
+    // Atomicidad: un error inesperado a mitad de escritura no deja nada (ni respaldo).
+    const antes = (await db.select().from(schema.inventoryImportBackup)).length;
+    await db.execute(sql`ALTER TABLE inventory_item ADD CONSTRAINT qa_no_boom CHECK (sku <> 'BOOM-2')`);
+    try {
+      const falla = csv.aplicarImportacion({
+        organizationId: org1, actorUserId: actorId, actualizarExistentes: true,
+        csv: "sku,nombre,precio\nOK-1,Bien,1\nBOOM-2,Mal,1\n",
+      });
+      await assert.rejects(falla);
+    } finally {
+      await db.execute(sql`ALTER TABLE inventory_item DROP CONSTRAINT qa_no_boom`);
+    }
+    assert.ok(!(await catalogo(org1)).some((i) => i.sku === "OK-1"), "nada a medias");
+    assert.equal((await db.select().from(schema.inventoryImportBackup)).length, antes, "sin respaldo huérfano");
+
+    // Sin nada válido: no escribe ni respalda.
+    const nada = await csv.aplicarImportacion({ organizationId: org1, actorUserId: actorId, csv: "sku,nombre,precio\nX,Y,zzz\n", actualizarExistentes: true });
+    assert.ok(nada.ok && nada.backupId === null);
+
+    // Exportar movimientos respeta tipo e itemId y la organización.
+    await db.insert(schema.inventoryMovement).values([
+      { id: newId("inventoryMovement"), organizationId: org1, inventoryItemId: "sku_imp_a", kind: "ajuste", quantityDelta: -2, stockAfter: 3, reason: "Merma", idempotencyKey: `${org1}-1`, actorUserId: actorId },
+      { id: newId("inventoryMovement"), organizationId: org1, inventoryItemId: "sku_imp_a", kind: "cancelacion", quantityDelta: 1, stockAfter: 4, reason: "Pedido", idempotencyKey: `${org1}-2` },
+      { id: newId("inventoryMovement"), organizationId: org2, inventoryItemId: "sku_imp_o", kind: "ajuste", quantityDelta: 4, stockAfter: 13, reason: "Otra", idempotencyKey: `${org2}-1` },
+    ]);
+    const todos = await csv.exportarMovimientosCsv({ organizationId: org1 });
+    assert.equal(todos.csv.trim().split("\r\n").length, 3);
+    assert.ok(!todos.csv.includes("Otra"));
+    const soloAjuste = await csv.exportarMovimientosCsv({ organizationId: org1, kind: "ajuste" });
+    assert.equal(soloAjuste.csv.trim().split("\r\n").length, 2);
+    assert.match(soloAjuste.csv, /EXI-1,ajuste,-2,3,Merma,QA/);
+    const porItem = await csv.exportarMovimientosCsv({ organizationId: org1, itemId: "sku_imp_o" });
+    assert.equal(porItem.csv.trim().split("\r\n").length, 1, "un artículo de otra organización no exporta nada");
+  } finally {
+    const orgs = [org1, org2];
+    await db.delete(schema.inventoryMovement).where(inArray(schema.inventoryMovement.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.inventoryImportBackup).where(inArray(schema.inventoryImportBackup.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.inventoryItem).where(inArray(schema.inventoryItem.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs)).catch(() => {});
+    await db.delete(schema.user).where(eq(schema.user.id, actorId)).catch(() => {});
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// runner
+// ─────────────────────────────────────────────────────────────────────────
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport };
+const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
+
+let fallas = 0;
+for (const nombre of elegidas) {
+  try {
+    await ejecutar[nombre]();
+    console.log(`✓ ${nombre}`);
+  } catch (error) {
+    fallas++;
+    console.error(`✗ ${nombre}`);
+    console.error(error);
+  }
+}
+
+await pg.end();
+// `getDb()` (el pool del servicio) mantiene el proceso vivo: salida explícita.
+process.exit(fallas > 0 ? 1 : 0);
