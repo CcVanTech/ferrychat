@@ -193,7 +193,7 @@ export function VistaConmutable<T>({
               aria-pressed={vista === opcion}
               onClick={() => cambiar(opcion)}
               className={cn(
-                "relative inline-flex h-[30px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-bold leading-none transition-colors motion-reduce:transition-none",
+                "relative inline-flex h-9 items-center md:h-[30px] justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-bold leading-none transition-colors motion-reduce:transition-none",
                 "after:absolute after:-inset-x-px after:-inset-y-[7px] after:content-['']",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
                 vista === opcion

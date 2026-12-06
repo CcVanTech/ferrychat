@@ -268,10 +268,10 @@ export function OrdersClient() {
           <Button size="sm" variant="outline" disabled={loading} onClick={() => setPendiente("borrador")}><RotateCcw className="mr-1.5 h-4 w-4" /> Reabrir como borrador</Button>
         ) : detail && status !== "entregado" ? (
           <>
-            {status === "borrador" && <Button size="sm" disabled={loading} onClick={() => void runAction("confirmar")}><Check className="mr-1.5 h-4 w-4" /> Confirmar y descontar stock</Button>}
-            {status === "confirmado" && <Button size="sm" disabled={loading} onClick={() => void runAction("preparando")}><Package className="mr-1.5 h-4 w-4" /> Marcar preparando</Button>}
-            {status === "preparando" && <Button size="sm" disabled={loading} onClick={() => void runAction("entregado")}><Truck className="mr-1.5 h-4 w-4" /> Marcar entregado</Button>}
-            <Button size="sm" variant="outline" disabled={loading} onClick={() => setPendiente("cancelado")}>Cancelar pedido</Button>
+            {status === "borrador" && <Button size="sm" className="min-h-9 md:min-h-8" disabled={loading} onClick={() => void runAction("confirmar")}><Check className="mr-1.5 h-4 w-4" /> Confirmar y descontar stock</Button>}
+            {status === "confirmado" && <Button size="sm" className="min-h-9 md:min-h-8" disabled={loading} onClick={() => void runAction("preparando")}><Package className="mr-1.5 h-4 w-4" /> Marcar preparando</Button>}
+            {status === "preparando" && <Button size="sm" className="min-h-9 md:min-h-8" disabled={loading} onClick={() => void runAction("entregado")}><Truck className="mr-1.5 h-4 w-4" /> Marcar entregado</Button>}
+            <Button size="sm" variant="destructive" className="min-h-9 md:min-h-8" disabled={loading} onClick={() => setPendiente("cancelado")}>Cancelar pedido</Button>
           </>
         ) : undefined}
       >

@@ -16,7 +16,7 @@ import { numerosDePagina } from "@/lib/movimientos-pagina";
  */
 
 const BOTON_PAGINA =
-  "inline-grid h-8 min-w-8 place-items-center rounded-md border px-2 text-[13px] font-semibold tabular-nums " +
+  "inline-grid h-9 md:h-8 min-w-8 place-items-center rounded-md border px-2 text-[13px] font-semibold tabular-nums " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:pointer-events-none disabled:opacity-40";
 
 export type SustantivoPaginacion = { singular: string; plural: string };

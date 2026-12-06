@@ -165,7 +165,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
   if (datos.total === 0) return <p className="text-sm text-text-3">Sin movimientos todavía.</p>;
   return (
     <div className="rounded-lg border bg-card">
-      <div className={cn(cargando && "opacity-60")}>
+      <div className={cn("hidden md:block", cargando && "opacity-60")}>
         <table className="w-full table-fixed text-[11px]">
           <colgroup>
             <col style={{ width: "26%" }} />
@@ -202,6 +202,25 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
           </tbody>
         </table>
       </div>
+      <ul className={cn("divide-y md:hidden", cargando && "opacity-60")}>
+        {datos.items.map((m) => (
+          <li key={m.id} className="flex items-start justify-between gap-3 px-3 py-2">
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">{ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}</p>
+              <time dateTime={m.createdAt} className="block font-mono text-[11px] tabular-nums text-text-3">
+                {fechaCortaRelativa(m.createdAt, ahora)}
+              </time>
+              {m.reason && (
+                <p className="truncate text-xs text-text-3" title={m.reason}>{m.reason}</p>
+              )}
+            </div>
+            <div className="flex-none text-right">
+              <Delta valor={m.quantityDelta} />
+              <p className="text-[11px] tabular-nums text-text-3">saldo {m.stockAfter}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
       <PiePaginacion total={datos.total} pagina={datos.pagina} paginas={datos.paginas} cargando={cargando}
         error={error} onIr={irA} onReintentar={recargar} className="rounded-b-lg" />
     </div>
