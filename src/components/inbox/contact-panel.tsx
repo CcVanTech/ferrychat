@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   Cable,
   Check,
+  ChevronDown,
   ChevronRight,
   Inbox,
   Package,
@@ -35,12 +36,14 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { clasesSelect } from "@/components/ui/select";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import { SelectorArticulo } from "./selector-articulo";
 
 type DuracionPausa = "1h" | "manana" | "indefinida";
 type PedidoPanelDto = { id: string; status: string; totalMinor: number; currency: string };
-type ArticuloPedidoDto = { id: string; sku: string; name: string; stock: number; active: boolean };
+type ArticuloPedidoDto = { id: string; sku: string; name: string; stock: number; unit: string; active: boolean };
 const PEDIDO_STATUS: Record<string, string> = {
   borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",
   entregado: "Entregado", cancelado: "Cancelado",
@@ -108,6 +111,8 @@ export function ContactPanel({
   const [orderFeedback, setOrderFeedback] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [orderLines, setOrderLines] = useState([{ inventoryItemId: "", quantity: "1" }]);
+  // Renglón cuyo artículo se está eligiendo en el buscador (null = cerrado).
+  const [pickerLine, setPickerLine] = useState<number | null>(null);
 
   const contactId = conversation.contact.id;
 
@@ -190,6 +195,7 @@ export function ContactPanel({
 
   async function openOrderForm() {
     setCreatingOrder((open) => !open);
+    setPickerLine(null);
     if (inventory.length) return;
     const response = await fetch("/api/inventory").catch(() => null);
     if (!response?.ok) {
@@ -233,6 +239,14 @@ export function ContactPanel({
     await loadOrders();
   }
 
+  function elegirArticulo(item: ArticuloPedidoDto) {
+    if (pickerLine === null) return;
+    setOrderLines((prev) =>
+      prev.map((l, i) => (i === pickerLine ? { ...l, inventoryItemId: item.id } : l))
+    );
+    setPickerLine(null);
+  }
+
   async function moveToStage(stageId: string) {
     if (!leadId || stageId === currentStageId) return;
     setCurrentStageId(stageId); // optimista
@@ -274,6 +288,18 @@ export function ContactPanel({
 
   const currentIndex = stages.findIndex((s) => s.id === currentStageId);
 
+  // Artículos que ya usan OTROS renglones: el buscador los deja fuera de la
+  // lista y los muestra en un resumen plegable. El del renglón en edición no
+  // entra, para que su valor actual siga visible y elegible.
+  const articulosEnOtrosRenglones = new Map<string, number>();
+  if (pickerLine !== null) {
+    orderLines.forEach((line, i) => {
+      if (line.inventoryItemId && i !== pickerLine) {
+        articulosEnOtrosRenglones.set(line.inventoryItemId, i + 1);
+      }
+    });
+  }
+
   return (
     <div className="flex h-full flex-col">
       {/* Por debajo de xl el panel flota (bg-popover, ver InboxClient): su
@@ -283,7 +309,7 @@ export function ContactPanel({
         <button
           onClick={onClose}
           aria-label="Ocultar panel"
-          className="rounded p-1 text-text-3 hover:bg-accent hover:text-foreground"
+          className="-mr-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-md text-text-3 transition-colors hover:bg-accent hover:text-foreground"
         >
           <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
         </button>
@@ -540,50 +566,51 @@ export function ContactPanel({
             )}
             {creatingOrder && (
               <form onSubmit={createOrder} className="mt-2 space-y-2 rounded-md border bg-card p-2.5">
-                {orderLines.map((line, index) => (
-                  <div key={index} className="flex gap-1.5">
-                    <select
-                      aria-label={`Artículo del renglón ${index + 1}`}
-                      value={line.inventoryItemId}
-                      onChange={(e) =>
-                        setOrderLines((prev) =>
-                          prev.map((l, i) => (i === index ? { ...l, inventoryItemId: e.target.value } : l))
-                        )
-                      }
-                      className="min-w-0 flex-1 rounded-md border border-border-strong bg-background px-2 py-1.5 text-xs text-foreground"
-                    >
-                      <option value="">Artículo…</option>
-                      {inventory.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name} · {item.sku} ({item.stock})
-                        </option>
-                      ))}
-                    </select>
-                    <Input
-                      aria-label={`Cantidad del renglón ${index + 1}`}
-                      className="h-8 w-16 text-xs"
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={line.quantity}
-                      onChange={(e) =>
-                        setOrderLines((prev) =>
-                          prev.map((l, i) => (i === index ? { ...l, quantity: e.target.value } : l))
-                        )
-                      }
-                    />
-                    {orderLines.length > 1 && (
+                {orderLines.map((line, index) => {
+                  const articulo = inventory.find((item) => item.id === line.inventoryItemId);
+                  return (
+                    <div key={index} className="flex gap-1.5">
                       <button
                         type="button"
-                        aria-label={`Quitar renglón ${index + 1}`}
-                        onClick={() => setOrderLines((prev) => prev.filter((_, i) => i !== index))}
-                        className="rounded px-1.5 text-text-3 hover:text-foreground"
+                        aria-label={`Artículo del renglón ${index + 1}`}
+                        title={articulo ? `${articulo.name} · ${articulo.sku}` : undefined}
+                        onClick={() => setPickerLine(index)}
+                        className={cn(
+                          clasesSelect({ size: "chip" }),
+                          "flex min-w-0 flex-1 items-center justify-between gap-1 pr-2 text-left"
+                        )}
                       >
-                        ×
+                        <span className={cn("truncate", !articulo && "text-text-3")}>
+                          {articulo ? articulo.name : "Artículo…"}
+                        </span>
+                        <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-text-3" />
                       </button>
-                    )}
-                  </div>
-                ))}
+                      <Input
+                        aria-label={`Cantidad del renglón ${index + 1}`}
+                        className="h-8 w-16 text-xs"
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={line.quantity}
+                        onChange={(e) =>
+                          setOrderLines((prev) =>
+                            prev.map((l, i) => (i === index ? { ...l, quantity: e.target.value } : l))
+                          )
+                        }
+                      />
+                      {orderLines.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Quitar renglón ${index + 1}`}
+                          onClick={() => setOrderLines((prev) => prev.filter((_, i) => i !== index))}
+                          className="rounded px-1.5 text-text-3 hover:text-foreground"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={() => setOrderLines((prev) => [...prev, { inventoryItemId: "", quantity: "1" }])}
@@ -601,6 +628,14 @@ export function ContactPanel({
                   {savingOrder ? "Creando…" : "Crear borrador"}
                 </Button>
               </form>
+            )}
+            {pickerLine !== null && (
+              <SelectorArticulo
+                items={inventory}
+                bloqueados={articulosEnOtrosRenglones}
+                onCancel={() => setPickerLine(null)}
+                onPick={elegirArticulo}
+              />
             )}
           </section>
         )}
