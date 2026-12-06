@@ -701,12 +701,12 @@ export function InboxClient({
           // vuelve un cajón que entra desde la derecha, encima del hilo.
           "max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:w-auto max-xl:bg-popover max-xl:transition-transform",
           panelOpen && selected
-            ? "w-[320px] max-xl:translate-x-0 max-xl:shadow-pop"
+            ? "w-[360px] max-xl:translate-x-0 max-xl:shadow-pop"
             : "w-0 border-l-0 max-xl:translate-x-full xl:hidden"
         )}
       >
         {selected && (
-          <div className="h-full w-[320px] max-xl:w-[min(320px,88vw)]">
+          <div className="h-full w-[360px] max-xl:w-[min(360px,92vw)]">
             {/* 068: `key` por conversación. Sin ella, el estado local (notas,
                 borrador de la ficha, confirmación de borrado) sobrevivía al
                 cambio de chat, y guardar en ese instante escribía las notas

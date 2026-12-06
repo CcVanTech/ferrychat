@@ -2,8 +2,9 @@
 
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Search, X } from "lucide-react";
+import { Check, ChevronRight, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export type ArticuloElegible = {
@@ -19,39 +20,41 @@ export type ArticuloElegible = {
 function normalizar(texto: string) {
   return texto
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 }
 
 /**
- * Elegir un artículo del catálogo sin el menú nativo.
+ * Elegir artículos del catálogo sin el menú nativo.
  *
- * El `<select>` del sidebar no sirve para esto: el sistema dibuja su menú
- * fuera del panel (se sale y queda cortado), no se puede buscar y con un
- * catálogo largo obliga a recorrerlo entero. Aquí hay búsqueda por nombre o
- * SKU, existencia a la vista y teclado completo (↑ ↓, Inicio/Fin, Enter, Esc).
+ * Dos modos:
+ * - `multiple`: marcar varios (Enter o clic marca/desmarca) y confirmar con
+ *   «Agregar (n)» o Ctrl/⌘+Enter. Solo selecciona: la cantidad se ajusta en
+ *   el formulario del pedido, en el segundo paso.
+ * - por defecto: elegir uno y cerrar (para cambiar un renglón ya lleno).
  *
- * Se monta solo cuando hace falta, así que cada apertura empieza limpia.
- *
- * Los artículos que otro renglón ya usa no se repiten en la lista (un pedido
- * no necesita el mismo SKU dos veces: la cantidad vive en el renglón). Quedan
- * en un resumen plegable, para poder verlos sin que estorben.
+ * Los artículos que ya están en el pedido no se repiten en la lista; quedan
+ * en un resumen plegable con su número de renglón.
  */
 export function SelectorArticulo({
   items,
   bloqueados,
+  multiple = false,
   onCancel,
   onPick,
 }: {
   items: ArticuloElegible[];
-  /** Artículos usados por OTROS renglones: id → número de renglón (1-based). */
+  /** Artículos ya usados en el pedido: id → número de renglón (1-based). */
   bloqueados?: Map<string, number>;
+  multiple?: boolean;
   onCancel: () => void;
-  onPick: (item: ArticuloElegible) => void;
+  /** Recibe uno (modo simple) o los marcados, en el orden en que se marcaron. */
+  onPick: (items: ArticuloElegible[]) => void;
 }) {
   const [busqueda, setBusqueda] = useState("");
   const [activo, setActivo] = useState(0);
   const [verUsados, setVerUsados] = useState(false);
+  const [marcados, setMarcados] = useState<string[]>([]);
   const id = useId();
   const listaId = `${id}-lista`;
   const tituloId = `${id}-titulo`;
@@ -62,12 +65,14 @@ export function SelectorArticulo({
   const coincide = (item: ArticuloElegible) =>
     !q || normalizar(`${item.name} ${item.sku}`).includes(q);
 
-  // El del renglón que se está editando no viene en `bloqueados`: su valor
-  // actual tiene que seguir a la vista.
   const disponibles = items.filter((item) => !usados.has(item.id));
   const visibles = disponibles.filter(coincide);
   const yaEnPedido = items.filter((item) => usados.has(item.id));
   const usadosVisibles = yaEnPedido.filter(coincide);
+
+  const seleccionados = marcados
+    .map((mid) => items.find((item) => item.id === mid))
+    .filter((item): item is ArticuloElegible => Boolean(item));
 
   const elegido = visibles[activo];
   const activoId = elegido ? `${id}-${elegido.id}` : undefined;
@@ -89,6 +94,20 @@ export function SelectorArticulo({
     return () => document.removeEventListener("keydown", escape);
   }, [onCancel]);
 
+  function elegir(item: ArticuloElegible) {
+    if (!multiple) {
+      onPick([item]);
+      return;
+    }
+    setMarcados((prev) =>
+      prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id]
+    );
+  }
+
+  function confirmar() {
+    if (seleccionados.length > 0) onPick(seleccionados);
+  }
+
   function teclas(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -102,12 +121,17 @@ export function SelectorArticulo({
     } else if (event.key === "End") {
       event.preventDefault();
       setActivo(Math.max(visibles.length - 1, 0));
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && multiple) {
+      event.preventDefault();
+      confirmar();
     } else if (event.key === "Enter") {
       event.preventDefault();
       const item = visibles[activo];
-      if (item) onPick(item);
+      if (item) elegir(item);
     }
   }
+
+  const n = seleccionados.length;
 
   return createPortal(
     <div
@@ -123,7 +147,7 @@ export function SelectorArticulo({
       >
         <header className="flex items-center justify-between border-b px-4 py-3">
           <h3 id={tituloId} className="text-[16px] font-bold">
-            Agregar artículo
+            {multiple ? "Agregar artículos" : "Cambiar artículo"}
           </h3>
           <button
             type="button"
@@ -212,6 +236,7 @@ export function SelectorArticulo({
           id={listaId}
           role="listbox"
           aria-label="Artículos"
+          aria-multiselectable={multiple || undefined}
           className="min-h-0 flex-1 overflow-y-auto p-1.5"
         >
           {visibles.length === 0 ? (
@@ -221,39 +246,69 @@ export function SelectorArticulo({
                 : "No hay artículos que coincidan."}
             </li>
           ) : (
-            visibles.map((item, index) => (
-              <li
-                key={item.id}
-                id={`${id}-${item.id}`}
-                role="option"
-                aria-selected={index === activo}
-                data-indice={index}
-                onMouseEnter={() => setActivo(index)}
-                onClick={() => onPick(item)}
-                className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm",
-                  index === activo ? "bg-accent text-foreground" : "text-text-2"
-                )}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-foreground">{item.name}</span>
-                  <span className="block truncate font-mono text-[11px] text-text-3">{item.sku}</span>
-                </span>
-                <span
+            visibles.map((item, index) => {
+              const marcado = multiple && marcados.includes(item.id);
+              return (
+                <li
+                  key={item.id}
+                  id={`${id}-${item.id}`}
+                  role="option"
+                  aria-selected={multiple ? marcado : index === activo}
+                  data-indice={index}
+                  onMouseEnter={() => setActivo(index)}
+                  onClick={() => {
+                    setActivo(index);
+                    elegir(item);
+                  }}
                   className={cn(
-                    "shrink-0 text-[11px] tabular-nums",
-                    item.stock > 0 ? "text-text-3" : "text-warning-text"
+                    "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm",
+                    index === activo ? "bg-accent text-foreground" : "text-text-2"
                   )}
                 >
-                  {item.stock > 0 ? `${item.stock} ${item.unit}` : "sin existencia"}
-                </span>
-              </li>
-            ))
+                  {multiple && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "grid h-4 w-4 shrink-0 place-items-center rounded border",
+                        marcado ? "border-brand bg-brand text-brand-fg" : "border-border-strong bg-background"
+                      )}
+                    >
+                      {marcado && <Check className="h-3 w-3" strokeWidth={3} />}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-foreground">{item.name}</span>
+                    <span className="block truncate font-mono text-[11px] text-text-3">{item.sku}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 text-[11px] tabular-nums",
+                      item.stock > 0 ? "text-text-3" : "text-warning-text"
+                    )}
+                  >
+                    {item.stock > 0 ? `${item.stock} ${item.unit}` : "sin existencia"}
+                  </span>
+                </li>
+              );
+            })
           )}
         </ul>
 
+        {multiple ? (
+          <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
+            <p role="status" aria-live="polite" className="text-[12px] text-text-2">
+              {n === 0 ? "Marca los artículos que quieres" : `${n} seleccionado${n === 1 ? "" : "s"}`}
+            </p>
+            <Button size="sm" disabled={n === 0} onClick={confirmar}>
+              Agregar ({n})
+            </Button>
+          </div>
+        ) : null}
+
         <p className="border-t px-4 py-2 text-[11px] text-text-3">
-          ↑ ↓ para moverte · Enter para agregar · Esc para cerrar
+          {multiple
+            ? "↑ ↓ mover · Enter marcar · Ctrl/⌘+Enter agregar · Esc cerrar"
+            : "↑ ↓ para moverte · Enter para elegir · Esc para cerrar"}
         </p>
       </div>
     </div>,

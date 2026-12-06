@@ -111,8 +111,18 @@ export function ContactPanel({
   const [orderFeedback, setOrderFeedback] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [orderLines, setOrderLines] = useState([{ inventoryItemId: "", quantity: "1" }]);
-  // Renglón cuyo artículo se está eligiendo en el buscador (null = cerrado).
-  const [pickerLine, setPickerLine] = useState<number | null>(null);
+  // Buscador abierto: `uno` cambia el artículo de un renglón; `varios` agrega renglones.
+  const [picker, setPicker] = useState<{ modo: "uno"; line: number } | { modo: "varios" } | null>(null);
+  // Renglón cuyo campo de cantidad recibe el foco tras agregar artículos.
+  const [enfocarCantidad, setEnfocarCantidad] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (enfocarCantidad === null) return;
+    document
+      .querySelector<HTMLInputElement>(`[data-cantidad="${enfocarCantidad}"]`)
+      ?.focus();
+    setEnfocarCantidad(null);
+  }, [enfocarCantidad]);
 
   const contactId = conversation.contact.id;
 
@@ -195,7 +205,7 @@ export function ContactPanel({
 
   async function openOrderForm() {
     setCreatingOrder((open) => !open);
-    setPickerLine(null);
+    setPicker(null);
     if (inventory.length) return;
     const response = await fetch("/api/inventory").catch(() => null);
     if (!response?.ok) {
@@ -239,12 +249,22 @@ export function ContactPanel({
     await loadOrders();
   }
 
-  function elegirArticulo(item: ArticuloPedidoDto) {
-    if (pickerLine === null) return;
-    setOrderLines((prev) =>
-      prev.map((l, i) => (i === pickerLine ? { ...l, inventoryItemId: item.id } : l))
-    );
-    setPickerLine(null);
+  function elegirArticulos(elegidos: ArticuloPedidoDto[]) {
+    if (!picker || elegidos.length === 0) return;
+    if (picker.modo === "uno") {
+      const primero = elegidos[0];
+      if (!primero) return;
+      setOrderLines((prev) =>
+        prev.map((l, i) => (i === picker.line ? { ...l, inventoryItemId: primero.id } : l))
+      );
+    } else {
+      // Un renglón vacío se reemplaza, no queda huérfano junto a los nuevos.
+      const conDatos = orderLines.filter((l) => l.inventoryItemId);
+      const nuevos = elegidos.map((item) => ({ inventoryItemId: item.id, quantity: "1" }));
+      setOrderLines([...conDatos, ...nuevos]);
+      setEnfocarCantidad(conDatos.length);
+    }
+    setPicker(null);
   }
 
   async function moveToStage(stageId: string) {
@@ -288,17 +308,15 @@ export function ContactPanel({
 
   const currentIndex = stages.findIndex((s) => s.id === currentStageId);
 
-  // Artículos que ya usan OTROS renglones: el buscador los deja fuera de la
-  // lista y los muestra en un resumen plegable. El del renglón en edición no
-  // entra, para que su valor actual siga visible y elegible.
-  const articulosEnOtrosRenglones = new Map<string, number>();
-  if (pickerLine !== null) {
-    orderLines.forEach((line, i) => {
-      if (line.inventoryItemId && i !== pickerLine) {
-        articulosEnOtrosRenglones.set(line.inventoryItemId, i + 1);
-      }
-    });
-  }
+  // Artículos ya en el pedido: el buscador los deja fuera de la lista y los
+  // muestra en un resumen plegable. Al cambiar UN renglón, el suyo sigue
+  // elegible para que su valor actual se vea.
+  const articulosEnPedido = new Map<string, number>();
+  orderLines.forEach((line, i) => {
+    if (!line.inventoryItemId) return;
+    if (picker?.modo === "uno" && i === picker.line) return;
+    articulosEnPedido.set(line.inventoryItemId, i + 1);
+  });
 
   return (
     <div className="flex h-full flex-col">
@@ -565,7 +583,7 @@ export function ContactPanel({
               </ul>
             )}
             {creatingOrder && (
-              <form onSubmit={createOrder} className="mt-2 space-y-2 rounded-md border bg-card p-2.5">
+              <form onSubmit={createOrder} className="mt-2 space-y-2">
                 {orderLines.map((line, index) => {
                   const articulo = inventory.find((item) => item.id === line.inventoryItemId);
                   return (
@@ -574,7 +592,7 @@ export function ContactPanel({
                         type="button"
                         aria-label={`Artículo del renglón ${index + 1}`}
                         title={articulo ? `${articulo.name} · ${articulo.sku}` : undefined}
-                        onClick={() => setPickerLine(index)}
+                        onClick={() => setPicker({ modo: "uno", line: index })}
                         className={cn(
                           clasesSelect({ size: "chip" }),
                           "flex min-w-0 flex-1 items-center justify-between gap-1 pr-2 text-left"
@@ -587,6 +605,7 @@ export function ContactPanel({
                       </button>
                       <Input
                         aria-label={`Cantidad del renglón ${index + 1}`}
+                        data-cantidad={index}
                         className="h-8 w-16 text-xs"
                         type="number"
                         min="1"
@@ -598,43 +617,59 @@ export function ContactPanel({
                           )
                         }
                       />
-                      {orderLines.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={`Quitar renglón ${index + 1}`}
-                          onClick={() => setOrderLines((prev) => prev.filter((_, i) => i !== index))}
-                          className="rounded px-1.5 text-text-3 hover:text-foreground"
-                        >
-                          ×
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        aria-label={`Quitar renglón ${index + 1}`}
+                        onClick={() =>
+                          setOrderLines((prev) => {
+                            const resto = prev.filter((_, i) => i !== index);
+                            // Siempre queda al menos un renglón para elegir.
+                            return resto.length > 0 ? resto : [{ inventoryItemId: "", quantity: "1" }];
+                          })
+                        }
+                        className="rounded px-1.5 text-text-3 hover:text-foreground"
+                      >
+                        ×
+                      </button>
                     </div>
                   );
                 })}
-                <button
-                  type="button"
-                  onClick={() => setOrderLines((prev) => [...prev, { inventoryItemId: "", quantity: "1" }])}
-                  className="text-xs text-brand-text underline underline-offset-2 hover:text-brand"
-                >
-                  Agregar renglón
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPicker({ modo: "varios" })}
+                    className="text-xs text-brand-text underline underline-offset-2 hover:text-brand"
+                  >
+                    Agregar artículos…
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderLines((prev) => [...prev, { inventoryItemId: "", quantity: "1" }])}
+                    className="text-xs text-text-3 underline underline-offset-2 hover:text-foreground"
+                  >
+                    Renglón vacío
+                  </button>
+                </div>
                 <Textarea
                   rows={2}
                   placeholder="Dirección de entrega (solo en este pedido)"
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
                 />
-                <Button size="sm" type="submit" disabled={savingOrder}>
-                  {savingOrder ? "Creando…" : "Crear borrador"}
-                </Button>
+                <div className="flex justify-end">
+                  <Button size="sm" type="submit" disabled={savingOrder}>
+                    {savingOrder ? "Creando…" : "Crear borrador"}
+                  </Button>
+                </div>
               </form>
             )}
-            {pickerLine !== null && (
+            {picker !== null && (
               <SelectorArticulo
                 items={inventory}
-                bloqueados={articulosEnOtrosRenglones}
-                onCancel={() => setPickerLine(null)}
-                onPick={elegirArticulo}
+                bloqueados={articulosEnPedido}
+                multiple={picker.modo === "varios"}
+                onCancel={() => setPicker(null)}
+                onPick={elegirArticulos}
               />
             )}
           </section>
