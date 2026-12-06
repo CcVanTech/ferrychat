@@ -50,6 +50,13 @@ export function FiltroFechaSelector({
     desdeRef.current?.focus();
   }, [abierto, valor.desde, valor.hasta]);
 
+  // Si la preferencia guardada (o el padre) deja el filtro en «Personalizado»,
+  // abre para poder ver y editar el rango. Depende solo de `valor.tipo`: cerrar
+  // con Escape o un clic fuera no lo reabre.
+  useEffect(() => {
+    if (valor.tipo === "personalizado") setAbierto(true);
+  }, [valor.tipo]);
+
   // Escape y clic fuera cierran sin aplicar el borrador.
   useEffect(() => {
     if (!abierto) return;
@@ -102,6 +109,11 @@ export function FiltroFechaSelector({
       <select
         aria-label="Filtrar por fecha"
         value={valor.tipo}
+        // Un `<select>` en la misma opción no dispara `change`: el clic reabre
+        // el rango para editarlo sin tener que cambiar de opción.
+        onClick={() => {
+          if (valor.tipo === "personalizado") setAbierto(true);
+        }}
         onChange={(e) => cambiarTipo(e.target.value)}
         className={ESTILO_SELECT}
       >
