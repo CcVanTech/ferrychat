@@ -321,6 +321,25 @@ async function recorridoMovimientos(page) {
   ok("UI: cambiar la fecha deja el pie «N movimientos · Página 1 de Y»", /movimientos? · Página 1 de \d+/.test(((await pie.textContent()) ?? "").trim()));
   await page.getByLabel("Filtrar por fecha").selectOption("todas");
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
+
+  // «Personalizado» abre su popover; ningún campo admite fechas futuras.
+  const filtroFecha = page.getByLabel("Filtrar por fecha");
+  const hoyISO = await page.evaluate(() => {
+    const d = new Date();
+    const dos = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+  });
+  await filtroFecha.selectOption("personalizado");
+  const elegirRango = page.getByRole("dialog", { name: "Elegir rango de fechas" });
+  await elegirRango.waitFor({ timeout: 5000 });
+  ok("UI: «Personalizado» abre el popover de rango", true);
+  ok("UI: los dos días tienen como máximo hoy",
+    (await elegirRango.getByLabel("Desde").getAttribute("max")) === hoyISO &&
+      (await elegirRango.getByLabel("Hasta").getAttribute("max")) === hoyISO);
+  await page.keyboard.press("Escape");
+  await elegirRango.waitFor({ state: "detached", timeout: 5000 });
+  ok("UI: Escape cierra el popover sin aplicar", true);
+  await filtroFecha.selectOption("todas");
 }
 
 /** Cancelar → «Deshacer», reabrir a mano y que un entregado no ofrezca reabrir. */

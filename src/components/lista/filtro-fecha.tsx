@@ -1,17 +1,31 @@
 "use client";
 
-import { OPCIONES_FILTRO_FECHA, type FiltroFecha } from "@/lib/filtro-fechas";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  OPCIONES_FILTRO_FECHA,
+  fechaISOHoy,
+  type FiltroFecha,
+} from "@/lib/filtro-fechas";
 
 /**
- * 080 — Selector de fecha de los listados. Compacto, con el mismo alto que el
- * select de estado de `BarraListado` (34 px). Solo con «Personalizado» enseña
- * los dos campos de día, pegados al select. Emite `{ tipo, desde?, hasta? }`:
- * las fechas se descartan al elegir cualquier otra opción.
+ * 080 — Selector de fecha de los listados. Los atajos viven en el `select`;
+ * «Personalizado» abre un popover con dos días y un tope: nunca después de hoy.
+ * Mientras el popover está abierto, los campos son un borrador: «Aplicar» lo
+ * emite y «Limpiar» vuelve a «Todas las fechas». Escape y un clic fuera cierran
+ * sin aplicar lo tecleado.
+ *
+ * El popover se ancla a la izquierda en pantallas estrechas y a la derecha en
+ * las anchas, para no salirse nunca del viewport.
  */
 
-const ESTILO_CAMPO =
+const ESTILO_SELECT =
   "h-[34px] max-w-full rounded-md border border-input bg-background px-2.5 text-[13px] font-semibold text-foreground " +
   "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
+
+const ESTILO_FECHA =
+  "h-9 w-full rounded-md border border-input bg-background px-2 text-[13px] text-foreground " +
+  "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
 
 export function FiltroFechaSelector({
   valor,
@@ -20,23 +34,76 @@ export function FiltroFechaSelector({
   valor: FiltroFecha;
   onCambio: (filtro: FiltroFecha) => void;
 }) {
-  const personalizado = valor.tipo === "personalizado";
+  const [abierto, setAbierto] = useState(false);
+  const [desde, setDesde] = useState(valor.desde ?? "");
+  const [hasta, setHasta] = useState(valor.hasta ?? "");
+  const popRef = useRef<HTMLDivElement>(null);
+  const desdeRef = useRef<HTMLInputElement>(null);
+  // El tope es el día local de hoy, no UTC.
+  const hoy = fechaISOHoy(new Date());
+
+  // Al abrir, el borrador parte de lo que ya tenía el filtro.
+  useEffect(() => {
+    if (!abierto) return;
+    setDesde(valor.desde ?? "");
+    setHasta(valor.hasta ?? "");
+    desdeRef.current?.focus();
+  }, [abierto, valor.desde, valor.hasta]);
+
+  // Escape y clic fuera cierran sin aplicar el borrador.
+  useEffect(() => {
+    if (!abierto) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setAbierto(false);
+    };
+    const alSenalar = (e: PointerEvent) => {
+      if (!popRef.current?.contains(e.target as Node)) setAbierto(false);
+    };
+    document.addEventListener("keydown", alTeclear);
+    document.addEventListener("pointerdown", alSenalar);
+    return () => {
+      document.removeEventListener("keydown", alTeclear);
+      document.removeEventListener("pointerdown", alSenalar);
+    };
+  }, [abierto]);
+
+  function recortar(fecha: string): string {
+    return fecha && fecha > hoy ? hoy : fecha;
+  }
 
   function cambiarTipo(tipo: string) {
     if (tipo === "personalizado") {
       onCambio({ tipo, desde: valor.desde, hasta: valor.hasta });
+      setAbierto(true);
       return;
     }
+    setAbierto(false);
     onCambio({ tipo: tipo as FiltroFecha["tipo"] });
   }
 
+  function aplicar() {
+    const d = recortar(desde);
+    const h = recortar(hasta);
+    onCambio({ tipo: "personalizado", desde: d || undefined, hasta: h || undefined });
+    setAbierto(false);
+  }
+
+  function limpiar() {
+    setDesde("");
+    setHasta("");
+    setAbierto(false);
+    onCambio({ tipo: "todas" });
+  }
+
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="relative min-w-0">
       <select
         aria-label="Filtrar por fecha"
         value={valor.tipo}
         onChange={(e) => cambiarTipo(e.target.value)}
-        className={ESTILO_CAMPO}
+        className={ESTILO_SELECT}
       >
         {OPCIONES_FILTRO_FECHA.map((o) => (
           <option key={o.valor} value={o.valor}>
@@ -44,27 +111,50 @@ export function FiltroFechaSelector({
           </option>
         ))}
       </select>
-      {personalizado && (
-        <>
-          <input
-            type="date"
-            aria-label="Fecha desde"
-            value={valor.desde ?? ""}
-            onChange={(e) =>
-              onCambio({ tipo: "personalizado", desde: e.target.value || undefined, hasta: valor.hasta })
-            }
-            className={ESTILO_CAMPO}
-          />
-          <input
-            type="date"
-            aria-label="Fecha hasta"
-            value={valor.hasta ?? ""}
-            onChange={(e) =>
-              onCambio({ tipo: "personalizado", desde: valor.desde, hasta: e.target.value || undefined })
-            }
-            className={ESTILO_CAMPO}
-          />
-        </>
+
+      {abierto && valor.tipo === "personalizado" && (
+        <div
+          ref={popRef}
+          role="dialog"
+          aria-label="Elegir rango de fechas"
+          className="absolute left-0 top-full z-30 mt-1 w-[19rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-pop md:left-auto md:right-0"
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-[11.5px] font-semibold text-text-2">
+              Desde
+              <input
+                ref={desdeRef}
+                type="date"
+                aria-label="Desde"
+                value={desde}
+                max={hoy}
+                onChange={(e) => setDesde(recortar(e.target.value))}
+                className={`mt-1 ${ESTILO_FECHA}`}
+              />
+            </label>
+            <label className="text-[11.5px] font-semibold text-text-2">
+              Hasta
+              <input
+                type="date"
+                aria-label="Hasta"
+                value={hasta}
+                min={desde || undefined}
+                max={hoy}
+                onChange={(e) => setHasta(recortar(e.target.value))}
+                className={`mt-1 ${ESTILO_FECHA}`}
+              />
+            </label>
+          </div>
+          <p className="mt-2 text-[11px] text-text-3">Hasta hoy como máximo.</p>
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={limpiar}>
+              Limpiar
+            </Button>
+            <Button type="button" size="sm" onClick={aplicar}>
+              Aplicar
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

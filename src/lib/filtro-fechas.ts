@@ -37,6 +37,13 @@ export type RangoDeFechas = { desde: number; hasta: number };
 const TIPOS = new Set<string>(OPCIONES_FILTRO_FECHA.map((o) => o.valor));
 const FECHA_TEXTO = /^\d{4}-\d{2}-\d{2}$/;
 
+const dos = (n: number): string => String(n).padStart(2, "0");
+
+/** El día de HOY como `AAAA-MM-DD` en hora local (nunca en UTC). */
+export function fechaISOHoy(ahora: Date): string {
+  return `${ahora.getFullYear()}-${dos(ahora.getMonth() + 1)}-${dos(ahora.getDate())}`;
+}
+
 /** ¿Es una de las opciones que ofrece el selector? */
 export function esTipoFiltroFecha(valor: unknown): valor is TipoFiltroFecha {
   return typeof valor === "string" && TIPOS.has(valor);
@@ -120,8 +127,16 @@ export function rangoDeFiltro(
       return { desde: new Date(y, 0, 1).getTime(), hasta: new Date(y + 1, 0, 1).getTime() };
     }
     case "personalizado": {
-      let inicio = fechaDeTexto(desde);
-      let fin = fechaDeTexto(hasta);
+      // Nada del futuro: una fecha posterior a hoy cuenta como hoy. El día
+      // sigue completo, y el extremo superior continúa siendo exclusivo del
+      // día siguiente.
+      const hoy = fechaDeTexto(fechaISOHoy(ahora));
+      const recortar = (fecha: Date | null): Date | null => {
+        if (!fecha) return null;
+        return hoy && fecha.getTime() > hoy.getTime() ? hoy : fecha;
+      };
+      let inicio = recortar(fechaDeTexto(desde));
+      let fin = recortar(fechaDeTexto(hasta));
       if (!inicio && !fin) return null;
       if (inicio && fin && inicio.getTime() > fin.getTime()) {
         [inicio, fin] = [fin, inicio];

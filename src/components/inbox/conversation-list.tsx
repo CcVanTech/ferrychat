@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { StatusChip } from "@/components/ui/status-chip";
 import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
@@ -575,15 +576,11 @@ export function ConversationList({
                       </span>
                       <span className="mt-1.5 flex items-center gap-1.5">
                         {c.stageName && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
-                            <span
-                              className="h-[7px] w-[7px] rounded-full"
-                              style={{
-                                background: STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK,
-                              }}
-                            />
+                          <StatusChip
+                            puntoColor={STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK}
+                          >
                             {c.stageName}
-                          </span>
+                          </StatusChip>
                         )}
                         {porVencer(c) && (
                           // 052 — Pasada la ventana, solo con plantilla: se avisa antes.

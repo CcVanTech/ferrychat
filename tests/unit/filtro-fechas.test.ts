@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dentroDeRango,
   fechaDeTexto,
+  fechaISOHoy,
   normalizarFiltroFecha,
   rangoDeFiltro,
 } from "@/lib/filtro-fechas";
@@ -100,6 +101,35 @@ describe("rangoDeFiltro", () => {
 
   it("un personalizado sin fechas no restringe", () => {
     expect(rangoDeFiltro("personalizado", { ahora })).toBeNull();
+  });
+
+  it("una fecha futura se recorta a hoy (y el fin sigue siendo exclusivo)", () => {
+    expect(
+      rangoDeFiltro("personalizado", { ahora, desde: "2026-12-20", hasta: "2026-12-25" })
+    ).toEqual({ desde: dia(2026, 12, 6), hasta: dia(2026, 12, 7) });
+    // Hoy sí se permite tal cual.
+    expect(
+      rangoDeFiltro("personalizado", { ahora, desde: "2026-12-06", hasta: "2026-12-06" })
+    ).toEqual({ desde: dia(2026, 12, 6), hasta: dia(2026, 12, 7) });
+    // Un solo extremo futuro también se recorta.
+    expect(
+      rangoDeFiltro("personalizado", { ahora, desde: "2026-12-20" })
+    ).toEqual({ desde: dia(2026, 12, 6), hasta: Number.POSITIVE_INFINITY });
+    expect(
+      rangoDeFiltro("personalizado", { ahora, hasta: "2026-12-20" })
+    ).toEqual({ desde: Number.NEGATIVE_INFINITY, hasta: dia(2026, 12, 7) });
+    // Un extremo pasado se respeta; el futuro se recorta.
+    expect(
+      rangoDeFiltro("personalizado", { ahora, desde: "2026-12-01", hasta: "2026-12-20" })
+    ).toEqual({ desde: dia(2026, 12, 1), hasta: dia(2026, 12, 7) });
+  });
+});
+
+describe("fechaISOHoy", () => {
+  it("usa el día local, no UTC", () => {
+    expect(fechaISOHoy(new Date(2026, 11, 6, 0, 5))).toBe("2026-12-06");
+    expect(fechaISOHoy(new Date(2026, 11, 6, 23, 59))).toBe("2026-12-06");
+    expect(fechaISOHoy(new Date(2027, 0, 1, 12, 0))).toBe("2027-01-01");
   });
 });
 

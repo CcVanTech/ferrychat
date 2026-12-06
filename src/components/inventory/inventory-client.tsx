@@ -7,7 +7,7 @@ import {
   textoBoton, textoVistaPrevia, type ModoAjuste,
 } from "@/lib/ajuste-inventario";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -45,12 +45,15 @@ const FILTROS = [
   { valor: "agotado", etiqueta: ETIQUETA_ESTADO.agotado },
 ];
 
+/** «Disponible» va en azul info; bajo en ámbar y agotado en rojo. */
+const TONO_STOCK: Record<EstadoDeStock, TonoStatus> = {
+  normal: "info",
+  bajo: "warning",
+  agotado: "danger",
+};
+
 function BadgeStock({ estado }: { estado: EstadoDeStock }) {
-  return (
-    <Badge variant={estado === "agotado" ? "destructive" : estado === "bajo" ? "warning" : "success"}>
-      {ETIQUETA_ESTADO[estado]}
-    </Badge>
-  );
+  return <StatusChip tono={TONO_STOCK[estado]}>{ETIQUETA_ESTADO[estado]}</StatusChip>;
 }
 
 type Pestana = "articulos" | "movimientos";

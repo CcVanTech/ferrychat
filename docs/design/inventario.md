@@ -20,7 +20,8 @@ Mantener el catálogo y las existencias, con ajustes trazables, para que confirm
 - Trazabilidad del cajón en tabla compacta de una sola línea por fila: fecha corta relativa («Ayer · 16:20», «16 nov · 01:45»), tipo, movimiento con signo, saldo y motivo truncado con `title`. El pie de paginación queda debajo de la tabla (sin superponerse) y la trazabilidad se recarga tras un ajuste.
 - Exportación CSV de catálogo (`/api/inventory/export.csv`) y de movimientos (`/api/inventory/movements/export.csv`).
 - Importación CSV (`importar-inventario-dialog.tsx`): vista previa y resumen por fila, casilla para actualizar SKUs existentes, respaldo descargable antes de aplicar, límites de 5.000 filas y 1 MB, sin crear movimientos.
-- Estado de stock con el vocabulario «Disponible» (etiqueta y filtro); el valor interno sigue siendo `normal`.
+- Estado de stock con el vocabulario «Disponible» (etiqueta y filtro) y chip compartido `StatusChip`: **Disponible en azul `info`**, Stock bajo en warning/ámbar y Agotado en danger/rojo; el valor interno sigue siendo `normal`.
+- El filtro por fecha usa el mismo popover con datepickers de Pedidos: máximo hoy local, «Aplicar»/«Limpiar», Escape y clic fuera.
 - Ordenamiento por columnas en `VistaConmutable`: columnas con `orden` opcional, `aria-sort`, iconos, estado en la URL (`?orden=&dir=`, validado), ciclo asc↔desc, orden por defecto el de siempre; en la lista, ordenado dentro de cada día.
 - Alta de artículo con formulario en línea (SKU, nombre, unidad, precio, IVA %, existencia inicial, mínimo); 409 → «Ese SKU ya existe.».
 

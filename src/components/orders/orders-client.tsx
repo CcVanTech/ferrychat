@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Check, ClipboardList, Package, RotateCcw, Search, Truck } from "lucide-react";
 import { ConfirmDialog } from "@/components/orders/confirm-dialog";
 import { AvisoDeshacer } from "@/components/orders/aviso-deshacer";
-import { Badge } from "@/components/ui/badge";
+import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
@@ -44,12 +44,21 @@ const FILTROS = [
   ...ESTADOS.map((valor) => ({ valor, etiqueta: STATUS_LABEL[valor]! })),
 ];
 
+/** Confirmado y Entregado comparten el verde: el texto los distingue. */
+const TONO_ESTADO: Record<string, TonoStatus> = {
+  borrador: "neutral",
+  confirmado: "success",
+  preparando: "warning",
+  entregado: "success",
+  cancelado: "danger",
+};
+
 function BadgeEstado({ status }: { status: string }) {
-  const variante = status === "entregado" ? "success"
-    : status === "cancelado" ? "destructive"
-      : status === "preparando" ? "warning"
-        : status === "confirmado" ? "default" : "secondary";
-  return <Badge variant={variante}>{STATUS_LABEL[status] ?? status}</Badge>;
+  return (
+    <StatusChip tono={TONO_ESTADO[status] ?? "neutral"}>
+      {STATUS_LABEL[status] ?? status}
+    </StatusChip>
+  );
 }
 
 const textoTotal = (order: Order) =>

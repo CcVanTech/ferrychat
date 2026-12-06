@@ -14,6 +14,8 @@ Ver, buscar y mover pedidos manuales (borrador → confirmado → preparando →
 - Conmutador compacto **Lista | Tabla**: 30 px visibles, área táctil de 44 px (`after:` con inset), `aria-pressed`, foco visible; la preferencia se guarda por pantalla (`pedidos-vista`).
 - Búsqueda con debounce de 150 ms; `/` enfoca el campo (salvo al escribir en otro), `Esc` limpia y, con el campo vacío, suelta el foco.
 - Filtro por estado (`select`), filtro por fecha (todas, hoy, ayer, 7 días, este mes, mes pasado, este año o personalizado) y contador «n de total»; la fecha se recuerda por pantalla y filtra por `createdAt`.
+- «Personalizado» abre un popover anclado con dos datepickers (`Desde`/`Hasta`) topados a **hoy local**: no se pueden elegir fechas futuras. «Aplicar» lo emite, «Limpiar» vuelve a todas; Escape y un clic fuera cierran sin aplicar.
+- El estado es un chip compartido (`StatusChip`: punto de 7px + texto): borrador neutral, **confirmado y entregado en verde `success`** (el texto los distingue), preparando warning y cancelado danger.
 - Paginación en el cliente de 20 por página: primero se ordena, después se corta; cualquier cambio de búsqueda, estado o fecha vuelve a la página 1. El pie compartido muestra siempre «n pedidos · Página X de Y», también con una sola página.
 - Armazón de alto completo: conmutador y búsqueda fijos, zona de datos con scroll propio, `thead` pegajoso en la tabla y pie de paginación siempre al fondo del contenedor.
 - Lista agrupada por día con la etiqueta **fuera** de las tarjetas («HOY · 2» se compone de etiqueta + conteo) y cada fila en tarjeta-botón (hora, ID + cliente, estado, total; borrador muestra «Por confirmar»).

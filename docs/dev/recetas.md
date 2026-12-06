@@ -18,6 +18,13 @@ Decisiones pequeñas y repetibles para listados. Punto de entrada para Pedidos e
 - El rango se calcula con `rangoDeFiltro(opcion, { ahora, desde, hasta })` de `src/lib/filtro-fechas.ts`: límites de **día local** (inicio 00:00, fin exclusivo del día siguiente). Un personalizado invertido se endereza y un extremo ausente queda infinito.
 - En servidor se manda como ISO: `desde` **inclusivo** y `hasta` **exclusivo**; si un extremo es infinito se omite el parámetro. La ruta rechaza `desde >= hasta` con 400 `invalid_query`.
 - La preferencia se guarda por pantalla (`leer/guardarFiltroFecha` en `src/lib/pedidos-vista.ts`, clave `ferrychat.<pantalla>.fecha`) y la búsqueda de texto libre viaja al servidor con `q`, escapando `%`, `_` y `\` (`patronIlike` en `src/lib/listado.ts`).
+- «Personalizado» abre un popover (`src/components/lista/filtro-fecha.tsx`) con datepickers `Desde`/`Hasta` topados a **hoy local** (`fechaISOHoy`): nada del futuro. El recorte también vive en `rangoDeFiltro`, para que un valor viejo de localStorage o de la API no cuele una fecha futura. Escape y el clic fuera cierran sin aplicar; «Aplicar» emite y «Limpiar» vuelve a «Todas».
+
+## Chips de estado
+
+- `StatusChip` (`src/components/ui/status-chip.tsx`): el aspecto del chip de etapa de la Bandeja (punto de 7px + texto), con tonos `neutral | success | warning | danger | info`. `puntoColor` pinta un color dinámico (etapa del pipeline) sin cambiar el resto.
+- Mapping actual: Pedidos — borrador neutral, confirmado y entregado `success`, preparando `warning`, cancelado `danger`. Inventario — Disponible `info`, Stock bajo `warning`, Agotado `danger`.
+- No se migran todavía los `Badge` de Ajustes, Laboratorio o Equipo: el primitivo nuevo queda listo para después.
 
 ## Armazón de listado
 
