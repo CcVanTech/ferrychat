@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import {
   OPCIONES_FILTRO_FECHA,
   fechaISOHoy,
+  resumenFiltroFecha,
   type FiltroFecha,
 } from "@/lib/filtro-fechas";
 
@@ -41,6 +42,7 @@ export function FiltroFechaSelector({
   const desdeRef = useRef<HTMLInputElement>(null);
   // El tope es el día local de hoy, no UTC.
   const hoy = fechaISOHoy(new Date());
+  const resumen = resumenFiltroFecha(valor);
 
   // Al abrir, el borrador parte de lo que ya tenía el filtro.
   useEffect(() => {
@@ -120,6 +122,7 @@ export function FiltroFechaSelector({
         {OPCIONES_FILTRO_FECHA.map((o) => (
           <option key={o.valor} value={o.valor}>
             {o.etiqueta}
+            {o.valor === "personalizado" && resumen ? ` · ${resumen}` : ""}
           </option>
         ))}
       </select>

@@ -5,6 +5,7 @@ import {
   fechaISOHoy,
   normalizarFiltroFecha,
   rangoDeFiltro,
+  resumenFiltroFecha,
 } from "@/lib/filtro-fechas";
 
 /** 080 — Filtro por fecha de Pedidos e Inventario, con límites de día LOCAL. */
@@ -130,6 +131,43 @@ describe("fechaISOHoy", () => {
     expect(fechaISOHoy(new Date(2026, 11, 6, 0, 5))).toBe("2026-12-06");
     expect(fechaISOHoy(new Date(2026, 11, 6, 23, 59))).toBe("2026-12-06");
     expect(fechaISOHoy(new Date(2027, 0, 1, 12, 0))).toBe("2027-01-01");
+  });
+});
+
+describe("resumenFiltroFecha", () => {
+  it("el mismo día no repite la fecha", () => {
+    expect(resumenFiltroFecha({ tipo: "personalizado", desde: "2026-12-04", hasta: "2026-12-04" }))
+      .toBe("4 dic");
+  });
+
+  it("un rango se muestra con guion y mes corto", () => {
+    expect(resumenFiltroFecha({ tipo: "personalizado", desde: "2026-12-04", hasta: "2026-12-06" }))
+      .toBe("4 dic – 6 dic");
+    expect(resumenFiltroFecha({ tipo: "personalizado", desde: "2026-01-31", hasta: "2026-02-01" }))
+      .toBe("31 ene – 1 feb");
+  });
+
+  it("un solo extremo se dice «Desde» o «Hasta»", () => {
+    expect(resumenFiltroFecha({ tipo: "personalizado", desde: "2026-12-04" })).toBe("Desde 4 dic");
+    expect(resumenFiltroFecha({ tipo: "personalizado", hasta: "2026-12-04" })).toBe("Hasta 4 dic");
+  });
+
+  it("sin fechas no hay resumen (y tampoco fuera de «personalizado»)", () => {
+    expect(resumenFiltroFecha({ tipo: "personalizado" })).toBeNull();
+    expect(resumenFiltroFecha({ tipo: "hoy" })).toBeNull();
+    expect(resumenFiltroFecha({ tipo: "todas" })).toBeNull();
+  });
+
+  it("una fecha inválida no cuenta; si la otra vale, queda el extremo", () => {
+    expect(resumenFiltroFecha({ tipo: "personalizado", desde: "2026-02-31" })).toBeNull();
+    expect(resumenFiltroFecha({
+      tipo: "personalizado", desde: "2026-02-31", hasta: "2026-12-06",
+    })).toBe("Hasta 6 dic");
+  });
+
+  it("un rango invertido se muestra en el orden aplicado", () => {
+    expect(resumenFiltroFecha({ tipo: "personalizado", desde: "2026-12-06", hasta: "2026-12-04" }))
+      .toBe("4 dic – 6 dic");
   });
 });
 

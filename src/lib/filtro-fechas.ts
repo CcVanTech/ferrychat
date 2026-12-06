@@ -92,6 +92,31 @@ export function fechaDeTexto(texto?: string): Date | null {
   return fecha;
 }
 
+const DIA_CORTO = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" });
+
+/**
+ * Texto corto del rango aplicado, para que el `select` enseñe la selección:
+ * «4 dic», «4 dic – 6 dic», «Desde 4 dic» o «Hasta 4 dic». Solo existe para
+ * «personalizado» y con al menos una fecha válida. Un rango invertido se
+ * muestra en el mismo orden en que lo aplica `rangoDeFiltro`.
+ */
+export function resumenFiltroFecha(filtro: FiltroFecha): string | null {
+  if (filtro.tipo !== "personalizado") return null;
+  let desde = fechaDeTexto(filtro.desde);
+  let hasta = fechaDeTexto(filtro.hasta);
+  if (!desde && !hasta) return null;
+  if (desde && hasta && desde.getTime() > hasta.getTime()) {
+    [desde, hasta] = [hasta, desde];
+  }
+  const fmt = (fecha: Date) => DIA_CORTO.format(fecha);
+  if (desde && hasta) {
+    return desde.getTime() === hasta.getTime()
+      ? fmt(desde)
+      : `${fmt(desde)} – ${fmt(hasta)}`;
+  }
+  return desde ? `Desde ${fmt(desde)}` : `Hasta ${fmt(hasta!)}`;
+}
+
 /**
  * El rango que corresponde a una opción. `null` («todas» o un personalizado sin
  * fechas) significa «sin restricción». Un personalizado invertido se endereza
