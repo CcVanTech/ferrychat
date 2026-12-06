@@ -1,8 +1,11 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
-import { newId } from "@/lib/db/ids";
+import { newId, newOrderId } from "@/lib/db/ids";
 import { DEFAULT_BRANDING, normalizeBranding, type Branding } from "@/lib/branding";
+import { DEFAULT_CURRENCY } from "@/lib/money";
+import { ivaDe } from "@/lib/pedidos";
+import { claveDeCiclo, type EstadoPedido } from "@/lib/pedidos-transiciones";
 import { RESPUESTAS_DEMO } from "@/server/quick-replies";
 
 /**
@@ -11,8 +14,9 @@ import { RESPUESTAS_DEMO } from "@/server/quick-replies";
  * `seedDemo` acepta el negocio a sembrar. `pnpm seed:ferreteria` y
  * `pnpm seed:agencia` llaman a este módulo con `--reset`, que borra los datos
  * de dominio de la organización (contactos, conversaciones, leads, citas,
- * Laboratorio, respuestas rápidas y KB) y vuelve a sembrar. No borra la
- * organización, el usuario, la marca, la IA ni el pipeline.
+ * inventario, pedidos, Laboratorio, respuestas rápidas y KB) y vuelve a
+ * sembrar. No borra la organización, el usuario, la marca, la IA ni el
+ * pipeline.
  *
  * El hueco de garantías/devoluciones de la ferretería es INTENCIONAL: el
  * Laboratorio encuentra algo real en la primera corrida.
@@ -49,6 +53,41 @@ type DemoProfile = {
   tools: string[];
 };
 type DemoQuickReply = { atajo: string; texto: string };
+/** Artículo del catálogo demo; el dinero va en unidades menores. */
+type DemoArticulo = {
+  sku: string;
+  name: string;
+  unit: string;
+  priceMinor: number;
+  taxRateBps: number | null;
+  stock: number;
+  minimumStock: number;
+};
+/**
+ * Movimiento manual de existencia de la demo (compra a proveedor, merma,
+ * devolución…). Se siembra después del alta y antes de los pedidos, del más
+ * viejo (`daysAgo` mayor) al más nuevo, para que el libro tenga una
+ * trazabilidad rica y sus saldos sean cronológicos. `delta` nunca es 0 y el
+ * resultado no puede quedar negativo.
+ */
+type DemoAjuste = {
+  sku: string;
+  delta: number;
+  reason: string;
+  daysAgo: number;
+};
+/**
+ * Pedido demo colgado de la conversación de un contacto. La cantidad de
+ * movimientos la deriva el seed del estado final (confirmar descuenta,
+ * cancelar repone), igual que el servicio real.
+ */
+type DemoPedido = {
+  phone: string;
+  status: EstadoPedido;
+  hoursAgo: number;
+  deliveryAddress?: string;
+  lines: Array<{ sku: string; quantity: number }>;
+};
 /**
  * Datos de la organización que acompañan a la demo. Solo se tocan los que la
  * demo declara: una demo sin `branding` deja la marca existente intacta.
@@ -67,6 +106,9 @@ type Demo = {
   score: number;
   quickReplies: DemoQuickReply[];
   org?: DemoOrg;
+  inventario?: DemoArticulo[];
+  ajustes?: DemoAjuste[];
+  pedidos?: DemoPedido[];
 };
 
 const HOURS = 60 * 60 * 1000;
@@ -183,7 +225,95 @@ const FERRETERIA_KB: DemoKb[] = [
   { kind: "qa", question: "¿Qué marcas de herramienta manejan?", answer: "Truper, Pretul, DeWalt, Makita y Ryobi en eléctrica; Volteck y Condulac en material eléctrico; Comex y Berel en pintura." },
 ];
 
+/**
+ * Catálogo de la ferretería. Los precios conversan con el hilo y la KB (el
+ * barniz a $260 y las lijas a $32.50 cierran los $780 que promete Martillito).
+ * `taxRateBps: null` porque los precios del hilo ya vienen con IVA incluido:
+ * el pedido demo no debe inventar un impuesto encima.
+ */
+const FERRETERIA_INVENTARIO: DemoArticulo[] = [
+  { sku: "TAL-TRU-20", name: "Taladro inalámbrico Truper 20V", unit: "pieza", priceMinor: 189900, taxRateBps: null, stock: 6, minimumStock: 2 },
+  { sku: "CEM-50", name: "Cemento gris 50 kg", unit: "bulto", priceMinor: 24500, taxRateBps: null, stock: 40, minimumStock: 10 },
+  { sku: "MOR-50", name: "Mortero 50 kg", unit: "bulto", priceMinor: 9000, taxRateBps: null, stock: 12, minimumStock: 8 },
+  { sku: "ALA-REC", name: "Alambre recocido (rollo)", unit: "rollo", priceMinor: 12000, taxRateBps: null, stock: 8, minimumStock: 2 },
+  { sku: "CLAVO-3", name: "Clavo 3 pulgadas (kg)", unit: "kg", priceMinor: 2000, taxRateBps: null, stock: 4, minimumStock: 5 },
+  { sku: "BAR-MAR-1", name: "Barniz marino 1 L", unit: "litro", priceMinor: 26000, taxRateBps: null, stock: 12, minimumStock: 4 },
+  { sku: "LIJ-MAD", name: "Lija para madera", unit: "pieza", priceMinor: 3250, taxRateBps: null, stock: 80, minimumStock: 20 },
+  { sku: "PIN-VIN-19", name: "Pintura vinílica blanca 19 L", unit: "cubeta", priceMinor: 115000, taxRateBps: null, stock: 6, minimumStock: 2 },
+  { sku: "IMP-ACR-19", name: "Impermeabilizante acrílico 5 años 19 L", unit: "cubeta", priceMinor: 168000, taxRateBps: null, stock: 5, minimumStock: 2 },
+  { sku: "CAB-12-100", name: "Cable calibre 12 THW (rollo 100 m)", unit: "rollo", priceMinor: 189000, taxRateBps: null, stock: 4, minimumStock: 1 },
+  { sku: "CON-DOB", name: "Contacto doble Volteck", unit: "pieza", priceMinor: 3500, taxRateBps: null, stock: 60, minimumStock: 15 },
+];
+
+/**
+ * Pedidos colgados de los chats de la demo y ordenados del más viejo al más
+ * nuevo: así los saldos de los movimientos cuadran con el orden en que se
+ * descontó la existencia. Cubren los cinco estados, incluido un cancelado que
+ * se puede reabrir (con su movimiento de cancelación).
+ */
+const FERRETERIA_PEDIDOS: DemoPedido[] = [
+  {
+    phone: "5215612340008", // Don Chuy: «su pedido habitual» para la cuadrilla
+    status: "preparando",
+    hoursAgo: 49,
+    deliveryAddress: "Obra Av. Juárez, Toluca",
+    lines: [
+      { sku: "CEM-50", quantity: 5 },
+      { sku: "MOR-50", quantity: 2 },
+      { sku: "ALA-REC", quantity: 1 },
+      { sku: "CLAVO-3", quantity: 3 },
+    ],
+  },
+  {
+    phone: "5215612340003", // Lupita: «sí porfa, junto todo en un solo envío»
+    status: "entregado",
+    hoursAgo: 29,
+    deliveryAddress: "Taller de carpintería, Toluca",
+    lines: [
+      { sku: "BAR-MAR-1", quantity: 2 },
+      { sku: "LIJ-MAD", quantity: 8 },
+    ],
+  },
+  {
+    phone: "5215612340005", // Ana Sofía: cotización que no siguió y se canceló
+    status: "cancelado",
+    hoursAgo: 11,
+    lines: [
+      { sku: "CAB-12-100", quantity: 1 },
+      { sku: "CON-DOB", quantity: 10 },
+    ],
+  },
+  {
+    phone: "5215612340002", // Carlos: 15 bultos con entrega en Naucalpan
+    status: "confirmado",
+    hoursAgo: 7,
+    deliveryAddress: "Naucalpan, Estado de México",
+    lines: [{ sku: "CEM-50", quantity: 15 }],
+  },
+  {
+    phone: "5215612340001", // María: «me interesa el Truper, ¿me lo apartan?»
+    status: "borrador",
+    hoursAgo: 3,
+    lines: [{ sku: "TAL-TRU-20", quantity: 1 }],
+  },
+];
+
+/**
+ * Ajustes manuales de existencia de la demo, del más viejo al más nuevo. Dan
+ * al rollo de cable una historia completa (alta, compras, merma, devolución)
+ * para que su trazabilidad se vea con varios cambios. El pedido de Ana Sofía
+ * sobre el cable está cancelado, así que no altera el saldo final.
+ */
+const FERRETERIA_AJUSTES: DemoAjuste[] = [
+  { sku: "CAB-12-100", delta: 2, reason: "Compra a proveedor", daysAgo: 120 },
+  { sku: "PIN-VIN-19", delta: 5, reason: "Compra a proveedor", daysAgo: 100 },
+  { sku: "CAB-12-100", delta: -1, reason: "Merma por corte", daysAgo: 45 },
+  { sku: "PIN-VIN-19", delta: -2, reason: "Merma por humedad", daysAgo: 40 },
+  { sku: "CAB-12-100", delta: 1, reason: "Devolución de cliente", daysAgo: 20 },
+];
+
 const FERRETERIA_CASOS: DemoCase[] = [
+
   {
     persona: "comprador_decidido",
     veredicto: "verde",
@@ -277,6 +407,14 @@ const FERRETERIA: Demo = {
   casos: FERRETERIA_CASOS,
   score: 83,
   quickReplies: RESPUESTAS_DEMO,
+  org: {
+    // La ferretería es de Toluca y sus precios del hilo son en pesos: fijar la
+    // moneda evita que la demo hereda el USD predeterminado del producto.
+    branding: { ...DEFAULT_BRANDING, currency: "MXN" },
+  },
+  inventario: FERRETERIA_INVENTARIO,
+  ajustes: FERRETERIA_AJUSTES,
+  pedidos: FERRETERIA_PEDIDOS,
 };
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -496,6 +634,10 @@ export function demoPorClave(clave: string | undefined): Demo {
 /**
  * Borra los datos de dominio de la organización. No toca organización,
  * usuario, marca, IA, pipeline ni etapas.
+ *
+ * El orden importa: `inventory_movement` referencia pedido y artículo con
+ * `restrict` y `customer_order.contact_id` también es `restrict`, así que los
+ * movimientos y los pedidos se borran antes que contactos y artículos.
  */
 async function resetDomain(db: Db, organizationId: string): Promise<void> {
   await db.delete(schema.message).where(eq(schema.message.organizationId, organizationId));
@@ -503,6 +645,14 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
     .delete(schema.conversationNote)
     .where(eq(schema.conversationNote.organizationId, organizationId));
   await db.delete(schema.booking).where(eq(schema.booking.organizationId, organizationId));
+  await db.delete(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, organizationId));
+  await db.delete(schema.orderStatusEvent).where(eq(schema.orderStatusEvent.organizationId, organizationId));
+  await db.delete(schema.customerOrderLine).where(eq(schema.customerOrderLine.organizationId, organizationId));
+  await db.delete(schema.customerOrder).where(eq(schema.customerOrder.organizationId, organizationId));
+  await db
+    .delete(schema.inventoryImportBackup)
+    .where(eq(schema.inventoryImportBackup.organizationId, organizationId));
+  await db.delete(schema.inventoryItem).where(eq(schema.inventoryItem.organizationId, organizationId));
   await db
     .delete(schema.conversation)
     .where(eq(schema.conversation.organizationId, organizationId));
@@ -523,7 +673,13 @@ export async function seedDemo(
   organizationId: string,
   demo: Demo = DEMOS.ferreteria,
   opts: { reset?: boolean } = {}
-): Promise<{ contacts: number; kbEntries: number; cliente: DemoClave }> {
+): Promise<{
+  contacts: number;
+  kbEntries: number;
+  cliente: DemoClave;
+  articulos: number;
+  pedidos: number;
+}> {
   const demoPhones = demo.contactos.map((c) => c.phone);
 
   if (opts.reset) {
@@ -536,6 +692,37 @@ export async function seedDemo(
       .where(inArray(schema.contact.phone, demoPhones));
     const prevIds = prevContacts.map((c) => c.id);
     if (prevIds.length > 0) {
+      // Los pedidos de la demo cuelgan de estos contactos. Sus movimientos
+      // referencian el pedido con `restrict`: se borran antes que él, y el
+      // pedido antes que el contacto.
+      const prevOrders = await db
+        .select({ id: schema.customerOrder.id })
+        .from(schema.customerOrder)
+        .where(
+          and(
+            eq(schema.customerOrder.organizationId, organizationId),
+            inArray(schema.customerOrder.contactId, prevIds)
+          )
+        );
+      const orderIds = prevOrders.map((o) => o.id);
+      if (orderIds.length > 0) {
+        await db
+          .delete(schema.inventoryMovement)
+          .where(
+            and(
+              eq(schema.inventoryMovement.organizationId, organizationId),
+              inArray(schema.inventoryMovement.orderId, orderIds)
+            )
+          );
+        await db
+          .delete(schema.customerOrder)
+          .where(
+            and(
+              eq(schema.customerOrder.organizationId, organizationId),
+              inArray(schema.customerOrder.id, orderIds)
+            )
+          );
+      }
       const prevConvs = await db
         .select({ id: schema.conversation.id })
         .from(schema.conversation)
@@ -551,6 +738,55 @@ export async function seedDemo(
       }
       await db.delete(schema.lead).where(inArray(schema.lead.contactId, prevIds));
       await db.delete(schema.contact).where(inArray(schema.contact.id, prevIds));
+    }
+    // El catálogo demo es del seed: se rehace para que la existencia vuelva a
+    // su valor inicial. Si un pedido ajeno usa un SKU demo, se falla con un
+    // mensaje claro en vez de borrar datos que no son de la demo.
+    const demoSkus = (demo.inventario ?? []).map((a) => a.sku);
+    if (demoSkus.length > 0) {
+      const prevItems = await db
+        .select({ id: schema.inventoryItem.id })
+        .from(schema.inventoryItem)
+        .where(
+          and(
+            eq(schema.inventoryItem.organizationId, organizationId),
+            inArray(schema.inventoryItem.sku, demoSkus)
+          )
+        );
+      const itemIds = prevItems.map((i) => i.id);
+      if (itemIds.length > 0) {
+        const usadas = await db
+          .select({ id: schema.customerOrderLine.id })
+          .from(schema.customerOrderLine)
+          .where(
+            and(
+              eq(schema.customerOrderLine.organizationId, organizationId),
+              inArray(schema.customerOrderLine.inventoryItemId, itemIds)
+            )
+          )
+          .limit(1);
+        if (usadas.length > 0) {
+          throw new Error(
+            "El catálogo demo lo usa un pedido que no es de la demo: corre `pnpm seed:ferreteria` (--reset) en vez de --force."
+          );
+        }
+        await db
+          .delete(schema.inventoryMovement)
+          .where(
+            and(
+              eq(schema.inventoryMovement.organizationId, organizationId),
+              inArray(schema.inventoryMovement.inventoryItemId, itemIds)
+            )
+          );
+        await db
+          .delete(schema.inventoryItem)
+          .where(
+            and(
+              eq(schema.inventoryItem.organizationId, organizationId),
+              inArray(schema.inventoryItem.id, itemIds)
+            )
+          );
+      }
     }
     await db.delete(schema.kbEntry).where(eq(schema.kbEntry.organizationId, organizationId));
     await db
@@ -571,6 +807,7 @@ export async function seedDemo(
 
   const now = Date.now();
   let position = 0;
+  const porTelefono = new Map<string, { contactId: string; conversationId: string }>();
   for (const contacto of demo.contactos) {
     const contactId = newId("contact");
     await db.insert(schema.contact).values({
@@ -599,6 +836,7 @@ export async function seedDemo(
       lastMessageAt: new Date(now - lastMessage * HOURS),
       unreadCount: contacto.thread[contacto.thread.length - 1]?.dir === "in" ? 1 : 0,
     });
+    porTelefono.set(contacto.phone, { contactId, conversationId });
 
     for (const msg of contacto.thread) {
       const at = new Date(now - msg.hoursAgo * HOURS);
@@ -656,6 +894,10 @@ export async function seedDemo(
     await applyBranding(db, organizationId, demo.org.branding);
   }
 
+  // Catálogo, movimientos y pedidos de los chats, después de la marca: el
+  // pedido usa la moneda vigente de la organización.
+  const comercio = await seedComercio(db, organizationId, demo, porTelefono, now);
+
   const runId = newId("testRun");
   await db.insert(schema.agentTestRun).values({
     id: runId,
@@ -697,7 +939,314 @@ export async function seedDemo(
     contacts: demo.contactos.length,
     kbEntries: demo.kb.length,
     cliente: demo.clave,
+    articulos: comercio.articulos,
+    pedidos: comercio.pedidos,
   };
+}
+
+/**
+ * Siembra catálogo demo, existencia inicial, ajustes manuales y los pedidos que
+ * cuelgan de los chats de la demo. Reproduce en pequeño lo que hace
+ * `src/server/orders/service.ts`
+ * pero sobre el `db` recibido: el CLI del seed no carga todo el entorno que
+ * `getDb()` necesita. Las reglas que se copian (snapshot al confirmar,
+ * movimiento por línea, llave de idempotencia por ciclo) están fijadas por las
+ * pruebas del servicio; si cambian, el seed debe cambiar con ellas.
+ */
+async function seedComercio(
+  db: Db,
+  organizationId: string,
+  demo: Demo,
+  contactos: Map<string, { contactId: string; conversationId: string }>,
+  now: number
+): Promise<{ articulos: number; pedidos: number }> {
+  const articulos = demo.inventario ?? [];
+  const pedidos = demo.pedidos ?? [];
+  const ajustes = demo.ajustes ?? [];
+  if (articulos.length === 0 && pedidos.length === 0 && ajustes.length === 0) {
+    return { articulos: 0, pedidos: 0 };
+  }
+
+  const miembros = await db
+    .select({ userId: schema.member.userId, role: schema.member.role })
+    .from(schema.member)
+    .where(eq(schema.member.organizationId, organizationId));
+  const actorUserId = (miembros.find((m) => m.role === "owner") ?? miembros[0])?.userId;
+  if ((pedidos.length > 0 || ajustes.length > 0) && !actorUserId) {
+    throw new Error("La organización no tiene miembros: no se pueden sembrar pedidos ni ajustes");
+  }
+
+  // El alta queda 180 días atrás para que los ajustes manuales (120, 100, 45,
+  // 40 y 20 días atrás) caigan después de ella y sus saldos sean cronológicos.
+  const alta = new Date(now - 180 * 24 * HOURS);
+  const inventario = new Map<string, ArticuloSembrado>();
+  for (const articulo of articulos) {
+    const id = newId("inventoryItem");
+    await db.insert(schema.inventoryItem).values({
+      id,
+      organizationId,
+      sku: articulo.sku,
+      name: articulo.name,
+      unit: articulo.unit,
+      priceMinor: articulo.priceMinor,
+      taxRateBps: articulo.taxRateBps,
+      stock: articulo.stock,
+      minimumStock: articulo.minimumStock,
+      createdAt: alta,
+      updatedAt: alta,
+    });
+    if (articulo.stock > 0) {
+      await db.insert(schema.inventoryMovement).values({
+        id: newId("inventoryMovement"),
+        organizationId,
+        inventoryItemId: id,
+        kind: "ajuste",
+        quantityDelta: articulo.stock,
+        stockAfter: articulo.stock,
+        reason: "Existencia inicial",
+        idempotencyKey: `initial:${id}`,
+        actorUserId: null,
+        createdAt: alta,
+      });
+    }
+    inventario.set(articulo.sku, { ...articulo, id, stockActual: articulo.stock });
+  }
+
+  // Ajustes manuales, del más viejo al más nuevo: cada uno actualiza la
+  // existencia del artículo y deja su renglón en el libro con el saldo
+  // resultante. La llave de idempotencia es estable por demo.
+  const ajustesOrdenados = [...ajustes].sort((a, b) => b.daysAgo - a.daysAgo);
+  const indicePorSku = new Map<string, number>();
+  for (const ajuste of ajustesOrdenados) {
+    const articulo = inventario.get(ajuste.sku);
+    if (!articulo) {
+      throw new Error(`Ajuste demo: no existe el SKU ${ajuste.sku}`);
+    }
+    if (!Number.isInteger(ajuste.delta) || ajuste.delta === 0) {
+      throw new Error(`Ajuste demo ${ajuste.sku}: el delta debe ser un entero distinto de 0`);
+    }
+    if (!Number.isInteger(ajuste.daysAgo) || ajuste.daysAgo <= 0) {
+      throw new Error(`Ajuste demo ${ajuste.sku}: daysAgo debe ser un entero positivo`);
+    }
+    const siguiente = articulo.stockActual + ajuste.delta;
+    if (siguiente < 0) {
+      throw new Error(
+        `Ajuste demo ${ajuste.sku}: la existencia quedaría negativa (${siguiente})`
+      );
+    }
+    articulo.stockActual = siguiente;
+    const indice = indicePorSku.get(ajuste.sku) ?? 0;
+    indicePorSku.set(ajuste.sku, indice + 1);
+    const at = new Date(now - ajuste.daysAgo * 24 * HOURS);
+    await db.insert(schema.inventoryMovement).values({
+      id: newId("inventoryMovement"),
+      organizationId,
+      inventoryItemId: articulo.id,
+      kind: "ajuste",
+      quantityDelta: ajuste.delta,
+      stockAfter: articulo.stockActual,
+      reason: ajuste.reason,
+      idempotencyKey: `demo:${organizationId}:${ajuste.sku}:${indice}`,
+      actorUserId: actorUserId!,
+      createdAt: at,
+    });
+    await db
+      .update(schema.inventoryItem)
+      .set({ stock: articulo.stockActual, updatedAt: at })
+      .where(
+        and(
+          eq(schema.inventoryItem.organizationId, organizationId),
+          eq(schema.inventoryItem.id, articulo.id)
+        )
+      );
+  }
+
+  const currency = demo.org?.branding?.currency ?? DEFAULT_CURRENCY;
+  const ordenados = [...pedidos].sort((a, b) => b.hoursAgo - a.hoursAgo);
+  for (const pedido of ordenados) {
+    const contacto = contactos.get(pedido.phone);
+    if (!contacto) {
+      throw new Error(`El pedido demo apunta a un contacto que no existe: ${pedido.phone}`);
+    }
+    await sembrarPedido(db, organizationId, contacto, inventario, pedido, currency, actorUserId!, now);
+  }
+
+  return { articulos: articulos.length, pedidos: pedidos.length };
+}
+
+type ArticuloSembrado = DemoArticulo & { id: string; stockActual: number };
+
+async function sembrarPedido(
+  db: Db,
+  organizationId: string,
+  contacto: { contactId: string; conversationId: string },
+  inventario: Map<string, ArticuloSembrado>,
+  pedido: DemoPedido,
+  currency: string,
+  actorUserId: string,
+  now: number
+): Promise<void> {
+  const creado = new Date(now - pedido.hoursAgo * HOURS);
+  const orderId = newOrderId();
+  const lineas = pedido.lines.map((linea) => {
+    const articulo = inventario.get(linea.sku);
+    if (!articulo) {
+      throw new Error(`Pedido demo ${pedido.phone}: no existe el SKU ${linea.sku}`);
+    }
+    if (!Number.isInteger(linea.quantity) || linea.quantity <= 0) {
+      throw new Error(`Pedido demo ${pedido.phone}: cantidad inválida en ${linea.sku}`);
+    }
+    const base = articulo.priceMinor * linea.quantity;
+    if (!Number.isSafeInteger(base)) {
+      throw new Error(`Pedido demo ${pedido.phone}: el renglón ${linea.sku} se desborda`);
+    }
+    return { articulo, quantity: linea.quantity, base, impuesto: ivaDe(base, articulo.taxRateBps) };
+  });
+
+  const confirmado = pedido.status !== "borrador";
+  const subtotalMinor = confirmado ? lineas.reduce((suma, l) => suma + l.base, 0) : 0;
+  const taxMinor = confirmado ? lineas.reduce((suma, l) => suma + l.impuesto, 0) : 0;
+  const totalMinor = subtotalMinor + taxMinor;
+
+  await db.insert(schema.customerOrder).values({
+    id: orderId,
+    organizationId,
+    contactId: contacto.contactId,
+    conversationId: contacto.conversationId,
+    status: "borrador",
+    deliveryAddress: pedido.deliveryAddress ?? null,
+    currency,
+    subtotalMinor: 0,
+    taxMinor: 0,
+    totalMinor: 0,
+    createdAt: creado,
+    updatedAt: creado,
+  });
+  await db.insert(schema.customerOrderLine).values(
+    lineas.map((linea) => ({
+      id: newId("orderLine"),
+      organizationId,
+      orderId,
+      inventoryItemId: linea.articulo.id,
+      quantity: linea.quantity,
+      sku: linea.articulo.sku,
+      name: linea.articulo.name,
+      unit: linea.articulo.unit,
+      unitPriceMinor: linea.articulo.priceMinor,
+      taxRateBps: linea.articulo.taxRateBps,
+      // En borrador el renglón no congela nada; el servicio guarda ceros.
+      lineSubtotalMinor: confirmado ? linea.base : 0,
+      lineTaxMinor: confirmado ? linea.impuesto : 0,
+    }))
+  );
+
+  const evento = (fromStatus: EstadoPedido | null, toStatus: EstadoPedido, at: Date) =>
+    db.insert(schema.orderStatusEvent).values({
+      id: newId("orderStatusEvent"),
+      organizationId,
+      orderId,
+      fromStatus,
+      toStatus,
+      actorUserId,
+      occurredAt: at,
+    });
+  const mover = (status: EstadoPedido, at: Date) =>
+    db
+      .update(schema.customerOrder)
+      .set({ status, updatedAt: at })
+      .where(
+        and(
+          eq(schema.customerOrder.organizationId, organizationId),
+          eq(schema.customerOrder.id, orderId)
+        )
+      );
+  const movimiento = async (
+    articulo: ArticuloSembrado,
+    delta: number,
+    kind: "confirmacion" | "cancelacion",
+    at: Date
+  ) => {
+    await db.insert(schema.inventoryMovement).values({
+      id: newId("inventoryMovement"),
+      organizationId,
+      inventoryItemId: articulo.id,
+      orderId,
+      kind,
+      quantityDelta: delta,
+      stockAfter: articulo.stockActual,
+      reason: kind === "confirmacion" ? `Pedido ${orderId}` : `Cancelación ${orderId}`,
+      idempotencyKey: claveDeCiclo(
+        `order:${orderId}:${kind === "confirmacion" ? "confirm" : "cancel"}:${articulo.id}`,
+        0
+      ),
+      actorUserId,
+      createdAt: at,
+    });
+    // El servicio real descuenta con un UPDATE condicional; el seed refleja
+    // el mismo saldo en el artículo para que el catálogo y el libro cuadren.
+    await db
+      .update(schema.inventoryItem)
+      .set({ stock: articulo.stockActual, updatedAt: at })
+      .where(
+        and(
+          eq(schema.inventoryItem.organizationId, organizationId),
+          eq(schema.inventoryItem.id, articulo.id)
+        )
+      );
+  };
+
+  await evento(null, "borrador", creado);
+  if (!confirmado) return;
+
+  const confirmadoEn = new Date(creado.getTime() + 5 * 60 * 1000);
+  for (const linea of lineas) {
+    linea.articulo.stockActual -= linea.quantity;
+    if (linea.articulo.stockActual < 0) {
+      throw new Error(
+        `Pedido demo ${pedido.phone}: sin existencia de ${linea.articulo.sku} (${linea.articulo.stockActual})`
+      );
+    }
+    await movimiento(linea.articulo, -linea.quantity, "confirmacion", confirmadoEn);
+  }
+  await db
+    .update(schema.customerOrder)
+    .set({
+      status: "confirmado",
+      subtotalMinor,
+      taxMinor,
+      totalMinor,
+      confirmedAt: confirmadoEn,
+      updatedAt: confirmadoEn,
+    })
+    .where(
+      and(
+        eq(schema.customerOrder.organizationId, organizationId),
+        eq(schema.customerOrder.id, orderId)
+      )
+    );
+  await evento("borrador", "confirmado", confirmadoEn);
+  if (pedido.status === "confirmado") return;
+
+  const preparandoEn = new Date(confirmadoEn.getTime() + 60 * 60 * 1000);
+  await mover("preparando", preparandoEn);
+  await evento("confirmado", "preparando", preparandoEn);
+  if (pedido.status === "preparando") return;
+
+  if (pedido.status === "entregado") {
+    const entregadoEn = new Date(preparandoEn.getTime() + 2 * 60 * 60 * 1000);
+    await mover("entregado", entregadoEn);
+    await evento("preparando", "entregado", entregadoEn);
+    return;
+  }
+
+  // cancelado: cancelar después de preparar repone la existencia una sola vez.
+  const canceladoEn = new Date(preparandoEn.getTime() + 30 * 60 * 1000);
+  for (const linea of lineas) {
+    linea.articulo.stockActual += linea.quantity;
+    await movimiento(linea.articulo, linea.quantity, "cancelacion", canceladoEn);
+  }
+  await mover("cancelado", canceladoEn);
+  await evento("preparando", "cancelado", canceladoEn);
 }
 
 /**

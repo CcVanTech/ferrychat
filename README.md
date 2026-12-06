@@ -368,13 +368,18 @@ Caddy emite el certificado HTTPS solo. Verifica con
 
 La instancia trae dos negocios de demostración conmutables. El comando borra
 los datos de dominio (contactos, conversaciones, mensajes, leads, citas,
-Laboratorio, respuestas rápidas y KB) y siembra la demo elegida; conserva la
-organización, el dueño, la marca, la credencial de IA y el pipeline.
+inventario, pedidos, Laboratorio, respuestas rápidas y KB) y siembra la demo
+elegida; conserva la organización, el dueño, la marca, la credencial de IA y el
+pipeline. La Ferretería además siembra catálogo, **27 movimientos de existencia** (11
+altas, 5 ajustes manuales y 11 de pedidos) y pedidos colgados de sus chats
+(borrador, confirmado, preparando, entregado y cancelado). El historial de
+`CAB-12-100` es el más rico: alta, compras a proveedor, merma, devolución y su
+pedido cancelado.
 
 ```bash
-pnpm seed:ferreteria   # 8 contactos, 8 entradas de KB y una corrida de Laboratorio
-pnpm seed:agencia      # 6 contactos, 13 entradas de KB, moneda USD y una corrida de Laboratorio
-pnpm db:reset          # deja la instancia vacía, sin contactos ni KB
+pnpm seed:ferreteria   # 8 contactos, 8 KB, 11 artículos, 27 movimientos, 5 pedidos y 1 corrida de Laboratorio
+pnpm seed:agencia      # 6 contactos, 13 KB, moneda USD y una corrida de Laboratorio
+pnpm db:reset          # deja la instancia vacía, sin contactos, inventario ni pedidos
 ```
 
 Para un cliente real, usa un Markdown en `docs/clientes/<cliente>.md` y

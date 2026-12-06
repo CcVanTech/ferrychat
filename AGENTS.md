@@ -46,9 +46,10 @@ pnpm dev                                                   # http://localhost:30
 |---|---|
 | `pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm build` | Los cuatro gates del CI (`pnpm test` es `vitest run`; `pnpm test:watch` para iterar) |
 | `pnpm test:e2e` | `scripts/e2e-selftest.mjs` contra la app viva con mocks. `test:e2e:calendario` y `test:e2e:resultados` conducen sus guiones; el resto de `scripts/e2e-*.mjs` se corre con `node --env-file=.env scripts/<nombre>.mjs` |
+| `pnpm test:pedidos:postgres --suite=orders\|movimientos\|import\|all` | Pruebas de 080 contra un Postgres aislado con migraciones. No usa `DATABASE_URL`: pasa `--db=<url>` o `ORDERS_TEST_DATABASE_URL`; `--list` enumera las suites |
 | `pnpm db:generate` | Genera una migración nueva en `drizzle/` a partir de `src/lib/db/schema.ts` |
-| `pnpm seed:demo` | Carga la Ferretería El Martillo sin reset (solo si la instancia está vacía) |
-| `pnpm seed:ferreteria` | Demo completa de la Ferretería: borra los datos de dominio y siembra contactos, KB y Laboratorio |
+| `pnpm seed:demo` | Carga la Ferretería El Martillo sin reset (solo si la instancia está vacía), con catálogo, movimientos y pedidos |
+| `pnpm seed:ferreteria` | Demo completa de la Ferretería: borra los datos de dominio y siembra contactos, KB, Laboratorio, catálogo, **27 movimientos** (11 altas, 5 ajustes y 11 de pedidos; `CAB-12-100` con alta, compras, merma, devolución y su pedido cancelado) y pedidos ligados a los chats |
 | `pnpm seed:agencia` | Demo completa de Comarca Travel (agencia de viajes de Ecuador, moneda USD) con el mismo reset |
 | `pnpm db:reset` | Deja la instancia vacía (contactos, conversaciones, leads, KB); conserva organización, dueño, marca, IA y pipeline |
 | `pnpm init-env [--domain x]` | Crea `.env` desde `.env.example` con los secretos generados y `DOMAIN=localhost` (o el dominio dado); nunca pisa uno existente. Lógica en `src/server/doctor/init-env.ts` |

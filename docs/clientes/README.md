@@ -6,7 +6,8 @@ procesos: hay dos demos conmutables y un reset.
 ## Comandos
 
 ```bash
-# Demo completa de la ferretería (8 contactos, 8 entradas de KB, Laboratorio)
+# Demo completa de la ferretería (8 contactos, 8 entradas de KB, 11 artículos,
+# 5 pedidos ligados a los chats y Laboratorio)
 pnpm seed:ferreteria
 
 # Demo completa de la agencia de viajes de Ecuador (6 contactos, 13 entradas,
@@ -18,7 +19,7 @@ pnpm seed:agencia
 pnpm seed:demo
 
 # Dejar la instancia vacía: borra contactos, conversaciones, mensajes,
-# leads, citas, Laboratorio, respuestas rápidas y KB.
+# leads, citas, inventario, pedidos, Laboratorio, respuestas rápidas y KB.
 # Conserva organización, dueño, marca, IA y pipeline.
 pnpm db:reset
 
