@@ -3,6 +3,14 @@ import { customAlphabet } from "nanoid";
 const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
 const nano = customAlphabet(alphabet, 20);
 
+/**
+ * 080 — El ID de pedido se dicta por teléfono y se teclea a mano: base32
+ * Crockford (sin I, L, O, U) y 8 caracteres, `ord_` + 8 = 12 en total.
+ * No se reutiliza para el resto de IDs, que siguen con `nano` (20 minúsculas).
+ */
+const orderAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const orderNano = customAlphabet(orderAlphabet, 8);
+
 const prefixes = {
   organization: "org",
   member: "mem",
@@ -50,6 +58,13 @@ const prefixes = {
   conversationPin: "pin",
   // 072 — reacciones a mensajes
   messageReaction: "rx",
+  inventoryItem: "sku",
+  inventoryMovement: "imv",
+  // 080 — respaldo del catálogo previo a una importación CSV
+  inventoryImportBackup: "iib",
+  order: "ord",
+  orderLine: "orli",
+  orderStatusEvent: "orse",
   // 076 — la IA volvió sola a una conversación en pausa
   iaVuelta: "iav",
 } as const;
@@ -58,4 +73,9 @@ export type IdKind = keyof typeof prefixes;
 
 export function newId(kind: IdKind): string {
   return `${prefixes[kind]}_${nano()}`;
+}
+
+/** 080 — ID corto y legible para pedidos. Ver `orderAlphabet`. */
+export function newOrderId(): string {
+  return `${prefixes.order}_${orderNano()}`;
 }

@@ -8,6 +8,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  bigint,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -1671,4 +1672,134 @@ export const messageReaction = pgTable(
     uniqueIndex("message_reaction_message_actor_uq").on(t.messageId, t.actor),
     index("message_reaction_conv_idx").on(t.organizationId, t.conversationId),
   ]
+);
+
+/** 080 — Catálogo y pedidos manuales. Cantidad discreta; dinero en unidades menores. */
+export const inventoryItem = pgTable(
+  "inventory_item",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    sku: text("sku").notNull(),
+    name: text("name").notNull(),
+    unit: text("unit").notNull(),
+    priceMinor: bigint("price_minor", { mode: "number" }).notNull(),
+    /** Tasa en puntos base; null significa que no se calcula IVA. */
+    taxRateBps: integer("tax_rate_bps"),
+    stock: integer("stock").notNull().default(0),
+    minimumStock: integer("minimum_stock").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("inventory_item_org_sku_uq").on(t.organizationId, t.sku),
+    index("inventory_item_org_stock_idx").on(t.organizationId, t.stock),
+    check("inventory_item_price_nonnegative", sql`${t.priceMinor} >= 0`),
+    check("inventory_item_tax_range", sql`${t.taxRateBps} IS NULL OR (${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000)`),
+    check("inventory_item_stock_nonnegative", sql`${t.stock} >= 0`),
+    check("inventory_item_minimum_nonnegative", sql`${t.minimumStock} >= 0`),
+  ]
+);
+
+/**
+ * 080 — Respaldo del catálogo justo antes de aplicar una importación CSV.
+ * Aditiva: `payload` es el catálogo completo previo (jsonb) y `summary` lo
+ * que la importación aplicó. Solo se lee para descargarlo como CSV.
+ */
+export const inventoryImportBackup = pgTable(
+  "inventory_import_backup",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    payload: jsonb("payload").notNull(),
+    summary: jsonb("summary").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("inventory_import_backup_org_created_idx").on(t.organizationId, t.createdAt)]
+);
+
+export const customerOrder = pgTable(
+  "customer_order",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id").references(() => conversation.id, { onDelete: "set null" }),
+    contactId: text("contact_id").notNull().references(() => contact.id, { onDelete: "restrict" }),
+    status: text("status", { enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] }).notNull().default("borrador"),
+    deliveryAddress: text("delivery_address"),
+    currency: text("currency").notNull(),
+    subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull().default(0),
+    taxMinor: bigint("tax_minor", { mode: "number" }).notNull().default(0),
+    totalMinor: bigint("total_minor", { mode: "number" }).notNull().default(0),
+    confirmedAt: timestamp("confirmed_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("customer_order_org_status_idx").on(t.organizationId, t.status),
+    index("customer_order_org_conversation_idx").on(t.organizationId, t.conversationId),
+    check("customer_order_totals_nonnegative", sql`${t.subtotalMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0`),
+  ]
+);
+
+export const customerOrderLine = pgTable(
+  "customer_order_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id").notNull().references(() => inventoryItem.id, { onDelete: "restrict" }),
+    quantity: integer("quantity").notNull(),
+    /** Snapshot inmutable al confirmar: SKU/nombre/unidad/precio/IVA. */
+    sku: text("sku").notNull(),
+    name: text("name").notNull(),
+    unit: text("unit").notNull(),
+    unitPriceMinor: bigint("unit_price_minor", { mode: "number" }).notNull(),
+    taxRateBps: integer("tax_rate_bps"),
+    lineSubtotalMinor: bigint("line_subtotal_minor", { mode: "number" }).notNull(),
+    lineTaxMinor: bigint("line_tax_minor", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    index("customer_order_line_org_order_idx").on(t.organizationId, t.orderId),
+    check("customer_order_line_quantity_positive", sql`${t.quantity} > 0`),
+  ]
+);
+
+export const inventoryMovement = pgTable(
+  "inventory_movement",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id").notNull().references(() => inventoryItem.id, { onDelete: "restrict" }),
+    orderId: text("order_id").references(() => customerOrder.id, { onDelete: "restrict" }),
+    kind: text("kind", { enum: ["ajuste", "confirmacion", "cancelacion"] }).notNull(),
+    quantityDelta: integer("quantity_delta").notNull(),
+    stockAfter: integer("stock_after").notNull(),
+    reason: text("reason").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("inventory_movement_org_idempotency_uq").on(t.organizationId, t.idempotencyKey),
+    index("inventory_movement_org_item_created_idx").on(t.organizationId, t.inventoryItemId, t.createdAt),
+    check("inventory_movement_delta_nonzero", sql`${t.quantityDelta} <> 0`),
+    check("inventory_movement_stock_nonnegative", sql`${t.stockAfter} >= 0`),
+  ]
+);
+
+export const orderStatusEvent = pgTable(
+  "order_status_event",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    fromStatus: text("from_status", { enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] }),
+    toStatus: text("to_status", { enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] }).notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    occurredAt: timestamp("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [index("order_status_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
 );
