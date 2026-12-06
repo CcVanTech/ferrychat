@@ -55,10 +55,12 @@ const isWideEnoughForPanel = () =>
 export function InboxClient({
   channels,
   canDelete = false,
+  pedidos = false,
 }: {
   channels: readonly Channel[];
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
+  pedidos?: boolean;
 }) {
   const multiChannel = channels.length > 1;
   const [conversations, setConversations] = useState<ConversationDto[] | null>(
@@ -713,6 +715,7 @@ export function InboxClient({
               key={selected.id}
               conversation={selected}
               refreshKey={detailRev}
+              pedidos={pedidos}
               onPatchConversation={patchConversation}
               onDeleteConversation={canDelete ? deleteConversation : undefined}
               onClose={() => togglePanel(false)}

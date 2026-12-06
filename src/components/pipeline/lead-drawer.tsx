@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { MessageSquareText, X } from "lucide-react";
+import { MessageSquareText, Package, X } from "lucide-react";
 import type {
   AnuncioDto,
   FichaDto,
@@ -52,6 +52,11 @@ export function LeadDrawer({
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
   const [monto, setMonto] = useState("");
   const [editandoMonto, setEditandoMonto] = useState(false);
+  // 080 — Pedidos del contacto: el mismo ID que ven la Bandeja y la pantalla
+  // Pedidos. El pedido es la fuente de verdad; aquí solo se enlaza.
+  const [pedidosDelContacto, setPedidosDelContacto] = useState<
+    Array<{ id: string; status: string; totalMinor: number; currency: string }>
+  >([]);
 
   const contactId = lead.contact.id;
   const moneda = lead.currency ?? currency;
@@ -72,6 +77,18 @@ export function LeadDrawer({
     setMonto(lead.amountCents === null ? "" : (lead.amountCents / 100).toFixed(2));
     void cargarFicha();
   }, [cargarFicha, lead.amountCents]);
+
+  // 080 — Los pedidos del contacto. Cuando el módulo está apagado la ruta
+  // responde 404 y la lista queda vacía: la sección no se pinta. El ID es el
+  // mismo que muestran Bandeja y Pedidos; aquí no se copia estado al lead.
+  const cargarPedidos = useCallback(async () => {
+    const data = await fetch(`/api/orders?contactId=${encodeURIComponent(contactId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    setPedidosDelContacto(data?.orders ?? []);
+  }, [contactId]);
+
+  useEffect(() => { void cargarPedidos(); }, [cargarPedidos]);
 
   // Escape cierra: un cajón que solo se cierra con el ratón estorba a quien
   // revisa el tablero con el teclado.
@@ -271,6 +288,33 @@ export function LeadDrawer({
               })}
             </div>
           </section>
+
+          {/* 080 — Pedidos del contacto: mismo ID que Bandeja y Pedidos. */}
+          {pedidosDelContacto.length > 0 && (
+            <section className="border-b p-4">
+              <p className="mb-2 flex items-center gap-1.5 kicker">
+                <Package className="h-3.5 w-3.5" /> Pedidos
+              </p>
+              <ul className="space-y-1.5">
+                {pedidosDelContacto.map((order) => (
+                  <li key={order.id}>
+                    <Link
+                      href={`/orders?pedido=${order.id}`}
+                      className="flex items-center justify-between gap-2 rounded-md border bg-card px-2.5 py-2 text-xs hover:bg-accent"
+                    >
+                      <span className="truncate font-mono text-foreground">{order.id}</span>
+                      <span className="shrink-0 text-text-3">
+                        {order.status}
+                        {order.status !== "borrador"
+                          ? ` · ${formatMoneyCents(order.totalMinor, order.currency)}`
+                          : ""}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* Qué se sabe */}
           <FichaPanel ficha={ficha} onSave={guardarFicha} />

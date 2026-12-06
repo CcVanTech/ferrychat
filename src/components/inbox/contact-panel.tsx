@@ -8,6 +8,8 @@ import {
   Check,
   ChevronRight,
   Inbox,
+  Package,
+  Plus,
   Power,
   Trash2,
   UserRound,
@@ -26,15 +28,23 @@ import type {
   StageDto,
 } from "@/lib/types";
 import { cn, formatPhone } from "@/lib/utils";
+import { formatMoneyCents } from "@/lib/money";
 import { AnuncioOrigen } from "@/components/anuncio-origen";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 
 type DuracionPausa = "1h" | "manana" | "indefinida";
+type PedidoPanelDto = { id: string; status: string; totalMinor: number; currency: string };
+type ArticuloPedidoDto = { id: string; sku: string; name: string; stock: number; active: boolean };
+const PEDIDO_STATUS: Record<string, string> = {
+  borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",
+  entregado: "Entregado", cancelado: "Cancelado",
+};
 
 /** 076 — Las tres duraciones de la pausa manual. */
 const OPCIONES_PAUSA: { valor: DuracionPausa; etiqueta: string }[] = [
@@ -56,6 +66,7 @@ function textoPausaHasta(iso: string | null): string {
 export function ContactPanel({
   conversation,
   refreshKey = 0,
+  pedidos = false,
   onPatchConversation,
   onDeleteConversation,
   onClose,
@@ -63,6 +74,7 @@ export function ContactPanel({
   conversation: ConversationDto;
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
+  pedidos?: boolean;
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
@@ -89,8 +101,23 @@ export function ContactPanel({
   // pero apagado, o nadie (bandeja manual). Sin esto, el toggle diría
   // «Respondiendo» cuando no contesta nadie.
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
+  const [orders, setOrders] = useState<PedidoPanelDto[]>([]);
+  const [inventory, setInventory] = useState<ArticuloPedidoDto[]>([]);
+  const [creatingOrder, setCreatingOrder] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [orderFeedback, setOrderFeedback] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [orderLines, setOrderLines] = useState([{ inventoryItemId: "", quantity: "1" }]);
 
   const contactId = conversation.contact.id;
+
+  const loadOrders = useCallback(async () => {
+    if (!pedidos) return;
+    const response = await fetch(`/api/orders?contactId=${encodeURIComponent(contactId)}`).catch(() => null);
+    if (!response?.ok) return;
+    const data = await response.json() as { orders: PedidoPanelDto[] };
+    setOrders(data.orders);
+  }, [contactId, pedidos]);
 
   // Hasta donde se sabe, contesta: el CRM le despacha (agente conectado e
   // interruptor encendido) y, si hay /health, está en línea.
@@ -158,6 +185,53 @@ export function ContactPanel({
     if (!notesLoaded) return; // la carga inicial ya trae el estado fresco
     void refreshLive();
   }, [refreshKey, notesLoaded, refreshLive]);
+
+  useEffect(() => { void loadOrders(); }, [loadOrders, refreshKey]);
+
+  async function openOrderForm() {
+    setCreatingOrder((open) => !open);
+    if (inventory.length) return;
+    const response = await fetch("/api/inventory").catch(() => null);
+    if (!response?.ok) {
+      setOrderFeedback("No se pudo cargar el catálogo. Revisa que tenga artículos.");
+      return;
+    }
+    const data = await response.json() as { items: ArticuloPedidoDto[] };
+    setInventory(data.items.filter((item) => item.active));
+    if (data.items.length === 0) setOrderFeedback("Agrega artículos desde Inventario antes de crear un pedido.");
+  }
+
+  async function createOrder(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const lines = orderLines.map((line) => ({
+      inventoryItemId: line.inventoryItemId,
+      quantity: Number(line.quantity),
+    }));
+    if (lines.some((line) => !line.inventoryItemId || !Number.isInteger(line.quantity) || line.quantity < 1)) {
+      setOrderFeedback("Elige un artículo y una cantidad entera positiva por renglón.");
+      return;
+    }
+    setSavingOrder(true);
+    setOrderFeedback("");
+    const response = await fetch("/api/orders", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contactId, conversationId: conversation.id,
+        deliveryAddress: deliveryAddress.trim() || undefined, lines,
+      }),
+    }).catch(() => null);
+    setSavingOrder(false);
+    if (!response?.ok) {
+      setOrderFeedback("No se pudo crear el borrador. Revisa el catálogo y vuelve a intentar.");
+      return;
+    }
+    const data = await response.json() as { order: { id: string } };
+    setOrderFeedback(`Borrador creado: ${data.order.id}`);
+    setCreatingOrder(false);
+    setOrderLines([{ inventoryItemId: "", quantity: "1" }]);
+    setDeliveryAddress("");
+    await loadOrders();
+  }
 
   async function moveToStage(stageId: string) {
     if (!leadId || stageId === currentStageId) return;
@@ -426,6 +500,108 @@ export function ContactPanel({
                 );
               })}
             </ol>
+          </section>
+        )}
+
+        {/* Pedidos: el mismo identificador que ven Pedidos y el detalle del
+            Pipeline. La dirección vive solo en el pedido; aquí no se guarda. */}
+        {pedidos && (
+          <section className="border-b p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="flex items-center gap-1.5 kicker">
+                <Package className="h-3.5 w-3.5" /> Pedidos
+              </p>
+              <Button size="sm" variant="ghost" onClick={() => void openOrderForm()}>
+                <Plus className="mr-1 h-4 w-4" /> {creatingOrder ? "Cerrar" : "Nuevo"}
+              </Button>
+            </div>
+            {orderFeedback && (
+              <p role="status" className="mb-2 break-words text-xs text-text-2">{orderFeedback}</p>
+            )}
+            {orders.length > 0 && (
+              <ul className="space-y-1.5">
+                {orders.map((order) => (
+                  <li key={order.id}>
+                    <Link
+                      href={`/orders?pedido=${order.id}`}
+                      className="flex items-center justify-between gap-2 rounded-md border bg-card px-2.5 py-2 text-xs hover:bg-accent"
+                    >
+                      <span className="truncate font-mono text-foreground">{order.id}</span>
+                      <span className="shrink-0 text-text-3">
+                        {PEDIDO_STATUS[order.status] ?? order.status}
+                        {order.status !== "borrador"
+                          ? ` · ${formatMoneyCents(order.totalMinor, order.currency)}`
+                          : ""}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {creatingOrder && (
+              <form onSubmit={createOrder} className="mt-2 space-y-2 rounded-md border bg-card p-2.5">
+                {orderLines.map((line, index) => (
+                  <div key={index} className="flex gap-1.5">
+                    <select
+                      aria-label={`Artículo del renglón ${index + 1}`}
+                      value={line.inventoryItemId}
+                      onChange={(e) =>
+                        setOrderLines((prev) =>
+                          prev.map((l, i) => (i === index ? { ...l, inventoryItemId: e.target.value } : l))
+                        )
+                      }
+                      className="min-w-0 flex-1 rounded-md border border-border-strong bg-background px-2 py-1.5 text-xs text-foreground"
+                    >
+                      <option value="">Artículo…</option>
+                      {inventory.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} · {item.sku} ({item.stock})
+                        </option>
+                      ))}
+                    </select>
+                    <Input
+                      aria-label={`Cantidad del renglón ${index + 1}`}
+                      className="h-8 w-16 text-xs"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={line.quantity}
+                      onChange={(e) =>
+                        setOrderLines((prev) =>
+                          prev.map((l, i) => (i === index ? { ...l, quantity: e.target.value } : l))
+                        )
+                      }
+                    />
+                    {orderLines.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Quitar renglón ${index + 1}`}
+                        onClick={() => setOrderLines((prev) => prev.filter((_, i) => i !== index))}
+                        className="rounded px-1.5 text-text-3 hover:text-foreground"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setOrderLines((prev) => [...prev, { inventoryItemId: "", quantity: "1" }])}
+                  className="text-xs text-brand-text underline underline-offset-2 hover:text-brand"
+                >
+                  Agregar renglón
+                </button>
+                <Textarea
+                  rows={2}
+                  placeholder="Dirección de entrega (solo en este pedido)"
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                />
+                <Button size="sm" type="submit" disabled={savingOrder}>
+                  {savingOrder ? "Creando…" : "Crear borrador"}
+                </Button>
+              </form>
+            )}
           </section>
         )}
 
