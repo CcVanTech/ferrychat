@@ -141,6 +141,10 @@ export function ContactPanel({
   // (por despacho o por /api/bot/*) respeta este flag, así que el toggle opera
   // siempre — `externalActive` solo matiza el texto.
   const aiActive = conversation.aiEnabled && !conversation.handoffAt;
+  // Sin cerebro que conteste (agente apagado, sin despacho o su /health caído),
+  // el interruptor de la conversación no significa nada: se muestra apagado.
+  // Mientras el estado no ha llegado, no se afirma nada.
+  const sinAgente = brain !== null && !externalActive;
 
   // Aparte del resto: consultar el /health del cerebro externo puede tardar
   // hasta 2 s, y eso no debe demorar la etapa ni la ficha.
@@ -383,12 +387,15 @@ export function ContactPanel({
                       ? textoPausaHasta(conversation.aiPausedUntil)
                       : externalActive
                         ? "Respondiendo"
-                        : "Activada"}
+                        : sinAgente
+                          ? "Sin agente conectado"
+                          : "Comprobando…"}
                 </p>
               </div>
               <Switch
                 size="sm"
-                checked={aiActive}
+                checked={aiActive && !sinAgente}
+                disabled={sinAgente}
                 label="IA en esta conversación"
                 onCheckedChange={() => {
                   if (aiActive) {
