@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, ChevronsUpDown, LayoutList, Table2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  ChevronsUpDown,
+  LayoutGrid,
+  LayoutList,
+  Table2,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
@@ -14,6 +22,7 @@ import {
 import {
   guardarVistaPedidos,
   leerVistaPedidos,
+  vistaPermitida,
   type PantallaConVista,
   type VistaPedidos,
 } from "@/lib/pedidos-vista";
@@ -63,6 +72,7 @@ export function VistaConmutable<T>({
   instantDe,
   columnas,
   fila,
+  tarjetas,
   seleccionadoId,
   onAbrir,
   idColumna,
@@ -81,6 +91,11 @@ export function VistaConmutable<T>({
   columnas: readonly ColumnaVista<T>[];
   /** Contenido de la tarjeta en la vista de lista. */
   fila: (item: T) => ReactNode;
+  /**
+   * Contenido de una tarjeta de la vista «Tarjetas». Si falta, esa vista no
+   * existe para esta pantalla (Pedidos y Movimientos se quedan con Lista/Tabla).
+   */
+  tarjetas?: (item: T) => ReactNode;
   /** Fila abierta en el cajón; sin esto, ningún listado se marca. */
   seleccionadoId?: string | null;
   /**
@@ -109,15 +124,25 @@ export function VistaConmutable<T>({
    */
   servidor?: PaginaServidor;
 }) {
+  const permiteTarjetas = Boolean(tarjetas);
   const [vista, setVista] = useState<VistaPedidos>("lista");
   // La preferencia llega del navegador tras montar: el servidor siempre pinta
-  // la lista y no hay desajuste de hidratación.
-  useEffect(() => { setVista(leerVistaPedidos(pantalla)); }, [pantalla]);
+  // la lista y no hay desajuste de hidratación. Una pantalla sin tarjetas
+  // ignora un «tarjetas» guardado y cae a la lista.
+  useEffect(() => {
+    setVista(vistaPermitida(leerVistaPedidos(pantalla), permiteTarjetas));
+  }, [pantalla, permiteTarjetas]);
 
   function cambiar(siguiente: VistaPedidos) {
     setVista(siguiente);
     guardarVistaPedidos(siguiente, pantalla);
   }
+
+  const opciones: ReadonlyArray<readonly [VistaPedidos, string, LucideIcon]> = [
+    ["lista", "Lista", LayoutList],
+    ["tabla", "Tabla", Table2],
+    ...(permiteTarjetas ? [["tarjetas", "Tarjetas", LayoutGrid] as const] : []),
+  ];
 
   const [pagina, setPagina] = useState(1);
   // Filtrar, buscar o cambiar la fecha devuelve a la primera página.
@@ -161,10 +186,7 @@ export function VistaConmutable<T>({
           para buscar
         </p>
         <div role="group" aria-label="Vista del listado" className="ml-auto inline-flex gap-0.5 rounded-full border bg-secondary p-[3px]">
-          {([
-            ["lista", "Lista", LayoutList],
-            ["tabla", "Tabla", Table2],
-          ] as const).map(([opcion, etiqueta, Icono]) => (
+          {opciones.map(([opcion, etiqueta, Icono]) => (
             <button
               key={opcion}
               type="button"
@@ -280,6 +302,44 @@ export function VistaConmutable<T>({
                 })}
               </tbody>
             </table>
+          </div>
+        ) : vista === "tarjetas" && tarjetas ? (
+          <div className="pb-1">
+            {grupos.map((grupo) => (
+              <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
+                <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
+                  <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
+                  <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
+                </div>
+                <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                  {grupo.items.map((item) => {
+                    const id = claveDe(item);
+                    const clases =
+                      "flex h-full min-h-[150px] flex-col rounded-xl border bg-card p-3.5 text-left";
+                    return (
+                      <li key={id} className="min-w-0">
+                        {interactivo ? (
+                          <button
+                            type="button"
+                            data-detalle-id={id}
+                            onClick={(e) => onAbrir?.(id, e.currentTarget)}
+                            className={cn(
+                              clases,
+                              "w-full transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+                              seleccionadoId === id && "border-primary"
+                            )}
+                          >
+                            {tarjetas(item)}
+                          </button>
+                        ) : (
+                          <div className={cn(clases, "w-full")}>{tarjetas(item)}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
           </div>
         ) : (
           <div className="pb-1">

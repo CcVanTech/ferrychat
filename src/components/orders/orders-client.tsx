@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, ClipboardList, Package, RotateCcw, Search, Truck } from "lucide-react";
+import { Check, ClipboardList, MessageSquareText, Package, RotateCcw, Search, Truck } from "lucide-react";
 import { ConfirmDialog } from "@/components/orders/confirm-dialog";
 import { AvisoDeshacer } from "@/components/orders/aviso-deshacer";
 import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
@@ -280,10 +280,29 @@ export function OrdersClient() {
         ) : (
           <article>
             <div className="mb-4 rounded-lg border bg-card p-4">
-              <p className="font-medium text-foreground">{detail.order.contactName}</p>
-              <p className="mt-1 text-sm text-text-3">
-                <time dateTime={detail.order.createdAt}>{fechaYHoraDePedido(detail.order.createdAt, ahora)}</time>
-              </p>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground">{detail.order.contactName}</p>
+                  <p className="mt-1 text-sm text-text-3">
+                    <time dateTime={detail.order.createdAt}>{fechaYHoraDePedido(detail.order.createdAt, ahora)}</time>
+                  </p>
+                </div>
+                {detail.order.conversationId && (
+                  <Link
+                    href={`/inbox?contact=${detail.order.contactId}`}
+                    aria-label="Abrir conversación"
+                    className={cn(buttonVariants({ variant: "outline", size: "icon" }), "group relative shrink-0")}
+                  >
+                    <MessageSquareText className="h-4 w-4" />
+                    <span
+                      role="tooltip"
+                      className="absolute right-0 top-full z-10 mt-1 hidden whitespace-nowrap rounded-md border border-border-strong bg-popover px-2 py-1 text-xs text-foreground shadow-md group-hover:block group-focus-within:block"
+                    >
+                      Abrir conversación
+                    </span>
+                  </Link>
+                )}
+              </div>
               {detail.order.deliveryAddress && <p className="mt-3 whitespace-pre-wrap text-sm text-text-2">{detail.order.deliveryAddress}</p>}
             </div>
             <h3 className="mb-2 kicker">Líneas</h3>
@@ -340,7 +359,6 @@ export function OrdersClient() {
                   </li>
                 ))}
               </ol>
-              {detail.order.conversationId && <Link className="mt-4 inline-block text-sm text-primary underline-offset-4 hover:underline" href={`/inbox?contact=${detail.order.contactId}`}>Abrir conversación</Link>}
             </section>
           </article>
         )}

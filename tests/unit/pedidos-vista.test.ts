@@ -6,6 +6,7 @@ import {
   guardarVistaEn,
   leerFiltroFechaEn,
   leerVistaEn,
+  vistaPermitida,
   type Almacen,
 } from "@/lib/pedidos-vista";
 
@@ -30,6 +31,21 @@ describe("080 — vista de pedidos en el navegador", () => {
     guardarVistaEn(a, "tabla");
     expect(leerVistaEn(a)).toBe("tabla");
     expect(a.datos.get(CLAVE_VISTA_PEDIDOS)).toBe("tabla");
+  });
+
+  it("guarda y devuelve la vista de tarjetas", () => {
+    const a = memoria();
+    guardarVistaEn(a, "tarjetas");
+    expect(leerVistaEn(a)).toBe("tarjetas");
+    expect(a.datos.get(CLAVE_VISTA_PEDIDOS)).toBe("tarjetas");
+  });
+
+  it("una pantalla sin tarjetas cae a la lista aunque el valor guardado sea «tarjetas»", () => {
+    expect(vistaPermitida("tarjetas", false)).toBe("lista");
+    expect(vistaPermitida("tarjetas", true)).toBe("tarjetas");
+    // Lista y tabla no dependen de la prop.
+    expect(vistaPermitida("tabla", false)).toBe("tabla");
+    expect(vistaPermitida("lista", false)).toBe("lista");
   });
 
   it("un valor desconocido vuelve a la lista sin lanzar", () => {

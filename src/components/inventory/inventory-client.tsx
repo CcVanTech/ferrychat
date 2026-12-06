@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { ETIQUETA_ESTADO_DE_STOCK, estadoDeStock, type EstadoDeStock } from "@/lib/inventario";
-import { fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
+import { fechaCortaRelativa, fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
 import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { BarraListado } from "@/components/lista/barra-listado";
@@ -327,6 +327,22 @@ export function InventoryClient({ currency }: { currency: string }) {
               <BadgeStock estado={estadoDeStock(i)} />
               <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
             </>
+          )}
+          tarjetas={(i) => (
+            <div className="flex h-full w-full flex-col gap-2">
+              <div className="flex items-start justify-between gap-2">
+                <span className="line-clamp-2 min-w-0 text-sm font-semibold text-foreground">{i.name}</span>
+                <span className="shrink-0"><BadgeStock estado={estadoDeStock(i)} /></span>
+              </div>
+              <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
+              <div className="mt-auto flex items-end justify-between gap-2">
+                <span className="text-xl font-bold tabular-nums text-foreground">
+                  {i.stock} <span className="text-xs font-semibold text-text-3">/ mín. {i.minimumStock}</span>
+                </span>
+                <span className="text-sm font-semibold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
+              </div>
+              <span className="text-[11px] text-text-3">Actualizado {fechaCortaRelativa(i.updatedAt, ahora)}</span>
+            </div>
           )}
         />
         </>}

@@ -432,6 +432,7 @@ async function recorridoListadoPedidos(page, orderId) {
   // Conmutador Lista | Tabla con persistencia.
   const botonTabla = page.getByRole("button", { name: "Tabla", exact: true });
   const botonLista = page.getByRole("button", { name: "Lista", exact: true });
+  ok("UI: Pedidos no ofrece la vista Tarjetas", (await page.getByRole("button", { name: "Tarjetas", exact: true }).count()) === 0);
   ok("UI: por defecto la vista es Lista", (await botonLista.getAttribute("aria-pressed")) === "true");
   await botonTabla.click();
   ok("UI: Tabla queda aria-pressed", (await botonTabla.getAttribute("aria-pressed")) === "true");
@@ -482,6 +483,27 @@ async function recorridoListadoInventario(page, nombre) {
   await buscador.fill(nombre.toLowerCase());
   await page.getByText(/^1 de \d+$/).waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por nombre (sin acentos ni mayúsculas) también", (await filas.count()) === 1);
+
+  // Tercera vista: Tarjetas (solo Inventario).
+  await buscador.fill("");
+  await filas.nth(2).waitFor({ timeout: 10000 });
+  const botonTarjetas = page.getByRole("button", { name: "Tarjetas", exact: true });
+  ok("UI: Inventario ofrece la vista Tarjetas", (await botonTarjetas.count()) === 1);
+  await botonTarjetas.click();
+  await filas.nth(2).waitFor({ timeout: 10000 });
+  ok("UI: la vista Tarjetas muestra varias tarjetas", (await filas.count()) >= 3, String(await filas.count()));
+  await filas.first().click();
+  const cajonTarjeta = page.getByRole("dialog");
+  await cajonTarjeta.waitFor({ timeout: 10000 });
+  ok("UI: abrir una tarjeta abre el cajón del artículo", true);
+  await page.keyboard.press("Escape");
+  await cajonTarjeta.waitFor({ state: "detached", timeout: 5000 });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Tarjetas", exact: true, pressed: true }).waitFor({ timeout: 20000 });
+  ok("UI: la vista Tarjetas persiste tras recargar", true);
+  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await buscador.fill(nombre.toLowerCase());
+  await page.getByText(/^1 de \d+$/).waitFor({ timeout: 5000 });
 
   await page.getByRole("button", { name: "Tabla", exact: true }).click();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());

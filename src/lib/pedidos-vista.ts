@@ -13,7 +13,7 @@ import {
   type FiltroFecha,
 } from "@/lib/filtro-fechas";
 
-export type VistaPedidos = "lista" | "tabla";
+export type VistaPedidos = "lista" | "tabla" | "tarjetas";
 
 export const CLAVE_VISTA_PEDIDOS = "ferrychat.pedidos.vista";
 
@@ -32,7 +32,18 @@ export function claveFiltroFecha(pantalla: PantallaConVista): string {
 export type Almacen = Pick<Storage, "getItem" | "setItem">;
 
 export function esVistaPedidos(valor: unknown): valor is VistaPedidos {
-  return valor === "lista" || valor === "tabla";
+  return valor === "lista" || valor === "tabla" || valor === "tarjetas";
+}
+
+/**
+ * Una pantalla sin vista de tarjetas no puede usar la preferencia guardada
+ * «tarjetas»: cae a la lista (el valor de siempre). El resto pasa tal cual.
+ */
+export function vistaPermitida(
+  vista: VistaPedidos,
+  permiteTarjetas: boolean
+): VistaPedidos {
+  return vista === "tarjetas" && !permiteTarjetas ? "lista" : vista;
 }
 
 /** Pura (almacén inyectado): la vista guardada, o «lista». Nunca lanza. */
