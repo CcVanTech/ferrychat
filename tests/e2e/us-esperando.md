@@ -1,6 +1,6 @@
 # E2E — 077: esperando a una persona
 
-Automatizado en `scripts/e2e-esperando.mjs` (`pnpm test:e2e:esperando`).
+Automatizado en `scripts/e2e-esperando.mjs` (`pnpm e2e esperando`).
 
 ## Preparación
 

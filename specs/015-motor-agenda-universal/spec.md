@@ -527,7 +527,7 @@ reconexión.
   un conector nuevo toca únicamente los archivos listados en la guía (catálogo,
   adaptador, credenciales, mock, doc) y cero archivos del motor.
 - **SC-007**: Gate técnico verde en las dos configuraciones de la matriz de CI,
-  y el arnés `pnpm test:e2e` cubre bandera, garantías, carrera, link pendiente
+  y el arnés `pnpm e2e selftest` cubre bandera, garantías, carrera, link pendiente
   y sandbox, saliendo distinto de cero si algo falla.
 
 ## Assumptions

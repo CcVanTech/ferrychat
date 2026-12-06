@@ -5,7 +5,7 @@
 **Created**: 2026-11-24
 
 **Status**: Implementada; unitarias (`tests/unit/que-no-se-pierda-nada.test.ts`)
-y arnés (`scripts/e2e-que-no-se-pierda-nada.mjs`, `pnpm test:e2e:no-se-pierda`)
+y arnés (`scripts/e2e-que-no-se-pierda-nada.mjs`, `pnpm e2e no-se-pierda`)
 en verde contra la app viva con mocks.
 
 **Carril**: ciclo completo. Toca el modelo de datos (migración aditiva

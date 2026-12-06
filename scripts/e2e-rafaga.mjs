@@ -17,7 +17,7 @@
  *   5. Con la IA en pausa o el agente apagado no hay «escribiendo…» ni
  *      despacho.
  *
- * Uso: node --env-file=<env> scripts/e2e-rafaga.mjs (o `pnpm test:e2e:rafaga`).
+ * Uso: node --env-file=<env> scripts/e2e-rafaga.mjs (o `pnpm e2e rafaga`).
  * Sale con código 1 si algún check falla. Guion: tests/e2e/us-rafaga.md.
  */
 import {

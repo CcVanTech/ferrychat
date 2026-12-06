@@ -118,7 +118,7 @@ El listado de mensajes suma `reactable` y `reactions` a cada mensaje.
 
 - Unit: `tests/unit/reacciones.test.ts` (agrupar, alternar, validar emoji,
   id de Zernio, quién es reaccionable).
-- E2E: `scripts/e2e-reacciones.mjs` (`pnpm test:e2e:reacciones`) con los
+- E2E: `scripts/e2e-reacciones.mjs` (`pnpm e2e reacciones`) con los
   mocks: reacción entrante de WhatsApp en vivo y quitada; reaccionar,
   cambiar y quitar desde la bandeja (lo que llega al wa-mock); Laboratorio
   403; ventana cerrada 409 y botones deshabilitados; reacción a un mensaje

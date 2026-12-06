@@ -17,7 +17,7 @@
  *  - en el celular abre en «Día» y no desborda a lo ancho.
  * Con la agenda apagada, comprueba que la pantalla y la API son 404.
  *
- * Uso: node --env-file=.env scripts/e2e-calendario.mjs (pnpm test:e2e:calendario)
+ * Uso: node --env-file=.env scripts/e2e-calendario.mjs (pnpm e2e calendario)
  * Requiere: app viva con WA_MOCK_ENABLED=true, BD migrada y Playwright.
  */
 import { chromium } from "playwright";

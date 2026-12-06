@@ -54,4 +54,4 @@ Solo tokens; color de delta con `text-success-text` / `text-danger-text`. `--hue
 - `tests/unit/inventario-stock.test.ts`, `specs/080-pedidos-inventario/spec.md`
 
 ## Cómo se verifica
-`pnpm typecheck && pnpm lint && pnpm test` y `pnpm test:e2e:pedidos`; recorrido manual en claro/oscuro, 375 px y densidades.
+`pnpm typecheck && pnpm lint && pnpm test` y `pnpm e2e pedidos`; recorrido manual en claro/oscuro, 375 px y densidades.

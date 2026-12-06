@@ -11,7 +11,6 @@ const config = [
       "drizzle/**",
       "scripts/**",
       "next-env.d.ts",
-      ".tmp-seed-demo.mjs",
       ".tmp-*.mjs",
     ],
   },

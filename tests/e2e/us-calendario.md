@@ -2,7 +2,7 @@
 
 Guion de comportamiento observable. Automatizado en
 `scripts/e2e-calendario.mjs`: con la app viva y los mocks encendidos,
-`pnpm test:e2e:calendario` lo conduce con Playwright y sale distinto de cero si
+`pnpm e2e calendario` lo conduce con Playwright y sale distinto de cero si
 algo falla.
 
 **Preparación**: app en `localhost` con `WA_MOCK_ENABLED=true`,

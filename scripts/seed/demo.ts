@@ -1,5 +1,5 @@
 /**
- * CLI del seed demo: `pnpm seed:demo` (local) o `node seed-demo.mjs` dentro
+ * CLI del seed demo: `pnpm seed` (local) o `node seed-demo.mjs` dentro
  * del contenedor. Acepta --force para recargar aunque haya datos.
  * Se bundlea con esbuild (alias @ → ./src).
  */

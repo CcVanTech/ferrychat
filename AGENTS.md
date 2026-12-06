@@ -45,12 +45,14 @@ pnpm dev                                                   # http://localhost:30
 | Comando | Qué hace |
 |---|---|
 | `pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm build` | Los cuatro gates del CI (`pnpm test` es `vitest run`; `pnpm test:watch` para iterar) |
-| `pnpm test:e2e` | `scripts/e2e-selftest.mjs` contra la app viva con mocks. `test:e2e:calendario` y `test:e2e:resultados` conducen sus guiones; el resto de `scripts/e2e-*.mjs` se corre con `node --env-file=.env scripts/<nombre>.mjs` |
+| `pnpm e2e <nombre> [args…]` | Corre `scripts/e2e-<nombre>.mjs` con `node --env-file=.env` contra la app viva con mocks (`pnpm e2e selftest` es el arnés general). Alias de nombres cortos: `lista`, `fijar`, `no-se-pierda`. `--sin-ui` equivale a `E2E_SIN_UI=1` (omite el smoke de UI, p. ej. en `pedidos`). Desconocido → sugerencias y salida 2 |
+| `pnpm e2e --list` · `pnpm e2e --all [--yes] [--excluir=a,b]` | Lista los e2e y alias · corre todos en serie sin parar al primer fallo y cierra con tabla ✓/✗ (sale 1 si alguno falló). Crean datos de prueba en la base de `.env`: piden confirmación interactiva salvo `--yes`; sin TTY y sin `--yes` abortan |
+| `pnpm run-ts <archivo.ts\|.mjs> [args…]` | Empaqueta con esbuild (alias `@`→`src`) a `.tmp-<nombre>-<pid>.mjs`, lo ejecuta con `node --env-file=.env` si hay `.env`, pasa los argumentos y borra el temporal siempre. Las opciones por archivo (paquetes externos, banner) viven en la tabla de `scripts/run-ts.mjs`. `doctor`, `init-env`, `seed` y `test:pedidos:postgres` pasan por aquí |
 | `pnpm test:pedidos:postgres --suite=orders\|movimientos\|import\|all` | Pruebas de 080 contra un Postgres aislado con migraciones. No usa `DATABASE_URL`: pasa `--db=<url>` o `ORDERS_TEST_DATABASE_URL`; `--list` enumera las suites |
 | `pnpm db:generate` | Genera una migración nueva en `drizzle/` a partir de `src/lib/db/schema.ts` |
-| `pnpm seed:demo` | Carga la Ferretería El Martillo sin reset (solo si la instancia está vacía), con catálogo, movimientos y pedidos |
-| `pnpm seed:ferreteria` | Demo completa de la Ferretería: borra los datos de dominio y siembra contactos, KB, Laboratorio, catálogo, **27 movimientos** (11 altas, 5 ajustes y 11 de pedidos; `CAB-12-100` con alta, compras, merma, devolución y su pedido cancelado) y pedidos ligados a los chats |
-| `pnpm seed:agencia` | Demo completa de Comarca Travel (agencia de viajes de Ecuador, moneda USD) con el mismo reset |
+| `pnpm seed` | Carga la Ferretería El Martillo sin reset (solo si la instancia está vacía), con catálogo, movimientos y pedidos |
+| `pnpm seed --cliente ferreteria --reset` | Demo completa de la Ferretería: borra los datos de dominio y siembra contactos, KB, Laboratorio, catálogo, **27 movimientos** (11 altas, 5 ajustes y 11 de pedidos; `CAB-12-100` con alta, compras, merma, devolución y su pedido cancelado) y pedidos ligados a los chats |
+| `pnpm seed --cliente agencia --reset` | Demo completa de Comarca Travel (agencia de viajes de Ecuador, moneda USD) con el mismo reset |
 | `pnpm db:reset` | Deja la instancia vacía (contactos, conversaciones, leads, KB); conserva organización, dueño, marca, IA y pipeline |
 | `pnpm init-env [--domain x]` | Crea `.env` desde `.env.example` con los secretos generados y `DOMAIN=localhost` (o el dominio dado); nunca pisa uno existente. Lógica en `src/server/doctor/init-env.ts` |
 | `pnpm doctor` | Una línea ✓/✗ por comprobación con el arreglo exacto: variables (mismo esquema zod de `src/lib/env.ts`), `select 1` a `DATABASE_URL`, escritura en `MEDIA_DIR` (y en el bucket con `MEDIA_STORE=bucket`) y, si hay número conectado, el token contra Meta. Sale con 1 si algo obligatorio falla. Lógica en `src/server/doctor/checks.ts` |

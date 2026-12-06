@@ -127,5 +127,5 @@ hasta que lo haga. El CRM ya está listo para ese cambio del lado de Nea.
   opt-in, código y mensaje del 409, claves del evento, motivo `sin_respuesta`.
 - `tests/unit/red-de-seguridad.test.ts`: cada salida de `decidir` y la lista de
   cierres.
-- `scripts/e2e-una-respuesta.mjs` (`pnpm test:e2e:una-respuesta`), guion en
+- `scripts/e2e-una-respuesta.mjs` (`pnpm e2e una-respuesta`), guion en
   `tests/e2e/us-una-respuesta.md`.

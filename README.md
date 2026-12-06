@@ -377,9 +377,9 @@ altas, 5 ajustes manuales y 11 de pedidos) y pedidos colgados de sus chats
 pedido cancelado.
 
 ```bash
-pnpm seed:ferreteria   # 8 contactos, 8 KB, 11 artículos, 27 movimientos, 5 pedidos y 1 corrida de Laboratorio
-pnpm seed:agencia      # 6 contactos, 13 KB, moneda USD y una corrida de Laboratorio
-pnpm db:reset          # deja la instancia vacía, sin contactos, inventario ni pedidos
+pnpm seed --cliente ferreteria --reset   # 8 contactos, 8 KB, 11 artículos, 27 movimientos, 5 pedidos y 1 corrida de Laboratorio
+pnpm seed --cliente agencia --reset      # 6 contactos, 13 KB, moneda USD y una corrida de Laboratorio
+pnpm db:reset                            # deja la instancia vacía, sin contactos, inventario ni pedidos
 ```
 
 Para un cliente real, usa un Markdown en `docs/clientes/<cliente>.md` y

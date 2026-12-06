@@ -18,7 +18,7 @@
  *   - Cliente desde Markdown:
  *       node scripts/cargar-cliente.mjs docs/clientes/<cliente>.md --email ...
  *   - O el demo completo de Ferretería:
- *       pnpm seed:demo
+ *       pnpm seed
  */
 import { readFile } from "node:fs/promises";
 import postgres from "postgres";
@@ -176,7 +176,7 @@ async function main() {
     console.log("  Se conservaron: organización, usuario, marca, IA, pipeline y etapas.");
     console.log("\nSiguiente:");
     console.log("  node scripts/cargar-cliente.mjs docs/clientes/<cliente>.md --email ...");
-    console.log("  o  pnpm seed:demo   (demo completo de Ferretería)\n");
+    console.log("  o  pnpm seed   (demo completo de Ferretería)\n");
   } finally {
     await sql.end();
   }

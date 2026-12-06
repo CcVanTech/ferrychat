@@ -97,6 +97,6 @@ tests/unit/anuncio-origen.test.ts        unitarias
 
 1. `pnpm typecheck && pnpm lint && pnpm test && pnpm build`.
 2. Migración desde base vacía y desde `0013` con datos, en Postgres embebido.
-3. `pnpm test:e2e` con `ATRIBUCION` apagada y encendida.
+3. `pnpm e2e selftest` con `ATRIBUCION` apagada y encendida.
 4. `scripts/e2e-anuncio-origen-ui.mjs`: lista, filtro, panel, cajón, claro y
    oscuro, 1440 y 390 px.

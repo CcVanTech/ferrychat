@@ -1,6 +1,6 @@
 # Fijar chats (spec 070)
 
-Automatizado en `scripts/e2e-fijar-chats.mjs` (`pnpm test:e2e:fijar`), con la
+Automatizado en `scripts/e2e-fijar-chats.mjs` (`pnpm e2e fijar`), con la
 app viva, el wa-mock y una base recién migrada.
 
 1. La dueña pasa el mouse por un chat de abajo y pulsa la chincheta. **Esperado:**

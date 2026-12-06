@@ -29,7 +29,7 @@
 - [x] T016 Arnés: sección 018 y la 016 apagada comprueba el origen visible sin clic
 - [x] T017 Guion de navegador con capturas
 - [x] T018 `flag.ts`, `docs/atribucion-capi.md`, `tests/e2e/us-atribucion.md`, `.env.example`, `CLAUDE.md`
-- [x] T019 Gate técnico, `pnpm test:e2e` con la bandera apagada y encendida
+- [x] T019 Gate técnico, `pnpm e2e selftest` con la bandera apagada y encendida
 
 ## Verificación (2026-09-21, local, Postgres embebido y `next dev`)
 
@@ -38,7 +38,7 @@
 - Migración `0014`: 10/10 comprobaciones desde base vacía y desde una base en
   `0013` con una fila de 016 (intacta, sin imagen; `SET NULL` al borrar el
   adjunto; re-ejecutable dos veces más a mano).
-- `pnpm test:e2e` sobre base recién creada: **137/137** con `ATRIBUCION`
+- `pnpm e2e selftest` sobre base recién creada: **137/137** con `ATRIBUCION`
   apagada y **152/152** encendida (la sección 018 son 26 comprobaciones en las
   dos; la 016 apagada suma 2).
 - `scripts/e2e-anuncio-origen-ui.mjs`: 32/32 apagada y 32/32 encendida, claro y

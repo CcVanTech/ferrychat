@@ -1,6 +1,6 @@
 # Guion E2E — 069: API pública v1, MCP y OAuth
 
-Automatizado en `scripts/e2e-api-mcp.mjs` (`pnpm test:e2e:api-mcp`). Requiere la
+Automatizado en `scripts/e2e-api-mcp.mjs` (`pnpm e2e api-mcp`). Requiere la
 app viva con `API_V1=on`, los mocks (`WA_MOCK_ENABLED=true`, wa-mock, ai-mock)
 y la configuración del cerebro falso de `scripts/lib/cerebro-falso.mjs`
 (`BOT_API_KEY`, `BRAIN_DISPATCH_URL`). El guion levanta el cerebro falso en su

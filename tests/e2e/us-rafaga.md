@@ -1,6 +1,6 @@
 # E2E — 078: la espera de la ráfaga se adapta al mensaje
 
-Automatizado en `scripts/e2e-rafaga.mjs` (`pnpm test:e2e:rafaga`).
+Automatizado en `scripts/e2e-rafaga.mjs` (`pnpm e2e rafaga`).
 
 ## Preparación
 

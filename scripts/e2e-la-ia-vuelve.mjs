@@ -22,7 +22,7 @@
  * Uso (configuración estándar de la 036, ver `scripts/lib/cerebro-falso.mjs`,
  * con `API_V1=on`):
  *   node --env-file=.env scripts/e2e-la-ia-vuelve.mjs
- *   (o `pnpm test:e2e:la-ia-vuelve`)
+ *   (o `pnpm e2e la-ia-vuelve`)
  *
  * Sale con código 1 si algún check falla. Guion: tests/e2e/us-la-ia-vuelve.md.
  */

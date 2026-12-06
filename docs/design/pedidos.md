@@ -57,4 +57,4 @@ Solo tokens (`bg-card`, `text-text-2/3`, `border`, `kicker`, `success/danger/war
 - `specs/080-pedidos-inventario/spec.md`, `tests/e2e/us-pedidos.md`
 
 ## Cómo se verifica
-`pnpm typecheck && pnpm lint && pnpm test` y `pnpm test:e2e:pedidos`; recorrido manual en claro/oscuro, 375 px y densidades.
+`pnpm typecheck && pnpm lint && pnpm test` y `pnpm e2e pedidos`; recorrido manual en claro/oscuro, 375 px y densidades.

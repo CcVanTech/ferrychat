@@ -17,7 +17,7 @@ node scripts/e2e-pedidos.mjs
 
 `BASE_URL` también acepta el nombre histórico `APP_BASE_URL`; las credenciales
 salen de `E2E_EMAIL` / `E2E_PASSWORD`. Todo lo que crea lleva un sufijo por
-corrida, así que se puede repetir sobre la misma base. Con `E2E_SIN_UI=1` se
+corrida, así que se puede repetir sobre la misma base. Con `pnpm e2e pedidos --sin-ui` (o `E2E_SIN_UI=1`) se
 salta el smoke de navegador (CI sin Chromium). Sale con código 1 si algún check
 falla.
 

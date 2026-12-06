@@ -11,8 +11,8 @@ import { RESPUESTAS_DEMO } from "@/server/quick-replies";
 /**
  * Negocios de demostración (FR-075).
  *
- * `seedDemo` acepta el negocio a sembrar. `pnpm seed:ferreteria` y
- * `pnpm seed:agencia` llaman a este módulo con `--reset`, que borra los datos
+ * `seedDemo` acepta el negocio a sembrar. `pnpm seed --cliente ferreteria --reset` y
+ * `pnpm seed --cliente agencia --reset` llaman a este módulo con `--reset`, que borra los datos
  * de dominio de la organización (contactos, conversaciones, leads, citas,
  * inventario, pedidos, Laboratorio, respuestas rápidas y KB) y vuelve a
  * sembrar. No borra la organización, el usuario, la marca, la IA ni el
@@ -767,7 +767,7 @@ export async function seedDemo(
           .limit(1);
         if (usadas.length > 0) {
           throw new Error(
-            "El catálogo demo lo usa un pedido que no es de la demo: corre `pnpm seed:ferreteria` (--reset) en vez de --force."
+            "El catálogo demo lo usa un pedido que no es de la demo: corre `pnpm seed --cliente ferreteria --reset` (--reset) en vez de --force."
           );
         }
         await db

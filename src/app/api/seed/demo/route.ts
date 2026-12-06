@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Carga el negocio demo (FR-075). Solo con la BD de dominio vacía — la
- * versión por script (`pnpm seed:demo`) permite recargar con --force.
+ * versión por script (`pnpm seed`) permite recargar con --force.
  */
 export const POST = withAuth(async (session) => {
   const db = getDb();

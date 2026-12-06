@@ -1,6 +1,6 @@
 # La sesión no se cae a los 7 días (spec 073)
 
-Automatizado en `scripts/e2e-sesion.mjs` (`pnpm test:e2e:sesion`), con la app
+Automatizado en `scripts/e2e-sesion.mjs` (`pnpm e2e sesion`), con la app
 viva y una base local (el guion reescribe la caducidad de la sesión en ella).
 Sirve con una base recién migrada o con la cuenta de `E2E_EMAIL` ya creada.
 

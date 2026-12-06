@@ -1,6 +1,6 @@
 # E2E — 072: reacciones a los mensajes
 
-Automatizado en `scripts/e2e-reacciones.mjs` (`pnpm test:e2e:reacciones`).
+Automatizado en `scripts/e2e-reacciones.mjs` (`pnpm e2e reacciones`).
 Con la app viva, los mocks encendidos y `DATABASE_URL`.
 
 ## Preparación

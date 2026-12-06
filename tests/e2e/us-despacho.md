@@ -166,7 +166,7 @@ configurada: no importa, el CRM no contesta solo).
   y la fila queda `entregado`. El log dice
   `[boot] despacho al cerebro activo → <host>`.
 - **AC12 — sin la variable, bandeja manual.** Quitar `BRAIN_DISPATCH_URL`,
-  reiniciar sobre una base nueva y correr `pnpm test:e2e`: los mensajes
+  reiniciar sobre una base nueva y correr `pnpm e2e selftest`: los mensajes
   entran a la bandeja, nadie contesta solo y la tabla `dispatch` queda vacía.
 - **AC16 — mal configurado.** Con `BRAIN_DISPATCH_URL` sin `BOT_API_KEY`, o con
   algo que no es una URL: el log de arranque lo dice, `pnpm doctor` lo marca

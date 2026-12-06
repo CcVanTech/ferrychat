@@ -1,7 +1,7 @@
 # Guion E2E — 065: la Cuenta de mensajes y las plantillas creadas fuera de FerryChat
 
 > Automatizado en `scripts/e2e-cuenta-de-mensajes.mjs` (36 checks):
-> `pnpm test:e2e:cuenta-de-mensajes` con la app viva y el wa-mock encendido.
+> `pnpm e2e cuenta-de-mensajes` con la app viva y el wa-mock encendido.
 > Reproduce las dos fallas vistas en producción el 28-oct-2026.
 
 El wa-mock parte una cuenta de WhatsApp como Meta desde 2026

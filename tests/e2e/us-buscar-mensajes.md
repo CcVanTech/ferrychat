@@ -1,6 +1,6 @@
 # E2E — 079: buscar dentro de los mensajes
 
-Automatizado en `scripts/e2e-buscar-mensajes.mjs` (`pnpm test:e2e:buscar-mensajes`).
+Automatizado en `scripts/e2e-buscar-mensajes.mjs` (`pnpm e2e buscar-mensajes`).
 
 ## Preparación
 

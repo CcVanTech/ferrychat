@@ -5,7 +5,7 @@
 **Created**: 2026-11-24
 
 **Status**: Implementada; guardián unitario (`tests/unit/leer-sesion.test.ts`)
-y arnés (`scripts/e2e-sesion.mjs`, `pnpm test:e2e:sesion`) en verde.
+y arnés (`scripts/e2e-sesion.mjs`, `pnpm e2e sesion`) en verde.
 
 **Input**: quien usa el CRM todos los días tiene que volver a iniciar sesión
 cada semana, a los 7 días exactos del login. El arnés lo reproduce en `main`
