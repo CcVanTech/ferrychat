@@ -18,9 +18,12 @@ import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { BarraListado } from "@/components/lista/barra-listado";
 import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
+import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
 import { MovimientosGlobal, TrazabilidadArticulo } from "@/components/inventory/movimientos";
+import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
+import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
 
 type Articulo = {
   id: string; sku: string; name: string; unit: string; priceMinor: number;
@@ -63,6 +66,7 @@ export function InventoryClient({ currency }: { currency: string }) {
   const [feedback, setFeedback] = useState("");
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState(FILTRO_TODOS);
+  const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
   const [form, setForm] = useState({
     sku: "", name: "", unit: "pieza", price: "", taxPercent: "", stock: "0", minimumStock: "0",
   });
@@ -100,6 +104,8 @@ export function InventoryClient({ currency }: { currency: string }) {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  // El filtro de fecha se recuerda por pantalla; llega tras montar.
+  useEffect(() => { setFecha(leerFiltroFecha("inventario")); }, []);
   useEffect(() => { reiniciarAjuste(); setMensajeAjuste(""); }, [selectedId]);
   // La pestaña vive en la URL (`?vista=movimientos`) y se lee tras montar.
   useEffect(() => {
@@ -176,14 +182,23 @@ export function InventoryClient({ currency }: { currency: string }) {
     setRecarga((n) => n + 1);
   }
 
-  const visibles = useMemo(
-    () => filtrarListado(items, {
+  function cambiarFecha(siguiente: FiltroFecha) {
+    setFecha(siguiente);
+    guardarFiltroFecha(siguiente, "inventario");
+  }
+
+  const visibles = useMemo(() => {
+    const porTextoYEstado = filtrarListado(items, {
       texto, filtro,
       textosDe: (i) => [i.sku, i.name],
       filtroDe: (i) => estadoDeStock(i),
-    }),
-    [items, texto, filtro]
-  );
+    });
+    // La columna «Actualizado» es la fecha con la que se filtra el catálogo.
+    const rango = rangoDeFiltro(fecha.tipo, {
+      ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
+    });
+    return rango ? porTextoYEstado.filter((i) => dentroDeRango(i.updatedAt, rango)) : porTextoYEstado;
+  }, [items, texto, filtro, fecha]);
   const seleccionado = items.find((i) => i.id === selectedId) ?? null;
   const ahora = new Date();
 
@@ -206,35 +221,39 @@ export function InventoryClient({ currency }: { currency: string }) {
       action={cargado ? <Button size="sm" onClick={() => setCreating(true)}><Plus className="mr-1.5 h-4 w-4" /> Agregar artículo</Button> : undefined} />
   ) : (
     <EmptyState icon={Search} title="Sin resultados"
-      description="Ningún artículo coincide con la búsqueda o el filtro."
-      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); }}>Limpiar búsqueda</Button>} />
+      description="Ningún artículo coincide con la búsqueda, el estado o la fecha."
+      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); cambiarFecha({ tipo: "todas" }); }}>Limpiar búsqueda</Button>} />
   );
 
   const estadoSel = seleccionado ? estadoDeStock(seleccionado) : null;
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", selectedId && pestana === "articulos" && "lg:pr-[444px]")}>
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b p-4">
         <div>
           <p className="kicker">Trabajo</p>
           <h1 className="mt-1 text-xl font-semibold text-foreground">Inventario</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => setImportando(true)}>
-            <Upload className="mr-1.5 h-4 w-4" /> Importar
-          </Button>
-          <EnlaceDescarga href="/api/inventory/export.csv"><Download className="mr-1.5 h-4 w-4" /> Exportar</EnlaceDescarga>
-          <Button size="sm" onClick={() => setCreating((value) => !value)}>
-            <Plus className="mr-1.5 h-4 w-4" /> {creating ? "Cerrar alta" : "Agregar artículo"}
-          </Button>
-        </div>
+        {/* Las acciones de catálogo no aplican a Movimientos: ahí solo queda el
+            «Exportar» propio de la pestaña. */}
+        {pestana === "articulos" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setImportando(true)}>
+              <Upload className="mr-1.5 h-4 w-4" /> Importar
+            </Button>
+            <EnlaceDescarga href="/api/inventory/export.csv"><Download className="mr-1.5 h-4 w-4" /> Exportar</EnlaceDescarga>
+            <Button size="sm" onClick={() => setCreating((value) => !value)}>
+              <Plus className="mr-1.5 h-4 w-4" /> {creating ? "Cerrar alta" : "Agregar artículo"}
+            </Button>
+          </div>
+        )}
       </header>
       {importando && (
         <ImportarInventarioDialog currency={currency} onClose={() => setImportando(false)}
           onImported={() => { setFeedback("Catálogo importado."); void load(); }} />
       )}
-      {feedback && <p role="status" className="border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
-      <div role="tablist" aria-label="Secciones de inventario" className="flex gap-1 border-b px-4 pt-2 sm:px-6">
+      {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
+      <div role="tablist" aria-label="Secciones de inventario" className="flex shrink-0 gap-1 border-b px-4 pt-2 sm:px-6">
         {([["articulos", "Artículos"], ["movimientos", "Movimientos"]] as const).map(([id, etiqueta]) => (
           <button key={id} type="button" role="tab" aria-selected={pestana === id}
             onClick={() => elegirPestana(id)}
@@ -246,10 +265,10 @@ export function InventoryClient({ currency }: { currency: string }) {
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
         {pestana === "movimientos" ? <MovimientosGlobal /> : <>
         {creating && (
-          <form onSubmit={createItem} className="mb-4 rounded-lg border bg-card p-4">
+          <form onSubmit={createItem} className="mb-4 shrink-0 rounded-lg border bg-card p-4">
             <h2 className="mb-3 kicker">Nuevo artículo</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-xs text-text-2">SKU<Input required maxLength={80} value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></label>
@@ -277,6 +296,8 @@ export function InventoryClient({ currency }: { currency: string }) {
           seleccionadoId={selectedId}
           onAbrir={abrir}
           vacio={vacio}
+          sustantivo={{ singular: "artículo", plural: "artículos" }}
+          reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}`}
           barra={
             <BarraListado
               placeholder="Buscar por SKU o producto"
@@ -287,6 +308,7 @@ export function InventoryClient({ currency }: { currency: string }) {
               onFiltro={setFiltro}
               etiquetaFiltro="Filtrar por estado de stock"
               conteo={{ visibles: visibles.length, total: items.length }}
+              fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
             />
           }
           fila={(i) => (
@@ -324,21 +346,21 @@ export function InventoryClient({ currency }: { currency: string }) {
               <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{seleccionado.minimumStock}</dd></div>
               <div className="col-span-2"><dt className="kicker">Actualizado</dt><dd className="mt-0.5 text-text-2"><time dateTime={seleccionado.updatedAt}>{fechaYHoraDePedido(seleccionado.updatedAt, ahora)}</time></dd></div>
             </dl>
-            <section className="mt-5 border-t pt-4">
-              <h3 className="mb-3 kicker">Ajustar existencia</h3>
+            <section className="mt-4 border-t pt-3">
+              <h3 className="mb-2 kicker">Ajustar existencia</h3>
               {(() => {
                 const calculo = calcularAjuste(modo, cantidad, seleccionado.stock);
                 const vista = textoVistaPrevia(modo, seleccionado.stock, calculo);
                 const error = !calculo.ok && (tocado || cantidad.trim() !== "") ? calculo.motivo : null;
                 const textoAccion = textoBoton(modo, calculo);
                 return (
-                  <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); void adjust(seleccionado); }}>
-                    <div role="radiogroup" aria-label="Tipo de ajuste" className="grid grid-cols-3 gap-1 rounded-md border bg-muted p-1">
+                  <form className="space-y-2" noValidate onSubmit={(e) => { e.preventDefault(); void adjust(seleccionado); }}>
+                    <div role="radiogroup" aria-label="Tipo de ajuste" className="grid grid-cols-3 gap-1 rounded-full border bg-muted p-1">
                       {MODOS_AJUSTE.map(({ valor, etiqueta }) => (
                         <button key={valor} type="button" role="radio" aria-checked={modo === valor} disabled={saving}
                           onClick={() => elegirModo(valor)}
                           className={cn(
-                            "rounded px-2 py-1.5 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
+                            "inline-flex h-[30px] items-center justify-center rounded-full px-2 text-[12.5px] font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
                             modo === valor ? "bg-card text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
                           )}>
                           {etiqueta}
@@ -349,12 +371,12 @@ export function InventoryClient({ currency }: { currency: string }) {
                       <label htmlFor="ajuste-cantidad" className="text-xs text-text-2">
                         {modo === "fijar" ? "Existencia contada" : "Cantidad"} ({seleccionado.unit})
                       </label>
-                      <Input id="ajuste-cantidad" ref={cantidadRef} className="mt-1" inputMode="numeric" autoComplete="off"
+                      <Input id="ajuste-cantidad" ref={cantidadRef} className="mt-1 h-8 text-[13px]" inputMode="numeric" autoComplete="off"
                         placeholder={modo === "fijar" ? "Existencia real" : "Unidades"}
                         value={cantidad} disabled={saving}
                         aria-invalid={error ? true : undefined} aria-describedby="ajuste-detalle"
                         onChange={(e) => { setCantidad(e.target.value); setMensajeAjuste(""); }} />
-                      <div id="ajuste-detalle" className="mt-1 min-h-5 text-xs">
+                      <div id="ajuste-detalle" className="mt-0.5 min-h-[18px] text-[11px]">
                         {error ? <p className="text-destructive">{error}</p>
                           : vista ? <p className="font-semibold tabular-nums text-foreground">{vista}</p>
                           : <p className="text-text-3">Existencia actual: {seleccionado.stock} {seleccionado.unit}</p>}
@@ -363,23 +385,23 @@ export function InventoryClient({ currency }: { currency: string }) {
                     <div className="grid gap-2 sm:grid-cols-2">
                       <label className="text-xs text-text-2">Motivo
                         <select value={motivo} disabled={saving} onChange={(e) => setMotivo(e.target.value)}
-                          className="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:opacity-50">
+                          className="mt-1 flex h-8 w-full rounded-md border border-input bg-background px-2 text-[13px] focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:opacity-50">
                           {MOTIVOS_AJUSTE[modo].map((m) => <option key={m} value={m}>{m}</option>)}
                         </select>
                       </label>
                       <label className="text-xs text-text-2">Nota (opcional)
-                        <Input className="mt-1" maxLength={200} value={nota} disabled={saving}
+                        <Input className="mt-1 h-8 text-[13px]" maxLength={200} value={nota} disabled={saving}
                           onChange={(e) => setNota(e.target.value)} />
                       </label>
                     </div>
-                    <p className="text-xs text-text-3">
+                    <p className="text-[11px] text-text-3">
                       Cada ajuste queda registrado en la trazabilidad con quién lo hizo, la hora y la existencia resultante.
                     </p>
                     <Button size="sm" type="submit" variant="secondary" disabled={saving || !calculo.ok}
                       title="Aplica el ajuste y lo registra con usuario, hora y existencia resultante">
                       <ArrowDownUp className="mr-1.5 h-4 w-4" /> {saving ? "Guardando…" : textoAccion}
                     </Button>
-                    <p role="status" className="min-h-5 text-xs text-text-2">{mensajeAjuste}</p>
+                    <p role="status" className="min-h-[18px] text-[11px] text-text-2">{mensajeAjuste}</p>
                   </form>
                 );
               })()}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { agruparPorDia, agruparPedidosPorDia } from "@/lib/pedidos-fechas";
+import {
+  agruparPorDia,
+  agruparPedidosPorDia,
+  fechaCortaDePedido,
+  fechaCortaRelativa,
+} from "@/lib/pedidos-fechas";
 import { claveVista, guardarVistaEn, leerVistaEn, type Almacen } from "@/lib/pedidos-vista";
 
 /** 080 — Agrupación por día genérica (Pedidos usa createdAt; Inventario updatedAt). */
@@ -23,6 +28,24 @@ describe("080 — agruparPorDia genérico", () => {
   it("agruparPedidosPorDia sigue entregando `pedidos` (compatibilidad)", () => {
     const g = agruparPedidosPorDia([{ createdAt: "2026-12-15T09:00:00Z" }], ahora, "UTC");
     expect(g[0]?.pedidos).toHaveLength(1);
+  });
+});
+
+describe("080 — fecha corta de la trazabilidad", () => {
+  it("día + mes abreviado + hora en una sola línea", () => {
+    expect(fechaCortaDePedido("2026-12-06T18:13:00Z", "UTC")).toBe("6 dic · 18:13");
+    expect(fechaCortaDePedido("2026-01-31T00:05:00Z", "UTC")).toBe("31 ene · 00:05");
+  });
+
+  it("una fecha ilegible no rompe la fila", () => {
+    expect(fechaCortaDePedido("no-es-fecha", "UTC")).toBe("");
+    expect(fechaCortaRelativa("no-es-fecha", ahora, "UTC")).toBe("");
+  });
+
+  it("la variante relativa dice «Hoy»/«Ayer» y cae al día + mes abreviado", () => {
+    expect(fechaCortaRelativa("2026-12-15T18:13:00Z", ahora, "UTC")).toBe("Hoy · 18:13");
+    expect(fechaCortaRelativa("2026-12-14T18:13:00Z", ahora, "UTC")).toBe("Ayer · 18:13");
+    expect(fechaCortaRelativa("2026-12-06T18:13:00Z", ahora, "UTC")).toBe("6 dic · 18:13");
   });
 });
 

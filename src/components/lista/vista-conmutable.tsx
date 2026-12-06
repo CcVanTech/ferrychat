@@ -5,7 +5,12 @@ import { ChevronDown, ChevronUp, ChevronsUpDown, LayoutList, Table2 } from "luci
 import { cn } from "@/lib/utils";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
+import { cortarPagina } from "@/lib/paginacion-local";
 import { useOrdenUrl } from "@/components/lista/use-orden-url";
+import {
+  PiePaginacion,
+  type SustantivoPaginacion,
+} from "@/components/lista/pie-paginacion";
 import {
   guardarVistaPedidos,
   leerVistaPedidos,
@@ -16,10 +21,14 @@ import {
 /**
  * 080 — Lista | Tabla de un listado (Pedidos, Inventario).
  *
- * - Conmutador compacto: 30 px visibles, área táctil de 44 px (`::after`),
+ * Armazón de alto completo: el conmutador y la barra quedan fijos arriba, la
+ * zona de datos tiene su propio scroll y el pie de paginación vive al fondo
+ * del contenedor, siempre visible.
+ *
+ * - Conmutador en píldora: 30 px visibles, área táctil de 44 px (`::after`),
  *   `aria-pressed` y foco visible. La preferencia se guarda por pantalla.
  * - Lista: el encabezado del día queda FUERA de las tarjetas y cada fila es
- *   una tarjeta-botón. Tabla: `scope="col"` y scroll horizontal.
+ *   una tarjeta-botón. Tabla: `scope="col"` y encabezado pegajoso.
  * - Cada pantalla aporta items, instante de agrupación, columnas y fila.
  */
 
@@ -36,6 +45,17 @@ export type ColumnaVista<T> = {
   orden?: (a: T, b: T) => number;
 };
 
+/** Paginación resuelta en el servidor (fase 2 de Movimientos). */
+export type PaginaServidor = {
+  total: number;
+  pagina: number;
+  paginas: number;
+  cargando: boolean;
+  error: boolean;
+  onIr: (pagina: number) => void;
+  onReintentar: () => void;
+};
+
 export function VistaConmutable<T>({
   pantalla,
   items,
@@ -49,6 +69,9 @@ export function VistaConmutable<T>({
   barra,
   vacio,
   titulo,
+  sustantivo,
+  reinicio,
+  servidor,
 }: {
   pantalla: PantallaConVista;
   items: readonly T[];
@@ -58,16 +81,33 @@ export function VistaConmutable<T>({
   columnas: readonly ColumnaVista<T>[];
   /** Contenido de la tarjeta en la vista de lista. */
   fila: (item: T) => ReactNode;
-  seleccionadoId: string | null;
-  onAbrir: (id: string, disparador: HTMLElement) => void;
+  /** Fila abierta en el cajón; sin esto, ningún listado se marca. */
+  seleccionadoId?: string | null;
+  /**
+   * Abre el detalle de una fila. Sin esto el listado es de solo lectura: las
+   * filas dejan de ser botones y pierden el cursor y el hover de acción.
+   */
+  onAbrir?: (id: string, disparador: HTMLElement) => void;
   /** Id de la columna cuyo contenido abre el detalle con un botón. */
-  idColumna: string;
+  idColumna?: string;
   /** Va entre el conmutador y el listado (la barra de búsqueda). */
   barra?: ReactNode;
   /** Se pinta cuando `items` está vacío (sin resultados o sin datos). */
   vacio: ReactNode;
   /** Nombre accesible del listado. */
   titulo: string;
+  /** Cómo se llaman las filas en el pie: «pedido/pedidos», «artículo/artículos». */
+  sustantivo?: SustantivoPaginacion;
+  /**
+   * Cambia cuando cambia la búsqueda, el filtro o la fecha: la lista vuelve a
+   * la página 1 sin que la pantalla tenga que avisar de otra forma.
+   */
+  reinicio?: string;
+  /**
+   * Con esto no se corta la página en el cliente: el total, la página y los
+   * botones vienen de fuera. Sin él, el listado se pagina aquí de 20 en 20.
+   */
+  servidor?: PaginaServidor;
 }) {
   const [vista, setVista] = useState<VistaPedidos>("lista");
   // La preferencia llega del navegador tras montar: el servidor siempre pinta
@@ -79,6 +119,10 @@ export function VistaConmutable<T>({
     guardarVistaPedidos(siguiente, pantalla);
   }
 
+  const [pagina, setPagina] = useState(1);
+  // Filtrar, buscar o cambiar la fecha devuelve a la primera página.
+  useEffect(() => { setPagina(1); }, [reinicio]);
+
   const ahora = new Date();
   const { orden, alternar } = useOrdenUrl(
     columnas.filter((c) => c.orden).map((c) => c.id)
@@ -87,23 +131,36 @@ export function VistaConmutable<T>({
   const gruposBase = agruparPorDia(items, instantDe, ahora);
   // Sin orden elegido manda el de la pantalla (lo más reciente primero). Con
   // él, la lista se ordena dentro de cada día y la tabla, de punta a punta.
-  const grupos =
-    orden && comparar
-      ? gruposBase.map((g) => ({ ...g, items: ordenarPor(g.items, comparar, orden.dir) }))
-      : gruposBase;
   const ordenados =
     orden && comparar
       ? ordenarPor(items, comparar, orden.dir)
-      : grupos.flatMap((g) => g.items);
+      : gruposBase.flatMap((g) => g.items);
+  const corte = cortarPagina(ordenados, pagina);
+  const filas = servidor ? items : corte.items;
+  const paginaVisible = servidor ? servidor.pagina : corte.pagina;
+  const paginas = servidor ? servidor.paginas : corte.paginas;
+  const totalFilas = servidor ? servidor.total : corte.total;
+
+  // Si la lista se acorta (una fila menos, otro filtro) la página actual no
+  // puede quedar fuera de rango.
+  useEffect(() => {
+    if (servidor) return;
+    if (pagina > paginas) setPagina(paginas);
+  }, [pagina, paginas, servidor]);
+
+  const grupos = agruparPorDia(filas, instantDe, ahora).map((g) =>
+    orden && comparar ? { ...g, items: ordenarPor(g.items, comparar, orden.dir) } : g
+  );
+  const interactivo = Boolean(onAbrir);
 
   return (
-    <div>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2.5">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-background pb-2">
         <p className="hidden items-center gap-1.5 text-xs text-text-3 sm:inline-flex">
           <kbd className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">/</kbd>
           para buscar
         </p>
-        <div role="group" aria-label="Vista del listado" className="ml-auto inline-flex gap-0.5 rounded-lg border bg-secondary p-[3px]">
+        <div role="group" aria-label="Vista del listado" className="ml-auto inline-flex gap-0.5 rounded-full border bg-secondary p-[3px]">
           {([
             ["lista", "Lista", LayoutList],
             ["tabla", "Tabla", Table2],
@@ -114,7 +171,7 @@ export function VistaConmutable<T>({
               aria-pressed={vista === opcion}
               onClick={() => cambiar(opcion)}
               className={cn(
-                "relative inline-flex h-[30px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-bold leading-none transition-colors",
+                "relative inline-flex h-[30px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-bold leading-none transition-colors motion-reduce:transition-none",
                 "after:absolute after:-inset-x-px after:-inset-y-[7px] after:content-['']",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
                 vista === opcion
@@ -128,17 +185,17 @@ export function VistaConmutable<T>({
           ))}
         </div>
       </div>
-      {barra}
-      {items.length === 0 ? (
-        <div className="rounded-xl border bg-card">{vacio}</div>
-      ) : vista === "tabla" ? (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={titulo}>
-            <table className="w-full min-w-[560px] text-left text-sm">
+      {barra && <div className="shrink-0 bg-background pb-2.5 pt-2">{barra}</div>}
+      <div className="min-h-0 flex-1 overflow-auto">
+        {items.length === 0 ? (
+          <div className="rounded-xl border bg-card">{vacio}</div>
+        ) : vista === "tabla" ? (
+          <div className="w-fit min-w-full rounded-xl border bg-card [&>table>thead>tr>th:first-child]:rounded-tl-[11px] [&>table>thead>tr>th:last-child]:rounded-tr-[11px]">
+            <table className="w-full text-left text-sm">
               <caption className="sr-only">
                 {titulo}, {orden ? "ordenado por la columna elegida" : "del más reciente al más antiguo"}
               </caption>
-              <thead className="border-b bg-subtle text-[11.5px] uppercase tracking-wide text-text-3">
+              <thead className="sticky top-0 z-10 border-b bg-subtle text-[11.5px] uppercase tracking-wide text-text-3">
                 <tr>
                   {columnas.map((c) => (
                     <th
@@ -177,19 +234,20 @@ export function VistaConmutable<T>({
                 </tr>
               </thead>
               <tbody>
-                {ordenados.map((item) => {
+                {filas.map((item) => {
                   const id = claveDe(item);
                   return (
                     <tr
                       key={id}
-                      onClick={(e) => {
+                      onClick={interactivo ? (e) => {
                         // La fila no es enfocable: el foco vuelve a su botón.
                         const boton = e.currentTarget.querySelector<HTMLElement>("[data-detalle-id]");
-                        onAbrir(id, boton ?? e.currentTarget);
-                      }}
+                        onAbrir?.(id, boton ?? e.currentTarget);
+                      } : undefined}
                       className={cn(
-                        "cursor-pointer border-b last:border-0 hover:bg-accent",
-                        seleccionadoId === id && "bg-accent"
+                        "border-b last:border-0",
+                        interactivo && "cursor-pointer hover:bg-accent",
+                        interactivo && seleccionadoId === id && "bg-accent"
                       )}
                     >
                       {columnas.map((c) => (
@@ -200,13 +258,13 @@ export function VistaConmutable<T>({
                             c.alinear === "derecha" && "whitespace-nowrap text-right tabular-nums"
                           )}
                         >
-                          {c.id === idColumna ? (
+                          {interactivo && c.id === idColumna ? (
                             <button
                               type="button"
                               data-detalle-id={id}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onAbrir(id, e.currentTarget);
+                                onAbrir?.(id, e.currentTarget);
                               }}
                               className="text-left font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
                             >
@@ -223,39 +281,58 @@ export function VistaConmutable<T>({
               </tbody>
             </table>
           </div>
-        </div>
-      ) : (
-        <div>
-          {grupos.map((grupo) => (
-            <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
-              <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
-                <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
-                <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
-              </div>
-              <ul className="flex flex-col gap-2">
-                {grupo.items.map((item) => {
-                  const id = claveDe(item);
-                  return (
-                    <li key={id}>
-                      <button
-                        type="button"
-                        data-detalle-id={id}
-                        onClick={(e) => onAbrir(id, e.currentTarget)}
-                        className={cn(
-                          "flex w-full flex-wrap items-center gap-x-3.5 gap-y-0.5 rounded-xl border bg-card px-3.5 py-3 text-left transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                          seleccionadoId === id && "border-primary"
+        ) : (
+          <div className="pb-1">
+            {grupos.map((grupo) => (
+              <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
+                <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
+                  <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
+                  <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
+                </div>
+                <ul className="flex flex-col gap-2">
+                  {grupo.items.map((item) => {
+                    const id = claveDe(item);
+                    const clases =
+                      "flex w-full flex-wrap items-center gap-x-3.5 gap-y-0.5 rounded-xl border bg-card px-3.5 py-3 text-left";
+                    return (
+                      <li key={id}>
+                        {interactivo ? (
+                          <button
+                            type="button"
+                            data-detalle-id={id}
+                            onClick={(e) => onAbrir?.(id, e.currentTarget)}
+                            className={cn(
+                              clases,
+                              "transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+                              seleccionadoId === id && "border-primary"
+                            )}
+                          >
+                            {fila(item)}
+                          </button>
+                        ) : (
+                          <div className={clases}>{fila(item)}</div>
                         )}
-                      >
-                        {fila(item)}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+      <PiePaginacion
+        total={totalFilas}
+        pagina={paginaVisible}
+        paginas={paginas}
+        cargando={servidor?.cargando ?? false}
+        error={servidor?.error ?? false}
+        onIr={servidor ? servidor.onIr : setPagina}
+        onReintentar={servidor ? servidor.onReintentar : () => setPagina(1)}
+        sustantivo={sustantivo}
+        etiquetaNav={`Paginación de ${sustantivo?.plural ?? "elementos"}`}
+        className="shrink-0 bg-background"
+      />
     </div>
   );
 }

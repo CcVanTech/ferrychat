@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CLAVE_VISTA_PEDIDOS,
+  claveFiltroFecha,
+  guardarFiltroFechaEn,
   guardarVistaEn,
+  leerFiltroFechaEn,
   leerVistaEn,
   type Almacen,
 } from "@/lib/pedidos-vista";
@@ -46,5 +49,50 @@ describe("080 — vista de pedidos en el navegador", () => {
     };
     expect(leerVistaEn(roto)).toBe("lista");
     expect(() => guardarVistaEn(roto, "tabla")).not.toThrow();
+  });
+});
+
+describe("080 — filtro de fecha guardado por pantalla", () => {
+  it("sin valor guardado manda «todas»", () => {
+    expect(leerFiltroFechaEn(memoria(), "ferrychat.pedidos.fecha")).toEqual({ tipo: "todas" });
+  });
+
+  it("guarda y devuelve un personalizado con sus fechas", () => {
+    const a = memoria();
+    const filtro = { tipo: "personalizado" as const, desde: "2026-02-10", hasta: "2026-02-12" };
+    guardarFiltroFechaEn(a, filtro, "ferrychat.inventario.fecha");
+    expect(leerFiltroFechaEn(a, "ferrychat.inventario.fecha")).toEqual(filtro);
+  });
+
+  it("cada pantalla tiene su clave, y Movimientos la suya", () => {
+    expect(claveFiltroFecha("pedidos")).toBe("ferrychat.pedidos.fecha");
+    expect(claveFiltroFecha("inventario")).toBe("ferrychat.inventario.fecha");
+    expect(claveFiltroFecha("movimientos")).toBe("ferrychat.movimientos.fecha");
+    const a = memoria();
+    guardarFiltroFechaEn(a, { tipo: "hoy" }, claveFiltroFecha("pedidos"));
+    expect(leerFiltroFechaEn(a, claveFiltroFecha("inventario"))).toEqual({ tipo: "todas" });
+  });
+
+  it("un JSON roto o un tipo desconocido cae a «todas» sin lanzar", () => {
+    const a = memoria();
+    a.setItem("ferrychat.pedidos.fecha", "{no-es-json");
+    expect(leerFiltroFechaEn(a, "ferrychat.pedidos.fecha")).toEqual({ tipo: "todas" });
+    a.setItem("ferrychat.pedidos.fecha", JSON.stringify({ tipo: "semana" }));
+    expect(leerFiltroFechaEn(a, "ferrychat.pedidos.fecha")).toEqual({ tipo: "todas" });
+  });
+
+  it("si el almacenamiento falla, el filtro cae a «todas»", () => {
+    const roto: Almacen = {
+      getItem: () => {
+        throw new Error("modo privado");
+      },
+      setItem: () => {
+        throw new Error("modo privado");
+      },
+    };
+    expect(leerFiltroFechaEn(roto, "ferrychat.pedidos.fecha")).toEqual({ tipo: "todas" });
+    expect(() =>
+      guardarFiltroFechaEn(roto, { tipo: "hoy" }, "ferrychat.pedidos.fecha")
+    ).not.toThrow();
   });
 });

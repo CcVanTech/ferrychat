@@ -1,18 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownUp, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDownUp, Download } from "lucide-react";
 import { EnlaceDescarga } from "@/components/inventory/importar-inventario-dialog";
-import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { BarraListado } from "@/components/lista/barra-listado";
+import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
+import { PiePaginacion } from "@/components/lista/pie-paginacion";
+import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { cn } from "@/lib/utils";
-import { agruparPorDia, fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
-import { MOVIMIENTOS_POR_PAGINA, numerosDePagina } from "@/lib/movimientos-pagina";
+import { fechaCortaRelativa, horaDePedido } from "@/lib/pedidos-fechas";
+import { MOVIMIENTOS_POR_PAGINA } from "@/lib/movimientos-pagina";
+import { rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
+import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
 
 /**
- * 080 — Movimientos de inventario paginados con números de página: la trazabilidad del
- * cajón de un artículo y la pestaña global «Movimientos» comparten el hook, la
- * fila compacta y el pie pegajoso (contador + «Cargar más»).
+ * 080 — Movimientos de inventario. La pestaña global y la trazabilidad del
+ * cajón comparten el hook de páginas numeradas; la global usa el mismo armazón
+ * que Pedidos e Inventario (Lista/Tabla, búsqueda, fechas, pie fijo) con la
+ * paginación resuelta en el servidor.
  */
 
 export type Movimiento = {
@@ -36,15 +42,23 @@ type Respuesta = { items: Movimiento[]; total: number; pagina: number; paginas: 
 
 /**
  * Carga una página numerada. Solo se guarda la página que se ve (nada se
- * acumula). Cambiar `tipo` o `itemId` vuelve a la página 1 sin pedir la vieja;
- * una respuesta que llega tarde (otra página o filtro ya elegido) se descarta.
- * Si la página pedida se pasó del final, el servidor sirve la última y esa es
- * la que se marca como actual.
+ * acumula). Cambiar `tipo`, `q`, las fechas o `itemId` vuelve a la página 1 sin
+ * pedir la vieja; una respuesta que llega tarde (otra página o filtro ya
+ * elegido) se descarta. Si la página pedida se pasó del final, el servidor
+ * sirve la última y esa es la que se marca como actual.
  */
-export function useMovimientos({ itemId, tipo, limite = MOVIMIENTOS_POR_PAGINA }: {
-  itemId?: string | null; tipo?: string; limite?: number;
+export function useMovimientos({
+  itemId, tipo, q, desde, hasta, limite = MOVIMIENTOS_POR_PAGINA,
+}: {
+  itemId?: string | null;
+  tipo?: string;
+  q?: string;
+  /** ISO de inicio inclusivo y fin exclusivo, ya resueltos por la pantalla. */
+  desde?: string;
+  hasta?: string;
+  limite?: number;
 }) {
-  const clave = `${itemId ?? ""}|${tipo ?? ""}`;
+  const clave = `${itemId ?? ""}|${tipo ?? ""}|${q ?? ""}|${desde ?? ""}|${hasta ?? ""}`;
   const [elegida, setElegida] = useState({ clave, pagina: 1 });
   const pedida = elegida.clave === clave ? elegida.pagina : 1;
   const [datos, setDatos] = useState<(Respuesta & { clave: string }) | null>(null);
@@ -60,11 +74,14 @@ export function useMovimientos({ itemId, tipo, limite = MOVIMIENTOS_POR_PAGINA }
     const mia = ++generacion.current;
     setCargando(true);
     setError(false);
-    const q = new URLSearchParams({ pagina: String(pedida), limit: String(limite) });
-    if (itemId) q.set("itemId", itemId);
-    if (tipo) q.set("tipo", tipo);
+    const params = new URLSearchParams({ pagina: String(pedida), limit: String(limite) });
+    if (itemId) params.set("itemId", itemId);
+    if (tipo) params.set("tipo", tipo);
+    if (q) params.set("q", q);
+    if (desde) params.set("desde", desde);
+    if (hasta) params.set("hasta", hasta);
     void (async () => {
-      const r = await fetch(`/api/inventory/movements?${q}`).catch(() => null);
+      const r = await fetch(`/api/inventory/movements?${params}`).catch(() => null);
       const cuerpo = r?.ok ? ((await r.json().catch(() => null)) as Respuesta | null) : null;
       if (mia !== generacion.current) return;
       setCargando(false);
@@ -73,7 +90,7 @@ export function useMovimientos({ itemId, tipo, limite = MOVIMIENTOS_POR_PAGINA }
       setDatos({ ...cuerpo, clave });
       if (cuerpo.pagina !== pedida) setElegida({ clave, pagina: cuerpo.pagina });
     })();
-  }, [clave, pedida, version, itemId, tipo, limite]);
+  }, [clave, pedida, version, itemId, tipo, q, desde, hasta, limite]);
 
   useEffect(() => () => { generacion.current++; }, []);
 
@@ -84,56 +101,6 @@ export function useMovimientos({ itemId, tipo, limite = MOVIMIENTOS_POR_PAGINA }
   return { datos: vigente, cargando, error, irA, recargar };
 }
 
-const BOTON_PAGINA =
-  "inline-grid h-8 min-w-8 place-items-center rounded-md border px-2 text-[13px] font-semibold tabular-nums " +
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:pointer-events-none disabled:opacity-40";
-
-/**
- * Pie pegajoso: total, página actual, anterior/siguiente y números con
- * elipsis (la primera y la última siempre están, así que no hace falta un
- * botón aparte de «primera/última»). Queda al fondo del contenedor con scroll.
- */
-export function PiePaginacion({ total, pagina, paginas, cargando, error, onIr, onReintentar, className }: {
-  total: number; pagina: number; paginas: number; cargando: boolean; error: boolean;
-  onIr: (pagina: number) => void; onReintentar: () => void; className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "sticky bottom-0 z-10 mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t bg-card px-3 py-2",
-        className
-      )}
-    >
-      <p role="status" aria-live="polite" className="min-w-0 text-xs tabular-nums text-text-2">
-        {error ? "No se pudo cargar esta página." : `${total} ${total === 1 ? "movimiento" : "movimientos"} · Página ${pagina} de ${paginas}`}
-      </p>
-      {error ? (
-        <Button size="sm" variant="outline" onClick={onReintentar}>Reintentar</Button>
-      ) : paginas > 1 && (
-        <nav aria-label="Paginación de movimientos" aria-busy={cargando} className="flex flex-wrap items-center gap-1">
-          <button type="button" aria-label="Página anterior" disabled={pagina <= 1 || cargando}
-            onClick={() => onIr(pagina - 1)} className={BOTON_PAGINA}>
-            <ChevronLeft className="h-4 w-4" aria-hidden />
-          </button>
-          {numerosDePagina(pagina, paginas).map((n, i) => n === "…" ? (
-            <span key={`e${i}`} aria-hidden className="px-1 text-text-3">…</span>
-          ) : (
-            <button key={n} type="button" aria-label={`Página ${n}`} aria-current={n === pagina ? "page" : undefined}
-              disabled={cargando && n !== pagina} onClick={() => onIr(n)}
-              className={cn(BOTON_PAGINA, n === pagina ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground hover:bg-secondary")}>
-              {n}
-            </button>
-          ))}
-          <button type="button" aria-label="Página siguiente" disabled={pagina >= paginas || cargando}
-            onClick={() => onIr(pagina + 1)} className={BOTON_PAGINA}>
-            <ChevronRight className="h-4 w-4" aria-hidden />
-          </button>
-        </nav>
-      )}
-    </div>
-  );
-}
-
 function Delta({ valor }: { valor: number }) {
   return (
     <span className={cn("font-extrabold tabular-nums", valor > 0 ? "text-success-text" : valor < 0 ? "text-danger-text" : "text-text-3")}>
@@ -142,30 +109,46 @@ function Delta({ valor }: { valor: number }) {
   );
 }
 
-/** Fila compacta: hora, tipo, delta, saldo y motivo en una o dos líneas. */
-function FilaMovimiento({ m, conArticulo, ahora }: { m: Movimiento; conArticulo: boolean; ahora?: Date }) {
+/**
+ * Fila compacta de la vista Lista: dos líneas como máximo. La primera lleva
+ * hora, tipo, delta y saldo; la segunda, artículo · SKU · motivo truncado.
+ * El padding lo pone la tarjeta del armazón.
+ */
+function FilaMovimiento({ m, conArticulo }: { m: Movimiento; conArticulo: boolean }) {
+  const detalle = `${m.itemName} · ${m.itemSku}${m.reason ? ` · ${m.reason}` : ""}`;
   return (
-    <div className="flex min-w-0 items-start gap-3 px-3 py-2 text-[13px]">
-      {/* En el cajón no hay encabezado de día: la columna lleva fecha y hora. */}
-      <time dateTime={m.createdAt} className={cn("flex-none pt-px font-mono tabular-nums text-text-3", ahora ? "w-[76px] text-[11.5px] leading-snug" : "w-[44px]")}>
-        {ahora ? fechaYHoraDePedido(m.createdAt, ahora) : horaDePedido(m.createdAt)}
+    <div className="flex w-full min-w-0 items-start gap-3">
+      <time dateTime={m.createdAt} className="w-[44px] flex-none pt-px font-mono text-[13px] tabular-nums text-text-3">
+        {horaDePedido(m.createdAt)}
       </time>
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+        <div className="flex min-w-0 flex-nowrap items-baseline gap-x-2.5">
           <span className="font-semibold text-foreground">{ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}</span>
           <Delta valor={m.quantityDelta} />
           <span className="tabular-nums text-text-3">Saldo {m.stockAfter}</span>
         </div>
-        {conArticulo && (
-          <p className="truncate text-xs text-text-2">{m.itemName} · <span className="font-mono">{m.itemSku}</span></p>
+        {(conArticulo || m.reason) && (
+          <p className="truncate text-xs text-text-2" title={conArticulo ? detalle : m.reason}>
+            {conArticulo ? (
+              <>
+                {m.itemName} · <span className="font-mono">{m.itemSku}</span>
+                {m.reason && <> · <span className="text-text-3">{m.reason}</span></>}
+              </>
+            ) : (
+              <span className="text-text-3">{m.reason}</span>
+            )}
+          </p>
         )}
-        {m.reason && <p className="line-clamp-2 break-words text-xs text-text-3" title={m.reason}>{m.reason}</p>}
       </div>
     </div>
   );
 }
 
-/** Trazabilidad de un artículo (cajón): misma API con `itemId`, páginas de 20. */
+/**
+ * Trazabilidad de un artículo (cajón): misma API con `itemId`, páginas de 20.
+ * Tabla compacta a 444 px: fecha corta en una línea, motivo truncado con
+ * `title` y el pie de paginación pegado al fondo del cajón.
+ */
 export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; recarga: number }) {
   const { datos, cargando, error, irA, recargar } = useMovimientos({ itemId });
   const primera = useRef(true);
@@ -182,72 +165,178 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
   if (datos.total === 0) return <p className="text-sm text-text-3">Sin movimientos todavía.</p>;
   return (
     <div className="rounded-lg border bg-card">
-      <ol className={cn("divide-y", cargando && "opacity-60")}>
-        {datos.items.map((m) => (
-          <li key={m.id}><FilaMovimiento m={m} conArticulo={false} ahora={ahora} /></li>
-        ))}
-      </ol>
+      <div className={cn(cargando && "opacity-60")}>
+        <table className="w-full table-fixed text-[11px]">
+          <colgroup>
+            <col style={{ width: "26%" }} />
+            <col style={{ width: "23%" }} />
+            <col style={{ width: "14%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "27%" }} />
+          </colgroup>
+          <thead className="border-b bg-subtle text-[9px] uppercase tracking-normal text-text-3">
+            <tr>
+              <th scope="col" className="whitespace-nowrap px-1.5 py-1.5 text-left font-bold">Fecha</th>
+              <th scope="col" className="whitespace-nowrap px-1.5 py-1.5 text-left font-bold">Tipo</th>
+              <th scope="col" className="whitespace-nowrap px-1.5 py-1.5 text-right font-bold">Mov.</th>
+              <th scope="col" className="whitespace-nowrap px-1.5 py-1.5 text-right font-bold">Saldo</th>
+              <th scope="col" className="px-1.5 py-1.5 text-left font-bold">Motivo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {datos.items.map((m) => (
+              <tr key={m.id} className="border-b whitespace-nowrap align-middle last:border-0">
+                <td className="px-1.5 py-1.5 font-mono text-[10px] tabular-nums text-text-3">
+                  <time dateTime={m.createdAt}>{fechaCortaRelativa(m.createdAt, ahora)}</time>
+                </td>
+                <td className="px-1.5 py-1.5 font-semibold text-foreground">
+                  {ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}
+                </td>
+                <td className="px-1.5 py-1.5 text-right"><Delta valor={m.quantityDelta} /></td>
+                <td className="px-1.5 py-1.5 text-right tabular-nums text-text-3">{m.stockAfter}</td>
+                <td className="max-w-0 truncate px-1.5 py-1.5 text-text-3" title={m.reason}>
+                  {m.reason || "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <PiePaginacion total={datos.total} pagina={datos.pagina} paginas={datos.paginas} cargando={cargando}
         error={error} onIr={irA} onReintentar={recargar} className="rounded-b-lg" />
     </div>
   );
 }
 
-/** Pestaña global «Movimientos»: agrupada por día, con filtro por tipo. */
+/** Pestaña global «Movimientos»: Lista/Tabla, búsqueda, tipo y fechas. */
 export function MovimientosGlobal() {
   const [tipo, setTipo] = useState("");
-  const { datos, cargando, error, irA, recargar } = useMovimientos({ tipo });
-  const grupos = useMemo(
-    () => agruparPorDia(datos?.items ?? [], (m) => m.createdAt, new Date()),
-    [datos]
+  const [texto, setTexto] = useState("");
+  const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
+  const [totalGeneral, setTotalGeneral] = useState<number | null>(null);
+
+  // La preferencia de fechas se recuerda por pantalla; llega tras montar.
+  useEffect(() => { setFecha(leerFiltroFecha("movimientos")); }, []);
+  // Denominador del contador «n de total»: el total sin filtros, una sola vez.
+  useEffect(() => {
+    let vivo = true;
+    void fetch("/api/inventory/movements?limit=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { total?: number } | null) => {
+        if (vivo && typeof d?.total === "number") setTotalGeneral(d.total);
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+
+  function cambiarFecha(siguiente: FiltroFecha) {
+    setFecha(siguiente);
+    guardarFiltroFecha(siguiente, "movimientos");
+  }
+
+  const rango = rangoDeFiltro(fecha.tipo, {
+    ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
+  });
+  const desde = rango && Number.isFinite(rango.desde) ? new Date(rango.desde).toISOString() : undefined;
+  const hasta = rango && Number.isFinite(rango.hasta) ? new Date(rango.hasta).toISOString() : undefined;
+  const q = texto.trim() || undefined;
+  const { datos, cargando, error, irA, recargar } = useMovimientos({ tipo, q, desde, hasta });
+  const ahora = new Date();
+
+  const columnas: ColumnaVista<Movimiento>[] = [
+    {
+      id: "fecha", titulo: "Fecha y hora",
+      celda: (m) => <time dateTime={m.createdAt} className="whitespace-nowrap text-text-2">{fechaCortaRelativa(m.createdAt, ahora)}</time>,
+    },
+    {
+      id: "tipo", titulo: "Tipo",
+      celda: (m) => <span className="font-semibold text-foreground">{ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}</span>,
+    },
+    {
+      id: "articulo", titulo: "Artículo",
+      celda: (m) => (
+        <span
+          className="block max-w-[180px] truncate text-text-2 xl:max-w-[240px]"
+          title={`${m.itemName} · ${m.itemSku}`}
+        >
+          {m.itemName} · <span className="font-mono text-xs text-text-3">{m.itemSku}</span>
+        </span>
+      ),
+    },
+    {
+      id: "movimiento", titulo: "Movimiento",
+      celda: (m) => <Delta valor={m.quantityDelta} />,
+    },
+    {
+      id: "saldo", titulo: "Saldo", alinear: "derecha",
+      celda: (m) => <span className="tabular-nums text-text-2">{m.stockAfter}</span>,
+    },
+    {
+      id: "motivo", titulo: "Motivo",
+      celda: (m) => (
+        <span className="block max-w-[150px] truncate text-text-3 xl:max-w-[240px]" title={m.reason}>{m.reason || "—"}</span>
+      ),
+    },
+  ];
+
+  const parametros = new URLSearchParams();
+  if (tipo) parametros.set("tipo", tipo);
+  if (q) parametros.set("q", q);
+  if (desde) parametros.set("desde", desde);
+  if (hasta) parametros.set("hasta", hasta);
+  const consulta = parametros.toString();
+  const hrefExport = `/api/inventory/movements/export.csv${consulta ? `?${consulta}` : ""}`;
+
+  const sinFiltros = !tipo && !q && fecha.tipo === "todas";
+  const vacio = (
+    <EmptyState icon={ArrowDownUp}
+      title={error ? "No se pudo cargar" : cargando ? "Cargando movimientos…" : sinFiltros ? "Todavía no hay movimientos" : "Sin movimientos con esos filtros"}
+      description={error ? "Revisa la conexión e intenta de nuevo."
+        : sinFiltros ? "Los ajustes y los pedidos confirmados o cancelados aparecen aquí."
+          : "Prueba otra fecha, otro tipo o limpia la búsqueda."} />
   );
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 pb-2">
         <h2 className="kicker">Movimientos de inventario</h2>
-        <div className="flex flex-wrap items-center gap-2">
-        <EnlaceDescarga href={`/api/inventory/movements/export.csv${tipo ? `?tipo=${tipo}` : ""}`}>
+        <EnlaceDescarga href={hrefExport}>
           <Download className="mr-1.5 h-4 w-4" /> Exportar
         </EnlaceDescarga>
-        <select
-          aria-label="Filtrar por tipo de movimiento"
-          value={tipo}
-          onChange={(e) => setTipo(e.target.value)}
-          className="h-[34px] max-w-full rounded-md border border-input bg-background px-2.5 text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
-        >
-          {FILTROS_TIPO.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
-        </select>
-        </div>
       </div>
-      {datos === null && !error ? (
-        <p className="py-6 text-sm text-text-3">Cargando movimientos…</p>
-      ) : datos === null || datos.total === 0 ? (
-        <div className="rounded-xl border bg-card">
-          <EmptyState icon={ArrowDownUp}
-            title={error ? "No se pudo cargar" : tipo ? "Sin movimientos de ese tipo" : "Todavía no hay movimientos"}
-            description={error ? "Revisa la conexión e intenta de nuevo." : "Los ajustes y los pedidos confirmados o cancelados aparecen aquí."}
-            action={error ? <Button size="sm" variant="outline" onClick={recargar}>Reintentar</Button> : undefined} />
-        </div>
-      ) : (
-        <div>
-          <div className={cn(cargando && "opacity-60")}>
-            {grupos.map((grupo) => (
-              <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
-                <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
-                  <h3 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h3>
-                  <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
-                </div>
-                <ul className="divide-y rounded-xl border bg-card">
-                  {grupo.items.map((m) => <li key={m.id}><FilaMovimiento m={m} conArticulo /></li>)}
-                </ul>
-              </section>
-            ))}
-          </div>
-          <PiePaginacion total={datos.total} pagina={datos.pagina} paginas={datos.paginas} cargando={cargando}
-            error={error} onIr={irA} onReintentar={recargar} className="rounded-b-xl border" />
-        </div>
-      )}
+      <VistaConmutable
+        pantalla="movimientos"
+        titulo="Movimientos de inventario"
+        items={datos?.items ?? []}
+        claveDe={(m) => m.id}
+        instantDe={(m) => m.createdAt}
+        columnas={columnas}
+        fila={(m) => <FilaMovimiento m={m} conArticulo />}
+        vacio={vacio}
+        sustantivo={{ singular: "movimiento", plural: "movimientos" }}
+        servidor={{
+          total: datos?.total ?? 0,
+          pagina: datos?.pagina ?? 1,
+          paginas: datos?.paginas ?? 1,
+          cargando,
+          error,
+          onIr: irA,
+          onReintentar: recargar,
+        }}
+        barra={
+          <BarraListado
+            placeholder="Buscar por artículo, motivo o pedido"
+            valor={texto}
+            onCambio={setTexto}
+            filtros={FILTROS_TIPO}
+            filtro={tipo}
+            onFiltro={setTipo}
+            etiquetaFiltro="Filtrar por tipo de movimiento"
+            conteo={{ visibles: datos?.total ?? 0, total: totalGeneral ?? datos?.total ?? 0 }}
+            fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
+          />
+        }
+      />
     </div>
   );
 }

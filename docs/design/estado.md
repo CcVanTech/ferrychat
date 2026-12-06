@@ -9,6 +9,13 @@
 - Ordenamiento por columnas con estado en la URL; foco de retorno del cajón; vocabulario «Disponible».
 - Pedidos: reabrir cancelados, aviso «Deshacer» y diálogo propio. Inventario: ajuste rediseñado, pestaña Movimientos paginada, exportación e importación CSV (detalle en las hojas). Migración 0035 además de 0033–0034.
 
+## Datos de demo (seed)
+- `pnpm seed:ferreteria` siembra 11 artículos con existencia inicial, **27 movimientos** (11 altas, 5 ajustes manuales y 11 de pedidos), 5 pedidos ligados a los chats de la demo (borrador, confirmado, preparando, entregado y cancelado, con sus movimientos) y deja la moneda en MXN. El historial de `CAB-12-100` incluye alta, compras a proveedor, merma, devolución y su pedido cancelado.
+- Los pedidos cuelgan de la conversación del contacto; el cancelado conserva su movimiento de cancelación para probar «Reabrir como borrador».
+- Sin `--reset`, el seed limpia solo los datos de esta demo (contactos, sus pedidos y el catálogo demo); si un pedido ajeno usa un SKU demo, falla con un mensaje claro.
+- `pnpm db:reset` también borra inventario, pedidos y sus movimientos (orden de FK con `restrict`).
+- Guardarraíles sin BD: `tests/unit/seed-demo.test.ts` (SKUs, contactos, totales del hilo y existencia suficiente).
+
 ## Verificado
 - `pnpm typecheck` y `pnpm lint` limpios; `pnpm test`: 156 archivos, 1833 pruebas.
 - E2E de pedidos: 120/120 en dos corridas sobre una instancia aislada.
@@ -22,6 +29,7 @@ Ver «Pendiente o límites conocidos» en `pedidos.md` e `inventario.md` (descar
 - UI: `src/components/{orders,inventory,lista}/`, `src/app/(app)/{orders,inventory}/`
 - Lógica pura: `src/lib/{pedidos,inventario,listado,pedidos-fechas,pedidos-vista}.ts`
 - Servidor/API: `src/server/orders/`, `src/app/api/{orders,inventory}/`
+- Demo: `src/server/seed/demo.ts` (catálogo y pedidos), `tests/unit/seed-demo.test.ts`
 - Spec y guion: `specs/080-pedidos-inventario/`, `tests/e2e/us-pedidos.md`, `scripts/e2e-pedidos.mjs`
 - Diseño: `docs/design/`
 
@@ -30,4 +38,4 @@ Ver «Pendiente o límites conocidos» en `pedidos.md` e `inventario.md` (descar
 - `pnpm dev` en `:3301` con `PEDIDOS=on`, contra Postgres en el puerto `55432` (ajustar `DATABASE_URL`).
 
 ## Verificación
-`pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm test:e2e:pedidos`
+`pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm test:e2e:pedidos` · `ORDERS_TEST_DATABASE_URL=… pnpm test:pedidos:postgres` (`--suite=orders|movimientos|import|all`)

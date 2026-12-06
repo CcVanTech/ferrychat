@@ -5,6 +5,7 @@ import {
   hashDeDetalle,
   leerParametroHash,
   normalizarBusqueda,
+  patronIlike,
 } from "@/lib/listado";
 
 /** 080 — Búsqueda y filtro compartidos por Pedidos e Inventario. */
@@ -56,6 +57,15 @@ describe("080 — filtrar el listado", () => {
 
   it("cuenta por filtro para el contador", () => {
     expect(contarPorFiltro(filas, estado)).toEqual({ borrador: 1, confirmado: 2 });
+  });
+});
+
+describe("080 — patrón ILIKE de la búsqueda en servidor", () => {
+  it("envuelve el texto en % y escapa sus comodines", () => {
+    expect(patronIlike("cable")).toBe("%cable%");
+    expect(patronIlike("50%")).toBe("%50\\%%");
+    expect(patronIlike("a_b")).toBe("%a\\_b%");
+    expect(patronIlike("c\\d")).toBe("%c\\\\d%");
   });
 });
 

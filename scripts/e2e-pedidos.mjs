@@ -284,9 +284,11 @@ async function recorridoMovimientos(page) {
   ok("UI: ?vista=movimientos abre la pestaña Movimientos",
     (await page.getByRole("tab", { name: "Movimientos" }).getAttribute("aria-selected")) === "true");
   const apiTotal = (await api("/api/inventory/movements?pagina=1")).json;
+  await page.getByRole("status").filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 20000 });
   const textoPie = ((await pie.textContent()) ?? "").trim();
   ok("UI: el pie dice «N movimientos · Página 1 de Y» con los números de la API",
     textoPie === `${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}` && apiTotal.paginas >= 2, `${textoPie} vs ${JSON.stringify({ t: apiTotal.total, p: apiTotal.paginas })}`);
+  await page.locator("ul > li time").first().waitFor({ timeout: 20000 });
   ok("UI: la primera página lista 20 filas", (await page.locator("ul > li time").count()) === 20, String(await page.locator("ul > li time").count()));
   const nav = page.getByRole("navigation", { name: "Paginación de movimientos" });
   ok("UI: hay navegación por páginas", (await nav.count()) === 1);
@@ -299,6 +301,26 @@ async function recorridoMovimientos(page) {
   const apiAjustes = (await api("/api/inventory/movements?pagina=1&tipo=ajuste")).json;
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiAjustes.total} movimientos · Página 1 de ${apiAjustes.paginas}`) }).waitFor({ timeout: 10000 });
   ok("UI: cambiar el filtro vuelve a la página 1 con el total filtrado", true);
+
+  // Búsqueda por SKU del primer movimiento de la API (misma barra que Pedidos).
+  await page.getByLabel("Filtrar por tipo de movimiento").selectOption("");
+  const buscador = page.getByRole("searchbox");
+  const sku = apiTotal.items?.[0]?.itemSku;
+  const apiBusqueda = (await api(`/api/inventory/movements?pagina=1&q=${encodeURIComponent(sku)}`)).json;
+  await buscador.fill(sku);
+  await page.getByRole("status").filter({ hasText: new RegExp(`${apiBusqueda.total} movimientos · Página 1 de ${apiBusqueda.paginas}`) }).waitFor({ timeout: 10000 });
+  ok("UI: la búsqueda de movimientos por SKU filtra y vuelve a la página 1", true, `${apiBusqueda.total} movimientos`);
+  await buscador.press("Escape");
+  await page.getByRole("status").filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
+  ok("UI: Esc limpia la búsqueda de movimientos", (await buscador.inputValue()) === "");
+
+  // Filtro de fecha (días locales): «Hoy» no rompe el pie.
+  ok("UI: Movimientos ofrece el filtro por fecha", (await page.getByLabel("Filtrar por fecha").count()) === 1);
+  await page.getByLabel("Filtrar por fecha").selectOption("hoy");
+  await pie.waitFor({ timeout: 10000 });
+  ok("UI: cambiar la fecha deja el pie «N movimientos · Página 1 de Y»", /movimientos? · Página 1 de \d+/.test(((await pie.textContent()) ?? "").trim()));
+  await page.getByLabel("Filtrar por fecha").selectOption("todas");
+  await page.getByRole("status").filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
 }
 
 /** Cancelar → «Deshacer», reabrir a mano y que un entregado no ofrezca reabrir. */
@@ -359,8 +381,10 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
   const buscador = page.getByRole("searchbox");
   await buscador.waitFor({ timeout: 20000 });
-  const contador = page.getByRole("status").filter({ hasText: /\d+ de \d+/ });
-  await page.getByRole("status").filter({ hasText: /\d+ de [1-9]\d*/ }).waitFor({ timeout: 20000 });
+  // El pie de paginación también es un `status` («N pedidos · Página 1 de 2»):
+  // el contador de la barra es el único que empieza por «n de total».
+  const contador = page.getByRole("status").filter({ hasText: /^\s*\d+ de \d+\s*$/ });
+  await page.getByRole("status").filter({ hasText: /^\s*\d+ de [1-9]\d*\s*$/ }).waitFor({ timeout: 20000 });
   const total = Number(((await contador.textContent()) ?? "").match(/de (\d+)/)?.[1] ?? "0");
   ok("UI: el contador muestra «n de total»", total >= 1, await contador.textContent());
   ok("UI: sin cajón al cargar", (await page.getByRole("dialog").count()) === 0);
@@ -370,13 +394,13 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.keyboard.press("/");
   ok("UI: «/» enfoca la búsqueda", await buscador.evaluate((el) => el === document.activeElement));
   await buscador.fill(orderId);
-  await page.getByText(`1 de ${total}`).waitFor({ timeout: 5000 });
+  await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*1 de ${total}\\s*$`) }).waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por ID deja un resultado", (await page.locator("[data-detalle-id]").count()) === 1);
   await buscador.fill("zzz-no-existe");
   await page.getByText("Sin resultados").waitFor({ timeout: 5000 });
   ok("UI: sin coincidencias, estado vacío con acción", (await page.getByRole("button", { name: "Limpiar búsqueda" }).count()) > 0);
   await buscador.press("Escape");
-  await page.getByText(`${total} de ${total}`).waitFor({ timeout: 5000 });
+  await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*${total} de ${total}\\s*$`) }).waitFor({ timeout: 5000 });
   ok("UI: Esc limpia la búsqueda", (await buscador.inputValue()) === "");
 
   // Filtro por estado.
@@ -419,9 +443,9 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
 }
 
-/** Filas de trazabilidad visibles en el cajón del artículo. */
+/** Filas de trazabilidad visibles en la tabla del cajón del artículo. */
 async function movimientosDelUi(cajon) {
-  return cajon.locator("ol > li").count();
+  return cajon.locator("tbody tr").count();
 }
 
 /** Búsqueda, tabla y trazabilidad del cajón de Inventario. */
@@ -457,7 +481,7 @@ async function recorridoListadoInventario(page, nombre) {
   const stockInicial = Number(existenciaAntes?.match(/\d+/)?.[0] ?? "NaN");
   // Línea base: el alta con existencia inicial deja un «ajuste» y el pedido
   // confirmado del smoke de arriba, una «confirmación» (2 filas).
-  await cajon.locator("ol > li").first().waitFor({ timeout: 10000 });
+  await cajon.locator("tbody tr").first().waitFor({ timeout: 10000 });
   const filasAntes = await movimientosDelUi(cajon);
   ok("UI: la trazabilidad arranca con alta + confirmación del pedido de UI", filasAntes === 2, String(filasAntes));
 
@@ -505,9 +529,11 @@ async function recorridoListadoInventario(page, nombre) {
   await cajon.getByText("Compra: Reconteo E2E").waitFor({ timeout: 15000 });
   const existenciaDespues = await cajon.locator("dt:has-text('Existencia') + dd").textContent();
   ok("UI: el ajuste actualiza la existencia con el cajón abierto", existenciaAntes !== existenciaDespues, `${existenciaAntes} → ${existenciaDespues}`);
-  const movimiento = cajon.locator("li", { hasText: "Reconteo E2E" });
+  const movimiento = cajon.locator("tbody tr", { hasText: "Reconteo E2E" });
   const textoMov = (await movimiento.textContent()) ?? "";
-  ok("UI: la trazabilidad muestra tipo, delta con signo, saldo y motivo", /Ajuste/.test(textoMov) && /\+2/.test(textoMov) && new RegExp(`Saldo ${stockInicial + 2}`).test(textoMov), textoMov);
+  // La tabla del cajón separa el saldo en su columna: Fecha / Tipo / Movimiento / Saldo / Motivo.
+  const saldoCelda = ((await movimiento.locator("td").nth(3).textContent()) ?? "").trim();
+  ok("UI: la trazabilidad muestra tipo, delta con signo, saldo y motivo", /Ajuste/.test(textoMov) && /\+2/.test(textoMov) && saldoCelda === String(stockInicial + 2), `${textoMov} · saldo=${saldoCelda}`);
   ok("UI: tras aplicar el formulario se limpia la cantidad", (await cantidad.inputValue()) === "");
   const pieCajon = cajon.getByRole("status").filter({ hasText: /movimientos? · Página 1 de 1/ });
   ok("UI: el cajón trae el pie de paginación del artículo", (await pieCajon.count()) === 1);

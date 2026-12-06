@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Package, RotateCcw, Search, Truck } from "lucide-react";
+import { Check, ClipboardList, Package, RotateCcw, Search, Truck } from "lucide-react";
 import { ConfirmDialog } from "@/components/orders/confirm-dialog";
 import { AvisoDeshacer } from "@/components/orders/aviso-deshacer";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,10 @@ import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { BarraListado } from "@/components/lista/barra-listado";
 import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
+import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
+import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
+import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
 
 type Order = {
   id: string; contactId: string; contactName: string; status: string;
@@ -60,6 +63,7 @@ export function OrdersClient() {
   const [loading, setLoading] = useState(false);
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState(FILTRO_TODOS);
+  const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
   const [pendiente, setPendiente] = useState<"cancelado" | "borrador" | null>(null);
   const [deshacer, setDeshacer] = useState<{ id: string; clave: string } | null>(null);
   const { id: selectedId, abrir, cerrar, retorno } = useDetalleHash("pedido");
@@ -85,6 +89,8 @@ export function OrdersClient() {
   }, []);
 
   useEffect(() => { void loadOrders(); }, [loadOrders]);
+  // El filtro de fecha se recuerda por pantalla; llega tras montar.
+  useEffect(() => { setFecha(leerFiltroFecha("pedidos")); }, []);
   // Compatibilidad: `?pedido=` abre el mismo cajón que el hash.
   useEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get("pedido");
@@ -156,14 +162,22 @@ export function OrdersClient() {
       })
     : null;
 
-  const visibles = useMemo(
-    () => filtrarListado(orders, {
+  function cambiarFecha(siguiente: FiltroFecha) {
+    setFecha(siguiente);
+    guardarFiltroFecha(siguiente, "pedidos");
+  }
+
+  const visibles = useMemo(() => {
+    const porTextoYEstado = filtrarListado(orders, {
       texto, filtro,
       textosDe: (o) => [o.id, o.contactName],
       filtroDe: (o) => o.status,
-    }),
-    [orders, texto, filtro]
-  );
+    });
+    const rango = rangoDeFiltro(fecha.tipo, {
+      ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
+    });
+    return rango ? porTextoYEstado.filter((o) => dentroDeRango(o.createdAt, rango)) : porTextoYEstado;
+  }, [orders, texto, filtro, fecha]);
 
   const ahora = new Date();
   const columnas: ColumnaVista<Order>[] = [
@@ -179,23 +193,23 @@ export function OrdersClient() {
 
   const sinPedidos = orders.length === 0;
   const vacio = sinPedidos ? (
-    <EmptyState icon={Package} title={cargado ? "Todavía no hay pedidos" : "Cargando pedidos…"}
+    <EmptyState icon={ClipboardList} title={cargado ? "Todavía no hay pedidos" : "Cargando pedidos…"}
       description={cargado ? "Crea un borrador desde los detalles de una conversación." : undefined}
       action={cargado ? <Link href="/inbox" className={buttonVariants({ variant: "outline", size: "sm" })}>Ir a la bandeja</Link> : undefined} />
   ) : (
     <EmptyState icon={Search} title="Sin resultados"
-      description="Ningún pedido coincide con la búsqueda o el filtro."
-      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); }}>Limpiar búsqueda</Button>} />
+      description="Ningún pedido coincide con la búsqueda, el estado o la fecha."
+      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); cambiarFecha({ tipo: "todas" }); }}>Limpiar búsqueda</Button>} />
   );
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", selectedId && "lg:pr-[444px]")}>
-      <header className="border-b p-4">
+      <header className="shrink-0 border-b p-4">
         <p className="kicker">Trabajo</p>
         <h1 className="mt-1 text-xl font-semibold text-foreground">Pedidos</h1>
       </header>
-      {feedback && <p role="status" className="border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
+      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
         <VistaConmutable
           pantalla="pedidos"
           titulo="Pedidos"
@@ -207,6 +221,8 @@ export function OrdersClient() {
           seleccionadoId={selectedId}
           onAbrir={abrir}
           vacio={vacio}
+          sustantivo={{ singular: "pedido", plural: "pedidos" }}
+          reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}`}
           barra={
             <BarraListado
               placeholder="Buscar por ID o cliente"
@@ -217,6 +233,7 @@ export function OrdersClient() {
               onFiltro={setFiltro}
               etiquetaFiltro="Filtrar por estado"
               conteo={{ visibles: visibles.length, total: orders.length }}
+              fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
             />
           }
           fila={(o) => (

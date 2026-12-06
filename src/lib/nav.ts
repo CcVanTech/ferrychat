@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   ChartColumn,
+  ClipboardList,
   FlaskConical,
   Inbox,
   Kanban,
@@ -69,7 +70,7 @@ export function appNavGroups({
   if (agenda) trabajo.push({ href: "/bookings", label: "Citas", icon: CalendarDays });
   if (pedidos) {
     trabajo.push({ href: "/inventory", label: "Inventario", icon: Package });
-    trabajo.push({ href: "/orders", label: "Pedidos", icon: Package });
+    trabajo.push({ href: "/orders", label: "Pedidos", icon: ClipboardList });
   }
 
   const agente: NavItem[] = [];

@@ -16,7 +16,8 @@ Mantener el catálogo y las existencias, con ajustes trazables, para que confirm
 - Tabla: SKU / Producto / Existencia / Mínimo / Estado / Precio / Actualizado.
 - Cajón con ficha (SKU, precio, existencia, mínimo, actualizado), ajuste y trazabilidad paginada (tipo, fecha, delta con color, saldo, motivo).
 - Ajuste rediseñado: modos Agregar / Quitar / Fijar existencia, cantidad absoluta, vista previa del saldo, botón que refleja la acción, motivo preseleccionado por modo, nota opcional, ayuda visible y tooltip; nunca deja stock negativo; con `idempotencyKey`.
-- Pestaña «Movimientos» (`?vista=movimientos`): paginación por números de página (20 por página), pie pegajoso con total y navegación, filtro por tipo y reinicio a la página 1 al filtrar. Excepción de offset documentada en `docs/dev/recetas.md`.
+- Pestaña «Movimientos» (`?vista=movimientos`): mismo armazón que los listados —conmutador Lista/Tabla persistido, búsqueda por artículo, motivo o pedido (debounce 150 ms, `/` y `Esc`), filtro por tipo y por fecha (con «Personalizado»), cabecera fija, scroll solo de las filas y pie siempre al fondo—. El encabezado conserva solo el h1 y las pestañas: las acciones de catálogo (Importar, Exportar catálogo y Agregar artículo) se ocultan, y el único «Exportar» es el de movimientos. Paginación por offset de 20 en el servidor (`q`, `desde` y `hasta` en `GET /api/inventory/movements` y en su CSV); al cambiar búsqueda, tipo o fecha vuelve a la página 1. Excepción de offset documentada en `docs/dev/recetas.md`.
+- Trazabilidad del cajón en tabla compacta de una sola línea por fila: fecha corta relativa («Ayer · 16:20», «16 nov · 01:45»), tipo, movimiento con signo, saldo y motivo truncado con `title`. El pie de paginación queda debajo de la tabla (sin superponerse) y la trazabilidad se recarga tras un ajuste.
 - Exportación CSV de catálogo (`/api/inventory/export.csv`) y de movimientos (`/api/inventory/movements/export.csv`).
 - Importación CSV (`importar-inventario-dialog.tsx`): vista previa y resumen por fila, casilla para actualizar SKUs existentes, respaldo descargable antes de aplicar, límites de 5.000 filas y 1 MB, sin crear movimientos.
 - Estado de stock con el vocabulario «Disponible» (etiqueta y filtro); el valor interno sigue siendo `normal`.
@@ -24,8 +25,7 @@ Mantener el catálogo y las existencias, con ajustes trazables, para que confirm
 - Alta de artículo con formulario en línea (SKU, nombre, unidad, precio, IVA %, existencia inicial, mínimo); 409 → «Ese SKU ya existe.».
 
 ## Pendiente o límites conocidos
-- Sin probar: botón «Página anterior»; paginación del cajón con más de 20 movimientos; modo «Fijar» aplicado en el E2E.
-- La pestaña Movimientos no tiene búsqueda (no existe).
+- Sin probar: paginación del cajón con más de 20 movimientos; modo «Fijar» aplicado en el E2E.
 - Revisión visual en modo oscuro y en las densidades.
 - Ajustes con varios renglones: sin definir (el alta múltiple ya se cubre con la importación CSV).
 - «Conteo físico» es un **motivo** de ajuste (texto libre), no un proceso automático.

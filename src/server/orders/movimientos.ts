@@ -1,6 +1,7 @@
-import { count, desc, eq, type SQL } from "drizzle-orm";
+import { count, desc, eq, gte, ilike, lt, or, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { patronIlike } from "@/lib/listado";
 import { paginaEfectiva, totalDePaginas } from "@/lib/movimientos-pagina";
 
 export type MovimientoDto = {
@@ -23,15 +24,37 @@ export async function listarMovimientos(input: {
   pagina: number;
   kind?: MovimientoDto["kind"];
   itemId?: string;
+  /** Búsqueda libre: motivo, nombre/SKU del artículo o id del pedido. */
+  q?: string;
+  /** Desde (inclusivo) y hasta (exclusivo), ya resueltos por la ruta. */
+  desde?: Date;
+  hasta?: Date;
 }): Promise<{ items: MovimientoDto[]; total: number; pagina: number; paginas: number }> {
   const m = schema.inventoryMovement;
   const filtros: SQL[] = [];
   if (input.kind) filtros.push(eq(m.kind, input.kind));
   if (input.itemId) filtros.push(eq(m.inventoryItemId, input.itemId));
+  if (input.q) {
+    const patron = patronIlike(input.q);
+    const coincide = or(
+      ilike(m.reason, patron),
+      ilike(schema.inventoryItem.name, patron),
+      ilike(schema.inventoryItem.sku, patron),
+      ilike(m.orderId, patron)
+    );
+    if (coincide) filtros.push(coincide);
+  }
+  if (input.desde) filtros.push(gte(m.createdAt, input.desde));
+  if (input.hasta) filtros.push(lt(m.createdAt, input.hasta));
   const donde = scoped(m.organizationId, input.organizationId, ...filtros);
   const db = getDb();
 
-  const [fila] = await db.select({ n: count() }).from(m).where(donde);
+  // El conteo comparte el join: el filtro `q` mira nombre y SKU del artículo.
+  const [fila] = await db
+    .select({ n: count() })
+    .from(m)
+    .innerJoin(schema.inventoryItem, eq(schema.inventoryItem.id, m.inventoryItemId))
+    .where(donde);
   const total = fila?.n ?? 0;
   const pagina = paginaEfectiva(input.pagina, total, input.limite);
   const paginas = totalDePaginas(total, input.limite);

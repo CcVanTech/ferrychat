@@ -10,7 +10,20 @@ Decisiones pequeñas y repetibles para listados. Punto de entrada para Pedidos e
 - **`limit`** se valida con Zod (`z.coerce.number().int().min(1).max(100).default(50)`); el tope es 100.
 - **Un solo helper** en `src/server/http/` (cursor: codificar, decodificar, condición `(col, id) < (…)`), usado por toda ruta que pagine. Siempre bajo `scoped()`.
 - **Virtualiza solo con más de ~1000 filas visibles**; antes, es complejidad sin ganancia.
-- **Hoy** las listas de Pedidos e Inventario se cargan completas en el cliente (`/api/orders`, `/api/inventory`) y filtran y ordenan en memoria. Esta receta se aplica cuando crezcan; entonces filtro y orden pasan al servidor.
+- **Dos formas conviven.** Pedidos e Inventario se cargan completos (`/api/orders`, `/api/inventory`) y `VistaConmutable` corta 20 por página con `cortarPagina` (`src/lib/paginacion-local.ts`). Movimientos pagina en el servidor con offset y le pasa a `VistaConmutable` la prop `servidor={{ total, pagina, paginas, cargando, error, onIr, onReintentar }}`: el armazón no corta localmente y usa el mismo pie. En los tres casos, `PiePaginacion` muestra siempre `N sustantivo · Página X de Y` y esconde solo la navegación cuando hay una página.
+- **El pie no se duplica.** Vive en `src/components/lista/pie-paginacion.tsx`; el texto se configura con `sustantivo` y `etiquetaNav`, y quien necesita que quede pegado a un contenedor con scroll pasa `sticky bottom-0` por `className`.
+
+## Filtro por fecha
+
+- El rango se calcula con `rangoDeFiltro(opcion, { ahora, desde, hasta })` de `src/lib/filtro-fechas.ts`: límites de **día local** (inicio 00:00, fin exclusivo del día siguiente). Un personalizado invertido se endereza y un extremo ausente queda infinito.
+- En servidor se manda como ISO: `desde` **inclusivo** y `hasta` **exclusivo**; si un extremo es infinito se omite el parámetro. La ruta rechaza `desde >= hasta` con 400 `invalid_query`.
+- La preferencia se guarda por pantalla (`leer/guardarFiltroFecha` en `src/lib/pedidos-vista.ts`, clave `ferrychat.<pantalla>.fecha`) y la búsqueda de texto libre viaja al servidor con `q`, escapando `%`, `_` y `\` (`patronIlike` en `src/lib/listado.ts`).
+
+## Armazón de listado
+
+- `VistaConmutable` es el armazón de alto completo: raíz `flex min-h-0 flex-1 flex-col`, fila superior y barra `shrink-0`, zona de datos `min-h-0 flex-1 overflow-auto` (un solo scroll; nunca anidar otro), `thead` `sticky top-0 z-10 bg-subtle` y pie `shrink-0` al fondo.
+- Sin `onAbrir` el listado es de solo lectura: las filas dejan de ser botones y pierden cursor y hover de acción. `seleccionadoId` e `idColumna` son opcionales por el mismo motivo.
+- `reinicio` (una cadena con los filtros activos) devuelve el listado a la página 1; con paginación de servidor el hook reinicia su propia página al cambiar su clave.
 
 ## Ordenamiento
 

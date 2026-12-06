@@ -19,6 +19,10 @@ const MESES = [
   "septiembre", "octubre", "noviembre", "diciembre",
 ];
 
+const MESES_CORTOS = [
+  "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+];
+
 export type PedidoConFecha = { createdAt: string };
 
 export type GrupoDePedidos<T extends PedidoConFecha> = {
@@ -105,6 +109,39 @@ export function diaDePedido(
     if (clave === claveAnterior(hoy)) return { clave, etiqueta: "Ayer" };
   }
   return { clave, etiqueta: `${p.d} de ${MESES[p.m - 1]} de ${p.y}` };
+}
+
+/**
+ * "6 dic · 18:13": fecha corta en una sola línea para tablas compactas.
+ */
+export function fechaCortaDePedido(
+  instant: string | Date,
+  zona?: string
+): string {
+  const p = partesDe(instant, zona);
+  if (!p) return "";
+  return `${p.d} ${MESES_CORTOS[p.m - 1]} · ${dos(p.h)}:${dos(p.min)}`;
+}
+
+/**
+ * "Ayer · 16:20" / "16 nov · 01:45": igual de corta, pero con el día relativo
+ * a `ahora` cuando es hoy o ayer. Pensada para filas de una sola línea donde
+ * el espacio es escaso (trazabilidad del cajón y tabla de Movimientos).
+ */
+export function fechaCortaRelativa(
+  instant: string | Date,
+  ahora: Date,
+  zona?: string
+): string {
+  const p = partesDe(instant, zona);
+  if (!p) return "";
+  const hoy = partesDe(ahora, zona);
+  const hora = `${dos(p.h)}:${dos(p.min)}`;
+  if (hoy) {
+    if (claveDe(p) === claveDe(hoy)) return `Hoy · ${hora}`;
+    if (claveDe(p) === claveAnterior(hoy)) return `Ayer · ${hora}`;
+  }
+  return `${p.d} ${MESES_CORTOS[p.m - 1]} · ${hora}`;
 }
 
 /** "Hoy · 09:40" o "12 de diciembre de 2026 · 10:00", para la tabla. */

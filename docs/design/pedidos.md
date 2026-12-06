@@ -13,7 +13,9 @@ Ver, buscar y mover pedidos manuales (borrador → confirmado → preparando →
 ## Aprobado (implementado en código)
 - Conmutador compacto **Lista | Tabla**: 30 px visibles, área táctil de 44 px (`after:` con inset), `aria-pressed`, foco visible; la preferencia se guarda por pantalla (`pedidos-vista`).
 - Búsqueda con debounce de 150 ms; `/` enfoca el campo (salvo al escribir en otro), `Esc` limpia y, con el campo vacío, suelta el foco.
-- Filtro por estado (`select`) y contador «n de total».
+- Filtro por estado (`select`), filtro por fecha (todas, hoy, ayer, 7 días, este mes, mes pasado, este año o personalizado) y contador «n de total»; la fecha se recuerda por pantalla y filtra por `createdAt`.
+- Paginación en el cliente de 20 por página: primero se ordena, después se corta; cualquier cambio de búsqueda, estado o fecha vuelve a la página 1. El pie compartido muestra siempre «n pedidos · Página X de Y», también con una sola página.
+- Armazón de alto completo: conmutador y búsqueda fijos, zona de datos con scroll propio, `thead` pegajoso en la tabla y pie de paginación siempre al fondo del contenedor.
 - Lista agrupada por día con la etiqueta **fuera** de las tarjetas («HOY · 2» se compone de etiqueta + conteo) y cada fila en tarjeta-botón (hora, ID + cliente, estado, total; borrador muestra «Por confirmar»).
 - Tabla: Pedido / Cliente / Fecha y hora / Estado / Total; `scope="col"`, scroll horizontal (mín. 560 px).
 - Cajón lateral (420 px en ≥ lg, pantalla completa en móvil) con cliente, dirección, líneas, totales (estimado en borrador), historial y acciones al pie; `Esc`, X y fondo lo cierran.
@@ -29,7 +31,7 @@ Ver, buscar y mover pedidos manuales (borrador → confirmado → preparando →
 - Enlace al mensaje de origen: hoy «Abrir conversación» va a `/inbox?contact=<id>`, no al mensaje.
 - Foco al cerrar tras abrir por hash/deep link: no hay disparador, así que el foco no vuelve a una fila (caso conocido).
 - Revisión visual en modo oscuro y en las densidades.
-- Paginación cuando crezca la lista (hoy `GET /api/orders` se carga completo) y, con ella, ordenamiento en el servidor (keyset; ver `docs/dev/recetas.md`).
+- Paginación y orden en el servidor de Pedidos (hoy `GET /api/orders` se carga completo y se pagina en el cliente; ver `docs/dev/recetas.md`).
 
 ## Estados UI
 | Estado | Hoy |

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +36,7 @@ export function BarraListado({
   onFiltro,
   etiquetaFiltro,
   conteo,
+  fecha,
   className,
 }: {
   placeholder: string;
@@ -46,6 +47,8 @@ export function BarraListado({
   onFiltro: (valor: string) => void;
   etiquetaFiltro: string;
   conteo: { visibles: number; total: number };
+  /** Filtro de fecha u otro control extra, junto al select de estado. */
+  fecha?: ReactNode;
   className?: string;
 }) {
   const [texto, setTexto] = useState(valor);
@@ -84,7 +87,7 @@ export function BarraListado({
   }, []);
 
   return (
-    <div className={cn("mb-3 flex flex-wrap items-center justify-between gap-2.5", className)}>
+    <div className={cn("flex flex-wrap items-center justify-between gap-2.5", className)}>
       <div className="flex h-[38px] min-w-0 flex-1 basis-[240px] items-center rounded-md border border-input bg-background focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft sm:max-w-[340px]">
         <Search className="ml-2.5 h-[15px] w-[15px] shrink-0 text-text-3" aria-hidden />
         <input
@@ -118,7 +121,8 @@ export function BarraListado({
           </button>
         )}
       </div>
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        {fecha}
         <select
           aria-label={etiquetaFiltro}
           value={filtro}

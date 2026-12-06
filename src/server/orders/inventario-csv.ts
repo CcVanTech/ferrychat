@@ -1,7 +1,8 @@
-import { asc, desc, eq, type SQL } from "drizzle-orm";
+import { asc, desc, eq, gte, ilike, lt, or, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { patronIlike } from "@/lib/listado";
 import {
   catalogoACsv, claveSku, leerCsvInventario, movimientosACsv, planificarImportacion,
   type ArticuloActual, type ArticuloCsv, type FilaPlan, type ResumenPlan,
@@ -21,11 +22,26 @@ export async function exportarMovimientosCsv(input: {
   organizationId: string;
   kind?: "ajuste" | "confirmacion" | "cancelacion";
   itemId?: string;
+  q?: string;
+  desde?: Date;
+  hasta?: Date;
 }): Promise<{ csv: string; truncado: boolean }> {
   const m = schema.inventoryMovement;
   const filtros: SQL[] = [];
   if (input.kind) filtros.push(eq(m.kind, input.kind));
   if (input.itemId) filtros.push(eq(m.inventoryItemId, input.itemId));
+  if (input.q) {
+    const patron = patronIlike(input.q);
+    const coincide = or(
+      ilike(m.reason, patron),
+      ilike(schema.inventoryItem.name, patron),
+      ilike(schema.inventoryItem.sku, patron),
+      ilike(m.orderId, patron)
+    );
+    if (coincide) filtros.push(coincide);
+  }
+  if (input.desde) filtros.push(gte(m.createdAt, input.desde));
+  if (input.hasta) filtros.push(lt(m.createdAt, input.hasta));
   const rows = await getDb()
     .select({
       createdAt: m.createdAt, kind: m.kind, quantityDelta: m.quantityDelta, stockAfter: m.stockAfter,

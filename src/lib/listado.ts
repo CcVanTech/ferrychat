@@ -8,6 +8,15 @@
 
 export const FILTRO_TODOS = "todos";
 
+/**
+ * Patrón para un `ILIKE '%…%'`: el texto se busca literal. Un `%` o `_` que
+ * escriba la persona no se convierte en comodín (el escape por defecto de
+ * Postgres es la barra invertida).
+ */
+export function patronIlike(texto: string): string {
+  return `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
 export function normalizarBusqueda(texto: string): string {
   return texto
     .normalize("NFD")
