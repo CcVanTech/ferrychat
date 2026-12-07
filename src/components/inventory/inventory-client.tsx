@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
+import { formatMoneyCents } from "@/lib/money";
 import { ETIQUETA_ESTADO_DE_STOCK, estadoDeStock, type EstadoDeStock } from "@/lib/inventario";
 import { fechaCortaConAnio, fechaCortaRelativa, fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
 import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
@@ -22,6 +22,8 @@ import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
+import { CrearArticuloDialog } from "@/components/inventory/crear-articulo-dialog";
+import { EditarPrecioMinimo } from "@/components/inventory/editar-precio-minimo";
 import { MovimientosGlobal, TrazabilidadArticulo } from "@/components/inventory/movimientos";
 import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
@@ -71,9 +73,6 @@ export function InventoryClient({ currency }: { currency: string }) {
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState(FILTRO_TODOS);
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
-  const [form, setForm] = useState({
-    sku: "", name: "", unit: "pieza", price: "", taxPercent: "", stock: "0", minimumStock: "0",
-  });
   const [modo, setModo] = useState<ModoAjuste>("agregar");
   const [cantidad, setCantidad] = useState("");
   const [motivo, setMotivo] = useState(motivoPorDefecto("agregar"));
@@ -123,35 +122,15 @@ export function InventoryClient({ currency }: { currency: string }) {
     window.history.replaceState(null, "", url);
   }
 
-  async function createItem(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const priceMinor = parseMoneyToCents(form.price);
-    const taxPercent = form.taxPercent.trim() ? Number(form.taxPercent) : null;
-    const stock = Number(form.stock);
-    const minimumStock = Number(form.minimumStock);
-    if (priceMinor === null || (taxPercent !== null && (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent > 100))) {
-      setFeedback("Revisa el precio y el porcentaje de IVA.");
-      return;
-    }
-    setSaving(true);
-    setFeedback("");
-    const response = await fetch("/api/inventory", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        sku: form.sku, name: form.name, unit: form.unit, priceMinor,
-        taxRateBps: taxPercent === null ? null : Math.round(taxPercent * 100),
-        stock, minimumStock,
-      }),
-    }).catch(() => null);
-    setSaving(false);
-    if (!response?.ok) {
-      setFeedback(response?.status === 409 ? "Ese SKU ya existe." : "No se pudo guardar el artículo.");
-      return;
-    }
-    setForm({ sku: "", name: "", unit: "pieza", price: "", taxPercent: "", stock: "0", minimumStock: "0" });
+  function altaGuardada() {
     setCreating(false);
     setFeedback("Artículo agregado al catálogo.");
-    await load();
+    void load();
+  }
+
+  function precioGuardado() {
+    setFeedback("Precio, IVA y mínimo actualizados.");
+    void load();
   }
 
   async function adjust(item: Articulo) {
@@ -207,7 +186,8 @@ export function InventoryClient({ currency }: { currency: string }) {
   const ahora = new Date();
 
   const columnas: ColumnaVista<Articulo>[] = [
-    { id: "sku", titulo: "SKU", orden: (a, b) => compararTexto(a.sku, b.sku), celda: (i) => <span className="font-mono text-xs">{i.sku}</span> },
+    // El SKU no se parte en guiones (CAB-12-100 entero): la columna toma el ancho del código.
+    { id: "sku", titulo: "SKU", orden: (a, b) => compararTexto(a.sku, b.sku), celda: (i) => <span className="whitespace-nowrap font-mono text-xs">{i.sku}</span> },
     { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => <span className="text-foreground">{i.name}</span> },
     { id: "existencia", titulo: "Existencia", alinear: "derecha", orden: (a, b) => compararNumero(a.stock, b.stock), celda: (i) => <span>{i.stock}</span> },
     { id: "minimo", titulo: "Mínimo", alinear: "derecha", orden: (a, b) => compararNumero(a.minimumStock, b.minimumStock), celda: (i) => <span className="text-text-2">{i.minimumStock}</span> },
@@ -251,8 +231,8 @@ export function InventoryClient({ currency }: { currency: string }) {
               <Upload className="mr-1.5 h-4 w-4" /> Importar
             </Button>
             <EnlaceDescarga href="/api/inventory/export.csv"><Download className="mr-1.5 h-4 w-4" /> Exportar</EnlaceDescarga>
-            <Button size="sm" onClick={() => setCreating((value) => !value)}>
-              <Plus className="mr-1.5 h-4 w-4" /> {creating ? "Cerrar alta" : "Agregar artículo"}
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus className="mr-1.5 h-4 w-4" /> Agregar artículo
             </Button>
           </div>
         )}
@@ -277,22 +257,7 @@ export function InventoryClient({ currency }: { currency: string }) {
       <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
         {pestana === "movimientos" ? <MovimientosGlobal /> : <>
         {creating && (
-          <form onSubmit={createItem} className="mb-4 shrink-0 rounded-lg border bg-card p-4">
-            <h2 className="mb-3 kicker">Nuevo artículo</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-xs text-text-2">SKU<Input required maxLength={80} value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></label>
-              <label className="text-xs text-text-2">Nombre<Input required maxLength={160} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-              <label className="text-xs text-text-2">Unidad<Input required maxLength={32} value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></label>
-              <label className="text-xs text-text-2">Precio ({currency})<Input required inputMode="decimal" placeholder="0.00" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
-              <label className="text-xs text-text-2">IVA % (opcional)<Input inputMode="decimal" min="0" max="100" step="0.01" value={form.taxPercent} onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} /></label>
-              <label className="text-xs text-text-2">Existencia inicial<Input required type="number" min="0" step="1" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></label>
-              <label className="text-xs text-text-2">Stock mínimo<Input required type="number" min="0" step="1" value={form.minimumStock} onChange={(e) => setForm({ ...form, minimumStock: e.target.value })} /></label>
-            </div>
-            <div className="mt-3 flex gap-2">
-              <Button size="sm" type="submit" disabled={saving}>Guardar artículo</Button>
-              <Button size="sm" type="button" variant="ghost" onClick={() => setCreating(false)}>Cancelar</Button>
-            </div>
-          </form>
+          <CrearArticuloDialog currency={currency} onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}
         <VistaConmutable
           pantalla="inventario"
@@ -371,6 +336,10 @@ export function InventoryClient({ currency }: { currency: string }) {
               <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{seleccionado.minimumStock}</dd></div>
               <div className="col-span-2"><dt className="kicker">Actualizado</dt><dd className="mt-0.5 text-text-2"><time dateTime={seleccionado.updatedAt}>{fechaYHoraDePedido(seleccionado.updatedAt, ahora)}</time></dd></div>
             </dl>
+            <section className="mt-4 border-t pt-3">
+              <h3 className="mb-2 kicker">Editar artículo</h3>
+              <EditarPrecioMinimo key={seleccionado.id} item={seleccionado} currency={currency} onGuardado={precioGuardado} />
+            </section>
             <section className="mt-4 border-t pt-3">
               <h3 className="mb-2 kicker">Ajustar existencia</h3>
               {(() => {

@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { claveDeCiclo, puedeTransicionar } from "@/lib/pedidos-transiciones";
+import type { ArticuloPatch } from "@/server/orders/articulo-patch";
 
 export type OrderResult =
   | { ok: true; orderId: string; changed: boolean }
@@ -310,6 +311,27 @@ export async function adjustInventory(input: {
     });
     return { stock: item.stock };
   });
+}
+
+/**
+ * Edita precio, IVA y mínimo de un artículo. Nunca toca `stock`: la existencia
+ * solo cambia por ajustes o pedidos, para que cada cambio quede en el libro.
+ * Devuelve `null` si el artículo no existe en esta organización.
+ */
+export async function updateInventoryItem(input: {
+  organizationId: string; itemId: string; patch: ArticuloPatch;
+}): Promise<typeof schema.inventoryItem.$inferSelect | null> {
+  const { priceMinor, taxRateBps, minimumStock } = input.patch;
+  const [item] = await getDb().update(schema.inventoryItem).set({
+    ...(priceMinor !== undefined && { priceMinor }),
+    ...(taxRateBps !== undefined && { taxRateBps }),
+    ...(minimumStock !== undefined && { minimumStock }),
+    updatedAt: new Date(),
+  }).where(scoped(
+    schema.inventoryItem.organizationId, input.organizationId,
+    eq(schema.inventoryItem.id, input.itemId)
+  )).returning();
+  return item ?? null;
 }
 
 export async function createInventoryItem(input: {
