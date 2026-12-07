@@ -1,0 +1,148 @@
+# Contratos — Spec 081
+
+API **interna** de la UI (como `/api/inventory/*` de 080: no es contrato
+público). Todas: `withAuth`, `pedidosEnabled()` (si no → 404 sin cuerpo),
+`scoped()`, `route.ts` solo exporta handlers (la lógica vive en
+`src/server/orders/categorias.ts` y `src/server/orders/imagen.ts`). Errores con
+`apiError(status, code, message)` → `{ error: { code, message } }`.
+
+## Ruteo (Next App Router)
+
+Los segmentos estáticos ganan a los dinámicos, igual que hoy `movements`,
+`import` y `export.csv` conviven con `[id]`. Nuevos:
+
+```
+src/app/api/inventory/categories/route.ts                  GET, POST
+src/app/api/inventory/categories/[categoryId]/route.ts     PATCH, DELETE
+src/app/api/inventory/categories/order/route.ts            PUT
+src/app/api/inventory/[id]/image/route.ts                  PUT, DELETE
+```
+Los ids de artículo son `sku_…` y los de categoría `icat_…`: no hay colisión
+con el segmento estático `categories`.
+
+## Categorías
+
+### `GET /api/inventory/categories`
+200 `{ categories: CategoriaDto[], uncategorized: number }`, orden por
+`position`. Cualquier miembro. Una sola consulta con `LEFT JOIN … GROUP BY`
+(sin N+1); incluye inactivas.
+
+```ts
+type CategoriaDto = {
+  id: string; name: string; position: number; active: boolean;
+  itemCount: number;   // artículos asignados (activos e inactivos)
+};
+```
+
+### `POST /api/inventory/categories` — `canConfigure`
+Body Zod `.strict()`: `{ name: string(trim, 1..60) }`. 201 `{ category }`.
+Inserta con `position = max+1` y `onConflictDoNothing` sobre
+`(organization_id, name_key)`.
+Errores: 403 `forbidden`, 409 `categoria_existe`, 422 `invalid_body`.
+
+### `PATCH /api/inventory/categories/[categoryId]` — `canConfigure`
+Body `.strict()` con al menos un campo: `{ name?: string, active?: boolean }`.
+200 `{ category }`. Errores: 403, 404 `not_found`, 409 `categoria_existe`, 422.
+
+### `PUT /api/inventory/categories/order` — `canConfigure`
+Body: `{ ids: string[] }` con **todas** las categorías de la organización, sin
+repetidos. Reescribe `position` 0..n-1 en una transacción. 200 `{ categories }`.
+Errores: 403, 422 `orden_incompleto` (faltan, sobran o repiten ids),
+404 `not_found` si un id es ajeno.
+
+### `DELETE /api/inventory/categories/[categoryId]?moveTo=<id|none>` — `canConfigure`
+- 0 artículos: borra; `moveTo` se ignora. 200 `{ deleted: true, moved: 0 }`.
+- N > 0: `moveTo` obligatorio: `none` (queda sin categoría) o el id de OTRA
+  categoría **activa** de la organización. Reasigna y borra en una transacción.
+  200 `{ deleted: true, moved: N }`.
+Errores: 403, 404, 409 `categoria_con_articulos` (`message` incluye N),
+422 `moveTo_invalido` (es la misma, ajena o inactiva), 409 `conflicto` si la FK
+rechaza una asignación concurrente (reintentar).
+
+## Artículos (cambios aditivos a 080)
+
+- `POST /api/inventory` y `PATCH /api/inventory/[id]` aceptan
+  `categoryId: string | null` (opcional; en PATCH `null` quita la categoría). Se
+  valida con `scoped()`: ajena/inexistente → 422 `categoria_invalida`; inactiva
+  (y distinta de la ya asignada) → 422 `categoria_inactiva`. `articuloPatchSchema`
+  (`src/server/orders/articulo-patch.ts`) gana el campo; sigue `.strict()`.
+- **El nombre, el SKU y la foto NO entran por PATCH**: la foto va por su ruta.
+- `GET /api/inventory` hoy devuelve `select()` crudo (`{ items }`); sigue igual
+  y **se añade, sin quitar nada**:
+
+```ts
+type ArticuloDto = /* campos actuales de la fila + */ {
+  categoryId: string | null;
+  category: { id: string; name: string; active: boolean } | null;
+  imageAssetId: string | null;
+  imageUrl: string | null;   // `/api/media/${imageAssetId}` o null
+};
+```
+Una consulta con `LEFT JOIN inventory_category`; `imageUrl` se arma en una
+función pura (`src/lib/inventario-imagen.ts`), no por artículo → sin N+1 y sin
+consultar `media_asset`. Quitar columnas o renombrar `items` rompería a
+`contact-panel.tsx` y al inventario: prohibido.
+- `GET /api/inventory/export.csv` añade la columna `categoria` al final (ver
+  plan, CSV).
+
+## Foto
+
+### `PUT /api/inventory/[id]/image`
+Cuerpo **crudo** (no multipart) con `content-type` image/*, igual que el icono
+de marca (`src/app/api/settings/branding/favicon/route.ts`): un parser de
+formularios no compra nada para un archivo suelto. Quien puede: cualquier miembro
+(P2). Pasos del servicio:
+
+1. `scoped()` busca el artículo (404 `not_found` si no es de la organización).
+2. Límite de tasa: `checkRateLimit("inv-img:<org>:<user>", { windowMs: 60_000, max: 30 })` → 429 `rate_limited`.
+3. `content-length` y bytes leídos: 0 → 422 `empty`; > 1 048 576 → 413 `too_large`.
+4. Tipo por **magic bytes** (JPEG `FFD8FF`, PNG `89504E47…`, WebP `RIFF….WEBP`);
+   cualquier otro (SVG, GIF, HTML, aunque diga `image/png`) → 422 `unsupported`.
+5. Dimensiones leídas de la cabecera (PNG IHDR, JPEG SOFn, WebP VP8/VP8L/VP8X):
+   ancho o alto > 2 048 o ilegible → 422 `dimensions`.
+6. Limpieza de metadatos sin recodificar (JPEG: APP1/APP13; PNG: `eXIf`, `tEXt`,
+   `zTXt`, `iTXt`; WebP: chunks `EXIF`/`XMP ` + bits de `VP8X` + tamaño RIFF).
+   Si el archivo está corrupto → 422 `corrupt`.
+7. `guardarMedia(org, assetId, buf, mime)`; insertar `media_asset` y actualizar
+   `inventory_item.image_asset_id` en una transacción; tras el commit, borrar el
+   asset anterior (mejor esfuerzo).
+
+200 `{ imageAssetId, imageUrl }`. Errores: 403 no aplica (miembros), 404, 413,
+422 (`empty`, `unsupported`, `dimensions`, `corrupt`), 429.
+
+### `DELETE /api/inventory/[id]/image`
+Pone `image_asset_id = NULL` y borra asset y archivo después del commit.
+200 `{ imageAssetId: null, imageUrl: null }`; sin foto → 200 idempotente;
+artículo ajeno → 404.
+
+## Servir la imagen
+
+Se reutiliza `GET /api/media/[assetId]` (`src/app/api/media/[assetId]/route.ts`),
+sin cambios:
+- Exige sesión y filtra por organización (asset ajeno → 404). Un `<img src>`
+  del mismo origen manda la cookie de sesión: funciona.
+- Cabeceras (`mediaResponseHeaders`): `content-type` image/webp|jpeg|png,
+  `content-disposition: inline`, `x-content-type-options: nosniff`, CSP
+  `default-src 'none'; sandbox`, `cache-control: private, max-age=86400`.
+  Como el id cambia al reemplazar, la caché de un día nunca enseña una foto
+  vieja; es opcional subirla a `immutable` solo para estos assets.
+- Modo bucket: `leerAdjunto` → `readMediaFile` → `leerMedia` lee en bucket y en
+  disco; el cliente no ve diferencia ni se redirige al bucket (nunca URL
+  pública).
+- Archivo perdido: 410 `gone`; la UI cae al monograma.
+
+## Reducción en el navegador (contrato del cliente)
+
+`src/lib/inventario-imagen.ts` (puro + `canvas`): `createImageBitmap(file,
+{ imageOrientation: "from-image" })`, escala para que el lado largo sea ≤ 640 px
+(sin ampliar), dibuja en canvas (fondo blanco si había transparencia al pasar a
+JPEG), `toBlob("image/webp", 0.82)` con respaldo `image/jpeg` 0.85 si el
+navegador devuelve PNG (señal de que no codifica WebP). Objetivo ≤ 150 KB; si
+aún supera 1 MB, error local «La imagen es demasiado grande». Origen aceptado:
+JPEG/PNG/WebP hasta 15 MB; HEIC solo si el navegador lo decodifica, si no, mensaje
+claro.
+
+## Versionado
+
+Agregar llaves a `ArticuloDto` y a `POST/PATCH` cabe; nada se quita ni se
+renombra. No hay cambios en `/api/bot/*`, `/api/v1/*`, MCP ni `docs/openapi.json`.

@@ -1,0 +1,14 @@
+# Architecture Decision Records (ADR)
+
+Decisiones de arquitectura difíciles de revertir, una por archivo
+`NNNN-titulo-corto.md`, con el formato de [`template.md`](template.md).
+Un ADR aceptado no se edita: se reemplaza con otro que lo referencie.
+
+Los dos ADR históricos del proyecto viven en `docs/` y conservan su nombre:
+[ADR-001](../adr-001-canales-opcionales.md) y
+[ADR-002](../adr-002-conectores-de-agenda.md). La numeración de este directorio
+continúa a partir de ellos (0003 en adelante) para no repetir números.
+
+| ADR | Estado | Título |
+|---|---|---|
+| [0003](0003-fotos-de-articulo-en-media-asset.md) | Propuesto | Las fotos de artículo viven en `media_asset` y el almacén de medios |
