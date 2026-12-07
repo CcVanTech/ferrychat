@@ -67,6 +67,8 @@ export function InventoryClient({ currency }: { currency: string }) {
   const [cargado, setCargado] = useState(false);
   const [recarga, setRecarga] = useState(0);
   const [pestana, setPestana] = useState<Pestana>("articulos");
+  // El enlace de Exportar de Movimientos depende de sus filtros; lo reporta su pestaña.
+  const [hrefExportMovimientos, setHrefExportMovimientos] = useState("/api/inventory/movements/export.csv");
   const [creating, setCreating] = useState(false);
   const [importando, setImportando] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -241,20 +243,28 @@ export function InventoryClient({ currency }: { currency: string }) {
         <div>
           <p className="kicker">Trabajo</p>
           <h1 className="mt-1 text-xl font-semibold text-foreground">Inventario</h1>
+          <p className="mt-0.5 text-[13px] text-text-3">
+            {pestana === "articulos"
+              ? "Catálogo, existencias y precios de tu negocio."
+              : "Cada entrada, salida y ajuste de existencias, con su saldo resultante."}
+          </p>
         </div>
-        {/* Las acciones de catálogo no aplican a Movimientos: ahí solo queda el
-            «Exportar» propio de la pestaña. */}
-        {pestana === "articulos" && (
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Exportar está en ambas pestañas; Importar y Agregar solo aplican al catálogo. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {pestana === "articulos" && (
             <Button size="sm" variant="outline" onClick={() => setImportando(true)}>
               <Upload className="mr-1.5 h-4 w-4" /> Importar
             </Button>
-            <EnlaceDescarga href="/api/inventory/export.csv"><Download className="mr-1.5 h-4 w-4" /> Exportar</EnlaceDescarga>
+          )}
+          <EnlaceDescarga href={pestana === "articulos" ? "/api/inventory/export.csv" : hrefExportMovimientos}>
+            <Download className="mr-1.5 h-4 w-4" /> Exportar
+          </EnlaceDescarga>
+          {pestana === "articulos" && (
             <Button size="sm" onClick={() => setCreating(true)}>
               <Plus className="mr-1.5 h-4 w-4" /> Agregar artículo
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </header>
       {importando && (
         <ImportarInventarioDialog currency={currency} onClose={() => setImportando(false)}
@@ -274,7 +284,7 @@ export function InventoryClient({ currency }: { currency: string }) {
         ))}
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
-        {pestana === "movimientos" ? <MovimientosGlobal /> : <>
+        {pestana === "movimientos" ? <MovimientosGlobal onExportar={setHrefExportMovimientos} /> : <>
         {creating && (
           <CrearArticuloDialog currency={currency} onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}

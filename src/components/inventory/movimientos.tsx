@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDownUp, Download } from "lucide-react";
-import { EnlaceDescarga } from "@/components/inventory/importar-inventario-dialog";
+import { ArrowDownUp } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BarraListado } from "@/components/lista/barra-listado";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
@@ -227,8 +226,12 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
   );
 }
 
-/** Pestaña global «Movimientos»: Lista/Tabla, búsqueda, tipo y fechas. */
-export function MovimientosGlobal() {
+/**
+ * Pestaña global «Movimientos»: Lista/Tabla, búsqueda, tipo y fechas.
+ * `onExportar` recibe el enlace de exportación con los filtros vigentes; la
+ * cabecera de la pantalla (no este componente) lo pinta junto a sus acciones.
+ */
+export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) => void } = {}) {
   const [tipo, setTipo] = useState("");
   const [texto, setTexto] = useState("");
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
@@ -305,6 +308,7 @@ export function MovimientosGlobal() {
   if (hasta) parametros.set("hasta", hasta);
   const consulta = parametros.toString();
   const hrefExport = `/api/inventory/movements/export.csv${consulta ? `?${consulta}` : ""}`;
+  useEffect(() => { onExportar?.(hrefExport); }, [hrefExport, onExportar]);
 
   const sinFiltros = !tipo && !q && fecha.tipo === "todas";
   const vacio = (
@@ -317,12 +321,6 @@ export function MovimientosGlobal() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 pb-2">
-        <h2 className="kicker">Movimientos de inventario</h2>
-        <EnlaceDescarga href={hrefExport}>
-          <Download className="mr-1.5 h-4 w-4" /> Exportar
-        </EnlaceDescarga>
-      </div>
       <VistaConmutable
         pantalla="movimientos"
         titulo="Movimientos de inventario"
