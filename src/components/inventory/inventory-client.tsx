@@ -324,6 +324,17 @@ export function InventoryClient({ currency }: { currency: string }) {
   // El botón que abre el detalle va en el SKU; sin él, en la primera columna visible.
   const idColumna = columnas.some((c) => c.id === "sku") ? "sku" : columnas[0]?.id;
   const conSeleccion = seleccionMultiple && vista === "tabla";
+  // El engranaje va en el encabezado de la columna «⋯» (Tabla) o junto al conmutador (Lista y Tarjetas): uno solo visible.
+  const menuTabla = (
+    <MenuTabla
+      esTabla={vista === "tabla"}
+      columnas={columnasVis}
+      onColumna={alternarColumnaVisible}
+      seleccionMultiple={seleccionMultiple}
+      onSeleccionMultiple={(activa) => { setSeleccionMultiple(activa); setSeleccion(new Set()); }}
+      onRecargar={() => { void load(); }}
+    />
+  );
 
   const vacio = items.length === 0 ? (
     <EmptyState icon={Package} title={cargado ? "Todavía no hay artículos" : "Cargando inventario…"}
@@ -399,16 +410,8 @@ export function InventoryClient({ currency }: { currency: string }) {
           seleccionadoId={selectedId}
           onAbrir={abrir}
           onVista={setVista}
-          controles={
-            <MenuTabla
-              esTabla={vista === "tabla"}
-              columnas={columnasVis}
-              onColumna={alternarColumnaVisible}
-              seleccionMultiple={seleccionMultiple}
-              onSeleccionMultiple={(activa) => { setSeleccionMultiple(activa); setSeleccion(new Set()); }}
-              onRecargar={() => { void load(); }}
-            />
-          }
+          controles={vista === "tabla" ? undefined : menuTabla}
+          encabezadoAccion={vista === "tabla" ? menuTabla : undefined}
           seleccion={conSeleccion ? {
             ids: seleccion,
             etiqueta: (i) => `Seleccionar ${i.name}`,

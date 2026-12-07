@@ -83,12 +83,18 @@ export function VistaConmutable<T>({
   reinicio,
   servidor,
   controles,
+  encabezadoAccion,
   onVista,
   seleccion,
   accionFila,
 }: {
   /** Controles extra junto al conmutador de vista (p. ej. un engranaje de opciones). */
   controles?: ReactNode;
+  /**
+   * Contenido del encabezado de la columna «⋯» en la vista Tabla (p. ej. el
+   * engranaje de opciones). El `th` conserva «Acciones» solo para lectores de pantalla.
+   */
+  encabezadoAccion?: ReactNode;
   /** Avisa la vista activa (la de la preferencia guardada incluida). */
   onVista?: (vista: VistaPedidos) => void;
   /**
@@ -293,7 +299,12 @@ export function VistaConmutable<T>({
                       )}
                     </th>
                   ))}
-                  {accionFila && <th scope="col" className="w-12 px-2 py-2.5"><span className="sr-only">Acciones</span></th>}
+                  {accionFila && (
+                    <th scope="col" className={cn("w-12 px-2", encabezadoAccion ? "py-1.5" : "py-2.5")}>
+                      <span className="sr-only">Acciones</span>
+                      {encabezadoAccion && <div className="flex justify-center">{encabezadoAccion}</div>}
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>

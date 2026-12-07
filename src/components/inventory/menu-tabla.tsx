@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Check, ChevronRight, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Tooltip } from "@/components/ui/tooltip";
 import { ITEM_MENU, MenuFlotante, SeparadorMenu } from "@/components/inventory/menu-flotante";
 import {
   COLUMNAS_INVENTARIO, type ColumnaInventarioId,
@@ -37,20 +38,25 @@ export function MenuTabla({
 
   return (
     <>
-      <button
-        ref={boton}
-        type="button"
-        aria-label="Opciones de la tabla"
-        aria-haspopup="menu"
-        aria-expanded={abierto}
-        onClick={() => { setVerColumnas(false); setAbierto((v) => !v); }}
-        className={cn(
-          "grid h-9 w-9 place-items-center rounded-full border bg-secondary text-text-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft md:h-[30px] md:w-[30px]",
-          abierto && "text-foreground"
+      <Tooltip texto="Opciones de la tabla" oculto={abierto}>
+        {(describedBy) => (
+          <button
+            ref={boton}
+            type="button"
+            aria-label="Opciones de la tabla"
+            aria-describedby={describedBy}
+            aria-haspopup="menu"
+            aria-expanded={abierto}
+            onClick={() => { setVerColumnas(false); setAbierto((v) => !v); }}
+            className={cn(
+              "grid h-9 w-9 place-items-center rounded-full border bg-secondary text-text-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft md:h-[30px] md:w-[30px]",
+              abierto && "text-foreground"
+            )}
+          >
+            <Settings className="h-3.5 w-3.5" aria-hidden />
+          </button>
         )}
-      >
-        <Settings className="h-3.5 w-3.5" aria-hidden />
-      </button>
+      </Tooltip>
       {abierto && (
         <MenuFlotante ancla={boton.current} etiqueta="Opciones de la tabla" ancho={232} onCerrar={cerrar}>
           <button type="button" role="menuitem" className={ITEM_MENU}
