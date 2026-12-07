@@ -15,6 +15,7 @@ const ICONO = "h-4 w-4 shrink-0 text-text-3";
 export function MenuFila({
   nombre,
   activo,
+  puedeAdministrar,
   onEditar,
   onAjustar,
   onAlternarActivo,
@@ -23,6 +24,7 @@ export function MenuFila({
 }: {
   nombre: string;
   activo: boolean;
+  puedeAdministrar: boolean;
   onEditar: () => void;
   onAjustar: () => void;
   onAlternarActivo: () => void;
@@ -55,24 +57,47 @@ export function MenuFila({
       </button>
       {abierto && (
         <MenuFlotante ancla={boton.current} etiqueta={`Opciones de ${nombre}`} ancho={200} onCerrar={() => setAbierto(false)}>
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={elegir(onEditar)}>
+          <OpcionesFila activo={activo} puedeAdministrar={puedeAdministrar} onEditar={elegir(onEditar)}
+            onAjustar={elegir(onAjustar)} onAlternarActivo={elegir(onAlternarActivo)} onEliminar={elegir(onEliminar)} />
+        </MenuFlotante>
+      )}
+    </>
+  );
+}
+
+/** Las opciones del menú; solo un administrador ve Desactivar/Reactivar y Eliminar (decisión del dueño). */
+export function OpcionesFila({
+  activo, puedeAdministrar, onEditar, onAjustar, onAlternarActivo, onEliminar,
+}: {
+  activo: boolean;
+  puedeAdministrar: boolean;
+  onEditar: () => void;
+  onAjustar: () => void;
+  onAlternarActivo: () => void;
+  onEliminar: () => void;
+}) {
+  return (
+    <>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onEditar}>
             <Pencil className={ICONO} strokeWidth={1.8} aria-hidden />Editar
           </button>
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={elegir(onAjustar)}>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onAjustar}>
             <ArrowUpDown className={ICONO} strokeWidth={1.8} aria-hidden />Ajustar existencia
           </button>
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={elegir(onAlternarActivo)}>
+          {puedeAdministrar && (
+            <>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onAlternarActivo}>
             {activo
               ? <PowerOff className={ICONO} strokeWidth={1.8} aria-hidden />
               : <Power className={ICONO} strokeWidth={1.8} aria-hidden />}
             {activo ? "Desactivar" : "Reactivar"}
           </button>
           <SeparadorMenu />
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5 text-danger-text")} onClick={elegir(onEliminar)}>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5 text-danger-text")} onClick={onEliminar}>
             <Trash2 className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden />Eliminar…
           </button>
-        </MenuFlotante>
-      )}
+            </>
+          )}
     </>
   );
 }

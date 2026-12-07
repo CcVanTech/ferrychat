@@ -20,6 +20,7 @@ const ICONO = "h-4 w-4 shrink-0 text-text-3";
 export function MenuTabla({
   esTabla,
   permiteSeleccion = esTabla,
+  puedeAdministrar,
   columnas,
   onColumna,
   seleccionMultiple,
@@ -29,6 +30,8 @@ export function MenuTabla({
   esTabla: boolean;
   /** La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla. */
   permiteSeleccion?: boolean;
+  /** La selección múltiple solo trae acciones de administrador: sin serlo, no se ofrece. */
+  puedeAdministrar: boolean;
   columnas: readonly ColumnaInventarioId[];
   onColumna: (id: ColumnaInventarioId) => void;
   seleccionMultiple: boolean;
@@ -97,6 +100,8 @@ export function MenuTabla({
               })}
             </div>
           )}
+          {puedeAdministrar && (
+            <>
           <SeparadorMenu />
           <button type="button" role="menuitemcheckbox" aria-checked={seleccionMultiple}
             aria-disabled={!permiteSeleccion} title={permiteSeleccion ? undefined : "Solo en las vistas Tabla y Tarjetas"}
@@ -111,6 +116,8 @@ export function MenuTabla({
           ) : !esTabla ? (
             <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas solo aplican a la vista Tabla.</p>
           ) : null}
+            </>
+          )}
         </MenuFlotante>
       )}
     </>

@@ -1,0 +1,31 @@
+import { canConfigure } from "@/lib/auth/roles";
+import type { ArticuloPatch } from "@/server/orders/articulo-patch";
+
+/**
+ * Permisos de Inventario. Desactivar, reactivar y eliminar artículos son solo
+ * de quien configura (owner o admin, `canConfigure`); editar precio/IVA/mínimo,
+ * ajustar existencia y crear siguen abiertos a cualquier miembro.
+ * Puro: la ruta solo pregunta, la regla vive aquí.
+ */
+
+export const MENSAJE_SOLO_ADMIN_ELIMINAR = "Solo un administrador puede eliminar artículos";
+export const MENSAJE_SOLO_ADMIN_ACTIVO = "Solo un administrador puede desactivar o reactivar artículos";
+
+/** ¿Este PATCH ya validado exige administrador? Sí si trae la clave `active` (aunque venga con más campos). */
+export function requiereAdminParaPatch(patch: ArticuloPatch): boolean {
+  return patch.active !== undefined;
+}
+
+export function requiereAdminParaEliminar(): boolean {
+  return true;
+}
+
+/** Mensaje de rechazo para un PATCH, o `null` si el rol puede aplicarlo entero. */
+export function rechazoDePatch(role: string | null | undefined, patch: ArticuloPatch): string | null {
+  return requiereAdminParaPatch(patch) && !canConfigure(role) ? MENSAJE_SOLO_ADMIN_ACTIVO : null;
+}
+
+/** Mensaje de rechazo para un DELETE, o `null` si el rol puede eliminar. */
+export function rechazoDeEliminar(role: string | null | undefined): string | null {
+  return requiereAdminParaEliminar() && !canConfigure(role) ? MENSAJE_SOLO_ADMIN_ELIMINAR : null;
+}

@@ -1,6 +1,7 @@
 import { withAuth, apiError, parseBody } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
+import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
 import { deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
 
 type Context = { params: Promise<{ id: string }> };
@@ -10,6 +11,9 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const parsed = await parseBody(request, articuloPatchSchema);
   if (!parsed.ok) return parsed.response;
+  // Después de validar: el 403 solo aparece por lo que de verdad intenta, y un PATCH mixto se rechaza entero.
+  const rechazo = rechazoDePatch(session.role, parsed.data);
+  if (rechazo) return apiError(403, "forbidden", rechazo);
   const { id } = await context.params;
   const item = await updateInventoryItem({
     organizationId: session.organizationId, itemId: id, patch: parsed.data,
@@ -21,6 +25,8 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
 /** Borra solo un artículo sin movimientos ni pedidos; si tiene historial, 409 (se desactiva). */
 export const DELETE = withAuth(async (session, _request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  const rechazo = rechazoDeEliminar(session.role);
+  if (rechazo) return apiError(403, "forbidden", rechazo);
   const { id } = await context.params;
   const resultado = await deleteInventoryItem({ organizationId: session.organizationId, itemId: id });
   if (resultado.status === "not_found") return apiError(404, "not_found", "No existe un artículo con ese ID");

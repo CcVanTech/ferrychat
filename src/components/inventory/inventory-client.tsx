@@ -37,7 +37,8 @@ import {
   OPCIONES_ORDEN, ORDEN_POR_DEFECTO, esOrdenInventario, guardarOrden, leerOrden, ordenarArticulos,
   type OrdenInventario,
 } from "@/lib/inventario-orden";
-import { fijarActivo } from "@/components/inventory/acciones-articulo";
+import { fijarActivo, fijarActivoDetallado } from "@/components/inventory/acciones-articulo";
+import { MENSAJE_SOLO_ADMIN_ACTIVO } from "@/server/orders/permisos";
 import { MovimientosGlobal, TrazabilidadArticulo } from "@/components/inventory/movimientos";
 import type { FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha, type VistaPedidos } from "@/lib/pedidos-vista";
@@ -75,7 +76,7 @@ function BadgeStock({ estado }: { estado: EstadoDeStock }) {
 
 type Pestana = "articulos" | "movimientos";
 
-export function InventoryClient({ currency }: { currency: string }) {
+export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
   const [items, setItems] = useState<Articulo[]>([]);
   const [cargado, setCargado] = useState(false);
   const [recarga, setRecarga] = useState(0);
@@ -173,11 +174,11 @@ export function InventoryClient({ currency }: { currency: string }) {
 
   async function alternarActivo(item: Articulo) {
     const activar = !item.active;
-    const ok = await fijarActivo(item.id, activar);
-    setFeedback(ok
+    const r = await fijarActivoDetallado(item.id, activar);
+    setFeedback(r.ok
       ? (activar ? "Artículo reactivado." : "Artículo desactivado.")
-      : "No se pudo actualizar el artículo. Intenta de nuevo.");
-    if (ok) void load();
+      : r.prohibido ? MENSAJE_SOLO_ADMIN_ACTIVO : "No se pudo actualizar el artículo. Intenta de nuevo.");
+    if (r.ok) void load();
   }
 
   function eliminacionTerminada(mensaje: string) {
@@ -353,12 +354,14 @@ export function InventoryClient({ currency }: { currency: string }) {
   const idColumna = columnas.some((c) => c.id === "sku") ? "sku" : (columnas.find((c) => c.id !== "vista") ?? columnas[0])?.id;
   // La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla.
   const permiteSeleccion = vista !== "lista";
-  const conSeleccion = seleccionMultiple && permiteSeleccion;
+  // Sin administrador no hay modo de selección (todas sus acciones, salvo exportar, son de administrador); si el rol cambia, el modo se apaga solo.
+  const conSeleccion = puedeAdministrar && seleccionMultiple && permiteSeleccion;
   // El engranaje va en el encabezado de la columna «⋯» (Tabla) o junto al conmutador (Lista y Tarjetas): uno solo visible.
   const menuTabla = (
     <MenuTabla
       esTabla={vista === "tabla"}
       permiteSeleccion={permiteSeleccion}
+      puedeAdministrar={puedeAdministrar}
       columnas={columnasVis}
       onColumna={alternarColumnaVisible}
       seleccionMultiple={seleccionMultiple}
@@ -483,6 +486,7 @@ export function InventoryClient({ currency }: { currency: string }) {
             <MenuFila
               nombre={i.name}
               activo={i.active}
+              puedeAdministrar={puedeAdministrar}
               className={variante === "tabla" ? undefined : "bg-card"}
               onEditar={() => abrirArticulo(i.id, "editar")}
               onAjustar={() => abrirArticulo(i.id, "ajustar")}

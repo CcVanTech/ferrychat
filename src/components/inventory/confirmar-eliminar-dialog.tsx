@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
-import { eliminarArticulo, fijarActivo } from "@/components/inventory/acciones-articulo";
+import { eliminarArticulo, fijarActivo, fijarActivoDetallado } from "@/components/inventory/acciones-articulo";
+import { MENSAJE_SOLO_ADMIN_ACTIVO, MENSAJE_SOLO_ADMIN_ELIMINAR } from "@/server/orders/permisos";
 import { resumenEliminacion, type ResultadoEliminacion } from "@/lib/inventario-seleccion";
 
 /**
@@ -45,31 +46,34 @@ export function ConfirmarEliminarDialog({
     setOcupado(false);
     if (r === "eliminado") { onTerminado("Artículo eliminado."); return; }
     if (r === "historial") { setPaso("historial"); return; }
+    if (r === "prohibido") { setMensaje(MENSAJE_SOLO_ADMIN_ELIMINAR); return; }
     setMensaje("No se pudo eliminar. Intenta de nuevo.");
   }
 
   async function desactivarUno(a: ArticuloAEliminar) {
     setOcupado(true);
     setMensaje("");
-    const ok = await fijarActivo(a.id, false);
+    const r = await fijarActivoDetallado(a.id, false);
     setOcupado(false);
-    if (ok) { onTerminado("Artículo desactivado."); return; }
-    setMensaje("No se pudo desactivar. Intenta de nuevo.");
+    if (r.ok) { onTerminado("Artículo desactivado."); return; }
+    setMensaje(r.prohibido ? MENSAJE_SOLO_ADMIN_ACTIVO : "No se pudo desactivar. Intenta de nuevo.");
   }
 
   async function eliminarLote() {
     setOcupado(true);
     setMensaje("");
+    let sinPermiso = false;
     const resultados: ResultadoEliminacion[] = await Promise.all(
       articulos.map(async (a): Promise<ResultadoEliminacion> => {
         const r = await eliminarArticulo(a.id);
         if (r === "eliminado") return "eliminado";
+        if (r === "prohibido") { sinPermiso = true; return "error"; }
         if (r === "historial") return (await fijarActivo(a.id, false)) ? "desactivado" : "error";
         return "error";
       })
     );
     setOcupado(false);
-    onTerminado(resumenEliminacion(resultados));
+    onTerminado(sinPermiso ? MENSAJE_SOLO_ADMIN_ELIMINAR : resumenEliminacion(resultados));
   }
 
   return createPortal(
