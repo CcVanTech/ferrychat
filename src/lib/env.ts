@@ -8,8 +8,59 @@ import { z } from "zod";
  * que en esa fase se aceptan placeholders — los valores reales llegan al boot.
  */
 
+/**
+ * Lee una lista de orígenes separados por coma (AUTH_TRUSTED_ORIGINS).
+ * Cada elemento debe ser un origen http(s) exacto; se normaliza a
+ * `url.origin` (sin ruta ni barra final). Vacíos y espacios se ignoran.
+ * Comodines y valores que no son URL http(s) van a `invalidos`.
+ */
+export function parseTrustedOrigins(raw: string | undefined): {
+  origenes: string[];
+  invalidos: string[];
+} {
+  const origenes: string[] = [];
+  const invalidos: string[] = [];
+  for (const parte of (raw ?? "").split(",")) {
+    const valor = parte.trim();
+    if (valor === "") continue;
+    let origen: string | null = null;
+    if (!valor.includes("*")) {
+      try {
+        const url = new URL(valor);
+        if (url.protocol === "http:" || url.protocol === "https:") {
+          origen = url.origin;
+        }
+      } catch {
+        origen = null;
+      }
+    }
+    if (origen === null) invalidos.push(valor);
+    else if (!origenes.includes(origen)) origenes.push(origen);
+  }
+  return { origenes, invalidos };
+}
+
 export const envSchema = z.object({
   APP_BASE_URL: z.string().url(),
+  // Orígenes extra que Better Auth acepta en los POST de /api/auth/* (p. ej. un
+  // dominio público además de localhost). NO cambia APP_BASE_URL. Sin comodines.
+  AUTH_TRUSTED_ORIGINS: z
+    .string()
+    .optional()
+    .transform((raw, ctx) => {
+      const { origenes, invalidos } = parseTrustedOrigins(raw);
+      if (invalidos.length > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            `AUTH_TRUSTED_ORIGINS tiene valores inválidos (${invalidos.join(", ")}). ` +
+            "Usa orígenes http(s) exactos separados por coma, sin comodines " +
+            "(ej.: https://crm.midominio.com)",
+        });
+        return z.NEVER;
+      }
+      return origenes;
+    }),
   DATABASE_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z.string().min(16),
   ENCRYPTION_KEY: z
