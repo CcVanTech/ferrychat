@@ -300,7 +300,7 @@ export function VistaConmutable<T>({
                     </th>
                   ))}
                   {accionFila && (
-                    <th scope="col" className={cn("w-12 px-2", encabezadoAccion ? "py-1.5" : "py-2.5")}>
+                    <th scope="col" className={cn("sticky right-0 z-[2] w-12 border-l bg-subtle px-2", encabezadoAccion ? "py-1.5" : "py-2.5")}>
                       <span className="sr-only">Acciones</span>
                       {encabezadoAccion && <div className="flex justify-center">{encabezadoAccion}</div>}
                     </th>
@@ -319,7 +319,7 @@ export function VistaConmutable<T>({
                         onAbrir?.(id, boton ?? e.currentTarget);
                       } : undefined}
                       className={cn(
-                        "border-b last:border-0",
+                        "border-b bg-card last:border-0",
                         interactivo && "cursor-pointer hover:bg-accent",
                         interactivo && seleccionadoId === id && "bg-accent",
                         seleccion?.ids.has(id) && "bg-accent"
@@ -364,7 +364,7 @@ export function VistaConmutable<T>({
                         </td>
                       ))}
                       {accionFila && (
-                        <td className="w-12 px-2 py-1 text-right align-middle" onClick={(e) => e.stopPropagation()}>
+                        <td className="sticky right-0 z-[1] w-12 border-l bg-inherit px-2 py-1 text-right align-middle" onClick={(e) => e.stopPropagation()}>
                           {accionFila(item, "tabla")}
                         </td>
                       )}

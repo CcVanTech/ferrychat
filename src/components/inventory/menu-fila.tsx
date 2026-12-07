@@ -1,9 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { ArrowUpDown, MoreHorizontal, Pencil, Power, PowerOff, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ITEM_MENU, MenuFlotante, SeparadorMenu } from "@/components/inventory/menu-flotante";
+
+const ICONO = "h-4 w-4 shrink-0 text-text-3";
 
 /**
  * «⋯» de un artículo (tabla, lista y tarjetas). El clic no llega a la fila: abrir
@@ -53,14 +55,21 @@ export function MenuFila({
       </button>
       {abierto && (
         <MenuFlotante ancla={boton.current} etiqueta={`Opciones de ${nombre}`} ancho={200} onCerrar={() => setAbierto(false)}>
-          <button type="button" role="menuitem" className={ITEM_MENU} onClick={elegir(onEditar)}>Editar</button>
-          <button type="button" role="menuitem" className={ITEM_MENU} onClick={elegir(onAjustar)}>Ajustar existencia</button>
-          <button type="button" role="menuitem" className={ITEM_MENU} onClick={elegir(onAlternarActivo)}>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={elegir(onEditar)}>
+            <Pencil className={ICONO} strokeWidth={1.8} aria-hidden />Editar
+          </button>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={elegir(onAjustar)}>
+            <ArrowUpDown className={ICONO} strokeWidth={1.8} aria-hidden />Ajustar existencia
+          </button>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={elegir(onAlternarActivo)}>
+            {activo
+              ? <PowerOff className={ICONO} strokeWidth={1.8} aria-hidden />
+              : <Power className={ICONO} strokeWidth={1.8} aria-hidden />}
             {activo ? "Desactivar" : "Reactivar"}
           </button>
           <SeparadorMenu />
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "text-danger-text")} onClick={elegir(onEliminar)}>
-            Eliminar…
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5 text-danger-text")} onClick={elegir(onEliminar)}>
+            <Trash2 className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden />Eliminar…
           </button>
         </MenuFlotante>
       )}

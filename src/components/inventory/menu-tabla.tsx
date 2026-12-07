@@ -1,13 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, ChevronRight, Settings } from "lucide-react";
+import { Check, ChevronRight, Columns3, ListChecks, RefreshCw, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ITEM_MENU, MenuFlotante, SeparadorMenu } from "@/components/inventory/menu-flotante";
 import {
   COLUMNAS_INVENTARIO, type ColumnaInventarioId,
 } from "@/lib/inventario-columnas";
+
+const ICONO = "h-4 w-4 shrink-0 text-text-3";
 
 /**
  * Engranaje de la tabla de Artículos: recargar, columnas visibles y selección
@@ -59,15 +61,17 @@ export function MenuTabla({
       </Tooltip>
       {abierto && (
         <MenuFlotante ancla={boton.current} etiqueta="Opciones de la tabla" ancho={232} onCerrar={cerrar}>
-          <button type="button" role="menuitem" className={ITEM_MENU}
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")}
             onClick={() => { cerrar(); onRecargar(); }}>
+            <RefreshCw className={ICONO} strokeWidth={1.8} aria-hidden />
             Recargar
           </button>
           <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={verColumnas}
             aria-disabled={!esTabla} title={esTabla ? undefined : "Solo en la vista Tabla"}
-            className={cn(ITEM_MENU, "justify-between", !esTabla && "opacity-50")}
+            className={cn(ITEM_MENU, "gap-2.5", !esTabla && "opacity-50")}
             onClick={() => { if (esTabla) setVerColumnas((v) => !v); }}>
-            <span>Columnas</span>
+            <Columns3 className={ICONO} strokeWidth={1.8} aria-hidden />
+            <span className="flex-1">Columnas</span>
             <ChevronRight className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", verColumnas && "rotate-90")} aria-hidden />
           </button>
           {esTabla && verColumnas && (
@@ -93,12 +97,11 @@ export function MenuTabla({
           <SeparadorMenu />
           <button type="button" role="menuitemcheckbox" aria-checked={seleccionMultiple}
             aria-disabled={!esTabla} title={esTabla ? undefined : "Solo en la vista Tabla"}
-            className={cn(ITEM_MENU, !esTabla && "opacity-50")}
+            className={cn(ITEM_MENU, "gap-2.5", !esTabla && "opacity-50")}
             onClick={() => { if (!esTabla) return; cerrar(); onSeleccionMultiple(!seleccionMultiple); }}>
-            <span className="grid h-4 w-4 place-items-center">
-              {seleccionMultiple && <Check className="h-3.5 w-3.5" aria-hidden />}
-            </span>
-            Selección múltiple
+            <ListChecks className={ICONO} strokeWidth={1.8} aria-hidden />
+            <span className="flex-1">Selección múltiple</span>
+            {seleccionMultiple && <Check className="h-4 w-4 shrink-0 text-brand" aria-hidden />}
           </button>
           {!esTabla && (
             <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Columnas y selección múltiple solo aplican a la vista Tabla.</p>
