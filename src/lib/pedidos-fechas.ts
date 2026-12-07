@@ -144,6 +144,15 @@ export function fechaCortaRelativa(
   return `${p.d} ${MESES_CORTOS[p.m - 1]} · ${hora}`;
 }
 
+/**
+ * 4 dic, 2026: fecha corta con año, para columnas donde la hora va aparte.
+ */
+export function fechaCortaConAnio(instant: string | Date, zona?: string): string {
+  const p = partesDe(instant, zona);
+  if (!p) return "";
+  return `${p.d} ${MESES_CORTOS[p.m - 1]}, ${p.y}`;
+}
+
 /** "Hoy · 09:40" o "12 de diciembre de 2026 · 10:00", para la tabla. */
 export function fechaYHoraDePedido(
   instant: string | Date,

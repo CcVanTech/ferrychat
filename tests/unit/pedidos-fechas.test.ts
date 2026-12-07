@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agruparPedidosPorDia,
   diaDePedido,
+  fechaCortaConAnio,
   fechaYHoraDePedido,
   horaDePedido,
 } from "@/lib/pedidos-fechas";
@@ -14,6 +15,13 @@ import {
  */
 
 const pedido = (id: string, createdAt: string) => ({ id, createdAt });
+
+describe("fecha corta con año (columna con hora aparte)", () => {
+  it("devuelve «4 dic, 2026» en la zona pedida y vacío si la fecha no es válida", () => {
+    expect(fechaCortaConAnio("2026-12-05T02:45:00Z", "America/Mexico_City")).toBe("4 dic, 2026");
+    expect(fechaCortaConAnio("no-es-fecha", "UTC")).toBe("");
+  });
+});
 
 describe("080 — agrupar pedidos por día", () => {
   const ahora = new Date("2026-12-15T12:00:00Z");

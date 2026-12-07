@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { ETIQUETA_ESTADO_DE_STOCK, estadoDeStock, type EstadoDeStock } from "@/lib/inventario";
-import { fechaCortaRelativa, fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
+import { fechaCortaConAnio, fechaCortaRelativa, fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
 import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { BarraListado } from "@/components/lista/barra-listado";
@@ -215,7 +215,12 @@ export function InventoryClient({ currency }: { currency: string }) {
     { id: "precio", titulo: "Precio", alinear: "derecha", orden: (a, b) => compararNumero(a.priceMinor, b.priceMinor), celda: (i) => <span>{formatMoneyCents(i.priceMinor, currency)}</span> },
     {
       id: "actualizado", titulo: "Actualizado", orden: (a, b) => compararInstante(a.updatedAt, b.updatedAt),
-      celda: (i) => <time dateTime={i.updatedAt} className="whitespace-nowrap text-text-2">{fechaYHoraDePedido(i.updatedAt, ahora)}</time>,
+      celda: (i) => (
+        <time dateTime={i.updatedAt} className="whitespace-nowrap text-text-2">
+          <span className="block">{fechaCortaConAnio(i.updatedAt)}</span>
+          <span className="block text-[12px] text-text-3 tabular-nums">{horaDePedido(i.updatedAt)}</span>
+        </time>
+      ),
     },
   ];
 
