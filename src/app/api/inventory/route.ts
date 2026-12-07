@@ -2,19 +2,34 @@ import { withAuth } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { asc } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
+import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
+import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { createInventoryItem } from "@/server/orders/service";
 
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  const rows = await getDb().select().from(schema.inventoryItem)
-    .where(scoped(schema.inventoryItem.organizationId, session.organizationId))
-    .orderBy(asc(schema.inventoryItem.name));
-  return Response.json({ items: rows });
+  const item = schema.inventoryItem;
+  const cat = schema.inventoryCategory;
+  const rows = await getDb().select({
+    item,
+    categoria: { id: cat.id, name: cat.name, icon: cat.icon, active: cat.active },
+  }).from(item)
+    .leftJoin(cat, and(eq(cat.id, item.categoryId), eq(cat.organizationId, item.organizationId)))
+    .where(scoped(item.organizationId, session.organizationId))
+    .orderBy(asc(item.name));
+  // Se conservan todos los campos de la fila (080) y se añaden los de 081.
+  return Response.json({
+    items: rows.map(({ item: fila, categoria }) => ({
+      ...fila,
+      category: categoria?.id ? categoria : null,
+      imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),
+    })),
+  });
 });
 
 const itemSchema = z.object({
@@ -25,13 +40,26 @@ const itemSchema = z.object({
   taxRateBps: z.number().int().min(0).max(10_000).nullable().default(null),
   stock: z.number().int().min(0).max(2_000_000_000).default(0),
   minimumStock: z.number().int().min(0).max(2_000_000_000).default(0),
+  categoryId: z.string().min(1).max(64).nullable().optional(),
 }).strict();
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const parsed = await parseBody(request, itemSchema);
   if (!parsed.ok) return parsed.response;
-  const item = await createInventoryItem({ ...parsed.data, organizationId: session.organizationId });
+  const categoria = await validarCategoriaDeArticulo({
+    organizationId: session.organizationId, categoryId: parsed.data.categoryId,
+  });
+  if (categoria === "categoria_invalida") return apiError(422, "categoria_invalida", "La categoría no existe");
+  if (categoria === "categoria_inactiva") return apiError(422, "categoria_inactiva", "La categoría está desactivada");
+  let item: { id: string } | null;
+  try {
+    item = await createInventoryItem({ ...parsed.data, organizationId: session.organizationId });
+  } catch (error) {
+    // La categoría se borró entre la validación y el alta: la FK es la defensa final.
+    if (esFkDeCategoria(error)) return apiError(422, "categoria_invalida", "La categoría no existe");
+    throw error;
+  }
   if (!item) return apiError(409, "sku_exists", "Ya existe un artículo con ese SKU");
   return Response.json({ item }, { status: 201 });
 });

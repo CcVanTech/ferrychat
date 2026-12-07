@@ -59,6 +59,8 @@ const prefixes = {
   // 072 — reacciones a mensajes
   messageReaction: "rx",
   inventoryItem: "sku",
+  // 081 — categorías del catálogo
+  inventoryCategory: "icat",
   inventoryMovement: "imv",
   // 080 — respaldo del catálogo previo a una importación CSV
   inventoryImportBackup: "iib",

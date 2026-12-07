@@ -2,6 +2,7 @@ import { withAuth, apiError, parseBody } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
 import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
+import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
 
 type Context = { params: Promise<{ id: string }> };
@@ -15,9 +16,21 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   const rechazo = rechazoDePatch(session.role, parsed.data);
   if (rechazo) return apiError(403, "forbidden", rechazo);
   const { id } = await context.params;
-  const item = await updateInventoryItem({
-    organizationId: session.organizationId, itemId: id, patch: parsed.data,
+  const categoria = await validarCategoriaDeArticulo({
+    organizationId: session.organizationId, categoryId: parsed.data.categoryId, itemId: id,
   });
+  if (categoria === "categoria_invalida") return apiError(422, "categoria_invalida", "La categoría no existe");
+  if (categoria === "categoria_inactiva") return apiError(422, "categoria_inactiva", "La categoría está desactivada");
+  let item;
+  try {
+    item = await updateInventoryItem({
+      organizationId: session.organizationId, itemId: id, patch: parsed.data,
+    });
+  } catch (error) {
+    // La categoría se borró entre la validación y el cambio: la FK es la defensa final.
+    if (esFkDeCategoria(error)) return apiError(422, "categoria_invalida", "La categoría no existe");
+    throw error;
+  }
   if (!item) return apiError(404, "not_found", "No existe un artículo con ese ID");
   return Response.json({ item });
 });

@@ -18,6 +18,8 @@ export const articuloPatchSchema = z.object({
    * conserva su historial. Nunca toca la existencia.
    */
   active: z.boolean().optional(),
+  /** 081 — categoría del artículo; `null` la quita. Cualquier miembro puede asignarla. */
+  categoryId: z.string().min(1).max(64).nullable().optional(),
 }).strict().refine(
   (cambios) => Object.values(cambios).some((valor) => valor !== undefined),
   { message: "Indica al menos un campo a cambiar" }

@@ -3,12 +3,13 @@
  * Pruebas de integración de Pedidos e Inventario (080) contra un Postgres
  * aislado con las migraciones aplicadas.
  *
- * Un solo arnés, tres suites, elegidas con `--suite`:
+ * Un solo arnés, cuatro suites, elegidas con `--suite`:
  *   orders       concurrencia, idempotencia, rollback, cancelación, entrega,
  *                reapertura y aislamiento por organización
  *   movimientos  paginación numerada (offset), empates y filtros
  *   import       vista previa, importación CSV, respaldos y exportación
- *   all          las tres, en ese orden (default)
+ *   categorias   081: categorías, cascada de organización, FK y borrado con reasignación
+ *   all          todas, en ese orden (default)
  *
  * Uso:
  *   ORDERS_TEST_DATABASE_URL=postgres://... pnpm test:pedidos:postgres
@@ -30,6 +31,7 @@ const SUITES = {
   orders: "Pedidos: concurrencia, idempotencia, rollback, cancelación, entrega y reapertura",
   movimientos: "Movimientos: paginación numerada, empates y filtros",
   import: "Inventario: importación CSV, respaldos y exportación",
+  categorias: "Categorías (081): cascada, FK sin reasignar, borrado atómico y unicidad",
 };
 
 const argv = process.argv.slice(2);
@@ -92,6 +94,7 @@ const db = drizzle(pg, { schema });
 const servicio = await import("@/server/orders/service");
 const { listarMovimientos } = await import("@/server/orders/movimientos");
 const csv = await import("@/server/orders/inventario-csv");
+const categorias = await import("@/server/orders/categorias");
 
 // ─────────────────────────────────────────────────────────────────────────
 // orders
@@ -558,9 +561,158 @@ async function suiteImport() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+// categorias (081)
+// ─────────────────────────────────────────────────────────────────────────
+const codigoPg = (error) => error?.code ?? error?.cause?.code;
+
+async function suiteCategorias() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const orgs = [org1, org2];
+  const item = async (org, sku, categoryId = null) => {
+    const id = newId("inventoryItem");
+    await db.insert(schema.inventoryItem).values({
+      id, organizationId: org, sku, name: sku, unit: "pieza", priceMinor: 100, stock: 0, minimumStock: 0, categoryId,
+    });
+    return id;
+  };
+  const categoriaDe = async (id) =>
+    (await db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, id)))[0]?.categoryId;
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Categorías QA", slug: `${org1}-qa` },
+      { id: org2, name: "Categorías QA otra", slug: `${org2}-qa` },
+    ]);
+
+    // (d) unicidad por name_key (normalizado) y por organización
+    const a = await categorias.crearCategoria({ organizationId: org1, name: "Eléctrico", icon: "plug-zap" });
+    assert.equal(a.status, "ok");
+    assert.equal(a.category.position, 0);
+    for (const repetido of ["electrico ", "ELÉCTRICO", "  Eléctrico  "]) {
+      assert.deepEqual(await categorias.crearCategoria({ organizationId: org1, name: repetido }), { status: "existe" });
+    }
+    assert.equal((await categorias.crearCategoria({ organizationId: org2, name: "Eléctrico" })).status, "ok",
+      "otra organización puede repetir el nombre");
+    await assert.rejects(
+      db.insert(schema.inventoryCategory).values({
+        id: newId("inventoryCategory"), organizationId: org1, name: "Eléctrico", nameKey: "electrico",
+      }),
+      (error) => codigoPg(error) === "23505", "la base misma rechaza el duplicado"
+    );
+    assert.equal((await categorias.crearCategoria({ organizationId: org1, name: "x", icon: "no-existe" })).status, "icono_invalido");
+    const b = await categorias.crearCategoria({ organizationId: org1, name: "Pintura", icon: null });
+    const c = await categorias.crearCategoria({ organizationId: org1, name: "Tornillería" });
+    assert.ok(b.status === "ok" && c.status === "ok");
+    assert.deepEqual([a, b, c].map((r) => r.category.position), [0, 1, 2]);
+    const renombre = await categorias.actualizarCategoria({ organizationId: org1, categoryId: c.category.id, name: "PINTURA" });
+    assert.equal(renombre.status, "existe");
+    const quitar = await categorias.actualizarCategoria({ organizationId: org1, categoryId: a.category.id, icon: null });
+    assert.ok(quitar.status === "ok" && quitar.category.icon === null);
+    const conserva = await categorias.actualizarCategoria({ organizationId: org1, categoryId: a.category.id, active: true });
+    assert.ok(conserva.status === "ok" && conserva.category.name === "Eléctrico");
+    assert.equal((await categorias.actualizarCategoria({ organizationId: org2, categoryId: a.category.id, active: false })).status,
+      "not_found", "una categoría ajena es 404");
+
+    // orden
+    assert.equal((await categorias.ordenarCategorias({ organizationId: org1, ids: [c.category.id, a.category.id] })).status, "orden_incompleto");
+    assert.equal((await categorias.ordenarCategorias({ organizationId: org1, ids: [c.category.id, c.category.id, a.category.id] })).status, "orden_incompleto");
+    assert.equal((await categorias.ordenarCategorias({ organizationId: org1, ids: ["icat_ajena", a.category.id, b.category.id] })).status, "not_found");
+    assert.equal((await categorias.ordenarCategorias({ organizationId: org1, ids: [c.category.id, a.category.id, b.category.id] })).status, "ok");
+    const ordenadas = await categorias.listarCategorias(org1);
+    assert.deepEqual(ordenadas.categories.map((x) => x.name), ["Tornillería", "Eléctrico", "Pintura"]);
+
+    // conteos
+    const i1 = await item(org1, "A1", a.category.id);
+    const i2 = await item(org1, "A2", a.category.id);
+    const i3 = await item(org1, "B1", b.category.id);
+    const i4 = await item(org1, "SIN");
+    const listado = await categorias.listarCategorias(org1);
+    const conteo = Object.fromEntries(listado.categories.map((x) => [x.name, x.itemCount]));
+    assert.deepEqual(conteo, { "Tornillería": 0, "Eléctrico": 2, "Pintura": 1 });
+    assert.equal(listado.uncategorized, 1);
+
+    // validación de categoría para artículos
+    assert.equal(await categorias.validarCategoriaDeArticulo({ organizationId: org1, categoryId: a.category.id }), "ok");
+    assert.equal(await categorias.validarCategoriaDeArticulo({ organizationId: org2, categoryId: a.category.id }), "categoria_invalida");
+    await categorias.actualizarCategoria({ organizationId: org1, categoryId: a.category.id, active: false });
+    assert.equal(await categorias.validarCategoriaDeArticulo({ organizationId: org1, categoryId: a.category.id }), "categoria_inactiva");
+    assert.equal(await categorias.validarCategoriaDeArticulo({ organizationId: org1, categoryId: a.category.id, itemId: i1 }), "ok",
+      "inactiva pero ya es la actual del artículo");
+    assert.equal(await categorias.validarCategoriaDeArticulo({ organizationId: org1, categoryId: a.category.id, itemId: i3 }), "categoria_inactiva");
+    await categorias.actualizarCategoria({ organizationId: org1, categoryId: a.category.id, active: true });
+
+    // (b) borrar la categoría con artículos sin reasignar: la FK responde 23503
+    await assert.rejects(
+      db.delete(schema.inventoryCategory).where(eq(schema.inventoryCategory.id, a.category.id)),
+      (error) => codigoPg(error) === "23503"
+    );
+    // y el servicio lo pide explícitamente
+    assert.deepEqual(await categorias.eliminarCategoria({ organizationId: org1, categoryId: a.category.id }),
+      { status: "con_articulos", count: 2 });
+    assert.equal((await categorias.eliminarCategoria({ organizationId: org2, categoryId: a.category.id })).status, "not_found");
+    assert.equal((await categorias.eliminarCategoria({ organizationId: org1, categoryId: a.category.id, moveTo: a.category.id })).status, "move_to_invalido");
+    assert.equal((await categorias.eliminarCategoria({ organizationId: org1, categoryId: a.category.id, moveTo: "icat_ajena" })).status, "move_to_invalido");
+    const otraOrg = await categorias.listarCategorias(org2);
+    assert.equal((await categorias.eliminarCategoria({ organizationId: org1, categoryId: a.category.id, moveTo: otraOrg.categories[0].id })).status,
+      "move_to_invalido", "destino de otra organización");
+    await categorias.actualizarCategoria({ organizationId: org1, categoryId: c.category.id, active: false });
+    assert.equal((await categorias.eliminarCategoria({ organizationId: org1, categoryId: a.category.id, moveTo: c.category.id })).status,
+      "move_to_invalido", "destino inactivo");
+    assert.equal(await categoriaDe(i1), a.category.id, "los rechazos no mueven nada");
+    await categorias.actualizarCategoria({ organizationId: org1, categoryId: c.category.id, active: true });
+
+    // (c) reasignar + borrar atómico
+    assert.deepEqual(await categorias.eliminarCategoria({ organizationId: org1, categoryId: a.category.id, moveTo: b.category.id }),
+      { status: "ok", moved: 2 });
+    assert.equal(await categoriaDe(i1), b.category.id);
+    assert.equal(await categoriaDe(i2), b.category.id);
+    assert.equal(await categoriaDe(i3), b.category.id);
+    assert.equal((await db.select().from(schema.inventoryCategory).where(eq(schema.inventoryCategory.id, a.category.id))).length, 0);
+    // a "none"
+    assert.deepEqual(await categorias.eliminarCategoria({ organizationId: org1, categoryId: b.category.id, moveTo: "none" }),
+      { status: "ok", moved: 3 });
+    assert.equal(await categoriaDe(i1), null);
+    assert.equal(await categoriaDe(i4), null);
+    // vacía: moveTo se ignora
+    assert.deepEqual(await categorias.eliminarCategoria({ organizationId: org1, categoryId: c.category.id }), { status: "ok", moved: 0 });
+
+    // carrera: una asignación concurrente a la categoría que se borra nunca se pierde en silencio
+    const d = await categorias.crearCategoria({ organizationId: org1, name: "Carrera" });
+    assert.ok(d.status === "ok");
+    const ic = await item(org1, "RACE");
+    const [borrado, asignado] = await Promise.allSettled([
+      categorias.eliminarCategoria({ organizationId: org1, categoryId: d.category.id, moveTo: "none" }),
+      db.update(schema.inventoryItem).set({ categoryId: d.category.id }).where(eq(schema.inventoryItem.id, ic)),
+    ]);
+    const existe = (await db.select().from(schema.inventoryCategory).where(eq(schema.inventoryCategory.id, d.category.id))).length === 1;
+    const asignada = (await categoriaDe(ic)) === d.category.id;
+    assert.ok(!(asignada && !existe), "ningún artículo apunta a una categoría borrada");
+    if (asignado.status === "rejected") assert.equal(codigoPg(asignado.reason), "23503");
+    assert.equal(borrado.status === "fulfilled" || codigoPg(borrado.reason) === "23503", true);
+
+    // (a) borrar la organización en cascada, con categorías y artículos asignados, NO falla
+    const e = await categorias.crearCategoria({ organizationId: org2, name: "Para cascada" });
+    assert.ok(e.status === "ok");
+    await item(org2, "CASC1", e.category.id);
+    await item(org2, "CASC2", e.category.id);
+    await db.delete(schema.organization).where(eq(schema.organization.id, org2));
+    for (const tabla of [schema.inventoryCategory, schema.inventoryItem]) {
+      const quedan = await db.select().from(tabla).where(eq(tabla.organizationId, org2));
+      assert.equal(quedan.length, 0, "la cascada limpia categorías y artículos");
+    }
+    const aislada = await categorias.listarCategorias(org1);
+    assert.ok(aislada.categories.every((x) => x.name !== "Para cascada"));
+  } finally {
+    await db.delete(schema.inventoryItem).where(inArray(schema.inventoryItem.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs)).catch(() => {});
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

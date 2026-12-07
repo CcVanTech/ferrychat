@@ -322,12 +322,13 @@ export async function adjustInventory(input: {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { priceMinor, taxRateBps, minimumStock, active } = input.patch;
+  const { priceMinor, taxRateBps, minimumStock, active, categoryId } = input.patch;
   const [item] = await getDb().update(schema.inventoryItem).set({
     ...(priceMinor !== undefined && { priceMinor }),
     ...(taxRateBps !== undefined && { taxRateBps }),
     ...(minimumStock !== undefined && { minimumStock }),
     ...(active !== undefined && { active }),
+    ...(categoryId !== undefined && { categoryId }),
     updatedAt: new Date(),
   }).where(scoped(
     schema.inventoryItem.organizationId, input.organizationId,
@@ -387,6 +388,7 @@ export async function deleteInventoryItem(input: {
 export async function createInventoryItem(input: {
   organizationId: string; sku: string; name: string; unit: string;
   priceMinor: number; taxRateBps: number | null; stock: number; minimumStock: number;
+  categoryId?: string | null;
 }): Promise<{ id: string } | null> {
   const id = newId("inventoryItem");
   const db = getDb();

@@ -1674,6 +1674,32 @@ export const messageReaction = pgTable(
   ]
 );
 
+/**
+ * 081 — Categorías del catálogo. `name_key` es el nombre normalizado
+ * (`normalizarNombreCategoria`) y sostiene la unicidad por organización.
+ * `icon` es una clave de la lista cerrada de `src/lib/inventario-iconos.ts`,
+ * validada en el servicio (sin CHECK: ampliar la lista no exige migración).
+ */
+export const inventoryCategory = pgTable(
+  "inventory_category",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    position: integer("position").notNull().default(0),
+    icon: text("icon"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("inventory_category_org_key_uq").on(t.organizationId, t.nameKey),
+    index("inventory_category_org_pos_idx").on(t.organizationId, t.position),
+    check("inventory_category_name_length", sql`char_length(${t.name}) BETWEEN 1 AND 60`),
+  ]
+);
+
 /** 080 — Catálogo y pedidos manuales. Cantidad discreta; dinero en unidades menores. */
 export const inventoryItem = pgTable(
   "inventory_item",
@@ -1689,12 +1715,17 @@ export const inventoryItem = pgTable(
     stock: integer("stock").notNull().default(0),
     minimumStock: integer("minimum_stock").notNull().default(0),
     active: boolean("active").notNull().default(true),
+    /** 081 — NO ACTION a propósito: borrar una categoría con artículos exige reasignar (ver data-model). */
+    categoryId: text("category_id").references(() => inventoryCategory.id),
+    /** 081 — foto del artículo en `media_asset`; borrar el asset deja el artículo sin foto. */
+    imageAssetId: text("image_asset_id").references(() => mediaAsset.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("inventory_item_org_sku_uq").on(t.organizationId, t.sku),
     index("inventory_item_org_stock_idx").on(t.organizationId, t.stock),
+    index("inventory_item_org_category_idx").on(t.organizationId, t.categoryId),
     check("inventory_item_price_nonnegative", sql`${t.priceMinor} >= 0`),
     check("inventory_item_tax_range", sql`${t.taxRateBps} IS NULL OR (${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000)`),
     check("inventory_item_stock_nonnegative", sql`${t.stock} >= 0`),
