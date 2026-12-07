@@ -126,12 +126,15 @@ export function FotoArticulo({
   conVista = true,
   onFase,
   deshabilitado,
+  extra,
   onCambio,
 }: {
   itemId: string;
   nombre: string;
   imagenUrl?: string | null;
   icono?: string | null;
+  /** Otra opción en la misma fila de botones (p. ej. «Ícono: …», que solo aplica sin foto). */
+  extra?: React.ReactNode;
   /** `false` cuando la vista previa en vivo ya está en otra parte (pestaña «Editar»). */
   conVista?: boolean;
   /** 081 (F3b) — ícono propio, ajuste y fondo (el borrador en edición: la vista previa es en vivo). */
@@ -224,6 +227,7 @@ export function FotoArticulo({
                 Quitar foto
               </Button>
             )}
+            {extra}
           </div>
         )}
         <p aria-live="polite" role="status" className={cn("min-h-[16px] text-[11px]", mensaje ? "text-danger-text" : "text-text-3")}>

@@ -103,6 +103,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   // 081 (F3c) — «Editar» avisa si hay cambios sin guardar; salir (cerrar, otro artículo, otra pestaña) pide confirmación.
   const sucioRef = useRef(false);
   const [pendiente, setPendiente] = useState<(() => void) | null>(null);
+  // Si el cajón se cierra por otra vía (p. ej. un guardado exitoso) o cambia de artículo, la
+  // confirmación pendiente ya no tiene sentido: se desmonta con él.
+  useEffect(() => { setPendiente(null); }, [selectedId, pestana]);
   const marcarSucio = useCallback((sucio: boolean) => { sucioRef.current = sucio; }, []);
   /** Ejecuta `accion` ya, o tras confirmar si hay cambios sin guardar. */
   const salirSiSePuede = useCallback((accion: () => void) => {
@@ -603,9 +606,10 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         titulo={seleccionado ? <>{seleccionado.name}{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <StatusChip tono="neutral">Inactivo</StatusChip>}</> : "Artículo"}
         onCerrar={cerrar}
         retorno={retorno}
+        sinRellenoVertical
       >
         {!seleccionado ? (
-          <p className="text-sm text-text-3">{cargado ? "No se encontró el artículo." : "Cargando artículo…"}</p>
+          <p className="py-4 text-sm text-text-3">{cargado ? "No se encontró el artículo." : "Cargando artículo…"}</p>
         ) : (
           <CajonArticulo
             key={seleccionado.id}
@@ -627,7 +631,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           />
         )}
       </CajonDetalle>
-      {pendiente && (
+      {pendiente && selectedId && (
         <ConfirmarDescartarDialog
           onSeguir={() => setPendiente(null)}
           onDescartar={() => { const accion = pendiente; sucioRef.current = false; setPendiente(null); accion(); }}

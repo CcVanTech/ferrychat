@@ -36,12 +36,14 @@ const OPCIONES_FONDO: readonly OpcionFondo[] = [...FONDOS_ARTICULO, "libre"];
 const ICONO_AJUSTE: Record<AjusteImagen, typeof Maximize2> = { cover: Maximize2, contain: Minimize2 };
 
 export function ControlesImagen({
-  item, valor, onCambio, deshabilitado, onFotoCambio, onFase,
+  item, valor, onCambio, deshabilitado, subiendo, onFotoCambio, onFase,
 }: {
   item: Articulo;
   valor: AparienciaEdicion;
   onCambio: (cambio: Partial<AparienciaEdicion>) => void;
   deshabilitado?: boolean;
+  /** Hay una foto subiéndose (o quitándose): el ícono no se ofrece mientras tanto. */
+  subiendo?: boolean;
   /** Tras elegir, cambiar o quitar la foto: recarga el catálogo. */
   onFotoCambio: () => void;
   /** Etapa de la carga de la foto (la vista previa en vivo muestra el progreso). */
@@ -71,60 +73,58 @@ export function ControlesImagen({
     onCambio({ imageBg: opcion });
   }
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <p className="kicker">Ícono</p>
-        <p className="mt-0.5 text-[11px] text-text-3">Se ve cuando el artículo no tiene foto. No depende de ella.</p>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[13px] text-text-2">
-            {valor.icon ? ETIQUETAS_ICONO[valor.icon] : "Usa el de la categoría"}
-          </span>
-          <button
-            ref={alternarRef}
-            type="button" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-9 shrink-0")}
-            aria-expanded={verIconos} aria-controls={idIconos} disabled={deshabilitado}
-            onClick={() => setVerIconos((v) => !v)}
-          >
-            {verIconos ? "Ocultar íconos" : "Elegir ícono"}
-            <ChevronDown className={cn("h-4 w-4", verIconos && "rotate-180")} aria-hidden />
-          </button>
-        </div>
-        <div id={idIconos} hidden={!verIconos} className="mt-3">
-          {verIconos && (
-            <SelectorIcono
-              valor={valor.icon}
-              onCambio={(icon) => onCambio({ icon })}
-              // Al elegir con clic/Enter/Espacio se cierra y el foco vuelve al botón.
-              onElegir={() => { setVerIconos(false); requestAnimationFrame(() => alternarRef.current?.focus()); }}
-              nombre={item.name}
-              deshabilitado={deshabilitado}
-              ariaLabel="Ícono del artículo"
-              textoSin="Usar el de la categoría"
-              descripcionSin="Se usa el ícono de su categoría o, sin él, las iniciales."
-              paleta={paletaIcono}
-            />
-          )}
-        </div>
-      </div>
+  // El ícono solo aplica sin foto: con foto (o una subiéndose) la opción no se ofrece.
+  const mostrarIcono = !tieneFoto && !subiendo;
 
-      <div className="space-y-3 border-t pt-5">
-        <div>
-          <p className="kicker">Foto</p>
-          <div className="mt-2">
-            <FotoArticulo
-              conVista={false}
-              itemId={item.id}
-              nombre={item.name}
-              imagenUrl={item.imageUrl}
-              icono={item.category?.icon}
-              deshabilitado={deshabilitado}
-              onFase={onFase}
-              onCambio={onFotoCambio}
-            />
-          </div>
-          <p className="mt-1 text-[11px] text-text-3">Se aplica al elegirla; no espera a «Guardar».</p>
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="kicker">Foto</p>
+        <div className="mt-2">
+          <FotoArticulo
+            conVista={false}
+            itemId={item.id}
+            nombre={item.name}
+            imagenUrl={item.imageUrl}
+            icono={item.category?.icon}
+            deshabilitado={deshabilitado}
+            onFase={onFase}
+            onCambio={onFotoCambio}
+            extra={mostrarIcono ? (
+              <button
+                ref={alternarRef}
+                type="button"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-9 min-w-0 max-w-full")}
+                aria-expanded={verIconos} aria-controls={idIconos} disabled={deshabilitado}
+                title="El ícono se ve cuando el artículo no tiene foto"
+                onClick={() => setVerIconos((v) => !v)}
+              >
+                <span className="truncate">Ícono: {valor.icon ? ETIQUETAS_ICONO[valor.icon] : "el de la categoría"}</span>
+                <ChevronDown className={cn("h-4 w-4 shrink-0", verIconos && "rotate-180")} aria-hidden />
+              </button>
+            ) : undefined}
+          />
         </div>
+        <p className="mt-1 text-[11px] text-text-3">La foto se aplica al elegirla; no espera a «Guardar».</p>
+        {mostrarIcono && (
+          <div id={idIconos} hidden={!verIconos} className="mt-3">
+            {verIconos && (
+              <SelectorIcono
+                valor={valor.icon}
+                onCambio={(icon) => onCambio({ icon })}
+                // Al elegir con clic/Enter/Espacio se cierra y el foco vuelve al botón.
+                onElegir={() => { setVerIconos(false); requestAnimationFrame(() => alternarRef.current?.focus()); }}
+                nombre={item.name}
+                deshabilitado={deshabilitado}
+                ariaLabel="Ícono del artículo"
+                textoSin="Usar el de la categoría"
+                descripcionSin="Se usa el ícono de su categoría o, sin él, las iniciales."
+                paleta={paletaIcono}
+              />
+            )}
+          </div>
+        )}
+      </div>
 
         {/* Ajuste y fondo de la foto, en una sola fila compacta (se parte en dos líneas si no cabe). */}
         <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
@@ -136,7 +136,7 @@ export function ControlesImagen({
               onCambio={(imageFit) => onCambio({ imageFit })}
               etiqueta="Ajuste de la imagen"
               deshabilitado={deshabilitado}
-              className="mt-1 flex gap-1 rounded-md border bg-muted p-0.5"
+              className="mt-1 flex gap-1 rounded-full border bg-muted p-1"
               renderOpcion={(opcion, props, marcada) => {
                 const Icono = ICONO_AJUSTE[opcion];
                 return (
@@ -145,7 +145,7 @@ export function ControlesImagen({
                     aria-label={ETIQUETAS_AJUSTE[opcion]}
                     title={ETIQUETAS_AJUSTE[opcion]}
                     className={cn(
-                      "grid h-8 w-8 place-items-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
+                      "grid h-9 w-9 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
                       marcada ? "bg-card text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
                     )}
                   >
@@ -229,10 +229,9 @@ export function ControlesImagen({
 
         <p className="text-[11px] text-text-3">
           {tieneFoto
-            ? "«Mostrar completa» deja ver toda la foto sobre el fondo; con «Llenar» el fondo solo se ve en las partes transparentes."
+            ? "«Mostrar completa» deja ver toda la foto; el fondo se ve en las franjas y en las partes transparentes."
             : "El ajuste aplica cuando el artículo tiene foto; el fondo también colorea el ícono y las iniciales."}
         </p>
-      </div>
     </div>
   );
 }

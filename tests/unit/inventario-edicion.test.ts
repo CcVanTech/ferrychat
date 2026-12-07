@@ -5,6 +5,8 @@ import { cuerpoDeCambios, errorDeServidor, estadoInicial, hayCambios, type Estad
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
 import { DatosArticulo } from "@/components/inventory/editar-articulo-inline";
 import { SelectorIcono } from "@/components/inventory/selector-icono";
+import { ControlesImagen } from "@/components/inventory/apariencia-articulo";
+import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 
 const item = {
   name: "Martillo", sku: "MAR-1",
@@ -148,5 +150,49 @@ describe("SelectorIcono — elegir cierra, moverse no", () => {
   it("expone onElegir solo en el clic (la API es opcional)", () => {
     const h = renderToStaticMarkup(createElement(SelectorIcono, { valor: null, onCambio: () => {}, onElegir: () => {}, nombre: "X" }));
     expect(h).toContain('role="radiogroup"');
+  });
+});
+
+describe("Imagen — ícono dentro de la fila de foto (solo sin foto) y ajuste redondeado", () => {
+  const articulo = (imageUrl: string | null) => ({
+    id: "sku_1", sku: "A1", name: "Martillo", unit: "pieza", priceMinor: 100, taxRateBps: null, stock: 1,
+    minimumStock: 0, active: true, updatedAt: "2026-01-02T10:00:00.000Z", imageUrl, category: null,
+  });
+  const valor = estadoInicial({ ...item, name: "Martillo", sku: "A1" }).apariencia;
+  const html = (imageUrl: string | null, subiendo = false) => renderToStaticMarkup(createElement(ControlesImagen, {
+    item: articulo(imageUrl), valor, onCambio: () => {}, onFotoCambio: () => {}, onFase: () => {}, subiendo,
+  } as never));
+
+  it("sin foto: botón «Ícono: …» junto a «Agregar foto»; no hay sección de ícono aparte", () => {
+    const h = html(null);
+    expect(h).toContain("Ícono: ");
+    expect(h).toContain("Agregar foto");
+    expect(h.match(/class="kicker"[^>]*>Ícono</g)).toBeNull();
+  });
+
+  it("con foto, o con una subiéndose, no se ofrece el ícono", () => {
+    expect(html("/api/media/m1")).not.toContain("Ícono: ");
+    expect(html(null, true)).not.toContain("Ícono: ");
+    expect(html("/api/media/m1")).toContain("Cambiar foto");
+  });
+
+  it("el ajuste es una píldora completa, con nombre y tooltip claros", () => {
+    const h = html("/api/media/m1");
+    expect(h).toMatch(/role="radiogroup"[^>]*aria-label="Ajuste de la imagen"[^>]*class="[^"]*rounded-full/);
+    expect(h).toContain('aria-label="Llenar el recuadro"');
+    expect(h).toContain('title="Mostrar completa"');
+    expect(h).toContain("h-9 w-9");
+  });
+
+  it("la vista previa es 4:3 como la tarjeta y no lleva borde interno (solo aro exterior)", () => {
+    const h = renderToStaticMarkup(createElement(MiniaturaArticulo, {
+      nombre: "X", tamano: "xl", imagenUrl: "/api/media/m1", className: "border-0 ring-1 ring-border",
+      apariencia: { imageBg: "#336699", imageFit: "contain" },
+    } as never));
+    expect(h).toContain("aspect-[4/3]");
+    expect(h).toContain("w-40");
+    expect(h).toContain("border-0");
+    expect(h).toContain("object-contain");
+    expect(h).toContain("background-color:#336699");
   });
 });

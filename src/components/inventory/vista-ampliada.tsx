@@ -32,8 +32,8 @@ export function VistaAmpliada({
         </button>
       </div>
       <MiniaturaArticulo nombre={nombre} imagenUrl={imagenUrl} icono={icono} apariencia={apariencia} tamano="lg"
-        className="rounded-lg border" />
-      <p className="mt-2 text-[11px] text-text-3">Así se ve con el ajuste y el fondo elegidos.</p>
+        className="rounded-lg border-0 ring-1 ring-border" />
+      <p className="mt-2 text-[11px] text-text-3">Así se ve en la tarjeta, con el ajuste y el fondo elegidos.</p>
     </DialogoModal>
   );
 }

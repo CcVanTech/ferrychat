@@ -19,12 +19,18 @@ import { vistaPrevia } from "@/lib/vista-previa-articulo";
  * aporta nada a un lector de pantalla.
  */
 
-export type TamanoMiniatura = "xs" | "sm" | "lg";
+export type TamanoMiniatura = "xs" | "sm" | "lg" | "xl";
 
 const TAMANOS: Record<TamanoMiniatura, string> = {
   xs: "h-10 w-10 shrink-0 rounded-md text-[13px]",
   sm: "h-14 w-14 shrink-0 rounded-lg text-lg",
   lg: "aspect-[4/3] w-full border-0 border-b text-4xl",
+  /**
+   * Vista previa de «Editar»: la MISMA proporción 4:3 que la tarjeta (`lg`), a ancho fijo
+   * compacto (160 × 120 px), para que «Llenar» vs «Mostrar completa» y el fondo se vean
+   * como se verán en la tarjeta (franjas laterales con una foto cuadrada).
+   */
+  xl: "aspect-[4/3] w-40 max-w-full shrink-0 rounded-xl text-4xl",
 };
 
 /** Ícono legible en los tres tamaños (40, 56 px y mosaico 4:3). */
@@ -32,6 +38,7 @@ const TAMANO_ICONO: Record<TamanoMiniatura, string> = {
   xs: "h-5 w-5",
   sm: "h-7 w-7",
   lg: "h-14 w-14",
+  xl: "h-12 w-12",
 };
 
 export function MiniaturaArticulo({

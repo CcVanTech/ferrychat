@@ -71,6 +71,7 @@ export function CajonArticulo({
 
   return (
     <Pestanas<IdPestana>
+      className="pt-4"
       etiqueta="Secciones del artículo"
       activa={activa}
       onCambio={setActiva}
@@ -78,6 +79,7 @@ export function CajonArticulo({
         {
           id: "resumen",
           etiqueta: "Resumen",
+          clasePanel: "pb-6 pt-4",
           contenido: (
             <div className="space-y-4">
               <div className="flex items-center gap-3">
@@ -97,6 +99,8 @@ export function CajonArticulo({
         {
           id: "editar",
           etiqueta: "Editar",
+          // Sin espacio abajo: el pie «Guardar/Descartar» queda pegado al borde inferior del cajón.
+          clasePanel: "pt-4",
           contenido: (
             <EditarArticulo
               item={item}
@@ -112,6 +116,7 @@ export function CajonArticulo({
         {
           id: "historial",
           etiqueta: "Historial",
+          clasePanel: "pb-6 pt-4",
           contenido: <TrazabilidadArticulo itemId={item.id} recarga={recarga} />,
         },
       ]}

@@ -28,6 +28,7 @@ export function CajonDetalle({
   pie,
   acciones,
   retorno,
+  sinRellenoVertical = false,
 }: {
   abierto: boolean;
   titulo: ReactNode;
@@ -40,6 +41,12 @@ export function CajonDetalle({
   acciones?: ReactNode;
   /** Elemento al que vuelve el foco al cerrar. */
   retorno: React.RefObject<HTMLElement | null>;
+  /**
+   * El cuerpo no lleva padding arriba ni abajo: lo necesitan los bloques `sticky` (vista previa
+   * y pie) para pegarse a los bordes del área de scroll sin dejar un hueco por el que se vea
+   * el contenido. Quien lo usa pone su propio espacio dentro del contenido.
+   */
+  sinRellenoVertical?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const cerrarRef = useRef<HTMLButtonElement>(null);
@@ -142,7 +149,7 @@ export function CajonDetalle({
             </button>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-[22px] pt-4">
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]", !sinRellenoVertical && "pb-[22px] pt-4")}>
           {children}
         </div>
         {pie && (

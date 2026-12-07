@@ -75,6 +75,7 @@ columna se cumple y `pnpm typecheck && pnpm lint && pnpm test` pasa.
 | T3c.4 | Editar: nombre/SKU, secciones con divisor, vista previa grande + vista ampliada, ícono antes que foto, ajuste compacto, carga de foto visible, un guardado que cierra | `editar-articulo-inline.tsx`, `apariencia-articulo.tsx`, `foto-articulo.tsx`, `vista-ampliada.tsx`, `cajon-articulo.tsx`, `inventory-client.tsx` | recorrido en navegador pendiente |
 | T3c.5 | «Hay cambios sin guardar» (alertdialog) al cerrar / otro artículo / otra pestaña | `ui/dialogo-modal.tsx`, `confirmar-descartar-dialog.tsx`, `inventory-client.tsx` | recorrido en navegador pendiente |
 | T3c.6 | La reducción conserva la transparencia | `inventario-imagen-cliente.ts` | pendiente de probar con un PNG transparente en navegador |
+| T3c.7 | Ajustes de maquetación de «Editar»: vista previa y pie `sticky` pegados a los bordes (el cajón ofrece `sinRellenoVertical`), vista previa 112 px sin borde interno, ícono como opción de la fila de foto (solo sin foto), ajuste en píldora, pie compacto con `safe-area`, y la confirmación pendiente se desmonta al cerrar o cambiar de artículo | `cajon-detalle.tsx`, `cajon-articulo.tsx`, `editar-articulo-inline.tsx`, `apariencia-articulo.tsx`, `foto-articulo.tsx`, `miniatura-articulo.tsx` (`xl`), `ui/pestanas.tsx`, `inventory-client.tsx` | recorrido en navegador pendiente |
 
 ## F4 — CSV, seeds, docs y e2e
 

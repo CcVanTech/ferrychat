@@ -180,16 +180,18 @@ export function EditarArticulo({
 
   return (
     <form className="space-y-8" onSubmit={guardar} noValidate aria-busy={ocupado || undefined}>
-      {/* Vista previa en vivo: fija arriba mientras se desplaza el formulario. */}
-      <div className="sticky top-0 z-10 -mx-[18px] flex items-center gap-3 border-b bg-background px-[18px] py-2">
+      {/* Vista previa en vivo: pegada al borde superior del área de scroll (el cajón no deja
+          padding arriba), con fondo opaco y por encima del contenido. */}
+      <div className="sticky top-0 z-20 -mx-[18px] flex items-center gap-3 border-b bg-background px-[18px] py-3">
         <button
           type="button" onClick={() => setAmpliada(true)}
           aria-label={`Ver la imagen de ${actual.name.trim() || item.name} en grande`}
           title="Ver en grande"
           className="relative shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
         >
+          {/* Sin borde interno: el fondo elegido llena TODO el recuadro; solo hay un aro exterior. */}
           <MiniaturaArticulo nombre={actual.name.trim() || item.name} imagenUrl={item.imageUrl} icono={item.category?.icon}
-            apariencia={apariencia} tamano="sm" className="h-24 w-24 rounded-xl text-2xl" />
+            apariencia={apariencia} tamano="xl" className="border-0 ring-1 ring-border" />
           {fase && (
             <span role="status" className="absolute inset-0 grid place-items-center rounded-xl bg-overlay text-center">
               <span className="flex flex-col items-center gap-1 rounded-md bg-background px-2 py-1 text-[11px] font-semibold text-foreground">
@@ -203,7 +205,7 @@ export function EditarArticulo({
           <p className="kicker">Vista previa</p>
           <p className="truncate text-sm font-semibold text-foreground">{actual.name.trim() || item.name}</p>
           <p className="truncate font-mono text-xs text-text-3">{actual.sku.trim() || item.sku} · {item.unit}</p>
-          <p className="mt-0.5 text-[11px] text-text-3">Toca para verla en grande.</p>
+          <p className="mt-0.5 text-[11px] text-text-3">Así se ve en la tarjeta. Toca para ampliarla.</p>
         </div>
       </div>
 
@@ -261,20 +263,19 @@ export function EditarArticulo({
           valor={actual.apariencia}
           onCambio={(cambio) => { setActual((a) => ({ ...a, apariencia: { ...a.apariencia, ...cambio } })); limpiar(); }}
           deshabilitado={ocupado}
+          subiendo={fase !== null}
           onFase={setFase}
           onFotoCambio={onFotoCambio}
         />
       </section>
 
       {/* Un único pie fijo: guardar y descartar solo cuando hay cambios. */}
-      <div className="sticky bottom-0 z-10 -mx-[18px] space-y-1 border-t bg-background px-[18px] py-3">
-        <p role="status" className={cn("min-h-[16px] text-[11px]", error ? "text-danger-text" : "text-text-2")}>
+      <div className="sticky bottom-0 z-20 -mx-[18px] flex min-h-[3.25rem] items-center gap-2 border-t bg-background px-[18px] pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+        <p role="status" className={cn("min-w-0 flex-1 text-[11px] leading-snug", error ? "text-danger-text" : "text-text-2")}>
           {mensaje || (sucio ? "Hay cambios sin guardar." : "")}
         </p>
-        <div className="flex items-center gap-2">
-          <Button size="sm" type="submit" className="min-h-9 flex-1" disabled={!sucio || ocupado}>{guardando ? "Guardando…" : "Guardar"}</Button>
-          <Button size="sm" type="button" variant="outline" className="min-h-9 flex-1" disabled={!sucio || ocupado} onClick={descartar}>Descartar</Button>
-        </div>
+        <Button size="sm" type="button" variant="outline" className="min-h-9 shrink-0" disabled={!sucio || ocupado} onClick={descartar}>Descartar</Button>
+        <Button size="sm" type="submit" className="min-h-9 shrink-0" disabled={!sucio || ocupado}>{guardando ? "Guardando…" : "Guardar"}</Button>
       </div>
 
       {ampliada && (
