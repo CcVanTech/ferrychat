@@ -27,6 +27,7 @@ import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/in
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
+import { BotonAgregarFoto, FotoArticulo } from "@/components/inventory/foto-articulo";
 import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/panel-filtros";
 import {
   FILTROS_INICIALES, PARAMETRO_CATEGORIA, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
@@ -203,9 +204,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     window.history.replaceState(null, "", url);
   }, [urlLista, filtros]);
 
-  function altaGuardada() {
+  function altaGuardada(aviso?: string) {
     setCreating(false);
-    setFeedback("Artículo agregado al catálogo.");
+    setFeedback(aviso ?? "Artículo agregado al catálogo.");
     void load();
   }
 
@@ -555,6 +556,10 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             onVarios: seleccionarVarios,
           } : undefined}
           accionFila={(i, variante) => (
+            <span className="flex items-center gap-0.5">
+            {variante === "tarjeta" && !i.imageUrl && (
+              <BotonAgregarFoto itemId={i.id} nombre={i.name} onCambio={() => { void load(); }} className="bg-card" />
+            )}
             <MenuFila
               nombre={i.name}
               activo={i.active}
@@ -565,6 +570,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               onAlternarActivo={() => void alternarActivo(i)}
               onEliminar={() => setEliminando([{ id: i.id, name: i.name }])}
             />
+            </span>
           )}
           vacio={vacio}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
@@ -680,6 +686,14 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           <p className="text-sm text-text-3">{cargado ? "No se encontró el artículo." : "Cargando artículo…"}</p>
         ) : (
           <article>
+            <FotoArticulo
+              key={`foto-${seleccionado.id}`}
+              itemId={seleccionado.id}
+              nombre={seleccionado.name}
+              imagenUrl={seleccionado.imageUrl}
+              icono={seleccionado.category?.icon}
+              onCambio={() => { void load(); }}
+            />
             <DatosArticulo
               key={seleccionado.id}
               item={seleccionado}

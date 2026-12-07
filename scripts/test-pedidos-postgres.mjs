@@ -9,6 +9,7 @@
  *   movimientos  paginación numerada (offset), empates y filtros
  *   import       vista previa, importación CSV, respaldos y exportación
  *   categorias   081: categorías, cascada de organización, FK y borrado con reasignación
+ *   imagenes     081: fotos de artículo (asset, archivo, reemplazo, borrado y barrida)
  *   all          todas, en ese orden (default)
  *
  * Uso:
@@ -21,6 +22,10 @@
  * datos no debe apuntar por accidente a la base de desarrollo.
  */
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { asc, eq, inArray, sql } from "drizzle-orm";
@@ -32,6 +37,7 @@ const SUITES = {
   movimientos: "Movimientos: paginación numerada, empates y filtros",
   import: "Inventario: importación CSV, respaldos y exportación",
   categorias: "Categorías (081): cascada, FK sin reasignar, borrado atómico y unicidad",
+  imagenes: "Fotos de artículo (081): subir, reemplazar, quitar, borrar artículo y barrida de eliminar.ts",
 };
 
 const argv = process.argv.slice(2);
@@ -85,6 +91,9 @@ process.env.BETTER_AUTH_SECRET ??= "orders-test-secret-123456789";
 process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 process.env.META_WEBHOOK_VERIFY_TOKEN ??= "orders-test";
 process.env.META_GRAPH_API_VERSION ??= "v25.0";
+// Las fotos se escriben en un directorio temporal propio, nunca en el MEDIA_DIR de desarrollo.
+const mediaTemporal = process.env.MEDIA_DIR ? null : mkdtempSync(path.join(os.tmpdir(), "ferrychat-pedidos-media-"));
+if (mediaTemporal) process.env.MEDIA_DIR = mediaTemporal;
 
 const pg = postgres(dbUrl, { max: 4, connection: { TimeZone: "UTC" } });
 const db = drizzle(pg, { schema });
@@ -95,6 +104,8 @@ const servicio = await import("@/server/orders/service");
 const { listarMovimientos } = await import("@/server/orders/movimientos");
 const csv = await import("@/server/orders/inventario-csv");
 const categorias = await import("@/server/orders/categorias");
+const imagenes = await import("@/server/orders/imagen");
+const { eliminarConversacion } = await import("@/server/inbox/eliminar");
 
 // ─────────────────────────────────────────────────────────────────────────
 // orders
@@ -710,9 +721,142 @@ async function suiteCategorias() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+// imagenes (081)
+// ─────────────────────────────────────────────────────────────────────────
+let aserciones = 0;
+const ck = {
+  equal: (a, b, m) => { aserciones++; assert.equal(a, b, m); },
+  ok: (v, m) => { aserciones++; assert.ok(v, m); },
+};
+
+function pngConTexto(ancho = 4, alto = 3) {
+  const u32 = (n) => Buffer.from([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+  const chunk = (tipo, datos) => Buffer.concat([u32(datos.length), Buffer.from(tipo), datos, Buffer.alloc(4)]);
+  return new Uint8Array(Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", Buffer.concat([u32(ancho), u32(alto), Buffer.from([8, 2, 0, 0, 0])])),
+    chunk("tEXt", Buffer.from("Comment\0GPS 19.43,-99.13")),
+    chunk("IDAT", Buffer.from([1, 2, 3, 4])),
+    chunk("IEND", Buffer.alloc(0)),
+  ]));
+}
+
+async function suiteImagenes() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const orgs = [org1, org2];
+  const item = async (org, sku) => {
+    const id = newId("inventoryItem");
+    await db.insert(schema.inventoryItem).values({
+      id, organizationId: org, sku, name: sku, unit: "pieza", priceMinor: 100, stock: 0, minimumStock: 0,
+    });
+    return id;
+  };
+  const fila = async (id) => (await db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, id)))[0];
+  const assetsDe = (org) => db.select().from(schema.mediaAsset).where(eq(schema.mediaAsset.organizationId, org));
+  const archivo = (org, assetId) => path.join(process.env.MEDIA_DIR, org, assetId);
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Fotos QA", slug: `${org1}-qa` },
+      { id: org2, name: "Fotos QA otra", slug: `${org2}-qa` },
+    ]);
+    const a = await item(org1, "FOTO-A");
+    const b = await item(org2, "FOTO-B");
+    const c = await item(org1, "FOTO-C");
+
+    // subir: asset disponible, archivo limpio y referencia
+    const r1 = await imagenes.guardarImagen({ organizationId: org1, itemId: a, bytes: pngConTexto() });
+    ck.equal(r1.status, "ok");
+    const id1 = r1.imageAssetId;
+    ck.equal((await fila(a)).imageAssetId, id1, "el artículo apunta al asset");
+    const assets1 = await assetsDe(org1);
+    ck.equal(assets1.length, 1);
+    const asset1 = assets1[0];
+    ck.equal(asset1.kind, "image");
+    ck.equal(asset1.fetchStatus, "available", "no pending: la ruta de medios no intenta bajarlo de Meta");
+    ck.equal(asset1.mimeType, "image/png");
+    ck.equal(asset1.storagePath, `${org1}/${id1}`);
+    ck.equal(asset1.waMediaId, null);
+    ck.ok(existsSync(archivo(org1, id1)), "el archivo está en disco");
+    ck.ok(!readFileSync(archivo(org1, id1)).includes("tEXt"), "sin metadatos en el archivo guardado");
+    ck.equal(asset1.fileSize, readFileSync(archivo(org1, id1)).length);
+    ck.equal(r1.imageUrl, `/api/media/${id1}`);
+
+    // reemplazar: UN solo asset, el viejo se borró (fila y archivo)
+    const r2 = await imagenes.guardarImagen({ organizationId: org1, itemId: a, bytes: pngConTexto(5, 5) });
+    ck.equal(r2.status, "ok");
+    ck.ok(r2.imageAssetId !== id1);
+    const assets2 = await assetsDe(org1);
+    ck.equal(assets2.length, 1, "queda un solo asset");
+    ck.equal(assets2[0].id, r2.imageAssetId);
+    ck.ok(!existsSync(archivo(org1, id1)), "el archivo viejo se borró");
+    ck.ok(existsSync(archivo(org1, r2.imageAssetId)));
+    ck.equal((await fila(a)).imageAssetId, r2.imageAssetId);
+
+    // errores: no dejan asset ni archivo
+    const antes = (await assetsDe(org1)).length;
+    const feo = await imagenes.guardarImagen({ organizationId: org1, itemId: a, bytes: new TextEncoder().encode("<html>.jpg</html>") });
+    ck.equal(feo.codigo, "imagen_no_soportada");
+    const grande = await imagenes.guardarImagen({ organizationId: org1, itemId: a, bytes: pngConTexto(3000, 10) });
+    ck.equal(grande.codigo, "imagen_dimensiones");
+    const pesada = await imagenes.guardarImagen({ organizationId: org1, itemId: a, bytes: new Uint8Array(1_000_001) });
+    ck.equal(pesada.codigo, "imagen_demasiado_grande");
+    ck.equal((await assetsDe(org1)).length, antes, "los rechazos no crean assets");
+    ck.equal((await fila(a)).imageAssetId, r2.imageAssetId, "la foto vigente no se tocó");
+
+    // organización ajena: 404 y nada escrito
+    const ajena = await imagenes.guardarImagen({ organizationId: org2, itemId: a, bytes: pngConTexto() });
+    ck.equal(ajena.status, "not_found");
+    ck.equal((await assetsDe(org2)).length, 0, "nada se creó en la otra organización");
+    ck.ok(!existsSync(path.join(process.env.MEDIA_DIR, org2)), "ni archivos");
+    ck.equal((await imagenes.quitarImagen({ organizationId: org2, itemId: a })).status, "not_found");
+    ck.equal((await fila(a)).imageAssetId, r2.imageAssetId, "la foto de otra organización no se quita");
+    ck.equal((await imagenes.guardarImagen({ organizationId: org1, itemId: "sku_no_existe", bytes: pngConTexto() })).status, "not_found");
+    ck.equal((await fila(b)).imageAssetId, null);
+
+    // la barrida de eliminar.ts no borra la foto de un artículo
+    const contacto = newId("contact");
+    const conversacion = newId("conversation");
+    await db.insert(schema.contact).values({ id: contacto, organizationId: org1, waIdentity: `52${Date.now()}`, name: "Cliente QA" });
+    await db.insert(schema.conversation).values({ id: conversacion, organizationId: org1, contactId: contacto });
+    await db.insert(schema.message).values({
+      id: newId("message"), organizationId: org1, conversationId: conversacion, direction: "in", type: "image",
+      mediaAssetId: r2.imageAssetId,
+    });
+    const elim = await eliminarConversacion(org1, conversacion, "contacto");
+    ck.equal(elim.ok, true, JSON.stringify(elim));
+    ck.equal((await assetsDe(org1)).length, 1, "la foto sobrevive a eliminar una conversación");
+    ck.equal((await fila(a)).imageAssetId, r2.imageAssetId);
+    ck.ok(existsSync(archivo(org1, r2.imageAssetId)));
+
+    // quitar: NULL, sin asset ni archivo; idempotente
+    const q = await imagenes.quitarImagen({ organizationId: org1, itemId: a });
+    ck.equal(q.status, "ok");
+    ck.equal((await fila(a)).imageAssetId, null);
+    ck.equal((await assetsDe(org1)).length, 0);
+    ck.ok(!existsSync(archivo(org1, r2.imageAssetId)));
+    ck.equal((await imagenes.quitarImagen({ organizationId: org1, itemId: a })).status, "ok", "idempotente");
+
+    // eliminar un artículo sin historial borra su foto
+    const rc = await imagenes.guardarImagen({ organizationId: org1, itemId: c, bytes: pngConTexto() });
+    ck.equal(rc.status, "ok");
+    const borrado = await servicio.deleteInventoryItem({ organizationId: org1, itemId: c });
+    ck.equal(borrado.status, "deleted");
+    ck.equal((await assetsDe(org1)).length, 0, "el asset se borró con el artículo");
+    ck.ok(!existsSync(archivo(org1, rc.imageAssetId)));
+
+    console.log(`  imagenes: ${aserciones} aserciones`);
+  } finally {
+    await db.delete(schema.inventoryItem).where(inArray(schema.inventoryItem.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs)).catch(() => {});
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;
@@ -728,5 +872,6 @@ for (const nombre of elegidas) {
 }
 
 await pg.end();
+if (mediaTemporal) rmSync(mediaTemporal, { recursive: true, force: true });
 // `getDb()` (el pool del servicio) mantiene el proceso vivo: salida explícita.
 process.exit(fallas > 0 ? 1 : 0);

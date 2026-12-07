@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { ElegirFotoNueva, subirFotoDeArticulo } from "@/components/inventory/foto-articulo";
 import { parseMoneyToCents } from "@/lib/money";
 import {
   codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
@@ -31,10 +32,12 @@ export function CrearArticuloDialog({
   /** 081 — `null` si no se pudieron cargar: el selector no se muestra. */
   categorias?: readonly CategoriaDto[] | null;
   onCerrar: () => void;
-  onCreado: () => void;
+  /** `aviso`: algo que decirle al usuario tras crear (p. ej. la foto no se pudo subir). */
+  onCreado: (aviso?: string) => void;
 }) {
   const [form, setForm] = useState(FORM_VACIO);
   const [categoryId, setCategoryId] = useState("");
+  const [foto, setFoto] = useState<Blob | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titulo = useId();
@@ -68,8 +71,8 @@ export function CrearArticuloDialog({
         ...(categorias && categoryId ? { categoryId } : {}),
       }),
     }).catch(() => null);
-    setGuardando(false);
     if (!response?.ok) {
+      setGuardando(false);
       const code = await codigoDeError(response);
       setError(
         mensajeErrorCategoriaArticulo(code)
@@ -77,7 +80,15 @@ export function CrearArticuloDialog({
       );
       return;
     }
-    onCreado();
+    // La foto se sube con el id nuevo; si falla, el artículo ya quedó creado.
+    let aviso: string | undefined;
+    if (foto) {
+      const id = ((await response.json().catch(() => null)) as { item?: { id?: string } } | null)?.item?.id;
+      const subida = id ? await subirFotoDeArticulo(id, foto) : null;
+      if (!subida?.ok) aviso = "El artículo se creó, pero la foto no se pudo subir. Agrégala desde su ficha.";
+    }
+    setGuardando(false);
+    onCreado(aviso);
   }
 
   return createPortal(
@@ -133,6 +144,7 @@ export function CrearArticuloDialog({
             <Input id="articulo-minimo" required type="number" min="0" step="1" value={form.minimumStock} disabled={guardando}
               onChange={(e) => setForm({ ...form, minimumStock: e.target.value })} />
           </div>
+          <ElegirFotoNueva foto={foto} onChange={setFoto} disabled={guardando} nombre={form.name} />
           {categorias && (
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="articulo-categoria">Categoría (opcional)</Label>

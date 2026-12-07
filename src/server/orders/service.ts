@@ -5,6 +5,7 @@ import { scoped } from "@/lib/db/tenant";
 import { claveDeCiclo, puedeTransicionar } from "@/lib/pedidos-transiciones";
 import type { ArticuloPatch } from "@/server/orders/articulo-patch";
 import { tieneHistorial } from "@/server/orders/articulo-historial";
+import { descartarFotoDeArticulo } from "@/server/orders/imagen";
 
 export type OrderResult =
   | { ok: true; orderId: string; changed: boolean }
@@ -353,8 +354,9 @@ export async function deleteInventoryItem(input: {
   organizationId: string; itemId: string;
 }): Promise<BorrarArticuloResultado> {
   try {
-    return await getDb().transaction(async (tx): Promise<BorrarArticuloResultado> => {
-      const [item] = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
+    let fotoABorrar = null as string | null;
+    const resultado = await getDb().transaction(async (tx): Promise<BorrarArticuloResultado> => {
+      const [item] = await tx.select({ id: schema.inventoryItem.id, imageAssetId: schema.inventoryItem.imageAssetId }).from(schema.inventoryItem).where(scoped(
         schema.inventoryItem.organizationId, input.organizationId,
         eq(schema.inventoryItem.id, input.itemId)
       )).limit(1).for("update");
@@ -376,8 +378,12 @@ export async function deleteInventoryItem(input: {
         schema.inventoryItem.organizationId, input.organizationId,
         eq(schema.inventoryItem.id, item.id)
       ));
+      fotoABorrar = item.imageAssetId;
       return { status: "deleted" };
     });
+    // 081: con el artículo ya borrado, su foto (fila y archivo) no la usa nadie.
+    if (resultado.status === "deleted" && fotoABorrar) await descartarFotoDeArticulo(input.organizationId, fotoABorrar);
+    return resultado;
   } catch (error) {
     const code = (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
     if (code === "23503") return { status: "tiene_historial" };

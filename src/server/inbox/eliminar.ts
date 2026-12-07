@@ -229,6 +229,13 @@ export async function eliminarConversacion(
                 .select({ uno: sql`1` })
                 .from(schema.adAttribution)
                 .where(eq(schema.adAttribution.imageAssetId, schema.mediaAsset.id))
+            ),
+            // 081: la foto de un artículo es de ese artículo, nunca de una conversación.
+            notExists(
+              tx
+                .select({ uno: sql`1` })
+                .from(schema.inventoryItem)
+                .where(eq(schema.inventoryItem.imageAssetId, schema.mediaAsset.id))
             )
           )
         )
