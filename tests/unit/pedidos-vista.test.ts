@@ -7,6 +7,7 @@ import {
   leerFiltroFechaEn,
   leerVistaEn,
   vistaPermitida,
+  vistaPorDefecto,
   type Almacen,
 } from "@/lib/pedidos-vista";
 
@@ -110,5 +111,32 @@ describe("080 — filtro de fecha guardado por pantalla", () => {
     expect(() =>
       guardarFiltroFechaEn(roto, { tipo: "hoy" }, "ferrychat.pedidos.fecha")
     ).not.toThrow();
+  });
+});
+
+describe("vista por defecto de cada pantalla", () => {
+  it("Inventario abre en tarjetas; Pedidos y Movimientos, en lista", () => {
+    expect(vistaPorDefecto("inventario")).toBe("tarjetas");
+    expect(vistaPorDefecto("pedidos")).toBe("lista");
+    expect(vistaPorDefecto("movimientos")).toBe("lista");
+  });
+
+  it("sin preferencia manda el default de la pantalla; con preferencia, la preferencia", () => {
+    expect(leerVistaEn(memoria(), "ferrychat.inventario.vista", "tarjetas")).toBe("tarjetas");
+    const a = memoria();
+    guardarVistaEn(a, "tabla", "ferrychat.inventario.vista");
+    expect(leerVistaEn(a, "ferrychat.inventario.vista", "tarjetas")).toBe("tabla");
+  });
+
+  it("un valor roto o un almacén que lanza caen al default pedido", () => {
+    const a = memoria();
+    a.setItem("k", "rara");
+    expect(leerVistaEn(a, "k", "tarjetas")).toBe("tarjetas");
+    const roto = { getItem: () => { throw new Error("x"); }, setItem: () => undefined };
+    expect(leerVistaEn(roto, "k", "tarjetas")).toBe("tarjetas");
+  });
+
+  it("sin porDefecto, leerVistaEn sigue cayendo a la lista", () => {
+    expect(leerVistaEn(memoria(), "k")).toBe("lista");
   });
 });

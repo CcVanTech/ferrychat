@@ -28,9 +28,16 @@ const ESTILO_FECHA =
 export function FiltroFechaSelector({
   valor,
   onCambio,
+  enLinea = false,
 }: {
   valor: FiltroFecha;
   onCambio: (filtro: FiltroFecha) => void;
+  /**
+   * El rango personalizado se despliega en el flujo (debajo del campo, a todo el
+   * ancho) en vez de flotar. Para paneles con scroll propio, donde un popover
+   * absoluto se recortaría.
+   */
+  enLinea?: boolean;
 }) {
   const [abierto, setAbierto] = useState(false);
   const [desde, setDesde] = useState(valor.desde ?? "");
@@ -130,7 +137,11 @@ export function FiltroFechaSelector({
           ref={popRef}
           role="dialog"
           aria-label="Elegir rango de fechas"
-          className="absolute left-0 top-full z-30 mt-1 w-[19rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-pop md:left-auto md:right-0"
+          className={
+            enLinea
+              ? "mt-2 w-full rounded-xl border bg-popover p-3"
+              : "absolute left-0 top-full z-30 mt-1 w-[19rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-pop md:left-auto md:right-0"
+          }
         >
           <div className="grid grid-cols-2 gap-2">
             <label className="text-[11.5px] font-semibold text-text-2">

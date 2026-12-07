@@ -29,6 +29,14 @@ export function claveFiltroFecha(pantalla: PantallaConVista): string {
   return `ferrychat.${pantalla}.fecha`;
 }
 
+/**
+ * La vista de una pantalla sin preferencia guardada. Inventario abre en
+ * tarjetas; Pedidos y Movimientos conservan la lista de siempre.
+ */
+export function vistaPorDefecto(pantalla: PantallaConVista): VistaPedidos {
+  return pantalla === "inventario" ? "tarjetas" : "lista";
+}
+
 export type Almacen = Pick<Storage, "getItem" | "setItem">;
 
 export function esVistaPedidos(valor: unknown): valor is VistaPedidos {
@@ -49,13 +57,14 @@ export function vistaPermitida(
 /** Pura (almacén inyectado): la vista guardada, o «lista». Nunca lanza. */
 export function leerVistaEn(
   almacen: Almacen,
-  clave: string = CLAVE_VISTA_PEDIDOS
+  clave: string = CLAVE_VISTA_PEDIDOS,
+  porDefecto: VistaPedidos = "lista"
 ): VistaPedidos {
   try {
     const crudo = almacen.getItem(clave);
-    return esVistaPedidos(crudo) ? crudo : "lista";
+    return esVistaPedidos(crudo) ? crudo : porDefecto;
   } catch {
-    return "lista";
+    return porDefecto;
   }
 }
 
@@ -80,12 +89,13 @@ function almacen(): Almacen | null {
   }
 }
 
-/** Tolerante a SSR: durante el render del servidor siempre es «lista». */
+/** Tolerante a SSR: sin navegador, la vista por defecto de la pantalla. */
 export function leerVistaPedidos(
   pantalla: PantallaConVista = "pedidos"
 ): VistaPedidos {
   const a = almacen();
-  return a ? leerVistaEn(a, claveVista(pantalla)) : "lista";
+  const porDefecto = vistaPorDefecto(pantalla);
+  return a ? leerVistaEn(a, claveVista(pantalla), porDefecto) : porDefecto;
 }
 
 export function guardarVistaPedidos(

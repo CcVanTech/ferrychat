@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownUp, Download, Package, Pencil, Plus, Search, Upload } from "lucide-react";
+import { AlertTriangle, ArrowDownUp, Download, Package, Pencil, PanelLeftClose, PanelLeftOpen, Plus, Search, SlidersHorizontal, Upload } from "lucide-react";
 import {
   MODOS_AJUSTE, MOTIVOS_AJUSTE, calcularAjuste, motivoParaEnviar, motivoPorDefecto,
   textoBoton, textoVistaPrevia, type ModoAjuste,
@@ -14,12 +14,10 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { ETIQUETA_ESTADO_DE_STOCK, estadoDeStock, type EstadoDeStock } from "@/lib/inventario";
-import { fechaCortaConAnio, fechaCortaRelativa, fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
-import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
+import { fechaCortaConAnio, fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { BarraListado } from "@/components/lista/barra-listado";
 import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
-import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
 import { CrearArticuloDialog } from "@/components/inventory/crear-articulo-dialog";
@@ -28,9 +26,20 @@ import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
+import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
+import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/panel-filtros";
+import {
+  FILTROS_INICIALES, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
+  guardarPanelVisible, hayFiltros as hayFiltrosActivos, leerPanelVisible, limpiarTodo, quitarChip,
+  type FiltrosInventario,
+} from "@/lib/inventario-filtros";
+import {
+  OPCIONES_ORDEN, ORDEN_POR_DEFECTO, esOrdenInventario, guardarOrden, leerOrden, ordenarArticulos,
+  type OrdenInventario,
+} from "@/lib/inventario-orden";
 import { fijarActivo } from "@/components/inventory/acciones-articulo";
 import { MovimientosGlobal, TrazabilidadArticulo } from "@/components/inventory/movimientos";
-import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
+import type { FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha, type VistaPedidos } from "@/lib/pedidos-vista";
 import {
   alternarColumna, guardarColumnas, leerColumnas, COLUMNAS_INVENTARIO_POR_DEFECTO,
@@ -52,12 +61,6 @@ const ETIQUETA_ESTADO: Record<EstadoDeStock, string> = {
 };
 /** Del más urgente al más holgado: ordenar por estado agrupa lo que pide atención. */
 const RANGO_ESTADO: Record<EstadoDeStock, number> = { agotado: 0, bajo: 1, normal: 2 };
-const FILTROS = [
-  { valor: FILTRO_TODOS, etiqueta: "Todo el stock" },
-  { valor: "normal", etiqueta: ETIQUETA_ESTADO.normal },
-  { valor: "bajo", etiqueta: ETIQUETA_ESTADO.bajo },
-  { valor: "agotado", etiqueta: ETIQUETA_ESTADO.agotado },
-];
 
 /** «Disponible» va en azul info; bajo en ámbar y agotado en rojo. */
 const TONO_STOCK: Record<EstadoDeStock, TonoStatus> = {
@@ -83,9 +86,10 @@ export function InventoryClient({ currency }: { currency: string }) {
   const [importando, setImportando] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [texto, setTexto] = useState("");
-  const [filtro, setFiltro] = useState(FILTRO_TODOS);
-  const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
+  const [filtros, setFiltros] = useState<FiltrosInventario>(FILTROS_INICIALES);
+  const [orden, setOrden] = useState<OrdenInventario>(ORDEN_POR_DEFECTO);
+  const [panelVisible, setPanelVisible] = useState(true);
+  const [hojaAbierta, setHojaAbierta] = useState(false);
   const [modo, setModo] = useState<ModoAjuste>("agregar");
   const [cantidad, setCantidad] = useState("");
   const [motivo, setMotivo] = useState(motivoPorDefecto("agregar"));
@@ -130,7 +134,9 @@ export function InventoryClient({ currency }: { currency: string }) {
 
   useEffect(() => { void load(); }, [load]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
-  useEffect(() => { setFecha(leerFiltroFecha("inventario")); }, []);
+  useEffect(() => { setFiltros((f) => ({ ...f, fecha: leerFiltroFecha("inventario") })); }, []);
+  // El orden y el panel también son preferencias del navegador.
+  useEffect(() => { setOrden(leerOrden()); setPanelVisible(leerPanelVisible()); }, []);
   useEffect(() => { reiniciarAjuste(); setMensajeAjuste(""); setEditando(false); }, [selectedId]);
   // Las columnas elegidas son del navegador: llegan tras montar.
   useEffect(() => { setColumnasVis(leerColumnas()); }, []);
@@ -259,27 +265,47 @@ export function InventoryClient({ currency }: { currency: string }) {
   }
 
   function cambiarFecha(siguiente: FiltroFecha) {
-    setFecha(siguiente);
+    setFiltros((f) => ({ ...f, fecha: siguiente }));
     guardarFiltroFecha(siguiente, "inventario");
   }
 
-  const visibles = useMemo(() => {
-    const porTextoYEstado = filtrarListado(items, {
-      texto, filtro,
-      textosDe: (i) => [i.sku, i.name],
-      filtroDe: (i) => estadoDeStock(i),
-    });
-    // La columna «Actualizado» es la fecha con la que se filtra el catálogo.
-    const rango = rangoDeFiltro(fecha.tipo, {
-      ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
-    });
-    return rango ? porTextoYEstado.filter((i) => dentroDeRango(i.updatedAt, rango)) : porTextoYEstado;
-  }, [items, texto, filtro, fecha]);
+  function limpiarFiltros() {
+    setFiltros(limpiarTodo());
+    guardarFiltroFecha(FILTROS_INICIALES.fecha, "inventario");
+  }
+
+  function quitarFiltro(id: string) {
+    const siguiente = quitarChip(filtros, id);
+    setFiltros(siguiente);
+    if (id === "fecha") guardarFiltroFecha(siguiente.fecha, "inventario");
+  }
+
+  function cambiarOrden(siguiente: string) {
+    if (!esOrdenInventario(siguiente)) return;
+    setOrden(siguiente);
+    guardarOrden(siguiente);
+  }
+
+  function alternarPanel() {
+    setPanelVisible((v) => { guardarPanelVisible(!v); return !v; });
+  }
+
+  // Lo filtrado ya viene en el orden elegido: Lista y Tarjetas no se agrupan por día
+  // y la Tabla parte de él hasta que se ordene por una columna.
+  const visibles = useMemo(
+    () => ordenarArticulos(aplicarFiltros(items, filtros, { ahora: new Date() }), orden),
+    [items, filtros, orden]
+  );
+  const conteos = useMemo(() => contarFacetas(items, filtros, new Date()), [items, filtros]);
+  const formatearPrecio = (c: number) => formatMoneyCents(c, currency) ?? "";
+  const chips = chipsActivos(filtros, formatearPrecio);
+  const nFiltros = cantidadFiltrosActivos(filtros);
+  const hayFiltros = hayFiltrosActivos(filtros);
   const seleccionado = items.find((i) => i.id === selectedId) ?? null;
   const ahora = new Date();
 
   // Cambiar de pestaña, filtro, búsqueda, fecha o vista descarta la selección.
-  useEffect(() => { setSeleccion(new Set()); }, [pestana, texto, filtro, fecha, vista]);
+  useEffect(() => { setSeleccion(new Set()); }, [pestana, filtros, vista]);
   // Lo que ya no existe (eliminado, otra carga) no cuenta como seleccionado.
   useEffect(() => {
     setSeleccion((prev) => {
@@ -302,6 +328,7 @@ export function InventoryClient({ currency }: { currency: string }) {
 
   const todasLasColumnas: ColumnaVista<Articulo>[] = [
     // El SKU no se parte en guiones (CAB-12-100 entero): la columna toma el ancho del código.
+    { id: "vista", titulo: "Vista previa", celda: (i) => <MiniaturaArticulo nombre={i.name} tamano="xs" className={cn(!i.active && "opacity-60")} /> },
     { id: "sku", titulo: "SKU", orden: (a, b) => compararTexto(a.sku, b.sku), celda: (i) => <span className="whitespace-nowrap font-mono text-xs">{i.sku}</span> },
     { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => <span className="text-foreground">{i.name}</span> },
     { id: "existencia", titulo: "Existencia", alinear: "derecha", orden: (a, b) => compararNumero(a.stock, b.stock), celda: (i) => <span>{i.stock}</span> },
@@ -322,12 +349,16 @@ export function InventoryClient({ currency }: { currency: string }) {
 
   const columnas = todasLasColumnas.filter((c) => (columnasVis as readonly string[]).includes(c.id));
   // El botón que abre el detalle va en el SKU; sin él, en la primera columna visible.
-  const idColumna = columnas.some((c) => c.id === "sku") ? "sku" : columnas[0]?.id;
-  const conSeleccion = seleccionMultiple && vista === "tabla";
+  // La vista previa nunca es el botón: sin SKU, la primera columna con texto.
+  const idColumna = columnas.some((c) => c.id === "sku") ? "sku" : (columnas.find((c) => c.id !== "vista") ?? columnas[0])?.id;
+  // La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla.
+  const permiteSeleccion = vista !== "lista";
+  const conSeleccion = seleccionMultiple && permiteSeleccion;
   // El engranaje va en el encabezado de la columna «⋯» (Tabla) o junto al conmutador (Lista y Tarjetas): uno solo visible.
   const menuTabla = (
     <MenuTabla
       esTabla={vista === "tabla"}
+      permiteSeleccion={permiteSeleccion}
       columnas={columnasVis}
       onColumna={alternarColumnaVisible}
       seleccionMultiple={seleccionMultiple}
@@ -342,8 +373,8 @@ export function InventoryClient({ currency }: { currency: string }) {
       action={cargado ? <Button size="sm" onClick={() => setCreating(true)}><Plus className="mr-1.5 h-4 w-4" /> Agregar artículo</Button> : undefined} />
   ) : (
     <EmptyState icon={Search} title="Sin resultados"
-      description="Ningún artículo coincide con la búsqueda, el estado o la fecha."
-      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); cambiarFecha({ tipo: "todas" }); }}>Limpiar búsqueda</Button>} />
+      description="Ningún artículo coincide con la búsqueda ni con los filtros."
+      action={<Button size="sm" variant="outline" onClick={limpiarFiltros}>Limpiar filtros</Button>} />
   );
 
   const estadoSel = seleccionado ? estadoDeStock(seleccionado) : null;
@@ -399,9 +430,24 @@ export function InventoryClient({ currency }: { currency: string }) {
         {creating && (
           <CrearArticuloDialog currency={currency} onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}
+        <div className="flex min-h-0 flex-1 gap-4">
+        {panelVisible && (
+          <PanelFiltros
+            id="panel-filtros"
+            filtros={filtros}
+            conteos={conteos}
+            moneda={currency}
+            onCambio={setFiltros}
+            onFecha={cambiarFecha}
+            hayFiltros={hayFiltros}
+            onLimpiar={limpiarFiltros}
+          />
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <VistaConmutable
           pantalla="inventario"
           titulo="Inventario"
+          agrupar={false}
           items={visibles}
           claveDe={(i) => i.id}
           instantDe={(i) => i.updatedAt}
@@ -410,7 +456,22 @@ export function InventoryClient({ currency }: { currency: string }) {
           seleccionadoId={selectedId}
           onAbrir={abrir}
           onVista={setVista}
-          controles={vista === "tabla" ? undefined : menuTabla}
+          controles={(
+            <>
+              {vista !== "tabla" && (
+                <Select aria-label="Ordenar" value={orden} onChange={(e) => cambiarOrden(e.target.value)}
+                  className="w-[212px] max-w-full">
+                  {OPCIONES_ORDEN.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
+                </Select>
+              )}
+              <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros"
+                className="hidden h-[30px] items-center gap-1.5 rounded-full border bg-secondary px-2.5 text-[13px] font-bold text-text-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft lg:inline-flex">
+                {panelVisible ? <PanelLeftClose className="h-3.5 w-3.5" aria-hidden /> : <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden />}
+                {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}
+              </button>
+              {vista === "tabla" ? undefined : menuTabla}
+            </>
+          )}
           encabezadoAccion={vista === "tabla" ? menuTabla : undefined}
           seleccion={conSeleccion ? {
             ids: seleccion,
@@ -431,19 +492,28 @@ export function InventoryClient({ currency }: { currency: string }) {
           )}
           vacio={vacio}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
-          reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}`}
+          reinicio={`${JSON.stringify(filtros)}|${orden}`}
           barra={
             <>
               <BarraListado
                 placeholder="Buscar por SKU o producto"
-                valor={texto}
-                onCambio={setTexto}
-                filtros={FILTROS}
-                filtro={filtro}
-                onFiltro={setFiltro}
-                etiquetaFiltro="Filtrar por estado de stock"
-                conteo={{ visibles: visibles.length, total: items.length }}
-                fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
+                valor={filtros.texto}
+                onCambio={(texto) => setFiltros((f) => ({ ...f, texto }))}
+                fecha={(
+                  <button type="button" onClick={() => setHojaAbierta(true)} aria-haspopup="dialog"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[13px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft lg:hidden">
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden />
+                    {nFiltros > 0 ? `Filtros · ${nFiltros}` : "Filtros"}
+                  </button>
+                )}
+              />
+              <BarraChips
+                chips={chips}
+                onQuitar={quitarFiltro}
+                onLimpiar={limpiarFiltros}
+                hayFiltros={hayFiltros}
+                visibles={visibles.length}
+                total={items.length}
               />
               {conSeleccion && seleccion.size > 0 && (
                 <BarraSeleccion
@@ -459,8 +529,8 @@ export function InventoryClient({ currency }: { currency: string }) {
           }
           fila={(i) => (
             <>
-              <time dateTime={i.updatedAt} className="w-[50px] flex-none font-mono text-[13px] tabular-nums text-text-3">{horaDePedido(i.updatedAt)}</time>
-              <span className="flex min-w-0 flex-[1_1_180px] flex-col">
+              <MiniaturaArticulo nombre={i.name} tamano="sm" className={cn(!i.active && "opacity-60")} />
+              <span className={cn("flex min-w-0 flex-[1_1_180px] flex-col", !i.active && "opacity-70")}>
                 <strong className="truncate text-sm font-semibold text-foreground">{i.name}</strong>
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
               </span>
@@ -468,26 +538,46 @@ export function InventoryClient({ currency }: { currency: string }) {
                 {i.stock} <span className="text-xs font-semibold text-text-3">/ mín. {i.minimumStock}</span>
               </span>
               <BadgeStock estado={estadoDeStock(i)} />
+              {!i.active && <StatusChip tono="neutral">Inactivo</StatusChip>}
               <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
             </>
           )}
           tarjetas={(i) => (
-            <div className="flex h-full w-full flex-col gap-2">
-              <div className="flex items-start justify-between gap-2 pr-8">
-                <span className="line-clamp-2 min-w-0 text-sm font-semibold text-foreground">{i.name}</span>
-                <span className="shrink-0"><BadgeStock estado={estadoDeStock(i)} /></span>
+            <div className="flex h-full w-full flex-col">
+              <div className="relative">
+                <MiniaturaArticulo nombre={i.name} tamano="lg" className={cn(!i.active && "opacity-60")} />
+                <span className="absolute bottom-2 left-2"><BadgeStock estado={estadoDeStock(i)} /></span>
+                {!i.active && <span className="absolute bottom-2 right-2"><StatusChip tono="neutral">Inactivo</StatusChip></span>}
               </div>
-              <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
-              <div className="mt-auto flex items-end justify-between gap-2">
-                <span className="text-xl font-bold tabular-nums text-foreground">
-                  {i.stock} <span className="text-xs font-semibold text-text-3">/ mín. {i.minimumStock}</span>
+              <div className={cn("flex flex-1 flex-col gap-1 p-3", !i.active && "opacity-70")}>
+                <span className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-5 text-foreground">{i.name}</span>
+                <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
+                <span className="mt-1 text-lg font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
+                <span className="mt-auto flex items-center gap-1.5 text-xs text-text-2">
+                  {estadoDeStock(i) !== "normal" && (
+                    <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", estadoDeStock(i) === "agotado" ? "text-danger-text" : "text-warning-text")} aria-hidden />
+                  )}
+                  <span className="tabular-nums">{i.stock} · mín. {i.minimumStock}</span>
                 </span>
-                <span className="text-sm font-semibold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
               </div>
-              <span className="text-[11px] text-text-3">Actualizado {fechaCortaRelativa(i.updatedAt, ahora)}</span>
             </div>
           )}
         />
+        </div>
+        </div>
+        {hojaAbierta && (
+          <HojaFiltros
+            filtros={filtros}
+            conteos={conteos}
+            moneda={currency}
+            onCambio={setFiltros}
+            onFecha={cambiarFecha}
+            hayFiltros={hayFiltros}
+            onLimpiar={limpiarFiltros}
+            resultados={visibles.length}
+            onCerrar={() => setHojaAbierta(false)}
+          />
+        )}
         </>}
       </div>
       <CajonDetalle

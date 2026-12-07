@@ -23,6 +23,7 @@ import {
   guardarVistaPedidos,
   leerVistaPedidos,
   vistaPermitida,
+  vistaPorDefecto,
   type PantallaConVista,
   type VistaPedidos,
 } from "@/lib/pedidos-vista";
@@ -87,7 +88,14 @@ export function VistaConmutable<T>({
   onVista,
   seleccion,
   accionFila,
+  agrupar = true,
 }: {
+  /**
+   * Agrupa Lista y Tarjetas por día (con su encabezado). Con `false` va una sola
+   * sección, sin encabezado, y el orden es el que traen `items` (la pantalla
+   * lo decide); la Tabla sigue ordenando por clic en sus columnas.
+   */
+  agrupar?: boolean;
   /** Controles extra junto al conmutador de vista (p. ej. un engranaje de opciones). */
   controles?: ReactNode;
   /**
@@ -99,7 +107,7 @@ export function VistaConmutable<T>({
   onVista?: (vista: VistaPedidos) => void;
   /**
    * Columna de casillas al inicio de la TABLA (con casilla maestra de las filas
-   * visibles). Sin esto no hay casillas.
+   * visibles) y casilla arriba a la izquierda de cada tarjeta. Sin esto no hay casillas.
    */
   seleccion?: {
     ids: ReadonlySet<string>;
@@ -155,10 +163,12 @@ export function VistaConmutable<T>({
   servidor?: PaginaServidor;
 }) {
   const permiteTarjetas = Boolean(tarjetas);
-  const [vista, setVista] = useState<VistaPedidos>("lista");
-  // La preferencia llega del navegador tras montar: el servidor siempre pinta
-  // la lista y no hay desajuste de hidratación. Una pantalla sin tarjetas
-  // ignora un «tarjetas» guardado y cae a la lista.
+  const [vista, setVista] = useState<VistaPedidos>(() =>
+    vistaPermitida(vistaPorDefecto(pantalla), permiteTarjetas)
+  );
+  // La preferencia llega del navegador tras montar; sin ella manda la vista por
+  // defecto de la pantalla (Inventario, tarjetas; el resto, la lista). Una
+  // pantalla sin tarjetas ignora un «tarjetas» guardado y cae a la lista.
   useEffect(() => {
     setVista(vistaPermitida(leerVistaPedidos(pantalla), permiteTarjetas));
   }, [pantalla, permiteTarjetas]);
@@ -187,13 +197,15 @@ export function VistaConmutable<T>({
     columnas.filter((c) => c.orden).map((c) => c.id)
   );
   const comparar = orden ? columnas.find((c) => c.id === orden.id)?.orden : undefined;
-  const gruposBase = agruparPorDia(items, instantDe, ahora);
-  // Sin orden elegido manda el de la pantalla (lo más reciente primero). Con
-  // él, la lista se ordena dentro de cada día y la tabla, de punta a punta.
+  // Sin orden elegido manda el de la pantalla (lo más reciente primero, o el
+  // que traigan los items sin agrupar). Con él, la lista se ordena dentro de
+  // cada día y la tabla, de punta a punta.
   const ordenados =
     orden && comparar
       ? ordenarPor(items, comparar, orden.dir)
-      : gruposBase.flatMap((g) => g.items);
+      : agrupar
+        ? agruparPorDia(items, instantDe, ahora).flatMap((g) => g.items)
+        : [...items];
   const corte = cortarPagina(ordenados, pagina);
   const filas = servidor ? items : corte.items;
   const paginaVisible = servidor ? servidor.pagina : corte.pagina;
@@ -207,9 +219,11 @@ export function VistaConmutable<T>({
     if (pagina > paginas) setPagina(paginas);
   }, [pagina, paginas, servidor]);
 
-  const grupos = agruparPorDia(filas, instantDe, ahora).map((g) =>
-    orden && comparar ? { ...g, items: ordenarPor(g.items, comparar, orden.dir) } : g
-  );
+  const grupos = agrupar
+    ? agruparPorDia(filas, instantDe, ahora).map((g) =>
+        orden && comparar ? { ...g, items: ordenarPor(g.items, comparar, orden.dir) } : g
+      )
+    : [{ clave: "todos", etiqueta: titulo, items: servidor ? [...filas] : filas }];
   const interactivo = Boolean(onAbrir);
 
   return (
@@ -219,7 +233,7 @@ export function VistaConmutable<T>({
           <kbd className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">/</kbd>
           para buscar
         </p>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {controles}
         <div role="group" aria-label="Vista del listado" className="inline-flex gap-0.5 rounded-full border bg-secondary p-[3px]">
           {opciones.map(([opcion, etiqueta, Icono]) => (
@@ -252,7 +266,7 @@ export function VistaConmutable<T>({
           <div className="w-fit min-w-full rounded-xl border bg-card [&>table>thead>tr>th:first-child]:rounded-tl-[11px] [&>table>thead>tr>th:last-child]:rounded-tr-[11px]">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">
-                {titulo}, {orden ? "ordenado por la columna elegida" : "del más reciente al más antiguo"}
+                {titulo}, {orden ? "ordenado por la columna elegida" : agrupar ? "del más reciente al más antiguo" : "en el orden elegido"}
               </caption>
               <thead className="sticky top-0 z-10 border-b bg-subtle text-[11.5px] uppercase tracking-wide text-text-3">
                 <tr>
@@ -378,17 +392,32 @@ export function VistaConmutable<T>({
           <div className="pb-1">
             {grupos.map((grupo) => (
               <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
-                <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
-                  <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
-                  <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
-                </div>
-                <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                {agrupar && (
+                  <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
+                    <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
+                    <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
+                  </div>
+                )}
+                <ul className="grid grid-cols-2 gap-3 min-[480px]:[grid-template-columns:repeat(auto-fill,minmax(208px,1fr))]">
                   {grupo.items.map((item) => {
                     const id = claveDe(item);
+                    // Sin relleno: la pantalla pinta la vista previa a sangre y
+                    // su propio relleno debajo.
                     const clases =
-                      "flex h-full min-h-[150px] flex-col rounded-xl border bg-card p-3.5 text-left";
+                      "flex h-full flex-col overflow-hidden rounded-xl border bg-card text-left";
                     return (
                       <li key={id} className="relative min-w-0">
+                        {seleccion && (
+                          <label className="absolute left-1.5 top-1.5 z-[1] grid h-9 w-9 cursor-pointer place-items-center rounded-md bg-card md:h-8 md:w-8">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 accent-primary"
+                              aria-label={seleccion.etiqueta(item)}
+                              checked={seleccion.ids.has(id)}
+                              onChange={() => seleccion.onAlternar(id)}
+                            />
+                          </label>
+                        )}
                         {accionFila && <span className="absolute right-1.5 top-1.5 z-[1]">{accionFila(item, "tarjeta")}</span>}
                         {interactivo ? (
                           <button
@@ -398,7 +427,7 @@ export function VistaConmutable<T>({
                             className={cn(
                               clases,
                               "w-full transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                              seleccionadoId === id && "border-primary"
+                              (seleccionadoId === id || seleccion?.ids.has(id)) && "border-primary"
                             )}
                           >
                             {tarjetas(item)}
@@ -417,10 +446,12 @@ export function VistaConmutable<T>({
           <div className="pb-1">
             {grupos.map((grupo) => (
               <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
-                <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
-                  <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
-                  <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
-                </div>
+                {agrupar && (
+                  <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
+                    <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
+                    <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
+                  </div>
+                )}
                 <ul className="flex flex-col gap-2">
                   {grupo.items.map((item) => {
                     const id = claveDe(item);

@@ -43,11 +43,13 @@ export function BarraListado({
   placeholder: string;
   valor: string;
   onCambio: (texto: string) => void;
-  filtros: readonly OpcionFiltro[];
-  filtro: string;
-  onFiltro: (valor: string) => void;
-  etiquetaFiltro: string;
-  conteo: { visibles: number; total: number };
+  /** Sin estas cuatro no hay `select` de filtro (Inventario filtra en su panel). */
+  filtros?: readonly OpcionFiltro[];
+  filtro?: string;
+  onFiltro?: (valor: string) => void;
+  etiquetaFiltro?: string;
+  /** Sin esto no hay contador «n de total» (Inventario lo muestra junto a sus chips). */
+  conteo?: { visibles: number; total: number };
   /** Filtro de fecha u otro control extra, junto al select de estado. */
   fecha?: ReactNode;
   className?: string;
@@ -124,20 +126,24 @@ export function BarraListado({
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
         {fecha}
-        <Select
-          aria-label={etiquetaFiltro}
-          value={filtro}
-          onChange={(e) => onFiltro(e.target.value)}
-          size="sm"
-          className="max-w-full"
-        >
-          {filtros.map((o) => (
-            <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
-          ))}
-        </Select>
-        <p role="status" aria-live="polite" className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
-          {conteo.visibles} de {conteo.total}
-        </p>
+        {filtros && onFiltro && (
+          <Select
+            aria-label={etiquetaFiltro}
+            value={filtro}
+            onChange={(e) => onFiltro(e.target.value)}
+            size="sm"
+            className="max-w-full"
+          >
+            {filtros.map((o) => (
+              <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
+            ))}
+          </Select>
+        )}
+        {conteo && (
+          <p role="status" aria-live="polite" className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
+            {conteo.visibles} de {conteo.total}
+          </p>
+        )}
       </div>
     </div>
   );

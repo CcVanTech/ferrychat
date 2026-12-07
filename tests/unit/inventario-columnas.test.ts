@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CLAVE_COLUMNAS_INVENTARIO, COLUMNAS_INVENTARIO_POR_DEFECTO, alternarColumna,
-  guardarColumnasEn, leerColumnasEn, normalizarColumnas,
+  COLUMNAS_INVENTARIO, guardarColumnasEn, leerColumnasEn, normalizarColumnas,
 } from "@/lib/inventario-columnas";
 
 function almacenCon(valor: string | null) {
@@ -47,5 +47,38 @@ describe("inventario — columnas visibles", () => {
     expect(alternarColumna(["sku", "precio"], "iva")).toEqual(["sku", "precio", "iva"]);
     expect(alternarColumna(["sku", "precio"], "sku")).toEqual(["precio"]);
     expect(alternarColumna(["precio"], "precio")).toEqual(["precio"]);
+  });
+
+  it("la vista previa es la primera columna y viene visible por defecto", () => {
+    expect(COLUMNAS_INVENTARIO[0].id).toBe("vista");
+    expect(COLUMNAS_INVENTARIO[0].titulo).toBe("Vista previa");
+    expect(COLUMNAS_INVENTARIO_POR_DEFECTO[0]).toBe("vista");
+  });
+
+  it("una preferencia anterior (lista sin versión) que no conoce la vista previa la muestra", () => {
+    const v = leerColumnasEn(almacenCon(JSON.stringify(["sku", "producto", "precio"])));
+    expect(v).toEqual(["vista", "sku", "producto", "precio"]);
+  });
+
+  it("una preferencia anterior con la tabla por defecto vieja gana la vista previa y conserva el resto", () => {
+    const vieja = ["sku", "producto", "existencia", "minimo", "estado", "precio", "actualizado"];
+    expect(leerColumnasEn(almacenCon(JSON.stringify(vieja)))).toEqual(["vista", ...vieja]);
+  });
+
+  it("la vista previa que se oculta a propósito se queda oculta al guardar y releer", () => {
+    const a = almacenCon(null);
+    guardarColumnasEn(a, ["sku", "precio"]);
+    expect(leerColumnasEn(a)).toEqual(["sku", "precio"]);
+    expect(JSON.parse(a.datos.get(CLAVE_COLUMNAS_INVENTARIO)!)).toEqual({ v: 2, columnas: ["sku", "precio"] });
+  });
+
+  it("el formato nuevo con valores inválidos cae al por defecto", () => {
+    for (const crudo of ['{"v":2,"columnas":[]}', '{"v":2}', '{"v":3,"columnas":["sku"]}']) {
+      expect(leerColumnasEn(almacenCon(crudo))).toEqual([...COLUMNAS_INVENTARIO_POR_DEFECTO]);
+    }
+  });
+
+  it("alternar la vista previa la deja en su lugar canónico", () => {
+    expect(alternarColumna(["sku", "precio"], "vista")).toEqual(["vista", "sku", "precio"]);
   });
 });

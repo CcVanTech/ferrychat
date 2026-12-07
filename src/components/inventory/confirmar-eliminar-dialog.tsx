@@ -110,7 +110,7 @@ export function ConfirmarEliminarDialog({
             <p className="mt-2 text-sm text-text-2">
               {unico
                 ? "Si el artículo no tiene movimientos ni pedidos se borra definitivamente. Si los tiene, se desactiva y conserva su historial."
-                : `Se eliminarán ${articulos.length} artículos sin historial; los que tengan movimientos o pedidos se desactivarán en su lugar.`}
+                : "Los artículos que no tengan movimientos ni pedidos se eliminarán definitivamente; los que sí los tengan se desactivarán y conservarán su historial."}
             </p>
             <div ref={acciones} className="mt-5 flex justify-end gap-2">
               <Button size="sm" variant="outline" disabled={ocupado} onClick={onCerrar}>Cancelar</Button>

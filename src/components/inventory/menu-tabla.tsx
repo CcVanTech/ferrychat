@@ -19,6 +19,7 @@ const ICONO = "h-4 w-4 shrink-0 text-text-3";
 
 export function MenuTabla({
   esTabla,
+  permiteSeleccion = esTabla,
   columnas,
   onColumna,
   seleccionMultiple,
@@ -26,6 +27,8 @@ export function MenuTabla({
   onRecargar,
 }: {
   esTabla: boolean;
+  /** La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla. */
+  permiteSeleccion?: boolean;
   columnas: readonly ColumnaInventarioId[];
   onColumna: (id: ColumnaInventarioId) => void;
   seleccionMultiple: boolean;
@@ -96,16 +99,18 @@ export function MenuTabla({
           )}
           <SeparadorMenu />
           <button type="button" role="menuitemcheckbox" aria-checked={seleccionMultiple}
-            aria-disabled={!esTabla} title={esTabla ? undefined : "Solo en la vista Tabla"}
-            className={cn(ITEM_MENU, "gap-2.5", !esTabla && "opacity-50")}
-            onClick={() => { if (!esTabla) return; cerrar(); onSeleccionMultiple(!seleccionMultiple); }}>
+            aria-disabled={!permiteSeleccion} title={permiteSeleccion ? undefined : "Solo en las vistas Tabla y Tarjetas"}
+            className={cn(ITEM_MENU, "gap-2.5", !permiteSeleccion && "opacity-50")}
+            onClick={() => { if (!permiteSeleccion) return; cerrar(); onSeleccionMultiple(!seleccionMultiple); }}>
             <ListChecks className={ICONO} strokeWidth={1.8} aria-hidden />
             <span className="flex-1">Selección múltiple</span>
             {seleccionMultiple && <Check className="h-4 w-4 shrink-0 text-brand" aria-hidden />}
           </button>
-          {!esTabla && (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Columnas y selección múltiple solo aplican a la vista Tabla.</p>
-          )}
+          {!permiteSeleccion ? (
+            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas solo aplican a la vista Tabla; la selección múltiple, a Tabla y Tarjetas.</p>
+          ) : !esTabla ? (
+            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas solo aplican a la vista Tabla.</p>
+          ) : null}
         </MenuFlotante>
       )}
     </>

@@ -6,6 +6,7 @@ import { Check, ChevronRight, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 
 export type ArticuloElegible = {
   id: string;
@@ -217,6 +218,7 @@ export function SelectorArticulo({
                       key={item.id}
                       className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-text-3"
                     >
+                      <MiniaturaArticulo nombre={item.name} tamano="xs" className="opacity-70" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{item.name}</span>
                         <span className="block truncate font-mono text-[11px] text-text-4">
@@ -276,6 +278,7 @@ export function SelectorArticulo({
                       {marcado && <Check className="h-3 w-3" strokeWidth={3} />}
                     </span>
                   )}
+                  <MiniaturaArticulo nombre={item.name} tamano="xs" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-foreground">{item.name}</span>
                     <span className="block truncate font-mono text-[11px] text-text-3">{item.sku}</span>

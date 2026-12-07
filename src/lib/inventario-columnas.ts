@@ -8,6 +8,7 @@
  */
 
 export const COLUMNAS_INVENTARIO = [
+  { id: "vista", titulo: "Vista previa" },
   { id: "sku", titulo: "SKU" },
   { id: "producto", titulo: "Producto" },
   { id: "existencia", titulo: "Existencia" },
@@ -21,6 +22,17 @@ export const COLUMNAS_INVENTARIO = [
 export type ColumnaInventarioId = (typeof COLUMNAS_INVENTARIO)[number]["id"];
 
 export const CLAVE_COLUMNAS_INVENTARIO = "ferrychat-inventario-columnas";
+
+/**
+ * Columnas que llegaron después de que alguien guardara su preferencia. Una
+ * preferencia guardada sin ellas no las conoce: se muestran (nadie las pudo
+ * ocultar a propósito). Al volver a guardar, la preferencia ya las incluye o
+ * las excluye de forma explícita.
+ */
+export const COLUMNAS_NUEVAS_DESDE_PREFERENCIA_ANTERIOR: readonly ColumnaInventarioId[] = ["vista"];
+
+/** Formato guardado: `{ v, columnas }`. La versión 1 era una lista sin más. */
+const VERSION_PREFERENCIA = 2;
 
 /** IVA es opcional: arranca oculta. */
 export const COLUMNAS_INVENTARIO_POR_DEFECTO: readonly ColumnaInventarioId[] =
@@ -55,7 +67,19 @@ export function leerColumnasEn(almacen: Almacen): ColumnaInventarioId[] {
   try {
     const crudo = almacen.getItem(CLAVE_COLUMNAS_INVENTARIO);
     if (!crudo) return [...COLUMNAS_INVENTARIO_POR_DEFECTO];
-    return normalizarColumnas(JSON.parse(crudo) as unknown);
+    const parsed = JSON.parse(crudo) as unknown;
+    if (Array.isArray(parsed)) {
+      // Preferencia anterior: sin versión. Lo que no conocía se muestra.
+      const base = normalizarColumnas(parsed);
+      const habiaValidas = parsed.some((v) => typeof v === "string" && IDS.has(v));
+      return habiaValidas
+        ? normalizarColumnas([...base, ...COLUMNAS_NUEVAS_DESDE_PREFERENCIA_ANTERIOR])
+        : base;
+    }
+    if (typeof parsed === "object" && parsed !== null && (parsed as { v?: unknown }).v === VERSION_PREFERENCIA) {
+      return normalizarColumnas((parsed as { columnas?: unknown }).columnas);
+    }
+    return [...COLUMNAS_INVENTARIO_POR_DEFECTO];
   } catch {
     return [...COLUMNAS_INVENTARIO_POR_DEFECTO];
   }
@@ -64,7 +88,7 @@ export function leerColumnasEn(almacen: Almacen): ColumnaInventarioId[] {
 /** Pura (almacén inyectado). Un fallo no rompe la pantalla. */
 export function guardarColumnasEn(almacen: Almacen, visibles: readonly ColumnaInventarioId[]): void {
   try {
-    almacen.setItem(CLAVE_COLUMNAS_INVENTARIO, JSON.stringify(normalizarColumnas(visibles)));
+    almacen.setItem(CLAVE_COLUMNAS_INVENTARIO, JSON.stringify({ v: VERSION_PREFERENCIA, columnas: normalizarColumnas(visibles) }));
   } catch {
     // Sin almacenamiento: la preferencia vive solo en esta pestaña.
   }
