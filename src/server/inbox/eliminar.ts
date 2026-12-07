@@ -40,7 +40,9 @@ export type ResultadoEliminar =
       conversaciones: ConversacionEliminada[];
     }
   | { ok: false; motivo: "no_encontrada" }
-  | { ok: false; motivo: "cita_pendiente"; cuando: Date };
+  | { ok: false; motivo: "cita_pendiente"; cuando: Date }
+  /** Los pedidos se conservan por contabilidad: no se borra a la persona. */
+  | { ok: false; motivo: "contacto_con_pedidos"; pedidos: number };
 
 export async function eliminarConversacion(
   organizationId: string,
@@ -49,6 +51,7 @@ export async function eliminarConversacion(
 ): Promise<ResultadoEliminar> {
   const db = getDb();
   const archivos: string[] = [];
+  let contactoId: string | null = null;
 
   const resultado = await db.transaction(async (tx): Promise<ResultadoEliminar> => {
     const [org] = await tx
@@ -86,6 +89,7 @@ export async function eliminarConversacion(
     // existe. Sus corridas se limpian desde el Laboratorio.
     if (!fila || fila.conversation.isTest) return { ok: false, motivo: "no_encontrada" };
     const { contact } = fila;
+    contactoId = contact.id;
     const todoElContacto = alcance === "contacto";
 
     const conversaciones = todoElContacto
@@ -129,6 +133,23 @@ export async function eliminarConversacion(
       .orderBy(schema.booking.scheduledAt)
       .limit(1);
     if (cita) return { ok: false, motivo: "cita_pendiente", cuando: cita.cuando };
+
+    // Los pedidos se conservan por contabilidad (customer_order.contact_id es
+    // RESTRICT): borrar a la persona fallaría con 23503. Se avisa antes, con
+    // un motivo claro; el hilo solo sí se puede eliminar.
+    if (todoElContacto) {
+      const [{ total } = { total: 0 }] = await tx
+        .select({ total: sql<number>`count(*)::int` })
+        .from(schema.customerOrder)
+        .where(
+          scoped(
+            schema.customerOrder.organizationId,
+            organizationId,
+            eq(schema.customerOrder.contactId, contact.id)
+          )
+        );
+      if (total > 0) return { ok: false, motivo: "contacto_con_pedidos", pedidos: total };
+    }
 
     // Los adjuntos se anotan ANTES de borrar: después ya no hay mensaje que
     // diga cuáles eran.
@@ -225,6 +246,26 @@ export async function eliminarConversacion(
         .filter((c) => !c.isTest)
         .map((c) => ({ id: c.id, channel: c.channel })),
     };
+  }).catch(async (error: unknown): Promise<ResultadoEliminar> => {
+    // Red de seguridad ante una carrera: entró un pedido entre la comprobación
+    // y el borrado. La transacción ya se revirtió; no se perdió nada.
+    const code =
+      (error as { code?: string })?.code ??
+      (error as { cause?: { code?: string } })?.cause?.code;
+    if (code === "23503" && alcance === "contacto") {
+      const [{ total } = { total: 1 }] = await db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(schema.customerOrder)
+        .where(
+          scoped(
+            schema.customerOrder.organizationId,
+            organizationId,
+            eq(schema.customerOrder.contactId, contactoId ?? "")
+          )
+        );
+      return { ok: false, motivo: "contacto_con_pedidos", pedidos: Math.max(total, 1) };
+    }
+    throw error;
   });
 
   // Los archivos, DESPUÉS del commit: si la transacción se revierte, las

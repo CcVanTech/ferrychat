@@ -76,6 +76,14 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
         `Tiene una cita agendada para el ${FECHA_DE_CITA.format(resultado.cuando)}. Cancélala en Citas antes de eliminar.`
       );
     }
+    if (resultado.motivo === "contacto_con_pedidos") {
+      const n = resultado.pedidos;
+      return apiError(
+        409,
+        "contacto_con_pedidos",
+        `Esta persona tiene ${n} ${n === 1 ? "pedido registrado" : "pedidos registrados"} que se conservan por contabilidad, así que no se puede eliminar el contacto completo. Puedes eliminar solo la conversación: el contacto y sus pedidos permanecen.`
+      );
+    }
     return apiError(404, "not_found", "Conversación no encontrada");
   }
 
