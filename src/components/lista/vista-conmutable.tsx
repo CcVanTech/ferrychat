@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -82,7 +82,31 @@ export function VistaConmutable<T>({
   sustantivo,
   reinicio,
   servidor,
+  controles,
+  onVista,
+  seleccion,
+  accionFila,
 }: {
+  /** Controles extra junto al conmutador de vista (p. ej. un engranaje de opciones). */
+  controles?: ReactNode;
+  /** Avisa la vista activa (la de la preferencia guardada incluida). */
+  onVista?: (vista: VistaPedidos) => void;
+  /**
+   * Columna de casillas al inicio de la TABLA (con casilla maestra de las filas
+   * visibles). Sin esto no hay casillas.
+   */
+  seleccion?: {
+    ids: ReadonlySet<string>;
+    /** Nombre accesible de la casilla de una fila: «Seleccionar Cable». */
+    etiqueta: (item: T) => string;
+    onAlternar: (id: string) => void;
+    onVarios: (ids: string[], marcar: boolean) => void;
+  };
+  /**
+   * «⋯» por fila: columna final en la tabla y botón superpuesto (fuera del
+   * botón de la fila) en Lista y Tarjetas; la pantalla reserva el hueco en su contenido.
+   */
+  accionFila?: (item: T, variante: "tabla" | "lista" | "tarjeta") => ReactNode;
   pantalla: PantallaConVista;
   items: readonly T[];
   claveDe: (item: T) => string;
@@ -132,6 +156,10 @@ export function VistaConmutable<T>({
   useEffect(() => {
     setVista(vistaPermitida(leerVistaPedidos(pantalla), permiteTarjetas));
   }, [pantalla, permiteTarjetas]);
+
+  const avisarVista = useRef(onVista);
+  avisarVista.current = onVista;
+  useEffect(() => { avisarVista.current?.(vista); }, [vista]);
 
   function cambiar(siguiente: VistaPedidos) {
     setVista(siguiente);
@@ -185,7 +213,9 @@ export function VistaConmutable<T>({
           <kbd className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">/</kbd>
           para buscar
         </p>
-        <div role="group" aria-label="Vista del listado" className="ml-auto inline-flex gap-0.5 rounded-full border bg-secondary p-[3px]">
+        <div className="ml-auto flex items-center gap-2">
+        {controles}
+        <div role="group" aria-label="Vista del listado" className="inline-flex gap-0.5 rounded-full border bg-secondary p-[3px]">
           {opciones.map(([opcion, etiqueta, Icono]) => (
             <button
               key={opcion}
@@ -206,6 +236,7 @@ export function VistaConmutable<T>({
             </button>
           ))}
         </div>
+        </div>
       </div>
       {barra && <div className="shrink-0 bg-background pb-2.5 pt-2">{barra}</div>}
       <div className="min-h-0 flex-1 overflow-auto">
@@ -219,6 +250,15 @@ export function VistaConmutable<T>({
               </caption>
               <thead className="sticky top-0 z-10 border-b bg-subtle text-[11.5px] uppercase tracking-wide text-text-3">
                 <tr>
+                  {seleccion && (
+                    <th scope="col" className="w-10 px-2 py-1">
+                      <CasillaMaestra
+                        marcadas={filas.filter((i) => seleccion.ids.has(claveDe(i))).length}
+                        total={filas.length}
+                        onCambio={(marcar) => seleccion.onVarios(filas.map(claveDe), marcar)}
+                      />
+                    </th>
+                  )}
                   {columnas.map((c) => (
                     <th
                       key={c.id}
@@ -253,6 +293,7 @@ export function VistaConmutable<T>({
                       )}
                     </th>
                   ))}
+                  {accionFila && <th scope="col" className="w-12 px-2 py-2.5"><span className="sr-only">Acciones</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -269,9 +310,23 @@ export function VistaConmutable<T>({
                       className={cn(
                         "border-b last:border-0",
                         interactivo && "cursor-pointer hover:bg-accent",
-                        interactivo && seleccionadoId === id && "bg-accent"
+                        interactivo && seleccionadoId === id && "bg-accent",
+                        seleccion?.ids.has(id) && "bg-accent"
                       )}
                     >
+                      {seleccion && (
+                        <td className="w-10 px-2 py-1 align-middle" onClick={(e) => e.stopPropagation()}>
+                          <label className="grid h-9 w-9 cursor-pointer place-items-center md:h-8 md:w-8">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 accent-primary"
+                              aria-label={seleccion.etiqueta(item)}
+                              checked={seleccion.ids.has(id)}
+                              onChange={() => seleccion.onAlternar(id)}
+                            />
+                          </label>
+                        </td>
+                      )}
                       {columnas.map((c) => (
                         <td
                           key={c.id}
@@ -297,6 +352,11 @@ export function VistaConmutable<T>({
                           )}
                         </td>
                       ))}
+                      {accionFila && (
+                        <td className="w-12 px-2 py-1 text-right align-middle" onClick={(e) => e.stopPropagation()}>
+                          {accionFila(item, "tabla")}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -317,7 +377,8 @@ export function VistaConmutable<T>({
                     const clases =
                       "flex h-full min-h-[150px] flex-col rounded-xl border bg-card p-3.5 text-left";
                     return (
-                      <li key={id} className="min-w-0">
+                      <li key={id} className="relative min-w-0">
+                        {accionFila && <span className="absolute right-1.5 top-1.5 z-[1]">{accionFila(item, "tarjeta")}</span>}
                         {interactivo ? (
                           <button
                             type="button"
@@ -355,7 +416,8 @@ export function VistaConmutable<T>({
                     const clases =
                       "flex w-full flex-wrap items-center gap-x-3.5 gap-y-0.5 rounded-xl border bg-card px-3.5 py-3 text-left";
                     return (
-                      <li key={id}>
+                      <li key={id} className="relative">
+                        {accionFila && <span className="absolute right-1.5 top-1/2 z-[1] -translate-y-1/2">{accionFila(item, "lista")}</span>}
                         {interactivo ? (
                           <button
                             type="button"
@@ -364,6 +426,7 @@ export function VistaConmutable<T>({
                             className={cn(
                               clases,
                               "transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+                              accionFila && "pr-12",
                               seleccionadoId === id && "border-primary"
                             )}
                           >
@@ -394,5 +457,30 @@ export function VistaConmutable<T>({
         className="shrink-0 bg-background"
       />
     </div>
+  );
+}
+
+/** Casilla del encabezado: marca o desmarca todas las filas visibles; indeterminada si hay algunas. */
+function CasillaMaestra({
+  marcadas,
+  total,
+  onCambio,
+}: {
+  marcadas: number;
+  total: number;
+  onCambio: (marcar: boolean) => void;
+}) {
+  const todas = total > 0 && marcadas === total;
+  return (
+    <label className="grid h-9 w-9 cursor-pointer place-items-center md:h-8 md:w-8">
+      <input
+        type="checkbox"
+        className="h-4 w-4 accent-primary"
+        aria-label="Seleccionar todos los visibles"
+        checked={todas}
+        ref={(el) => { if (el) el.indeterminate = marcadas > 0 && !todas; }}
+        onChange={() => onCambio(!todas)}
+      />
+    </label>
   );
 }

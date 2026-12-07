@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownUp, Download, Package, Plus, Search, Upload } from "lucide-react";
+import { ArrowDownUp, Download, Package, Pencil, Plus, Search, Upload } from "lucide-react";
 import {
   MODOS_AJUSTE, MOTIVOS_AJUSTE, calcularAjuste, motivoParaEnviar, motivoPorDefecto,
   textoBoton, textoVistaPrevia, type ModoAjuste,
@@ -23,11 +23,21 @@ import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
 import { CrearArticuloDialog } from "@/components/inventory/crear-articulo-dialog";
-import { EditarPrecioMinimo } from "@/components/inventory/editar-precio-minimo";
-import { MenuArticulo } from "@/components/inventory/menu-articulo";
+import { DatosArticulo } from "@/components/inventory/editar-articulo-inline";
+import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
+import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
+import { MenuFila } from "@/components/inventory/menu-fila";
+import { MenuTabla } from "@/components/inventory/menu-tabla";
+import { fijarActivo } from "@/components/inventory/acciones-articulo";
 import { MovimientosGlobal, TrazabilidadArticulo } from "@/components/inventory/movimientos";
 import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
-import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
+import { guardarFiltroFecha, leerFiltroFecha, type VistaPedidos } from "@/lib/pedidos-vista";
+import {
+  alternarColumna, guardarColumnas, leerColumnas, COLUMNAS_INVENTARIO_POR_DEFECTO,
+  type ColumnaInventarioId,
+} from "@/lib/inventario-columnas";
+import { nombreArchivoConFecha } from "@/lib/inventario-csv";
+import { csvDeSeleccion, resumenDesactivacion } from "@/lib/inventario-seleccion";
 
 type Articulo = {
   id: string; sku: string; name: string; unit: string; priceMinor: number;
@@ -83,6 +93,15 @@ export function InventoryClient({ currency }: { currency: string }) {
   const [mensajeAjuste, setMensajeAjuste] = useState("");
   const [tocado, setTocado] = useState(false);
   const cantidadRef = useRef<HTMLInputElement>(null);
+  const [columnasVis, setColumnasVis] = useState<ColumnaInventarioId[]>([...COLUMNAS_INVENTARIO_POR_DEFECTO]);
+  const [vista, setVista] = useState<VistaPedidos>("lista");
+  const [seleccionMultiple, setSeleccionMultiple] = useState(false);
+  const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
+  const [loteOcupado, setLoteOcupado] = useState(false);
+  const [eliminando, setEliminando] = useState<ArticuloAEliminar[] | null>(null);
+  const [editando, setEditando] = useState(false);
+  // Lo que pidió el «⋯» de una fila para el cajón: editar o ajustar existencia.
+  const [intencion, setIntencion] = useState<{ id: string; tipo: "editar" | "ajustar" } | null>(null);
   const { id: selectedId, abrir, cerrar, retorno } = useDetalleHash("articulo");
 
   function reiniciarAjuste(siguiente: ModoAjuste = "agregar") {
@@ -112,7 +131,9 @@ export function InventoryClient({ currency }: { currency: string }) {
   useEffect(() => { void load(); }, [load]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
   useEffect(() => { setFecha(leerFiltroFecha("inventario")); }, []);
-  useEffect(() => { reiniciarAjuste(); setMensajeAjuste(""); }, [selectedId]);
+  useEffect(() => { reiniciarAjuste(); setMensajeAjuste(""); setEditando(false); }, [selectedId]);
+  // Las columnas elegidas son del navegador: llegan tras montar.
+  useEffect(() => { setColumnasVis(leerColumnas()); }, []);
   // La pestaña vive en la URL (`?vista=movimientos`) y se lee tras montar.
   useEffect(() => {
     setPestana(new URL(window.location.href).searchParams.get("vista") === "movimientos" ? "movimientos" : "articulos");
@@ -132,26 +153,77 @@ export function InventoryClient({ currency }: { currency: string }) {
   }
 
   function precioGuardado() {
+    setEditando(false);
     setFeedback("Precio, IVA y mínimo actualizados.");
     void load();
   }
 
-  /** Lleva el foco a la sección «Editar artículo» del cajón; no cambia nada más. */
-  function irAEditar() {
-    const seccion = document.getElementById("editar-articulo");
-    seccion?.scrollIntoView({ block: "start", behavior: "smooth" });
-    seccion?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+  /** Abre el cajón del artículo; el foco vuelve al botón de su fila al cerrar. */
+  function abrirArticulo(id: string, intento: "editar" | "ajustar" | null) {
+    const disparador = document.querySelector<HTMLElement>(`[data-detalle-id="${CSS.escape(id)}"]`);
+    abrir(id, disparador);
+    if (intento) setIntencion({ id, tipo: intento });
   }
 
-  function articuloEliminado() {
-    cerrar();
-    setFeedback("Artículo eliminado.");
+  async function alternarActivo(item: Articulo) {
+    const activar = !item.active;
+    const ok = await fijarActivo(item.id, activar);
+    setFeedback(ok
+      ? (activar ? "Artículo reactivado." : "Artículo desactivado.")
+      : "No se pudo actualizar el artículo. Intenta de nuevo.");
+    if (ok) void load();
+  }
+
+  function eliminacionTerminada(mensaje: string) {
+    const ids = new Set((eliminando ?? []).map((a) => a.id));
+    setEliminando(null);
+    if (selectedId && ids.has(selectedId)) cerrar();
+    setSeleccion(new Set());
+    setFeedback(mensaje);
     void load();
   }
 
-  function articuloDesactivado() {
-    setFeedback("Artículo desactivado.");
+  async function desactivarSeleccion() {
+    setLoteOcupado(true);
+    const resultados = await Promise.allSettled([...seleccion].map((id) => fijarActivo(id, false)));
+    setLoteOcupado(false);
+    setFeedback(`${resumenDesactivacion(resultados.map((r) => r.status === "fulfilled" && r.value))}`);
+    setSeleccion(new Set());
     void load();
+  }
+
+  function exportarSeleccion() {
+    const csv = csvDeSeleccion(items, seleccion);
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const enlace = document.createElement("a");
+    enlace.href = url;
+    enlace.download = nombreArchivoConFecha("inventario-seleccion");
+    document.body.append(enlace);
+    enlace.click();
+    enlace.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function alternarSeleccion(id: string) {
+    setSeleccion((prev) => {
+      const siguiente = new Set(prev);
+      if (!siguiente.delete(id)) siguiente.add(id);
+      return siguiente;
+    });
+  }
+
+  function seleccionarVarios(ids: string[], marcar: boolean) {
+    setSeleccion((prev) => {
+      const siguiente = new Set(prev);
+      for (const id of ids) { if (marcar) siguiente.add(id); else siguiente.delete(id); }
+      return siguiente;
+    });
+  }
+
+  function alternarColumnaVisible(id: ColumnaInventarioId) {
+    const siguiente = alternarColumna(columnasVis, id);
+    setColumnasVis(siguiente);
+    guardarColumnas(siguiente);
   }
 
   async function adjust(item: Articulo) {
@@ -206,7 +278,29 @@ export function InventoryClient({ currency }: { currency: string }) {
   const seleccionado = items.find((i) => i.id === selectedId) ?? null;
   const ahora = new Date();
 
-  const columnas: ColumnaVista<Articulo>[] = [
+  // Cambiar de pestaña, filtro, búsqueda, fecha o vista descarta la selección.
+  useEffect(() => { setSeleccion(new Set()); }, [pestana, texto, filtro, fecha, vista]);
+  // Lo que ya no existe (eliminado, otra carga) no cuenta como seleccionado.
+  useEffect(() => {
+    setSeleccion((prev) => {
+      if (prev.size === 0) return prev;
+      const vivos = new Set(items.filter((i) => prev.has(i.id)).map((i) => i.id));
+      return vivos.size === prev.size ? prev : vivos;
+    });
+  }, [items]);
+
+  // Lo que pidió el «⋯» de la fila una vez abierto el cajón.
+  useEffect(() => {
+    if (!intencion || intencion.id !== selectedId || !seleccionado) return;
+    setIntencion(null);
+    if (intencion.tipo === "editar") { setEditando(true); return; }
+    requestAnimationFrame(() => {
+      document.getElementById("ajustar-existencia")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      cantidadRef.current?.focus({ preventScroll: true });
+    });
+  }, [intencion, selectedId, seleccionado]);
+
+  const todasLasColumnas: ColumnaVista<Articulo>[] = [
     // El SKU no se parte en guiones (CAB-12-100 entero): la columna toma el ancho del código.
     { id: "sku", titulo: "SKU", orden: (a, b) => compararTexto(a.sku, b.sku), celda: (i) => <span className="whitespace-nowrap font-mono text-xs">{i.sku}</span> },
     { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => <span className="text-foreground">{i.name}</span> },
@@ -214,6 +308,7 @@ export function InventoryClient({ currency }: { currency: string }) {
     { id: "minimo", titulo: "Mínimo", alinear: "derecha", orden: (a, b) => compararNumero(a.minimumStock, b.minimumStock), celda: (i) => <span className="text-text-2">{i.minimumStock}</span> },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararNumero(RANGO_ESTADO[estadoDeStock(a)], RANGO_ESTADO[estadoDeStock(b)]), celda: (i) => <BadgeStock estado={estadoDeStock(i)} /> },
     { id: "precio", titulo: "Precio", alinear: "derecha", orden: (a, b) => compararNumero(a.priceMinor, b.priceMinor), celda: (i) => <span>{formatMoneyCents(i.priceMinor, currency)}</span> },
+    { id: "iva", titulo: "IVA", alinear: "derecha", orden: (a, b) => compararNumero(a.taxRateBps ?? -1, b.taxRateBps ?? -1), celda: (i) => <span className="text-text-2">{i.taxRateBps === null ? "—" : `${i.taxRateBps / 100} %`}</span> },
     {
       id: "actualizado", titulo: "Actualizado", orden: (a, b) => compararInstante(a.updatedAt, b.updatedAt),
       celda: (i) => (
@@ -224,6 +319,11 @@ export function InventoryClient({ currency }: { currency: string }) {
       ),
     },
   ];
+
+  const columnas = todasLasColumnas.filter((c) => (columnasVis as readonly string[]).includes(c.id));
+  // El botón que abre el detalle va en el SKU; sin él, en la primera columna visible.
+  const idColumna = columnas.some((c) => c.id === "sku") ? "sku" : columnas[0]?.id;
+  const conSeleccion = seleccionMultiple && vista === "tabla";
 
   const vacio = items.length === 0 ? (
     <EmptyState icon={Package} title={cargado ? "Todavía no hay artículos" : "Cargando inventario…"}
@@ -295,24 +395,64 @@ export function InventoryClient({ currency }: { currency: string }) {
           claveDe={(i) => i.id}
           instantDe={(i) => i.updatedAt}
           columnas={columnas}
-          idColumna="sku"
+          idColumna={idColumna}
           seleccionadoId={selectedId}
           onAbrir={abrir}
+          onVista={setVista}
+          controles={
+            <MenuTabla
+              esTabla={vista === "tabla"}
+              columnas={columnasVis}
+              onColumna={alternarColumnaVisible}
+              seleccionMultiple={seleccionMultiple}
+              onSeleccionMultiple={(activa) => { setSeleccionMultiple(activa); setSeleccion(new Set()); }}
+              onRecargar={() => { void load(); }}
+            />
+          }
+          seleccion={conSeleccion ? {
+            ids: seleccion,
+            etiqueta: (i) => `Seleccionar ${i.name}`,
+            onAlternar: alternarSeleccion,
+            onVarios: seleccionarVarios,
+          } : undefined}
+          accionFila={(i, variante) => (
+            <MenuFila
+              nombre={i.name}
+              activo={i.active}
+              className={variante === "tabla" ? undefined : "bg-card"}
+              onEditar={() => abrirArticulo(i.id, "editar")}
+              onAjustar={() => abrirArticulo(i.id, "ajustar")}
+              onAlternarActivo={() => void alternarActivo(i)}
+              onEliminar={() => setEliminando([{ id: i.id, name: i.name }])}
+            />
+          )}
           vacio={vacio}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
           reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}`}
           barra={
-            <BarraListado
-              placeholder="Buscar por SKU o producto"
-              valor={texto}
-              onCambio={setTexto}
-              filtros={FILTROS}
-              filtro={filtro}
-              onFiltro={setFiltro}
-              etiquetaFiltro="Filtrar por estado de stock"
-              conteo={{ visibles: visibles.length, total: items.length }}
-              fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
-            />
+            <>
+              <BarraListado
+                placeholder="Buscar por SKU o producto"
+                valor={texto}
+                onCambio={setTexto}
+                filtros={FILTROS}
+                filtro={filtro}
+                onFiltro={setFiltro}
+                etiquetaFiltro="Filtrar por estado de stock"
+                conteo={{ visibles: visibles.length, total: items.length }}
+                fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
+              />
+              {conSeleccion && seleccion.size > 0 && (
+                <BarraSeleccion
+                  cantidad={seleccion.size}
+                  ocupado={loteOcupado}
+                  onDesactivar={() => void desactivarSeleccion()}
+                  onExportar={exportarSeleccion}
+                  onEliminar={() => setEliminando(items.filter((i) => seleccion.has(i.id)).map((i) => ({ id: i.id, name: i.name })))}
+                  onCancelar={() => setSeleccion(new Set())}
+                />
+              )}
+            </>
           }
           fila={(i) => (
             <>
@@ -330,7 +470,7 @@ export function InventoryClient({ currency }: { currency: string }) {
           )}
           tarjetas={(i) => (
             <div className="flex h-full w-full flex-col gap-2">
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-2 pr-8">
                 <span className="line-clamp-2 min-w-0 text-sm font-semibold text-foreground">{i.name}</span>
                 <span className="shrink-0"><BadgeStock estado={estadoDeStock(i)} /></span>
               </div>
@@ -353,32 +493,34 @@ export function InventoryClient({ currency }: { currency: string }) {
         titulo={seleccionado ? <>{seleccionado.name}{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <StatusChip tono="neutral">Inactivo</StatusChip>}</> : "Artículo"}
         onCerrar={cerrar}
         retorno={retorno}
-        acciones={seleccionado && (
-          <MenuArticulo
-            key={seleccionado.id}
-            articulo={{ id: seleccionado.id, name: seleccionado.name }}
-            onEditar={irAEditar}
-            onEliminado={articuloEliminado}
-            onDesactivado={articuloDesactivado}
-          />
+        acciones={seleccionado && !editando && (
+          <button
+            type="button"
+            aria-label="Editar artículo"
+            onClick={() => setEditando(true)}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-md border bg-background text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
+          >
+            <Pencil className="h-4 w-4" aria-hidden />
+          </button>
         )}
       >
         {!seleccionado ? (
           <p className="text-sm text-text-3">{cargado ? "No se encontró el artículo." : "Cargando artículo…"}</p>
         ) : (
           <article>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-              <div><dt className="kicker">SKU</dt><dd className="mt-0.5 break-all font-mono text-xs font-semibold text-foreground">{seleccionado.sku}</dd></div>
-              <div><dt className="kicker">Precio</dt><dd className="mt-0.5 font-semibold text-foreground">{formatMoneyCents(seleccionado.priceMinor, currency)}</dd></div>
-              <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{seleccionado.stock} {seleccionado.unit}</dd></div>
-              <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{seleccionado.minimumStock}</dd></div>
-              <div className="col-span-2"><dt className="kicker">Actualizado</dt><dd className="mt-0.5 text-text-2"><time dateTime={seleccionado.updatedAt}>{fechaYHoraDePedido(seleccionado.updatedAt, ahora)}</time></dd></div>
-            </dl>
-            <section id="editar-articulo" className="mt-4 border-t pt-3">
-              <h3 className="mb-2 kicker">Editar artículo</h3>
-              <EditarPrecioMinimo key={seleccionado.id} item={seleccionado} currency={currency} onGuardado={precioGuardado} />
-            </section>
-            <section className="mt-4 border-t pt-3">
+            <DatosArticulo
+              key={seleccionado.id}
+              item={seleccionado}
+              currency={currency}
+              editando={editando}
+              onCancelar={() => setEditando(false)}
+              onGuardado={precioGuardado}
+            />
+            <p className="mt-3 text-sm">
+              <span className="kicker">Actualizado</span>{" "}
+              <span className="text-text-2"><time dateTime={seleccionado.updatedAt}>{fechaYHoraDePedido(seleccionado.updatedAt, ahora)}</time></span>
+            </p>
+            <section id="ajustar-existencia" className="mt-4 border-t pt-3">
               <h3 className="mb-2 kicker">Ajustar existencia</h3>
               {(() => {
                 const calculo = calcularAjuste(modo, cantidad, seleccionado.stock);
@@ -445,6 +587,9 @@ export function InventoryClient({ currency }: { currency: string }) {
           </article>
         )}
       </CajonDetalle>
+      {eliminando && (
+        <ConfirmarEliminarDialog articulos={eliminando} onCerrar={() => setEliminando(null)} onTerminado={eliminacionTerminada} />
+      )}
     </div>
   );
 }
