@@ -2,7 +2,7 @@
 
 ## Estado
 
-**Propuesta** (solo documentación; no hay código). Cuelga de la 080 (inventario
+**Aprobada — en implementación por fases (F1 en curso)**. Cuelga de la 080 (inventario
 y pedidos manuales): todo vive tras `PEDIDOS=on` (`src/server/orders/flag.ts`),
 apagado por defecto y con superficie en 404. Migración aditiva `0036`
 (la última hoy es `0035_messy_hannibal_king.sql`). Es para pruebas y demo, pero
@@ -156,7 +156,7 @@ exige `owner` (`src/app/api/settings/branding/favicon/route.ts`).
 
 Razón: la estructura del catálogo (categorías) cambia la vista de todos y
 conviene que la decida quien configura; poner una foto es operación diaria.
-Ver «Preguntas abiertas» P1.
+Ver «Preguntas» P1 (respondida).
 
 ### Seguridad de roles (hallazgo verificado y decisión del dueño)
 
@@ -167,10 +167,10 @@ Ver «Preguntas abiertas» P1.
   existencia y crear** sigan abiertos a cualquier miembro. Esto se implementa
   **fuera de la 081** (otro cambio ya en curso); la 081 lo da por supuesto y no
   lo reimplementa (la tabla de arriba solo cubre lo que la 081 añade).
-- **Pendiente de decisión**: la **importación CSV** puede modificar el catálogo
-  en masa (crear artículos, cambiar precios y, con la 081, crear categorías).
-  Hoy sigue abierta a cualquier miembro; si debe ser `canConfigure` lo decide el
-  dueño (relacionado con P1 y P3).
+- **Importación CSV**: la **importación CSV** (vista previa y aplicar) puede
+  modificar el catálogo en masa (crear artículos, cambiar precios, escribir
+  `activo` y, con la 081, crear categorías). Es solo `canConfigure`
+  (owner/admin), decisión del dueño, implementada fuera de la 081.
 
 ## Fuera de alcance
 
@@ -260,7 +260,7 @@ No es asesoría legal; puntos a validar por el dueño:
   (SigV4 a mano, `objetos.ts`). Se reevaluaría solo si se necesitan miniaturas
   del lado del servidor.
 
-## Preguntas abiertas (dueño)
+## Preguntas al dueño (respondidas)
 
 - **P1** ¿Quién crea/renombra/borra categorías: solo owner/admin (propuesto) o
   cualquier miembro?
@@ -278,12 +278,12 @@ No es asesoría legal; puntos a validar por el dueño:
 
 | # | Respuesta recomendada | Respuesta del dueño |
 |---|---|---|
-| P1 | Solo owner/admin crean, renombran, ordenan, desactivan y eliminan categorías (incluye elegir el ícono) | |
-| P2 | Cualquier miembro puede subir, reemplazar y quitar fotos | |
-| P3 | Crear la categoría sola al importar, con aviso en la vista previa | |
-| P4 | Demos sin fotos: monogramas e íconos de categoría | |
-| P5 | Existencia como cupos para la demo; «sin control de stock» queda para otra spec | |
-| P6 | Una sola foto de 640 px; la miniatura aparte (plan B) solo si hace falta | |
+| P1 | Solo owner/admin crean, renombran, ordenan, desactivan y eliminan categorías (incluye elegir el ícono) | Solo owner/admin (acordado) |
+| P2 | Cualquier miembro puede subir, reemplazar y quitar fotos | Cualquier miembro (acordado) |
+| P3 | Crear la categoría sola al importar, con aviso en la vista previa | Crear la categoría sola, con aviso en la vista previa (acordado) |
+| P4 | Demos sin fotos: monogramas e íconos de categoría | Sin fotos en las demos: monogramas e íconos de categoría (acordado) |
+| P5 | Existencia como cupos para la demo; «sin control de stock» queda para otra spec | Existencia como cupos; el artículo "sin control de stock" queda para otra spec (acordado) |
+| P6 | Una sola foto de 640 px; la miniatura aparte (plan B) solo si hace falta | Una sola foto de 640 px (acordado) |
 
 ## Qué no pude verificar
 

@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Inventario: desactivar, reactivar y eliminar son solo de quien configura (owner o admin). */
-const mocks = vi.hoisted(() => ({ session: vi.fn(), actualizar: vi.fn(), borrar: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  session: vi.fn(), actualizar: vi.fn(), borrar: vi.fn(), previa: vi.fn(), aplicar: vi.fn(),
+}));
 
 vi.mock("@/lib/auth/session", async (original) => ({
   ...(await original<typeof import("@/lib/auth/session")>()),
@@ -17,10 +19,17 @@ vi.mock("@/server/orders/service", () => ({
   updateInventoryItem: mocks.actualizar,
   deleteInventoryItem: mocks.borrar,
 }));
+vi.mock("@/server/orders/inventario-csv", () => ({
+  previsualizarImportacion: mocks.previa,
+  aplicarImportacion: mocks.aplicar,
+}));
 
 import { PATCH, DELETE } from "@/app/api/inventory/[id]/route";
+import { POST as previewPost } from "@/app/api/inventory/import/preview/route";
+import { POST as applyPost } from "@/app/api/inventory/import/apply/route";
 import {
-  rechazoDeEliminar, rechazoDePatch, requiereAdminParaEliminar, requiereAdminParaPatch,
+  rechazoDeEliminar, rechazoDeImportar, rechazoDePatch, requiereAdminParaEliminar,
+  requiereAdminParaImportar, requiereAdminParaPatch,
 } from "@/server/orders/permisos";
 import { OpcionesFila } from "@/components/inventory/menu-fila";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
@@ -110,6 +119,48 @@ describe("DELETE /api/inventory/[id]", () => {
       expect((await borrar()).status).toBe(200);
     }
     expect(mocks.borrar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("importar CSV es solo de administrador", () => {
+  const post = (handler: typeof previewPost, body: unknown) =>
+    handler(new Request("http://localhost/api/inventory/import/x", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }));
+  const cuerpo = { csv: "sku,nombre\nA,B" };
+
+  it("regla pura", () => {
+    expect(requiereAdminParaImportar()).toBe(true);
+    expect(rechazoDeImportar("member")).toBe("Solo un administrador puede importar inventario");
+    expect(rechazoDeImportar(undefined)).toMatch(/importar/);
+    expect(rechazoDeImportar("owner")).toBeNull();
+    expect(rechazoDeImportar("admin")).toBeNull();
+  });
+
+  it("un miembro recibe 403 en vista previa y aplicar, sin tocar nada", async () => {
+    for (const h of [previewPost, applyPost]) {
+      const res = await post(h, cuerpo);
+      expect(res.status).toBe(403);
+      const json = await res.json();
+      expect(json.error.code).toBe("forbidden");
+      expect(json.error.message).toBe("Solo un administrador puede importar inventario");
+    }
+    expect(mocks.previa).not.toHaveBeenCalled();
+    expect(mocks.aplicar).not.toHaveBeenCalled();
+  });
+
+  it("la validación del cuerpo va antes del permiso", async () => {
+    expect((await post(previewPost, { nada: 1 })).status).toBe(422);
+  });
+
+  it("owner y admin pasan", async () => {
+    mocks.previa.mockResolvedValue({ ok: true, resumen: {}, filas: [] });
+    mocks.aplicar.mockResolvedValue({ ok: true, backupId: null, resumen: {}, filas: [] });
+    for (const role of ["owner", "admin"]) {
+      como(role);
+      expect((await post(previewPost, cuerpo)).status).toBe(200);
+      expect((await post(applyPost, cuerpo)).status).toBe(200);
+    }
   });
 });
 

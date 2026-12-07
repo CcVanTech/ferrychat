@@ -1,6 +1,7 @@
 import { apiError, withAuth } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { leerPeticionImportacion } from "@/server/orders/importar-peticion";
+import { rechazoDeImportar } from "@/server/orders/permisos";
 import { aplicarImportacion } from "@/server/orders/inventario-csv";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,8 @@ export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const peticion = await leerPeticionImportacion(request);
   if (!peticion.ok) return peticion.response;
+  const rechazo = rechazoDeImportar(session.role);
+  if (rechazo) return apiError(403, "forbidden", rechazo);
   try {
     const resultado = await aplicarImportacion({
       organizationId: session.organizationId, actorUserId: session.userId,

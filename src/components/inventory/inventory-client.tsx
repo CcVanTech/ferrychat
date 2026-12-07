@@ -396,7 +396,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         </div>
         {/* Exportar está en ambas pestañas; Importar y Agregar solo aplican al catálogo. */}
         <div className="flex flex-wrap items-center gap-2">
-          {pestana === "articulos" && (
+          {pestana === "articulos" && puedeAdministrar && (
             <Button size="sm" variant="outline" onClick={() => setImportando(true)}>
               <Upload className="mr-1.5 h-4 w-4" /> Importar
             </Button>
@@ -411,7 +411,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           )}
         </div>
       </header>
-      {importando && (
+      {importando && puedeAdministrar && (
         <ImportarInventarioDialog currency={currency} onClose={() => setImportando(false)}
           onImported={() => { setFeedback("Catálogo importado."); void load(); }} />
       )}

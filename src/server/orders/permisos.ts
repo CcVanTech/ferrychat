@@ -25,6 +25,22 @@ export function rechazoDePatch(role: string | null | undefined, patch: ArticuloP
   return requiereAdminParaPatch(patch) && !canConfigure(role) ? MENSAJE_SOLO_ADMIN_ACTIVO : null;
 }
 
+/**
+ * Importar CSV (vista previa y aplicar) es solo de quien configura: la importación
+ * escribe `activo`, así que un miembro podría desactivar/reactivar en masa.
+ * Exportar y descargar el respaldo son lectura y siguen abiertos.
+ */
+export const MENSAJE_SOLO_ADMIN_IMPORTAR = "Solo un administrador puede importar inventario";
+
+export function requiereAdminParaImportar(): boolean {
+  return true;
+}
+
+/** Mensaje de rechazo para importar, o `null` si el rol puede. */
+export function rechazoDeImportar(role: string | null | undefined): string | null {
+  return requiereAdminParaImportar() && !canConfigure(role) ? MENSAJE_SOLO_ADMIN_IMPORTAR : null;
+}
+
 /** Mensaje de rechazo para un DELETE, o `null` si el rol puede eliminar. */
 export function rechazoDeEliminar(role: string | null | undefined): string | null {
   return requiereAdminParaEliminar() && !canConfigure(role) ? MENSAJE_SOLO_ADMIN_ELIMINAR : null;
