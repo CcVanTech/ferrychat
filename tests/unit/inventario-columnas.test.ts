@@ -57,28 +57,45 @@ describe("inventario — columnas visibles", () => {
 
   it("una preferencia anterior (lista sin versión) que no conoce la vista previa la muestra", () => {
     const v = leerColumnasEn(almacenCon(JSON.stringify(["sku", "producto", "precio"])));
-    expect(v).toEqual(["vista", "sku", "producto", "precio"]);
+    expect(v).toEqual(["vista", "sku", "producto", "categoria", "precio"]);
   });
 
   it("una preferencia anterior con la tabla por defecto vieja gana la vista previa y conserva el resto", () => {
     const vieja = ["sku", "producto", "existencia", "minimo", "estado", "precio", "actualizado"];
-    expect(leerColumnasEn(almacenCon(JSON.stringify(vieja)))).toEqual(["vista", ...vieja]);
+    expect(leerColumnasEn(almacenCon(JSON.stringify(vieja)))).toEqual(["vista", "sku", "producto", "categoria", "existencia", "minimo", "estado", "precio", "actualizado"]);
   });
 
   it("la vista previa que se oculta a propósito se queda oculta al guardar y releer", () => {
     const a = almacenCon(null);
     guardarColumnasEn(a, ["sku", "precio"]);
     expect(leerColumnasEn(a)).toEqual(["sku", "precio"]);
-    expect(JSON.parse(a.datos.get(CLAVE_COLUMNAS_INVENTARIO)!)).toEqual({ v: 2, columnas: ["sku", "precio"] });
+    expect(JSON.parse(a.datos.get(CLAVE_COLUMNAS_INVENTARIO)!)).toEqual({ v: 3, columnas: ["sku", "precio"] });
   });
 
   it("el formato nuevo con valores inválidos cae al por defecto", () => {
-    for (const crudo of ['{"v":2,"columnas":[]}', '{"v":2}', '{"v":3,"columnas":["sku"]}']) {
+    for (const crudo of ['{"v":3,"columnas":[]}', '{"v":3}', '{"v":4,"columnas":["sku"]}', '{"v":2,"columnas":[]}']) {
       expect(leerColumnasEn(almacenCon(crudo))).toEqual([...COLUMNAS_INVENTARIO_POR_DEFECTO]);
     }
   });
 
   it("alternar la vista previa la deja en su lugar canónico", () => {
     expect(alternarColumna(["sku", "precio"], "vista")).toEqual(["vista", "sku", "precio"]);
+  });
+
+  it("081 — «Categoría» va tras Producto y viene visible por defecto", () => {
+    const ids = COLUMNAS_INVENTARIO.map((c) => c.id);
+    expect(ids.indexOf("categoria")).toBe(ids.indexOf("producto") + 1);
+    expect(COLUMNAS_INVENTARIO_POR_DEFECTO).toContain("categoria");
+  });
+
+  it("081 — una preferencia de la versión 2 no se rompe y gana «Categoría»", () => {
+    const v2 = { v: 2, columnas: ["vista", "sku", "precio"] };
+    expect(leerColumnasEn(almacenCon(JSON.stringify(v2)))).toEqual(["vista", "sku", "categoria", "precio"]);
+  });
+
+  it("081 — «Categoría» oculta a propósito (versión 3) se queda oculta", () => {
+    const a = almacenCon(null);
+    guardarColumnasEn(a, ["vista", "sku", "precio"]);
+    expect(leerColumnasEn(a)).toEqual(["vista", "sku", "precio"]);
   });
 });

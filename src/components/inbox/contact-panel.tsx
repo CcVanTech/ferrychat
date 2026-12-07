@@ -43,7 +43,10 @@ import { SelectorArticulo } from "./selector-articulo";
 
 type DuracionPausa = "1h" | "manana" | "indefinida";
 type PedidoPanelDto = { id: string; status: string; totalMinor: number; currency: string };
-type ArticuloPedidoDto = { id: string; sku: string; name: string; stock: number; unit: string; active: boolean };
+type ArticuloPedidoDto = {
+  id: string; sku: string; name: string; stock: number; unit: string; active: boolean;
+  imageUrl?: string | null; category?: { icon: string | null } | null;
+};
 const PEDIDO_STATUS: Record<string, string> = {
   borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",
   entregado: "Entregado", cancelado: "Cancelado",

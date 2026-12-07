@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { MosaicoCategoria } from "@/components/inventory/selector-icono";
 import { formatMoneyCents } from "@/lib/money";
+import {
+  codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
+} from "@/lib/inventario-categorias-ui";
 import { formularioDe, textoIva, validarEdicion, type FormularioArticulo } from "@/lib/inventario-editar";
 
 /**
@@ -16,6 +21,9 @@ import { formularioDe, textoIva, validarEdicion, type FormularioArticulo } from 
 export type ArticuloDatos = {
   id: string; sku: string; unit: string; priceMinor: number; taxRateBps: number | null;
   stock: number; minimumStock: number;
+  /** 081 — categoría actual del artículo. */
+  categoryId?: string | null;
+  category?: { id: string; name: string; icon: string | null; active: boolean } | null;
 };
 
 export function DatosArticulo({
@@ -24,7 +32,10 @@ export function DatosArticulo({
   editando,
   onCancelar,
   onGuardado,
+  categorias = null,
 }: {
+  /** 081 — `null` si no se pudieron cargar: se muestra la actual en lectura y no se edita. */
+  categorias?: readonly CategoriaDto[] | null;
   item: ArticuloDatos;
   currency: string;
   editando: boolean;
@@ -35,11 +46,14 @@ export function DatosArticulo({
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
   const precioRef = useRef<HTMLInputElement>(null);
+  const categoriaActual = item.categoryId ?? "";
+  const [categoryId, setCategoryId] = useState(categoriaActual);
 
   // Al entrar en edición el formulario parte de los valores vigentes y el foco va al precio.
   useEffect(() => {
     if (!editando) return;
     setForm(formularioDe(item));
+    setCategoryId(categoriaActual);
     setMensaje("");
     precioRef.current?.focus();
     // Solo al entrar: un refresco de la lista no debe pisar lo que se está escribiendo.
@@ -57,11 +71,15 @@ export function DatosArticulo({
     setMensaje("");
     const response = await fetch(`/api/inventory/${item.id}`, {
       method: "PATCH", headers: { "content-type": "application/json" },
-      body: JSON.stringify(v.datos),
+      // Solo se manda la categoría si cambió (`null` la quita).
+      body: JSON.stringify({
+        ...v.datos,
+        ...(categorias && categoryId !== categoriaActual ? { categoryId: categoryId || null } : {}),
+      }),
     }).catch(() => null);
     setGuardando(false);
     if (!response?.ok) {
-      setMensaje("No se pudo guardar. Intenta de nuevo.");
+      setMensaje(mensajeErrorCategoriaArticulo(await codigoDeError(response)) ?? "No se pudo guardar. Intenta de nuevo.");
       return;
     }
     onGuardado();
@@ -75,6 +93,17 @@ export function DatosArticulo({
         <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.stock} {item.unit}</dd></div>
         <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.minimumStock}</dd></div>
         <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{textoIva(item.taxRateBps)}</dd></div>
+        <div className="col-span-2">
+          <dt className="kicker">Categoría</dt>
+          <dd className="mt-0.5 flex items-center gap-2 font-semibold text-foreground">
+            {item.category ? (
+              <>
+                <MosaicoCategoria icono={item.category.icon} nombre={item.category.name} className="h-6 w-6" tamanoIcono="h-3.5 w-3.5" />
+                <span className="min-w-0 truncate">{item.category.name}{!item.category.active && <span className="font-normal text-text-3"> (inactiva)</span>}</span>
+              </>
+            ) : <span className="font-normal text-text-3">Sin categoría</span>}
+          </dd>
+        </div>
       </dl>
     );
   }
@@ -114,6 +143,19 @@ export function DatosArticulo({
         </div>
         <p className="text-[11px] text-text-3">El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante; los confirmados conservan el suyo.</p>
       </fieldset>
+      {categorias && (
+        <fieldset>
+          <legend className="kicker mb-1">Categoría</legend>
+          <div className="space-y-1.5">
+            <Label htmlFor="editar-categoria">Categoría del artículo</Label>
+            <Select id="editar-categoria" size="xs" value={categoryId} disabled={guardando}
+              onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">Sin categoría</option>
+              {opcionesCategoriaArticulo(categorias, item.categoryId ?? null).map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
+            </Select>
+          </div>
+        </fieldset>
+      )}
       <fieldset>
         <legend className="kicker mb-1">Impuesto</legend>
         <div className="space-y-1.5">

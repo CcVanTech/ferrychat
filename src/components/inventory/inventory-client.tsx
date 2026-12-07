@@ -29,10 +29,15 @@ import { MenuTabla } from "@/components/inventory/menu-tabla";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/panel-filtros";
 import {
-  FILTROS_INICIALES, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
-  guardarPanelVisible, hayFiltros as hayFiltrosActivos, leerPanelVisible, limpiarTodo, quitarChip,
+  FILTROS_INICIALES, PARAMETRO_CATEGORIA, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
+  depurarCategorias, guardarPanelVisible, hayFiltros as hayFiltrosActivos, leerCategoriasDeUrl, leerPanelVisible,
+  limpiarTodo, quitarChip, valorUrlDeCategorias,
   type FiltrosInventario,
 } from "@/lib/inventario-filtros";
+import { Categorias, type EstadoCategorias } from "@/components/inventory/categorias";
+import { cargarCategoriasApi } from "@/components/inventory/acciones-categoria";
+import { MosaicoCategoria } from "@/components/inventory/selector-icono";
+import { nombreDeCategoria, type CategoriaDto } from "@/lib/inventario-categorias-ui";
 import {
   OPCIONES_ORDEN, ORDEN_POR_DEFECTO, esOrdenInventario, guardarOrden, leerOrden, ordenarArticulos,
   type OrdenInventario,
@@ -53,6 +58,11 @@ type Articulo = {
   id: string; sku: string; name: string; unit: string; priceMinor: number;
   taxRateBps: number | null; stock: number; minimumStock: number; active: boolean;
   updatedAt: string;
+  /** 081 — categoría, vista previa y foto (la foto llega en la fase F3). */
+  categoryId?: string | null;
+  category?: { id: string; name: string; icon: string | null; active: boolean } | null;
+  imageAssetId?: string | null;
+  imageUrl?: string | null;
 };
 
 const ETIQUETA_ESTADO: Record<EstadoDeStock, string> = {
@@ -74,11 +84,16 @@ function BadgeStock({ estado }: { estado: EstadoDeStock }) {
   return <StatusChip tono={TONO_STOCK[estado]}>{ETIQUETA_ESTADO[estado]}</StatusChip>;
 }
 
-type Pestana = "articulos" | "movimientos";
+type Pestana = "articulos" | "movimientos" | "categorias";
 
 export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
   const [items, setItems] = useState<Articulo[]>([]);
   const [cargado, setCargado] = useState(false);
+  // 081 — las categorías se cargan una vez por pantalla y las comparten pestaña, selectores y filtro.
+  const [categorias, setCategorias] = useState<CategoriaDto[]>([]);
+  const [sinCategoria, setSinCategoria] = useState(0);
+  const [estadoCategorias, setEstadoCategorias] = useState<EstadoCategorias>("cargando");
+  const [urlLista, setUrlLista] = useState(false);
   const [recarga, setRecarga] = useState(0);
   const [pestana, setPestana] = useState<Pestana>("articulos");
   // El enlace de Exportar de Movimientos depende de sus filtros; lo reporta su pestaña.
@@ -122,6 +137,18 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     setMensajeAjuste("");
   }
 
+  // Si falla, el resto de Inventario sigue sin la sección (y se conservan las ya cargadas).
+  const cargarCategorias = useCallback(async () => {
+    const datos = await cargarCategoriasApi();
+    if (!datos) {
+      setEstadoCategorias((actual) => (actual === "ok" ? "ok" : "error"));
+      return;
+    }
+    setCategorias(datos.categories);
+    setSinCategoria(datos.uncategorized);
+    setEstadoCategorias("ok");
+  }, []);
+
   const load = useCallback(async () => {
     const response = await fetch("/api/inventory").catch(() => null);
     if (!response?.ok) {
@@ -131,7 +158,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     const data = await response.json() as { items: Articulo[] };
     setItems(data.items);
     setCargado(true);
-  }, []);
+    void cargarCategorias();
+  }, [cargarCategorias]);
 
   useEffect(() => { void load(); }, [load]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
@@ -141,17 +169,39 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   useEffect(() => { reiniciarAjuste(); setMensajeAjuste(""); setEditando(false); }, [selectedId]);
   // Las columnas elegidas son del navegador: llegan tras montar.
   useEffect(() => { setColumnasVis(leerColumnas()); }, []);
-  // La pestaña vive en la URL (`?vista=movimientos`) y se lee tras montar.
+  // La pestaña vive en la URL (`?vista=movimientos|categorias`) y se lee tras montar;
+  // lo mismo el filtro de categoría (`?categoria=id,id,sin`).
   useEffect(() => {
-    setPestana(new URL(window.location.href).searchParams.get("vista") === "movimientos" ? "movimientos" : "articulos");
+    const params = new URL(window.location.href).searchParams;
+    const vista = params.get("vista");
+    setPestana(vista === "movimientos" || vista === "categorias" ? vista : "articulos");
+    const delUrl = leerCategoriasDeUrl(params.get(PARAMETRO_CATEGORIA));
+    if (delUrl.categorias.length > 0 || delUrl.sinCategoria) setFiltros((f) => ({ ...f, ...delUrl }));
   }, []);
   function elegirPestana(siguiente: Pestana) {
     setPestana(siguiente);
     const url = new URL(window.location.href);
-    if (siguiente === "movimientos") url.searchParams.set("vista", "movimientos");
-    else url.searchParams.delete("vista");
+    if (siguiente === "articulos") url.searchParams.delete("vista");
+    else url.searchParams.set("vista", siguiente);
     window.history.replaceState(null, "", url);
   }
+
+  // Un id que ya no existe (o que no se puede comprobar) sale del filtro; con eso la URL queda limpia.
+  useEffect(() => {
+    if (estadoCategorias === "cargando") return;
+    const conocidos = new Set(estadoCategorias === "ok" ? categorias.map((c) => c.id) : []);
+    setFiltros((f) => depurarCategorias(f, conocidos));
+    setUrlLista(true);
+  }, [estadoCategorias, categorias]);
+  useEffect(() => {
+    if (!urlLista) return;
+    const url = new URL(window.location.href);
+    const valor = valorUrlDeCategorias(filtros);
+    if (valor === url.searchParams.get(PARAMETRO_CATEGORIA)) return;
+    if (valor) url.searchParams.set(PARAMETRO_CATEGORIA, valor);
+    else url.searchParams.delete(PARAMETRO_CATEGORIA);
+    window.history.replaceState(null, "", url);
+  }, [urlLista, filtros]);
 
   function altaGuardada() {
     setCreating(false);
@@ -299,7 +349,10 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   );
   const conteos = useMemo(() => contarFacetas(items, filtros, new Date()), [items, filtros]);
   const formatearPrecio = (c: number) => formatMoneyCents(c, currency) ?? "";
-  const chips = chipsActivos(filtros, formatearPrecio);
+  const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id);
+  // Con la carga fallida no hay sección «Categoría» en el panel.
+  const categoriasFiltro = estadoCategorias === "ok" ? categorias : null;
+  const categoriasSelector = estadoCategorias === "ok" ? categorias : null;
   const nFiltros = cantidadFiltrosActivos(filtros);
   const hayFiltros = hayFiltrosActivos(filtros);
   const seleccionado = items.find((i) => i.id === selectedId) ?? null;
@@ -329,9 +382,18 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
 
   const todasLasColumnas: ColumnaVista<Articulo>[] = [
     // El SKU no se parte en guiones (CAB-12-100 entero): la columna toma el ancho del código.
-    { id: "vista", titulo: "Vista previa", celda: (i) => <MiniaturaArticulo nombre={i.name} tamano="xs" className={cn(!i.active && "opacity-60")} /> },
+    { id: "vista", titulo: "Vista previa", celda: (i) => <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} tamano="xs" className={cn(!i.active && "opacity-60")} /> },
     { id: "sku", titulo: "SKU", orden: (a, b) => compararTexto(a.sku, b.sku), celda: (i) => <span className="whitespace-nowrap font-mono text-xs">{i.sku}</span> },
     { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => <span className="text-foreground">{i.name}</span> },
+    {
+      id: "categoria", titulo: "Categoría", orden: (a, b) => compararTexto(a.category?.name ?? "", b.category?.name ?? ""),
+      celda: (i) => i.category ? (
+        <span className="flex items-center gap-2 whitespace-nowrap text-text-2">
+          <MosaicoCategoria icono={i.category.icon} nombre={i.category.name} className="h-6 w-6" tamanoIcono="h-3.5 w-3.5" />
+          {i.category.name}{!i.category.active && <span className="text-text-3">(inactiva)</span>}
+        </span>
+      ) : <span className="text-text-3">—</span>,
+    },
     { id: "existencia", titulo: "Existencia", alinear: "derecha", orden: (a, b) => compararNumero(a.stock, b.stock), celda: (i) => <span>{i.stock}</span> },
     { id: "minimo", titulo: "Mínimo", alinear: "derecha", orden: (a, b) => compararNumero(a.minimumStock, b.minimumStock), celda: (i) => <span className="text-text-2">{i.minimumStock}</span> },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararNumero(RANGO_ESTADO[estadoDeStock(a)], RANGO_ESTADO[estadoDeStock(b)]), celda: (i) => <BadgeStock estado={estadoDeStock(i)} /> },
@@ -391,7 +453,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           <p className="mt-0.5 text-[13px] text-text-3">
             {pestana === "articulos"
               ? "Catálogo, existencias y precios de tu negocio."
-              : "Cada entrada, salida y ajuste de existencias, con su saldo resultante."}
+              : pestana === "categorias"
+                ? "Ordena tu catálogo en categorías para filtrarlo más rápido."
+                : "Cada entrada, salida y ajuste de existencias, con su saldo resultante."}
           </p>
         </div>
         {/* Exportar está en ambas pestañas; Importar y Agregar solo aplican al catálogo. */}
@@ -401,9 +465,11 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               <Upload className="mr-1.5 h-4 w-4" /> Importar
             </Button>
           )}
-          <EnlaceDescarga href={pestana === "articulos" ? "/api/inventory/export.csv" : hrefExportMovimientos}>
-            <Download className="mr-1.5 h-4 w-4" /> Exportar
-          </EnlaceDescarga>
+          {pestana !== "categorias" && (
+            <EnlaceDescarga href={pestana === "articulos" ? "/api/inventory/export.csv" : hrefExportMovimientos}>
+              <Download className="mr-1.5 h-4 w-4" /> Exportar
+            </EnlaceDescarga>
+          )}
           {pestana === "articulos" && (
             <Button size="sm" onClick={() => setCreating(true)}>
               <Plus className="mr-1.5 h-4 w-4" /> Agregar artículo
@@ -417,7 +483,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       )}
       {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
       <div role="tablist" aria-label="Secciones de inventario" className="flex shrink-0 gap-1 border-b px-4 pt-2 sm:px-6">
-        {([["articulos", "Artículos"], ["movimientos", "Movimientos"]] as const).map(([id, etiqueta]) => (
+        {([["articulos", "Artículos"], ["categorias", "Categorías"], ["movimientos", "Movimientos"]] as const).map(([id, etiqueta]) => (
           <button key={id} type="button" role="tab" aria-selected={pestana === id}
             onClick={() => elegirPestana(id)}
             className={cn(
@@ -429,14 +495,20 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         ))}
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
-        {pestana === "movimientos" ? <MovimientosGlobal onExportar={setHrefExportMovimientos} /> : <>
+        {pestana === "movimientos" ? <MovimientosGlobal onExportar={setHrefExportMovimientos} />
+          : pestana === "categorias" ? (
+            <Categorias categorias={categorias} sinCategoria={sinCategoria} estado={estadoCategorias}
+              puedeAdministrar={puedeAdministrar} onMensaje={setFeedback}
+              onRecargar={() => { void load(); }} />
+          ) : <>
         {creating && (
-          <CrearArticuloDialog currency={currency} onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
+          <CrearArticuloDialog currency={currency} categorias={categoriasSelector} onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}
         <div className="flex min-h-0 flex-1 gap-4">
         {panelVisible && (
           <PanelFiltros
             id="panel-filtros"
+            categorias={categoriasFiltro}
             filtros={filtros}
             conteos={conteos}
             moneda={currency}
@@ -533,10 +605,11 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           }
           fila={(i) => (
             <>
-              <MiniaturaArticulo nombre={i.name} tamano="sm" className={cn(!i.active && "opacity-60")} />
+              <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} tamano="sm" className={cn(!i.active && "opacity-60")} />
               <span className={cn("flex min-w-0 flex-[1_1_180px] flex-col", !i.active && "opacity-70")}>
                 <strong className="truncate text-sm font-semibold text-foreground">{i.name}</strong>
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
+                {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
               </span>
               <span className="flex-none whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-foreground">
                 {i.stock} <span className="text-xs font-semibold text-text-3">/ mín. {i.minimumStock}</span>
@@ -549,13 +622,14 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           tarjetas={(i) => (
             <div className="flex h-full w-full flex-col">
               <div className="relative">
-                <MiniaturaArticulo nombre={i.name} tamano="lg" className={cn(!i.active && "opacity-60")} />
+                <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} tamano="lg" className={cn(!i.active && "opacity-60")} />
                 <span className="absolute bottom-2 left-2"><BadgeStock estado={estadoDeStock(i)} /></span>
                 {!i.active && <span className="absolute bottom-2 right-2"><StatusChip tono="neutral">Inactivo</StatusChip></span>}
               </div>
               <div className={cn("flex flex-1 flex-col gap-1 p-3", !i.active && "opacity-70")}>
                 <span className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-5 text-foreground">{i.name}</span>
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
+                {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
                 <span className="mt-1 text-lg font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
                 <span className="mt-auto flex items-center gap-1.5 text-xs text-text-2">
                   {estadoDeStock(i) !== "normal" && (
@@ -571,6 +645,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         </div>
         {hojaAbierta && (
           <HojaFiltros
+            categorias={categoriasFiltro}
             filtros={filtros}
             conteos={conteos}
             moneda={currency}
@@ -608,6 +683,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             <DatosArticulo
               key={seleccionado.id}
               item={seleccionado}
+              categorias={categoriasSelector}
               currency={currency}
               editando={editando}
               onCancelar={() => setEditando(false)}

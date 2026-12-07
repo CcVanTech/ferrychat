@@ -15,6 +15,9 @@ export type ArticuloElegible = {
   stock: number;
   unit: string;
   active: boolean;
+  /** 081 — vista previa: foto del artículo e ícono de su categoría (ambos opcionales). */
+  imageUrl?: string | null;
+  category?: { icon: string | null } | null;
 };
 
 /** Sin tildes y en minúsculas: buscar «lamina» encuentra «Lámina». */
@@ -218,7 +221,7 @@ export function SelectorArticulo({
                       key={item.id}
                       className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-text-3"
                     >
-                      <MiniaturaArticulo nombre={item.name} tamano="xs" className="opacity-70" />
+                      <MiniaturaArticulo nombre={item.name} imagenUrl={item.imageUrl} icono={item.category?.icon} tamano="xs" className="opacity-70" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{item.name}</span>
                         <span className="block truncate font-mono text-[11px] text-text-4">
@@ -278,7 +281,7 @@ export function SelectorArticulo({
                       {marcado && <Check className="h-3 w-3" strokeWidth={3} />}
                     </span>
                   )}
-                  <MiniaturaArticulo nombre={item.name} tamano="xs" />
+                  <MiniaturaArticulo nombre={item.name} imagenUrl={item.imageUrl} icono={item.category?.icon} tamano="xs" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-foreground">{item.name}</span>
                     <span className="block truncate font-mono text-[11px] text-text-3">{item.sku}</span>

@@ -5,7 +5,11 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { parseMoneyToCents } from "@/lib/money";
+import {
+  codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
+} from "@/lib/inventario-categorias-ui";
 
 /**
  * Alta de un artículo en diálogo modal. Se abre desde «Agregar artículo» de la
@@ -19,14 +23,18 @@ const FORM_VACIO = {
 
 export function CrearArticuloDialog({
   currency,
+  categorias = null,
   onCerrar,
   onCreado,
 }: {
   currency: string;
+  /** 081 — `null` si no se pudieron cargar: el selector no se muestra. */
+  categorias?: readonly CategoriaDto[] | null;
   onCerrar: () => void;
   onCreado: () => void;
 }) {
   const [form, setForm] = useState(FORM_VACIO);
+  const [categoryId, setCategoryId] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titulo = useId();
@@ -57,11 +65,16 @@ export function CrearArticuloDialog({
         sku: form.sku, name: form.name, unit: form.unit, priceMinor,
         taxRateBps: taxPercent === null ? null : Math.round(taxPercent * 100),
         stock, minimumStock,
+        ...(categorias && categoryId ? { categoryId } : {}),
       }),
     }).catch(() => null);
     setGuardando(false);
     if (!response?.ok) {
-      setError(response?.status === 409 ? "Ese SKU ya existe." : "No se pudo guardar el artículo.");
+      const code = await codigoDeError(response);
+      setError(
+        mensajeErrorCategoriaArticulo(code)
+          ?? (response?.status === 409 ? "Ese SKU ya existe." : "No se pudo guardar el artículo.")
+      );
       return;
     }
     onCreado();
@@ -120,6 +133,16 @@ export function CrearArticuloDialog({
             <Input id="articulo-minimo" required type="number" min="0" step="1" value={form.minimumStock} disabled={guardando}
               onChange={(e) => setForm({ ...form, minimumStock: e.target.value })} />
           </div>
+          {categorias && (
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="articulo-categoria">Categoría (opcional)</Label>
+              <Select id="articulo-categoria" value={categoryId} disabled={guardando}
+                onChange={(e) => setCategoryId(e.target.value)}>
+                <option value="">Sin categoría</option>
+                {opcionesCategoriaArticulo(categorias, null).map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
+              </Select>
+            </div>
+          )}
         </div>
         {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
         <div className="flex justify-end gap-2">

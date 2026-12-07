@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import type { EstadoDeStock } from "@/lib/inventario";
 import {
+  ETIQUETA_SIN_CATEGORIA,
   ETIQUETA_DISPONIBILIDAD,
   ETIQUETA_ESTADO_ACTIVO,
   ETIQUETA_IVA,
@@ -23,7 +24,7 @@ import {
 import type { FiltroFecha } from "@/lib/filtro-fechas";
 
 /**
- * Panel de filtros de Artículos: Disponibilidad, Estado, IVA, Precio y
+ * Panel de filtros de Artículos: Disponibilidad, Categoría (081), Estado, IVA, Precio y
  * Actualizado. A partir de 1024 px vive a la izquierda de la página (aside con
  * scroll propio); debajo, el mismo contenido sale en una hoja inferior. Los
  * conteos vienen de los artículos ya cargados (`contarFacetas`).
@@ -106,9 +107,14 @@ function CamposPrecio({
   );
 }
 
+/** 081 — Lo que el panel necesita de una categoría. */
+export type CategoriaDeFiltro = { id: string; name: string; active: boolean };
+
 export function ContenidoFiltros({
-  filtros, conteos, moneda, onCambio, onFecha, enHoja = false,
+  filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null,
 }: {
+  /** `null` = no se pudieron cargar: la sección «Categoría» no se muestra. */
+  categorias?: readonly CategoriaDeFiltro[] | null;
   filtros: FiltrosInventario;
   conteos: ConteosInventario;
   moneda: string;
@@ -132,6 +138,30 @@ export function ContenidoFiltros({
           </label>
         ))}
       </fieldset>
+
+      {categorias && categorias.length > 0 && (
+        <fieldset className={grupo}>
+          <legend className={LEYENDA}>Categoría</legend>
+          <div className="max-h-56 overflow-y-auto overscroll-contain">
+            {categorias.map((c) => (
+              <label key={c.id} className={FILA}>
+                <input type="checkbox" className={CASILLA}
+                  checked={filtros.categorias.includes(c.id)}
+                  onChange={() => onCambio({ ...filtros, categorias: alternar(filtros.categorias, c.id) })} />
+                <span className="min-w-0 truncate">{c.name}{!c.active && <span className="text-text-3"> (inactiva)</span>}</span>
+                <Conteo n={conteos.categoria[c.id] ?? 0} />
+              </label>
+            ))}
+            <label className={FILA}>
+              <input type="checkbox" className={CASILLA}
+                checked={filtros.sinCategoria}
+                onChange={() => onCambio({ ...filtros, sinCategoria: !filtros.sinCategoria })} />
+              {ETIQUETA_SIN_CATEGORIA}
+              <Conteo n={conteos.sinCategoria} />
+            </label>
+          </div>
+        </fieldset>
+      )}
 
       <fieldset className={grupo}>
         <legend className={LEYENDA}>Estado</legend>

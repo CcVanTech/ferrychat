@@ -11,6 +11,7 @@ export const COLUMNAS_INVENTARIO = [
   { id: "vista", titulo: "Vista previa" },
   { id: "sku", titulo: "SKU" },
   { id: "producto", titulo: "Producto" },
+  { id: "categoria", titulo: "Categoría" },
   { id: "existencia", titulo: "Existencia" },
   { id: "minimo", titulo: "Mínimo" },
   { id: "estado", titulo: "Estado" },
@@ -29,10 +30,13 @@ export const CLAVE_COLUMNAS_INVENTARIO = "ferrychat-inventario-columnas";
  * ocultar a propósito). Al volver a guardar, la preferencia ya las incluye o
  * las excluye de forma explícita.
  */
-export const COLUMNAS_NUEVAS_DESDE_PREFERENCIA_ANTERIOR: readonly ColumnaInventarioId[] = ["vista"];
+export const COLUMNAS_NUEVAS_DESDE_PREFERENCIA_ANTERIOR: readonly ColumnaInventarioId[] = ["vista", "categoria"];
 
-/** Formato guardado: `{ v, columnas }`. La versión 1 era una lista sin más. */
-const VERSION_PREFERENCIA = 2;
+/** Las que llegaron después de la versión 2 (081): «Categoría» viene visible por defecto. */
+export const COLUMNAS_NUEVAS_DESDE_VERSION_2: readonly ColumnaInventarioId[] = ["categoria"];
+
+/** Formato guardado: `{ v, columnas }`. La versión 1 era una lista sin más; la 2 aún no conocía «Categoría». */
+const VERSION_PREFERENCIA = 3;
 
 /** IVA es opcional: arranca oculta. */
 export const COLUMNAS_INVENTARIO_POR_DEFECTO: readonly ColumnaInventarioId[] =
@@ -76,8 +80,15 @@ export function leerColumnasEn(almacen: Almacen): ColumnaInventarioId[] {
         ? normalizarColumnas([...base, ...COLUMNAS_NUEVAS_DESDE_PREFERENCIA_ANTERIOR])
         : base;
     }
-    if (typeof parsed === "object" && parsed !== null && (parsed as { v?: unknown }).v === VERSION_PREFERENCIA) {
-      return normalizarColumnas((parsed as { columnas?: unknown }).columnas);
+    if (typeof parsed === "object" && parsed !== null) {
+      const { v, columnas } = parsed as { v?: unknown; columnas?: unknown };
+      if (v === VERSION_PREFERENCIA) return normalizarColumnas(columnas);
+      if (v === 2) {
+        // Preferencia de la versión 2: no conocía «Categoría»; se muestra.
+        const base = normalizarColumnas(columnas);
+        const habiaValidas = Array.isArray(columnas) && columnas.some((c) => typeof c === "string" && IDS.has(c));
+        return habiaValidas ? normalizarColumnas([...base, ...COLUMNAS_NUEVAS_DESDE_VERSION_2]) : base;
+      }
     }
     return [...COLUMNAS_INVENTARIO_POR_DEFECTO];
   } catch {

@@ -23,7 +23,7 @@ import { parseMoneyToCents } from "@/lib/money";
 
 export type EstadoActivo = "activos" | "inactivos" | "todos";
 export type FiltroIva = "con" | "sin";
-export type Faceta = "disponibilidad" | "estado" | "iva" | "precio" | "fecha";
+export type Faceta = "disponibilidad" | "estado" | "iva" | "precio" | "fecha" | "categoria";
 
 export type ArticuloFiltrable = {
   name: string;
@@ -34,6 +34,8 @@ export type ArticuloFiltrable = {
   priceMinor: number;
   taxRateBps: number | null;
   updatedAt: string;
+  /** 081 — categoría del artículo; ausente o `null` = sin categoría. */
+  categoryId?: string | null;
 };
 
 export type FiltrosInventario = {
@@ -47,6 +49,10 @@ export type FiltrosInventario = {
   precioMinMinor: number | null;
   precioMaxMinor: number | null;
   fecha: FiltroFecha;
+  /** 081 — ids de categoría marcados. Vacío (y sin `sinCategoria`) = cualquiera. */
+  categorias: readonly string[];
+  /** 081 — «Sin categoría» marcado. Se combina con `categorias` como «o». */
+  sinCategoria: boolean;
 };
 
 /**
@@ -61,7 +67,11 @@ export const FILTROS_INICIALES: FiltrosInventario = {
   precioMinMinor: null,
   precioMaxMinor: null,
   fecha: FILTRO_FECHA_TODAS,
+  categorias: [],
+  sinCategoria: false,
 };
+
+export const ETIQUETA_SIN_CATEGORIA = "Sin categoría";
 
 export const ETIQUETA_DISPONIBILIDAD: Record<EstadoDeStock, string> = {
   normal: "Disponible",
@@ -103,10 +113,15 @@ function pasaFaceta(item: ArticuloFiltrable, f: FiltrosInventario, ahora: Date, 
       const rango = rangoDeFiltro(f.fecha.tipo, { ahora, desde: f.fecha.desde, hasta: f.fecha.hasta });
       return rango ? dentroDeRango(item.updatedAt, rango) : true;
     }
+    case "categoria": {
+      if (f.categorias.length === 0 && !f.sinCategoria) return true;
+      const id = item.categoryId ?? null;
+      return id === null ? f.sinCategoria : f.categorias.includes(id);
+    }
   }
 }
 
-const FACETAS: readonly Faceta[] = ["disponibilidad", "estado", "iva", "precio", "fecha"];
+const FACETAS: readonly Faceta[] = ["disponibilidad", "estado", "iva", "precio", "fecha", "categoria"];
 
 /** El texto siempre aplica; `omitir` deja fuera una faceta (para sus conteos). */
 export function aplicarFiltros<T extends ArticuloFiltrable>(
@@ -128,6 +143,9 @@ export type ConteosInventario = {
   disponibilidad: Record<EstadoDeStock, number>;
   estado: Record<EstadoActivo, number>;
   iva: Record<FiltroIva, number>;
+  /** 081 — por id de categoría (solo las que tienen artículos en lo filtrado). */
+  categoria: Record<string, number>;
+  sinCategoria: number;
 };
 
 export function contarFacetas(
@@ -148,7 +166,13 @@ export function contarFacetas(
   for (const i of aplicarFiltros(items, f, { ahora, omitir: "iva" })) {
     iva[tieneIva(i) ? "con" : "sin"] += 1;
   }
-  return { disponibilidad, estado, iva };
+  const categoria: Record<string, number> = {};
+  let sinCategoria = 0;
+  for (const i of aplicarFiltros(items, f, { ahora, omitir: "categoria" })) {
+    if (i.categoryId) categoria[i.categoryId] = (categoria[i.categoryId] ?? 0) + 1;
+    else sinCategoria += 1;
+  }
+  return { disponibilidad, estado, iva, categoria, sinCategoria };
 }
 
 // ── Chips de filtros activos ────────────────────────────────────────────────
@@ -162,8 +186,15 @@ function etiquetaDeFecha(fecha: FiltroFecha): string {
 }
 
 /** Un chip por cada filtro que se aparta del estado inicial (el texto no lleva chip: tiene su propia ✕). */
-export function chipsActivos(f: FiltrosInventario, formatearPrecio: (centavos: number) => string): ChipFiltro[] {
+export function chipsActivos(
+  f: FiltrosInventario,
+  formatearPrecio: (centavos: number) => string,
+  /** 081 — nombre de una categoría por id; sin él el chip usa el id. */
+  nombreCategoria: (id: string) => string = (id) => id
+): ChipFiltro[] {
   const chips: ChipFiltro[] = [];
+  for (const id of f.categorias) chips.push({ id: `cat:${id}`, etiqueta: `Categoría: ${nombreCategoria(id)}` });
+  if (f.sinCategoria) chips.push({ id: "cat:sin", etiqueta: `Categoría: ${ETIQUETA_SIN_CATEGORIA}` });
   for (const d of ORDEN_DISPONIBILIDAD) {
     if (f.disponibilidad.includes(d)) chips.push({ id: `disp:${d}`, etiqueta: ETIQUETA_DISPONIBILIDAD[d] });
   }
@@ -192,6 +223,8 @@ export function quitarChip(f: FiltrosInventario, id: string): FiltrosInventario 
   if (id.startsWith("disp:")) {
     return { ...f, disponibilidad: f.disponibilidad.filter((d) => d !== id.slice(5)) };
   }
+  if (id === "cat:sin") return { ...f, sinCategoria: false };
+  if (id.startsWith("cat:")) return { ...f, categorias: f.categorias.filter((c) => c !== id.slice(4)) };
   if (id.startsWith("iva:")) {
     return { ...f, iva: f.iva.filter((v) => v !== id.slice(4)) };
   }
@@ -220,6 +253,36 @@ export function cantidadFiltrosActivos(f: FiltrosInventario): number {
 /** ¿Hay algo que «Limpiar todo» deba limpiar? */
 export function hayFiltros(f: FiltrosInventario): boolean {
   return cantidadFiltrosActivos(f) > 0 || f.texto.trim() !== "";
+}
+
+// ── Categorías en la URL (`?categoria=id,id,sin`) ───────────────────────────
+
+export const PARAMETRO_CATEGORIA = "categoria";
+export const VALOR_URL_SIN_CATEGORIA = "sin";
+const ID_CATEGORIA_VALIDO = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Lectura segura: ignora vacíos, repetidos y lo que no parece un id. Nunca lanza. */
+export function leerCategoriasDeUrl(valor: string | null | undefined): Pick<FiltrosInventario, "categorias" | "sinCategoria"> {
+  const ids: string[] = [];
+  let sinCategoria = false;
+  for (const parte of (valor ?? "").split(",")) {
+    const v = parte.trim();
+    if (v === VALOR_URL_SIN_CATEGORIA) sinCategoria = true;
+    else if (ID_CATEGORIA_VALIDO.test(v) && !ids.includes(v)) ids.push(v);
+  }
+  return { categorias: ids.slice(0, 50), sinCategoria };
+}
+
+/** El valor del parámetro, o `null` si no hay filtro de categoría (se quita de la URL). */
+export function valorUrlDeCategorias(f: Pick<FiltrosInventario, "categorias" | "sinCategoria">): string | null {
+  const partes = [...f.categorias, ...(f.sinCategoria ? [VALOR_URL_SIN_CATEGORIA] : [])];
+  return partes.length > 0 ? partes.join(",") : null;
+}
+
+/** Quita los ids que ya no existen. Devuelve el MISMO objeto si no cambia nada. */
+export function depurarCategorias(f: FiltrosInventario, idsConocidos: ReadonlySet<string>): FiltrosInventario {
+  const vigentes = f.categorias.filter((id) => idsConocidos.has(id));
+  return vigentes.length === f.categorias.length ? f : { ...f, categorias: vigentes };
 }
 
 // ── Precio ──────────────────────────────────────────────────────────────────
