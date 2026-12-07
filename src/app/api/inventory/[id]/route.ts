@@ -1,6 +1,7 @@
 import { withAuth, apiError, parseBody } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
+import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
@@ -15,6 +16,8 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   // Después de validar: el 403 solo aparece por lo que de verdad intenta, y un PATCH mixto se rechaza entero.
   const rechazo = rechazoDePatch(session.role, parsed.data);
   if (rechazo) return apiError(403, "forbidden", rechazo);
+  const apariencia = aparienciaInvalida(parsed.data);
+  if (apariencia) return apiError(422, apariencia, MENSAJES_APARIENCIA_INVALIDA[apariencia]);
   const { id } = await context.params;
   const categoria = await validarCategoriaDeArticulo({
     organizationId: session.organizationId, categoryId: parsed.data.categoryId, itemId: id,

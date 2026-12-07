@@ -72,6 +72,16 @@ rechaza una asignación concurrente (reintentar).
   valida con `scoped()`: ajena/inexistente → 422 `categoria_invalida`; inactiva
   (y distinta de la ya asignada) → 422 `categoria_inactiva`. `articuloPatchSchema`
   (`src/server/orders/articulo-patch.ts`) gana el campo; sigue `.strict()`.
+- **F3b — apariencia propia del artículo** (`POST /api/inventory` y `PATCH
+  /api/inventory/[id]`, cualquier miembro; no exige `canConfigure`):
+  `{ icon?: ClaveIcono | null, imageFit?: "cover" | "contain", imageBg?: FondoArticulo }`
+  con `FondoArticulo = "auto" | "neutral" | "brand" | "info" | "success" | "warning" | "danger"`
+  (listas en `src/lib/inventario-apariencia.ts`; el fondo son tokens del tema, nunca un
+  color libre). Los campos llegan como texto y el servicio los valida contra las listas
+  cerradas con zod (`aparienciaInvalida`): 422 `icono_invalido`, `ajuste_invalido` o
+  `fondo_invalido` (el código del primer campo inválido). `icon: null` quita el ícono propio
+  (vuelve al de la categoría); omitir un campo lo conserva. Sin ellos en el alta valen los
+  predeterminados de la base: `icon` NULL, `imageFit` `cover`, `imageBg` `auto`.
 - **El nombre, el SKU y la foto NO entran por PATCH**: la foto va por su ruta.
 - `GET /api/inventory` hoy devuelve `select()` crudo (`{ items }`); sigue igual
   y **se añade, sin quitar nada**:
@@ -82,10 +92,14 @@ type ArticuloDto = /* campos actuales de la fila + */ {
   category: { id: string; name: string; icon: string | null; active: boolean } | null;
   imageAssetId: string | null;
   imageUrl: string | null;   // `/api/media/${imageAssetId}` o null
+  // F3b — vienen en la fila del artículo (no son de la categoría):
+  icon: string | null;       // ícono propio; NULL = usa `category.icon`
+  imageFit: string;          // "cover" | "contain" (default "cover")
+  imageBg: string;           // "auto" | paleta de tokens (default "auto")
 };
 ```
-`category.icon` permite pintar la cadena foto → ícono → monograma sin otra
-consulta. Una consulta con `LEFT JOIN inventory_category`; `imageUrl` se arma en una
+`category.icon` permite pintar la cadena foto → ícono del artículo → ícono de la categoría
+→ monograma sin otra consulta. Una consulta con `LEFT JOIN inventory_category`; `imageUrl` se arma en una
 función pura (`src/lib/inventario-imagen.ts`), no por artículo → sin N+1 y sin
 consultar `media_asset`. Quitar columnas o renombrar `items` rompería a
 `contact-panel.tsx` y al inventario: prohibido.
@@ -101,25 +115,28 @@ formularios no compra nada para un archivo suelto. Quien puede: cualquier miembr
 (P2). Pasos del servicio:
 
 1. `scoped()` busca el artículo (404 `not_found` si no es de la organización).
-2. Límite de tasa: `checkRateLimit("inv-img:<org>:<user>", { windowMs: 60_000, max: 30 })` → 429 `rate_limited`.
-3. `content-length` y bytes leídos: 0 → 422 `empty`; > 1 048 576 → 413 `too_large`.
+2. Límite de tasa por organización: `checkRateLimit("inv-img:<org>", { windowMs: 60_000, max: 30 })` → 429 `rate_limited`.
+3. `content-length` y bytes leídos (`leerCuerpoAcotado`, sin bufferizar de más): 0 bytes →
+   422 `imagen_vacia`; > 1 048 576 → 413 `imagen_demasiado_grande`.
 4. Tipo por **magic bytes** (JPEG `FFD8FF`, PNG `89504E47…`, WebP `RIFF….WEBP`);
-   cualquier otro (SVG, GIF, HTML, aunque diga `image/png`) → 422 `unsupported`.
+   cualquier otro (SVG, GIF, HTML, aunque diga `image/png`) → 422 `imagen_no_soportada`.
 5. Dimensiones leídas de la cabecera (PNG IHDR, JPEG SOFn, WebP VP8/VP8L/VP8X):
-   ancho o alto > 2 048 o ilegible → 422 `dimensions`.
+   ancho o alto > 2 048 o ilegible → 422 `imagen_dimensiones`.
 6. Limpieza de metadatos sin recodificar (JPEG: APP1/APP13; PNG: `eXIf`, `tEXt`,
    `zTXt`, `iTXt`; WebP: chunks `EXIF`/`XMP ` + bits de `VP8X` + tamaño RIFF).
-   Si el archivo está corrupto → 422 `corrupt`.
+   Si el archivo está corrupto → 422 `imagen_corrupta`.
 7. `guardarMedia(org, assetId, buf, mime)`; insertar `media_asset` y actualizar
    `inventory_item.image_asset_id` en una transacción; tras el commit, borrar el
    asset anterior (mejor esfuerzo).
 
-200 `{ imageAssetId, imageUrl }`. Errores: 403 no aplica (miembros), 404, 413,
-422 (`empty`, `unsupported`, `dimensions`, `corrupt`), 429.
+200 `{ item: { id, imageAssetId, imageUrl } }`. Errores: 403 no aplica (miembros), 404
+`not_found`, 413 `imagen_demasiado_grande`, 422 (`imagen_vacia`, `imagen_no_soportada`,
+`imagen_dimensiones`, `imagen_corrupta`), 429 `rate_limited`. La apariencia (`icon`,
+`imageFit`, `imageBg`) no se toca al subir, reemplazar o quitar la foto.
 
 ### `DELETE /api/inventory/[id]/image`
 Pone `image_asset_id = NULL` y borra asset y archivo después del commit.
-200 `{ imageAssetId: null, imageUrl: null }`; sin foto → 200 idempotente;
+200 `{ item: { id, imageAssetId: null, imageUrl: null } }`; sin foto → 200 idempotente;
 artículo ajeno → 404.
 
 ## Servir la imagen
@@ -136,7 +153,7 @@ sin cambios:
 - Modo bucket: `leerAdjunto` → `readMediaFile` → `leerMedia` lee en bucket y en
   disco; el cliente no ve diferencia ni se redirige al bucket (nunca URL
   pública).
-- Archivo perdido: 410 `gone`; la UI cae un paso en la cadena (ícono de la
+- Archivo perdido: 410 `gone`; la UI cae un paso en la cadena (ícono del artículo, ícono de la
   categoría o, si no hay, monograma).
 
 ## Reducción en el navegador (contrato del cliente)
@@ -152,5 +169,6 @@ claro.
 
 ## Versionado
 
-Agregar llaves a `ArticuloDto`, a `CategoriaDto` (`icon`) y a `POST/PATCH` cabe; nada se quita ni se
+Agregar llaves a `ArticuloDto` (incluidas `icon`, `imageFit` e `imageBg` de F3b), a
+`CategoriaDto` (`icon`) y a `POST/PATCH` cabe; nada se quita ni se
 renombra. No hay cambios en `/api/bot/*`, `/api/v1/*`, MCP ni `docs/openapi.json`.

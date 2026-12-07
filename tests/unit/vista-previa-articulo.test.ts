@@ -7,7 +7,7 @@ import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 describe("vista previa — cadena foto → ícono → monograma", () => {
   it("la foto gana sobre el ícono", () => {
     expect(vistaPrevia({ imagenUrl: "/api/media/m1", icono: "hammer", nombre: "Martillo" }))
-      .toEqual({ tipo: "foto", url: "/api/media/m1" });
+      .toEqual({ tipo: "foto", url: "/api/media/m1", ajuste: "cover", fondo: "auto" });
   });
 
   it("sin foto y con ícono conocido: el ícono", () => {

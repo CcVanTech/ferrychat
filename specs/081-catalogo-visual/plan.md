@@ -73,8 +73,8 @@ la barrera). Elegir el ícono es parte de la estructura (`canConfigure`).
 Fuera de la 081 y dado por supuesto: desactivar, reactivar y eliminar artículos
 (individual y en lote) exigen `canConfigure` (cambio en curso); editar precio,
 IVA, mínimo, ajustar existencia y crear siguen abiertos a cualquier miembro. La
-importación CSV queda pendiente de decisión del dueño (modifica el catálogo en
-masa); ver `spec.md`.
+importación CSV (vista previa y aplicar) es solo de `canConfigure` (owner/admin),
+decisión del dueño ya implementada fuera de la 081; ver `spec.md`.
 
 ## Interfaz (referencia; la construye otra fase)
 
@@ -118,14 +118,54 @@ monograma. Teclado: botón nativo `<input type=file accept="image/jpeg,image/png
 alt vacío si es decorativa en tabla (el nombre ya está en la fila), nombre en
 tarjetas.
 
+## F3b — Apariencia del artículo y cajón con pestañas
+
+Feedback del dueño tras F3, con cambio de modelo de datos (por eso va primero en la
+spec). Decisiones: ver `spec.md` («Decisión 7» e H9).
+
+- **Datos**: migración aditiva `0037` con tres columnas en `inventory_item`: `icon` text
+  NULL, `image_fit` text NOT NULL default `'cover'`, `image_bg` text NOT NULL default
+  `'auto'`. Sin `CHECK` (igual que `inventory_category.icon`): las listas cerradas viven
+  en `src/lib/inventario-apariencia.ts` (`AJUSTES_IMAGEN`, `FONDOS_ARTICULO`) y
+  `inventario-iconos.ts`, se comparten entre servidor y cliente y se validan en el
+  servicio con zod (`aparienciaInvalida`). Los artículos existentes quedan en
+  `cover` + `auto` sin backfill: no cambian de aspecto.
+- **Fondo = tokens**: `auto` más las seis paletas del monograma (`neutral`, `brand`,
+  `info`, `success`, `warning`, `danger`, pares tint/text con contraste medido en claro y
+  oscuro por `tests/unit/contraste-temas.test.ts`). `auto` conserva el comportamiento
+  previo: color estable del nombre en ícono/monograma y neutro tras la foto.
+- **Cadena de vista previa** (`vistaPrevia`, único lugar): foto → ícono del artículo →
+  ícono de la categoría → monograma. Un ícono propio desconocido salta al siguiente paso.
+- **Una sola miniatura**: `MiniaturaArticulo` recibe `apariencia` (el artículo entero
+  sirve) y aplica ajuste y fondo en tarjetas, tabla, lista, selector del pedido y cajón.
+- **Selector de ícono único**: `SelectorIcono` se parametriza (`textoSin`,
+  `descripcionSin`, `ariaLabel`, `paleta`); en el artículo la opción nula es «Usar el de
+  la categoría». No hay segundo selector.
+- **Cajón con pestañas** (`src/components/inventory/cajon-articulo.tsx`, `ui/pestanas.tsx`):
+  el encabezado conserva nombre y estado y pierde el lápiz. «Resumen» (foto, apariencia
+  con vista previa en vivo, datos, ajuste rápido de existencia), «Editar» (formulario
+  actual) y «Historial» (trazabilidad). `tablist/tab/tabpanel`, flechas/Inicio/Fin,
+  tabulación móvil, pestañas de igual ancho sin cambio de grosor al activarse (sin saltos
+  de layout), 375 px. Un panel visitado sigue montado (oculto) para no perder lo escrito;
+  «Historial» se monta al abrirlo. El «⋯» de la fila abre «Editar» o lleva al ajuste de
+  existencia en «Resumen».
+- **Permisos**: apariencia y foto, cualquier miembro (mismo nivel que editar precio);
+  desactivar y eliminar siguen siendo owner/admin y viven en el menú de la fila, no en el
+  cajón. `rechazoDePatch` solo exige administrador por `active`.
+- **Alta**: la API acepta los tres campos; la UI del diálogo de alta NO los ofrece (queda
+  solo en el cajón) para no cargarlo: se crea el artículo y se ajusta su apariencia desde
+  «Resumen».
+
 ## Orden de entrega
 
-F1 datos + migración + API de categorías → F2 pestaña y filtro → F3 foto → F4
-CSV, seeds, docs y e2e. Cada fase deja `pnpm typecheck && pnpm lint && pnpm test`
+F1 datos + migración + API de categorías → F2 pestaña y filtro → F3 foto → F3b
+apariencia del artículo y cajón con pestañas → F4 CSV, seeds, docs y e2e. Cada fase deja `pnpm typecheck && pnpm lint && pnpm test`
 en verde, y el ciclo de F3 exige la prueba en vivo (constitución IX).
 
 ## Riesgos específicos del plan
 
+- F3b renombra la migración prevista: la `0037` (la `0036` ya es F1). Es aditiva y viaja con
+  el cambio; no se aplica a mano.
 - Conflicto con el agente de UI que edita `src/components/inventory/**`: F2 y F3
   se integran después de que cierre su fase A; F1 y las piezas puras no chocan.
 - `GET /api/inventory` no pagina hoy (devuelve todo): al sumar `LEFT JOIN` el

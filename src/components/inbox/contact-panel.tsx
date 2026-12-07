@@ -46,6 +46,7 @@ type PedidoPanelDto = { id: string; status: string; totalMinor: number; currency
 type ArticuloPedidoDto = {
   id: string; sku: string; name: string; stock: number; unit: string; active: boolean;
   imageUrl?: string | null; category?: { icon: string | null } | null;
+  icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 };
 const PEDIDO_STATUS: Record<string, string> = {
   borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",

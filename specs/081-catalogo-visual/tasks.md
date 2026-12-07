@@ -4,7 +4,7 @@ Supuesto previo (fuera de la 081): las rutas `/api/inventory/**` ya exigen
 `canConfigure` para desactivar, reactivar y eliminar (otro cambio en curso), y
 la demo de agencia ya trae su inventario de servicios; ver `spec.md`.
 
-Ninguna está hecha (spec solo documental). «Hecho» = el criterio de la última
+F1–F3 y F3b están implementadas; F4 sigue pendiente. «Hecho» = el criterio de la última
 columna se cumple y `pnpm typecheck && pnpm lint && pnpm test` pasa.
 
 ## F1 — Datos, migración y API de categorías
@@ -48,6 +48,20 @@ columna se cumple y `pnpm typecheck && pnpm lint && pnpm test` pasa.
 | T3.4 | Reducción en el navegador (canvas, WebP→JPEG) + componente de subida | `src/lib/inventario-imagen.ts` (cliente), `src/components/inventory/foto-articulo.tsx` | foto de teléfono de 4 MB sube y queda ≤ 150 KB; EXIF ausente (verificado con `exiftool` o inspección de bytes) |
 | T3.5 | `MiniaturaArticulo` (ya con la cadena de T2.8) usa `imageUrl` con `loading="lazy"`, `decoding="async"` y, en `onError`, cae un paso (ícono de la categoría o monograma); tabla/lista/tarjetas/`SelectorArticulo` | `src/components/inventory/*`, `src/components/inbox/selector-articulo.tsx`, `contact-panel.tsx` | visible en las cuatro superficies; foto 404 → ícono de la categoría o, sin él, monograma; «Agregar foto» solo con permiso |
 | T3.6 | Guarda en `eliminar.ts`: no borrar un asset referenciado por `inventory_item.image_asset_id`; borrar la foto al eliminar un artículo sin historial | `src/server/inbox/eliminar.ts`, `src/server/orders/service.ts` | prueba: eliminar una conversación nunca borra una foto de artículo |
+
+## F3b — Apariencia del artículo y cajón con pestañas
+
+| # | Tarea | Archivos | Hecho cuando |
+|---|---|---|---|
+| T3b.1 | Spec/contratos alineados (códigos `imagen_*`, respuesta `{ item: … }` de la foto, línea de importar CSV) | `specs/081-catalogo-visual/*` | los contratos coinciden con `src/app/api/inventory/[id]/image/route.ts` |
+| T3b.2 | Columnas `icon`, `image_fit`, `image_bg` (migración aditiva `0037`) | `src/lib/db/schema.ts`, `drizzle/0037_*.sql` | el SQL solo tiene `ADD COLUMN`; los artículos existentes quedan `cover` + `auto` |
+| T3b.3 | Listas cerradas y validación compartidas | `src/lib/inventario-apariencia.ts` | `aparienciaInvalida` devuelve `icono_invalido` / `ajuste_invalido` / `fondo_invalido` |
+| T3b.4 | Servicio, `POST/PATCH /api/inventory` y DTO | `src/server/orders/{service,articulo-patch}.ts`, `src/app/api/inventory/{route.ts,[id]/route.ts}` | 422 tipados; `icon:null` quita; omitir conserva; cualquier miembro puede |
+| T3b.5 | Cadena y miniatura con ajuste y fondo | `src/lib/vista-previa-articulo.ts`, `miniatura-articulo.tsx`, `selector-articulo.tsx`, `contact-panel.tsx` | tarjetas, tabla, lista, selector del pedido y cajón respetan `contain` y el fondo |
+| T3b.6 | Selector de ícono reutilizado (parametrizado) y controles de ajuste/fondo con vista previa en vivo | `selector-icono.tsx`, `apariencia-articulo.tsx`, `ui/grupo-opciones.tsx`, `foto-articulo.tsx` | no hay segundo selector; «Usar el de la categoría» lo quita |
+| T3b.7 | Cajón en pestañas Resumen / Editar / Historial, sin lápiz | `cajon-articulo.tsx`, `ui/pestanas.tsx`, `editar-articulo-inline.tsx`, `ajuste-existencia.tsx`, `inventory-client.tsx` | `tablist/tab/tabpanel`, flechas, sin saltos, 375 px; permisos intactos |
+| T3b.8 | Pruebas | `tests/unit/inventario-apariencia.test.ts`, suite `apariencia` de `scripts/test-pedidos-postgres.mjs` | defaults, valores válidos/ inválidos y aislamiento por organización en verde |
+| T3b.9 | Recorrido en navegador (claro/oscuro, 375 px, teclado) | — | pendiente de quien valida la UI |
 
 ## F4 — CSV, seeds, docs y e2e
 

@@ -4,12 +4,15 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { CLASES_PALETA, inicialesDe } from "@/lib/monograma";
 import { iconoDeCategoria } from "@/lib/inventario-iconos";
+import { clasesFondoFoto, type AparienciaArticulo } from "@/lib/inventario-apariencia";
 import { vistaPrevia } from "@/lib/vista-previa-articulo";
 
 /**
- * Vista previa de un artículo. Cadena de respaldo (081): foto → ícono de la
- * categoría → monograma (iniciales). Ícono y monograma van sobre un mosaico de
- * color estable derivado del nombre. Si la foto falla al cargar, cae un paso.
+ * Vista previa de un artículo. Cadena de respaldo (081): foto → ícono del
+ * artículo → ícono de su categoría → monograma (iniciales). Ícono y monograma
+ * van sobre un mosaico cuyo color es el fondo elegido (paleta de tokens) o, en
+ * «automático», uno estable derivado del nombre. La foto se ajusta con
+ * `cover` o `contain` sobre ese fondo. Si la foto falla al cargar, cae un paso.
  *
  * Es decorativa: el nombre del artículo siempre va al lado, así que no
  * aporta nada a un lector de pantalla.
@@ -34,6 +37,7 @@ export function MiniaturaArticulo({
   nombre,
   imagenUrl,
   icono,
+  apariencia,
   tamano,
   className,
 }: {
@@ -41,17 +45,26 @@ export function MiniaturaArticulo({
   imagenUrl?: string | null;
   /** Clave del ícono de la categoría del artículo (o `null`). */
   icono?: string | null;
+  /** Ícono propio, ajuste y fondo del artículo (puede pasarse el artículo entero). */
+  apariencia?: AparienciaArticulo | null;
   tamano: TamanoMiniatura;
   className?: string;
 }) {
   // La foto que ya falló no se vuelve a pedir: se resuelve la cadena sin ella.
   const [rota, setRota] = useState<string | null>(null);
-  const vista = vistaPrevia({ imagenUrl: imagenUrl && rota !== imagenUrl ? imagenUrl : null, icono, nombre });
+  const vista = vistaPrevia({
+    imagenUrl: imagenUrl && rota !== imagenUrl ? imagenUrl : null,
+    iconoArticulo: apariencia?.icon,
+    icono,
+    nombre,
+    ajuste: apariencia?.imageFit,
+    fondo: apariencia?.imageBg,
+  });
   const base = cn("relative flex select-none items-center justify-center overflow-hidden border", TAMANOS[tamano], className);
 
   if (vista.tipo === "foto") {
     return (
-      <span aria-hidden className={cn(base, "border-border bg-secondary")}>
+      <span aria-hidden className={cn(base, clasesFondoFoto(vista.fondo))}>
         {/* eslint-disable-next-line @next/next/no-img-element -- la foto sale de un almacén propio; sin optimizador */}
         <img
           src={vista.url}
@@ -59,7 +72,7 @@ export function MiniaturaArticulo({
           loading="lazy"
           decoding="async"
           onError={() => setRota(vista.url)}
-          className="h-full w-full object-cover"
+          className={cn("h-full w-full", vista.ajuste === "contain" ? "object-contain" : "object-cover")}
         />
       </span>
     );

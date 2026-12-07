@@ -5,6 +5,7 @@ import { Camera, ImagePlus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { ErrorDeImagen, reducirImagen } from "@/lib/inventario-imagen-cliente";
+import type { AparienciaArticulo } from "@/lib/inventario-apariencia";
 import { cn } from "@/lib/utils";
 
 /**
@@ -114,12 +115,15 @@ export function FotoArticulo({
   nombre,
   imagenUrl,
   icono,
+  apariencia,
   onCambio,
 }: {
   itemId: string;
   nombre: string;
   imagenUrl?: string | null;
   icono?: string | null;
+  /** 081 (F3b) — ícono propio, ajuste y fondo (el borrador en edición: la vista previa es en vivo). */
+  apariencia?: AparienciaArticulo | null;
   onCambio: () => void;
 }) {
   const entrada = useRef<HTMLInputElement>(null);
@@ -163,7 +167,7 @@ export function FotoArticulo({
 
   return (
     <div className="mb-4 flex items-center gap-3">
-      <MiniaturaArticulo nombre={nombre} imagenUrl={imagenUrl} icono={icono} tamano="sm" className="h-20 w-20 rounded-lg" />
+      <MiniaturaArticulo nombre={nombre} imagenUrl={imagenUrl} icono={icono} apariencia={apariencia} tamano="sm" className="h-20 w-20 rounded-lg" />
       <div className="min-w-0 space-y-1.5">
         <input
           id={idEntrada}

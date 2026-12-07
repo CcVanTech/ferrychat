@@ -1,6 +1,6 @@
 # Modelo de datos — Spec 081
 
-Todo aditivo. Una migración (`pnpm db:generate` → `0036_*.sql`), revisada a
+Todo aditivo. F1 genera `0036_*.sql` y F3b (apariencia) `0037_*.sql` (`pnpm db:generate`), revisada a
 mano, que viaja con el cambio y se aplica al arrancar el contenedor. Sin
 backfill: las columnas nuevas son NULL y las instalaciones viejas actualizan
 solas. «Reversible en la práctica»: nada la usa si `PEDIDOS` está apagado; quitar
@@ -72,6 +72,22 @@ imageAssetId: text("image_asset_id").references(() => mediaAsset.id, { onDelete:
 ```
 Índices: `inventory_item_org_category_idx (organization_id, category_id)` para
 conteos y filtro.
+
+### F3b — apariencia propia (migración `0037`)
+
+```ts
+icon: text("icon"),                                       // NULLABLE: clave de CLAVES_ICONO; NULL = el de la categoría
+imageFit: text("image_fit").notNull().default("cover"),   // "cover" | "contain"
+imageBg: text("image_bg").notNull().default("auto"),      // "auto" | "neutral" | "brand" | "info" | "success" | "warning" | "danger"
+```
+`ALTER TABLE … ADD COLUMN` con default constante: aditiva, sin backfill ni reescritura
+bloqueante; los artículos existentes quedan en `cover` + `auto` (no cambian de aspecto).
+Sin `CHECK` y por la misma razón que `inventory_category.icon`: ampliar una lista de
+producto no debe exigir migración. Única puerta de escritura: `updateInventoryItem` y
+`createInventoryItem` (`src/server/orders/service.ts`), que rechazan lo que no esté en las
+listas (`aparienciaInvalida`, `src/lib/inventario-apariencia.ts`). El render trata un valor
+desconocido como el predeterminado (`ajusteSeguro`, `fondoSeguro`) y un ícono desconocido
+como «sin ícono». El fondo es siempre una paleta de tokens, nunca un color libre.
 
 ### `category_id`: `NO ACTION`, no `set null`, no `restrict`
 

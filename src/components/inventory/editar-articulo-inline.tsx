@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,9 +13,11 @@ import {
 import { formularioDe, textoIva, validarEdicion, type FormularioArticulo } from "@/lib/inventario-editar";
 
 /**
- * Datos del artículo en el cajón: lectura o edición en línea de precio, mínimo e
- * IVA. SKU y existencia son fijos; la existencia solo cambia con «Ajustar
- * existencia» (queda en la trazabilidad). Escape cancela la edición y no cierra el cajón.
+ * Datos del artículo en el cajón. `DatosArticulo` es la lectura (pestaña
+ * «Resumen»); `EditarArticulo` es el formulario de precio, mínimo, IVA y
+ * categoría (pestaña «Editar»). SKU y existencia son fijos; la existencia solo
+ * cambia con «Ajustar existencia» (queda en la trazabilidad). Escape cancela la
+ * edición y no cierra el cajón.
  */
 
 export type ArticuloDatos = {
@@ -26,39 +28,51 @@ export type ArticuloDatos = {
   category?: { id: string; name: string; icon: string | null; active: boolean } | null;
 };
 
-export function DatosArticulo({
+export function DatosArticulo({ item, currency }: { item: ArticuloDatos; currency: string }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+      <div><dt className="kicker">SKU</dt><dd className="mt-0.5 break-all font-mono text-xs font-semibold text-foreground">{item.sku}</dd></div>
+      <div><dt className="kicker">Precio</dt><dd className="mt-0.5 font-semibold text-foreground">{formatMoneyCents(item.priceMinor, currency)}</dd></div>
+      <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.stock} {item.unit}</dd></div>
+      <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.minimumStock}</dd></div>
+      <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{textoIva(item.taxRateBps)}</dd></div>
+      <div className="col-span-2">
+        <dt className="kicker">Categoría</dt>
+        <dd className="mt-0.5 flex items-center gap-2 font-semibold text-foreground">
+          {item.category ? (
+            <>
+              <MosaicoCategoria icono={item.category.icon} nombre={item.category.name} className="h-6 w-6" tamanoIcono="h-3.5 w-3.5" />
+              <span className="min-w-0 truncate">{item.category.name}{!item.category.active && <span className="font-normal text-text-3"> (inactiva)</span>}</span>
+            </>
+          ) : <span className="font-normal text-text-3">Sin categoría</span>}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+export function EditarArticulo({
   item,
   currency,
-  editando,
   onCancelar,
   onGuardado,
   categorias = null,
+  precioRef,
 }: {
-  /** 081 — `null` si no se pudieron cargar: se muestra la actual en lectura y no se edita. */
+  /** 081 — `null` si no se pudieron cargar: no se ofrece cambiar la categoría. */
   categorias?: readonly CategoriaDto[] | null;
   item: ArticuloDatos;
   currency: string;
-  editando: boolean;
   onCancelar: () => void;
   onGuardado: () => void;
+  /** El cajón lleva el foco al precio cuando se pide «Editar» desde el menú de la fila. */
+  precioRef?: React.RefObject<HTMLInputElement | null>;
 }) {
   const [form, setForm] = useState<FormularioArticulo>(() => formularioDe(item));
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
-  const precioRef = useRef<HTMLInputElement>(null);
   const categoriaActual = item.categoryId ?? "";
   const [categoryId, setCategoryId] = useState(categoriaActual);
-
-  // Al entrar en edición el formulario parte de los valores vigentes y el foco va al precio.
-  useEffect(() => {
-    if (!editando) return;
-    setForm(formularioDe(item));
-    setCategoryId(categoriaActual);
-    setMensaje("");
-    precioRef.current?.focus();
-    // Solo al entrar: un refresco de la lista no debe pisar lo que se está escribiendo.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editando]);
 
   async function guardar(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,29 +99,6 @@ export function DatosArticulo({
     onGuardado();
   }
 
-  if (!editando) {
-    return (
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-        <div><dt className="kicker">SKU</dt><dd className="mt-0.5 break-all font-mono text-xs font-semibold text-foreground">{item.sku}</dd></div>
-        <div><dt className="kicker">Precio</dt><dd className="mt-0.5 font-semibold text-foreground">{formatMoneyCents(item.priceMinor, currency)}</dd></div>
-        <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.stock} {item.unit}</dd></div>
-        <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.minimumStock}</dd></div>
-        <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{textoIva(item.taxRateBps)}</dd></div>
-        <div className="col-span-2">
-          <dt className="kicker">Categoría</dt>
-          <dd className="mt-0.5 flex items-center gap-2 font-semibold text-foreground">
-            {item.category ? (
-              <>
-                <MosaicoCategoria icono={item.category.icon} nombre={item.category.name} className="h-6 w-6" tamanoIcono="h-3.5 w-3.5" />
-                <span className="min-w-0 truncate">{item.category.name}{!item.category.active && <span className="font-normal text-text-3"> (inactiva)</span>}</span>
-              </>
-            ) : <span className="font-normal text-text-3">Sin categoría</span>}
-          </dd>
-        </div>
-      </dl>
-    );
-  }
-
   return (
     <form
       className="space-y-4"
@@ -126,7 +117,7 @@ export function DatosArticulo({
         <div><dt className="kicker">SKU</dt><dd className="mt-0.5 break-all font-mono text-xs font-semibold text-foreground">{item.sku}</dd></div>
         <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.stock} {item.unit}</dd></div>
       </dl>
-      <p className="-mt-2 text-[11px] text-text-3">La existencia solo cambia con «Ajustar existencia».</p>
+      <p className="-mt-2 text-[11px] text-text-3">La existencia solo cambia con «Ajustar existencia» (pestaña Resumen).</p>
       <fieldset className="space-y-2">
         <legend className="kicker mb-1">Precios</legend>
         <div className="grid grid-cols-2 gap-2">

@@ -3,13 +3,14 @@
  * Pruebas de integración de Pedidos e Inventario (080) contra un Postgres
  * aislado con las migraciones aplicadas.
  *
- * Un solo arnés, cuatro suites, elegidas con `--suite`:
+ * Un solo arnés, varias suites, elegidas con `--suite`:
  *   orders       concurrencia, idempotencia, rollback, cancelación, entrega,
  *                reapertura y aislamiento por organización
  *   movimientos  paginación numerada (offset), empates y filtros
  *   import       vista previa, importación CSV, respaldos y exportación
  *   categorias   081: categorías, cascada de organización, FK y borrado con reasignación
  *   imagenes     081: fotos de artículo (asset, archivo, reemplazo, borrado y barrida)
+ *   apariencia   081 (F3b): ícono, ajuste y fondo por artículo (defaults, validación, aislamiento)
  *   all          todas, en ese orden (default)
  *
  * Uso:
@@ -38,6 +39,7 @@ const SUITES = {
   import: "Inventario: importación CSV, respaldos y exportación",
   categorias: "Categorías (081): cascada, FK sin reasignar, borrado atómico y unicidad",
   imagenes: "Fotos de artículo (081): subir, reemplazar, quitar, borrar artículo y barrida de eliminar.ts",
+  apariencia: "Apariencia de artículo (081 F3b): ícono, ajuste y fondo — defaults, validación y aislamiento",
 };
 
 const argv = process.argv.slice(2);
@@ -105,6 +107,7 @@ const { listarMovimientos } = await import("@/server/orders/movimientos");
 const csv = await import("@/server/orders/inventario-csv");
 const categorias = await import("@/server/orders/categorias");
 const imagenes = await import("@/server/orders/imagen");
+const apariencia = await import("@/lib/inventario-apariencia");
 const { eliminarConversacion } = await import("@/server/inbox/eliminar");
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -854,9 +857,124 @@ async function suiteImagenes() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+// apariencia (081 F3b)
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteApariencia() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const orgs = [org1, org2];
+  const fila = async (id) => (await db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, id)))[0];
+  const base = { unit: "pieza", priceMinor: 100, taxRateBps: null, stock: 0, minimumStock: 0 };
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Apariencia QA", slug: `${org1}-qa` },
+      { id: org2, name: "Apariencia QA otra", slug: `${org2}-qa` },
+    ]);
+
+    // columnas aditivas: ícono NULL; ajuste y fondo NOT NULL con default (los artículos viejos no cambian)
+    const columnas = await pg`
+      select column_name, is_nullable, column_default from information_schema.columns
+      where table_name = 'inventory_item' and column_name in ('icon', 'image_fit', 'image_bg')`;
+    const col = Object.fromEntries(columnas.map((c) => [c.column_name, c]));
+    ck.equal(col.icon?.is_nullable, "YES");
+    ck.equal(col.icon?.column_default, null);
+    ck.equal(col.image_fit?.is_nullable, "NO");
+    ck.equal(col.image_fit?.column_default, "'cover'::text");
+    ck.equal(col.image_bg?.is_nullable, "NO");
+    ck.equal(col.image_bg?.column_default, "'auto'::text");
+
+    // alta sin apariencia (como los artículos existentes): defaults
+    const sin = await servicio.createInventoryItem({ organizationId: org1, sku: "AP-SIN", name: "Sin apariencia", ...base });
+    ck.ok(sin);
+    let f = await fila(sin.id);
+    ck.equal(f.icon, null);
+    ck.equal(f.imageFit, "cover");
+    ck.equal(f.imageBg, "auto");
+
+    // alta con apariencia válida
+    const con = await servicio.createInventoryItem({
+      organizationId: org1, sku: "AP-CON", name: "Con apariencia", ...base, icon: "plane", imageFit: "contain", imageBg: "success",
+    });
+    ck.ok(con);
+    f = await fila(con.id);
+    ck.equal(f.icon, "plane");
+    ck.equal(f.imageFit, "contain");
+    ck.equal(f.imageBg, "success");
+
+    // alta con valores inválidos: lanza y no crea nada
+    for (const mala of [{ icon: "no-existe" }, { imageFit: "stretch" }, { imageBg: "#ff0000" }]) {
+      await assert.rejects(
+        servicio.createInventoryItem({ organizationId: org1, sku: "AP-MALA", name: "Mala", ...base, ...mala }),
+        /apariencia_invalida/
+      );
+      aserciones++;
+    }
+    ck.equal((await db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.sku, "AP-MALA"))).length, 0);
+
+    // PATCH: cambia solo lo que viene; omitir conserva; icon:null lo quita
+    const u1 = await servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: { icon: "hammer" } });
+    ck.equal(u1.icon, "hammer");
+    ck.equal(u1.imageFit, "cover");
+    ck.equal(u1.imageBg, "auto");
+    const u2 = await servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: { imageFit: "contain", imageBg: "warning" } });
+    ck.equal(u2.icon, "hammer", "omitir el ícono lo conserva");
+    ck.equal(u2.imageFit, "contain");
+    ck.equal(u2.imageBg, "warning");
+    const u3 = await servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: { icon: null } });
+    ck.equal(u3.icon, null, "null quita el ícono propio");
+    ck.equal(u3.imageBg, "warning");
+    const u4 = await servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: { priceMinor: 250 } });
+    ck.equal(u4.imageFit, "contain", "editar otros campos no toca la apariencia");
+
+    // PATCH inválido: lanza y no cambia nada
+    for (const mala of [{ icon: "HAMMER" }, { imageFit: "fill" }, { imageBg: "rojo" }]) {
+      await assert.rejects(
+        servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: mala }),
+        /apariencia_invalida/
+      );
+      aserciones++;
+    }
+    f = await fila(sin.id);
+    ck.equal(f.icon, null);
+    ck.equal(f.imageFit, "contain");
+    ck.equal(f.imageBg, "warning");
+
+    // aislamiento: otra organización no puede tocar el artículo (null) y nada cambia
+    const ajeno = await servicio.updateInventoryItem({ organizationId: org2, itemId: sin.id, patch: { icon: "star", imageBg: "danger" } });
+    ck.equal(ajeno, null);
+    f = await fila(sin.id);
+    ck.equal(f.icon, null);
+    ck.equal(f.imageBg, "warning");
+
+    // la apariencia sobrevive a subir, reemplazar y quitar la foto
+    const png = pngConTexto();
+    ck.equal((await imagenes.guardarImagen({ organizationId: org1, itemId: con.id, bytes: png })).status, "ok");
+    ck.equal((await imagenes.guardarImagen({ organizationId: org1, itemId: con.id, bytes: pngConTexto(5, 5) })).status, "ok");
+    f = await fila(con.id);
+    ck.equal(f.imageFit, "contain");
+    ck.equal(f.imageBg, "success");
+    ck.equal(f.icon, "plane");
+    ck.equal((await imagenes.quitarImagen({ organizationId: org1, itemId: con.id })).status, "ok");
+    f = await fila(con.id);
+    ck.equal(f.imageFit, "contain");
+    ck.equal(f.icon, "plane");
+
+    // la validación pura es la misma que usan las rutas
+    ck.equal(apariencia.aparienciaInvalida({ icon: "plane", imageFit: "cover", imageBg: "info" }), null);
+    ck.equal(apariencia.aparienciaInvalida({ imageBg: "x" }), "fondo_invalido");
+
+    console.log(`  apariencia: ${aserciones} aserciones`);
+  } finally {
+    await db.delete(schema.inventoryItem).where(inArray(schema.inventoryItem.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs)).catch(() => {});
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

@@ -6,6 +6,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
 import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
+import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { createInventoryItem } from "@/server/orders/service";
 
@@ -41,12 +42,18 @@ const itemSchema = z.object({
   stock: z.number().int().min(0).max(2_000_000_000).default(0),
   minimumStock: z.number().int().min(0).max(2_000_000_000).default(0),
   categoryId: z.string().min(1).max(64).nullable().optional(),
+  // 081 (F3b) — apariencia opcional; la lista cerrada la valida `aparienciaInvalida`.
+  icon: z.string().min(1).max(40).nullable().optional(),
+  imageFit: z.string().min(1).max(20).optional(),
+  imageBg: z.string().min(1).max(20).optional(),
 }).strict();
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const parsed = await parseBody(request, itemSchema);
   if (!parsed.ok) return parsed.response;
+  const apariencia = aparienciaInvalida(parsed.data);
+  if (apariencia) return apiError(422, apariencia, MENSAJES_APARIENCIA_INVALIDA[apariencia]);
   const categoria = await validarCategoriaDeArticulo({
     organizationId: session.organizationId, categoryId: parsed.data.categoryId,
   });

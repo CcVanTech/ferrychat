@@ -1719,6 +1719,15 @@ export const inventoryItem = pgTable(
     categoryId: text("category_id").references(() => inventoryCategory.id),
     /** 081 — foto del artículo en `media_asset`; borrar el asset deja el artículo sin foto. */
     imageAssetId: text("image_asset_id").references(() => mediaAsset.id, { onDelete: "set null" }),
+    /**
+     * 081 (F3b) — apariencia propia. `icon`: clave de `CLAVES_ICONO` (NULL = usa el de
+     * la categoría). `image_fit`: `cover` | `contain`. `image_bg`: `auto` o una paleta de
+     * tokens del tema. Sin CHECK: las listas viven en `src/lib/inventario-apariencia.ts`
+     * y se validan en el servicio, para ampliarlas sin migración.
+     */
+    icon: text("icon"),
+    imageFit: text("image_fit").notNull().default("cover"),
+    imageBg: text("image_bg").notNull().default("auto"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

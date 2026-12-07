@@ -20,6 +20,14 @@ export const articuloPatchSchema = z.object({
   active: z.boolean().optional(),
   /** 081 — categoría del artículo; `null` la quita. Cualquier miembro puede asignarla. */
   categoryId: z.string().min(1).max(64).nullable().optional(),
+  /**
+   * 081 (F3b) — apariencia. Llegan como texto y la lista cerrada la valida
+   * `aparienciaInvalida` (422 `icono_invalido` | `ajuste_invalido` | `fondo_invalido`);
+   * `icon: null` quita el ícono propio. Cualquier miembro puede cambiarla.
+   */
+  icon: z.string().min(1).max(40).nullable().optional(),
+  imageFit: z.string().min(1).max(20).optional(),
+  imageBg: z.string().min(1).max(20).optional(),
 }).strict().refine(
   (cambios) => Object.values(cambios).some((valor) => valor !== undefined),
   { message: "Indica al menos un campo a cambiar" }

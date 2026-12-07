@@ -2,10 +2,10 @@
 
 ## Estado
 
-**Aprobada — en implementación por fases (F1 en curso)**. Cuelga de la 080 (inventario
+**Aprobada — en implementación por fases (F1–F3 hechas; F3b —apariencia y cajón con pestañas— tras feedback del dueño; F4 pendiente)**. Cuelga de la 080 (inventario
 y pedidos manuales): todo vive tras `PEDIDOS=on` (`src/server/orders/flag.ts`),
-apagado por defecto y con superficie en 404. Migración aditiva `0036`
-(la última hoy es `0035_messy_hannibal_king.sql`). Es para pruebas y demo, pero
+apagado por defecto y con superficie en 404. Migraciones aditivas `0036` (F1) y
+`0037` (F3b). Es para pruebas y demo, pero
 el diseño se escribe para producción.
 
 ## Problema
@@ -37,8 +37,22 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
    sigue esta cadena: (1) foto del artículo si existe; (2) ícono de su
    categoría si la categoría tiene uno; (3) monograma de iniciales
    (`MiniaturaArticulo`, `src/lib/monograma.ts`) como último recurso. El ícono
-   es **por categoría, no por artículo** (por artículo nadie lo elegiría) y se
-   escoge de una lista cerrada y curada (ver `data-model.md`).
+   se escoge de una lista cerrada y curada (ver `data-model.md`). Era «por categoría,
+   no por artículo»; **la decisión 7 (F3b) añade el ícono por artículo** y la cadena
+   queda foto → ícono del artículo → ícono de la categoría → monograma.
+
+7. **(F3b, feedback del dueño) Apariencia por artículo.** Se puede elegir el ícono POR
+   ARTÍCULO además de por categoría, y por artículo el ajuste de la imagen (`cover` |
+   `contain`) y el fondo. La cadena pasa a: foto → ícono del artículo → ícono de la
+   categoría → monograma. El fondo es una paleta de TOKENS del tema (automático, neutro,
+   primario suave y cuatro tonos suaves), nunca un color libre. Por defecto `cover` +
+   `auto`, así que los artículos existentes no cambian. Esto revierte la parte de la
+   decisión 6 que decía «el ícono es por categoría, no por artículo» (la alternativa
+   «Ícono por artículo» de «Alternativas descartadas» queda superada; el ícono de
+   categoría sigue siendo el respaldo y no se elimina).
+8. **(F3b) Cajón de inventario en pestañas** «Resumen», «Editar» e «Historial» bajo el
+   encabezado, que conserva nombre y estado y ya no lleva el botón lápiz; el formulario
+   de edición vive en su pestaña, no como bloque debajo.
 
 ## Historias y criterios de aceptación
 
@@ -91,7 +105,7 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
   de 4:3 arriba. Buscador de artículos del pedido (`SelectorArticulo`):
   miniatura de 32 px.
 - **Cadena de respaldo, igual en las cuatro superficies**: foto → ícono de la
-  categoría → monograma.
+  categoría → monograma (F3b antepone el ícono propio del artículo; ver H9).
 
   | Situación del artículo | Qué se ve |
   |---|---|
@@ -109,6 +123,40 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
   la cadena; no la reimplementa cada pantalla.
 - Tarjeta sin foto muestra «Agregar foto» solo a quien tiene permiso.
 - Un artículo inactivo conserva su foto.
+
+**H9 — Apariencia por artículo y cajón con pestañas (F3b)**
+- **Ícono por artículo**: en «Resumen» hay un selector de ícono (el MISMO componente que usa
+  la categoría, parametrizado: no se duplica) con la lista curada de 36 claves y la opción
+  «Usar el de la categoría» que lo quita (`icon: null`). Clave fuera de lista → 422
+  `icono_invalido`. Cambiar el ícono del artículo no toca la categoría.
+- **Ajuste de la imagen**: «Llenar el recuadro» (`cover`, predeterminado) o «Mostrar
+  completa» (`contain`, la foto entera sobre el fondo). Valor fuera de lista → 422
+  `ajuste_invalido`. Sin foto no se nota y la UI lo dice.
+- **Fondo**: muestras de tokens del tema (Automático, Neutro, Primario suave, Azul suave,
+  Verde suave, Ámbar suave, Rojo suave), cada una con nombre accesible; se ve igual de
+  legible en claro y oscuro. Valor fuera de lista → 422 `fondo_invalido`. «Automático» =
+  comportamiento previo. El fondo se pinta detrás de la foto y como color del mosaico del
+  ícono o del monograma.
+- **Vista previa en vivo**: lo elegido se ve de inmediato en la miniatura del cajón sin
+  guardar; «Guardar apariencia» persiste y «Descartar» deshace. Solo se envían los campos
+  que cambiaron.
+- **Se aplica en todo lo que dibuja `MiniaturaArticulo`**: tarjetas, tabla, lista, selector
+  de artículos del pedido y cajón. Predeterminado: `cover` + automático.
+- **Cadena** (tabla de H5, ampliada): foto → ícono del artículo → ícono de la categoría →
+  monograma; un ícono propio desconocido salta al siguiente paso sin romper.
+- **Pestañas del cajón**: «Resumen» = foto + apariencia (ícono, ajuste, fondo, vista previa
+  en vivo) + datos + ajuste rápido de existencia; «Editar» = el formulario actual
+  (precio, IVA, mínimo, categoría) en esa pestaña; «Historial» = trazabilidad. Sin botón
+  lápiz. Accesibles: `role` `tablist`/`tab`/`tabpanel`, `aria-selected`, `aria-controls`,
+  tabulación móvil y ← → Inicio Fin para mover; ancho fijo (pestañas de igual ancho, sin
+  salto al activarse); usable a 375 px. Lo escrito en «Editar» no se pierde al cambiar de
+  pestaña. El «⋯» de la fila abre «Editar» o lleva al ajuste de existencia.
+- **Permisos** (sin cambio de lo decidido): editar precio/IVA/mínimo, ajustar existencia,
+  foto y apariencia = cualquier miembro; desactivar y eliminar = owner/admin (menú de la
+  fila, no el cajón).
+- **Alta**: la API acepta los tres campos; el diálogo de alta no los muestra (se ajustan
+  desde el cajón tras crear) para no cargarlo.
+- **Aislamiento**: un artículo de otra organización no se puede modificar (404 / `null`).
 
 **H6 — CSV**
 - Exportar: columna `categoria` (nombre). Importar: `categoria` por nombre
@@ -242,9 +290,9 @@ No es asesoría legal; puntos a validar por el dueño:
   fiable. Descartada.
 - **Foto como URL externa**: caduca, expone IPs de los operadores a terceros,
   rompe la soberanía (constitución II) y el aislamiento por sesión. Descartada.
-- **Ícono por artículo**: nadie lo elegiría para 200 artículos; el ícono por
-  categoría da el mismo reconocimiento del rubro con una decisión por categoría.
-  Descartada (decisión 6).
+- **Ícono por artículo**: se descartó en la decisión 6 («nadie lo elegiría para 200
+  artículos»). **Superada por la decisión 7 (F3b)**: el dueño lo pidió; sigue siendo
+  opcional (NULL = el de la categoría), así que quien no lo usa no paga nada.
 - **Nombre libre del ícono** (cualquier nombre de lucide): impide validar con
   `z.enum`, obliga a empaquetar todos los íconos (cientos de KB) y ata los datos
   a los nombres de una librería. Descartada: lista cerrada con clave propia.

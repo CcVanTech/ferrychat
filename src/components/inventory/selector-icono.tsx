@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
-import { CLASES_PALETA, paletaDe } from "@/lib/monograma";
+import { CLASES_PALETA, paletaDe, type PaletaMonograma } from "@/lib/monograma";
 import {
   ETIQUETAS_ICONO, GRUPOS_ICONO, esClaveIcono, iconoDeCategoria, type ClaveIcono,
 } from "@/lib/inventario-iconos";
@@ -12,15 +12,19 @@ import {
  * color estable de su nombre. Decorativo: el nombre va siempre al lado.
  */
 export function MosaicoCategoria({
-  icono, nombre, className, tamanoIcono = "h-5 w-5",
-}: { icono: string | null | undefined; nombre: string; className?: string; tamanoIcono?: string }) {
+  icono, nombre, className, tamanoIcono = "h-5 w-5", paleta,
+}: {
+  icono: string | null | undefined; nombre: string; className?: string; tamanoIcono?: string;
+  /** Color fijo (el fondo elegido de un artículo); por defecto, el estable del nombre. */
+  paleta?: PaletaMonograma;
+}) {
   const Icono = iconoDeCategoria(icono);
   return (
     <span
       aria-hidden
       className={cn(
         "grid shrink-0 place-items-center rounded-md border",
-        Icono ? CLASES_PALETA[paletaDe(nombre)] : "border-dashed border-border bg-secondary text-text-3",
+        Icono ? CLASES_PALETA[paleta ?? paletaDe(nombre)] : "border-dashed border-border bg-secondary text-text-3",
         className
       )}
     >
@@ -41,14 +45,24 @@ const OPCION =
  * opción marcada entra en el orden de tabulación.
  */
 export function SelectorIcono({
-  valor, onCambio, nombre, deshabilitado, ariaLabelledBy,
+  valor, onCambio, nombre, deshabilitado, ariaLabelledBy, ariaLabel = "Ícono de la categoría",
+  textoSin = "Sin ícono", descripcionSin = "Sin ícono: los artículos sin foto usarán sus iniciales.",
+  paleta,
 }: {
   valor: string | null;
   onCambio: (clave: ClaveIcono | null) => void;
-  /** Nombre de la categoría: da color a la vista previa. */
+  /** Nombre de la categoría o del artículo: da color a la vista previa. */
   nombre: string;
   deshabilitado?: boolean;
   ariaLabelledBy?: string;
+  /** Nombre accesible del grupo cuando no hay `ariaLabelledBy`. */
+  ariaLabel?: string;
+  /** Texto (y nombre accesible) de la opción «ninguno»: en el artículo es «Usar el de la categoría». */
+  textoSin?: string;
+  /** Qué pasa sin ícono, bajo la vista previa. */
+  descripcionSin?: string;
+  /** Color del mosaico de la vista previa (p. ej. el fondo elegido); por defecto, el estable del nombre. */
+  paleta?: PaletaMonograma;
 }) {
   const refs = useRef(new Map<string, HTMLButtonElement>());
   const actual: ClaveIcono | null = esClaveIcono(valor) ? valor : null;
@@ -77,19 +91,19 @@ export function SelectorIcono({
   };
 
   return (
-    <div role="radiogroup" aria-labelledby={ariaLabelledBy} aria-label={ariaLabelledBy ? undefined : "Ícono de la categoría"} className="space-y-3">
-      <div className="flex items-center gap-3">
+    <div role="radiogroup" aria-labelledby={ariaLabelledBy} aria-label={ariaLabelledBy ? undefined : ariaLabel} className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
-          type="button" role="radio" aria-checked={actual === null} aria-label="Sin ícono" disabled={deshabilitado}
+          type="button" role="radio" aria-checked={actual === null} aria-label={textoSin} disabled={deshabilitado}
           ref={registrar("")} tabIndex={actual === null ? 0 : -1}
           onClick={() => onCambio(null)} onKeyDown={(e) => alTeclear(e, null)}
           className={cn(OPCION, "w-auto px-3 text-[13px] font-semibold", actual === null && "border-primary bg-brand-tint text-brand-text ring-1 ring-primary")}
         >
-          Sin ícono
+          {textoSin}
         </button>
-        <MosaicoCategoria icono={actual} nombre={nombre || "Categoría"} className="h-12 w-12" tamanoIcono="h-6 w-6" />
-        <span className="text-xs text-text-3" aria-live="polite">
-          {actual ? ETIQUETAS_ICONO[actual] : "Sin ícono: los artículos sin foto usarán sus iniciales."}
+        <MosaicoCategoria icono={actual} nombre={nombre || "Categoría"} className="h-12 w-12" paleta={paleta} tamanoIcono="h-6 w-6" />
+        <span className="min-w-0 flex-1 text-xs text-text-3" aria-live="polite">
+          {actual ? ETIQUETAS_ICONO[actual] : descripcionSin}
         </span>
       </div>
       {GRUPOS_ICONO.map((grupo) => (

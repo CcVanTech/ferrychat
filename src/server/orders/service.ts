@@ -6,6 +6,7 @@ import { claveDeCiclo, puedeTransicionar } from "@/lib/pedidos-transiciones";
 import type { ArticuloPatch } from "@/server/orders/articulo-patch";
 import { tieneHistorial } from "@/server/orders/articulo-historial";
 import { descartarFotoDeArticulo } from "@/server/orders/imagen";
+import { aparienciaInvalida } from "@/lib/inventario-apariencia";
 
 export type OrderResult =
   | { ok: true; orderId: string; changed: boolean }
@@ -323,8 +324,13 @@ export async function adjustInventory(input: {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { priceMinor, taxRateBps, minimumStock, active, categoryId } = input.patch;
+  const { priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
+  // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
+  if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const [item] = await getDb().update(schema.inventoryItem).set({
+    ...(icon !== undefined && { icon }),
+    ...(imageFit !== undefined && { imageFit }),
+    ...(imageBg !== undefined && { imageBg }),
     ...(priceMinor !== undefined && { priceMinor }),
     ...(taxRateBps !== undefined && { taxRateBps }),
     ...(minimumStock !== undefined && { minimumStock }),
@@ -395,7 +401,12 @@ export async function createInventoryItem(input: {
   organizationId: string; sku: string; name: string; unit: string;
   priceMinor: number; taxRateBps: number | null; stock: number; minimumStock: number;
   categoryId?: string | null;
+  /** 081 (F3b) — apariencia opcional; sin ella valen los predeterminados de la base. */
+  icon?: string | null;
+  imageFit?: string;
+  imageBg?: string;
 }): Promise<{ id: string } | null> {
+  if (aparienciaInvalida(input)) throw new Error("apariencia_invalida");
   const id = newId("inventoryItem");
   const db = getDb();
   const result = await db.transaction(async (tx) => {
