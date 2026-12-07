@@ -30,19 +30,25 @@ con el segmento estático `categories`.
 ```ts
 type CategoriaDto = {
   id: string; name: string; position: number; active: boolean;
+  icon: string | null; // clave de CLAVES_ICONO (`src/lib/inventario-iconos.ts`) o null
   itemCount: number;   // artículos asignados (activos e inactivos)
 };
 ```
 
 ### `POST /api/inventory/categories` — `canConfigure`
-Body Zod `.strict()`: `{ name: string(trim, 1..60) }`. 201 `{ category }`.
-Inserta con `position = max+1` y `onConflictDoNothing` sobre
+Body Zod `.strict()`: `{ name: string(trim, 1..60), icon?: ClaveIcono | null }`
+con `ClaveIcono = z.enum(CLAVES_ICONO)` (lista cerrada, ver `data-model.md`).
+201 `{ category }`. Inserta con `position = max+1` y `onConflictDoNothing` sobre
 `(organization_id, name_key)`.
-Errores: 403 `forbidden`, 409 `categoria_existe`, 422 `invalid_body`.
+Errores: 403 `forbidden`, 409 `categoria_existe`, 422 `invalid_body`,
+422 `icono_invalido` (clave fuera de la lista; es el código tipado, el 422
+genérico `invalid_body` queda para el resto del cuerpo).
 
 ### `PATCH /api/inventory/categories/[categoryId]` — `canConfigure`
-Body `.strict()` con al menos un campo: `{ name?: string, active?: boolean }`.
-200 `{ category }`. Errores: 403, 404 `not_found`, 409 `categoria_existe`, 422.
+Body `.strict()` con al menos un campo:
+`{ name?: string, active?: boolean, icon?: ClaveIcono | null }` (`null` quita el
+ícono; omitirlo lo conserva). 200 `{ category }`. Errores: 403, 404 `not_found`,
+409 `categoria_existe`, 422 (`invalid_body`, `icono_invalido`).
 
 ### `PUT /api/inventory/categories/order` — `canConfigure`
 Body: `{ ids: string[] }` con **todas** las categorías de la organización, sin
@@ -73,12 +79,13 @@ rechaza una asignación concurrente (reintentar).
 ```ts
 type ArticuloDto = /* campos actuales de la fila + */ {
   categoryId: string | null;
-  category: { id: string; name: string; active: boolean } | null;
+  category: { id: string; name: string; icon: string | null; active: boolean } | null;
   imageAssetId: string | null;
   imageUrl: string | null;   // `/api/media/${imageAssetId}` o null
 };
 ```
-Una consulta con `LEFT JOIN inventory_category`; `imageUrl` se arma en una
+`category.icon` permite pintar la cadena foto → ícono → monograma sin otra
+consulta. Una consulta con `LEFT JOIN inventory_category`; `imageUrl` se arma en una
 función pura (`src/lib/inventario-imagen.ts`), no por artículo → sin N+1 y sin
 consultar `media_asset`. Quitar columnas o renombrar `items` rompería a
 `contact-panel.tsx` y al inventario: prohibido.
@@ -129,7 +136,8 @@ sin cambios:
 - Modo bucket: `leerAdjunto` → `readMediaFile` → `leerMedia` lee en bucket y en
   disco; el cliente no ve diferencia ni se redirige al bucket (nunca URL
   pública).
-- Archivo perdido: 410 `gone`; la UI cae al monograma.
+- Archivo perdido: 410 `gone`; la UI cae un paso en la cadena (ícono de la
+  categoría o, si no hay, monograma).
 
 ## Reducción en el navegador (contrato del cliente)
 
@@ -144,5 +152,5 @@ claro.
 
 ## Versionado
 
-Agregar llaves a `ArticuloDto` y a `POST/PATCH` cabe; nada se quita ni se
+Agregar llaves a `ArticuloDto`, a `CategoriaDto` (`icon`) y a `POST/PATCH` cabe; nada se quita ni se
 renombra. No hay cambios en `/api/bot/*`, `/api/v1/*`, MCP ni `docs/openapi.json`.

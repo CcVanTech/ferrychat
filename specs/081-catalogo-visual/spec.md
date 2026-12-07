@@ -29,13 +29,25 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
 1. Foto: una principal por artículo, opcional.
 2. Categorías: entidad administrable, pestaña propia, filtro con conteos.
 3. Vista previa en las tres vistas; la foto REEMPLAZA al monograma
-   (`MiniaturaArticulo`, fase A de otro agente) y este queda de respaldo.
+   (`MiniaturaArticulo`, fase A de otro agente). El respaldo cuando no hay foto
+   es la cadena de la decisión 6.
 4. Aplica a la demo de agencia; sin supuestos de producto físico.
 5. Pruebas/demo ahora; correcto para producción.
+6. **Ícono de categoría como respaldo visual.** La vista previa de un artículo
+   sigue esta cadena: (1) foto del artículo si existe; (2) ícono de su
+   categoría si la categoría tiene uno; (3) monograma de iniciales
+   (`MiniaturaArticulo`, `src/lib/monograma.ts`) como último recurso. El ícono
+   es **por categoría, no por artículo** (por artículo nadie lo elegiría) y se
+   escoge de una lista cerrada y curada (ver `data-model.md`).
 
 ## Historias y criterios de aceptación
 
 **H1 — Administrar categorías** (pestaña «Categorías»)
+- Crear y editar: además del nombre, se puede elegir un **ícono** opcional de la
+  lista curada (rejilla con nombre accesible; «Sin ícono» es una opción). Sin
+  ícono = los artículos sin foto de esa categoría muestran el monograma. Cambiar
+  o quitar el ícono no toca los artículos. Una clave fuera de la lista → 422
+  `icono_invalido`.
 - Crear: nombre 1–60 caracteres. Dos nombres que solo difieren en
   mayúsculas, acentos o espacios repetidos son el mismo («Eléctrico» = «electrico»
   → 409 `categoria_existe`). Gana la posición última.
@@ -62,7 +74,8 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
   la recodifica a WebP (JPEG si el navegador no codifica WebP) antes de subir.
 - Reemplazar: la foto nueva sustituye a la anterior; la anterior se borra del
   disco/bucket después del commit.
-- Quitar: el artículo vuelve a su monograma.
+- Quitar: el artículo vuelve al respaldo de la cadena (ícono de su categoría o,
+  si no hay, monograma).
 - La API rechaza lo que no sea imagen real (magic bytes, no el MIME del
   cliente), > 1 MB, > 2 048 px o con SVG/GIF: nunca se confía en el navegador.
 - La foto subida no conserva metadatos (EXIF/GPS): ver «Privacidad».
@@ -76,7 +89,24 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
 **H5 — Vista previa en todas las vistas**
 - Tabla: columna con imagen de 40 px. Lista: miniatura de 48 px. Tarjetas: imagen
   de 4:3 arriba. Buscador de artículos del pedido (`SelectorArticulo`):
-  miniatura de 32 px. Sin foto → monograma; foto rota/404 → monograma (`onError`).
+  miniatura de 32 px.
+- **Cadena de respaldo, igual en las cuatro superficies**: foto → ícono de la
+  categoría → monograma.
+
+  | Situación del artículo | Qué se ve |
+  |---|---|
+  | Tiene foto que carga | la foto |
+  | Sin foto, categoría con ícono | el ícono sobre el mosaico de color estable |
+  | Sin foto y (sin categoría o categoría sin ícono) | el monograma |
+  | Foto rota/404 (`onError`) | cae un paso: ícono de la categoría si lo hay, si no monograma |
+  | Categoría con clave de ícono desconocida | monograma (no se rompe) |
+
+- El ícono se dibuja sobre el mosaico de color estable del monograma (mismo
+  color derivado del nombre del artículo), con trazo simple y legible a 32–48 px
+  (se prefiere ~55 % del lado del mosaico, `strokeWidth` 2). `aria-hidden`: el
+  nombre del artículo ya está en la fila.
+- `MiniaturaArticulo` recibe `imageUrl` e `icono` (clave de la categoría) y aplica
+  la cadena; no la reimplementa cada pantalla.
 - Tarjeta sin foto muestra «Agregar foto» solo a quien tiene permiso.
 - Un artículo inactivo conserva su foto.
 
@@ -91,12 +121,25 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
 - `pnpm seed --cliente ferreteria --reset` crea sus categorías y asigna los 11
   artículos. `pnpm seed --cliente agencia --reset` crea un catálogo de servicios
   en USD con sus categorías (hoy la agencia no trae inventario). Idempotente.
-  Sin fotos binarias (monogramas) salvo que el dueño decida otra cosa.
+  Sin fotos binarias (se ven los íconos de categoría o, sin ícono, monogramas)
+  salvo que el dueño decida otra cosa.
+- **Orden de cambios**: el seed de la demo de AGENCIA (USD) recibirá su catálogo
+  de servicios con inventario **antes** de implementar la 081 (cambio
+  independiente ya en curso); la 081 solo le añade categorías e íconos.
+- Los íconos de categoría de la ferretería y de la agencia se eligen de la lista
+  curada (p. ej. ferretería: Herramientas `hammer`, Construcción `brick-wall`,
+  Pintura y acabados `paint-bucket`, Eléctrico `plug-zap`; agencia: Paquetes
+  `luggage`, Hoteles `bed-double`, Vuelos `plane`, Tours y excursiones `mountain`,
+  Asistencia `shield-check`). El seed no puede usar una clave fuera de la lista
+  (una prueba lo verifica).
 
 **H8 — Permisos y aislamiento**
 - Toda consulta pasa por `scoped()`; un id de categoría, artículo o asset de
   otra organización responde 404 y no se puede asignar.
-- Con `PEDIDOS` apagado, categorías y foto responden 404.
+- Con `PEDIDOS` apagado, categorías, ícono y foto responden 404.
+- El ícono es una clave de una lista fija validada en servidor: no hay texto
+  libre que renderizar ni archivo que servir; una clave de otra organización no
+  existe como concepto (la lista es global y la categoría sí está en `scoped()`).
 
 ## Permisos (propuesta; verificada contra el código)
 
@@ -109,11 +152,25 @@ exige `owner` (`src/app/api/settings/branding/favicon/route.ts`).
 |---|---|
 | Ver categorías y fotos | cualquier miembro |
 | Asignar categoría a un artículo; subir/reemplazar/quitar su foto | cualquier miembro (mismo nivel que editar precio hoy) |
-| Crear/renombrar/ordenar/desactivar/eliminar categorías | `canConfigure` (owner/admin) → 403 `forbidden` |
+| Crear/renombrar/ordenar/desactivar/eliminar categorías y elegir su ícono | `canConfigure` (owner/admin) → 403 `forbidden` |
 
 Razón: la estructura del catálogo (categorías) cambia la vista de todos y
 conviene que la decida quien configura; poner una foto es operación diaria.
 Ver «Preguntas abiertas» P1.
+
+### Seguridad de roles (hallazgo verificado y decisión del dueño)
+
+- **Hallazgo verificado**: hasta ahora las rutas `/api/inventory/**` no
+  comprobaban el rol (solo sesión). El dueño decidió que **desactivar,
+  reactivar y eliminar** artículos (individual y en lote) sean solo
+  `canConfigure` (owner/admin), y que **editar precio/IVA/mínimo, ajustar
+  existencia y crear** sigan abiertos a cualquier miembro. Esto se implementa
+  **fuera de la 081** (otro cambio ya en curso); la 081 lo da por supuesto y no
+  lo reimplementa (la tabla de arriba solo cubre lo que la 081 añade).
+- **Pendiente de decisión**: la **importación CSV** puede modificar el catálogo
+  en masa (crear artículos, cambiar precios y, con la 081, crear categorías).
+  Hoy sigue abierta a cualquier miembro; si debe ser `canConfigure` lo decide el
+  dueño (relacionado con P1 y P3).
 
 ## Fuera de alcance
 
@@ -121,7 +178,9 @@ Varias fotos o galería; subcategorías; foto en pedidos históricos (el rengló
 no la congela; muestra la foto actual del artículo); edición/recorte de foto;
 foto por URL externa; categorías en la API pública v1, MCP o `/api/bot/*`
 (verificado: no exponen inventario, ver plan); stock de servicios sin límite
-(cupos); etiquetas múltiples por artículo.
+(cupos); etiquetas múltiples por artículo; **sugerencia automática de ícono** (inferirlo
+de palabras del nombre de la categoría: frágil en español; opcional para una
+versión posterior); íconos subidos por la persona o por artículo.
 
 ## Privacidad y cumplimiento — [CRITERIO A VALIDAR]
 
@@ -155,6 +214,24 @@ No es asesoría legal; puntos a validar por el dueño:
 - Carrera al eliminar una categoría mientras otra persona asigna artículos a
   ella: la FK `NO ACTION` hace fallar a quien llegue segundo con 409 en vez de
   perder la asignación en silencio; probar contra Postgres real.
+- **Íconos a 32–40 px**: un ícono detallado se vuelve mancha y puede perder
+  contraste sobre el mosaico de color. Mitigación: lista curada de íconos de
+  trazo simple, un solo `strokeWidth` (2), tamaño ~55 % del mosaico, color de
+  texto del token que ya garantiza contraste en `tests/unit/contraste-temas.test.ts`
+  (la prueba de mosaicos debe cubrir el ícono, no solo las iniciales). Revisar
+  claro/oscuro a 32 px antes de dar por buena la lista.
+- **Renombre de un ícono en una versión futura de `lucide-react`**: lo persistido
+  es una clave propia estable (`"plane"`), no el nombre del export; la tabla
+  local `src/lib/inventario-iconos.ts` la traduce al componente. Si lucide
+  renombra, se cambia una línea de la tabla y ningún dato. Una prueba comprueba
+  que cada clave resuelve a un componente existente (falla en CI al actualizar
+  lucide, no en producción).
+- **Clave desconocida** (lista que cambió, dato viejo o API cruda): el render la
+  trata como «sin ícono» y cae al monograma, sin lanzar; la API de escritura sí
+  la rechaza con 422 `icono_invalido`.
+- Un ícono por categoría hace que todos los artículos sin foto de la categoría se
+  vean idénticos entre sí (cambia solo el color del mosaico, que sale del
+  nombre). Es aceptable (reconoce el rubro) y el nombre sigue en la fila.
 - El stock de servicios (agencia) no encaja del todo: una excursión no tiene
   «existencia». Se usa como cupos; no se resuelve aquí (P5).
 
@@ -165,6 +242,15 @@ No es asesoría legal; puntos a validar por el dueño:
   fiable. Descartada.
 - **Foto como URL externa**: caduca, expone IPs de los operadores a terceros,
   rompe la soberanía (constitución II) y el aislamiento por sesión. Descartada.
+- **Ícono por artículo**: nadie lo elegiría para 200 artículos; el ícono por
+  categoría da el mismo reconocimiento del rubro con una decisión por categoría.
+  Descartada (decisión 6).
+- **Nombre libre del ícono** (cualquier nombre de lucide): impide validar con
+  `z.enum`, obliga a empaquetar todos los íconos (cientos de KB) y ata los datos
+  a los nombres de una librería. Descartada: lista cerrada con clave propia.
+- **Sugerir el ícono por palabras clave del nombre**: frágil en español
+  («Eléctrico», «Vuelos», «Tours y excursiones»), sorprende a la persona.
+  Descartada por ahora; ver «Fuera de alcance».
 - **Foto en `bytea` dentro de Postgres**: infla respaldos y no usa el adaptador
   disco/bucket ya hecho (037). Descartada.
 - **Tabla `inventory_image` propia**: duplica archivo, lectura, borrado y
@@ -181,14 +267,29 @@ No es asesoría legal; puntos a validar por el dueño:
 - **P2** ¿Cualquier miembro puede subir fotos (propuesto) o solo owner/admin?
 - **P3** Importar un CSV con una categoría que no existe: ¿crearla sola
   (propuesto, con aviso en la vista previa) o marcar la fila como error?
-- **P4** Demos: ¿sin fotos (monogramas, propuesto) o con 11 + N imágenes
-  pequeñas versionadas en el repo (propias o de licencia libre)?
+- **P4** Demos: ¿sin fotos (monogramas e íconos de categoría, propuesto) o con
+  11 + N imágenes pequeñas versionadas en el repo (propias o de licencia libre)?
 - **P5** Servicios de la agencia: ¿«existencia» como cupos está bien para la
   demo, o hace falta un artículo «sin control de stock» (otra spec)?
 - **P6** ¿Una sola foto de 640 px basta o se quiere ya miniatura aparte
   (más rápida en tablas largas)?
 
+### Respuesta recomendada
+
+| # | Respuesta recomendada | Respuesta del dueño |
+|---|---|---|
+| P1 | Solo owner/admin crean, renombran, ordenan, desactivan y eliminan categorías (incluye elegir el ícono) | |
+| P2 | Cualquier miembro puede subir, reemplazar y quitar fotos | |
+| P3 | Crear la categoría sola al importar, con aviso en la vista previa | |
+| P4 | Demos sin fotos: monogramas e íconos de categoría | |
+| P5 | Existencia como cupos para la demo; «sin control de stock» queda para otra spec | |
+| P6 | Una sola foto de 640 px; la miniatura aparte (plan B) solo si hace falta | |
+
 ## Qué no pude verificar
+
+- Que cada ícono de la lista se vea legible a 32 px en ambos temas: solo verifiqué
+  que los exports existen en `lucide-react@0.469.0` (leyendo `node_modules`, no
+  renderizando).
 
 - No ejecuté nada (spec solo documental): ni la migración, ni la FK `NO ACTION`
   durante el borrado en cascada de una organización, ni la codificación WebP del

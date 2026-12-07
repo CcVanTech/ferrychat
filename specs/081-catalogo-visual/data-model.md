@@ -15,13 +15,51 @@ las columnas/tabla no toca datos anteriores.
 | `name` | text NOT NULL | como lo escribió la persona (1–60) |
 | `name_key` | text NOT NULL | `name` normalizado: NFD sin marcas, minúsculas, espacios colapsados y recortados. Se calcula en una sola función pura (`src/lib/inventario-categorias.ts`, misma lógica que `normalizar` de `selector-articulo.tsx`) |
 | `position` | integer NOT NULL default 0 | orden manual, 0..n-1 |
+| `icon` | text NULLABLE | clave de la lista curada de íconos (ver abajo), p. ej. `"hammer"`, `"plane"`; NULL = sin ícono (los artículos sin foto muestran el monograma) |
 | `active` | boolean NOT NULL default true | desactivar = `active=false` (no `archived_at`: el patrón de `inventory_item.active` ya existe) |
 | `created_at`, `updated_at` | timestamp NOT NULL default now | |
 
 Índices: `uniqueIndex("inventory_category_org_key_uq").on(organizationId, nameKey)`
 (defensa final de la unicidad, como `inventory_item_org_sku_uq`);
 `index("inventory_category_org_pos_idx").on(organizationId, position)`. Checks:
-`char_length(name) BETWEEN 1 AND 60`.
+`char_length(name) BETWEEN 1 AND 60`. (Para `icon` no hay `CHECK`: ver abajo.)
+
+### Ícono de categoría (decisión 6)
+
+`icon` guarda una **clave propia estable** (minúsculas con guion), no el nombre
+del export de `lucide-react`. Una tabla local en `src/lib/inventario-iconos.ts`
+(módulo nuevo; cliente y servidor lo importan) traduce clave → componente, y
+exporta `CLAVES_ICONO` (tupla `as const`) para `z.enum(CLAVES_ICONO)`. Solo se
+empaquetan esos componentes (import nombrado por ícono, sin `import *`).
+
+**Validación solo en servicio (Zod `z.enum`), sin `CHECK` en la base.** Razón:
+la lista es de producto y va a crecer; un `CHECK (icon IN (...))` obligaría a una
+migración por cada ícono nuevo (y a reescribir la restricción), mientras que
+ampliar la tupla es un cambio de código sin migración. Costo asumido: la base
+no impide un valor ajeno si alguien escribe SQL a mano; por eso el render trata
+una clave desconocida como «sin ícono» (monograma) en lugar de lanzar, y la
+única puerta de escritura de `icon` es `src/server/orders/categorias.ts`.
+Sin migración adicional: la columna va en la misma `0036`, NULL, sin backfill.
+
+Lista inicial (36; todos verificados como export existente en
+`lucide-react@0.469.0`, leyendo `node_modules/lucide-react/dist/lucide-react.d.ts`):
+
+| Rubro | Clave persistida → export de lucide |
+|---|---|
+| Ferretería y construcción (13) | `hammer` → `Hammer` · `wrench` → `Wrench` · `drill` → `Drill` · `plug-zap` → `PlugZap` (eléctrico) · `lightbulb` → `Lightbulb` · `paint-bucket` → `PaintBucket` · `paintbrush` → `Paintbrush` · `brick-wall` → `BrickWall` · `hard-hat` → `HardHat` · `cable` → `Cable` · `nut` → `Nut` (tornillería) · `ruler` → `Ruler` · `droplets` → `Droplets` (plomería) |
+| Comercio y alimentos (7) | `shopping-bag` → `ShoppingBag` · `shopping-cart` → `ShoppingCart` · `tag` → `Tag` · `apple` → `Apple` · `wheat` → `Wheat` · `utensils` → `Utensils` · `coffee` → `Coffee` |
+| Servicios y viajes (12) | `plane` → `Plane` · `map` → `Map` · `bed-double` → `BedDouble` (hotel) · `shield-check` → `ShieldCheck` (seguro/asistencia) · `car` → `Car` · `ticket` → `Ticket` (boleto) · `compass` → `Compass` · `sun` → `Sun` (playa) · `mountain` → `Mountain` · `luggage` → `Luggage` (paquetes) · `tree-palm` → `TreePalm` · `ship` → `Ship` |
+| Neutros (4) | `package` → `Package` · `boxes` → `Boxes` · `star` → `Star` · `briefcase` → `Briefcase` |
+
+Sustituciones al verificar: `Toolbox`/`ToolCase` (un «cofre de herramientas»)
+**no existen** en 0.469 y tampoco `Screwdriver`; se cubren con `wrench`,
+`hammer` y `drill`. «Sol/playa» usa `sun` y `tree-palm` (el nombre antiguo
+`palmtree` ya no es el export).
+
+Reglas de la tabla: una clave nunca se renombra ni se reutiliza para otro
+dibujo (los datos guardados la referencian); se pueden añadir claves; quitar una
+la vuelve «sin ícono» (monograma), no rompe. `iconoDeCategoria(clave)` devuelve
+el componente o `null` si es NULL o desconocida.
 
 Sin `unaccent` de Postgres: evita una extensión (constitución II) y mantiene la
 regla de normalización en un solo lugar probado por unidad.
@@ -74,7 +112,8 @@ intentaría descargar de Meta), `wa_media_id` NULL, `file_name` NULL,
 `caption` NULL.
 
 Por qué `set null`: igual que el creativo del anuncio, borrar el asset deja el
-artículo sin foto (vuelve al monograma) y no con un enlace roto.
+artículo sin foto (vuelve al respaldo: ícono de su categoría o monograma) y no
+con un enlace roto.
 
 Reglas de ciclo de vida:
 - **Un asset = un artículo.** No se comparten. Reemplazar crea un asset nuevo
@@ -101,9 +140,9 @@ Reglas de ciclo de vida:
 
 ## Efecto en lo existente
 
-- `customer_order_line` NO congela categoría ni foto: la línea guarda su
-  snapshot de texto/precio (080). La foto que se ve en un pedido es la
-  actual del artículo.
+- `customer_order_line` NO congela categoría, ícono ni foto: la línea guarda su
+  snapshot de texto/precio (080). La foto (o el ícono de categoría) que se ve en
+  un pedido es la actual del artículo.
 - `inventory_import_backup.payload` (jsonb) añade `categoria` por artículo;
   sin cambio de esquema.
 - `resetDomain` (`src/server/seed/demo.ts:~636`): borrar `inventory_item` y

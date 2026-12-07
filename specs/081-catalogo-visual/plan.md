@@ -16,7 +16,7 @@
 
 ## Dónde viven las fotos (decisión arquitectónica → ADR propuesto)
 
-`docs/adr/0001-fotos-de-articulo-en-media-asset.md` (**Propuesto**): las fotos
+`docs/adr/0003-fotos-de-articulo-en-media-asset.md` (**Propuesto**): las fotos
 viven en el almacén de medios existente (disco `MEDIA_DIR` o bucket, adaptador
 037) y su fila es un `media_asset` `kind='image'` referenciado por
 `inventory_item.image_asset_id`. Es difícil de revertir porque fija formato de
@@ -37,6 +37,16 @@ producción sin dependencia nueva: los topes del servidor (1 MB, 2 048 px) acota
 el abuso aunque el cliente no reduzca. Un solo tamaño de 640 px (tarjetas a 2×
 en pantallas de ~300 px); la miniatura de 160 px queda como plan B aditivo.
 
+## Cadena de vista previa: foto → ícono de categoría → monograma
+
+Decisión 6 de `spec.md`. `MiniaturaArticulo` es el único lugar que la aplica
+(T2.8); recibe `imageUrl` y la clave `icono` de la categoría. Los íconos viven en
+`src/lib/inventario-iconos.ts` (lista cerrada de 36, clave propia → componente
+de `lucide-react`, ya dependencia del repo: sin dependencia nueva). `icon` es
+una columna NULL de `inventory_category` en la misma `0036`, validada con Zod
+(`z.enum`) y no con `CHECK`, para que ampliar la lista no exija migración. El
+ADR 0003 no cambia: la cadena no altera dónde viven las fotos ni su ciclo de vida.
+
 ## Efectos colaterales y decisiones
 
 | Área | Decisión |
@@ -44,7 +54,7 @@ en pantallas de ~300 px); la miniatura de 160 px queda como plan B aditivo.
 | CSV exportar (`src/lib/inventario-csv.ts`, `CABECERA_CATALOGO`) | columna `categoria` **al final** (los lectores que cuentan columnas por nombre no se rompen); la foto no viaja |
 | CSV importar (preview/apply, `src/app/api/inventory/import/*`) | `categoria` por nombre normalizado; inexistente → se crea (preview: «n categorías nuevas»; P3); vacía = sin cambio en SKU existente; respaldo la incluye; el CSV viejo sin la columna sigue válido |
 | `src/lib/inventario*.ts` | otro agente edita `inventario-*.ts` hoy: esta spec **no** los toca; las funciones puras nuevas van en `src/lib/inventario-categorias.ts` e `inventario-imagen.ts` (archivos nuevos), y la integración en `inventario-csv.ts` queda para F4 cuando el otro agente haya terminado |
-| Seeds | `pnpm seed:ferreteria` / `:agencia` son `pnpm seed --cliente … --reset`. Ferretería: Herramientas (taladro), Construcción (cemento, mortero, alambre, clavo), Pintura y acabados (barniz, pintura, impermeabilizante, lija), Eléctrico (cable, contacto). Agencia: hoy NO trae inventario (`inventario:` solo en la ferretería, `demo.ts:415`): se añade un catálogo de servicios en USD (Paquetes, Hoteles, Vuelos, Tours y excursiones, Asistencia) con unidades «persona», «noche», «servicio». Categorías con `onConflictDoNothing` por `name_key` → idempotente. Sin fotos binarias |
+| Seeds | `pnpm seed:ferreteria` / `:agencia` son `pnpm seed --cliente … --reset`. Ferretería: Herramientas (taladro), Construcción (cemento, mortero, alambre, clavo), Pintura y acabados (barniz, pintura, impermeabilizante, lija), Eléctrico (cable, contacto). Agencia: al escribir esta spec NO traía inventario (`inventario:` solo en la ferretería, `demo.ts:415`), pero otro cambio independiente le añadirá su catálogo de servicios en USD (Paquetes, Hoteles, Vuelos, Tours y excursiones, Asistencia; unidades «persona», «noche», «servicio») **antes** de implementar la 081; la 081 solo le añade categorías e íconos (si ese cambio no hubiera aterrizado, T4.2 lo incluye). Íconos de la lista curada (p. ej. `hammer`, `brick-wall`, `paint-bucket`, `plug-zap`; `luggage`, `bed-double`, `plane`, `mountain`, `shield-check`). Categorías con `onConflictDoNothing` por `name_key` → idempotente. Sin fotos binarias: se ven íconos de categoría |
 | `pnpm db:reset` / `resetDomain` | borra artículos → categorías (FK) y los archivos de fotos de artículos |
 | API pública v1 / MCP / `/api/bot/*` | **No exponen inventario** (búsqueda en `src/server/api-v1`, `src/server/mcp`, `docs/openapi.json`, `src/server/bot`: sin coincidencias). Sin contrato que versionar; si 069 incorporara inventario, `categoria` e `imageUrl` entran como llaves nuevas |
 | Bandera | `PEDIDOS=on` (`src/server/orders/flag.ts`); `GET /api/media/[assetId]` no está tras bandera y no hace falta |
@@ -58,7 +68,13 @@ Ver `spec.md`. Implementación: `canConfigure(session.role)` (`src/lib/auth/role
 en las rutas de estructura de categorías; las de foto y asignación solo exigen
 sesión (mismo nivel que `PATCH /api/inventory/[id]`). La UI oculta los controles
 de estructura a `member` (sin ellos el servidor igual responde 403: la UI no es
-la barrera).
+la barrera). Elegir el ícono es parte de la estructura (`canConfigure`).
+
+Fuera de la 081 y dado por supuesto: desactivar, reactivar y eliminar artículos
+(individual y en lote) exigen `canConfigure` (cambio en curso); editar precio,
+IVA, mínimo, ajustar existencia y crear siguen abiertos a cualquier miembro. La
+importación CSV queda pendiente de decisión del dueño (modifica el catálogo en
+masa); ver `spec.md`.
 
 ## Interfaz (referencia; la construye otra fase)
 
@@ -69,10 +85,10 @@ encabezado conserva solo las acciones que aplican):
 Inventario   [Artículos] [Movimientos] [Categorías]
 ┌──────────────────────────────────────────────────────┐
 │ Categorías                       [+ Nueva categoría] │
-│ ⠿  Herramientas            1 artículo     ⋯          │
-│ ⠿  Construcción            4 artículos    ⋯          │
-│ ⠿  Pintura y acabados      4 artículos    ⋯          │
-│ ⠿  Eléctrico (inactiva)    2 artículos    ⋯          │
+│ ⠿  🔨 Herramientas         1 artículo     ⋯          │
+│ ⠿  🧱 Construcción         4 artículos    ⋯          │
+│ ⠿  🪣 Pintura y acabados   4 artículos    ⋯          │
+│ ⠿  ▫ Eléctrico (inactiva)  2 artículos    ⋯          │   ▫ = sin ícono
 │ ─  Sin categoría           0 artículos   (fija)      │
 └──────────────────────────────────────────────────────┘
 ⋯ = Renombrar · Desactivar/Activar · Eliminar…
@@ -80,13 +96,22 @@ Eliminar «Construcción»: «Tiene 4 artículos. ¿A dónde van?»
    (•) Sin categoría  ( ) Herramientas ▾   [Cancelar] [Eliminar]
 ```
 
+(Los emojis del dibujo representan íconos `lucide`; no se usan emojis en la UI.)
+Crear/editar categoría: nombre + rejilla de íconos agrupada por rubro
+(Ferretería · Comercio · Servicios y viajes · Neutros) con «Sin ícono» como
+primera opción; `radiogroup` navegable con flechas.
+
+Al terminar F2 se ve: la pestaña Categorías con su ícono por fila y el filtro;
+los artículos sin foto muestran el ícono de su categoría (o monograma si no tiene)
+en tabla, lista, tarjetas y buscador del pedido. F3 añade la foto encima de esa cadena.
+
 Selector de foto (cajón y alta):
 
 ```
 ┌────────┐  Foto del artículo
 │  foto  │  [Cambiar foto]  [Quitar]
 │ 640 px │  JPG, PNG o WebP · se reduce sola
-└────────┘  (sin foto: monograma + [Agregar foto])
+└────────┘  (sin foto: ícono de la categoría o monograma + [Agregar foto])
 ```
 Estados: subiendo (barra), error con el mensaje del código, foto rota →
 monograma. Teclado: botón nativo `<input type=file accept="image/jpeg,image/png,image/webp">`;
