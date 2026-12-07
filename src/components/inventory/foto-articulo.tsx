@@ -116,12 +116,15 @@ export function FotoArticulo({
   imagenUrl,
   icono,
   apariencia,
+  conVista = true,
   onCambio,
 }: {
   itemId: string;
   nombre: string;
   imagenUrl?: string | null;
   icono?: string | null;
+  /** `false` cuando la vista previa en vivo ya está en otra parte (pestaña «Editar»). */
+  conVista?: boolean;
   /** 081 (F3b) — ícono propio, ajuste y fondo (el borrador en edición: la vista previa es en vivo). */
   apariencia?: AparienciaArticulo | null;
   onCambio: () => void;
@@ -166,8 +169,8 @@ export function FotoArticulo({
   }
 
   return (
-    <div className="mb-4 flex items-center gap-3">
-      <MiniaturaArticulo nombre={nombre} imagenUrl={imagenUrl} icono={icono} apariencia={apariencia} tamano="sm" className="h-20 w-20 rounded-lg" />
+    <div className="flex items-center gap-3">
+      {conVista && <MiniaturaArticulo nombre={nombre} imagenUrl={imagenUrl} icono={icono} apariencia={apariencia} tamano="sm" className="h-20 w-20 rounded-lg" />}
       <div className="min-w-0 space-y-1.5">
         <input
           id={idEntrada}

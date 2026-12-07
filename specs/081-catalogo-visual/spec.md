@@ -158,6 +158,26 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
   desde el cajón tras crear) para no cargarlo.
 - **Aislamiento**: un artículo de otra organización no se puede modificar (404 / `null`).
 
+**H9b — Rediseño del cajón (F3b, aprobado por el dueño tras revisar H9)**
+- **Resumen = leer y operar, sin edición**: cabecera con miniatura + nombre/SKU/estado;
+  datos solo lectura en cuadrícula (Precio, Existencia, IVA, Mínimo; debajo Categoría y
+  Actualizado); y «Ajustar existencia», su única acción. Ya no hay foto, selector de ícono,
+  ajuste, fondo ni «Guardar apariencia» en Resumen.
+- **Editar = todo lo que cambia el artículo, con UN guardado**: vista previa en vivo fija
+  arriba (miniatura con ícono/ajuste/fondo/foto en edición); sección «Datos» (precio, IVA,
+  stock mínimo, categoría; el nombre NO se edita porque el PATCH no lo soporta); sección
+  «Imagen» (foto, ícono, ajuste, fondo); un único pie fijo con «Guardar» y «Descartar»,
+  habilitados solo si hay cambios. Datos y apariencia viajan en UNA llamada PATCH (éxito o
+  fracaso único; un dato inválido impide guardar todo).
+- **La foto se aplica al elegirla** (por su ruta, sin esperar a «Guardar») y así se rotula.
+  «Descartar» no la deshace.
+- El selector de íconos se cierra al elegir con clic, Enter o Espacio (no al moverse con
+  las flechas) y devuelve el foco a su botón.
+- El estado de «Editar» sobrevive al cambio de pestaña. Cerrar el cajón con cambios sin
+  guardar los descarta (no existía un patrón de confirmación; se mantiene el comportamiento
+  actual).
+- El «⋯» de la fila abre «Editar»; el botón de cámara de la tarjeta sigue como atajo de foto.
+
 **H6 — CSV**
 - Exportar: columna `categoria` (nombre). Importar: `categoria` por nombre
   (comparación normalizada); si no existe, se crea (la vista previa lo

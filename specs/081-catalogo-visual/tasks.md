@@ -63,6 +63,8 @@ columna se cumple y `pnpm typecheck && pnpm lint && pnpm test` pasa.
 | T3b.8 | Pruebas | `tests/unit/inventario-apariencia.test.ts`, suite `apariencia` de `scripts/test-pedidos-postgres.mjs` | defaults, valores válidos/ inválidos y aislamiento por organización en verde |
 | T3b.9 | Recorrido en navegador (claro/oscuro, 375 px, teclado) | — | pendiente de quien valida la UI |
 
+| T3b.10 | Rediseño H9b: Resumen solo lectura; Editar con vista previa fija, secciones Datos/Imagen y un pie «Guardar/Descartar»; selector de íconos que se cierra al elegir | `cajon-articulo.tsx`, `editar-articulo-inline.tsx`, `apariencia-articulo.tsx` (`ControlesImagen`), `selector-icono.tsx` (`onElegir`), `foto-articulo.tsx` (`conVista`), `src/lib/inventario-edicion.ts`, `tests/unit/inventario-edicion.test.ts` | un solo PATCH combinado; dato inválido no guarda nada; recorrido en navegador pendiente |
+
 ## F4 — CSV, seeds, docs y e2e
 
 | # | Tarea | Archivos probables | Hecho cuando |

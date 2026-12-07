@@ -47,9 +47,11 @@ const OPCION =
 export function SelectorIcono({
   valor, onCambio, nombre, deshabilitado, ariaLabelledBy, ariaLabel = "Ícono de la categoría",
   textoSin = "Sin ícono", descripcionSin = "Sin ícono: los artículos sin foto usarán sus iniciales.",
-  paleta,
+  paleta, onElegir,
 }: {
   valor: string | null;
+  /** Solo al ELEGIR con clic, Enter o Espacio (no al moverse con las flechas): p. ej. para cerrar el selector. */
+  onElegir?: (clave: ClaveIcono | null) => void;
   onCambio: (clave: ClaveIcono | null) => void;
   /** Nombre de la categoría o del artículo: da color a la vista previa. */
   nombre: string;
@@ -96,7 +98,7 @@ export function SelectorIcono({
         <button
           type="button" role="radio" aria-checked={actual === null} aria-label={textoSin} disabled={deshabilitado}
           ref={registrar("")} tabIndex={actual === null ? 0 : -1}
-          onClick={() => onCambio(null)} onKeyDown={(e) => alTeclear(e, null)}
+          onClick={() => { onCambio(null); onElegir?.(null); }} onKeyDown={(e) => alTeclear(e, null)}
           className={cn(OPCION, "w-auto px-3 text-[13px] font-semibold", actual === null && "border-primary bg-brand-tint text-brand-text ring-1 ring-primary")}
         >
           {textoSin}
@@ -118,7 +120,7 @@ export function SelectorIcono({
                   key={clave} type="button" role="radio" aria-checked={marcada}
                   aria-label={ETIQUETAS_ICONO[clave]} title={ETIQUETAS_ICONO[clave]}
                   disabled={deshabilitado} ref={registrar(clave)} tabIndex={marcada ? 0 : -1}
-                  onClick={() => onCambio(clave)} onKeyDown={(e) => alTeclear(e, clave)}
+                  onClick={() => { onCambio(clave); onElegir?.(clave); }} onKeyDown={(e) => alTeclear(e, clave)}
                   className={cn(OPCION, marcada && "border-primary bg-brand-tint text-brand-text ring-1 ring-primary")}
                 >
                   <Icono className="h-5 w-5" strokeWidth={1.75} aria-hidden />

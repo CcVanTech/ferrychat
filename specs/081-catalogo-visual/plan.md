@@ -149,6 +149,12 @@ spec). Decisiones: ver `spec.md` («Decisión 7» e H9).
   de layout), 375 px. Un panel visitado sigue montado (oculto) para no perder lo escrito;
   «Historial» se monta al abrirlo. El «⋯» de la fila abre «Editar» o lleva al ajuste de
   existencia en «Resumen».
+- **Rediseño del cajón (H9b)**: «Resumen» queda solo de lectura + ajuste de existencia;
+  toda edición va a «Editar» (`EditarArticulo` + `ControlesImagen`, un único estado en
+  `src/lib/inventario-edicion.ts`: `estadoInicial`, `hayCambios`, `cuerpoDeCambios`). Datos y
+  apariencia se guardan con un solo PATCH; la foto se aplica al elegirla. El estado base se
+  recalcula del artículo en cada render, así que tras guardar el formulario queda limpio sin
+  remontarlo. Vista previa y pie son `sticky` dentro del cuerpo con scroll del cajón.
 - **Permisos**: apariencia y foto, cualquier miembro (mismo nivel que editar precio);
   desactivar y eliminar siguen siendo owner/admin y viven en el menú de la fila, no en el
   cajón. `rechazoDePatch` solo exige administrador por `active`.

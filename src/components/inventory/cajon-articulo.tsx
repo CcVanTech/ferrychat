@@ -1,35 +1,39 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pestanas } from "@/components/ui/pestanas";
-import { AparienciaArticulo } from "@/components/inventory/apariencia-articulo";
 import { AjusteExistencia } from "@/components/inventory/ajuste-existencia";
 import { DatosArticulo, EditarArticulo } from "@/components/inventory/editar-articulo-inline";
+import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { TrazabilidadArticulo } from "@/components/inventory/movimientos";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
-import { fechaYHoraDePedido } from "@/lib/pedidos-fechas";
 
 /**
  * 081 (F3b) — Contenido del cajón de un artículo, en pestañas bajo el
  * encabezado (que conserva nombre y estado):
- *  - Resumen: foto y apariencia (ícono, ajuste y fondo con vista previa en
- *    vivo), datos y ajuste rápido de existencia.
- *  - Editar: precio, IVA, mínimo y categoría.
+ *  - Resumen: leer y operar, sin edición. Miniatura + nombre/SKU/estado, datos
+ *    en cuadrícula (precio, existencia, IVA, mínimo; luego categoría y
+ *    actualizado) y «Ajustar existencia», su única acción.
+ *  - Editar: todo lo que cambia el artículo (datos, foto, ícono, ajuste y
+ *    fondo) con vista previa en vivo y un solo guardado.
  *  - Historial: trazabilidad de movimientos.
  * Cualquier miembro puede todo esto; desactivar y eliminar siguen en el menú de
  * la fila y son de owner/admin. Se monta con `key` = id del artículo: al
- * cambiar de artículo todo vuelve a «Resumen».
+ * cambiar de artículo todo vuelve a «Resumen». «Editar» sigue montada al
+ * cambiar de pestaña, así que lo escrito no se pierde.
  */
 
 type IdPestana = "resumen" | "editar" | "historial";
 
 export function CajonArticulo({
-  item, categorias, currency, intencion, onIntencionAtendida, onCambio, onMensaje,
+  item, categorias, currency, insignias, intencion, onIntencionAtendida, onCambio, onMensaje,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
   currency: string;
+  /** Estado de existencias (y «Inactivo») para la cabecera del Resumen. */
+  insignias?: ReactNode;
   /** Lo que pidió el «⋯» de la fila: abrir en «Editar» o llevar al ajuste de existencia. */
   intencion: "editar" | "ajustar" | null;
   onIntencionAtendida: () => void;
@@ -62,9 +66,6 @@ export function CajonArticulo({
     setRecarga((n) => n + 1);
   }
 
-  // El formulario se reinicia solo si cambian los datos que edita (no por una foto o un ajuste).
-  const claveForm = `${item.priceMinor}|${item.taxRateBps}|${item.minimumStock}|${item.categoryId ?? ""}`;
-
   return (
     <Pestanas<IdPestana>
       etiqueta="Secciones del artículo"
@@ -76,12 +77,16 @@ export function CajonArticulo({
           etiqueta: "Resumen",
           contenido: (
             <div className="space-y-4">
-              <AparienciaArticulo item={item} onCambio={() => { void onCambio(); }} onMensaje={onMensaje} />
+              <div className="flex items-center gap-3">
+                <MiniaturaArticulo nombre={item.name} imagenUrl={item.imageUrl} icono={item.category?.icon}
+                  apariencia={item} tamano="sm" className="h-16 w-16 rounded-lg" />
+                <div className="min-w-0 space-y-1">
+                  <p className="truncate text-sm font-semibold text-foreground">{item.name}</p>
+                  <p className="truncate font-mono text-xs text-text-3">{item.sku} · {item.unit}</p>
+                  {insignias && <div className="flex flex-wrap items-center gap-1.5">{insignias}</div>}
+                </div>
+              </div>
               <DatosArticulo item={item} currency={currency} />
-              <p className="text-sm">
-                <span className="kicker">Actualizado</span>{" "}
-                <span className="text-text-2"><time dateTime={item.updatedAt}>{fechaYHoraDePedido(item.updatedAt, new Date())}</time></span>
-              </p>
               <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={ajusteAplicado} />
             </div>
           ),
@@ -91,15 +96,13 @@ export function CajonArticulo({
           etiqueta: "Editar",
           contenido: (
             <EditarArticulo
-              key={claveForm}
               item={item}
               categorias={categorias}
               currency={currency}
               precioRef={precioRef}
-              onCancelar={() => setActiva("resumen")}
+              onFotoCambio={() => { void onCambio(); }}
               onGuardado={() => {
-                setActiva("resumen");
-                onMensaje("Precio, IVA y mínimo actualizados.");
+                onMensaje("Cambios del artículo guardados.");
                 void onCambio();
               }}
             />
