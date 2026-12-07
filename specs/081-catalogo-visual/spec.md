@@ -54,6 +54,10 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
    encabezado, que conserva nombre y estado y ya no lleva el botón lápiz; el formulario
    de edición vive en su pestaña, no como bloque debajo.
 
+9. **(F3c, feedback del dueño) Subfase «nombre y SKU editables, color libre y salida
+   segura».** Ver H10. Cambia el contrato del PATCH (entran `name` y `sku`) y amplía los
+   valores válidos de `image_bg` (un color `#rrggbb`).
+
 ## Historias y criterios de aceptación
 
 **H1 — Administrar categorías** (pestaña «Categorías»)
@@ -177,6 +181,36 @@ servicios: foto y categoría son opcionales y la UI no debe decir «producto».
   guardar los descarta (no existía un patrón de confirmación; se mantiene el comportamiento
   actual).
 - El «⋯» de la fila abre «Editar»; el botón de cámara de la tarjeta sigue como atajo de foto.
+
+**H10 — Nombre y SKU editables, color libre y salida segura (F3c)**
+- **Nombre y SKU en «Editar»**: mismos formato y límites que el alta (recortados, nombre
+  1–160, SKU 1–80). El SKU es único por organización sin distinguir mayúsculas ni espacios
+  repetidos (igual que la importación CSV): un choque es 409 `sku_duplicado`, con el mensaje
+  junto al campo y sin guardar NADA del resto. Cualquier miembro puede (decisión del
+  análisis; ver `plan.md`, «Impacto de renombrar»).
+- **Los pedidos confirmados conservan su copia** del SKU y del nombre; un borrador toma los
+  vigentes al confirmarse. El libro de movimientos muestra el nombre y SKU VIGENTES (se lee
+  en vivo): el historial no se rompe porque se liga por id.
+- **Confirmar al salir**: al cerrar el cajón (X, Esc, clic fuera), pasar a otro artículo o
+  cambiar de pestaña de la pantalla con cambios sin guardar aparece un `alertdialog`
+  «Hay cambios sin guardar» con «Seguir editando» (Esc) y «Descartar cambios».
+- **Carga de la foto visible**: «Reduciendo…» y «Subiendo…» con spinner sobre la vista
+  previa, controles bloqueados, `aria-busy`, error visible si falla.
+- **Imagen**: primero ÍCONO (rotulado «se ve cuando no hay foto»), luego FOTO y sus ajustes.
+  El ajuste son dos botones de ícono compactos junto al fondo. La vista previa de «Editar» es
+  más grande y abre una vista ampliada (diálogo con Esc/clic fuera) con ajuste y fondo
+  elegidos.
+- **Fondo = atajos + color libre**: `auto`, 6 tokens y `#rrggbb` (minúsculas). Selector
+  `input type=color` y campo hex validado. Texto/ícono sobre un color libre: blanco o negro
+  (tokens `--on-color-claro/-oscuro`) según el mayor contraste WCAG, siempre ≥ 4.5:1.
+- **El fondo llena el recuadro** en tarjetas, lista, tabla, selector, vista previa y vista
+  ampliada. Causa del «blanco» encontrada: el navegador rellenaba de BLANCO la transparencia al
+  reducir la foto (`reducirImagen`); ahora conserva la transparencia (solo el respaldo JPEG
+  pinta blanco detrás). Fotos ya subidas con blanco incluido no se corrigen solas: hay que
+  volver a subirlas; si la foto tiene fondo blanco propio, el blanco es de la foto.
+- **Guardar con éxito cierra el cajón** y la pantalla muestra el aviso; si falla, no cierra y
+  muestra el error. Subir una foto no cierra.
+- **Secciones**: «DATOS ───» e «IMAGEN ───» con divisor y más espacio.
 
 **H6 — CSV**
 - Exportar: columna `categoria` (nombre). Importar: `categoria` por nombre

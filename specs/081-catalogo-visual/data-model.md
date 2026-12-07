@@ -78,7 +78,7 @@ conteos y filtro.
 ```ts
 icon: text("icon"),                                       // NULLABLE: clave de CLAVES_ICONO; NULL = el de la categoría
 imageFit: text("image_fit").notNull().default("cover"),   // "cover" | "contain"
-imageBg: text("image_bg").notNull().default("auto"),      // "auto" | "neutral" | "brand" | "info" | "success" | "warning" | "danger"
+imageBg: text("image_bg").notNull().default("auto"),      // "auto" | "neutral" | "brand" | "info" | "success" | "warning" | "danger" | "#rrggbb" (F3c, sin migración)
 ```
 `ALTER TABLE … ADD COLUMN` con default constante: aditiva, sin backfill ni reescritura
 bloqueante; los artículos existentes quedan en `cover` + `auto` (no cambian de aspecto).

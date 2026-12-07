@@ -1,14 +1,22 @@
 import { z } from "zod";
 
 /**
- * Campos de un artículo que se editan después del alta. El SKU no entra: es la
- * llave de la importación y de los pedidos. La existencia no entra: solo cambia
+ * Campos de un artículo que se editan después del alta. El SKU entra desde 081 F3c
+ * (es la llave de la importación CSV: ver el análisis en `specs/081-catalogo-visual`).
+ * La existencia no entra: solo cambia
  * por ajustes con trazabilidad (`/api/inventory/[id]/adjust`).
  *
  * Un cambio de precio o de IVA no toca los pedidos ya confirmados: cada línea
  * guardó su precio al confirmar.
  */
 export const articuloPatchSchema = z.object({
+  /**
+   * 081 (F3c) — nombre y SKU editables por cualquier miembro, con las mismas reglas que el
+   * alta (recortados, 1–160 y 1–80). El SKU es único por organización: un duplicado es
+   * 409 `sku_duplicado` (ver `updateInventoryItem`).
+   */
+  name: z.string().trim().min(1).max(160).optional(),
+  sku: z.string().trim().min(1).max(80).optional(),
   priceMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   /** Tasa en puntos base; `null` quita el IVA del artículo. */
   taxRateBps: z.number().int().min(0).max(10_000).nullable().optional(),

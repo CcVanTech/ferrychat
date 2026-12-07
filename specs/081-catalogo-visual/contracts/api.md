@@ -75,14 +75,20 @@ rechaza una asignación concurrente (reintentar).
 - **F3b — apariencia propia del artículo** (`POST /api/inventory` y `PATCH
   /api/inventory/[id]`, cualquier miembro; no exige `canConfigure`):
   `{ icon?: ClaveIcono | null, imageFit?: "cover" | "contain", imageBg?: FondoArticulo }`
-  con `FondoArticulo = "auto" | "neutral" | "brand" | "info" | "success" | "warning" | "danger"`
-  (listas en `src/lib/inventario-apariencia.ts`; el fondo son tokens del tema, nunca un
-  color libre). Los campos llegan como texto y el servicio los valida contra las listas
+  con `FondoArticulo = "auto" | "neutral" | "brand" | "info" | "success" | "warning" | "danger" | "#rrggbb"`
+  (listas en `src/lib/inventario-apariencia.ts`; los atajos son tokens del tema y, desde F3c,
+  también se admite un color libre elegido por la persona). Los campos llegan como texto y el servicio los valida contra las listas
   cerradas con zod (`aparienciaInvalida`): 422 `icono_invalido`, `ajuste_invalido` o
-  `fondo_invalido` (el código del primer campo inválido). `icon: null` quita el ícono propio
+  `fondo_invalido` (el código del primer campo inválido). F3c: `imageBg` también acepta un
+  color libre `^#[0-9a-f]{6}$` (minúsculas; `#ABC`, `#ffffff00` y similares → `fondo_invalido`). `icon: null` quita el ícono propio
   (vuelve al de la categoría); omitir un campo lo conserva. Sin ellos en el alta valen los
   predeterminados de la base: `icon` NULL, `imageFit` `cover`, `imageBg` `auto`.
-- **El nombre, el SKU y la foto NO entran por PATCH**: la foto va por su ruta.
+- **F3c — nombre y SKU**: `PATCH /api/inventory/[id]` acepta `name` (1–160) y `sku` (1–80),
+  ambos recortados como en el alta; cualquier miembro. El SKU es único por organización
+  comparando con `claveSku` (sin mayúsculas ni espacios repetidos, igual que el CSV): choque →
+  **409 `sku_duplicado`** y no se guarda ningún campo del PATCH. Artículo ajeno → 404. El
+  cambio no toca las líneas de pedidos confirmados (guardan su copia).
+- **La foto NO entra por PATCH**: la foto va por su ruta.
 - `GET /api/inventory` hoy devuelve `select()` crudo (`{ items }`); sigue igual
   y **se añade, sin quitar nada**:
 
@@ -95,7 +101,7 @@ type ArticuloDto = /* campos actuales de la fila + */ {
   // F3b — vienen en la fila del artículo (no son de la categoría):
   icon: string | null;       // ícono propio; NULL = usa `category.icon`
   imageFit: string;          // "cover" | "contain" (default "cover")
-  imageBg: string;           // "auto" | paleta de tokens (default "auto")
+  imageBg: string;           // "auto" | paleta de tokens | "#rrggbb" (default "auto")
 };
 ```
 `category.icon` permite pintar la cadena foto → ícono del artículo → ícono de la categoría
@@ -157,6 +163,9 @@ sin cambios:
   categoría o, si no hay, monograma).
 
 ## Reducción en el navegador (contrato del cliente)
+
+F3c: el canvas ya NO se rellena de blanco; una transparencia se conserva en WebP para que el
+fondo del artículo se vea a través de ella. Solo al caer a JPEG se pinta blanco detrás.
 
 `src/lib/inventario-imagen.ts` (puro + `canvas`): `createImageBitmap(file,
 { imageOrientation: "from-image" })`, escala para que el lado largo sea ≤ 640 px

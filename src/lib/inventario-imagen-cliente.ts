@@ -49,9 +49,8 @@ export async function reducirImagen(archivo: File): Promise<Blob> {
         : Object.assign(document.createElement("canvas"), { width: ancho, height: alto });
     const ctx = lienzo.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
     if (!ctx) throw new ErrorDeImagen("Tu navegador no puede preparar la imagen.");
-    // Fondo blanco: una transparencia pasaría a negro al recodificar a JPEG.
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, ancho, alto);
+    // Sin relleno: WebP conserva la transparencia y así el fondo elegido para el artículo se ve
+    // a través de ella. Solo si hay que caer a JPEG (que no tiene alfa) se pone blanco detrás.
     ctx.drawImage(bitmap, 0, 0, ancho, alto);
 
     let tipo = "image/webp";
@@ -62,6 +61,11 @@ export async function reducirImagen(archivo: File): Promise<Blob> {
       // Un navegador sin codificador WebP devuelve PNG: se pasa a JPEG.
       if (blob && tipo === "image/webp" && blob.type !== "image/webp") {
         tipo = "image/jpeg";
+        // JPEG no tiene transparencia: se pondría negra. Se pinta blanco DETRÁS de lo ya dibujado.
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, ancho, alto);
+        ctx.globalCompositeOperation = "source-over";
         blob = await aBlob(lienzo, tipo, calidad);
       }
       if (!blob) throw new ErrorDeImagen("No se pudo preparar la imagen.");

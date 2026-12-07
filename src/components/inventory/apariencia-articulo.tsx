@@ -1,32 +1,42 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, Maximize2, Minimize2, Palette } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { GrupoOpciones } from "@/components/ui/grupo-opciones";
-import { FotoArticulo } from "@/components/inventory/foto-articulo";
+import { FotoArticulo, type FaseFoto } from "@/components/inventory/foto-articulo";
 import { SelectorIcono } from "@/components/inventory/selector-icono";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { ETIQUETAS_ICONO } from "@/lib/inventario-iconos";
 import {
-  AJUSTES_IMAGEN, ETIQUETAS_AJUSTE, ETIQUETAS_FONDO, FONDOS_ARTICULO, paletaDeFondo,
+  AJUSTES_IMAGEN, ETIQUETAS_AJUSTE, ETIQUETAS_FONDO, FONDOS_ARTICULO, etiquetaDeFondo, fondoLibre, paletaDeFondo,
+  type AjusteImagen, type FondoPreset,
 } from "@/lib/inventario-apariencia";
+import { COLOR_LIBRE_SUGERIDO, estiloDeFondoLibre, normalizarHex } from "@/lib/color-fondo";
 import type { AparienciaEdicion } from "@/lib/inventario-edicion";
 import { CLASES_PALETA } from "@/lib/monograma";
 import { cn } from "@/lib/utils";
 
 /**
- * 081 (F3b) — Sección «Imagen» de la pestaña «Editar»: foto, ícono, ajuste y
- * fondo. Es CONTROLADA: el borrador vive en `EditarArticulo` y se guarda junto
- * con los datos (un solo PATCH). La foto es la excepción: se aplica al elegirla,
- * por su propia ruta, y por eso se rotula así.
+ * 081 (F3b/F3c) — Sección «Imagen» de la pestaña «Editar». Es CONTROLADA: el
+ * borrador vive en `EditarArticulo` y se guarda junto con los datos (un solo
+ * PATCH). Orden: ÍCONO (independiente de la foto, se ve cuando no hay foto) y
+ * después FOTO con sus ajustes (ajuste y fondo). La foto es la excepción: se
+ * aplica al elegirla, por su propia ruta, y por eso se rotula así.
  */
 
-/** Muestra del fondo: el color del tema y, en «automático», un hueco punteado. */
+/** Muestra del fondo «automático»: un hueco punteado. */
 const CLASE_MUESTRA_AUTO = "border-dashed border-border bg-background text-text-3";
+const MUESTRA = "grid h-8 w-8 place-items-center rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50";
+const MARCADA = "ring-2 ring-primary ring-offset-2 ring-offset-background";
+
+type OpcionFondo = FondoPreset | "libre";
+const OPCIONES_FONDO: readonly OpcionFondo[] = [...FONDOS_ARTICULO, "libre"];
+
+const ICONO_AJUSTE: Record<AjusteImagen, typeof Maximize2> = { cover: Maximize2, contain: Minimize2 };
 
 export function ControlesImagen({
-  item, valor, onCambio, deshabilitado, onFotoCambio,
+  item, valor, onCambio, deshabilitado, onFotoCambio, onFase,
 }: {
   item: Articulo;
   valor: AparienciaEdicion;
@@ -34,33 +44,39 @@ export function ControlesImagen({
   deshabilitado?: boolean;
   /** Tras elegir, cambiar o quitar la foto: recarga el catálogo. */
   onFotoCambio: () => void;
+  /** Etapa de la carga de la foto (la vista previa en vivo muestra el progreso). */
+  onFase: (fase: FaseFoto | null) => void;
 }) {
   const [verIconos, setVerIconos] = useState(false);
   const idIconos = useId();
   const alternarRef = useRef<HTMLButtonElement>(null);
   const tieneFoto = Boolean(item.imageUrl);
-  const paletaIcono = valor.imageBg === "auto" ? undefined : paletaDeFondo(valor.imageBg, item.name);
+  const libre = fondoLibre(valor.imageBg);
+  const paletaIcono = valor.imageBg === "auto" || libre ? undefined : paletaDeFondo(valor.imageBg, item.name);
+
+  // Código hexadecimal escrito a mano: solo se aplica cuando es válido.
+  const [texto, setTexto] = useState(libre ?? "");
+  useEffect(() => {
+    if (libre && normalizarHex(texto) !== libre) setTexto(libre);
+    // Solo cuando cambia el color aplicado (p. ej. desde el selector nativo).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [libre]);
+  const hexInvalido = texto.trim() !== "" && normalizarHex(texto) === null;
+
+  function elegirFondo(opcion: OpcionFondo) {
+    if (opcion === "libre") {
+      if (!libre) onCambio({ imageBg: COLOR_LIBRE_SUGERIDO });
+      return;
+    }
+    onCambio({ imageBg: opcion });
+  }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <p className="kicker">Foto</p>
-        <div className="mt-1">
-          <FotoArticulo
-            conVista={false}
-            itemId={item.id}
-            nombre={item.name}
-            imagenUrl={item.imageUrl}
-            icono={item.category?.icon}
-            onCambio={onFotoCambio}
-          />
-        </div>
-        <p className="mt-1 text-[11px] text-text-3">Se aplica al elegirla; no espera a «Guardar».</p>
-      </div>
-
+    <div className="space-y-6">
       <div>
         <p className="kicker">Ícono</p>
-        <div className="mt-1 flex items-center justify-between gap-2">
+        <p className="mt-0.5 text-[11px] text-text-3">Se ve cuando el artículo no tiene foto. No depende de ella.</p>
+        <div className="mt-2 flex items-center justify-between gap-2">
           <span className="min-w-0 truncate text-[13px] text-text-2">
             {valor.icon ? ETIQUETAS_ICONO[valor.icon] : "Usa el de la categoría"}
           </span>
@@ -90,62 +106,131 @@ export function ControlesImagen({
             />
           )}
         </div>
-        <p className="mt-1 text-[11px] text-text-3">Se ve cuando el artículo no tiene foto.</p>
       </div>
 
-      <div>
-        <p className="kicker">Ajuste de la imagen</p>
-        <GrupoOpciones
-          opciones={AJUSTES_IMAGEN}
-          valor={valor.imageFit}
-          onCambio={(imageFit) => onCambio({ imageFit })}
-          etiqueta="Ajuste de la imagen"
-          deshabilitado={deshabilitado}
-          className="mt-1 grid grid-cols-2 gap-1 rounded-full border bg-muted p-1"
-          renderOpcion={(opcion, props, marcada) => (
-            <button
-              {...props}
-              className={cn(
-                "inline-flex h-[30px] items-center justify-center rounded-full px-2 text-[12.5px] font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
-                marcada ? "bg-card text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
-              )}
-            >
-              {ETIQUETAS_AJUSTE[opcion]}
-            </button>
-          )}
-        />
-        <p className="mt-1 text-[11px] text-text-3">
-          {tieneFoto ? "«Mostrar completa» deja ver toda la foto sobre el fondo elegido." : "Aplica cuando el artículo tiene foto."}
-        </p>
-      </div>
+      <div className="space-y-3 border-t pt-5">
+        <div>
+          <p className="kicker">Foto</p>
+          <div className="mt-2">
+            <FotoArticulo
+              conVista={false}
+              itemId={item.id}
+              nombre={item.name}
+              imagenUrl={item.imageUrl}
+              icono={item.category?.icon}
+              deshabilitado={deshabilitado}
+              onFase={onFase}
+              onCambio={onFotoCambio}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-text-3">Se aplica al elegirla; no espera a «Guardar».</p>
+        </div>
 
-      <div>
-        <p className="kicker">Fondo</p>
-        <GrupoOpciones
-          opciones={FONDOS_ARTICULO}
-          valor={valor.imageBg}
-          onCambio={(imageBg) => onCambio({ imageBg })}
-          etiqueta="Fondo de la vista previa"
-          deshabilitado={deshabilitado}
-          className="mt-1 flex flex-wrap gap-2"
-          renderOpcion={(opcion, props, marcada) => (
-            <button
-              {...props}
-              aria-label={ETIQUETAS_FONDO[opcion]}
-              title={ETIQUETAS_FONDO[opcion]}
-              className={cn(
-                "grid h-9 w-9 place-items-center rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
-                opcion === "auto" ? CLASE_MUESTRA_AUTO : CLASES_PALETA[opcion],
-                marcada && "ring-2 ring-primary ring-offset-2 ring-offset-background"
-              )}
-            >
-              {marcada ? <Check className="h-4 w-4" aria-hidden /> : opcion === "auto" ? <span className="text-[11px] font-bold" aria-hidden>Aa</span> : null}
-            </button>
-          )}
-        />
-        <p className="mt-1 text-[11px] text-text-3" aria-live="polite">
-          {ETIQUETAS_FONDO[valor.imageBg]}
-          {valor.imageBg === "auto" ? ": un color estable según el nombre del artículo." : "."}
+        {/* Ajuste y fondo de la foto, en una sola fila compacta (se parte en dos líneas si no cabe). */}
+        <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+          <div>
+            <p className="kicker">Ajuste</p>
+            <GrupoOpciones
+              opciones={AJUSTES_IMAGEN}
+              valor={valor.imageFit}
+              onCambio={(imageFit) => onCambio({ imageFit })}
+              etiqueta="Ajuste de la imagen"
+              deshabilitado={deshabilitado}
+              className="mt-1 flex gap-1 rounded-md border bg-muted p-0.5"
+              renderOpcion={(opcion, props, marcada) => {
+                const Icono = ICONO_AJUSTE[opcion];
+                return (
+                  <button
+                    {...props}
+                    aria-label={ETIQUETAS_AJUSTE[opcion]}
+                    title={ETIQUETAS_AJUSTE[opcion]}
+                    className={cn(
+                      "grid h-8 w-8 place-items-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
+                      marcada ? "bg-card text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
+                    )}
+                  >
+                    <Icono className="h-4 w-4" aria-hidden />
+                  </button>
+                );
+              }}
+            />
+          </div>
+
+          <div className="min-w-0">
+            <p className="kicker">Fondo</p>
+            <GrupoOpciones
+              opciones={OPCIONES_FONDO}
+              valor={libre ? "libre" : (valor.imageBg as FondoPreset)}
+              onCambio={elegirFondo}
+              etiqueta="Fondo de la vista previa"
+              deshabilitado={deshabilitado}
+              className="mt-1 flex flex-wrap gap-1.5"
+              renderOpcion={(opcion, props, marcada) => {
+                const etiqueta = opcion === "libre" ? (libre ? etiquetaDeFondo(libre) : "Color libre") : ETIQUETAS_FONDO[opcion];
+                const estilo = opcion === "libre" && libre ? estiloDeFondoLibre(libre) : undefined;
+                return (
+                  <button
+                    {...props}
+                    aria-label={etiqueta}
+                    title={etiqueta}
+                    style={estilo}
+                    className={cn(
+                      MUESTRA,
+                      opcion === "libre" ? (libre ? "border-border" : CLASE_MUESTRA_AUTO)
+                        : opcion === "auto" ? CLASE_MUESTRA_AUTO : CLASES_PALETA[opcion],
+                      marcada && MARCADA
+                    )}
+                  >
+                    {marcada ? <Check className="h-4 w-4" aria-hidden />
+                      : opcion === "auto" ? <span className="text-[11px] font-bold" aria-hidden>Aa</span>
+                      : opcion === "libre" ? <Palette className="h-4 w-4" aria-hidden />
+                      : null}
+                  </button>
+                );
+              }}
+            />
+            <p className="mt-1 text-[11px] text-text-3" aria-live="polite">
+              {etiquetaDeFondo(valor.imageBg)}
+              {valor.imageBg === "auto" ? ": un color estable según el nombre del artículo." : "."}
+            </p>
+          </div>
+        </div>
+
+        {libre && (
+          <div className="flex flex-wrap items-start gap-3 rounded-lg border bg-card p-3">
+            <div className="space-y-1">
+              <label htmlFor={`${idIconos}-color`} className="text-xs text-text-2">Color</label>
+              <input
+                id={`${idIconos}-color`} type="color" value={libre} disabled={deshabilitado}
+                aria-label="Elegir el color del fondo"
+                onChange={(e) => { const n = normalizarHex(e.target.value); if (n) onCambio({ imageBg: n }); }}
+                className="block h-9 w-14 cursor-pointer rounded-md border bg-background p-0.5 disabled:opacity-50"
+              />
+            </div>
+            <div className="min-w-[8rem] flex-1 space-y-1">
+              <label htmlFor={`${idIconos}-hex`} className="text-xs text-text-2">Código (#rrggbb)</label>
+              <input
+                id={`${idIconos}-hex`} type="text" inputMode="text" autoComplete="off" spellCheck={false} maxLength={7}
+                value={texto} disabled={deshabilitado}
+                aria-invalid={hexInvalido || undefined} aria-describedby={`${idIconos}-hex-ayuda`}
+                onChange={(e) => {
+                  setTexto(e.target.value);
+                  const n = normalizarHex(e.target.value);
+                  if (n) onCambio({ imageBg: n });
+                }}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-[13px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50 md:h-8"
+              />
+              <p id={`${idIconos}-hex-ayuda`} className={cn("text-[11px]", hexInvalido ? "text-danger-text" : "text-text-3")}>
+                {hexInvalido ? "Usa el formato #rrggbb (por ejemplo #1a2b3c). Mientras no sea válido se conserva el último color." : "El texto y el ícono sobre este color se ajustan solos para leerse."}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <p className="text-[11px] text-text-3">
+          {tieneFoto
+            ? "«Mostrar completa» deja ver toda la foto sobre el fondo; con «Llenar» el fondo solo se ve en las partes transparentes."
+            : "El ajuste aplica cuando el artículo tiene foto; el fondo también colorea el ícono y las iniciales."}
         </p>
       </div>
     </div>

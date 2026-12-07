@@ -4,7 +4,8 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { CLASES_PALETA, inicialesDe } from "@/lib/monograma";
 import { iconoDeCategoria } from "@/lib/inventario-iconos";
-import { clasesFondoFoto, type AparienciaArticulo } from "@/lib/inventario-apariencia";
+import { clasesFondoFoto, fondoLibre, type AparienciaArticulo } from "@/lib/inventario-apariencia";
+import { estiloDeFondoLibre } from "@/lib/color-fondo";
 import { vistaPrevia } from "@/lib/vista-previa-articulo";
 
 /**
@@ -64,7 +65,11 @@ export function MiniaturaArticulo({
 
   if (vista.tipo === "foto") {
     return (
-      <span aria-hidden className={cn(base, clasesFondoFoto(vista.fondo))}>
+      <span
+        aria-hidden
+        className={cn(base, clasesFondoFoto(vista.fondo))}
+        style={fondoLibre(vista.fondo) ? { backgroundColor: fondoLibre(vista.fondo)! } : undefined}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- la foto sale de un almacén propio; sin optimizador */}
         <img
           src={vista.url}
@@ -72,7 +77,7 @@ export function MiniaturaArticulo({
           loading="lazy"
           decoding="async"
           onError={() => setRota(vista.url)}
-          className={cn("h-full w-full", vista.ajuste === "contain" ? "object-contain" : "object-cover")}
+          className={cn("block h-full w-full", vista.ajuste === "contain" ? "object-contain" : "object-cover")}
         />
       </span>
     );
@@ -81,7 +86,8 @@ export function MiniaturaArticulo({
     const Icono = iconoDeCategoria(vista.clave);
     if (Icono) {
       return (
-        <span aria-hidden className={cn(base, CLASES_PALETA[vista.paleta])}>
+        <span aria-hidden className={cn(base, vista.libre ? "border-border" : CLASES_PALETA[vista.paleta])}
+          style={vista.libre ? estiloDeFondoLibre(vista.libre) : undefined}>
           <Icono className={TAMANO_ICONO[tamano]} strokeWidth={1.75} />
         </span>
       );
@@ -89,7 +95,8 @@ export function MiniaturaArticulo({
   }
   // Monograma (o una clave de ícono que ya no resuelve: nunca rompe).
   return (
-    <span aria-hidden className={cn(base, "font-bold tracking-tight", CLASES_PALETA[vista.paleta])}>
+    <span aria-hidden className={cn(base, "font-bold tracking-tight", vista.libre ? "border-border" : CLASES_PALETA[vista.paleta])}
+      style={vista.libre ? estiloDeFondoLibre(vista.libre) : undefined}>
       {vista.tipo === "monograma" ? vista.iniciales : inicialesDe(nombre)}
     </span>
   );

@@ -26,9 +26,12 @@ describe("apariencia — listas cerradas y valores seguros", () => {
     expect(ajusteSeguro(undefined)).toBe("cover");
     expect(ajusteSeguro("raro")).toBe("cover");
     expect(fondoSeguro(null)).toBe("auto");
-    expect(fondoSeguro("#ff0000")).toBe("auto");
+    expect(fondoSeguro("#FF0000")).toBe("auto");
+    expect(fondoSeguro("#fff")).toBe("auto");
+    expect(fondoSeguro("rojo")).toBe("auto");
     expect(ajusteSeguro("contain")).toBe("contain");
     expect(fondoSeguro("success")).toBe("success");
+    expect(fondoSeguro("#ff0000")).toBe("#ff0000");
   });
 
   it("automático = paleta estable del nombre; un fondo elegido la pisa", () => {
@@ -51,6 +54,7 @@ describe("aparienciaInvalida — códigos tipados", () => {
   it("sin campos o con valores de las listas: válido", () => {
     expect(aparienciaInvalida({})).toBeNull();
     expect(aparienciaInvalida({ icon: "hammer", imageFit: "contain", imageBg: "warning" })).toBeNull();
+    expect(aparienciaInvalida({ imageBg: "#a1b2c3" })).toBeNull();
     expect(aparienciaInvalida({ icon: null })).toBeNull();
   });
 
@@ -59,6 +63,11 @@ describe("aparienciaInvalida — códigos tipados", () => {
     expect(aparienciaInvalida({ icon: "HAMMER" })).toBe("icono_invalido");
     expect(aparienciaInvalida({ imageFit: "stretch" })).toBe("ajuste_invalido");
     expect(aparienciaInvalida({ imageBg: "#fff" })).toBe("fondo_invalido");
+    expect(aparienciaInvalida({ imageBg: "#FFAA00" })).toBe("fondo_invalido");
+    expect(aparienciaInvalida({ imageBg: "#ffaa0" })).toBe("fondo_invalido");
+    expect(aparienciaInvalida({ imageBg: "#ffaa000" })).toBe("fondo_invalido");
+    expect(aparienciaInvalida({ imageBg: "#gggggg" })).toBe("fondo_invalido");
+    expect(aparienciaInvalida({ imageBg: "url(x)" })).toBe("fondo_invalido");
     expect(aparienciaInvalida({ imageBg: "constructor" })).toBe("fondo_invalido");
   });
 });
@@ -68,6 +77,19 @@ describe("PATCH de artículo — apariencia", () => {
     expect(articuloPatchSchema.safeParse({ icon: "plane" }).success).toBe(true);
     expect(articuloPatchSchema.safeParse({ icon: null }).success).toBe(true);
     expect(articuloPatchSchema.safeParse({ imageFit: "contain", imageBg: "brand" }).success).toBe(true);
+  });
+
+  it("nombre y SKU (F3c): se recortan, no pueden quedar vacíos y respetan los topes del alta", () => {
+    expect(articuloPatchSchema.parse({ name: "  Martillo  ", sku: " MAR-1 " })).toEqual({ name: "Martillo", sku: "MAR-1" });
+    expect(articuloPatchSchema.safeParse({ name: "   " }).success).toBe(false);
+    expect(articuloPatchSchema.safeParse({ sku: "" }).success).toBe(false);
+    expect(articuloPatchSchema.safeParse({ name: "x".repeat(161) }).success).toBe(false);
+    expect(articuloPatchSchema.safeParse({ sku: "x".repeat(81) }).success).toBe(false);
+    expect(articuloPatchSchema.safeParse({ name: "x".repeat(160), sku: "x".repeat(80) }).success).toBe(true);
+  });
+
+  it("renombrar es de cualquier miembro (no exige administrador)", () => {
+    expect(rechazoDePatch("member", articuloPatchSchema.parse({ name: "Nuevo", sku: "NUEVO-1" }))).toBeNull();
   });
 
   it("sigue siendo estricto y exige al menos un campo", () => {

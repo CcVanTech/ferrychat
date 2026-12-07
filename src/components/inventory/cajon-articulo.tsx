@@ -15,8 +15,8 @@ import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
  *  - Resumen: leer y operar, sin edición. Miniatura + nombre/SKU/estado, datos
  *    en cuadrícula (precio, existencia, IVA, mínimo; luego categoría y
  *    actualizado) y «Ajustar existencia», su única acción.
- *  - Editar: todo lo que cambia el artículo (datos, foto, ícono, ajuste y
- *    fondo) con vista previa en vivo y un solo guardado.
+ *  - Editar: todo lo que cambia el artículo (nombre, SKU, datos, ícono, foto,
+ *    ajuste y fondo) con vista previa en vivo y un solo guardado, que cierra el cajón.
  *  - Historial: trazabilidad de movimientos.
  * Cualquier miembro puede todo esto; desactivar y eliminar siguen en el menú de
  * la fila y son de owner/admin. Se monta con `key` = id del artículo: al
@@ -27,7 +27,7 @@ import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
 type IdPestana = "resumen" | "editar" | "historial";
 
 export function CajonArticulo({
-  item, categorias, currency, insignias, intencion, onIntencionAtendida, onCambio, onMensaje,
+  item, categorias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
@@ -39,7 +39,10 @@ export function CajonArticulo({
   onIntencionAtendida: () => void;
   /** Recarga el catálogo (y devuelve la promesa, para el ajuste de existencia). */
   onCambio: () => Promise<void> | void;
-  onMensaje: (mensaje: string) => void;
+  /** Se guardó la edición con éxito: quien me monta cierra el cajón, recarga y avisa. */
+  onGuardado: () => void;
+  /** Hay (o ya no hay) cambios sin guardar en «Editar». */
+  onSucio: (sucio: boolean) => void;
 }) {
   const [activa, setActiva] = useState<IdPestana>("resumen");
   const [recarga, setRecarga] = useState(0);
@@ -101,10 +104,8 @@ export function CajonArticulo({
               currency={currency}
               precioRef={precioRef}
               onFotoCambio={() => { void onCambio(); }}
-              onGuardado={() => {
-                onMensaje("Cambios del artículo guardados.");
-                void onCambio();
-              }}
+              onGuardado={onGuardado}
+              onSucio={onSucio}
             />
           ),
         },

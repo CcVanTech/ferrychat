@@ -36,10 +36,17 @@ export async function subirFotoDeArticulo(itemId: string, foto: Blob): Promise<R
   return response?.ok ? { ok: true } : { ok: false, mensaje: mensajeDeEstado(response?.status ?? null) };
 }
 
-/** Reduce y sube el archivo elegido. */
-export async function reducirYSubir(itemId: string, archivo: File): Promise<Resultado> {
+/** Etapas visibles de la carga de una foto: elegir → reducir → subir. */
+export type FaseFoto = "reduciendo" | "subiendo";
+export const TEXTO_FASE: Record<FaseFoto, string> = { reduciendo: "Reduciendo…", subiendo: "Subiendo…" };
+
+/** Reduce y sube el archivo elegido, avisando de cada etapa. */
+export async function reducirYSubir(itemId: string, archivo: File, onFase?: (fase: FaseFoto) => void): Promise<Resultado> {
   try {
-    return await subirFotoDeArticulo(itemId, await reducirImagen(archivo));
+    onFase?.("reduciendo");
+    const reducida = await reducirImagen(archivo);
+    onFase?.("subiendo");
+    return await subirFotoDeArticulo(itemId, reducida);
   } catch (error) {
     return { ok: false, mensaje: error instanceof ErrorDeImagen ? error.message : "No se pudo preparar la foto." };
   }
@@ -117,6 +124,8 @@ export function FotoArticulo({
   icono,
   apariencia,
   conVista = true,
+  onFase,
+  deshabilitado,
   onCambio,
 }: {
   itemId: string;
@@ -127,6 +136,10 @@ export function FotoArticulo({
   conVista?: boolean;
   /** 081 (F3b) — ícono propio, ajuste y fondo (el borrador en edición: la vista previa es en vivo). */
   apariencia?: AparienciaArticulo | null;
+  /** Avisa la etapa de la carga (o `null` al terminar): la vista previa en vivo muestra el progreso. */
+  onFase?: (fase: FaseFoto | null) => void;
+  /** Bloquea los botones (p. ej. mientras se guarda el formulario). */
+  deshabilitado?: boolean;
   onCambio: () => void;
 }) {
   const entrada = useRef<HTMLInputElement>(null);
@@ -140,9 +153,10 @@ export function FotoArticulo({
     if (!archivo) return;
     setOcupado(true);
     setMensaje("");
-    setEstado("Subiendo foto…");
-    const r = await reducirYSubir(itemId, archivo);
+    setEstado(TEXTO_FASE.reduciendo);
+    const r = await reducirYSubir(itemId, archivo, (fase) => { setEstado(TEXTO_FASE[fase]); onFase?.(fase); });
     setOcupado(false);
+    onFase?.(null);
     if (r.ok) {
       setEstado("Foto actualizada.");
       onCambio();
@@ -156,8 +170,10 @@ export function FotoArticulo({
     setOcupado(true);
     setMensaje("");
     setEstado("Quitando foto…");
+    onFase?.("subiendo");
     const r = await quitarFotoDeArticulo(itemId);
     setOcupado(false);
+    onFase?.(null);
     setConfirmando(false);
     if (r.ok) {
       setEstado("Foto quitada.");
@@ -198,12 +214,12 @@ export function FotoArticulo({
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" type="button" variant="outline" className="min-h-9" disabled={ocupado} onClick={() => entrada.current?.click()}>
+            <Button size="sm" type="button" variant="outline" className="min-h-9" disabled={ocupado || deshabilitado} onClick={() => entrada.current?.click()}>
               <ImagePlus className="h-4 w-4" aria-hidden />
               {imagenUrl ? "Cambiar foto" : "Agregar foto"}
             </Button>
             {imagenUrl && (
-              <Button size="sm" type="button" variant="ghost" className="min-h-9" disabled={ocupado} onClick={() => setConfirmando(true)}>
+              <Button size="sm" type="button" variant="ghost" className="min-h-9" disabled={ocupado || deshabilitado} onClick={() => setConfirmando(true)}>
                 <Trash2 className="h-4 w-4" aria-hidden />
                 Quitar foto
               </Button>

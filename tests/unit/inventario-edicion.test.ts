@@ -1,16 +1,19 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { cuerpoDeCambios, estadoInicial, hayCambios, type EstadoEdicion } from "@/lib/inventario-edicion";
+import { cuerpoDeCambios, errorDeServidor, estadoInicial, hayCambios, type EstadoEdicion } from "@/lib/inventario-edicion";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
 import { DatosArticulo } from "@/components/inventory/editar-articulo-inline";
 import { SelectorIcono } from "@/components/inventory/selector-icono";
 
 const item = {
+  name: "Martillo", sku: "MAR-1",
   priceMinor: 12_50, taxRateBps: 1600, minimumStock: 3, categoryId: "icat_1",
   icon: "hammer", imageFit: "cover", imageBg: "auto",
 };
 type Cambio = {
+  name?: string;
+  sku?: string;
   categoryId?: string;
   apariencia?: Partial<EstadoEdicion["apariencia"]>;
   form?: Partial<EstadoEdicion["form"]>;
@@ -19,6 +22,7 @@ const con = (cambio: Cambio): EstadoEdicion => {
   const base = estadoInicial(item);
   return {
     ...base, categoryId: cambio.categoryId ?? base.categoryId,
+    name: cambio.name ?? base.name, sku: cambio.sku ?? base.sku,
     form: { ...base.form, ...cambio.form },
     apariencia: { ...base.apariencia, ...cambio.apariencia },
   };
@@ -88,6 +92,43 @@ describe("edición — un solo PATCH", () => {
   it("un valor guardado desconocido parte del predeterminado", () => {
     const e = estadoInicial({ ...item, icon: "raro", imageFit: "x", imageBg: "y" });
     expect(e.apariencia).toEqual({ icon: null, imageFit: "cover", imageBg: "auto" });
+  });
+});
+
+describe("edición — nombre y SKU (F3c)", () => {
+  const inicial = estadoInicial(item);
+
+  it("cambiar nombre o SKU ensucia y viaja recortado en el mismo PATCH", () => {
+    expect(hayCambios(inicial, con({ name: "Martillo 16 oz" }), true)).toBe(true);
+    expect(hayCambios(inicial, con({ sku: "MAR-2" }), true)).toBe(true);
+    expect(cuerpoDeCambios(inicial, con({ name: "  Martillo 16 oz ", sku: " MAR-2 ", form: { price: "30.00" } }), true))
+      .toEqual({ ok: true, cuerpo: { name: "Martillo 16 oz", sku: "MAR-2", priceMinor: 3000, taxRateBps: 1600, minimumStock: 3 } });
+  });
+
+  it("los espacios de los extremos no son un cambio", () => {
+    expect(hayCambios(inicial, con({ name: " Martillo ", sku: "MAR-1 " }), true)).toBe(false);
+    expect(cuerpoDeCambios(inicial, con({ name: " Martillo " }), true)).toEqual({ ok: true, cuerpo: null });
+  });
+
+  it("vacío o demasiado largo se rechaza con su campo, sin guardar nada más", () => {
+    expect(cuerpoDeCambios(inicial, con({ name: "   ", apariencia: { imageBg: "info" } }), true))
+      .toEqual({ ok: false, campo: "name", mensaje: "El nombre no puede estar vacío." });
+    expect(cuerpoDeCambios(inicial, con({ sku: "" }), true)).toMatchObject({ ok: false, campo: "sku" });
+    expect(cuerpoDeCambios(inicial, con({ sku: "x".repeat(81) }), true)).toMatchObject({ ok: false, campo: "sku" });
+    expect(cuerpoDeCambios(inicial, con({ name: "x".repeat(161) }), true)).toMatchObject({ ok: false, campo: "name" });
+    expect(cuerpoDeCambios(inicial, con({ form: { price: "abc" } }), true)).toMatchObject({ ok: false, campo: "price" });
+  });
+
+  it("el cuerpo con nombre y SKU lo acepta el esquema del PATCH", () => {
+    const r = cuerpoDeCambios(inicial, con({ name: "Otro", sku: "OTRO-1", apariencia: { imageBg: "#aabbcc" } }), true);
+    expect(r.ok && r.cuerpo && articuloPatchSchema.safeParse(r.cuerpo).success).toBe(true);
+  });
+
+  it("errores del servidor con su campo: sku_duplicado queda junto al SKU", () => {
+    expect(errorDeServidor("sku_duplicado")).toMatchObject({ campo: "sku" });
+    expect(errorDeServidor("fondo_invalido")).toMatchObject({ campo: null });
+    expect(errorDeServidor("otro")).toBeNull();
+    expect(errorDeServidor(null)).toBeNull();
   });
 });
 

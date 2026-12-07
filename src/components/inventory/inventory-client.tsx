@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, SlidersHorizontal, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
@@ -17,6 +17,7 @@ import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-con
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
 import { CrearArticuloDialog } from "@/components/inventory/crear-articulo-dialog";
 import { CajonArticulo } from "@/components/inventory/cajon-articulo";
+import { ConfirmarDescartarDialog } from "@/components/inventory/confirmar-descartar-dialog";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
@@ -98,7 +99,22 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const [eliminando, setEliminando] = useState<ArticuloAEliminar[] | null>(null);
   // Lo que pidió el «⋯» de una fila para el cajón: editar o ajustar existencia.
   const [intencion, setIntencion] = useState<{ id: string; tipo: "editar" | "ajustar" } | null>(null);
-  const { id: selectedId, abrir, cerrar, retorno } = useDetalleHash("articulo");
+  const { id: selectedId, abrir: abrirDetalle, cerrar: cerrarDetalle, retorno } = useDetalleHash("articulo");
+  // 081 (F3c) — «Editar» avisa si hay cambios sin guardar; salir (cerrar, otro artículo, otra pestaña) pide confirmación.
+  const sucioRef = useRef(false);
+  const [pendiente, setPendiente] = useState<(() => void) | null>(null);
+  const marcarSucio = useCallback((sucio: boolean) => { sucioRef.current = sucio; }, []);
+  /** Ejecuta `accion` ya, o tras confirmar si hay cambios sin guardar. */
+  const salirSiSePuede = useCallback((accion: () => void) => {
+    if (sucioRef.current) setPendiente(() => accion);
+    else accion();
+  }, []);
+  const cerrar = useCallback(() => salirSiSePuede(cerrarDetalle), [salirSiSePuede, cerrarDetalle]);
+  const abrir = useCallback((id: string, disparador?: HTMLElement | null) => {
+    // Volver a abrir el artículo que ya está abierto no pierde nada.
+    if (id === selectedId) { abrirDetalle(id, disparador); return; }
+    salirSiSePuede(() => abrirDetalle(id, disparador));
+  }, [salirSiSePuede, abrirDetalle, selectedId]);
 
   // Si falla, el resto de Inventario sigue sin la sección (y se conservan las ya cargadas).
   const cargarCategorias = useCallback(async () => {
@@ -141,6 +157,10 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     if (delUrl.categorias.length > 0 || delUrl.sinCategoria) setFiltros((f) => ({ ...f, ...delUrl }));
   }, []);
   function elegirPestana(siguiente: Pestana) {
+    if (siguiente !== "articulos" && selectedId) { salirSiSePuede(() => aplicarPestana(siguiente)); return; }
+    aplicarPestana(siguiente);
+  }
+  function aplicarPestana(siguiente: Pestana) {
     setPestana(siguiente);
     const url = new URL(window.location.href);
     if (siguiente === "articulos") url.searchParams.delete("vista");
@@ -190,7 +210,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   function eliminacionTerminada(mensaje: string) {
     const ids = new Set((eliminando ?? []).map((a) => a.id));
     setEliminando(null);
-    if (selectedId && ids.has(selectedId)) cerrar();
+    if (selectedId && ids.has(selectedId)) cerrarDetalle();
     setSeleccion(new Set());
     setFeedback(mensaje);
     void load();
@@ -596,10 +616,23 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             intencion={intencion?.id === seleccionado.id ? intencion.tipo : null}
             onIntencionAtendida={intencionAtendida}
             onCambio={load}
-            onMensaje={setFeedback}
+            onSucio={marcarSucio}
+            onGuardado={() => {
+              // Solo «Guardar» cierra el cajón; la pantalla avisa del éxito.
+              sucioRef.current = false;
+              setFeedback("Artículo actualizado: cambios guardados.");
+              cerrarDetalle();
+              void load();
+            }}
           />
         )}
       </CajonDetalle>
+      {pendiente && (
+        <ConfirmarDescartarDialog
+          onSeguir={() => setPendiente(null)}
+          onDescartar={() => { const accion = pendiente; sucioRef.current = false; setPendiente(null); accion(); }}
+        />
+      )}
       {eliminando && (
         <ConfirmarEliminarDialog articulos={eliminando} onCerrar={() => setEliminando(null)} onTerminado={eliminacionTerminada} />
       )}

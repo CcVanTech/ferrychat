@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -7,6 +7,7 @@ import type { ArticuloPatch } from "@/server/orders/articulo-patch";
 import { tieneHistorial } from "@/server/orders/articulo-historial";
 import { descartarFotoDeArticulo } from "@/server/orders/imagen";
 import { aparienciaInvalida } from "@/lib/inventario-apariencia";
+import { claveSku } from "@/lib/inventario-csv";
 
 export type OrderResult =
   | { ok: true; orderId: string; changed: boolean }
@@ -316,18 +317,24 @@ export async function adjustInventory(input: {
   });
 }
 
+export class SkuDuplicadoError extends Error {
+  constructor() { super("sku_duplicado"); }
+}
+
 /**
- * Edita precio, IVA y mínimo de un artículo. Nunca toca `stock`: la existencia
+ * Edita un artículo: nombre y SKU (F3c), precio, IVA, mínimo, categoría, apariencia y activo. Nunca toca `stock`: la existencia
  * solo cambia por ajustes o pedidos, para que cada cambio quede en el libro.
  * Devuelve `null` si el artículo no existe en esta organización.
  */
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
+  const { name, sku, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
-  const [item] = await getDb().update(schema.inventoryItem).set({
+  const cambios = {
+    ...(name !== undefined && { name }),
+    ...(sku !== undefined && { sku }),
     ...(icon !== undefined && { icon }),
     ...(imageFit !== undefined && { imageFit }),
     ...(imageBg !== undefined && { imageBg }),
@@ -337,11 +344,36 @@ export async function updateInventoryItem(input: {
     ...(active !== undefined && { active }),
     ...(categoryId !== undefined && { categoryId }),
     updatedAt: new Date(),
-  }).where(scoped(
+  };
+  const donde = scoped(
     schema.inventoryItem.organizationId, input.organizationId,
     eq(schema.inventoryItem.id, input.itemId)
-  )).returning();
-  return item ?? null;
+  );
+  if (sku === undefined) {
+    const [item] = await getDb().update(schema.inventoryItem).set(cambios).where(donde).returning();
+    return item ?? null;
+  }
+  try {
+    return await getDb().transaction(async (tx) => {
+      // La importación CSV compara el SKU sin mayúsculas ni espacios repetidos (`claveSku`): se
+      // rechaza lo que ahí chocaría con otro artículo, no solo la igualdad exacta del índice.
+      const [choque] = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
+        schema.inventoryItem.organizationId, input.organizationId,
+        and(
+          ne(schema.inventoryItem.id, input.itemId),
+          sql`lower(regexp_replace(btrim(${schema.inventoryItem.sku}), '\\s+', ' ', 'g')) = ${claveSku(sku)}`
+        )
+      )).limit(1);
+      if (choque) throw new SkuDuplicadoError();
+      const [item] = await tx.update(schema.inventoryItem).set(cambios).where(donde).returning();
+      return item ?? null;
+    });
+  } catch (error) {
+    const code = (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
+    // El índice único es la defensa final ante una carrera.
+    if (code === "23505") throw new SkuDuplicadoError();
+    throw error;
+  }
 }
 
 export type BorrarArticuloResultado =

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CLASES_PALETA, PALETAS_MONOGRAMA, paletaDe, type PaletaMonograma } from "@/lib/monograma";
 import { CLAVES_ICONO } from "@/lib/inventario-iconos";
+import { esFondoHex } from "@/lib/color-fondo";
 
 /**
  * 081 (F3b) — Apariencia de un artículo: ajuste de la foto y fondo. Listas
@@ -22,11 +23,17 @@ export const ETIQUETAS_AJUSTE: Record<AjusteImagen, string> = {
   contain: "Mostrar completa",
 };
 
+/** Atajos: automático y las paletas de tokens del tema. */
 export const FONDOS_ARTICULO = ["auto", ...PALETAS_MONOGRAMA] as const;
-export type FondoArticulo = (typeof FONDOS_ARTICULO)[number];
+export type FondoPreset = (typeof FONDOS_ARTICULO)[number];
+/**
+ * Valores válidos de `image_bg`: un atajo o un color libre `#rrggbb` en
+ * minúsculas (F3c; la columna ya era texto, sin migración).
+ */
+export type FondoArticulo = FondoPreset | `#${string}`;
 export const FONDO_POR_DEFECTO: FondoArticulo = "auto";
 
-export const ETIQUETAS_FONDO: Record<FondoArticulo, string> = {
+export const ETIQUETAS_FONDO: Record<FondoPreset, string> = {
   auto: "Automático",
   neutral: "Neutro",
   brand: "Primario suave",
@@ -37,14 +44,23 @@ export const ETIQUETAS_FONDO: Record<FondoArticulo, string> = {
 };
 
 export const ajusteImagenSchema = z.enum(AJUSTES_IMAGEN);
-export const fondoArticuloSchema = z.enum(FONDOS_ARTICULO);
+export const fondoPresetSchema = z.enum(FONDOS_ARTICULO);
 
 export function esAjusteImagen(valor: unknown): valor is AjusteImagen {
   return ajusteImagenSchema.safeParse(valor).success;
 }
 
+export function esFondoPreset(valor: unknown): valor is FondoPreset {
+  return fondoPresetSchema.safeParse(valor).success;
+}
+
 export function esFondoArticulo(valor: unknown): valor is FondoArticulo {
-  return fondoArticuloSchema.safeParse(valor).success;
+  return esFondoPreset(valor) || esFondoHex(valor);
+}
+
+/** Etiqueta legible del fondo (el color libre lleva su código). */
+export function etiquetaDeFondo(fondo: FondoArticulo): string {
+  return esFondoPreset(fondo) ? ETIQUETAS_FONDO[fondo] : `Color libre ${fondo}`;
 }
 
 /** Un valor desconocido (dato viejo o lista que cambió) cae al predeterminado: nunca rompe el render. */
@@ -56,16 +72,22 @@ export function fondoSeguro(valor: unknown): FondoArticulo {
   return esFondoArticulo(valor) ? valor : FONDO_POR_DEFECTO;
 }
 
-/** Paleta del mosaico (ícono o monograma): la elegida o, en `auto`, la estable del nombre. */
+/** Paleta del mosaico (ícono o monograma): la elegida o, en `auto` (y en un color libre), la estable del nombre. */
 export function paletaDeFondo(fondo: unknown, nombre: string): PaletaMonograma {
   const f = fondoSeguro(fondo);
-  return f === "auto" ? paletaDe(nombre) : f;
+  return esFondoPreset(f) && f !== "auto" ? f : paletaDe(nombre);
 }
 
-/** Clases del fondo detrás de la foto: `auto` es el neutro de siempre. */
+/** Color libre del fondo, o `null` si es `auto` o un atajo (esos se pintan con clases). */
+export function fondoLibre(fondo: unknown): `#${string}` | null {
+  return esFondoHex(fondo) ? fondo : null;
+}
+
+/** Clases del fondo detrás de la foto: `auto` es el neutro de siempre; un color libre solo trae el borde (el color va en línea). */
 export function clasesFondoFoto(fondo: unknown): string {
   const f = fondoSeguro(fondo);
-  return f === "auto" ? "border-border bg-secondary" : CLASES_PALETA[f];
+  if (f === "auto") return "border-border bg-secondary";
+  return esFondoPreset(f) ? CLASES_PALETA[f] : "border-border";
 }
 
 /** Lo que de la apariencia viaja en el DTO del artículo (todo opcional: datos viejos o selectores). */
@@ -98,5 +120,5 @@ export function aparienciaInvalida(datos: {
 export const MENSAJES_APARIENCIA_INVALIDA: Record<CodigoAparienciaInvalida, string> = {
   icono_invalido: "El ícono no está en la lista",
   ajuste_invalido: "El ajuste de la imagen no es válido",
-  fondo_invalido: "El fondo no está en la lista",
+  fondo_invalido: "El fondo no es válido: usa un atajo del tema o un color #rrggbb",
 };

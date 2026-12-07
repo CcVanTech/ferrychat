@@ -65,6 +65,17 @@ columna se cumple y `pnpm typecheck && pnpm lint && pnpm test` pasa.
 
 | T3b.10 | Rediseño H9b: Resumen solo lectura; Editar con vista previa fija, secciones Datos/Imagen y un pie «Guardar/Descartar»; selector de íconos que se cierra al elegir | `cajon-articulo.tsx`, `editar-articulo-inline.tsx`, `apariencia-articulo.tsx` (`ControlesImagen`), `selector-icono.tsx` (`onElegir`), `foto-articulo.tsx` (`conVista`), `src/lib/inventario-edicion.ts`, `tests/unit/inventario-edicion.test.ts` | un solo PATCH combinado; dato inválido no guarda nada; recorrido en navegador pendiente |
 
+## F3c — Nombre y SKU editables, color libre y salida segura
+
+| # | Tarea | Archivos | Hecho cuando |
+|---|---|---|---|
+| T3c.1 | Análisis de impacto del renombrado + spec/contrato | `specs/081-catalogo-visual/*` | hallazgos en `plan.md` |
+| T3c.2 | `name`/`sku` en el PATCH; 409 `sku_duplicado` (pre-chequeo `claveSku` + índice único), aislado por organización | `articulo-patch.ts`, `service.ts`, `src/app/api/inventory/[id]/route.ts` | suite Postgres `renombrar` en verde |
+| T3c.3 | Color libre `#rrggbb` y texto legible ≥ 4.5:1 | `inventario-apariencia.ts`, `color-fondo.ts`, `globals.css`, `miniatura-articulo.tsx` | `tests/unit/color-fondo.test.ts` |
+| T3c.4 | Editar: nombre/SKU, secciones con divisor, vista previa grande + vista ampliada, ícono antes que foto, ajuste compacto, carga de foto visible, un guardado que cierra | `editar-articulo-inline.tsx`, `apariencia-articulo.tsx`, `foto-articulo.tsx`, `vista-ampliada.tsx`, `cajon-articulo.tsx`, `inventory-client.tsx` | recorrido en navegador pendiente |
+| T3c.5 | «Hay cambios sin guardar» (alertdialog) al cerrar / otro artículo / otra pestaña | `ui/dialogo-modal.tsx`, `confirmar-descartar-dialog.tsx`, `inventory-client.tsx` | recorrido en navegador pendiente |
+| T3c.6 | La reducción conserva la transparencia | `inventario-imagen-cliente.ts` | pendiente de probar con un PNG transparente en navegador |
+
 ## F4 — CSV, seeds, docs y e2e
 
 | # | Tarea | Archivos probables | Hecho cuando |

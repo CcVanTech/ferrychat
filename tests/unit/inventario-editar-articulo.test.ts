@@ -14,9 +14,9 @@ describe("inventario — edición de precio, IVA y mínimo", () => {
     if (r.success) expect(r.data.taxRateBps).toBeNull();
   });
 
-  it("no deja cambiar la existencia ni el SKU por esta puerta", () => {
+  it("no deja cambiar la existencia por esta puerta (el SKU sí, desde 081 F3c)", () => {
     expect(articuloPatchSchema.safeParse({ stock: 99, minimumStock: 1 }).success).toBe(false);
-    expect(articuloPatchSchema.safeParse({ sku: "CAB-12-100", priceMinor: 100 }).success).toBe(false);
+    expect(articuloPatchSchema.safeParse({ sku: "CAB-12-100", priceMinor: 100 }).success).toBe(true);
   });
 
   it("rechaza un cuerpo vacío", () => {

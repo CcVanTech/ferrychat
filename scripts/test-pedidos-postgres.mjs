@@ -11,6 +11,7 @@
  *   categorias   081: categorías, cascada de organización, FK y borrado con reasignación
  *   imagenes     081: fotos de artículo (asset, archivo, reemplazo, borrado y barrida)
  *   apariencia   081 (F3b): ícono, ajuste y fondo por artículo (defaults, validación, aislamiento)
+ *   renombrar    081 (F3c): nombre y SKU editables (unicidad por organización, historial intacto)
  *   all          todas, en ese orden (default)
  *
  * Uso:
@@ -40,6 +41,7 @@ const SUITES = {
   categorias: "Categorías (081): cascada, FK sin reasignar, borrado atómico y unicidad",
   imagenes: "Fotos de artículo (081): subir, reemplazar, quitar, borrar artículo y barrida de eliminar.ts",
   apariencia: "Apariencia de artículo (081 F3b): ícono, ajuste y fondo — defaults, validación y aislamiento",
+  renombrar: "Renombrar artículo (081 F3c): nombre y SKU únicos por organización, snapshots de pedidos y movimientos",
 };
 
 const argv = process.argv.slice(2);
@@ -903,7 +905,7 @@ async function suiteApariencia() {
     ck.equal(f.imageBg, "success");
 
     // alta con valores inválidos: lanza y no crea nada
-    for (const mala of [{ icon: "no-existe" }, { imageFit: "stretch" }, { imageBg: "#ff0000" }]) {
+    for (const mala of [{ icon: "no-existe" }, { imageFit: "stretch" }, { imageBg: "#FF0000" }]) {
       await assert.rejects(
         servicio.createInventoryItem({ organizationId: org1, sku: "AP-MALA", name: "Mala", ...base, ...mala }),
         /apariencia_invalida/
@@ -960,6 +962,20 @@ async function suiteApariencia() {
     ck.equal(f.imageFit, "contain");
     ck.equal(f.icon, "plane");
 
+    // color libre (F3c): #rrggbb en minúsculas, sin migración (la columna ya era texto)
+    const libre = await servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: { imageBg: "#a1b2c3" } });
+    ck.equal(libre.imageBg, "#a1b2c3");
+    for (const malo of ["#A1B2C3", "#abc", "#a1b2c", "#a1b2c3d", "#gggggg", "a1b2c3"]) {
+      await assert.rejects(
+        servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: { imageBg: malo } }),
+        /apariencia_invalida/
+      );
+      aserciones++;
+    }
+    ck.equal((await fila(sin.id)).imageBg, "#a1b2c3", "un color inválido no cambia el guardado");
+    const volver = await servicio.updateInventoryItem({ organizationId: org1, itemId: sin.id, patch: { imageBg: "auto" } });
+    ck.equal(volver.imageBg, "auto");
+
     // la validación pura es la misma que usan las rutas
     ck.equal(apariencia.aparienciaInvalida({ icon: "plane", imageFit: "cover", imageBg: "info" }), null);
     ck.equal(apariencia.aparienciaInvalida({ imageBg: "x" }), "fondo_invalido");
@@ -972,9 +988,126 @@ async function suiteApariencia() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+// renombrar (081 F3c)
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteRenombrar() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const orgs = [org1, org2];
+  const fila = async (id) => (await db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, id)))[0];
+  const base = { unit: "pieza", priceMinor: 100, taxRateBps: null, stock: 5, minimumStock: 0 };
+  const actor = `u_${newId("member")}`;
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Renombrar QA", slug: `${org1}-qa` },
+      { id: org2, name: "Renombrar QA otra", slug: `${org2}-qa` },
+    ]);
+    await db.insert(schema.contact).values({ id: newId("contact"), organizationId: org1, waIdentity: `52${Date.now()}`, name: "Cliente QA" }).catch(() => {});
+    const a = await servicio.createInventoryItem({ organizationId: org1, sku: "REN-A", name: "Artículo A", ...base });
+    const b = await servicio.createInventoryItem({ organizationId: org1, sku: "REN-B", name: "Artículo B", ...base });
+    const otra = await servicio.createInventoryItem({ organizationId: org2, sku: "REN-A", name: "Artículo de otra org", ...base });
+    ck.ok(a && b && otra);
+
+    // renombrar nombre y SKU juntos
+    const r1 = await servicio.updateInventoryItem({ organizationId: org1, itemId: a.id, patch: { name: "Artículo A2", sku: "REN-A2" } });
+    ck.equal(r1.name, "Artículo A2");
+    ck.equal(r1.sku, "REN-A2");
+
+    // el mismo SKU del propio artículo no es un choque (guardar sin cambiarlo)
+    const mismo = await servicio.updateInventoryItem({ organizationId: org1, itemId: a.id, patch: { sku: "REN-A2", name: "Artículo A3" } });
+    ck.equal(mismo.name, "Artículo A3");
+
+    // choque exacto y «equivalente para el CSV» (mayúsculas y espacios repetidos) con otro artículo de la misma organización
+    for (const choque of ["REN-B", "ren-b", "  Ren-B  "]) {
+      await assert.rejects(
+        servicio.updateInventoryItem({ organizationId: org1, itemId: a.id, patch: { sku: choque } }),
+        (e) => e instanceof servicio.SkuDuplicadoError
+      );
+      aserciones++;
+    }
+    const c = await servicio.createInventoryItem({ organizationId: org1, sku: "REN X", name: "Artículo C", ...base });
+    ck.ok(c);
+    await assert.rejects(
+      servicio.updateInventoryItem({ organizationId: org1, itemId: a.id, patch: { sku: "ren    x" } }),
+      (e) => e instanceof servicio.SkuDuplicadoError,
+      "espacios repetidos y mayúsculas no distinguen un SKU (como en la importación CSV)"
+    );
+    aserciones++;
+    ck.equal((await fila(a.id)).sku, "REN-A2", "un rechazo no cambia nada");
+    ck.equal((await fila(a.id)).name, "Artículo A3");
+
+    // el rechazo es atómico: el nombre tampoco cambia si el SKU choca
+    await assert.rejects(
+      servicio.updateInventoryItem({ organizationId: org1, itemId: a.id, patch: { name: "No debe quedar", sku: "REN-B" } }),
+      (e) => e instanceof servicio.SkuDuplicadoError
+    );
+    aserciones++;
+    ck.equal((await fila(a.id)).name, "Artículo A3");
+
+    // unicidad aislada por organización: la otra puede usar el mismo SKU y renombrar al de la primera
+    const o1 = await servicio.updateInventoryItem({ organizationId: org2, itemId: otra.id, patch: { sku: "REN-B" } });
+    ck.equal(o1.sku, "REN-B", "otra organización puede tomar un SKU que existe en la primera");
+    // y no se puede tocar un artículo de otra organización
+    ck.equal(await servicio.updateInventoryItem({ organizationId: org2, itemId: a.id, patch: { name: "Intruso", sku: "INTRUSO" } }), null);
+    ck.equal((await fila(a.id)).name, "Artículo A3");
+
+    // liberar un SKU permite reutilizarlo
+    const libre = await servicio.updateInventoryItem({ organizationId: org1, itemId: b.id, patch: { sku: "REN-B-NUEVO" } });
+    ck.equal(libre.sku, "REN-B-NUEVO");
+    const reuso = await servicio.updateInventoryItem({ organizationId: org1, itemId: a.id, patch: { sku: "REN-B" } });
+    ck.equal(reuso.sku, "REN-B");
+
+    // el índice único sigue siendo la defensa final (insertar directo el mismo SKU exacto)
+    await assert.rejects(
+      db.update(schema.inventoryItem).set({ sku: "REN-B-NUEVO" }).where(eq(schema.inventoryItem.id, a.id)),
+      (e) => (e?.code ?? e?.cause?.code) === "23505"
+    );
+    aserciones++;
+
+    // historial: un pedido confirmado conserva su copia; un movimiento sigue ligado al artículo por id
+    const contacto = (await db.select().from(schema.contact).where(eq(schema.contact.organizationId, org1)))[0];
+    await db.insert(schema.user).values({ id: actor, name: "Actor QA", email: `${actor}@qa.test`, emailVerified: true });
+    {
+      const pedido = await servicio.createDraftOrder({
+        organizationId: org1, contactId: contacto.id, currency: "MXN",
+        lines: [{ inventoryItemId: b.id, quantity: 2 }],
+      });
+      ck.ok(pedido);
+      const confirmado = await servicio.confirmOrder({ organizationId: org1, orderId: pedido.id, actorUserId: actor });
+      ck.ok(confirmado.ok);
+      await servicio.updateInventoryItem({ organizationId: org1, itemId: b.id, patch: { name: "Renombrado después", sku: "REN-DESPUES" } });
+      const [linea] = await db.select().from(schema.customerOrderLine).where(eq(schema.customerOrderLine.orderId, pedido.id));
+      ck.equal(linea.sku, "REN-B-NUEVO", "la línea del pedido confirmado conserva el SKU de entonces");
+      ck.equal(linea.name, "Artículo B", "…y el nombre de entonces");
+      ck.equal(linea.inventoryItemId, b.id);
+      const movs = await db.select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.inventoryItemId, b.id));
+      ck.ok(movs.length >= 1, "los movimientos siguen ligados al artículo por id (el libro los muestra con el nombre vigente)");
+
+      // un borrador sí toma el nombre vigente al confirmarse
+      const borrador = await servicio.createDraftOrder({
+        organizationId: org1, contactId: contacto.id, currency: "MXN", lines: [{ inventoryItemId: b.id, quantity: 1 }],
+      });
+      await servicio.updateInventoryItem({ organizationId: org1, itemId: b.id, patch: { name: "Nombre final" } });
+      await servicio.confirmOrder({ organizationId: org1, orderId: borrador.id, actorUserId: actor });
+      const [lb] = await db.select().from(schema.customerOrderLine).where(eq(schema.customerOrderLine.orderId, borrador.id));
+      ck.equal(lb.name, "Nombre final", "un borrador confirma con el nombre vigente");
+    }
+
+    console.log(`  renombrar: ${aserciones} aserciones`);
+  } finally {
+    await db.delete(schema.customerOrder).where(inArray(schema.customerOrder.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.inventoryMovement).where(inArray(schema.inventoryMovement.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.inventoryItem).where(inArray(schema.inventoryItem.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs)).catch(() => {});
+    await db.delete(schema.user).where(eq(schema.user.id, actor)).catch(() => {});
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

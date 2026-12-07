@@ -38,6 +38,12 @@
     --text-2: #47524d;
     --text-3: #5f6a65;
     --text-4: #8a958f;
+    /* 081 — Texto sobre un COLOR LIBRE que elige la persona (fondo de un artículo).
+       No cambia con el tema a propósito: el fondo tampoco cambia. Blanco y negro
+       puros son los únicos tonos que dan ≥ 4.5:1 sobre CUALQUIER color (el peor
+       caso, un gris medio, mide 4.58:1); ver src/lib/color-fondo.ts. */
+    --on-color-claro: #ffffff;
+    --on-color-oscuro: #000000;
     --border: #e1e9e4;
     --border-strong: #cfdad3;
     /* Chips dentro de una fila y la fila bajo el cursor. En claro coinciden

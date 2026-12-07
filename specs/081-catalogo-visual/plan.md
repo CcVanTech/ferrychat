@@ -162,10 +162,37 @@ spec). Decisiones: ver `spec.md` («Decisión 7» e H9).
   solo en el cajón) para no cargarlo: se crea el artículo y se ajusta su apariencia desde
   «Resumen».
 
+## F3c — Nombre y SKU editables, color libre y salida segura
+
+### Impacto de renombrar SKU y nombre (análisis previo a implementar)
+
+| Dónde | Hallazgo | Consecuencia |
+|---|---|---|
+| `customer_order_line` | Guarda copia (`sku`, `name`, `unit`, precio, IVA). Se copia al crear el borrador y se **vuelve a copiar al confirmar** (`confirmOrder`). | Confirmados / preparando / entregados conservan lo de entonces; un borrador toma el nombre vigente al confirmar. Sin riesgo. |
+| `inventory_movement` | **No** guarda copia: el libro y su CSV leen `inventory_item.name/sku` en vivo (`movimientos.ts`). Se liga por `inventory_item_id`. | El historial no se pierde ni se rompe, pero **se muestra con el nombre/SKU vigentes**, no con los de la fecha del movimiento. Proteger de verdad exigiría columnas de copia en el movimiento (migración): fuera de esta subfase; se dice al dueño. |
+| Importación CSV | La llave es el SKU comparado con `claveSku` (minúsculas y espacios colapsados), no el id. | Renombrar un SKU y reimportar un CSV viejo **crea un duplicado** (SKU anterior = artículo nuevo). Mitigación: el aviso bajo el campo SKU y el preview de la importación ya anuncia «crear»; no hay tabla de alias. Por eso la unicidad al renombrar usa la misma `claveSku` (`abc` y `ABC` chocan, como en el CSV). |
+| API v1, MCP, `/api/bot/*` | No exponen inventario (búsqueda sin coincidencias). | Sin contrato que versionar. |
+| Seed demo | `onConflictDoNothing` por SKU. | Un `seed` tras renombrar un artículo de la demo lo duplicaría; es solo demo. |
+| Permisos | Importar es owner/admin porque cambia el catálogo en masa; renombrar UN artículo es del mismo nivel que editar su precio. | Cualquier miembro (si el dueño prefiere owner/admin es un cambio de una línea en la ruta). |
+
+- **Contrato**: `PATCH /api/inventory/[id]` acepta `name` y `sku`; choque → 409
+  `sku_duplicado`. Pre-chequeo `claveSku` dentro de una transacción y, como defensa final,
+  el índice único `(organization_id, sku)` (23505 → el mismo 409). Sin migración.
+- **Color libre**: `image_bg` ya es texto. Valores válidos: `auto` | 6 tokens |
+  `^#[0-9a-f]{6}$`, validados en servidor (`aparienciaInvalida`) y cliente (`normalizarHex`).
+  Texto sobre color libre: función pura `tonoSobreColor` (`src/lib/color-fondo.ts`) con los
+  tokens `--on-color-claro/-oscuro` (blanco y negro puros: el peor caso, un gris medio, da
+  4.58:1; dos tonos suaves no llegarían a 4.5).
+- **Salida segura**: `DialogoModal` genérico (foco atrapado y devuelto, Esc, `role`
+  `dialog`/`alertdialog`) para la confirmación y la vista ampliada; el cliente de inventario
+  intercepta cerrar/abrir otro/cambiar de pestaña con una acción pendiente. No se intercepta
+  el botón «atrás» del navegador.
+- **Foto**: `reducirImagen` ya no rellena de blanco; fases `reduciendo`/`subiendo`.
+
 ## Orden de entrega
 
 F1 datos + migración + API de categorías → F2 pestaña y filtro → F3 foto → F3b
-apariencia del artículo y cajón con pestañas → F4 CSV, seeds, docs y e2e. Cada fase deja `pnpm typecheck && pnpm lint && pnpm test`
+apariencia del artículo y cajón con pestañas → F3c nombre/SKU, color libre y salida segura → F4 CSV, seeds, docs y e2e. Cada fase deja `pnpm typecheck && pnpm lint && pnpm test`
 en verde, y el ciclo de F3 exige la prueba en vivo (constitución IX).
 
 ## Riesgos específicos del plan

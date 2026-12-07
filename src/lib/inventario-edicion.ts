@@ -3,14 +3,19 @@ import { ajusteSeguro, fondoSeguro, type AjusteImagen, type FondoArticulo } from
 import { esClaveIcono, type ClaveIcono } from "@/lib/inventario-iconos";
 
 /**
- * 081 (F3b) — Estado de la pestaña «Editar»: datos y apariencia viven juntos y
- * se guardan con UNA sola llamada PATCH (éxito o fracaso único). La foto no
- * entra aquí: se aplica al elegirla, por su propia ruta.
+ * 081 (F3b/F3c) — Estado de la pestaña «Editar»: nombre, SKU, datos y apariencia
+ * viven juntos y se guardan con UNA sola llamada PATCH (éxito o fracaso único).
+ * La foto no entra aquí: se aplica al elegirla, por su propia ruta.
  */
+
+export const MAX_NOMBRE = 160;
+export const MAX_SKU = 80;
 
 export type AparienciaEdicion = { icon: ClaveIcono | null; imageFit: AjusteImagen; imageBg: FondoArticulo };
 
 export type EstadoEdicion = {
+  name: string;
+  sku: string;
   form: FormularioArticulo;
   /** Id de la categoría o `""` (sin categoría). */
   categoryId: string;
@@ -18,10 +23,13 @@ export type EstadoEdicion = {
 };
 
 export function estadoInicial(item: {
+  name: string; sku: string;
   priceMinor: number; taxRateBps: number | null; minimumStock: number;
   categoryId?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 }): EstadoEdicion {
   return {
+    name: item.name,
+    sku: item.sku,
     form: formularioDe(item),
     categoryId: item.categoryId ?? "",
     apariencia: {
@@ -40,27 +48,47 @@ function datosCambiados(a: FormularioArticulo, b: FormularioArticulo): boolean {
   return a.price !== b.price || a.taxPercent !== b.taxPercent || a.minimumStock !== b.minimumStock;
 }
 
+/** Los espacios de los extremos no cuentan: el servidor los recorta igual. */
+const identidadCambiada = (a: EstadoEdicion, b: EstadoEdicion) => a.name.trim() !== b.name.trim() || a.sku.trim() !== b.sku.trim();
+
 /** ¿Hay algo por guardar? (Aunque lo escrito aún no sea válido, está «sucio».) */
 export function hayCambios(inicial: EstadoEdicion, actual: EstadoEdicion, conCategorias: boolean): boolean {
-  return datosCambiados(inicial.form, actual.form)
+  return identidadCambiada(inicial, actual)
+    || datosCambiados(inicial.form, actual.form)
     || (conCategorias && inicial.categoryId !== actual.categoryId)
     || aparienciaCambiada(inicial.apariencia, actual.apariencia);
 }
 
+/** Campo al que pertenece un error de validación (para mostrarlo junto a él). */
+export type CampoEdicion = "name" | "sku" | "price" | "taxPercent" | "minimumStock";
+
 export type CuerpoDeCambios =
   | { ok: true; cuerpo: Record<string, unknown> | null }
-  | { ok: false; mensaje: string };
+  | { ok: false; mensaje: string; campo: CampoEdicion };
 
 /**
- * Cuerpo del PATCH con SOLO lo que cambió (`null` si no hay nada). Si los datos
- * cambiaron se validan y viajan precio, IVA y mínimo juntos; un dato inválido
- * impide todo el guardado (no se guarda a medias).
+ * Cuerpo del PATCH con SOLO lo que cambió (`null` si no hay nada). Nombre y SKU
+ * van recortados y con las mismas reglas que el alta. Si los datos cambiaron se
+ * validan y viajan precio, IVA y mínimo juntos; un dato inválido impide todo el
+ * guardado (no se guarda a medias).
  */
 export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, conCategorias: boolean): CuerpoDeCambios {
   const cuerpo: Record<string, unknown> = {};
+  const name = actual.name.trim();
+  const sku = actual.sku.trim();
+  if (name !== inicial.name.trim()) {
+    if (!name) return { ok: false, campo: "name", mensaje: "El nombre no puede estar vacío." };
+    if (name.length > MAX_NOMBRE) return { ok: false, campo: "name", mensaje: `El nombre admite hasta ${MAX_NOMBRE} caracteres.` };
+    cuerpo.name = name;
+  }
+  if (sku !== inicial.sku.trim()) {
+    if (!sku) return { ok: false, campo: "sku", mensaje: "El SKU no puede estar vacío." };
+    if (sku.length > MAX_SKU) return { ok: false, campo: "sku", mensaje: `El SKU admite hasta ${MAX_SKU} caracteres.` };
+    cuerpo.sku = sku;
+  }
   if (datosCambiados(inicial.form, actual.form)) {
     const v = validarEdicion(actual.form);
-    if (!v.ok) return { ok: false, mensaje: v.mensaje };
+    if (!v.ok) return { ok: false, mensaje: v.mensaje, campo: v.campo };
     Object.assign(cuerpo, v.datos);
   }
   if (conCategorias && inicial.categoryId !== actual.categoryId) cuerpo.categoryId = actual.categoryId || null;
@@ -68,4 +96,15 @@ export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, c
   if (inicial.apariencia.imageFit !== actual.apariencia.imageFit) cuerpo.imageFit = actual.apariencia.imageFit;
   if (inicial.apariencia.imageBg !== actual.apariencia.imageBg) cuerpo.imageBg = actual.apariencia.imageBg;
   return { ok: true, cuerpo: Object.keys(cuerpo).length ? cuerpo : null };
+}
+
+/** Qué mostrar (y junto a qué campo) cuando el servidor rechaza el guardado, por su código tipado. */
+export function errorDeServidor(codigo: string | null): { campo: CampoEdicion | null; mensaje: string } | null {
+  switch (codigo) {
+    case "sku_duplicado": return { campo: "sku", mensaje: "Ya existe otro artículo con ese SKU. Elige uno distinto." };
+    case "icono_invalido": return { campo: null, mensaje: "Ese ícono no está en la lista. Elige otro." };
+    case "ajuste_invalido": return { campo: null, mensaje: "El ajuste de la imagen no es válido." };
+    case "fondo_invalido": return { campo: null, mensaje: "Ese fondo no es válido. Usa un atajo o un color #rrggbb." };
+    default: return null;
+  }
 }
