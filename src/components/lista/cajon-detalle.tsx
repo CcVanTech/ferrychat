@@ -26,6 +26,7 @@ export function CajonDetalle({
   onCerrar,
   children,
   pie,
+  acciones,
   retorno,
 }: {
   abierto: boolean;
@@ -35,6 +36,8 @@ export function CajonDetalle({
   children: ReactNode;
   /** Acciones fijas al pie (opcional). */
   pie?: ReactNode;
+  /** Controles junto a la X de la cabecera (opcional). */
+  acciones?: ReactNode;
   /** Elemento al que vuelve el foco al cerrar. */
   retorno: React.RefObject<HTMLElement | null>;
 }) {
@@ -126,15 +129,18 @@ export function CajonDetalle({
               {titulo}
             </h2>
           </div>
-          <button
-            ref={cerrarRef}
-            type="button"
-            aria-label="Cerrar detalle"
-            onClick={() => onCerrar()}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-md border bg-background text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {acciones}
+            <button
+              ref={cerrarRef}
+              type="button"
+              aria-label="Cerrar detalle"
+              onClick={() => onCerrar()}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-md border bg-background text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-[22px] pt-4">
           {children}

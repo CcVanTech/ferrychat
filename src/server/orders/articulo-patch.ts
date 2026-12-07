@@ -13,6 +13,11 @@ export const articuloPatchSchema = z.object({
   /** Tasa en puntos base; `null` quita el IVA del artículo. */
   taxRateBps: z.number().int().min(0).max(10_000).nullable().optional(),
   minimumStock: z.number().int().min(0).max(2_000_000_000).optional(),
+  /**
+   * Activo/inactivo. Un artículo inactivo deja de ofrecerse en pedidos, pero
+   * conserva su historial. Nunca toca la existencia.
+   */
+  active: z.boolean().optional(),
 }).strict().refine(
   (cambios) => Object.values(cambios).some((valor) => valor !== undefined),
   { message: "Indica al menos un campo a cambiar" }

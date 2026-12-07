@@ -24,6 +24,7 @@ import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-con
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
 import { CrearArticuloDialog } from "@/components/inventory/crear-articulo-dialog";
 import { EditarPrecioMinimo } from "@/components/inventory/editar-precio-minimo";
+import { MenuArticulo } from "@/components/inventory/menu-articulo";
 import { MovimientosGlobal, TrazabilidadArticulo } from "@/components/inventory/movimientos";
 import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
@@ -130,6 +131,24 @@ export function InventoryClient({ currency }: { currency: string }) {
 
   function precioGuardado() {
     setFeedback("Precio, IVA y mínimo actualizados.");
+    void load();
+  }
+
+  /** Lleva el foco a la sección «Editar artículo» del cajón; no cambia nada más. */
+  function irAEditar() {
+    const seccion = document.getElementById("editar-articulo");
+    seccion?.scrollIntoView({ block: "start", behavior: "smooth" });
+    seccion?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+  }
+
+  function articuloEliminado() {
+    cerrar();
+    setFeedback("Artículo eliminado.");
+    void load();
+  }
+
+  function articuloDesactivado() {
+    setFeedback("Artículo desactivado.");
     void load();
   }
 
@@ -321,9 +340,18 @@ export function InventoryClient({ currency }: { currency: string }) {
       <CajonDetalle
         abierto={Boolean(selectedId) && pestana === "articulos"}
         kicker="Artículo"
-        titulo={seleccionado ? <>{seleccionado.name}{estadoSel && <BadgeStock estado={estadoSel} />}</> : "Artículo"}
+        titulo={seleccionado ? <>{seleccionado.name}{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <StatusChip tono="neutral">Inactivo</StatusChip>}</> : "Artículo"}
         onCerrar={cerrar}
         retorno={retorno}
+        acciones={seleccionado && (
+          <MenuArticulo
+            key={seleccionado.id}
+            articulo={{ id: seleccionado.id, name: seleccionado.name }}
+            onEditar={irAEditar}
+            onEliminado={articuloEliminado}
+            onDesactivado={articuloDesactivado}
+          />
+        )}
       >
         {!seleccionado ? (
           <p className="text-sm text-text-3">{cargado ? "No se encontró el artículo." : "Cargando artículo…"}</p>
@@ -336,7 +364,7 @@ export function InventoryClient({ currency }: { currency: string }) {
               <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{seleccionado.minimumStock}</dd></div>
               <div className="col-span-2"><dt className="kicker">Actualizado</dt><dd className="mt-0.5 text-text-2"><time dateTime={seleccionado.updatedAt}>{fechaYHoraDePedido(seleccionado.updatedAt, ahora)}</time></dd></div>
             </dl>
-            <section className="mt-4 border-t pt-3">
+            <section id="editar-articulo" className="mt-4 border-t pt-3">
               <h3 className="mb-2 kicker">Editar artículo</h3>
               <EditarPrecioMinimo key={seleccionado.id} item={seleccionado} currency={currency} onGuardado={precioGuardado} />
             </section>

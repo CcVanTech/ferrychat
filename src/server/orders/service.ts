@@ -4,6 +4,7 @@ import { newId, newOrderId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { claveDeCiclo, puedeTransicionar } from "@/lib/pedidos-transiciones";
 import type { ArticuloPatch } from "@/server/orders/articulo-patch";
+import { tieneHistorial } from "@/server/orders/articulo-historial";
 
 export type OrderResult =
   | { ok: true; orderId: string; changed: boolean }
@@ -321,17 +322,66 @@ export async function adjustInventory(input: {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { priceMinor, taxRateBps, minimumStock } = input.patch;
+  const { priceMinor, taxRateBps, minimumStock, active } = input.patch;
   const [item] = await getDb().update(schema.inventoryItem).set({
     ...(priceMinor !== undefined && { priceMinor }),
     ...(taxRateBps !== undefined && { taxRateBps }),
     ...(minimumStock !== undefined && { minimumStock }),
+    ...(active !== undefined && { active }),
     updatedAt: new Date(),
   }).where(scoped(
     schema.inventoryItem.organizationId, input.organizationId,
     eq(schema.inventoryItem.id, input.itemId)
   )).returning();
   return item ?? null;
+}
+
+export type BorrarArticuloResultado =
+  | { status: "deleted" }
+  | { status: "not_found" }
+  | { status: "tiene_historial" };
+
+/**
+ * Borra un artículo sin historial. Con movimientos o líneas de pedido no borra
+ * nada: devuelve `tiene_historial` y quien llama ofrece desactivarlo. El
+ * artículo se bloquea mientras se decide, para que un pedido que lo tome a la
+ * vez no deje una FK colgando; si aun así la base lo rechaza (23503), también
+ * es `tiene_historial`.
+ */
+export async function deleteInventoryItem(input: {
+  organizationId: string; itemId: string;
+}): Promise<BorrarArticuloResultado> {
+  try {
+    return await getDb().transaction(async (tx): Promise<BorrarArticuloResultado> => {
+      const [item] = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
+        schema.inventoryItem.organizationId, input.organizationId,
+        eq(schema.inventoryItem.id, input.itemId)
+      )).limit(1).for("update");
+      if (!item) return { status: "not_found" };
+
+      const [movimiento] = await tx.select({ id: schema.inventoryMovement.id }).from(schema.inventoryMovement).where(scoped(
+        schema.inventoryMovement.organizationId, input.organizationId,
+        eq(schema.inventoryMovement.inventoryItemId, item.id)
+      )).limit(1);
+      const [linea] = await tx.select({ id: schema.customerOrderLine.id }).from(schema.customerOrderLine).where(scoped(
+        schema.customerOrderLine.organizationId, input.organizationId,
+        eq(schema.customerOrderLine.inventoryItemId, item.id)
+      )).limit(1);
+      if (tieneHistorial({ movimientos: Boolean(movimiento), lineas: Boolean(linea) })) {
+        return { status: "tiene_historial" };
+      }
+
+      await tx.delete(schema.inventoryItem).where(scoped(
+        schema.inventoryItem.organizationId, input.organizationId,
+        eq(schema.inventoryItem.id, item.id)
+      ));
+      return { status: "deleted" };
+    });
+  } catch (error) {
+    const code = (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
+    if (code === "23503") return { status: "tiene_historial" };
+    throw error;
+  }
 }
 
 export async function createInventoryItem(input: {
