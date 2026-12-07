@@ -522,6 +522,83 @@ const AGENCIA_KB: DemoKb[] = [
   { kind: "qa", question: "¿Cuánto tardan en cotizar?", answer: "En horario de atención respondemos el mismo día si escribes antes de las 14:00. Fuera de horario, un asesor te responde al abrir." },
 ];
 
+/**
+ * Catálogo de servicios de la agencia, en dólares (centavos en `priceMinor`).
+ * La «existencia» son los cupos disponibles. Son datos sintéticos de
+ * demostración: los precios de los paquetes conversan con la KB y la tasa de
+ * IVA está mezclada a propósito para probar totales con y sin impuesto.
+ * `TRAS-AER-GYE` está agotado y `HOSP-CUE-2N` / `BOL-UIO-GAL` quedan bajo su
+ * mínimo para que las alertas de existencia tengan casos.
+ */
+const AGENCIA_INVENTARIO: DemoArticulo[] = [
+  { sku: "TOUR-GAL-4D", name: "Tour Galápagos 4 días / 3 noches", unit: "persona", priceMinor: 118000, taxRateBps: 1500, stock: 12, minimumStock: 4 },
+  { sku: "TOUR-QUI-CIU", name: "Tour ciudad Quito colonial (medio día)", unit: "persona", priceMinor: 3500, taxRateBps: 1500, stock: 40, minimumStock: 10 },
+  { sku: "TRAS-AER-UIO", name: "Traslado aeropuerto Quito – hotel", unit: "traslado", priceMinor: 3000, taxRateBps: 1500, stock: 60, minimumStock: 15 },
+  { sku: "TRAS-AER-GYE", name: "Traslado aeropuerto Guayaquil – hotel", unit: "traslado", priceMinor: 2800, taxRateBps: 1500, stock: 0, minimumStock: 10 },
+  { sku: "HOSP-BAN-2N", name: "Hospedaje en Baños, habitación doble", unit: "noche", priceMinor: 8500, taxRateBps: 1500, stock: 14, minimumStock: 5 },
+  { sku: "HOSP-CUE-2N", name: "Hospedaje en Cuenca, habitación doble", unit: "noche", priceMinor: 7200, taxRateBps: 1500, stock: 5, minimumStock: 5 },
+  { sku: "BOL-UIO-MIA", name: "Boleto Quito – Miami, ida y vuelta", unit: "boleto", priceMinor: 52000, taxRateBps: null, stock: 8, minimumStock: 3 },
+  { sku: "BOL-GYE-MAD", name: "Boleto Guayaquil – Madrid, ida y vuelta", unit: "boleto", priceMinor: 98000, taxRateBps: null, stock: 6, minimumStock: 2 },
+  { sku: "BOL-UIO-GAL", name: "Boleto Quito – Galápagos, ida y vuelta", unit: "boleto", priceMinor: 42000, taxRateBps: null, stock: 2, minimumStock: 4 },
+  { sku: "SEG-VIA-INT", name: "Seguro de asistencia en viaje internacional", unit: "seguro", priceMinor: 4500, taxRateBps: null, stock: 100, minimumStock: 20 },
+  { sku: "PAQ-CAB-4N", name: "Paquete Los Cabos, 4 noches con desayuno", unit: "paquete", priceMinor: 86000, taxRateBps: null, stock: 8, minimumStock: 2 },
+  { sku: "PAQ-CUN-5N", name: "Paquete Cancún, 5 noches todo incluido", unit: "paquete", priceMinor: 105000, taxRateBps: null, stock: 12, minimumStock: 4 },
+  { sku: "PAQ-PUJ-5N", name: "Paquete Punta Cana, 5 noches todo incluido", unit: "paquete", priceMinor: 120000, taxRateBps: null, stock: 12, minimumStock: 4 },
+  { sku: "PAQ-ORL-5N", name: "Paquete Orlando, 5 noches con vuelo y parques", unit: "paquete", priceMinor: 184000, taxRateBps: null, stock: 6, minimumStock: 2 },
+  { sku: "PAQ-PAR-6N", name: "Paquete París, 6 noches con vuelo y hotel", unit: "paquete", priceMinor: 193000, taxRateBps: null, stock: 4, minimumStock: 2 },
+  { sku: "PAQ-MAD-6N", name: "Paquete Madrid, 6 noches con vuelo y hotel", unit: "paquete", priceMinor: 167000, taxRateBps: null, stock: 5, minimumStock: 2 },
+];
+
+/** Ajustes de cupo de la agencia, del más viejo al más nuevo. */
+const AGENCIA_AJUSTES: DemoAjuste[] = [
+  { sku: "PAQ-CUN-5N", delta: 4, reason: "Ampliación de cupo con el proveedor", daysAgo: 90 },
+  { sku: "HOSP-CUE-2N", delta: -2, reason: "Cupo liberado al proveedor", daysAgo: 30 },
+];
+
+/**
+ * Pedidos de la agencia colgados de sus chats, del más viejo al más nuevo
+ * (como la ferretería). Cubren borrador, confirmado, preparando y cancelado.
+ */
+const AGENCIA_PEDIDOS: DemoPedido[] = [
+  {
+    phone: "593935550005", // Sofía Ruiz: la reserva a Los Cabos que quiere cancelar
+    status: "cancelado",
+    hoursAgo: 49,
+    lines: [
+      { sku: "PAQ-CAB-4N", quantity: 2 },
+      { sku: "SEG-VIA-INT", quantity: 2 },
+    ],
+  },
+  {
+    phone: "593975550004", // Roberto: Orlando en familia, cotización aún sin confirmar
+    status: "borrador",
+    hoursAgo: 24,
+    lines: [
+      { sku: "PAQ-ORL-5N", quantity: 4 },
+      { sku: "SEG-VIA-INT", quantity: 4 },
+    ],
+  },
+  {
+    phone: "593995550002", // Diego: el grupo de 10 a Punta Cana
+    status: "confirmado",
+    hoursAgo: 7,
+    lines: [
+      { sku: "PAQ-PUJ-5N", quantity: 10 },
+      { sku: "SEG-VIA-INT", quantity: 10 },
+    ],
+  },
+  {
+    phone: "593985550001", // Laura: Cancún para 4 desde Quito
+    status: "preparando",
+    hoursAgo: 3,
+    lines: [
+      { sku: "PAQ-CUN-5N", quantity: 4 },
+      { sku: "SEG-VIA-INT", quantity: 4 },
+      { sku: "TRAS-AER-UIO", quantity: 2 },
+    ],
+  },
+];
+
 const AGENCIA_CASOS: DemoCase[] = [
   {
     persona: "comprador_decidido",
@@ -609,6 +686,9 @@ const AGENCIA: Demo = {
     tools: ["ficha", "etapa", "salida", "escalar"],
   },
   casos: AGENCIA_CASOS,
+  inventario: AGENCIA_INVENTARIO,
+  ajustes: AGENCIA_AJUSTES,
+  pedidos: AGENCIA_PEDIDOS,
   score: 88,
   quickReplies: [
     { atajo: "hola", texto: "¡Hola {nombre}! Soy Sofía, de Comarca Travel 🌎 ¿A dónde te gustaría viajar?" },

@@ -46,6 +46,18 @@ la marca, la credencial de IA ni el pipeline. El agente toma el cambio en
 | `ferreteria-demo.md` | Demo de ferretería en Markdown (referencia; la demo completa se siembra con `pnpm seed --cliente ferreteria --reset`). |
 | `.backups/` | Copias del cliente anterior antes de cada cambio con `cambiar-cliente.mjs`. |
 
+## Inventario de la demo de agencia
+
+`pnpm seed --cliente agencia --reset` también siembra un catálogo sintético de
+**16 servicios y paquetes en USD** (precios de $28 a $1,930; centavos en
+`priceMinor`), con la existencia como cupos: tours, traslados, hospedaje,
+boletos, seguro de viaje y paquetes a Cancún, Los Cabos, Punta Cana, Orlando,
+París y Madrid. Seis llevan IVA del 15 % y el resto no, para probar totales de
+ambos tipos. Trae un artículo agotado (`TRAS-AER-GYE`) y varios bajo su mínimo
+para las alertas. Incluye existencia inicial y dos ajustes en Movimientos, y
+cuatro pedidos ligados a sus chats (borrador, confirmado, preparando y
+cancelado). Son datos de demostración, no tarifas ni régimen tributario reales.
+
 ## Qué es demo y qué es cliente real
 
 - **Demo**: datos inventados, para probar el comportamiento del agente. Se
