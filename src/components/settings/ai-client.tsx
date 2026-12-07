@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
@@ -366,9 +367,8 @@ export function AiClient() {
               <Label htmlFor="ai-token">
                 {cred ? "Reemplazar la llave" : "Llave del proveedor"}
               </Label>
-              <Input
+              <PasswordInput
                 id="ai-token"
-                type="password"
                 autoComplete="off"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}

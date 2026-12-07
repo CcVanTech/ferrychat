@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { ZernioConnect } from "@/components/settings/zernio-connect";
 import { cn } from "@/lib/utils";
@@ -236,9 +237,8 @@ export function MessengerClient() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="fb-token">Token de la página</Label>
-                  <Input
+                  <PasswordInput
                     id="fb-token"
-                    type="password"
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
                     placeholder="EAAG…"

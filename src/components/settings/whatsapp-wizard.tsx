@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { EmbeddedSignup } from "./embedded-signup";
 import { EntregasCard } from "./entregas-card";
@@ -409,9 +410,8 @@ function ConnectForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="token">Token de acceso</Label>
-          <Input
+          <PasswordInput
             id="token"
-            type="password"
             placeholder={existing ? `Guardado (…${existing.tokenLast4}) — pega uno nuevo para cambiarlo` : "EAAG…"}
             value={token}
             onChange={(e) => {
