@@ -53,28 +53,29 @@ export function paletaDe(nombre: string): PaletaMonograma {
   return PALETAS_MONOGRAMA[hashNombre(nombre) % PALETAS_MONOGRAMA.length]!;
 }
 
-const EMPIEZA_CON_LETRA_O_NUMERO = /^[\p{L}\p{N}]/u;
+const EMPIEZA_CON_LETRA = /^\p{L}/u;
 
-function primerCaracter(palabra: string): string {
-  return Array.from(palabra)[0] ?? "";
-}
+/** Símbolo neutro cuando el nombre no tiene ninguna letra («1234», «🙂», vacío). */
+export const SIMBOLO_NEUTRO = "#";
 
 /**
  * Una o dos letras en mayúsculas, con su acento («Álvaro Pérez» → «ÁP»).
- * Dos o más palabras: la inicial de las dos primeras; una sola: sus dos primeras
- * letras. Lo que no empieza con letra o número (emojis, «-», «&») se salta.
- * Sin nada utilizable devuelve «#».
+ * Solo cuentan las letras: se toman las dos primeras palabras que EMPIECEN por
+ * letra; números («3», «12»), símbolos, emojis y lo que va entre paréntesis
+ * («(kg)», «(rollo») se saltan porque no empiezan por letra. Una sola palabra con letra:
+ * sus dos primeras letras. Sin ninguna letra devuelve `SIMBOLO_NEUTRO`.
+ * La inicial conserva la letra legible (Ñ, Á); no se quita el acento.
  */
 export function inicialesDe(nombre: string): string {
   const palabras = nombre
     .trim()
     .split(/\s+/)
-    .filter((p) => EMPIEZA_CON_LETRA_O_NUMERO.test(p));
+    .filter((p) => EMPIEZA_CON_LETRA.test(p));
   const mayus = (t: string) => t.toLocaleUpperCase("es");
-  if (palabras.length === 0) return "#";
+  if (palabras.length === 0) return SIMBOLO_NEUTRO;
   if (palabras.length === 1) {
-    const letras = Array.from(palabras[0]!).filter((c) => /[\p{L}\p{N}]/u.test(c));
+    const letras = Array.from(palabras[0]!).filter((c) => /\p{L}/u.test(c));
     return mayus(letras.slice(0, 2).join(""));
   }
-  return mayus(primerCaracter(palabras[0]!) + primerCaracter(palabras[1]!));
+  return mayus(Array.from(palabras[0]!)[0]! + Array.from(palabras[1]!)[0]!);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLASES_PALETA, PALETAS_MONOGRAMA, hashNombre, inicialesDe, paletaDe } from "@/lib/monograma";
+import { CLASES_PALETA, PALETAS_MONOGRAMA, SIMBOLO_NEUTRO, hashNombre, inicialesDe, paletaDe } from "@/lib/monograma";
 
 describe("monograma — iniciales", () => {
   it("dos palabras: la inicial de cada una, en mayúsculas", () => {
@@ -30,8 +30,18 @@ describe("monograma — iniciales", () => {
     // Nunca devuelve media pareja subrogada (encodeURIComponent lanza con una suelta).
     for (const n of ["🔥🔥", "A🔥", "👩‍🔧 Técnica"]) expect(() => encodeURIComponent(inicialesDe(n))).not.toThrow();
   });
-  it("números cuentan", () => {
-    expect(inicialesDe("3M Cinta")).toBe("3C");
+  it("los números no son inicial: solo letras", () => {
+    expect(inicialesDe("3M Cinta")).toBe("CI");
+    expect(inicialesDe("Clavo 3 pulgadas (kg)")).toBe("CP");
+    expect(inicialesDe("Cemento gris 50 kg")).toBe("CG");
+    expect(inicialesDe("Cable calibre 12 THW (rollo 100 m)")).toBe("CC");
+    expect(inicialesDe("Ñandú azul")).toBe("ÑA");
+  });
+  it("sin ninguna letra: símbolo neutro", () => {
+    expect(inicialesDe("1234")).toBe(SIMBOLO_NEUTRO);
+    expect(inicialesDe("🙂")).toBe(SIMBOLO_NEUTRO);
+    expect(inicialesDe("")).toBe(SIMBOLO_NEUTRO);
+    expect(inicialesDe("  \t ")).toBe(SIMBOLO_NEUTRO);
   });
 });
 

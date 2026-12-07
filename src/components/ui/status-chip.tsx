@@ -34,14 +34,14 @@ export function StatusChip({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border bg-chip px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-chip px-2 py-0.5 text-[11px] font-medium",
         estilo.caja,
         className
       )}
     >
       <span
         aria-hidden
-        className={cn("h-[7px] w-[7px] rounded-full", !puntoColor && estilo.punto)}
+        className={cn("h-[7px] w-[7px] shrink-0 rounded-full", !puntoColor && estilo.punto)}
         style={puntoColor ? { backgroundColor: puntoColor } : undefined}
       />
       {children}
