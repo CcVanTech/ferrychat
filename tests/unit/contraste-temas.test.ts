@@ -258,6 +258,21 @@ describe("tema claro: no cambia", () => {
   });
 });
 
+describe("pantalla de entrar: la marca se lee en los dos temas", () => {
+  // El titular de Vocero rellena su texto con el cian de la marca: en claro es
+  // el de siempre (2.x) y en oscuro se aclara para que siga leyéndose.
+  it("en claro, el cian y el resplandor son los de siempre", () => {
+    expect(claro["--marca-cian"]).toBe("#00b4f0");
+    expect(claro["--marca-glow"]).toBe("rgba(0, 198, 245, 0.14)");
+  });
+
+  it("en oscuro hay variante propia y el cian se lee (≥ 3:1 sobre la página)", () => {
+    expect(oscuroCrudo["--marca-cian"]).toBeDefined();
+    expect(oscuroCrudo["--marca-glow"]).toBeDefined();
+    piso(oscuro, "--marca-cian", "--bg-subtle", 3);
+  });
+});
+
 describe("tinta sobre el acento: blanca solo si pasa AA (≥ 4.5:1)", () => {
   // Presets + colores que un negocio sí elige: un verde (antes 3.3:1 con
   // blanco), un amarillo, un rojo, un morado, un gris y un azul profundo.

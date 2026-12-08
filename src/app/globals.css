@@ -149,6 +149,12 @@
     --bubble-in-raised: #252c28;
     --bubble-in-line: #3a443f;
     --bubble-out-muted: #5f6a65;
+
+    /* La marca de la pantalla de entrar (ver (auth)/layout.tsx): el cian del
+       remate del titular y el resplandor de abajo. En oscuro, más claros para
+       que se lean sobre la página oscura. */
+    --marca-cian: #00b4f0;
+    --marca-glow: rgba(0, 198, 245, 0.14);
   }
 
   /*
@@ -189,6 +195,10 @@
     --chat-dibujos: url("/fondo-chat/oscuro.svg");
     --bubble-in: #e6eee9;
     --bubble-in-border: #e6eee9;
+
+    /* La marca del login en oscuro (ver :root). */
+    --marca-cian: #4fd0ff;
+    --marca-glow: rgba(79, 208, 255, 0.14);
 
     /* Acento: respaldo con el azul FerryChat calculado para este fondo; el
        white-label lo recalcula (ver resolveAccentSet en lib/branding). */
@@ -363,7 +373,7 @@
     height: 460px;
     left: -140px;
     bottom: -180px;
-    background: radial-gradient(circle, rgba(0, 198, 245, 0.14), transparent 65%);
+    background: radial-gradient(circle, var(--marca-glow), transparent 65%);
     animation: brand-drift 18s ease-in-out infinite alternate-reverse;
   }
   @keyframes brand-drift {
@@ -473,6 +483,12 @@
     border: var(--contorno-tarjeta);
     pointer-events: none;
     z-index: 25;
+  }
+  /* La tarjeta del login trae el borde propio de Card (1 px). En Alto contraste
+     ese borde se sumaba al contorno de .tarjeta::after y se veía doble: aquí
+     se quita y queda uno solo. Claro y oscuro no cambian. */
+  :root:root[data-tema="alto-contraste"] .tarjeta-login {
+    border-width: 0;
   }
 
   /* 061 — Dentro de una burbuja se redeclaran los neutros, como hace .nav-dark
