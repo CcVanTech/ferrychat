@@ -5,7 +5,12 @@ import {
   BRAND_MARK_BODY,
   BRAND_MARK_STROKE,
   BRAND_MARK_TAIL,
-  isVoceroName,
+  FERRYCHAT_MARK_HULL,
+  FERRYCHAT_MARK_SAIL,
+  FERRYCHAT_MARK_TAIL,
+  FERRYCHAT_MARK_VIEWBOX,
+  marcaDelProducto,
+  type MarcaDelProducto,
 } from "@/lib/brand";
 import { faviconHref, faviconInitial } from "@/lib/favicon";
 import { cn } from "@/lib/utils";
@@ -17,17 +22,39 @@ import { cn } from "@/lib/utils";
 export type BrandingMark = Pick<Branding, "name" | "accent" | "favicon">;
 
 /**
- * El trazo de la marca: la "v" caligráfica con remate cian de vocerocrm.com.
- * El cuerpo hereda `currentColor`; píntalo con `text-brand` (o blanco sobre el
- * mosaico) y el remate sigue siendo cian.
+ * El trazo de la marca del producto. Por defecto, la "v" de Vocero (con remate
+ * cian). Con `marca="ferrychat"` dibuja el logo 5T-3: un solo color, que se
+ * pinta con `currentColor` (píntalo con `text-brand`, o con blanco sobre el
+ * mosaico; el `cyan` no aplica).
  */
 export function BrandMark({
   className,
   cyan = BRAND_CYAN,
+  marca = "vocero",
 }: {
   className?: string;
   cyan?: string;
+  marca?: MarcaDelProducto;
 }) {
+  if (marca === "ferrychat") {
+    return (
+      <svg
+        viewBox={FERRYCHAT_MARK_VIEWBOX}
+        aria-hidden="true"
+        className={className}
+        fill="none"
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <g transform="translate(0 3)" fill="currentColor" stroke="currentColor">
+          <path d={FERRYCHAT_MARK_HULL} fillRule="evenodd" stroke="none" />
+          <path d={FERRYCHAT_MARK_TAIL} strokeWidth={4} />
+          <polygon points={FERRYCHAT_MARK_SAIL} />
+        </g>
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
       <path
@@ -52,7 +79,8 @@ export function BrandMark({
  * Mosaico cuadrado con degradado del acento: es el favicon en grande. Con un
  * logo subido lleva el logo (el MISMO archivo y la MISMA URL versionada que
  * la pestaña, así lo que se sube en Ajustes → Marca se ve en los dos sitios);
- * sin él, la "v" de Vocero o la inicial del nombre white-label.
+ * sin él, la marca del producto (FerryChat o Vocero) o la inicial del nombre
+ * white-label.
  */
 export function BrandTile({
   branding,
@@ -61,6 +89,7 @@ export function BrandTile({
   branding: BrandingMark;
   className?: string;
 }) {
+  const marca = branding.favicon ? null : marcaDelProducto(branding.name);
   return (
     <span
       className={cn(
@@ -78,8 +107,10 @@ export function BrandTile({
           alt=""
           className="h-full w-full object-contain"
         />
-      ) : isVoceroName(branding.name) ? (
+      ) : marca === "vocero" ? (
         <BrandMark className="h-[64%] w-[64%]" cyan={BRAND_CYAN_ON_TILE} />
+      ) : marca === "ferrychat" ? (
+        <BrandMark marca="ferrychat" className="h-[64%] w-[64%]" />
       ) : (
         <span className="font-bold leading-none">{faviconInitial(branding.name)}</span>
       )}
@@ -90,23 +121,32 @@ export function BrandTile({
 const WORDMARK_SIZE = {
   md: "text-[21px]",
   lg: "text-[30px]",
+  xl: "text-[40px]",
 } as const;
 
 const MARK_SIZE = {
   md: "h-[24px] w-[24px]",
   lg: "h-[34px] w-[34px]",
+  xl: "h-[46px] w-[46px]",
 } as const;
 
 const TILE_SIZE = {
   md: "h-[30px] w-[30px] rounded-[9px] text-[15px]",
   lg: "h-[44px] w-[44px] rounded-[13px] text-[22px]",
+  xl: "h-[60px] w-[60px] rounded-[17px] text-[30px]",
 } as const;
 
 /**
- * La marca completa, como en la cabecera de la landing: trazo + wordmark
- * "vocero" en minúsculas y bien apretado. Una instancia rebautizada ve en su
- * lugar el mosaico con la inicial y su nombre (white-label). Con logo subido
- * gana el logo, se llame como se llame: quien sube un archivo quiere verlo.
+ * La marca completa: trazo + wordmark bien apretado.
+ *
+ * - Vocero: la "v" + "vocero" en minúsculas (la landing de vocerocrm.com).
+ * - FerryChat: el logo 5T-3 + el nombre de la instancia con el mismo estilo de
+ *   wordmark. El nombre va tal cual lo guardó la organización (sin pasarlo a
+ *   minúsculas): no es copy nuestro, es el nombre white-label.
+ * - Otro nombre: el mosaico con la inicial y su nombre (white-label).
+ *
+ * Con logo subido gana el logo, se llame como se llame: quien sube un archivo
+ * quiere verlo.
  */
 export function BrandLogo({
   branding,
@@ -117,7 +157,8 @@ export function BrandLogo({
   size?: keyof typeof WORDMARK_SIZE;
   className?: string;
 }) {
-  if (isVoceroName(branding.name) && !branding.favicon) {
+  const marca = branding.favicon ? null : marcaDelProducto(branding.name);
+  if (marca === "vocero") {
     return (
       <span className={cn("flex items-center gap-2 text-foreground", className)}>
         <BrandMark className={cn("shrink-0 text-brand", MARK_SIZE[size])} />
@@ -128,6 +169,21 @@ export function BrandLogo({
           )}
         >
           vocero
+        </span>
+      </span>
+    );
+  }
+  if (marca === "ferrychat") {
+    return (
+      <span className={cn("flex min-w-0 items-center gap-2 text-foreground", className)}>
+        <BrandMark marca="ferrychat" className={cn("shrink-0 text-brand", MARK_SIZE[size])} />
+        <span
+          className={cn(
+            "min-w-0 truncate font-[800] leading-none tracking-[-0.045em]",
+            WORDMARK_SIZE[size]
+          )}
+        >
+          {branding.name}
         </span>
       </span>
     );

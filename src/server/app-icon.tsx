@@ -5,7 +5,8 @@ import {
   BRAND_MARK_BODY,
   BRAND_MARK_STROKE,
   BRAND_MARK_TAIL,
-  isVoceroName,
+  ferryChatMarkSvg,
+  marcaDelProducto,
 } from "@/lib/brand";
 import { FAVICON_ASSET, faviconInitial } from "@/lib/favicon";
 import type { AppIconPurpose, AppIconSize } from "@/lib/pwa";
@@ -22,7 +23,8 @@ import { readMediaFile } from "@/server/whatsapp/media";
  *
  * Con logo subido (PNG, JPEG o SVG) va el logo sobre el color de marca. Un ICO
  * o un WEBP no los sabe dibujar `ImageResponse`: con esos, como sin logo, va
- * lo mismo que la pestaña (la V de Vocero o la inicial sobre el acento).
+ * lo mismo que la pestaña (el logo 5T-3 de FerryChat, la «v» de Vocero o la
+ * inicial sobre el acento).
  */
 
 /** Los formatos que `ImageResponse` dibuja dentro de un `<img>`. */
@@ -69,7 +71,9 @@ function dibujo(
   const aSangre = purpose === "maskable" || size === 180;
   // Zona segura del maskable: lo importante dentro del 60 % central.
   const contenido = Math.round(size * (purpose === "maskable" ? 0.6 : 0.72));
-  const vocero = !logo && isVoceroName(branding.name);
+  const marca = logo ? null : marcaDelProducto(branding.name);
+  const vocero = marca === "vocero";
+  const ferrychat = marca === "ferrychat";
   const fondo = vocero
     ? `linear-gradient(135deg, ${accent}, ${hover})`
     : logo
@@ -95,6 +99,9 @@ function dibujo(
       ) : vocero ? (
         // eslint-disable-next-line @next/next/no-img-element -- ImageResponse dibuja <img>, no next/image
         <img src={marcaVocero()} width={contenido} height={contenido} alt="" />
+      ) : ferrychat ? (
+        // eslint-disable-next-line @next/next/no-img-element -- ImageResponse dibuja <img>, no next/image
+        <img src={marcaFerryChat(fg)} width={contenido} height={contenido} alt="" />
       ) : (
         <span
           style={{
@@ -120,6 +127,11 @@ function grosor(color: string, size: number): string {
     [t, 0], [-t, 0], [0, t], [0, -t], [t, t], [-t, -t], [t, -t], [-t, t],
   ];
   return pasos.map(([x, y]) => `${x}px ${y}px 0 ${color}`).join(", ");
+}
+
+/** El logo 5T-3 solo, en la tinta `color`: el mosaico lo pone el contenedor. */
+function marcaFerryChat(color: string): string {
+  return `data:image/svg+xml;base64,${Buffer.from(ferryChatMarkSvg(color)).toString("base64")}`;
 }
 
 /** La V de Vocero sola, sin mosaico: el mosaico lo pone el contenedor. */
