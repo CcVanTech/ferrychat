@@ -14,14 +14,31 @@ import { cn } from "@/lib/utils";
  * monta la primera vez que se abre.
  */
 
+export type VariantePestanas = "pildora" | "subrayada";
+
+export function clasePestana(variante: VariantePestanas, marcada: boolean): string {
+  if (variante === "subrayada") {
+    return cn(
+      "relative inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 truncate border-b-[3px] px-3 text-[13px] font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      marcada ? "border-primary text-foreground" : "border-transparent text-text-3 hover:text-foreground"
+    );
+  }
+  return cn(
+    "inline-flex h-9 min-w-0 items-center justify-center truncate rounded-full px-2 text-[13px] font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+    marcada ? "bg-card text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
+  );
+}
+
 export type PestanaDef<Id extends string> = {
   id: Id; etiqueta: string; contenido: ReactNode;
+  /** Punto de alerta (8 px) con «, requiere acción» para lectores de pantalla. */
+  alerta?: boolean;
   /** Espacio del panel (por defecto `pt-4`); «Editar» deja el pie pegado al borde inferior. */
   clasePanel?: string;
 };
 
 export function Pestanas<Id extends string>({
-  pestanas, activa, onCambio, etiqueta, className,
+  pestanas, activa, onCambio, etiqueta, className, variante = "pildora",
 }: {
   pestanas: ReadonlyArray<PestanaDef<Id>>;
   activa: Id;
@@ -29,6 +46,8 @@ export function Pestanas<Id extends string>({
   /** Nombre accesible de la lista de pestañas. */
   etiqueta: string;
   className?: string;
+  /** `pildora` (por defecto, igual que siempre) o `subrayada` (subrayado de 3 px, 44 px de alto). */
+  variante?: VariantePestanas;
 }) {
   const base = useId();
   const refs = useRef(new Map<Id, HTMLButtonElement>());
@@ -58,7 +77,7 @@ export function Pestanas<Id extends string>({
       <div
         role="tablist"
         aria-label={etiqueta}
-        className="grid gap-1 rounded-full border bg-muted p-1"
+        className={variante === "subrayada" ? "grid border-b border-border" : "grid gap-1 rounded-full border bg-muted p-1"}
         style={{ gridTemplateColumns: `repeat(${pestanas.length}, minmax(0, 1fr))` }}
       >
         {pestanas.map((p) => {
@@ -75,12 +94,15 @@ export function Pestanas<Id extends string>({
               tabIndex={marcada ? 0 : -1}
               onClick={() => onCambio(p.id)}
               onKeyDown={(e) => alTeclear(e, p.id)}
-              className={cn(
-                "inline-flex h-9 min-w-0 items-center justify-center truncate rounded-full px-2 text-[13px] font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                marcada ? "bg-card text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
-              )}
+              className={clasePestana(variante, marcada)}
             >
               {p.etiqueta}
+              {p.alerta && (
+                <>
+                  <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-danger" />
+                  <span className="sr-only">, requiere acción</span>
+                </>
+              )}
             </button>
           );
         })}
