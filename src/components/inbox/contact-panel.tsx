@@ -1,7 +1,9 @@
 "use client";
 
 import { HANDOFF_LABELS } from "@/lib/eventos-hilo";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cacheEtapas } from "@/lib/cache-datos";
+import { decidirRelectura } from "@/lib/relectura-panel";
 import Link from "next/link";
 import {
   Cable,
@@ -164,7 +166,7 @@ export function ContactPanel({
     void loadBrain();
     const [detail, stagesRes] = await Promise.all([
       fetch(`/api/contacts/${contactId}`).then((r) => (r.ok ? r.json() : null)),
-      fetch("/api/pipeline/stages").then((r) => (r.ok ? r.json() : null)),
+      cacheEtapas.obtener(),
     ]).catch(() => [null, null]);
     if (detail) {
       setNotes(detail.contact?.notes ?? "");
@@ -197,16 +199,30 @@ export function ContactPanel({
     }
   }, [contactId, loadBrain]);
 
+  // `refreshKey` con el que la carga inicial se pidió: si no ha cambiado, esa
+  // carga ya trajo el estado fresco y repetirla (brain-status + contacto) sería
+  // pedir lo mismo dos veces al abrir el chat.
+  const refreshKeyRef = useRef(refreshKey);
+  refreshKeyRef.current = refreshKey;
+  const claveCargada = useRef<number | null>(null);
+
   useEffect(() => {
     setNotesLoaded(false);
     // Al cambiar de contacto no puede asomarse el anuncio del anterior.
     setAnuncio(null);
+    claveCargada.current = refreshKeyRef.current;
     void refetch();
   }, [refetch]);
 
   useEffect(() => {
-    if (!notesLoaded) return; // la carga inicial ya trae el estado fresco
-    void refreshLive();
+    // Un evento llegó durante o después de la carga: se relee en vivo.
+    const d = decidirRelectura({
+      notesLoaded,
+      claveCargada: claveCargada.current,
+      refreshKey,
+    });
+    claveCargada.current = d.claveCargada;
+    if (d.releer) void refreshLive();
   }, [refreshKey, notesLoaded, refreshLive]);
 
   useEffect(() => { void loadOrders(); }, [loadOrders, refreshKey]);

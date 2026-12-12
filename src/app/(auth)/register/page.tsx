@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUp } from "@/lib/auth/client";
+import { vaciarCachesCliente } from "@/lib/cache-cliente";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,11 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Mismo motivo que en el login: ninguna caché de una sesión anterior sobrevive.
+  useEffect(() => {
+    vaciarCachesCliente();
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,6 +42,7 @@ export default function RegisterPage() {
       }
       return;
     }
+    vaciarCachesCliente();
     // A la raíz, no a la Bandeja: ahí se decide si toca la guía de inicio
     // (#86) o la Bandeja de siempre.
     router.push("/");

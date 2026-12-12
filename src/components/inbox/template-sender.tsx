@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cachePlantillas } from "@/lib/cache-datos";
 import { templateLanguageName } from "@/lib/template-languages";
 import type { TemplateDto } from "@/lib/types";
 import { countVariables } from "@/lib/templates";
@@ -28,13 +29,11 @@ export function TemplateSender({
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/templates")
-      .then((r) => (r.ok ? r.json() : { templates: [] }))
-      .then((d: { templates?: TemplateDto[] }) => {
+    cachePlantillas
+      .obtener()
+      .then((d) => {
         if (!cancelled) {
-          setTemplates(
-            (d.templates ?? []).filter((t) => t.status === "approved")
-          );
+          setTemplates((d?.templates ?? []).filter((t) => t.status === "approved"));
         }
       })
       .catch(() => {

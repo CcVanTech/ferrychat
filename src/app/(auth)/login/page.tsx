@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Lock, Mail } from "lucide-react";
 import { signIn } from "@/lib/auth/client";
+import { vaciarCachesCliente } from "@/lib/cache-cliente";
 import { primerCampoInvalido, validarLogin, type ErroresLogin } from "@/lib/auth/validar-login";
 import { siguienteSeguro } from "@/lib/oauth-next";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,12 @@ export default function LoginPage() {
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
+  // Llegar al login (p. ej. con la sesión caducada sin pulsar «Cerrar sesión»):
+  // nada cacheado de la persona anterior debe asomarse a la siguiente.
+  useEffect(() => {
+    vaciarCachesCliente();
+  }, []);
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -60,6 +67,9 @@ export default function LoginPage() {
       );
       return;
     }
+    // Otra vez, ya con la sesión nueva: una carga en vuelo al montar pudo
+    // dejar datos de la sesión anterior.
+    vaciarCachesCliente();
     // 069 — Si el login lo pidió el OAuth del MCP, se vuelve a su pantalla de
     // consentimiento (solo rutas propias de `/oauth/`: no es un redireccionador).
     const next = siguienteSeguro(new URLSearchParams(window.location.search).get("next") ?? undefined);

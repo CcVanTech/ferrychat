@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { cachePlantillas } from "@/lib/cache-datos";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -108,13 +109,15 @@ export function TemplatesClient() {
   const [creating, setCreating] = useState(false);
 
   const refetch = useCallback(async () => {
-    const res = await fetch("/api/templates").catch(() => null);
-    if (!res?.ok) {
+    // La Bandeja guarda las plantillas en caché: relectura o cambio la sueltan.
+    cachePlantillas.invalidar();
+    // Releer por la caché la deja rellena con el dato fresco.
+    const data = await cachePlantillas.obtener();
+    if (!data) {
       setTemplates((current) => current ?? []);
       return;
     }
-    const data = (await res.json()) as { templates: TemplateDto[] };
-    setTemplates(data.templates);
+    setTemplates(data.templates ?? []);
   }, []);
 
   /**
@@ -409,6 +412,7 @@ function CreateForm({
       setError(data?.error?.message ?? "No se pudo crear la plantilla");
       return;
     }
+    cachePlantillas.invalidar();
     onCreated();
   }
 

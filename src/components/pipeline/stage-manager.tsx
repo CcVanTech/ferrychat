@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
+import { cacheEtapas } from "@/lib/cache-datos";
 import type { StageDto } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ export function StageManager({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name: name.trim() }),
     }).catch(() => null);
+    cacheEtapas.invalidar();
     onChanged();
   }
 
@@ -50,6 +52,7 @@ export function StageManager({
         body: JSON.stringify({ position: stage.position }),
       }),
     ]).catch(() => null);
+    cacheEtapas.invalidar();
     onChanged();
   }
 
@@ -61,6 +64,7 @@ export function StageManager({
       body: JSON.stringify({ name: newName.trim() }),
     }).catch(() => null);
     setNewName("");
+    cacheEtapas.invalidar();
     onChanged();
   }
 
@@ -84,6 +88,7 @@ export function StageManager({
     }
     setDeleting(null);
     setMoveTo("");
+    cacheEtapas.invalidar();
     onChanged();
   }
 
