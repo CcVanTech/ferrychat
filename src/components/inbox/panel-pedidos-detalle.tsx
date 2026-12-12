@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Ban, Clock, Lock, MapPin, Plus, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Ban, History, Lock, MapPin, Package, Plus, RotateCcw, StickyNote, Store, Truck, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
@@ -16,13 +16,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import {
   ETIQUETA_ACCION_EN_CURSO, etiquetaAccion, TEXTO_SOLO_LECTURA, detalleDeRespuesta, folioPedido, accionesDeBarra, cambiosDelPedido, direccionValida, metaDeLineas,
-  permisosDeEdicion, puedeCancelar, seccionDireccionAbierta, textoStockInsuficiente, tituloDireccion,
+  permisosDeEdicion, puedeCancelar, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente, tituloDireccion,
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
 import { AvisosCatalogo, CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
 import {
-  AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, ControlTipoEntrega, leerError, type ArticuloPedidoDto,
+  AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
 } from "./panel-pedidos-partes";
 
 type OrderDto = {
@@ -337,20 +337,71 @@ export function PanelPedidosDetalle({
   const lecturaDireccion = permisos.soloLectura;
 
   return (
-    <div className="flex min-h-full flex-col">
-      {cabecera}
-      <div className="flex-1 space-y-4 px-4 py-4">
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Cabecera y pista quedan fijas arriba, el medio se desplaza y el pie
+          (Total + acción) queda fijo abajo, como en la maqueta. */}
+      <div className="shrink-0">
+        {cabecera}
         {/* Un cancelado ya lo dice el chip de la cabecera: no se repite en el cuerpo. */}
-        {estado !== "cancelado" && <PistaProgreso pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
+        {estado !== "cancelado" && (
+          <div className="border-b px-4 pb-6 pt-5">
+            <PistaProgreso pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />
+          </div>
+        )}
+      </div>
+      {/* Maqueta: ≈24 px bajo la pista + ≈32 px antes de «Artículos» (≈60 visuales). */}
+      <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", estado === "cancelado" ? "pt-4" : "pt-8")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
 
         <section aria-labelledby="ped-art">
           <div className="flex items-center justify-between">
-            <h4 id="ped-art" className="text-sm font-semibold">Artículos</h4>
+            <EncabezadoSeccion id="ped-art" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
             {!permisos.articulos && (
               <span className="inline-flex items-center gap-1 text-xs text-text-3"><Lock className="h-3 w-3" aria-hidden /> Solo lectura</span>
             )}
           </div>
+          {vistaDeArticulos(estado) === "tabla" && (
+            <div className="mt-2 overflow-hidden rounded-2xl border bg-card">
+              <table className="w-full table-fixed border-collapse text-left">
+                <caption className="sr-only">Artículos del pedido</caption>
+                <colgroup><col /><col className="w-12" /><col className="w-[5.5rem]" /></colgroup>
+                <thead>
+                  <tr className="border-b text-[11px] font-semibold uppercase tracking-wide text-text-2">
+                    <th scope="col" className="px-3 py-2 font-semibold">Artículo</th>
+                    <th scope="col" className="px-1 py-2 text-center font-semibold">Cant.</th>
+                    <th scope="col" className="px-3 py-2 text-right font-semibold">Importe</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {detalle.lines.map((l) => {
+                    const total = totalDeLinea(l, estado);
+                    return (
+                      <tr key={l.id}>
+                        <td className="px-3 py-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <MiniaturaArticulo
+                              nombre={l.name}
+                              imagenUrl={l.imageUrl}
+                              apariencia={{ icon: l.icon ?? null, imageFit: l.imageFit ?? null, imageBg: l.imageBg ?? null }}
+                              tamano="xs"
+                              className="shrink-0 rounded-[10px]"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] font-medium" title={l.name}>{l.name}</p>
+                              <p className="truncate font-mono text-[11px] text-text-3">{l.sku}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-1 py-2 text-center text-[13px] tabular-nums">{l.quantity}</td>
+                        <td className="px-3 py-2 text-right text-[13px] font-semibold tabular-nums">{total === null ? "Sin precio" : dinero(total)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {vistaDeArticulos(estado) === "tarjetas" && (
           <ul className="mt-2 divide-y rounded-2xl border bg-card">
             {detalle.lines.map((l) => {
               const total = totalDeLinea(l, estado);
@@ -396,6 +447,7 @@ export function PanelPedidosDetalle({
               );
             })}
           </ul>
+          )}
           {permisos.articulos ? (
             <>
               <AvisosCatalogo avisos={avisos} onActualizar={(a) => void actualizarAviso(a)} className="mt-2" />
@@ -410,7 +462,7 @@ export function PanelPedidosDetalle({
         </section>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-semibold">Entrega</h4>
+          <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
           {permisos.tipo ? (
             <ControlTipoEntrega valor={tipo} onCambio={(t) => void cambiarTipo(t)} deshabilitado={deshabilitado} />
           ) : (
@@ -420,7 +472,7 @@ export function PanelPedidosDetalle({
 
         <SeccionPlegable
           titulo={tituloDireccion(tipo)}
-          icono={<MapPin className="h-4 w-4" />}
+          icono={tipo === "domicilio" ? <MapPin className="h-4 w-4" /> : <StickyNote className="h-4 w-4" />}
           resumen={resumenDir}
           defaultOpen={seccionDireccionAbierta(estado)}
           clave={`pedido-dir-${id}`}
@@ -459,7 +511,7 @@ export function PanelPedidosDetalle({
 
         <SeccionPlegable
           titulo="Cambios del pedido"
-          icono={<Clock className="h-4 w-4" />}
+          icono={<History className="h-4 w-4" />}
           resumen={ultimo ? `Último: ${ultimo.texto}` : undefined}
           clave={`pedido-cambios-${id}`}
         >
@@ -474,7 +526,11 @@ export function PanelPedidosDetalle({
         </SeccionPlegable>
       </div>
 
-      <div className="sticky bottom-0 z-10 border-t bg-background px-4 py-3">
+      <div
+        role="region"
+        aria-label="Total y acción del pedido"
+        className="shrink-0 border-t bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-2px_12px_color-mix(in_srgb,var(--text)_8%,transparent)]"
+      >
         {totales.faltaPrecio && <p className="mb-1 text-xs text-warning-text">Algún artículo no tiene precio: el total no está completo.</p>}
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">

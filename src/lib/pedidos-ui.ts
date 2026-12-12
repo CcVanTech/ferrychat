@@ -162,6 +162,28 @@ export function agruparPedidos<T extends PedidoListado>(
 export const pedidosAnteriores = <T extends PedidoListado>(pedidos: readonly T[]): T[] =>
   ordenarRecientes(pedidos.filter((p) => !esEnCurso(p.status)));
 
+/** Filtro por estado del historial (los pedidos anteriores ya no están en curso). */
+export type FiltroHistorial = "todos" | "entregado" | "cancelado";
+export const FILTROS_HISTORIAL: ReadonlyArray<{ valor: FiltroHistorial; etiqueta: string }> = [
+  { valor: "todos", etiqueta: "Todos" },
+  { valor: "entregado", etiqueta: "Entregados" },
+  { valor: "cancelado", etiqueta: "Cancelados" },
+];
+
+/** Aplica el filtro del historial; «todos» deja la lista tal cual. */
+export function filtrarHistorial<T extends { status: string }>(pedidos: readonly T[], filtro: FiltroHistorial): T[] {
+  return filtro === "todos" ? [...pedidos] : pedidos.filter((p) => p.status === filtro);
+}
+
+/** Cuántos pedidos cae en cada chip del historial. */
+export function conteosHistorial(pedidos: readonly { status: string }[]): Record<FiltroHistorial, number> {
+  return {
+    todos: pedidos.length,
+    entregado: pedidos.filter((p) => p.status === "entregado").length,
+    cancelado: pedidos.filter((p) => p.status === "cancelado").length,
+  };
+}
+
 export const hayBorrador = (pedidos: readonly { status: string }[]): boolean =>
   pedidos.some((p) => p.status === "borrador");
 
@@ -326,6 +348,10 @@ export function permisosDeEdicion(estado: EstadoPedido): PermisosEdicion {
     soloLectura: esSoloLectura(estado),
   };
 }
+
+/** Borrador (editable): tarjetas con stepper; el resto (solo lectura): tabla compacta. */
+export const vistaDeArticulos = (estado: EstadoPedido): "tarjetas" | "tabla" =>
+  permisosDeEdicion(estado).articulos ? "tarjetas" : "tabla";
 
 /** La dirección y notas arrancan abiertas si el pedido sigue vivo. */
 export const seccionDireccionAbierta = (estado: EstadoPedido): boolean => esEnCurso(estado);

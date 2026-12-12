@@ -16,8 +16,10 @@ const FOCALIZABLES =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 export function DialogoModal({
-  role = "dialog", etiquetadoPor, etiqueta, onCerrar, cerrarConFondo = true, focoInicial, className, children,
+  role = "dialog", etiquetadoPor, etiqueta, onCerrar, cerrarConFondo = true, focoInicial, pantallaCompleta = false, className, children,
 }: {
+  /** Ocupa toda la pantalla (sin margen ni esquinas), respetando las zonas seguras. */
+  pantallaCompleta?: boolean;
   role?: "dialog" | "alertdialog";
   /** Id del título (preferido) o, si no hay, `etiqueta` como nombre accesible. */
   etiquetadoPor?: string;
@@ -43,6 +45,13 @@ export function DialogoModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Bloquea el scroll del fondo mientras el diálogo está abierto (admite anidados).
+  useEffect(() => {
+    const previo = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previo; };
+  }, []);
+
   function alTeclear(e: React.KeyboardEvent) {
     e.stopPropagation();
     if (e.key === "Escape") {
@@ -61,7 +70,7 @@ export function DialogoModal({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" onKeyDown={alTeclear}>
+    <div className={cn("fixed inset-0 z-[80] flex items-center justify-center", pantallaCompleta ? "p-0" : "p-4")} onKeyDown={alTeclear}>
       <div aria-hidden className="absolute inset-0 bg-overlay" onClick={() => { if (cerrarConFondo) alCerrar.current(); }} />
       <div
         ref={panel}
@@ -69,7 +78,13 @@ export function DialogoModal({
         aria-modal="true"
         aria-labelledby={etiquetadoPor}
         aria-label={etiquetadoPor ? undefined : etiqueta}
-        className={cn("relative max-h-full w-full overflow-y-auto rounded-2xl border bg-background shadow-lg", className)}
+        className={cn(
+          "relative max-h-full w-full overflow-y-auto bg-background",
+          pantallaCompleta
+            ? "h-full rounded-none border-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]"
+            : "rounded-2xl border shadow-lg",
+          className
+        )}
       >
         {children}
       </div>

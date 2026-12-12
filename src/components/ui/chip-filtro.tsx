@@ -29,7 +29,7 @@ export function ChipFiltro({
       disabled={deshabilitado}
       onClick={onClick}
       className={cn(
-        "relative inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold leading-none before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+        "relative inline-flex h-9 items-center whitespace-nowrap gap-1.5 rounded-full border px-3 text-[13px] font-semibold leading-none before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
         marcado ? "border-primary bg-brand-tint text-brand-ink" : "border-input bg-background text-foreground hover:bg-accent",
         className
       )}
@@ -52,6 +52,8 @@ export function GrupoChipsFiltro<V extends string>(
     opciones: ReadonlyArray<Opcion<V>>;
     etiqueta: string;
     className?: string;
+    /** Clases extra para cada chip (p. ej. menos padding en un panel estrecho). */
+    chipClassName?: string;
   } & (
     | { multiple: true; valor: ReadonlyArray<V>; onCambio: (valor: V[]) => void }
     | { multiple?: false; valor: V | null; onCambio: (valor: V | null) => void; permitirVacio?: boolean }
@@ -65,6 +67,7 @@ export function GrupoChipsFiltro<V extends string>(
           <ChipFiltro
             key={o.valor}
             marcado={marcado}
+            className={props.chipClassName}
             onClick={() => {
               if (props.multiple) props.onCambio(alternarValor(props.valor, o.valor));
               else if (marcado) { if (props.permitirVacio) props.onCambio(null); }

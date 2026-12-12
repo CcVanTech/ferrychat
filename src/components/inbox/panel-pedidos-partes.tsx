@@ -1,6 +1,7 @@
 "use client";
 
 import { Ban, Check, CheckCheck, FileText, Package, Store, Truck } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import {
   ETIQUETA_ESTADO, ETIQUETA_TIPO, ETIQUETA_TIPO_CORTA, TONO_ESTADO, esEstado, minipista,
@@ -146,4 +147,14 @@ export async function leerError(
     | { error?: { code?: string; details?: { items?: { name: string; disponible: number; pedido: number }[] } } }
     | null;
   return { code: data?.error?.code ?? null, items: data?.error?.details?.items };
+}
+
+/** Encabezado de sección con icono: mismo estilo que `SeccionPlegable`. */
+export function EncabezadoSeccion({ icono, id, children }: { icono: ReactNode; id?: string; children: ReactNode }) {
+  return (
+    <h4 id={id} className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
+      <span aria-hidden className="shrink-0 text-muted-foreground">{icono}</span>
+      {children}
+    </h4>
+  );
 }

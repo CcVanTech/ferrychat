@@ -15,8 +15,10 @@ import { cn } from "@/lib/utils";
  * por la izquierda en un panel estrecho.
  */
 export function PopoverFiltros({
-  activos, etiqueta = "Filtros", children, pie, className,
+  activos, etiqueta = "Filtros", children, pie, className, tintado = false,
 }: {
+  /** Botón con tinte de marca también sin filtros activos (como en la maqueta del panel). */
+  tintado?: boolean;
   activos: number;
   etiqueta?: string;
   children: ReactNode;
@@ -57,7 +59,9 @@ export function PopoverFiltros({
         onClick={() => setAbierto((v) => !v)}
         className={cn(
           "relative inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          activos ? "border-primary bg-brand-tint text-brand-ink" : "border-input bg-background text-foreground hover:bg-accent"
+          activos ? "border-primary bg-brand-tint text-brand-ink"
+          : tintado ? "border-brand-soft bg-brand-tint text-brand-ink hover:bg-brand-soft"
+          : "border-input bg-background text-foreground hover:bg-accent"
         )}
       >
         <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />

@@ -1,19 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, Package, Plus, Store, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatMoneyCents } from "@/lib/money";
-import { direccionValida, type TipoEntrega } from "@/lib/pedidos-ui";
+import { direccionValida, metaDeLineas, type TipoEntrega } from "@/lib/pedidos-ui";
 import {
   ajustarAlStock, avisosDeCambio, conCantidad, mostradoDesdeCatalogo, textoResumen, totalesDeBandeja,
   type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon,
 } from "@/lib/pedidos-catalogo";
-import { AREA_44, ControlTipoEntrega, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
+import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
 import { AvisosCatalogo, CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
 import { ListaRenglones } from "./bandeja-pedido";
 
@@ -140,21 +140,21 @@ export function PanelPedidosNuevo({
 
   return (
     <>
-    <form onSubmit={crear} className="space-y-3 pb-4">
-      <div className="flex items-center gap-1 px-2 py-2">
+    <form onSubmit={crear} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b px-2 py-2">
         <button type="button" onClick={salir} aria-label="Volver a la lista de pedidos"
           className={cn(AREA_44, "grid h-9 w-9 place-items-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
           <ArrowLeft className="h-4 w-4" aria-hidden />
         </button>
         <h3 className="text-sm font-bold tracking-tight">Nuevo pedido</h3>
       </div>
-      <div className="space-y-3 px-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {mensaje && <p role="status" className="break-words text-xs text-text-2">{mensaje}</p>}
         <AvisosCatalogo avisos={avisos} onActualizar={actualizar} />
 
         <section aria-labelledby="nuevo-articulos" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <h4 id="nuevo-articulos" className="text-sm font-semibold">Artículos</h4>
+            <EncabezadoSeccion id="nuevo-articulos" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
             {lineas.length > 0 && <span className="text-xs tabular-nums text-text-2">{resumen}</span>}
           </div>
           {lineas.length === 0 ? (
@@ -177,7 +177,7 @@ export function PanelPedidosNuevo({
         </section>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-semibold">Entrega</span>
+          <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
           <ControlTipoEntrega valor={tipo} onCambio={setTipo} />
         </div>
         {tipo === "domicilio" && (
@@ -190,7 +190,20 @@ export function PanelPedidosNuevo({
           Nota del pedido (opcional)
           <Textarea rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
         </label>
-        <Button type="submit" className="h-11 w-full" disabled={guardando || lineas.length === 0}>{guardando ? "Creando…" : "Crear borrador"}</Button>
+      </div>
+      <div
+        role="region"
+        aria-label="Total y acción del pedido"
+        className="shrink-0 border-t bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-2px_12px_color-mix(in_srgb,var(--text)_8%,transparent)]"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs text-text-3">{totales.sinPrecio ? "Total estimado" : "Total"}</p>
+            <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
+            <p className="truncate text-xs text-text-3">{lineas.length === 0 ? "Sin artículos" : metaDeLineas(lineas)}</p>
+          </div>
+          <Button type="submit" className="h-11 shrink-0 px-5" disabled={guardando || lineas.length === 0}>{guardando ? "Creando…" : "Crear borrador"}</Button>
+        </div>
       </div>
       {catalogoAbierto && (
         <CatalogoPedido items={inventario} renglones={lineas} dinero={dinero} avisos={avisos} onActualizar={actualizar}

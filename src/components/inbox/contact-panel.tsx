@@ -6,11 +6,16 @@ import { cacheEtapas } from "@/lib/cache-datos";
 import { decidirRelectura } from "@/lib/relectura-panel";
 import Link from "next/link";
 import {
+  Bot,
   Cable,
   Check,
   ChevronRight,
+  History,
   Inbox,
+  Plus,
   Power,
+  Route,
+  StickyNote,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -33,13 +38,16 @@ import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { Pestanas } from "@/components/ui/pestanas";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
+import { resumenNotas } from "@/lib/resumen-panel";
 import { PanelPedidos } from "./panel-pedidos";
 import { PedidosActuales } from "./pedidos-actuales";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
-import { hayBorrador, leerPestana, type PestanaPanel } from "@/lib/pedidos-ui";
+import { hayBorrador, leerPestana, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
 
 const CLAVE_PESTANA = "panel-contacto-pestana";
 
@@ -104,7 +112,7 @@ export function ContactPanel({
   const [ordersState, setOrdersState] = useState<{ contactId: string; list: PedidoPanelDto[]; currency: string | null } | null>(null);
   const [pestana, setPestana] = useState<PestanaPanel>("detalles");
   // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
-  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number } | null>(null);
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null>(null);
 
   // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
   useEffect(() => {
@@ -120,9 +128,9 @@ export function ContactPanel({
   const moneda = ordersState?.contactId === contactId ? ordersState.currency : null;
 
   /** Cambia a la pestaña Pedidos y pide abrir un pedido (o la lista con `null`). */
-  function abrirPedidos(id: string | null) {
+  function abrirPedidos(id: string | null, historial = false, nuevo = false) {
     elegirPestana("pedidos");
-    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1 }));
+    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, historial, nuevo }));
   }
   const ordersCargados = ordersState?.contactId === contactId;
 
@@ -305,7 +313,10 @@ export function ContactPanel({
           <div className="mt-3 rounded-md border bg-subtle px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[13px] font-medium">IA en esta conversación</p>
+                <p className="flex items-center gap-2 text-[13px] font-medium">
+                  <Bot className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  IA en esta conversación
+                </p>
                 <p className="text-[11px] text-text-3">
                   {conversation.handoffAt
                     ? "En pausa · atención humana"
@@ -446,9 +457,14 @@ export function ContactPanel({
 
         {/* Stepper de etapa */}
         {stages.length > 0 && leadId && (
-          <section className="border-b p-4">
-            <p className="kicker mb-3">Etapa del pipeline</p>
-            <ol>
+          <SeccionPlegable
+            titulo="Etapa"
+            icono={<Route className="h-4 w-4" />}
+            resumen={stages[currentIndex]?.name ?? "Sin etapa"}
+            clave="detalles-etapa"
+            className="border-b px-3 py-1 pb-2"
+          >
+            <ol className="px-1 pb-2 pt-3">
               {stages.map((s, i) => {
                 const done = currentIndex >= 0 && i < currentIndex;
                 const current = s.id === currentStageId;
@@ -487,95 +503,139 @@ export function ContactPanel({
                 );
               })}
             </ol>
-          </section>
+          </SeccionPlegable>
         )}
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}
-        <FichaPanel ficha={ficha} onSave={saveFicha} />
+        <FichaPanel plegable ficha={ficha} onSave={saveFicha} />
 
-        {/* Notas */}
-        <section className={cn("p-4", onDeleteConversation && "border-b")}>
-          <p className="kicker mb-2">Notas del contacto</p>
-          <Textarea
-            rows={5}
-            placeholder="Lo fijo del cliente: dirección, cómo prefiere pagar… (lo de esta conversación va en Nota interna)"
-            value={notes}
-            disabled={!notesLoaded}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-          <Button
-            size="sm"
-            variant="secondary"
-            className="mt-2"
-            disabled={savingNotes || !notesLoaded}
-            onClick={() => void saveNotes()}
-          >
-            {savingNotes ? "Guardando…" : "Guardar notas del contacto"}
-          </Button>
-        </section>
-
-        {/* 026 — Al fondo y sin color de alarma: está a la mano de quien la
-            busca, no en el camino de quien solo vino a leer la ficha. */}
-        {onDeleteConversation && (
-          <section className="p-4">
-            <button
-              type="button"
-              onClick={() => setConfirmingDelete(true)}
-              className="flex items-center gap-1.5 rounded text-[13px] text-text-3 transition-colors hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        {/* Notas del contacto: plegable como la Ficha, cerrada por defecto. */}
+        <SeccionPlegable
+          titulo="Notas del contacto"
+          icono={<StickyNote className="h-4 w-4" />}
+          resumen={notesLoaded ? resumenNotas(notes) : undefined}
+          clave="detalles-notas"
+          className="px-3 py-1 pb-3"
+        >
+          <div className="px-1 pb-2 pt-1">
+            <Textarea
+              rows={5}
+              aria-label="Notas del contacto"
+              placeholder="Lo fijo del cliente: dirección, cómo prefiere pagar… (lo de esta conversación va en Nota interna)"
+              value={notes}
+              disabled={!notesLoaded}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2"
+              disabled={savingNotes || !notesLoaded}
+              onClick={() => void saveNotes()}
             >
-              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.7} />
-              Eliminar conversación…
-            </button>
-          </section>
-        )}
+              {savingNotes ? "Guardando…" : "Guardar notas del contacto"}
+            </Button>
+          </div>
+        </SeccionPlegable>
     </>
   );
 
-  return (
-    <div className="flex h-full flex-col">
-      {/* Por debajo de xl el panel flota (bg-popover, ver InboxClient): su
-          cabecera va del mismo tono para no dejar una franja más oscura. */}
-      <header className="sticky top-0 flex items-center justify-between border-b bg-background px-4 py-3 max-xl:bg-popover">
-        <h3 className="kicker text-text-2">Detalles</h3>
-        <button
-          onClick={onClose}
-          aria-label="Ocultar panel"
-          className="-mr-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-md text-text-3 transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
-        </button>
-      </header>
+  // Un solo menú ⋮ para ambas pestañas: historial de pedidos (con PEDIDOS) y
+  // eliminar (solo quien hoy tiene permiso). No hay paleta de acciones en la
+  // app, así que no se ofrece «Buscar acción».
+  const accionesMenu: AccionMenuPanel[] = [];
+  if (pedidos && orders.length > 0) {
+    accionesMenu.push({
+      clave: "historial",
+      etiqueta: `Historial de pedidos (${pedidosAnteriores(orders).length})`,
+      icono: <History className="h-4 w-4 text-text-3" />,
+      onSelect: () => abrirPedidos(null, true),
+    });
+  }
+  if (onDeleteConversation) {
+    accionesMenu.push({
+      clave: "eliminar",
+      etiqueta: "Eliminar conversación…",
+      icono: <Trash2 className="h-4 w-4" />,
+      onSelect: () => setConfirmingDelete(true),
+      destructiva: true,
+    });
+  }
 
-      <div className="flex-1 overflow-y-auto">
-        {pedidos ? (
-          <Pestanas
-            variante="subrayada"
-            etiqueta="Secciones del panel"
-            activa={pestana}
-            onCambio={elegirPestana}
-            pestanas={[
-              { id: "detalles", etiqueta: "Detalles", clasePanel: "", contenido: detalles },
-              {
-                id: "pedidos", etiqueta: "Pedidos", clasePanel: "", alerta: hayBorrador(orders),
-                contenido: (
-                  <PanelPedidos
-                    key={contactId}
-                    contactId={contactId}
-                    conversationId={conversation.id}
-                    pedidos={orders}
-                    cargado={ordersCargados}
-                    onRecargar={loadOrders}
-                    moneda={moneda}
-                    puedeCrear={!conversation.isTest}
-                    solicitud={solicitud}
-                  />
-                ),
-              },
-            ]}
-          />
-        ) : detalles}
-      </div>
+  const botonOcultar = (
+    <button
+      onClick={onClose}
+      aria-label="Ocultar panel"
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-3 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
+    </button>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {pedidos ? (
+        <Pestanas
+          className="flex min-h-0 flex-1 flex-col"
+          variante="subrayada"
+          etiqueta="Secciones del panel"
+          activa={pestana}
+          onCambio={elegirPestana}
+          // Una sola fila como en la maqueta: pestañas a la izquierda; «+», ⋮ y
+          // ocultar a la derecha. Por debajo de xl el panel flota (bg-popover).
+          acciones={
+            <>
+              {!conversation.isTest && (
+                <button
+                  type="button"
+                  aria-label="Nuevo pedido"
+                  title="Nuevo pedido"
+                  onClick={() => abrirPedidos(null, false, true)}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-text transition-colors hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                </button>
+              )}
+              <MenuMasPanel acciones={accionesMenu} />
+              {botonOcultar}
+            </>
+          }
+          pestanas={[
+            { id: "detalles", etiqueta: "Detalles", clasePanel: "min-h-0 flex-1 overflow-y-auto", contenido: detalles },
+            {
+              // La pestaña no se desplaza: cada vista de Pedidos lo hace por dentro,
+              // y el detalle deja su cabecera y su pie (Total + acción) fijos.
+              id: "pedidos", etiqueta: "Pedidos", clasePanel: "min-h-0 flex-1 overflow-hidden", alerta: hayBorrador(orders),
+              contenido: (
+                <PanelPedidos
+                  key={contactId}
+                  contactId={contactId}
+                  conversationId={conversation.id}
+                  pedidos={orders}
+                  cargado={ordersCargados}
+                  onRecargar={loadOrders}
+                  moneda={moneda}
+                  puedeCrear={!conversation.isTest}
+                  solicitud={solicitud}
+                />
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <>
+          {/* Sin PEDIDOS no hay pestañas: queda la cabecera simple. */}
+          <header className="relative z-30 flex shrink-0 items-center justify-between border-b bg-background py-0.5 pl-4 pr-1.5 max-xl:bg-popover">
+            <h3 className="kicker text-text-2">Detalles</h3>
+            <div className="flex items-center">
+              <MenuMasPanel acciones={accionesMenu} />
+              {botonOcultar}
+            </div>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto">{detalles}</div>
+        </>
+      )}
 
       {confirmingDelete && onDeleteConversation && (
         <DeleteConversationDialog

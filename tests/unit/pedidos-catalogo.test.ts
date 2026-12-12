@@ -96,3 +96,20 @@ describe("catálogo: aviso de cambio al recargar", () => {
     expect(avisosDeCambio(m, [a("1", { priceMinor: 1, stock: 0 })], dinero)).toEqual([]);
   });
 });
+
+import { describe as describeModo, expect as expectModo, it as itModo } from "vitest";
+import { modoCatalogo } from "@/lib/pedidos-catalogo";
+
+describeModo("modoCatalogo", () => {
+  itModo("pantalla completa por debajo de 700 px y diálogo desde 700", () => {
+    expectModo(modoCatalogo(360)).toBe("pantalla");
+    expectModo(modoCatalogo(390)).toBe("pantalla");
+    expectModo(modoCatalogo(699)).toBe("pantalla");
+    expectModo(modoCatalogo(700)).toBe("dialogo");
+    expectModo(modoCatalogo(1280)).toBe("dialogo");
+  });
+  itModo("un ancho inválido cuenta como móvil", () => {
+    expectModo(modoCatalogo(0)).toBe("pantalla");
+    expectModo(modoCatalogo(Number.NaN)).toBe("pantalla");
+  });
+});

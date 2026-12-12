@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, ClipboardList } from "lucide-react";
+import { ChevronRight, Package } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import {
@@ -28,7 +28,7 @@ export function PedidosActuales({
     <section aria-labelledby="pedidos-actuales-t" className="border-b p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h4 id="pedidos-actuales-t" className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold">
-          <ClipboardList className="h-4 w-4 shrink-0 text-text-2" aria-hidden />
+          <Package className="h-4 w-4 shrink-0 text-text-2" aria-hidden />
           <span className="truncate">Pedidos actuales ({actuales.length})</span>
         </h4>
         <button

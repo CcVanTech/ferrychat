@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button";
 import { FilaExpandible } from "@/components/ui/fila-expandible";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import {
-  ETIQUETA_ESTADO, ETIQUETA_TIPO, folioPedido, pedidosAnteriores, paginar, textoLinea2, textoTotal, tipoDe,
-  type EstadoPedido,
+  ETIQUETA_ESTADO, ETIQUETA_TIPO, FILTROS_HISTORIAL, conteosHistorial, filtrarHistorial, folioPedido,
+  pedidosAnteriores, paginar, textoLinea2, textoTotal, tipoDe,
+  type EstadoPedido, type FiltroHistorial,
 } from "@/lib/pedidos-ui";
+import { GrupoChipsFiltro } from "@/components/ui/chip-filtro";
 import { AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, EtiquetaTipo, type PedidoPanelDto } from "./panel-pedidos-partes";
 
 export const TAMANO_PAGINA_HISTORIAL = 10;
@@ -39,9 +41,12 @@ function Miniatura({ pedido }: { pedido: PedidoPanelDto }) {
 }
 
 export function PanelPedidosHistorial({
-  pedidos, abiertos, onAlternar, visibles, onMas, onVolver, onVer, onRepetir, onReabrir, ocupado,
+  pedidos, filtro, onFiltro, abiertos, onAlternar, visibles, onMas, onVolver, onVer, onRepetir, onReabrir, ocupado,
 }: {
   pedidos: PedidoPanelDto[];
+  /** Chip activo; lo conserva el padre para que sobreviva a abrir un pedido y volver. */
+  filtro: FiltroHistorial;
+  onFiltro: (f: FiltroHistorial) => void;
   abiertos: ReadonlySet<string>;
   onAlternar: (id: string) => void;
   /** Cuántas filas se muestran (paginación en cliente). */
@@ -65,7 +70,8 @@ export function PanelPedidosHistorial({
   }
   const ahora = new Date();
   const anteriores = pedidosAnteriores(pedidos);
-  const { visibles: filas, total, hayMas } = paginar(anteriores, visibles);
+  const conteos = conteosHistorial(anteriores);
+  const { visibles: filas, total, hayMas } = paginar(filtrarHistorial(anteriores, filtro), visibles);
 
   return (
     <div>
@@ -78,9 +84,20 @@ export function PanelPedidosHistorial({
         >
           <ArrowLeft className="h-4 w-4" aria-hidden />
         </button>
-        <h3 id="historial-pedidos" tabIndex={-1} className="text-sm font-bold tracking-tight">Historial de pedidos ({total})</h3>
+        <h3 id="historial-pedidos" tabIndex={-1} className="text-sm font-bold tracking-tight">Historial de pedidos ({conteos.todos})</h3>
       </div>
-      {total === 0 && <p className="px-4 py-6 text-sm text-text-3">Aún no hay pedidos anteriores.</p>}
+      {conteos.todos > 0 && (
+        <GrupoChipsFiltro
+          etiqueta="Filtrar historial por estado"
+          className="gap-1.5 px-4 pb-2"
+          chipClassName="px-2.5"
+          opciones={FILTROS_HISTORIAL.map((o) => ({ valor: o.valor, etiqueta: `${o.etiqueta} (${conteos[o.valor]})` }))}
+          valor={filtro}
+          onCambio={(f) => f && onFiltro(f)}
+        />
+      )}
+      {conteos.todos === 0 && <p className="px-4 py-6 text-sm text-text-3">Aún no hay pedidos anteriores.</p>}
+      {conteos.todos > 0 && total === 0 && <p className="px-4 py-6 text-sm text-text-3">Sin pedidos con este estado.</p>}
       {filas.map((p) => {
         const tipo = tipoDe(p);
         const totalTxt = textoTotal(p, (c) => formatMoneyCents(c, p.currency) ?? "");

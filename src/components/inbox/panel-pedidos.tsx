@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   avisoRepetir, filtrosPorDefecto, guardarFiltrosTexto, leerFiltros, lineasParaRepetir,
-  folioPedido, idAperturaDirecta, type FiltrosPedidos,
+  folioPedido, idAperturaDirecta, type FiltrosPedidos, type FiltroHistorial,
 } from "@/lib/pedidos-ui";
 import { DEFAULT_CURRENCY } from "@/lib/money";
 import { PanelPedidosLista } from "./panel-pedidos-lista";
@@ -36,7 +36,7 @@ export function PanelPedidos({
   /** false en una conversación de prueba: no se ofrece «Nuevo pedido». */
   puedeCrear?: boolean;
   /** Pide abrir un pedido (`id`) o la lista (`id: null`); `n` crece con cada petición. */
-  solicitud?: { id: string | null; n: number } | null;
+  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null;
   pedidos: PedidoPanelDto[];
   cargado: boolean;
   onRecargar: () => Promise<void> | void;
@@ -44,6 +44,7 @@ export function PanelPedidos({
   const [vista, setVista] = useState<Vista>({ tipo: "lista" });
   const [filtros, setFiltros] = useState<FiltrosPedidos>(filtrosPorDefecto);
   const [histAbiertos, setHistAbiertos] = useState<ReadonlySet<string>>(new Set());
+  const [histFiltro, setHistFiltro] = useState<FiltroHistorial>("todos");
   const [histVisibles, setHistVisibles] = useState(TAMANO_PAGINA_HISTORIAL);
   const [aviso, setAviso] = useState("");
   const [repitiendo, setRepitiendo] = useState(false);
@@ -75,8 +76,13 @@ export function PanelPedidos({
     solicitudAtendida.current = solicitud.n;
     navegado.current = true;
     setAviso("");
-    setVista(solicitud.id ? { tipo: "detalle", id: solicitud.id, origen: "lista" } : { tipo: "lista" });
-  }, [solicitud]);
+    setVista(
+      solicitud.nuevo && puedeCrear ? { tipo: "nuevo" }
+      : solicitud.historial ? { tipo: "historial" }
+      : solicitud.id ? { tipo: "detalle", id: solicitud.id, origen: "lista" }
+      : { tipo: "lista" }
+    );
+  }, [solicitud, puedeCrear]);
 
   /** Cualquier cambio de vista hecho por la persona frena la apertura directa. */
   function ir(v: Vista) { navegado.current = true; setVista(v); }
@@ -142,9 +148,13 @@ export function PanelPedidos({
 
   const irLista = () => { setAviso(""); ir({ tipo: "lista" }); };
 
+  // Columna de altura completa: el detalle fija su cabecera y su pie y desplaza
+  // solo el medio; el resto de vistas se desplazan enteras en su contenedor.
+  const claseScroll = "min-h-0 flex-1 overflow-y-auto";
   return (
-    <div>
-      {aviso && <p role="status" className="border-b bg-subtle px-4 py-2 text-xs text-text-2">{aviso}</p>}
+    <div className="flex h-full min-h-0 flex-col">
+      {aviso && <p role="status" className="shrink-0 border-b bg-subtle px-4 py-2 text-xs text-text-2">{aviso}</p>}
+      {(vista.tipo === "lista" || vista.tipo === "historial") && <div className={claseScroll}>
       {vista.tipo === "lista" && (
         <PanelPedidosLista
           pedidos={pedidos} cargado={cargado} filtros={filtros} onFiltros={cambiarFiltros}
@@ -154,6 +164,17 @@ export function PanelPedidos({
           onHistorial={() => ir({ tipo: "historial" })}
         />
       )}
+      {vista.tipo === "historial" && (
+        <PanelPedidosHistorial
+          pedidos={pedidos} filtro={histFiltro} onFiltro={(f) => { setHistFiltro(f); setHistVisibles(TAMANO_PAGINA_HISTORIAL); }}
+          abiertos={histAbiertos} onAlternar={alternarFila}
+          visibles={histVisibles} onMas={() => setHistVisibles((n) => n + TAMANO_PAGINA_HISTORIAL)}
+          onVolver={irLista}
+          onVer={(id) => ir({ tipo: "detalle", id, origen: "historial" })}
+          onRepetir={(id) => void repetir(id)} onReabrir={reabrir} ocupado={repitiendo}
+        />
+      )}
+      </div>}
       {vista.tipo === "nuevo" && puedeCrear && (
         <PanelPedidosNuevo
           contactId={contactId} conversationId={conversationId} cargarCatalogo={cargarCatalogo}
@@ -164,15 +185,6 @@ export function PanelPedidos({
             await onRecargar();
             ir({ tipo: "detalle", id, origen: "lista" });
           }}
-        />
-      )}
-      {vista.tipo === "historial" && (
-        <PanelPedidosHistorial
-          pedidos={pedidos} abiertos={histAbiertos} onAlternar={alternarFila}
-          visibles={histVisibles} onMas={() => setHistVisibles((n) => n + TAMANO_PAGINA_HISTORIAL)}
-          onVolver={irLista}
-          onVer={(id) => ir({ tipo: "detalle", id, origen: "historial" })}
-          onRepetir={(id) => void repetir(id)} onReabrir={reabrir} ocupado={repitiendo}
         />
       )}
       {vista.tipo === "detalle" && (

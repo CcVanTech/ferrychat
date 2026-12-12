@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { ChevronRight, ClipboardList, History, MoreVertical, Plus, Search } from "lucide-react";
+import { ChevronRight, ClipboardList, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { Button } from "@/components/ui/button";
@@ -14,61 +13,7 @@ import {
   textoLinea2, textoTotal, tipoDe, pedidosAnteriores, folioPedido, minipista, vacioDeLista,
   type EstadoPedido, type FiltrosPedidos, type PeriodoFiltro, type TipoFiltro,
 } from "@/lib/pedidos-ui";
-import { AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, EtiquetaTipo, MiniPistaPedido, type PedidoPanelDto } from "./panel-pedidos-partes";
-
-/** Menú ⋮ del encabezado: por ahora solo «Historial de pedidos (N)». */
-function MenuMas({ nAnteriores, onHistorial }: { nAnteriores: number; onHistorial: () => void }) {
-  const [abierto, setAbierto] = useState(false);
-  const raiz = useRef<HTMLDivElement>(null);
-  const boton = useRef<HTMLButtonElement>(null);
-  const idMenu = useId();
-  useEffect(() => {
-    if (!abierto) return;
-    const alTeclear = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); setAbierto(false); boton.current?.focus(); }
-    };
-    const alTocar = (e: PointerEvent) => {
-      if (raiz.current && !raiz.current.contains(e.target as Node)) setAbierto(false);
-    };
-    document.addEventListener("keydown", alTeclear);
-    document.addEventListener("pointerdown", alTocar);
-    return () => {
-      document.removeEventListener("keydown", alTeclear);
-      document.removeEventListener("pointerdown", alTocar);
-    };
-  }, [abierto]);
-  return (
-    <div ref={raiz} className="relative z-40">
-      <button
-        ref={boton}
-        type="button"
-        aria-label="Más opciones de pedidos"
-        aria-haspopup="menu"
-        aria-expanded={abierto}
-        aria-controls={abierto ? idMenu : undefined}
-        onClick={() => setAbierto((v) => !v)}
-        className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
-      >
-        <MoreVertical className="h-4 w-4" aria-hidden />
-      </button>
-      {abierto && (
-        <div id={idMenu} role="menu" className="absolute right-0 top-full z-50 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-2xl border bg-popover p-1 shadow-lg">
-          <button
-            type="button"
-            role="menuitem"
-            autoFocus
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => { setAbierto(false); onHistorial(); }}
-            className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <History className="h-4 w-4 text-text-3" aria-hidden />
-            Historial de pedidos ({nAnteriores})
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
+import { AREA_44, ChipEstadoPedido, EtiquetaTipo, MiniPistaPedido, type PedidoPanelDto } from "./panel-pedidos-partes";
 
 function FilaPedido({ pedido, ahora, onAbrir }: { pedido: PedidoPanelDto; ahora: Date; onAbrir: (id: string) => void }) {
   const total = textoTotal(pedido, (c) => formatMoneyCents(c, pedido.currency) ?? "");
@@ -134,6 +79,7 @@ export function PanelPedidosLista({
       <h3 className="mr-auto text-sm font-bold tracking-tight">Pedidos</h3>
       {pedidos.length > 0 && (
         <PopoverFiltros
+          tintado
           activos={activos}
           pie={
             <>
@@ -145,34 +91,23 @@ export function PanelPedidosLista({
           }
         >
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold text-text-2">Estado</legend>
-            <GrupoChipsFiltro multiple etiqueta="Filtrar por estado" opciones={estadoChips} valor={filtros.estados}
+            <legend className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-2">Estado</legend>
+            <GrupoChipsFiltro multiple className="gap-1.5" chipClassName="px-2.5" etiqueta="Filtrar por estado" opciones={estadoChips} valor={filtros.estados}
               onCambio={(estados) => onFiltros({ ...filtros, estados })} />
           </fieldset>
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold text-text-2">Tipo</legend>
-            <GrupoChipsFiltro etiqueta="Filtrar por tipo" opciones={TIPOS} valor={filtros.tipo}
+            <legend className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-2">Tipo</legend>
+            <GrupoChipsFiltro className="gap-1.5" chipClassName="px-2.5" etiqueta="Filtrar por tipo" opciones={TIPOS} valor={filtros.tipo}
               onCambio={(t) => onFiltros({ ...filtros, tipo: t ?? "todos" })} />
           </fieldset>
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold text-text-2">Período</legend>
-            <GrupoChipsFiltro etiqueta="Filtrar por período" opciones={PERIODOS} valor={filtros.periodo}
+            <legend className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-2">Período</legend>
+            <GrupoChipsFiltro className="gap-1.5" chipClassName="px-2.5" etiqueta="Filtrar por período" opciones={PERIODOS} valor={filtros.periodo}
               onCambio={(p) => onFiltros({ ...filtros, periodo: p ?? "todo" })} />
           </fieldset>
         </PopoverFiltros>
       )}
-      {puedeCrear && (
-        <button
-          type="button"
-          aria-label="Nuevo pedido"
-          title="Nuevo pedido"
-          onClick={onNuevo}
-          className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-        </button>
-      )}
-      {pedidos.length > 0 && <MenuMas nAnteriores={nAnteriores} onHistorial={onHistorial} />}
+      {/* «Nuevo pedido» vive en la fila de pestañas del panel (no se duplica aquí). */}
     </div>
   );
 

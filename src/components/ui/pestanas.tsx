@@ -38,8 +38,14 @@ export type PestanaDef<Id extends string> = {
 };
 
 export function Pestanas<Id extends string>({
-  pestanas, activa, onCambio, etiqueta, className, variante = "pildora",
+  pestanas, activa, onCambio, etiqueta, className, variante = "pildora", acciones,
 }: {
+  /**
+   * Acciones a la derecha de las pestañas, en la MISMA fila (solo `subrayada`):
+   * las pestañas se alinean a la izquierda con su ancho natural. La fila lleva
+   * z-30 para que un menú que se abra hacia abajo flote sobre el panel.
+   */
+  acciones?: ReactNode;
   pestanas: ReadonlyArray<PestanaDef<Id>>;
   activa: Id;
   onCambio: (id: Id) => void;
@@ -74,11 +80,15 @@ export function Pestanas<Id extends string>({
 
   return (
     <div className={className}>
+      <div className={acciones ? "relative z-30 flex items-center border-b border-border bg-background pl-2 pr-1.5 max-xl:bg-popover" : undefined}>
       <div
         role="tablist"
         aria-label={etiqueta}
-        className={variante === "subrayada" ? "grid border-b border-border" : "grid gap-1 rounded-full border bg-muted p-1"}
-        style={{ gridTemplateColumns: `repeat(${pestanas.length}, minmax(0, 1fr))` }}
+        className={
+          acciones ? "flex min-w-0 flex-1 items-center gap-1"
+          : variante === "subrayada" ? "grid border-b border-border" : "grid gap-1 rounded-full border bg-muted p-1"
+        }
+        style={acciones ? undefined : { gridTemplateColumns: `repeat(${pestanas.length}, minmax(0, 1fr))` }}
       >
         {pestanas.map((p) => {
           const marcada = p.id === activa;
@@ -106,6 +116,8 @@ export function Pestanas<Id extends string>({
             </button>
           );
         })}
+      </div>
+      {acciones && <div className="flex shrink-0 items-center">{acciones}</div>}
       </div>
       {pestanas.map((p) => (
         <div

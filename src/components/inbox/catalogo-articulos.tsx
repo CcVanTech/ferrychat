@@ -12,7 +12,7 @@ import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import {
-  categoriasDe, columnasRejilla, conCantidad, controlDeArticulo, filtrarCatalogo, topeDeStock,
+  categoriasDe, columnasRejilla, conCantidad, controlDeArticulo, filtrarCatalogo, modoCatalogo, topeDeStock,
   type ArticuloCatalogo, type AvisoCambio, type Renglon,
 } from "@/lib/pedidos-catalogo";
 import { BandejaPedido } from "./bandeja-pedido";
@@ -145,6 +145,17 @@ function useAncho<T extends HTMLElement>() {
   return [ref, ancho] as const;
 }
 
+/** Pantalla completa en móvil (< 700 px) o diálogo; sigue al ancho de la ventana. */
+function useModoCatalogo() {
+  const [modo, setModo] = useState(() => modoCatalogo(typeof window === "undefined" ? 0 : window.innerWidth));
+  useEffect(() => {
+    const actualizar = () => setModo(modoCatalogo(window.innerWidth));
+    window.addEventListener("resize", actualizar);
+    return () => window.removeEventListener("resize", actualizar);
+  }, []);
+  return modo;
+}
+
 /**
  * «Buscar en catálogo»: búsqueda, chips de categoría, rejilla o lista y la
  * bandeja «En el pedido». Trabaja sobre una copia de los renglones y entrega
@@ -171,6 +182,7 @@ export function CatalogoPedido({
   const [vista, setVista] = useState<"rejilla" | "lista">("rejilla");
   const [quitado, setQuitado] = useState<{ clave: string; nombre: string; itemId: string; cantidad: number } | null>(null);
   const [refRejilla, ancho] = useAncho<HTMLDivElement>();
+  const modo = useModoCatalogo();
 
   const categorias = categoriasDe(items);
   const visibles = filtrarCatalogo(items, busqueda, categoria);
@@ -197,11 +209,12 @@ export function CatalogoPedido({
 
   return (
     <DialogoModal etiquetadoPor={`${id}-titulo`} onCerrar={onCancelar} cerrarConFondo={false}
-      className="flex h-full flex-col overflow-hidden p-0 min-[700px]:h-[min(88dvh,700px)] min-[700px]:max-w-4xl">
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
+      pantallaCompleta={modo === "pantalla"}
+      className={cn("flex flex-col overflow-hidden p-0", modo === "pantalla" ? "h-full" : "h-[min(88dvh,700px)] max-w-4xl")}>
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-4 py-1">
         <h2 id={`${id}-titulo`} className="text-base font-bold">Buscar en catálogo</h2>
         <button type="button" onClick={onCancelar} aria-label="Cerrar catálogo"
-          className={cn(AREA, "grid h-9 w-9 place-items-center rounded-full text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
+          className="grid h-11 w-11 place-items-center rounded-full text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <X className="h-4 w-4" aria-hidden />
         </button>
       </header>

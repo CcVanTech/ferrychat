@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, FileText, Pencil, Plus, Trash2, X } from "lucide-react";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
+import { resumenFicha } from "@/lib/resumen-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { fichaEntries, fichaLabel, fichaValueText, parseFichaValue } from "@/lib/ficha";
@@ -19,7 +21,10 @@ import type { FichaDto, FichaValue } from "@/lib/types";
 export function FichaPanel({
   ficha,
   onSave,
+  plegable = false,
 }: {
+  /** Panel del contacto: sección plegable con icono y resumen («3 datos»). */
+  plegable?: boolean;
   ficha: FichaDto;
   /** Parche: solo lo que cambia. `null` borra la clave. */
   onSave: (patch: Record<string, FichaValue | null>) => Promise<void>;
@@ -62,23 +67,19 @@ export function FichaPanel({
     await guardar({ [clave]: valor });
   }
 
-  return (
-    <section className="border-b p-4">
-      <div className="mb-2 flex items-center justify-between">
-        <p className="kicker">
-          Ficha
-        </p>
-        {!agregando && (
-          <button
-            onClick={() => setAgregando(true)}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-text-3 hover:bg-accent hover:text-foreground"
-          >
-            <Plus className="h-3 w-3" />
-            Agregar
-          </button>
-        )}
-      </div>
+  const botonAgregar = !agregando && (
+    <button
+      type="button"
+      onClick={() => setAgregando(true)}
+      className="flex min-h-9 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-brand-text hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Plus className="h-3.5 w-3.5" aria-hidden />
+      Agregar
+    </button>
+  );
 
+  const cuerpo = (
+    <>
       {entradas.length === 0 && !agregando && (
         <p className="text-xs leading-relaxed text-text-3">
           Todavía vacía. Aquí aparece lo que tu agente va averiguando del lead
@@ -203,6 +204,34 @@ export function FichaPanel({
           </div>
         </div>
       )}
+    </>
+  );
+
+  if (plegable) {
+    return (
+      <SeccionPlegable
+        titulo="Ficha"
+        icono={<FileText className="h-4 w-4" />}
+        resumen={resumenFicha(entradas.length)}
+        clave="detalles-ficha"
+        className="border-b px-3 py-1"
+      >
+        <div className="px-1 pb-3 pt-1">
+          {cuerpo}
+          {entradas.length > 0 && !agregando && <div className="mt-1 flex justify-end">{botonAgregar}</div>}
+          {entradas.length === 0 && !agregando && <div className="mt-1">{botonAgregar}</div>}
+        </div>
+      </SeccionPlegable>
+    );
+  }
+
+  return (
+    <section className="border-b p-4">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="kicker">Ficha</p>
+        {botonAgregar}
+      </div>
+      {cuerpo}
     </section>
   );
 }

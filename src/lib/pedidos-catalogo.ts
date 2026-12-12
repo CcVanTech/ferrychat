@@ -68,6 +68,14 @@ export function controlDeArticulo(stock: number, cantidadEnPedido: number): Cont
   return topeDeStock(stock) > 0 ? "agregar" : "sin_stock";
 }
 
+/** Ancho (px) desde el cual el catálogo es un diálogo; por debajo, pantalla completa. */
+export const ANCHO_DIALOGO_CATALOGO = 700;
+
+/** «pantalla» en móvil (< 700 px), «dialogo» desde 700. Un ancho inválido cuenta como móvil. */
+export function modoCatalogo(anchoViewport: number): "pantalla" | "dialogo" {
+  return Number.isFinite(anchoViewport) && anchoViewport >= ANCHO_DIALOGO_CATALOGO ? "dialogo" : "pantalla";
+}
+
 /**
  * Columnas de la rejilla según el ancho REAL disponible: cada tarjeta necesita
  * `minTarjeta` px para que el stepper no desborde. 2 como mínimo, 3 como máximo.
