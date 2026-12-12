@@ -6,7 +6,7 @@ import { LOSS_REASON_LABEL, type LossReason, type StageChangeSource } from "./ty
 
 export type EventoHiloDto = {
   id: string;
-  tipo: "etapa" | "traspaso" | "vuelta";
+  tipo: "etapa" | "traspaso" | "vuelta" | "pedido";
   texto: string;
   createdAt: string;
 };
@@ -63,4 +63,37 @@ export function textoVuelta(motivo: string, horas: number | null): string {
   }
   if (motivo === "pausa_vencida") return "La IA volvió a atender (terminó la pausa)";
   return "La IA volvió a atender";
+}
+
+/** Folio legible de un pedido: «ord_ab12cd» → «PED-AB12CD». */
+export function folioPedido(orderId: string): string {
+  const i = orderId.indexOf("_");
+  return `PED-${(i >= 0 ? orderId.slice(i + 1) : orderId).toUpperCase()}`;
+}
+
+const ESTADO_PEDIDO: Record<string, string> = {
+  borrador: "creado",
+  confirmado: "confirmado",
+  preparando: "preparando",
+  entregado: "entregado",
+  cancelado: "cancelado",
+};
+
+/**
+ * 080 — Eventos de pedido en el hilo. Solo dice QUÉ pasó y quién: nunca el
+ * texto de la dirección ni de la nota (PII).
+ */
+export function textoEventoPedido(e: {
+  folio: string;
+  actorNombre: string | null;
+  estado?: string;
+  cambio?: "direccion" | "nota" | "tipo" | "lineas" | string;
+}): string {
+  let base: string;
+  if (e.estado) base = `Pedido ${e.folio} ${ESTADO_PEDIDO[e.estado] ?? e.estado}`;
+  else if (e.cambio === "direccion") base = `Dirección del pedido ${e.folio} cambiada`;
+  else if (e.cambio === "nota") base = `Nota del pedido ${e.folio} actualizada`;
+  else if (e.cambio === "tipo") base = `Tipo del pedido ${e.folio} cambiado`;
+  else base = `Renglones del pedido ${e.folio} actualizados`;
+  return e.actorNombre ? `${base} · por ${e.actorNombre}` : base;
 }
