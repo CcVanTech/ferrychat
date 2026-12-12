@@ -5,7 +5,9 @@ import { scoped } from "@/lib/db/tenant";
 import { and, desc, eq } from "drizzle-orm";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { createDraftOrder } from "@/server/orders/service";
+import { resumenDeLineas } from "@/server/orders/detalle";
 import { getBranding } from "@/server/branding";
+import { respuestaDeErrorDePedido } from "@/server/orders/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +15,8 @@ const draftSchema = z.object({
   contactId: z.string().min(1),
   conversationId: z.string().min(1).optional(),
   deliveryAddress: z.string().trim().max(1000).optional(),
+  deliveryType: z.enum(["retiro", "domicilio"]).optional(),
+  note: z.string().trim().max(500).optional(),
   lines: z.array(z.object({
     inventoryItemId: z.string().min(1),
     quantity: z.number().int().positive().max(100_000),
@@ -36,7 +40,17 @@ export const GET = withAuth(async (session, request: Request) => {
     .where(scoped(schema.customerOrder.organizationId, session.organizationId,
       contactId ? eq(schema.customerOrder.contactId, contactId) : undefined))
     .orderBy(desc(schema.customerOrder.createdAt));
-  return Response.json({ orders: orders.map(({ order, contactName }) => ({ ...order, contactName })) });
+  const resumen = await resumenDeLineas(session.organizationId, orders.map(({ order }) => order.id));
+  // Aditivo: la moneda de la organización (la misma con que POST guarda el borrador).
+  const { currency } = await getBranding(session.organizationId);
+  return Response.json({
+    currency,
+    orders: orders.map(({ order, contactName }) => ({
+      ...order, contactName,
+      lines: resumen.get(order.id)?.lines ?? [],
+      lineCount: resumen.get(order.id)?.lineCount ?? 0,
+    })),
+  });
 });
 
 export const POST = withAuth(async (session, request: Request) => {
@@ -44,11 +58,18 @@ export const POST = withAuth(async (session, request: Request) => {
   const parsed = await parseBody(request, draftSchema);
   if (!parsed.ok) return parsed.response;
   const { currency } = await getBranding(session.organizationId);
-  const order = await createDraftOrder({
-    ...parsed.data,
-    organizationId: session.organizationId,
-    currency,
-  });
+  let order: { id: string } | null;
+  try {
+    order = await createDraftOrder({
+      ...parsed.data,
+      organizationId: session.organizationId,
+      currency,
+    });
+  } catch (error) {
+    const tipado = respuestaDeErrorDePedido(error);
+    if (!tipado) throw error;
+    return apiError(tipado.status, tipado.code, tipado.message);
+  }
   if (!order) return apiError(422, "invalid_order", "Contacto, conversación o artículos inválidos");
   return Response.json({ order }, { status: 201 });
 });

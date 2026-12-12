@@ -1,6 +1,7 @@
 import { withAuth, apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
+import { detalleDePedido } from "@/server/orders/detalle";
 import { cancelOrder, reopenOrder, transitionOrder } from "@/server/orders/service";
 
 type Context = { params: Promise<{ id: string }> };
@@ -19,5 +20,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
     : to === "borrador" ? await reopenOrder(base)
       : await transitionOrder({ ...base, to });
   if (!result.ok) return apiError(result.reason === "not_found" ? 404 : 409, result.reason, "Transición de pedido inválida");
-  return Response.json({ orderId: result.orderId, changed: result.changed });
+  // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.
+  const detalle = await detalleDePedido(session.organizationId, result.orderId);
+  return Response.json({ orderId: result.orderId, changed: result.changed, ...(detalle ? { detalle } : {}) });
 });

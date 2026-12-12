@@ -1769,6 +1769,9 @@ export const customerOrder = pgTable(
     contactId: text("contact_id").notNull().references(() => contact.id, { onDelete: "restrict" }),
     status: text("status", { enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] }).notNull().default("borrador"),
     deliveryAddress: text("delivery_address"),
+    /** «retiro» (en tienda) o «domicilio»; el domicilio exige dirección. */
+    deliveryType: text("delivery_type", { enum: ["retiro", "domicilio"] }).notNull().default("retiro"),
+    note: text("note"),
     currency: text("currency").notNull(),
     subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull().default(0),
     taxMinor: bigint("tax_minor", { mode: "number" }).notNull().default(0),
@@ -1781,6 +1784,7 @@ export const customerOrder = pgTable(
     index("customer_order_org_status_idx").on(t.organizationId, t.status),
     index("customer_order_org_conversation_idx").on(t.organizationId, t.conversationId),
     check("customer_order_totals_nonnegative", sql`${t.subtotalMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0`),
+    check("customer_order_delivery_type_check", sql`${t.deliveryType} IN ('retiro', 'domicilio')`),
   ]
 );
 
@@ -1842,4 +1846,21 @@ export const orderStatusEvent = pgTable(
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },
   (t) => [index("order_status_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
+);
+
+/**
+ * Cambios de datos del pedido (no de estado). Solo guarda QUÉ cambió, nunca el
+ * texto de la dirección ni de la nota: ahí viaja PII del cliente.
+ */
+export const orderChangeEvent = pgTable(
+  "order_change_event",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["direccion", "nota", "tipo", "lineas"] }).notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    occurredAt: timestamp("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [index("order_change_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
 );

@@ -72,6 +72,14 @@ export const ivaDe = (base: number, rateBps: number | null): number =>
   rateBps === null ? 0 : Math.round((base * rateBps) / 10_000);
 
 /**
+ * Un renglón con precio y subtotal congelado en 0 nunca se confirmó: es el de
+ * un borrador cancelado (cancelOrder no recalcula nada). El 0 guardado es
+ * «sin congelar», no «gratis»: se estima con el precio vigente del renglón.
+ */
+const sinCongelar = (linea: LineaDePedido): boolean =>
+  (linea.lineSubtotalMinor ?? 0) === 0 && precioValido(linea.unitPriceMinor) && linea.unitPriceMinor > 0;
+
+/**
  * Total de un renglón tal como se pinta: estimado en borrador, congelado en
  * cualquier estado posterior. `null` en borrador significa «no hay precio con
  * el que estimar», y la pantalla debe decirlo en vez de inventar un cero.
@@ -80,7 +88,7 @@ export function totalDeLinea(
   linea: LineaDePedido,
   estado: string
 ): number | null {
-  if (estado === "borrador") {
+  if (estado === "borrador" || sinCongelar(linea)) {
     if (!precioValido(linea.unitPriceMinor)) return null;
     const base = linea.unitPriceMinor * linea.quantity;
     if (!Number.isSafeInteger(base)) return null;
@@ -102,7 +110,8 @@ export function totalesDePedido(entrada: {
   const { estado, lineas, snapshot } = entrada;
   const sinLineas = lineas.length === 0;
 
-  if (estado !== "borrador") {
+  const nuncaCongelado = !sinLineas && lineas.every(sinCongelar);
+  if (estado !== "borrador" && !nuncaCongelado) {
     if (snapshot) {
       return {
         subtotalMinor: snapshot.subtotalMinor,

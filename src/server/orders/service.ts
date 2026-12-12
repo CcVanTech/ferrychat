@@ -3,15 +3,25 @@ import { getDb, schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { claveDeCiclo, puedeTransicionar } from "@/lib/pedidos-transiciones";
+import { camposNoPermitidos, esSoloLectura, type CampoEditable } from "@/lib/pedidos-edicion";
 import type { ArticuloPatch } from "@/server/orders/articulo-patch";
 import { tieneHistorial } from "@/server/orders/articulo-historial";
 import { descartarFotoDeArticulo } from "@/server/orders/imagen";
 import { aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { claveSku } from "@/lib/inventario-csv";
+import { PedidoEnPruebaError } from "@/server/orders/errores";
+
+/** Artículo que faltó al confirmar: lo que hay y lo que el pedido pide. */
+export type ArticuloSinStock = { sku: string; name: string; disponible: number; pedido: number };
 
 export type OrderResult =
   | { ok: true; orderId: string; changed: boolean }
-  | { ok: false; reason: "not_found" | "invalid_state" | "insufficient_stock" | "empty_order" };
+  | {
+      ok: false;
+      reason: "not_found" | "invalid_state" | "insufficient_stock" | "empty_order";
+      /** Solo con `insufficient_stock`. */
+      item?: ArticuloSinStock;
+    };
 
 const cents = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const taxFor = (base: number, rateBps: number | null) =>
@@ -73,7 +83,22 @@ export async function confirmOrder(input: {
             sql`${schema.inventoryItem.stock} >= ${line.quantity}`)
         )).returning();
       const item = changed[0];
-      if (!item) throw new OrderAbort({ ok: false, reason: "insufficient_stock" });
+      if (!item) {
+        const [actual] = await tx.select({
+          sku: schema.inventoryItem.sku, name: schema.inventoryItem.name,
+          stock: schema.inventoryItem.stock, active: schema.inventoryItem.active,
+        }).from(schema.inventoryItem).where(scoped(
+          schema.inventoryItem.organizationId, input.organizationId,
+          eq(schema.inventoryItem.id, line.inventoryItemId)
+        )).limit(1);
+        throw new OrderAbort({
+          ok: false, reason: "insufficient_stock",
+          item: {
+            sku: actual?.sku ?? line.sku, name: actual?.name ?? line.name,
+            disponible: actual && actual.active ? actual.stock : 0, pedido: line.quantity,
+          },
+        });
+      }
       const lineSubtotal = item.priceMinor * line.quantity;
       const lineTax = taxFor(lineSubtotal, item.taxRateBps);
       if (!cents(lineSubtotal) || !cents(lineTax)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
@@ -115,6 +140,7 @@ export async function confirmOrder(input: {
 export async function createDraftOrder(input: {
   organizationId: string; contactId: string; conversationId?: string;
   currency: string; deliveryAddress?: string;
+  deliveryType?: "retiro" | "domicilio"; note?: string;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
 }): Promise<{ id: string } | null> {
   /**
@@ -143,6 +169,7 @@ export async function createDraftOrder(input: {
 async function crearBorradorDePedido(input: {
   organizationId: string; contactId: string; conversationId?: string;
   currency: string; deliveryAddress?: string;
+  deliveryType?: "retiro" | "domicilio"; note?: string;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
 }): Promise<{ id: string } | null> {
   return getDb().transaction(async (tx) => {
@@ -151,11 +178,15 @@ async function crearBorradorDePedido(input: {
     )).limit(1);
     if (!contact[0]) return null;
     if (input.conversationId) {
-      const conversation = await tx.select({ id: schema.conversation.id }).from(schema.conversation).where(scoped(
+      const conversation = await tx.select({
+        id: schema.conversation.id, isTest: schema.conversation.isTest,
+      }).from(schema.conversation).where(scoped(
         schema.conversation.organizationId, input.organizationId,
         and(eq(schema.conversation.id, input.conversationId), eq(schema.conversation.contactId, input.contactId))
       )).limit(1);
       if (!conversation[0]) return null;
+      // Sandbox: el Laboratorio jamás deja pedidos (ni descuenta stock después).
+      if (conversation[0].isTest) throw new PedidoEnPruebaError();
     }
     const ids = [...new Set(input.lines.map((line) => line.inventoryItemId))];
     if (ids.length !== input.lines.length || ids.length === 0) return null;
@@ -164,11 +195,16 @@ async function crearBorradorDePedido(input: {
       inArray(schema.inventoryItem.id, ids)
     ));
     if (items.length !== ids.length || items.some((item) => !item.active)) return null;
+    // Sin tipo explícito, una dirección implica domicilio (compatibilidad con clientes previos).
+    const direccion = input.deliveryAddress?.trim() || null;
+    const deliveryType = input.deliveryType ?? (direccion ? "domicilio" : "retiro");
+    if (deliveryType === "domicilio" && !direccion) return null;
     const orderId = newOrderId();
     await tx.insert(schema.customerOrder).values({
       id: orderId, organizationId: input.organizationId, contactId: input.contactId,
       conversationId: input.conversationId ?? null, currency: input.currency,
-      deliveryAddress: input.deliveryAddress ?? null,
+      deliveryType, deliveryAddress: deliveryType === "domicilio" ? direccion : null,
+      note: input.note?.trim() || null,
     });
     const byId = new Map(items.map((item) => [item.id, item]));
     await tx.insert(schema.customerOrderLine).values(input.lines.map((line) => {
@@ -190,6 +226,97 @@ function esColisionDeId(error: unknown): boolean {
     (error as { code?: string })?.code ??
     (error as { cause?: { code?: string } })?.cause?.code;
   return code === "23505";
+}
+
+export type EditOrderPatch = {
+  deliveryType?: "retiro" | "domicilio";
+  deliveryAddress?: string | null;
+  note?: string | null;
+  lines?: Array<{ inventoryItemId: string; quantity: number }>;
+};
+
+export type EditOrderResult =
+  | { ok: true; orderId: string; changed: boolean }
+  | { ok: false; reason: "not_found" | "invalid_state" | "field_locked" | "address_required" | "invalid_lines" };
+
+/** Mismas líneas (artículo y cantidad), sin importar el orden. */
+const firmaDeLineas = (lines: Array<{ inventoryItemId: string; quantity: number }>) =>
+  lines.map((l) => `${l.inventoryItemId}:${l.quantity}`).sort().join("|");
+
+/**
+ * Edita un pedido según su estado (`camposEditables`). Retiro implica sin
+ * dirección; domicilio exige una. En borrador, `lines` reemplaza todas las
+ * líneas con un snapshot nuevo (el borrador no descuenta stock). Cada cambio
+ * real deja un `order_change_event` sin el texto (PII).
+ */
+export async function editOrder(input: {
+  organizationId: string; orderId: string; actorUserId: string; patch: EditOrderPatch;
+}): Promise<EditOrderResult> {
+  const { patch } = input;
+  return getDb().transaction(async (tx): Promise<EditOrderResult> => {
+    const [order] = await tx.select().from(schema.customerOrder).where(scoped(
+      schema.customerOrder.organizationId, input.organizationId,
+      eq(schema.customerOrder.id, input.orderId)
+    )).limit(1).for("update");
+    if (!order) return { ok: false, reason: "not_found" };
+    if (esSoloLectura(order.status)) return { ok: false, reason: "invalid_state" };
+    const pedidos = (["deliveryType", "deliveryAddress", "note", "lines"] as const)
+      .filter((c): c is CampoEditable => patch[c] !== undefined);
+    if (camposNoPermitidos(order.status, pedidos).length) return { ok: false, reason: "field_locked" };
+
+    const tipo = patch.deliveryType ?? order.deliveryType;
+    const direccionPedida = patch.deliveryAddress === undefined
+      ? order.deliveryAddress : (patch.deliveryAddress?.trim() || null);
+    if (tipo === "domicilio" && !direccionPedida) return { ok: false, reason: "address_required" };
+    const direccion = tipo === "domicilio" ? direccionPedida : null;
+    const nota = patch.note === undefined ? order.note : (patch.note?.trim() || null);
+
+    const kinds: Array<"direccion" | "nota" | "tipo" | "lineas"> = [];
+    if (tipo !== order.deliveryType) kinds.push("tipo");
+    if (tipo === "domicilio" && direccion !== order.deliveryAddress) kinds.push("direccion");
+    if (nota !== order.note) kinds.push("nota");
+
+    if (patch.lines !== undefined) {
+      const lines = patch.lines;
+      const ids = [...new Set(lines.map((l) => l.inventoryItemId))];
+      if (!lines.length || ids.length !== lines.length) return { ok: false, reason: "invalid_lines" };
+      const items = await tx.select().from(schema.inventoryItem).where(scoped(
+        schema.inventoryItem.organizationId, input.organizationId, inArray(schema.inventoryItem.id, ids)
+      ));
+      if (items.length !== ids.length || items.some((item) => !item.active)) return { ok: false, reason: "invalid_lines" };
+      const actuales = await tx.select().from(schema.customerOrderLine).where(scoped(
+        schema.customerOrderLine.organizationId, input.organizationId,
+        eq(schema.customerOrderLine.orderId, order.id)
+      ));
+      if (firmaDeLineas(actuales) !== firmaDeLineas(lines)) {
+        kinds.push("lineas");
+        await tx.delete(schema.customerOrderLine).where(scoped(
+          schema.customerOrderLine.organizationId, input.organizationId,
+          eq(schema.customerOrderLine.orderId, order.id)
+        ));
+        const byId = new Map(items.map((item) => [item.id, item]));
+        await tx.insert(schema.customerOrderLine).values(lines.map((line) => {
+          const item = byId.get(line.inventoryItemId)!;
+          return {
+            id: newId("orderLine"), organizationId: input.organizationId, orderId: order.id,
+            inventoryItemId: item.id, quantity: line.quantity,
+            sku: item.sku, name: item.name, unit: item.unit, unitPriceMinor: item.priceMinor,
+            taxRateBps: item.taxRateBps, lineSubtotalMinor: 0, lineTaxMinor: 0,
+          };
+        }));
+      }
+    }
+
+    if (!kinds.length) return { ok: true, orderId: order.id, changed: false };
+    await tx.update(schema.customerOrder).set({
+      deliveryType: tipo, deliveryAddress: direccion, note: nota, updatedAt: new Date(),
+    }).where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
+    await tx.insert(schema.orderChangeEvent).values(kinds.map((kind) => ({
+      id: newId("orderChangeEvent"), organizationId: input.organizationId,
+      orderId: order.id, kind, actorUserId: input.actorUserId,
+    })));
+    return { ok: true, orderId: order.id, changed: true };
+  });
 }
 
 export async function transitionOrder(input: {

@@ -184,7 +184,9 @@ async function suiteOrders() {
     ]);
     assert.ok(atomic);
     const failed = await servicio.confirmOrder({ organizationId: org1, orderId: atomic.id, actorUserId: actorId });
-    assert.deepEqual(failed, { ok: false, reason: "insufficient_stock" });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.reason, "insufficient_stock");
+    assert.deepEqual(Object.keys(failed.item).sort(), ["disponible", "name", "pedido", "sku"], "T1: el stock insuficiente nombra el artículo");
     const [stillOne] = await db.select().from(schema.inventoryItem).where(
       eq(schema.inventoryItem.id, inStock)
     );
@@ -287,6 +289,43 @@ async function suiteOrders() {
     assert.deepEqual(await servicio.confirmOrder({ organizationId: org2, orderId: accepted.id, actorUserId: actorId }), {
       ok: false, reason: "not_found",
     });
+
+    // T1 — editOrder: tabla por estado, tipo/dirección, líneas y eventos sin PII.
+    const sku2 = await item("EDIT-2", 10);
+    const ed = await servicio.createDraftOrder({
+      organizationId: org1, contactId, currency: "MXN",
+      lines: [{ inventoryItemId: inStock, quantity: 1 }],
+    });
+    const editar = (patch, org = org1) => servicio.editOrder({ organizationId: org, orderId: ed.id, actorUserId: actorId, patch });
+    const [creado] = await db.select().from(schema.customerOrder).where(eq(schema.customerOrder.id, ed.id));
+    assert.equal(creado.deliveryType, "retiro");
+    assert.deepEqual(await editar({ deliveryType: "domicilio" }), { ok: false, reason: "address_required" });
+    assert.deepEqual(await editar({ note: "x" }, org2), { ok: false, reason: "not_found" });
+    assert.equal((await editar({ deliveryType: "domicilio", deliveryAddress: " Calle 1 ", note: "Timbre" })).changed, true);
+    let [fila] = await db.select().from(schema.customerOrder).where(eq(schema.customerOrder.id, ed.id));
+    assert.deepEqual([fila.deliveryType, fila.deliveryAddress, fila.note], ["domicilio", "Calle 1", "Timbre"]);
+    assert.equal((await editar({ note: "Timbre" })).changed, false, "sin cambio real no hay evento");
+    assert.equal((await editar({ lines: [{ inventoryItemId: sku2, quantity: 2 }, { inventoryItemId: inStock, quantity: 1 }] })).changed, true);
+    const lineasEd = await db.select().from(schema.customerOrderLine).where(eq(schema.customerOrderLine.orderId, ed.id));
+    assert.equal(lineasEd.length, 2);
+    assert.deepEqual(await editar({ lines: [{ inventoryItemId: sku2, quantity: 1 }, { inventoryItemId: sku2, quantity: 1 }] }), { ok: false, reason: "invalid_lines" });
+    assert.deepEqual(await editar({ deliveryType: "retiro" }), { ok: true, orderId: ed.id, changed: true });
+    [fila] = await db.select().from(schema.customerOrder).where(eq(schema.customerOrder.id, ed.id));
+    assert.equal(fila.deliveryAddress, null, "retiro borra la dirección");
+    await editar({ deliveryType: "domicilio", deliveryAddress: "Calle 2" });
+    await servicio.confirmOrder({ organizationId: org1, orderId: ed.id, actorUserId: actorId });
+    assert.deepEqual(await editar({ deliveryType: "retiro" }), { ok: false, reason: "field_locked" });
+    assert.deepEqual(await editar({ lines: [{ inventoryItemId: sku2, quantity: 1 }] }), { ok: false, reason: "field_locked" });
+    assert.equal((await editar({ deliveryAddress: "Calle 3", note: null })).changed, true);
+    assert.deepEqual(await editar({ deliveryAddress: "" }), { ok: false, reason: "address_required" });
+    await servicio.transitionOrder({ organizationId: org1, orderId: ed.id, to: "preparando", actorUserId: actorId });
+    await servicio.transitionOrder({ organizationId: org1, orderId: ed.id, to: "entregado", actorUserId: actorId });
+    assert.deepEqual(await editar({ note: "tarde" }), { ok: false, reason: "invalid_state" });
+    const eventos = await db.select().from(schema.orderChangeEvent).where(eq(schema.orderChangeEvent.orderId, ed.id));
+    const kinds = eventos.map((e) => e.kind).sort();
+    assert.deepEqual(kinds, ["direccion", "direccion", "direccion", "lineas", "nota", "nota", "tipo", "tipo", "tipo"]);
+    assert.ok(eventos.every((e) => e.organizationId === org1 && e.actorUserId === actorId));
+    assert.ok(!JSON.stringify(eventos).includes("Calle"), "el evento no guarda el texto (PII)");
   } finally {
     await db.delete(schema.inventoryMovement).where(inArray(schema.inventoryMovement.organizationId, [org1, org2])).catch(() => {});
     await db.delete(schema.organization).where(inArray(schema.organization.id, [org1, org2])).catch(() => {});
