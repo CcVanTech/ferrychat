@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
+import { EnlaceInventario } from "./catalogo-articulos";
 
 export type ArticuloElegible = {
   id: string;
@@ -314,6 +315,10 @@ export function SelectorArticulo({
             </Button>
           </div>
         ) : null}
+
+        <div className="flex justify-center border-t">
+          <EnlaceInventario />
+        </div>
 
         <p className="border-t px-4 py-2 text-[11px] text-text-3">
           {multiple

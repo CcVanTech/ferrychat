@@ -8,11 +8,8 @@ import Link from "next/link";
 import {
   Cable,
   Check,
-  ChevronDown,
   ChevronRight,
   Inbox,
-  Package,
-  Plus,
   Power,
   Trash2,
   UserRound,
@@ -31,30 +28,22 @@ import type {
   StageDto,
 } from "@/lib/types";
 import { cn, formatPhone } from "@/lib/utils";
-import { formatMoneyCents } from "@/lib/money";
 import { AnuncioOrigen } from "@/components/anuncio-origen";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
-import { clasesSelect } from "@/components/ui/select";
+import { Pestanas } from "@/components/ui/pestanas";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
-import { SelectorArticulo } from "./selector-articulo";
+import { PanelPedidos } from "./panel-pedidos";
+import { PedidosActuales } from "./pedidos-actuales";
+import type { PedidoPanelDto } from "./panel-pedidos-partes";
+import { hayBorrador, leerPestana, type PestanaPanel } from "@/lib/pedidos-ui";
+
+const CLAVE_PESTANA = "panel-contacto-pestana";
 
 type DuracionPausa = "1h" | "manana" | "indefinida";
-type PedidoPanelDto = { id: string; status: string; totalMinor: number; currency: string };
-type ArticuloPedidoDto = {
-  id: string; sku: string; name: string; stock: number; unit: string; active: boolean;
-  imageUrl?: string | null; category?: { icon: string | null } | null;
-  icon?: string | null; imageFit?: string | null; imageBg?: string | null;
-};
-const PEDIDO_STATUS: Record<string, string> = {
-  borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",
-  entregado: "Entregado", cancelado: "Cancelado",
-};
-
 /** 076 — Las tres duraciones de la pausa manual. */
 const OPCIONES_PAUSA: { valor: DuracionPausa; etiqueta: string }[] = [
   { valor: "1h", etiqueta: "1 hora" },
@@ -110,34 +99,39 @@ export function ContactPanel({
   // pero apagado, o nadie (bandeja manual). Sin esto, el toggle diría
   // «Respondiendo» cuando no contesta nadie.
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
-  const [orders, setOrders] = useState<PedidoPanelDto[]>([]);
-  const [inventory, setInventory] = useState<ArticuloPedidoDto[]>([]);
-  const [creatingOrder, setCreatingOrder] = useState(false);
-  const [savingOrder, setSavingOrder] = useState(false);
-  const [orderFeedback, setOrderFeedback] = useState("");
-  const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [orderLines, setOrderLines] = useState([{ inventoryItemId: "", quantity: "1" }]);
-  // Buscador abierto: `uno` cambia el artículo de un renglón; `varios` agrega renglones.
-  const [picker, setPicker] = useState<{ modo: "uno"; line: number } | { modo: "varios" } | null>(null);
-  // Renglón cuyo campo de cantidad recibe el foco tras agregar artículos.
-  const [enfocarCantidad, setEnfocarCantidad] = useState<number | null>(null);
+  // Los pedidos se guardan con el contacto al que pertenecen: al cambiar de
+  // contacto no se asoman los del anterior mientras llegan los nuevos.
+  const [ordersState, setOrdersState] = useState<{ contactId: string; list: PedidoPanelDto[]; currency: string | null } | null>(null);
+  const [pestana, setPestana] = useState<PestanaPanel>("detalles");
+  // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number } | null>(null);
 
+  // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
   useEffect(() => {
-    if (enfocarCantidad === null) return;
-    document
-      .querySelector<HTMLInputElement>(`[data-cantidad="${enfocarCantidad}"]`)
-      ?.focus();
-    setEnfocarCantidad(null);
-  }, [enfocarCantidad]);
+    try { setPestana(leerPestana(localStorage.getItem(CLAVE_PESTANA))); } catch { /* sin storage */ }
+  }, []);
+  function elegirPestana(p: PestanaPanel) {
+    setPestana(p);
+    try { localStorage.setItem(CLAVE_PESTANA, p); } catch { /* modo privado */ }
+  }
 
   const contactId = conversation.contact.id;
+  const orders = ordersState?.contactId === contactId ? ordersState.list : [];
+  const moneda = ordersState?.contactId === contactId ? ordersState.currency : null;
+
+  /** Cambia a la pestaña Pedidos y pide abrir un pedido (o la lista con `null`). */
+  function abrirPedidos(id: string | null) {
+    elegirPestana("pedidos");
+    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1 }));
+  }
+  const ordersCargados = ordersState?.contactId === contactId;
 
   const loadOrders = useCallback(async () => {
     if (!pedidos) return;
     const response = await fetch(`/api/orders?contactId=${encodeURIComponent(contactId)}`).catch(() => null);
     if (!response?.ok) return;
-    const data = await response.json() as { orders: PedidoPanelDto[] };
-    setOrders(data.orders);
+    const data = await response.json() as { orders: PedidoPanelDto[]; currency?: string };
+    setOrdersState({ contactId, list: data.orders, currency: data.currency ?? null });
   }, [contactId, pedidos]);
 
   // Hasta donde se sabe, contesta: el CRM le despacha (agente conectado e
@@ -227,70 +221,6 @@ export function ContactPanel({
 
   useEffect(() => { void loadOrders(); }, [loadOrders, refreshKey]);
 
-  async function openOrderForm() {
-    setCreatingOrder((open) => !open);
-    setPicker(null);
-    if (inventory.length) return;
-    const response = await fetch("/api/inventory").catch(() => null);
-    if (!response?.ok) {
-      setOrderFeedback("No se pudo cargar el catálogo. Revisa que tenga artículos.");
-      return;
-    }
-    const data = await response.json() as { items: ArticuloPedidoDto[] };
-    setInventory(data.items.filter((item) => item.active));
-    if (data.items.length === 0) setOrderFeedback("Agrega artículos desde Inventario antes de crear un pedido.");
-  }
-
-  async function createOrder(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const lines = orderLines.map((line) => ({
-      inventoryItemId: line.inventoryItemId,
-      quantity: Number(line.quantity),
-    }));
-    if (lines.some((line) => !line.inventoryItemId || !Number.isInteger(line.quantity) || line.quantity < 1)) {
-      setOrderFeedback("Elige un artículo y una cantidad entera positiva por renglón.");
-      return;
-    }
-    setSavingOrder(true);
-    setOrderFeedback("");
-    const response = await fetch("/api/orders", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        contactId, conversationId: conversation.id,
-        deliveryAddress: deliveryAddress.trim() || undefined, lines,
-      }),
-    }).catch(() => null);
-    setSavingOrder(false);
-    if (!response?.ok) {
-      setOrderFeedback("No se pudo crear el borrador. Revisa el catálogo y vuelve a intentar.");
-      return;
-    }
-    const data = await response.json() as { order: { id: string } };
-    setOrderFeedback(`Borrador creado: ${data.order.id}`);
-    setCreatingOrder(false);
-    setOrderLines([{ inventoryItemId: "", quantity: "1" }]);
-    setDeliveryAddress("");
-    await loadOrders();
-  }
-
-  function elegirArticulos(elegidos: ArticuloPedidoDto[]) {
-    if (!picker || elegidos.length === 0) return;
-    if (picker.modo === "uno") {
-      const primero = elegidos[0];
-      if (!primero) return;
-      setOrderLines((prev) =>
-        prev.map((l, i) => (i === picker.line ? { ...l, inventoryItemId: primero.id } : l))
-      );
-    } else {
-      // Un renglón vacío se reemplaza, no queda huérfano junto a los nuevos.
-      const conDatos = orderLines.filter((l) => l.inventoryItemId);
-      const nuevos = elegidos.map((item) => ({ inventoryItemId: item.id, quantity: "1" }));
-      setOrderLines([...conDatos, ...nuevos]);
-      setEnfocarCantidad(conDatos.length);
-    }
-    setPicker(null);
-  }
-
   async function moveToStage(stageId: string) {
     if (!leadId || stageId === currentStageId) return;
     setCurrentStageId(stageId); // optimista
@@ -332,32 +262,8 @@ export function ContactPanel({
 
   const currentIndex = stages.findIndex((s) => s.id === currentStageId);
 
-  // Artículos ya en el pedido: el buscador los deja fuera de la lista y los
-  // muestra en un resumen plegable. Al cambiar UN renglón, el suyo sigue
-  // elegible para que su valor actual se vea.
-  const articulosEnPedido = new Map<string, number>();
-  orderLines.forEach((line, i) => {
-    if (!line.inventoryItemId) return;
-    if (picker?.modo === "uno" && i === picker.line) return;
-    articulosEnPedido.set(line.inventoryItemId, i + 1);
-  });
-
-  return (
-    <div className="flex h-full flex-col">
-      {/* Por debajo de xl el panel flota (bg-popover, ver InboxClient): su
-          cabecera va del mismo tono para no dejar una franja más oscura. */}
-      <header className="sticky top-0 flex items-center justify-between border-b bg-background px-4 py-3 max-xl:bg-popover">
-        <h3 className="kicker text-text-2">Detalles</h3>
-        <button
-          onClick={onClose}
-          aria-label="Ocultar panel"
-          className="-mr-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-md text-text-3 transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
-        </button>
-      </header>
-
-      <div className="flex-1 overflow-y-auto">
+  const detalles = (
+    <>
         {/* Contacto */}
         <section className="border-b p-4">
           <div className="flex items-center gap-3">
@@ -528,6 +434,16 @@ export function ContactPanel({
           )}
         </section>
 
+        {/* 080 — Pedidos en curso y resumen, entre la IA y la etapa. */}
+        {pedidos && (
+          <PedidosActuales
+            pedidos={orders}
+            cargado={ordersCargados}
+            onAbrir={(id) => abrirPedidos(id)}
+            onVerTodos={() => abrirPedidos(null)}
+          />
+        )}
+
         {/* Stepper de etapa */}
         {stages.length > 0 && leadId && (
           <section className="border-b p-4">
@@ -574,134 +490,6 @@ export function ContactPanel({
           </section>
         )}
 
-        {/* Pedidos: el mismo identificador que ven Pedidos y el detalle del
-            Pipeline. La dirección vive solo en el pedido; aquí no se guarda. */}
-        {pedidos && (
-          <section className="border-b p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="flex items-center gap-1.5 kicker">
-                <Package className="h-3.5 w-3.5" /> Pedidos
-              </p>
-              <Button size="sm" variant="ghost" onClick={() => void openOrderForm()}>
-                <Plus className="mr-1 h-4 w-4" /> {creatingOrder ? "Cerrar" : "Nuevo"}
-              </Button>
-            </div>
-            {orderFeedback && (
-              <p role="status" className="mb-2 break-words text-xs text-text-2">{orderFeedback}</p>
-            )}
-            {orders.length > 0 && (
-              <ul className="space-y-1.5">
-                {orders.map((order) => (
-                  <li key={order.id}>
-                    <Link
-                      href={`/orders?pedido=${order.id}`}
-                      className="flex items-center justify-between gap-2 rounded-md border bg-card px-2.5 py-2 text-xs hover:bg-accent"
-                    >
-                      <span className="truncate font-mono text-foreground">{order.id}</span>
-                      <span className="shrink-0 text-text-3">
-                        {PEDIDO_STATUS[order.status] ?? order.status}
-                        {order.status !== "borrador"
-                          ? ` · ${formatMoneyCents(order.totalMinor, order.currency)}`
-                          : ""}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {creatingOrder && (
-              <form onSubmit={createOrder} className="mt-2 space-y-2">
-                {orderLines.map((line, index) => {
-                  const articulo = inventory.find((item) => item.id === line.inventoryItemId);
-                  return (
-                    <div key={index} className="flex gap-1.5">
-                      <button
-                        type="button"
-                        aria-label={`Artículo del renglón ${index + 1}`}
-                        title={articulo ? `${articulo.name} · ${articulo.sku}` : undefined}
-                        onClick={() => setPicker({ modo: "uno", line: index })}
-                        className={cn(
-                          clasesSelect({ size: "chip" }),
-                          "flex min-w-0 flex-1 items-center justify-between gap-1 pr-2 text-left"
-                        )}
-                      >
-                        <span className={cn("truncate", !articulo && "text-text-3")}>
-                          {articulo ? articulo.name : "Artículo…"}
-                        </span>
-                        <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-text-3" />
-                      </button>
-                      <Input
-                        aria-label={`Cantidad del renglón ${index + 1}`}
-                        data-cantidad={index}
-                        className="h-8 w-16 text-xs"
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={line.quantity}
-                        onChange={(e) =>
-                          setOrderLines((prev) =>
-                            prev.map((l, i) => (i === index ? { ...l, quantity: e.target.value } : l))
-                          )
-                        }
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Quitar renglón ${index + 1}`}
-                        onClick={() =>
-                          setOrderLines((prev) => {
-                            const resto = prev.filter((_, i) => i !== index);
-                            // Siempre queda al menos un renglón para elegir.
-                            return resto.length > 0 ? resto : [{ inventoryItemId: "", quantity: "1" }];
-                          })
-                        }
-                        className="rounded px-1.5 text-text-3 hover:text-foreground"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  );
-                })}
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setPicker({ modo: "varios" })}
-                    className="text-xs text-brand-text underline underline-offset-2 hover:text-brand"
-                  >
-                    Agregar artículos…
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrderLines((prev) => [...prev, { inventoryItemId: "", quantity: "1" }])}
-                    className="text-xs text-text-3 underline underline-offset-2 hover:text-foreground"
-                  >
-                    Renglón vacío
-                  </button>
-                </div>
-                <Textarea
-                  rows={2}
-                  placeholder="Dirección de entrega (solo en este pedido)"
-                  value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                />
-                <div className="flex justify-end">
-                  <Button size="sm" type="submit" disabled={savingOrder}>
-                    {savingOrder ? "Creando…" : "Crear borrador"}
-                  </Button>
-                </div>
-              </form>
-            )}
-            {picker !== null && (
-              <SelectorArticulo
-                items={inventory}
-                bloqueados={articulosEnPedido}
-                multiple={picker.modo === "varios"}
-                onCancel={() => setPicker(null)}
-                onPick={elegirArticulos}
-              />
-            )}
-          </section>
-        )}
-
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}
         <FichaPanel ficha={ficha} onSave={saveFicha} />
@@ -741,6 +529,52 @@ export function ContactPanel({
             </button>
           </section>
         )}
+    </>
+  );
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Por debajo de xl el panel flota (bg-popover, ver InboxClient): su
+          cabecera va del mismo tono para no dejar una franja más oscura. */}
+      <header className="sticky top-0 flex items-center justify-between border-b bg-background px-4 py-3 max-xl:bg-popover">
+        <h3 className="kicker text-text-2">Detalles</h3>
+        <button
+          onClick={onClose}
+          aria-label="Ocultar panel"
+          className="-mr-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-md text-text-3 transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
+        </button>
+      </header>
+
+      <div className="flex-1 overflow-y-auto">
+        {pedidos ? (
+          <Pestanas
+            variante="subrayada"
+            etiqueta="Secciones del panel"
+            activa={pestana}
+            onCambio={elegirPestana}
+            pestanas={[
+              { id: "detalles", etiqueta: "Detalles", clasePanel: "", contenido: detalles },
+              {
+                id: "pedidos", etiqueta: "Pedidos", clasePanel: "", alerta: hayBorrador(orders),
+                contenido: (
+                  <PanelPedidos
+                    key={contactId}
+                    contactId={contactId}
+                    conversationId={conversation.id}
+                    pedidos={orders}
+                    cargado={ordersCargados}
+                    onRecargar={loadOrders}
+                    moneda={moneda}
+                    puedeCrear={!conversation.isTest}
+                    solicitud={solicitud}
+                  />
+                ),
+              },
+            ]}
+          />
+        ) : detalles}
       </div>
 
       {confirmingDelete && onDeleteConversation && (
