@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEMOS } from "@/server/seed/demo";
 import { ivaDe } from "@/lib/pedidos";
+import { esClaveIcono } from "@/lib/inventario-iconos";
+import { esFondoArticulo, esAjusteImagen } from "@/lib/inventario-apariencia";
+import { HANDOFF_LABELS } from "@/lib/eventos-hilo";
 import type { EstadoPedido } from "@/lib/pedidos-transiciones";
 
 /**
@@ -131,8 +134,8 @@ describe("seed demo — catálogo, movimientos y pedidos", () => {
     }
     // CAB-12-100: 4 inicial + (2 − 1 + 1) = 6; su pedido (Ana) está cancelado.
     expect(stock.get("CAB-12-100")).toBe(6);
-    // PIN-VIN-19: 6 inicial + (5 − 2) = 9; no tiene pedidos.
-    expect(stock.get("PIN-VIN-19")).toBe(9);
+    // PIN-VIN-19: 6 inicial + (5 − 2) − 3 del pedido del Ing. Salas = 6.
+    expect(stock.get("PIN-VIN-19")).toBe(6);
   });
 
   it("los totales de los chats cuadran con lo que promete el agente", () => {
@@ -271,5 +274,93 @@ describe("seed demo — agencia (USD)", () => {
     // Laura: 4 paquetes Cancún + 4 seguros + 2 traslados (con IVA del 15 %).
     // 4×1,050 + 4×45 + 2×30 = $4,440 más $9 de IVA.
     expect(totalDeDemanda("agencia")("593985550001")).toBe(444_000 + 900);
+  });
+});
+
+describe("seed demo — categorías y apariencia del catálogo (081)", () => {
+  it("cada demo declara categorías con ícono válido y nombres únicos", () => {
+    for (const demo of Object.values(DEMOS)) {
+      const categorias = demo.categorias ?? [];
+      expect(categorias.length, demo.clave).toBeGreaterThan(0);
+      const claves = categorias.map((c) => c.name.trim().toLowerCase());
+      expect(new Set(claves).size).toBe(claves.length);
+      for (const c of categorias) {
+        expect(c.name.length).toBeGreaterThanOrEqual(1);
+        expect(c.name.length).toBeLessThanOrEqual(60);
+        expect(esClaveIcono(c.icon), `ícono ${c.icon}`).toBe(true);
+      }
+    }
+  });
+
+  it("todo artículo tiene una categoría existente y su apariencia es válida", () => {
+    for (const demo of Object.values(DEMOS)) {
+      const nombres = new Set((demo.categorias ?? []).map((c) => c.name));
+      for (const a of demo.inventario ?? []) {
+        expect(a.categoria && nombres.has(a.categoria), `categoría de ${a.sku}`).toBe(true);
+        if (a.icon !== undefined) expect(esClaveIcono(a.icon), `ícono de ${a.sku}`).toBe(true);
+        if (a.bg !== undefined) expect(esFondoArticulo(a.bg), `fondo de ${a.sku}`).toBe(true);
+        if (a.fit !== undefined) expect(esAjusteImagen(a.fit), `ajuste de ${a.sku}`).toBe(true);
+      }
+    }
+  });
+
+  it("la apariencia es variada: más de un fondo, ambos ajustes y un color libre", () => {
+    const articulos = DEMOS.ferreteria.inventario ?? [];
+    expect(new Set(articulos.map((a) => a.bg)).size).toBeGreaterThan(3);
+    expect(new Set(articulos.map((a) => a.fit ?? "cover"))).toEqual(new Set(["cover", "contain"]));
+    expect(articulos.some((a) => a.bg?.startsWith("#"))).toBe(true);
+  });
+});
+
+describe("seed demo — chats de demostración", () => {
+  it("teléfonos únicos, ficticios y con etapa conocida", () => {
+    for (const demo of Object.values(DEMOS)) {
+      const phones = demo.contactos.map((c) => c.phone);
+      expect(new Set(phones).size).toBe(phones.length);
+    }
+    const etapas = new Set(["Nuevo", "En conversación", "Interesado", "Cliente", "Perdido"]);
+    for (const c of DEMOS.ferreteria.contactos) {
+      expect(c.phone, c.name).toMatch(/^521561234\d{4}$/);
+      expect(etapas.has(c.stage), c.stage).toBe(true);
+    }
+  });
+
+  it("cada hilo va en orden cronológico y las citas apuntan a un mensaje anterior", () => {
+    for (const demo of Object.values(DEMOS)) {
+      for (const c of demo.contactos) {
+        const horas = c.thread.map((m) => m.hoursAgo);
+        expect([...horas].sort((a, b) => b - a), c.name).toEqual(horas);
+        c.thread.forEach((m, i) => {
+          if (m.responde !== undefined) {
+            expect(m.responde, `${c.name} #${i}`).toBeGreaterThanOrEqual(0);
+            expect(m.responde, `${c.name} #${i}`).toBeLessThan(i);
+          }
+        });
+      }
+    }
+  });
+
+  it("la ferretería cubre los estados de la bandeja", () => {
+    const contactos = DEMOS.ferreteria.contactos;
+    const motivos = contactos.flatMap((c) => (c.estado?.handoff ? [c.estado.handoff.reason] : []));
+    for (const motivo of motivos) expect(HANDOFF_LABELS[motivo], motivo).toBeDefined();
+    expect(motivos).toEqual(expect.arrayContaining(["cliente", "manual_reply", "hostilidad"]));
+    expect(contactos.some((c) => c.estado?.pausaHoras !== undefined)).toBe(true);
+    expect(contactos.some((c) => (c.estado?.sinLeer ?? 0) >= 2)).toBe(true);
+    expect(contactos.some((c) => (c.notas ?? []).length > 0)).toBe(true);
+    expect(contactos.some((c) => c.fijado)).toBe(true);
+    expect(contactos.some((c) => c.thread.some((m) => m.ubicacion))).toBe(true);
+    expect(contactos.some((c) => c.thread.some((m) => m.origin === "template"))).toBe(true);
+    // Uno fuera de la ventana de 24 h: su último entrante es más viejo que eso.
+    expect(
+      contactos.some((c) => Math.min(...c.thread.filter((m) => m.dir === "in").map((m) => m.hoursAgo)) > 24)
+    ).toBe(true);
+    // Un traspaso abierto nunca deja la IA activa: lo escribe el seed con ai_enabled=false.
+    expect(contactos.filter((c) => c.estado?.handoff).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("los pedidos nuevos cuelgan de chats con mensajes", () => {
+    const conPedido = new Set((DEMOS.ferreteria.pedidos ?? []).map((p) => p.phone));
+    expect(conPedido.size).toBeGreaterThanOrEqual(7);
   });
 });

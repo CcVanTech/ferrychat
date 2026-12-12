@@ -65,7 +65,14 @@ describe("categorías de inventario — aislamiento por organización", () => {
 
   it("solo el servicio de categorías escribe inventory_category", () => {
     for (const ruta of archivos("src")) {
-      if (ruta === "src/server/orders/categorias.ts" || ruta === "src/lib/db/schema.ts") continue;
+      // El seed demo es la única excepción: recrea las categorías de la demo
+      // (con `--reset` las borra y las vuelve a sembrar con su ícono).
+      if (
+        ruta === "src/server/orders/categorias.ts" ||
+        ruta === "src/lib/db/schema.ts" ||
+        ruta === "src/server/seed/demo.ts"
+      )
+        continue;
       if (!/\.(ts|tsx)$/.test(ruta)) continue;
       // Otras fases (seed, F4) pueden añadir su excepción explícita aquí.
       expect(leer(ruta), ruta).not.toMatch(/\.(insert|update|delete)\((schema\.)?inventoryCategory\)/);

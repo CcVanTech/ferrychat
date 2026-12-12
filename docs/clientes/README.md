@@ -6,12 +6,12 @@ procesos: hay dos demos conmutables y un reset.
 ## Comandos
 
 ```bash
-# Demo completa de la ferretería (8 contactos, 8 entradas de KB, 11 artículos,
-# 5 pedidos ligados a los chats y Laboratorio)
+# Demo completa de la ferretería (14 contactos, 8 entradas de KB, 5 categorías,
+# 11 artículos, 30 movimientos, 7 pedidos ligados a los chats y Laboratorio)
 pnpm seed --cliente ferreteria --reset
 
-# Demo completa de la agencia de viajes de Ecuador (6 contactos, 13 entradas,
-# Laboratorio). Fija la moneda del negocio en USD y deja los contactos con
+# Demo completa de la agencia de viajes de Ecuador (6 contactos, 13 entradas de KB,
+# 5 categorías, 16 artículos, 26 movimientos, 4 pedidos y Laboratorio). Fija la moneda del negocio en USD y deja los contactos con
 # prefijo +593.
 pnpm seed --cliente agencia --reset
 

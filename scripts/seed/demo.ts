@@ -57,7 +57,7 @@ if (!reset && !force && !(await isDomainEmpty(db, org.id))) {
 const result = await seedDemo(db, org.id, demo, { reset });
 console.log(
   `[seed] ${demo.nombre} cargada: ${result.contacts} contactos, ${result.kbEntries} entradas de KB, ` +
-    `${result.articulos} artículos, ${result.pedidos} pedidos y 1 corrida de ejemplo`
+    `${result.categorias} categorías, ${result.articulos} artículos, ${result.pedidos} pedidos y 1 corrida de ejemplo`
 );
 await sql.end();
 process.exit(0);

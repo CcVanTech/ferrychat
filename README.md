@@ -370,15 +370,18 @@ La instancia trae dos negocios de demostración conmutables. El comando borra
 los datos de dominio (contactos, conversaciones, mensajes, leads, citas,
 inventario, pedidos, Laboratorio, respuestas rápidas y KB) y siembra la demo
 elegida; conserva la organización, el dueño, la marca, la credencial de IA y el
-pipeline. La Ferretería además siembra catálogo, **27 movimientos de existencia** (11
-altas, 5 ajustes manuales y 11 de pedidos) y pedidos colgados de sus chats
-(borrador, confirmado, preparando, entregado y cancelado). El historial de
-`CAB-12-100` es el más rico: alta, compras a proveedor, merma, devolución y su
-pedido cancelado.
+pipeline. La Ferretería (México, MXN) además siembra 5 categorías, catálogo,
+**30 movimientos de existencia** (11 altas, 5 ajustes manuales y 14 de pedidos)
+y 7 pedidos colgados de sus chats (2 confirmados, 2 preparando, 1 entregado,
+1 cancelado y 1 borrador). El historial de `CAB-12-100` es el más rico: alta,
+compras a proveedor, merma, devolución y su pedido cancelado. La agencia
+(Ecuador, +593, USD) siembra 5 categorías, 16 artículos, **26 movimientos**
+(15 altas, 2 ajustes y 9 de pedidos) y 4 pedidos (confirmado, preparando,
+cancelado y borrador).
 
 ```bash
-pnpm seed --cliente ferreteria --reset   # 8 contactos, 8 KB, 11 artículos, 27 movimientos, 5 pedidos y 1 corrida de Laboratorio
-pnpm seed --cliente agencia --reset      # 6 contactos, 13 KB, moneda USD y una corrida de Laboratorio
+pnpm seed --cliente ferreteria --reset   # 14 contactos, 8 KB, 5 categorías, 11 artículos, 30 movimientos, 7 pedidos, 4 respuestas rápidas y 1 corrida de Laboratorio
+pnpm seed --cliente agencia --reset      # 6 contactos, 13 KB, 5 categorías, 16 artículos, 26 movimientos, 4 pedidos, moneda USD y una corrida de Laboratorio
 pnpm db:reset                            # deja la instancia vacía, sin contactos, inventario ni pedidos
 ```
 
