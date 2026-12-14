@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Ban, History, Lock, MapPin, Package, Plus, RotateCcw, StickyNote, Store, Truck, X } from "lucide-react";
+import { ArrowLeft, Ban, History, Lock, Package, Plus, RotateCcw, Store, Truck, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
@@ -16,7 +16,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import {
   ETIQUETA_ACCION_EN_CURSO, etiquetaAccion, TEXTO_SOLO_LECTURA, detalleDeRespuesta, folioPedido, accionesDeBarra, cambiosDelPedido, direccionValida, metaDeLineas,
-  permisosDeEdicion, puedeCancelar, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente, tituloDireccion,
+  permisosDeEdicion, puedeCancelar, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente,
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
@@ -333,8 +333,11 @@ export function PanelPedidosDetalle({
 
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
-  const resumenDir = tipo === "domicilio" ? (detalle.order.deliveryAddress || "Sin dirección") : (detalle.order.note || "Sin notas");
   const lecturaDireccion = permisos.soloLectura;
+  // Con Entrega plegada, el pendiente accionable (dirección de un domicilio nuevo) sigue a la vista.
+  const avisoEntrega = tipoCambio && tipo === "domicilio" && !direccion.trim()
+    ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y escribe la dirección para entregar a domicilio.</p>
+    : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -461,25 +464,24 @@ export function PanelPedidosDetalle({
           )}
         </section>
 
-        <section aria-labelledby="ped-entrega">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <EncabezadoSeccion id="ped-entrega" icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
-            {permisos.tipo ? (
-              <ControlTipoEntrega valor={tipo} onCambio={(t) => void cambiarTipo(t)} deshabilitado={deshabilitado} />
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[13px] text-text-2"><Lock className="h-3 w-3" aria-hidden />{tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}</span>
-            )}
-
-          </div>
-          <SeccionPlegable
-          className="mt-1 pl-3"
-          titulo={tituloDireccion(tipo)}
-          icono={tipo === "domicilio" ? <MapPin className="h-4 w-4" /> : <StickyNote className="h-4 w-4" />}
-          resumen={resumenDir}
+        {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
+        <SeccionPlegable
+          titulo="Entrega"
+          icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
+          resumen={(
+            <span className="inline-flex items-center gap-1">
+              {!permisos.tipo && <Lock className="h-3 w-3" aria-hidden />}
+              {tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}
+            </span>
+          )}
           defaultOpen={seccionDireccionAbierta(estado)}
           clave={`pedido-dir-${id}`}
+          avisoPlegada={avisoEntrega}
         >
-          <div className="space-y-3 pb-2 pt-2">
+          <div className="space-y-3 px-1 pb-2 pt-2">
+            {permisos.tipo && (
+              <ControlTipoEntrega valor={tipo} onCambio={(t) => void cambiarTipo(t)} deshabilitado={deshabilitado} />
+            )}
             {lecturaDireccion ? (
               <>
                 {detalle.order.deliveryType === "domicilio" && <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.deliveryAddress || "Sin dirección"}</p>}
@@ -510,7 +512,6 @@ export function PanelPedidosDetalle({
             )}
           </div>
         </SeccionPlegable>
-        </section>
 
         <SeccionPlegable
           titulo="Cambios del pedido"

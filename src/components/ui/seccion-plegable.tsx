@@ -28,7 +28,7 @@ export function guardarPlegado(clave: string | undefined, abierto: boolean): voi
  * desajustar la hidratación.
  */
 export function SeccionPlegable({
-  titulo, icono, resumen, defaultOpen = false, clave, children, className,
+  titulo, icono, resumen, defaultOpen = false, clave, children, className, avisoPlegada,
 }: {
   titulo: string;
   icono?: ReactNode;
@@ -37,6 +37,8 @@ export function SeccionPlegable({
   clave?: string;
   children: ReactNode;
   className?: string;
+  /** Contenido que sigue visible aunque la sección esté plegada (pendientes accionables). */
+  avisoPlegada?: ReactNode;
 }) {
   const idCuerpo = useId();
   const [abierto, setAbierto] = useState(defaultOpen);
@@ -70,6 +72,7 @@ export function SeccionPlegable({
           aria-hidden
         />
       </button>
+      {!abierto && avisoPlegada}
       <div id={idCuerpo} inert={!abierto} hidden={!abierto}>{children}</div>
     </section>
   );
