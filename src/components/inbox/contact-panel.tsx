@@ -8,7 +8,6 @@ import Link from "next/link";
 import {
   Bot,
   Cable,
-  Check,
   ChevronRight,
   History,
   Inbox,
@@ -268,7 +267,7 @@ export function ContactPanel({
     setSavingNotes(false);
   }
 
-  const currentIndex = stages.findIndex((s) => s.id === currentStageId);
+  const etapaActual = stages.find((s) => s.id === currentStageId);
 
   const detalles = (
     <>
@@ -455,49 +454,51 @@ export function ContactPanel({
           />
         )}
 
-        {/* Stepper de etapa */}
+        {/* Pipeline del cliente: el orden de las etapas no es un historial. */}
         {stages.length > 0 && leadId && (
           <SeccionPlegable
-            titulo="Etapa"
+            titulo="Pipeline del cliente"
             icono={<Route className="h-4 w-4" />}
-            resumen={stages[currentIndex]?.name ?? "Sin etapa"}
+            resumen={etapaActual?.name ?? "Sin etapa"}
             clave="detalles-etapa"
             className="border-b px-3 py-1 pb-2"
           >
-            <ol className="px-1 pb-2 pt-3">
+            <ol role="list" aria-label="Etapas del pipeline" className="px-1 pb-2 pt-1">
               {stages.map((s, i) => {
-                const done = currentIndex >= 0 && i < currentIndex;
-                const current = s.id === currentStageId;
+                const actual = s.id === currentStageId;
+                const ultima = i === stages.length - 1;
                 return (
-                  <li key={s.id} className="relative flex gap-3 pb-4 last:pb-0">
-                    {i < stages.length - 1 && (
+                  <li key={s.id} className="relative">
+                    {/* Hilo continuo entre marcadores: del centro del marcador
+                        de esta fila al borde inferior; el marcador lo tapa. */}
+                    {!ultima && (
                       <span
-                        className={cn(
-                          "absolute left-[7px] top-4 h-full w-px",
-                          done ? "bg-brand" : "bg-border-strong"
-                        )}
+                        aria-hidden
+                        className="absolute bottom-0 left-4 top-5 w-px -translate-x-1/2 bg-border-strong"
                       />
                     )}
                     <button
+                      type="button"
                       onClick={() => void moveToStage(s.id)}
-                      aria-label={`Mover a ${s.name}`}
+                      aria-current={actual ? "step" : undefined}
+                      aria-label={actual ? s.name : `Mover a ${s.name}`}
                       className={cn(
-                        "relative z-10 mt-0.5 flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full transition-colors",
-                        done && "bg-brand text-brand-fg",
-                        current && "bg-brand ring-4 ring-brand-soft",
-                        !done && !current && "border border-border-strong bg-background hover:border-brand"
+                        "flex min-h-11 w-full items-start gap-3 rounded-md py-2.5 pl-2 pr-2 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        actual ? "font-semibold text-foreground" : "text-text-2 hover:text-foreground"
                       )}
                     >
-                      {done && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-                    </button>
-                    <button
-                      onClick={() => void moveToStage(s.id)}
-                      className={cn(
-                        "text-left text-[13px]",
-                        current ? "font-[650] text-brand-text" : "text-text-2 hover:text-foreground"
+                      <span aria-hidden className="relative flex h-5 w-4 shrink-0 items-center justify-center">
+                        <span
+                          className={cn(
+                            "h-3 w-3 rounded-full border",
+                            actual ? "border-brand bg-brand" : "border-border-strong bg-background"
+                          )}
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.name}</span>
+                      {actual && (
+                        <span aria-hidden className="shrink-0 pt-px text-xs font-medium text-brand-text">Actual</span>
                       )}
-                    >
-                      {s.name}
                     </button>
                   </li>
                 );
