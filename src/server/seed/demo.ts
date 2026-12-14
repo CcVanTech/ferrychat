@@ -15,12 +15,14 @@ import {
 import { claveDeCiclo, type EstadoPedido } from "@/lib/pedidos-transiciones";
 import { AGENCIA } from "./demos/agencia";
 import { FERRETERIA } from "./demos/ferreteria";
+import { FERRETERIA_EC } from "./demos/ferreteria-ec";
 import type { Demo, DemoArticulo, DemoClave, DemoPedido } from "./demos/tipos";
 
 /**
  * Negocios de demostración (FR-075).
  *
- * `seedDemo` acepta el negocio a sembrar. `pnpm seed --cliente ferreteria --reset` y
+ * `seedDemo` acepta el negocio a sembrar. `pnpm seed --cliente ferreteria --reset`,
+ * `pnpm seed --cliente ferreteria-ec --reset` y
  * `pnpm seed --cliente agencia --reset` llaman a este módulo con `--reset`, que borra los datos
  * de dominio de la organización (contactos, conversaciones, leads, citas,
  * inventario, pedidos, Laboratorio, respuestas rápidas y KB) y vuelve a
@@ -39,6 +41,7 @@ const HOURS = 60 * 60 * 1000;
 
 export const DEMOS: Record<DemoClave, Demo> = {
   ferreteria: FERRETERIA,
+  "ferreteria-ec": FERRETERIA_EC,
   agencia: AGENCIA,
 };
 
@@ -46,7 +49,7 @@ export function demoPorClave(clave: string | undefined): Demo {
   const normalizada = (clave ?? "ferreteria").trim().toLowerCase();
   if (normalizada in DEMOS) return DEMOS[normalizada as DemoClave];
   throw new Error(
-    `Demo desconocida: ${clave}. Usa "ferreteria" o "agencia".`
+    `Demo desconocida: ${clave}. Usa "ferreteria", "ferreteria-ec" o "agencia".`
   );
 }
 
@@ -124,7 +127,7 @@ export async function seedDemo(
     const prevContacts = await db
       .select({ id: schema.contact.id })
       .from(schema.contact)
-      .where(inArray(schema.contact.phone, demoPhones));
+      .where(and(eq(schema.contact.organizationId, organizationId), inArray(schema.contact.phone, demoPhones)));
     const prevIds = prevContacts.map((c) => c.id);
     if (prevIds.length > 0) {
       // Los pedidos de la demo cuelgan de estos contactos. Sus movimientos
@@ -161,7 +164,7 @@ export async function seedDemo(
       const prevConvs = await db
         .select({ id: schema.conversation.id })
         .from(schema.conversation)
-        .where(inArray(schema.conversation.contactId, prevIds));
+        .where(and(eq(schema.conversation.organizationId, organizationId), inArray(schema.conversation.contactId, prevIds)));
       const convIds = prevConvs.map((c) => c.id);
       if (convIds.length > 0) {
         const conUbicacion = await db
@@ -169,23 +172,24 @@ export async function seedDemo(
           .from(schema.message)
           .where(
             and(
+              eq(schema.message.organizationId, organizationId),
               inArray(schema.message.conversationId, convIds),
               eq(schema.message.type, "location")
             )
           );
         await db
           .delete(schema.message)
-          .where(inArray(schema.message.conversationId, convIds));
+          .where(and(eq(schema.message.organizationId, organizationId), inArray(schema.message.conversationId, convIds)));
         const ubicaciones = conUbicacion.flatMap((m) => (m.id ? [m.id] : []));
         if (ubicaciones.length > 0) {
-          await db.delete(schema.mediaAsset).where(inArray(schema.mediaAsset.id, ubicaciones));
+          await db.delete(schema.mediaAsset).where(and(eq(schema.mediaAsset.organizationId, organizationId), inArray(schema.mediaAsset.id, ubicaciones)));
         }
         await db
           .delete(schema.conversation)
-          .where(inArray(schema.conversation.id, convIds));
+          .where(and(eq(schema.conversation.organizationId, organizationId), inArray(schema.conversation.id, convIds)));
       }
-      await db.delete(schema.lead).where(inArray(schema.lead.contactId, prevIds));
-      await db.delete(schema.contact).where(inArray(schema.contact.id, prevIds));
+      await db.delete(schema.lead).where(and(eq(schema.lead.organizationId, organizationId), inArray(schema.lead.contactId, prevIds)));
+      await db.delete(schema.contact).where(and(eq(schema.contact.organizationId, organizationId), inArray(schema.contact.id, prevIds)));
     }
     // El catálogo demo es del seed: se rehace para que la existencia vuelva a
     // su valor inicial. Si un pedido ajeno usa un SKU demo, se falla con un

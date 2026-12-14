@@ -10,6 +10,11 @@ procesos: hay dos demos conmutables y un reset.
 # 11 artículos, 30 movimientos, 7 pedidos ligados a los chats y Laboratorio)
 pnpm seed --cliente ferreteria --reset
 
+# La misma ferretería en Guayaquil, Ecuador (+593, moneda USD, precios y habla
+# guayaquileña): 14 contactos, 8 entradas de KB, 5 categorías, 11 artículos,
+# 30 movimientos, 7 pedidos y Laboratorio.
+pnpm seed --cliente ferreteria-ec --reset
+
 # Demo completa de la agencia de viajes de Ecuador (6 contactos, 13 entradas de KB,
 # 5 categorías, 16 artículos, 26 movimientos, 4 pedidos y Laboratorio). Fija la moneda del negocio en USD y deja los contactos con
 # prefijo +593.
@@ -32,7 +37,7 @@ node scripts/cambiar-cliente.mjs --list
 node scripts/cambiar-cliente.mjs agencia-viajes.md --email dueno@negocio.com
 ```
 
-`pnpm seed --cliente ferreteria --reset` y `pnpm seed --cliente agencia --reset` **borran los datos de dominio** de la
+`pnpm seed --cliente ferreteria --reset`, `pnpm seed --cliente ferreteria-ec --reset` y `pnpm seed --cliente agencia --reset` **borran los datos de dominio** de la
 organización y siembran la demo elegida. No borran la organización, el usuario,
 la marca, la credencial de IA ni el pipeline. El agente toma el cambio en
 ≤5 minutos (TTL del perfil) o al reiniciar Nea.
@@ -61,7 +66,8 @@ cancelado). Son datos de demostración, no tarifas ni régimen tributario reales
 ## Qué es demo y qué es cliente real
 
 - **Demo**: datos inventados, para probar el comportamiento del agente. Se
-  siembran con `pnpm seed --cliente ferreteria --reset` / `pnpm seed --cliente agencia --reset`.
+  siembran con `pnpm seed --cliente ferreteria --reset` / `pnpm seed --cliente ferreteria-ec --reset` / `pnpm seed --cliente agencia --reset`.
+  El botón «Cargar datos de demostración» de la bandeja vacía deja elegir entre las tres.
 - **Cliente real**: `agencia-viajes.md` (o el Markdown de cada cliente) con sus
   datos reales. Se carga con `cargar-cliente.mjs`; no crea contactos ni
   conversaciones, solo perfil y conocimiento.

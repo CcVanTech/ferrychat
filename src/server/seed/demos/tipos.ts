@@ -112,7 +112,7 @@ export type DemoPedido = {
  */
 export type DemoOrg = { branding?: Branding };
 
-export type DemoClave = "ferreteria" | "agencia";
+export type DemoClave = "ferreteria" | "ferreteria-ec" | "agencia";
 
 export type Demo = {
   clave: DemoClave;

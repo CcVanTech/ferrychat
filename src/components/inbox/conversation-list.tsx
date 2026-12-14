@@ -8,6 +8,7 @@ import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
 import { ChannelBadge } from "@/components/channel-badge";
 import { matchesQuery } from "@/lib/search";
+import { DEMO_OPCIONES, type DemoOpcionClave } from "@/lib/demos";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
@@ -64,11 +65,13 @@ function InboxEmptyState({
   const [seeding, setSeeding] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  async function seed() {
+  async function seed(cliente: DemoOpcionClave) {
     setSeeding(true);
-    const res = await fetch("/api/seed/demo", { method: "POST" }).catch(
-      () => null
-    );
+    const res = await fetch("/api/seed/demo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cliente }),
+    }).catch(() => null);
     setSeeding(false);
     if (res?.ok) onSeeded();
     else setFailed(true);
@@ -82,15 +85,24 @@ function InboxEmptyState({
       description={emptyInboxDescription(channels.map((ch) => CHANNEL_LABEL[ch]))}
       action={
         !failed && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={seeding}
-            onClick={() => void seed()}
-          >
-            <Sparkles className="h-4 w-4" strokeWidth={1.7} />
-            {seeding ? "Cargando demo…" : "Cargar datos de demostración"}
-          </Button>
+          <div className="flex flex-col items-stretch gap-2">
+            <p className="text-xs text-muted-foreground">
+              {seeding ? "Cargando demo…" : "Cargar datos de demostración:"}
+            </p>
+            {DEMO_OPCIONES.map((opcion) => (
+              <Button
+                key={opcion.clave}
+                size="sm"
+                variant="outline"
+                disabled={seeding}
+                title={opcion.descripcion}
+                onClick={() => void seed(opcion.clave)}
+              >
+                <Sparkles className="h-4 w-4" strokeWidth={1.7} />
+                {opcion.etiqueta}
+              </Button>
+            ))}
+          </div>
         )
       }
     />

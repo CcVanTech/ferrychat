@@ -52,6 +52,7 @@ pnpm dev                                                   # http://localhost:30
 | `pnpm db:generate` | Genera una migración nueva en `drizzle/` a partir de `src/lib/db/schema.ts` |
 | `pnpm seed` | Carga la Ferretería El Martillo sin reset (solo si la instancia está vacía), con catálogo, movimientos y pedidos (ferretería de México, MXN) |
 | `pnpm seed --cliente ferreteria --reset` | Demo completa de la Ferretería: borra los datos de dominio y siembra 14 contactos, 8 KB, Laboratorio, 5 categorías, 11 artículos, **30 movimientos** (11 altas, 5 ajustes y 14 de pedidos; `CAB-12-100` con alta, compras, merma, devolución y su pedido cancelado) y 7 pedidos ligados a los chats |
+| `pnpm seed --cliente ferreteria-ec --reset` | La misma ferretería en Guayaquil (+593, moneda USD, habla guayaquileña) con las mismas cifras: 14 contactos, 8 KB, 5 categorías, 11 artículos, 30 movimientos y 7 pedidos |
 | `pnpm seed --cliente agencia --reset` | Demo completa de Comarca Travel (agencia de viajes de Ecuador, +593, moneda USD) con el mismo reset: 6 contactos, 13 KB, 5 categorías, 16 artículos, 26 movimientos (15 altas, 2 ajustes y 9 de pedidos) y 4 pedidos |
 | `pnpm db:reset` | Deja la instancia vacía (contactos, conversaciones, leads, KB); conserva organización, dueño, marca, IA y pipeline |
 | `pnpm init-env [--domain x]` | Crea `.env` desde `.env.example` con los secretos generados y `DOMAIN=localhost` (o el dominio dado); nunca pisa uno existente. Lógica en `src/server/doctor/init-env.ts` |
