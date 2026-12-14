@@ -2,12 +2,18 @@ import { withAuth, apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
-import { cancelOrder, reopenOrder, transitionOrder } from "@/server/orders/service";
+import { cancelOrder, pasarABorrador, transitionOrder } from "@/server/orders/service";
 
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
-/** `borrador` solo es válido desde cancelado («Reabrir como borrador»). */
-const statusSchema = z.object({ status: z.enum(["borrador", "preparando", "entregado", "cancelado"]) }).strict();
+const statusSchema = z.union([
+  z.strictObject({
+    status: z.literal("borrador"),
+    // La acción explícita no se convierte en «Reabrir» si alguien cancela antes.
+    desde: z.enum(["confirmado", "cancelado"]).optional(),
+  }),
+  z.strictObject({ status: z.enum(["preparando", "entregado", "cancelado"]) }),
+]);
 
 export const PATCH = withAuth(async (session, request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
@@ -15,9 +21,9 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   if (!parsed.ok) return parsed.response;
   const { id } = await context.params;
   const base = { organizationId: session.organizationId, orderId: id, actorUserId: session.userId };
-  const to = parsed.data.status;
+  const { status: to } = parsed.data;
   const result = to === "cancelado" ? await cancelOrder(base)
-    : to === "borrador" ? await reopenOrder(base)
+    : to === "borrador" ? await pasarABorrador({ ...base, desde: parsed.data.desde })
       : await transitionOrder({ ...base, to });
   if (!result.ok) return apiError(result.reason === "not_found" ? 404 : 409, result.reason, "Transición de pedido inválida");
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.

@@ -8,6 +8,11 @@ describe("080 — texto de eventos de pedido", () => {
     expect(textoEventoPedido({ folio, estado: "borrador", actorNombre: "Ana" })).toBe("Pedido PED-AB12CD creado · por Ana");
     expect(textoEventoPedido({ folio, estado: "cancelado", actorNombre: null })).toBe("Pedido PED-AB12CD cancelado");
   });
+  it("distingue volver a borrador de reabrir", () => {
+    const borrador = { folio, estado: "borrador", actorNombre: "Ana" };
+    expect(textoEventoPedido({ ...borrador, estadoAnterior: "confirmado" })).toBe("Pedido PED-AB12CD vuelto a borrador · por Ana");
+    expect(textoEventoPedido({ ...borrador, estadoAnterior: "cancelado" })).toBe("Pedido PED-AB12CD reabierto · por Ana");
+  });
   it("cambios sin contenido", () => {
     expect(textoEventoPedido({ folio, cambio: "direccion", actorNombre: "Ana" })).toContain("Dirección del pedido");
     expect(textoEventoPedido({ folio, cambio: "nota", actorNombre: "Ana" })).toContain("Nota del pedido");
@@ -51,13 +56,16 @@ describe("080 — eventos de pedido en el hilo", () => {
 
   it("encendida: estado y cambio, sin texto de dirección/nota", async () => {
     vi.stubEnv("PEDIDOS", "on");
-    filas.push([conv(false)], [], [estado], [
-      { id: "ochg_1", orderId: "ord_x1", kind: "direccion", occurredAt: new Date(2000), actorNombre: "Ana", deliveryAddress: "Calle Secreta 1" },
+    filas.push([conv(false)], [], [
+      estado, { ...estado, id: "orse_2", estadoAnterior: "confirmado", estado: "borrador", occurredAt: new Date(2000) },
+    ], [
+      { id: "ochg_1", orderId: "ord_x1", kind: "direccion", occurredAt: new Date(3000), actorNombre: "Ana", deliveryAddress: "Calle Secreta 1" },
     ]);
     const { eventosDeConversacion } = await import("@/server/inbox/eventos");
     const ev = (await eventosDeConversacion("org", "cv"))!;
-    expect(ev.map((e) => e.tipo)).toEqual(["pedido", "pedido"]);
+    expect(ev.map((e) => e.tipo)).toEqual(["pedido", "pedido", "pedido"]);
     expect(ev[0]!.texto).toBe("Pedido PED-X1 confirmado · por Ana");
+    expect(ev[1]!.texto).toBe("Pedido PED-X1 vuelto a borrador · por Ana");
     expect(JSON.stringify(ev)).not.toContain("Secreta");
   });
 });

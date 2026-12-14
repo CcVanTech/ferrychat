@@ -28,7 +28,7 @@ export function guardarPlegado(clave: string | undefined, abierto: boolean): voi
  * desajustar la hidratación.
  */
 export function SeccionPlegable({
-  titulo, icono, resumen, defaultOpen = false, clave, children, className, avisoPlegada,
+  titulo, icono, resumen, defaultOpen = false, clave, children, className, secundaria = false, resumenSoloPlegada = false, avisoPlegada,
 }: {
   titulo: string;
   icono?: ReactNode;
@@ -37,7 +37,11 @@ export function SeccionPlegable({
   clave?: string;
   children: ReactNode;
   className?: string;
-  /** Contenido que sigue visible aunque la sección esté plegada (pendientes accionables). */
+  /** Jerarquía baja: título más pequeño y sin peso, para lo que se consulta de paso. */
+  secundaria?: boolean;
+  /** El resumen solo se ve con la sección plegada: abierta, el contenido ya lo dice. */
+  resumenSoloPlegada?: boolean;
+  /** Contenido que sigue visible aunque la sección esté plegada (errores y pendientes). */
   avisoPlegada?: ReactNode;
 }) {
   const idCuerpo = useId();
@@ -53,6 +57,8 @@ export function SeccionPlegable({
     guardarPlegado(clave, siguiente);
   }
 
+  const verResumen = resumen != null && !(resumenSoloPlegada && abierto);
+
   return (
     <section className={className}>
       <button
@@ -60,15 +66,15 @@ export function SeccionPlegable({
         aria-expanded={abierto}
         aria-controls={idCuerpo}
         onClick={alternar}
-        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn("flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", secundaria ? "text-[13px] font-medium text-text-2" : "text-sm font-semibold text-foreground")}
       >
         {icono && <span className="shrink-0 text-muted-foreground" aria-hidden>{icono}</span>}
         <span className="shrink-0">{titulo}</span>
-        {resumen != null && (
+        {verResumen && (
           <span className="ml-auto min-w-0 truncate text-xs font-normal text-muted-foreground">{resumen}</span>
         )}
         <ChevronDown
-          className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", resumen == null && "ml-auto", abierto && "rotate-180")}
+          className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", !verResumen && "ml-auto", abierto && "rotate-180")}
           aria-hidden
         />
       </button>

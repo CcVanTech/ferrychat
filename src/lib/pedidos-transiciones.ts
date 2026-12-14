@@ -1,16 +1,15 @@
 /**
  * 080 — Reglas puras de transición de estado de un pedido.
  *
- * `cancelado → borrador` («Reabrir como borrador») es la única salida de un
- * cancelado y solo existe desde ahí: un entregado no se reabre ni se cancela.
- * Reabrir no mueve stock: cancelar ya lo repuso, y confirmar de nuevo vuelve
- * a descontarlo por el flujo normal.
+ * A borrador se llega desde confirmado («Volver a borrador», repone stock)
+ * o desde cancelado («Reabrir», el stock ya se repuso al cancelar).
+ * Un entregado no sale de su estado.
  */
 export type EstadoPedido = "borrador" | "confirmado" | "preparando" | "entregado" | "cancelado";
 
 export const TRANSICIONES: Record<EstadoPedido, readonly EstadoPedido[]> = {
   borrador: ["confirmado", "cancelado"],
-  confirmado: ["preparando", "cancelado"],
+  confirmado: ["preparando", "cancelado", "borrador"],
   preparando: ["entregado", "cancelado"],
   entregado: [],
   cancelado: ["borrador"],
@@ -21,7 +20,7 @@ export function puedeTransicionar(desde: EstadoPedido, hacia: EstadoPedido): boo
 }
 
 /**
- * Un pedido puede confirmarse y cancelarse varias veces (cancelar → reabrir →
+ * Un pedido puede confirmarse varias veces (volver a borrador o reabrir →
  * confirmar). La llave de idempotencia de cada movimiento de inventario lleva
  * el número de ciclo para no chocar con la del ciclo anterior; el primero
  * conserva la forma original.

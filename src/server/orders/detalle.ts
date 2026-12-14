@@ -17,7 +17,7 @@ export async function detalleDePedido(organizationId: string, id: string) {
       eq(schema.customerOrder.organizationId, schema.contact.organizationId)
     )).where(scoped(schema.customerOrder.organizationId, organizationId, condicion)).limit(1);
   let [record] = await buscar(eq(schema.customerOrder.id, id));
-  if (!record) {
+  if (!record && id !== id.toLowerCase()) {
     [record] = await buscar(sql`lower(${schema.customerOrder.id}) = ${normalizeOrderId(id)}`);
   }
   if (!record) return null;
@@ -75,29 +75,30 @@ export type LineaResumen = {
 export async function resumenDeLineas(organizationId: string, orderIds: string[]) {
   const resumen = new Map<string, { lines: LineaResumen[]; lineCount: number }>();
   if (!orderIds.length) return resumen;
-  const filas = await getDb().select({
-    orderId: schema.customerOrderLine.orderId,
-    inventoryItemId: schema.customerOrderLine.inventoryItemId,
-    name: schema.customerOrderLine.name, quantity: schema.customerOrderLine.quantity,
-    imageAssetId: schema.inventoryItem.imageAssetId, icon: schema.inventoryItem.icon,
-    imageFit: schema.inventoryItem.imageFit, imageBg: schema.inventoryItem.imageBg,
-  }).from(schema.customerOrderLine).innerJoin(schema.inventoryItem, and(
-    eq(schema.customerOrderLine.inventoryItemId, schema.inventoryItem.id),
-    eq(schema.customerOrderLine.organizationId, schema.inventoryItem.organizationId)
-  )).where(scoped(
-    schema.customerOrderLine.organizationId, organizationId,
-    inArray(schema.customerOrderLine.orderId, orderIds)
-  )).orderBy(asc(schema.customerOrderLine.id));
-  for (const f of filas) {
-    const entrada = resumen.get(f.orderId) ?? { lines: [], lineCount: 0 };
-    entrada.lineCount += 1;
-    if (entrada.lines.length < 3) {
-      entrada.lines.push({
-        inventoryItemId: f.inventoryItemId, name: f.name, quantity: f.quantity,
-        imageUrl: urlDeImagenDeArticulo(f.imageAssetId), icon: f.icon ?? null,
-        imageFit: f.imageFit ?? null, imageBg: f.imageBg ?? null,
-      });
-    }
+  const filas = await getDb().execute(sql`
+    SELECT l.order_id AS "orderId", l.inventory_item_id AS "inventoryItemId",
+      l.name, l.quantity, i.image_asset_id AS "imageAssetId", i.icon,
+      i.image_fit AS "imageFit", i.image_bg AS "imageBg",
+      ranked.line_count AS "lineCount"
+    FROM (
+      SELECT order_id, id, count(*) OVER (PARTITION BY order_id)::int AS line_count,
+        row_number() OVER (PARTITION BY order_id ORDER BY id ASC) AS row_num
+      FROM customer_order_line
+      WHERE organization_id = ${organizationId}
+        AND order_id IN (${sql.join(orderIds.map((id) => sql`${id}`), sql`, `)})
+    ) ranked
+    JOIN customer_order_line l ON l.id = ranked.id AND l.organization_id = ${organizationId}
+    JOIN inventory_item i ON i.id = l.inventory_item_id AND i.organization_id = ${organizationId}
+    WHERE ranked.row_num <= 3
+    ORDER BY l.order_id, l.id
+  `);
+  for (const f of filas as unknown as Array<{orderId:string; inventoryItemId:string; name:string; quantity:number; imageAssetId:string|null; icon:string|null; imageFit:string|null; imageBg:string|null; lineCount:number}>) {
+    const entrada = resumen.get(f.orderId) ?? { lines: [], lineCount: f.lineCount };
+    entrada.lines.push({
+      inventoryItemId: f.inventoryItemId, name: f.name, quantity: f.quantity,
+      imageUrl: urlDeImagenDeArticulo(f.imageAssetId), icon: f.icon,
+      imageFit: f.imageFit, imageBg: f.imageBg,
+    });
     resumen.set(f.orderId, entrada);
   }
   return resumen;

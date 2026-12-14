@@ -12,10 +12,21 @@ export class PedidoEnPruebaError extends Error {
   }
 }
 
+export class DireccionRequeridaError extends Error {
+  readonly code = "address_required" as const;
+  constructor() {
+    super("El domicilio exige una dirección");
+    this.name = "DireccionRequeridaError";
+  }
+}
+
 /** Traduce el error del servicio a su respuesta HTTP; null si no es uno de los tipados. */
 export function respuestaDeErrorDePedido(error: unknown): { status: number; code: string; message: string } | null {
   if (error instanceof PedidoEnPruebaError) {
     return { status: 409, code: error.code, message: error.message };
+  }
+  if (error instanceof DireccionRequeridaError) {
+    return { status: 422, code: error.code, message: error.message };
   }
   return null;
 }

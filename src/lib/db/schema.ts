@@ -1783,6 +1783,8 @@ export const customerOrder = pgTable(
   (t) => [
     index("customer_order_org_status_idx").on(t.organizationId, t.status),
     index("customer_order_org_conversation_idx").on(t.organizationId, t.conversationId),
+    index("customer_order_org_contact_created_idx").on(t.organizationId, t.contactId, t.createdAt.desc(), t.id.desc()),
+    index("customer_order_org_created_idx").on(t.organizationId, t.createdAt.desc(), t.id.desc()),
     check("customer_order_totals_nonnegative", sql`${t.subtotalMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0`),
     check("customer_order_delivery_type_check", sql`${t.deliveryType} IN ('retiro', 'domicilio')`),
   ]
@@ -1807,6 +1809,7 @@ export const customerOrderLine = pgTable(
   },
   (t) => [
     index("customer_order_line_org_order_idx").on(t.organizationId, t.orderId),
+    index("customer_order_line_inventory_item_idx").on(t.inventoryItemId),
     check("customer_order_line_quantity_positive", sql`${t.quantity} > 0`),
   ]
 );

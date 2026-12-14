@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { altaManualLista } from "@/lib/contacto-manual";
 
 const SOURCES: { value: SourceValue; label: string }[] = [
   { value: "referido", label: "Referido" },
@@ -26,7 +27,7 @@ export function NewContactDialog({
   onOpenExisting,
 }: {
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (contact?: { id: string; name: string }) => void;
   /** Duplicado: en vez de un error seco, se ofrece ir a quien ya existe. */
   onOpenExisting: (contactId: string) => void;
 }) {
@@ -87,12 +88,12 @@ export function NewContactDialog({
       setError(data?.error?.message ?? "No se pudo guardar el contacto");
       return;
     }
-    onCreated();
+    onCreated(data?.contact);
   }
 
   // 11 dígitos = código de país + número. Ver la nota del endpoint sobre por
   // qué el código de país no puede faltar ni asumirse.
-  const listo = name.trim().length > 0 && phone.replace(/\D/g, "").length >= 11;
+  const listo = altaManualLista(name, phone);
 
   return (
     <div

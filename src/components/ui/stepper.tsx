@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Tooltip } from "./tooltip";
 
 /** Acota `n` a [min, max] y lo redondea a entero. `max` ausente = sin tope. */
 export function acotar(n: number, min: number, max?: number): number {
@@ -61,15 +62,20 @@ export function Stepper({
   return (
     <div className={cn("inline-flex flex-col items-start gap-1", className)}>
       <div className="inline-flex items-center gap-2">
-        <button
-          type="button"
-          className={BOTON}
-          aria-label={etiquetaMenos ?? `Quitar uno: ${etiqueta}`}
-          disabled={deshabilitado || enPiso}
-          onClick={() => onCambio(acotar(valor - 1, min, max))}
-        >
-          <Minus className="h-4 w-4" aria-hidden />
-        </button>
+        <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
+          {(d) => (
+            <button
+              type="button"
+              className={BOTON}
+              aria-label={etiquetaMenos ?? `Quitar uno: ${etiqueta}`}
+              aria-describedby={d}
+              disabled={deshabilitado || enPiso}
+              onClick={() => onCambio(acotar(valor - 1, min, max))}
+            >
+              <Minus className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </Tooltip>
         <input
           type="text"
           inputMode="numeric"
@@ -83,15 +89,20 @@ export function Stepper({
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); confirmar(); } }}
           className="h-11 w-[52px] rounded-full border border-input bg-background text-center text-sm font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         />
-        <button
-          type="button"
-          className={BOTON}
-          aria-label={etiquetaMas ?? `Agregar uno: ${etiqueta}`}
-          disabled={deshabilitado || enTope}
-          onClick={() => onCambio(acotar(valor + 1, min, max))}
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-        </button>
+        <Tooltip texto={etiquetaMas ?? `Agregar uno: ${etiqueta}`} alinear="inicio">
+          {(d) => (
+            <button
+              type="button"
+              className={BOTON}
+              aria-label={etiquetaMas ?? `Agregar uno: ${etiqueta}`}
+              aria-describedby={d}
+              disabled={deshabilitado || enTope}
+              onClick={() => onCambio(acotar(valor + 1, min, max))}
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </Tooltip>
       </div>
       {pista && <span id={idPista} className="px-1 text-xs text-muted-foreground">Máx. {max}</span>}
     </div>

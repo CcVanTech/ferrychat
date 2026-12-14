@@ -11,6 +11,8 @@ describe("etiquetaAccion", () => {
   });
   it("sin petición en vuelo muestra la acción", () => {
     expect(etiquetaAccion("confirmar", false)).toBe("Confirmar pedido");
+    expect(etiquetaAccion("volver_borrador", false)).toBe("Volver a borrador");
+    expect(etiquetaAccion("volver_borrador", true)).toBe("Volviendo a borrador…");
     expect(etiquetaAccion("reabrir", false)).toBe("Reabrir como borrador");
   });
 });

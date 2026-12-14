@@ -5,6 +5,7 @@ import { ArrowLeft, Package, Plus, Store, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip } from "@/components/ui/tooltip";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatMoneyCents } from "@/lib/money";
@@ -22,7 +23,8 @@ export function PanelPedidosNuevo({
   contactId, conversationId, moneda, cargarCatalogo, onCreado, onCancelar,
 }: {
   contactId: string;
-  conversationId: string;
+  /** Solo en la Bandeja; sin ella el pedido no se liga a ningún chat. */
+  conversationId?: string;
   /** Moneda de la organización: la misma con la que el servidor guarda el pedido. */
   moneda: string;
   cargarCatalogo: () => Promise<ArticuloPedidoDto[] | null>;
@@ -117,7 +119,7 @@ export function PanelPedidosNuevo({
     const r = await fetch("/api/orders", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        contactId, conversationId, deliveryType: tipo,
+        contactId, ...(conversationId ? { conversationId } : {}), deliveryType: tipo,
         deliveryAddress: tipo === "domicilio" ? direccion.trim() : undefined,
         note: nota.trim() || undefined, lines: lineas,
       }),
@@ -142,10 +144,14 @@ export function PanelPedidosNuevo({
     <>
     <form onSubmit={crear} className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b px-2 py-2">
-        <button type="button" onClick={salir} aria-label="Volver a la lista de pedidos"
-          className={cn(AREA_44, "grid h-9 w-9 place-items-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-        </button>
+        <Tooltip texto="Volver a la lista de pedidos" alinear="inicio">
+          {(d) => (
+            <button type="button" onClick={salir} aria-label="Volver a la lista de pedidos" aria-describedby={d}
+              className={cn(AREA_44, "grid h-9 w-9 place-items-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </Tooltip>
         <h3 className="text-sm font-bold tracking-tight">Nuevo pedido</h3>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">

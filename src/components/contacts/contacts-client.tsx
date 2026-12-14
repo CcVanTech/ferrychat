@@ -7,6 +7,7 @@ import {
   Archive,
   ArchiveRestore,
   BotOff,
+  ClipboardList,
   MessageSquareText,
   Search,
   Send,
@@ -29,8 +30,9 @@ import { PriorityBadge } from "@/components/pipeline/priority-picker";
 import { ImportContactsDialog } from "./import-contacts-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
+import { ContactoPanel } from "./contacto-panel";
 
-export function ContactsClient() {
+export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
   const router = useRouter();
   const [contacts, setContacts] = useState<ContactDto[]>([]);
   const [query, setQuery] = useState("");
@@ -41,6 +43,9 @@ export function ContactsClient() {
   const [creando, setCreando] = useState(false);
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
+  // 080 — Panel lateral del contacto (Detalles / Pedidos); solo con PEDIDOS=on.
+  const [panel, setPanel] = useState<{ contacto: ContactDto; pestana: "detalles" | "pedidos" } | null>(null);
+  const retornoPanel = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Mismo rescate que en la Bandeja: lo tecleado antes de que hidrate el JS
@@ -179,9 +184,22 @@ export function ContactsClient() {
                     renglón en el teléfono en vez de exprimir el nombre. */}
                 <div className="min-w-[60%] flex-1 sm:min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-sm font-medium">
-                      {c.name}
-                    </span>
+                    {pedidos ? (
+                      <button
+                        type="button"
+                        className="truncate rounded text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={(e) => {
+                          retornoPanel.current = e.currentTarget;
+                          setPanel({ contacto: c, pestana: "detalles" });
+                        }}
+                      >
+                        {c.name}
+                      </button>
+                    ) : (
+                      <span className="truncate text-sm font-medium">
+                        {c.name}
+                      </span>
+                    )}
                     {c.priority && <PriorityBadge value={c.priority} />}
                     {c.stageName && (
                       <Badge variant="outline">{c.stageName}</Badge>
@@ -231,6 +249,20 @@ export function ContactsClient() {
                   >
                     <Send className="h-4 w-4" />
                   </Button>
+                  {pedidos && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Pedidos de ${c.name}`}
+                      title="Pedidos"
+                      onClick={(e) => {
+                        retornoPanel.current = e.currentTarget;
+                        setPanel({ contacto: c, pestana: "pedidos" });
+                      }}
+                    >
+                      <ClipboardList className="h-4 w-4" />
+                    </Button>
+                  )}
                   <Link href={`/inbox?contact=${c.id}`}>
                     <Button variant="ghost" size="icon" aria-label="Abrir conversación">
                       <MessageSquareText className="h-4 w-4" />
@@ -254,6 +286,18 @@ export function ContactsClient() {
           </ul>
         )}
       </div>
+
+      {pedidos && panel && (
+        <ContactoPanel
+          key={`${panel.contacto.id}:${panel.pestana}`}
+          contacto={panel.contacto}
+          pestanaInicial={panel.pestana}
+          retorno={retornoPanel}
+          onCerrar={() => setPanel(null)}
+          // El diálogo de edición va por debajo del cajón: se cierra el panel antes.
+          onEditar={(c) => { setPanel(null); setEditing(c); }}
+        />
+      )}
 
       {editing && (
         <EditDialog

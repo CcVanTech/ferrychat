@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Tooltip } from "./tooltip";
 
 /**
  * Botón «Filtros · N» que abre un popover (`role="dialog"`, no modal). Se
@@ -49,24 +50,29 @@ export function PopoverFiltros({
 
   return (
     <div ref={raiz} className={className}>
-      <button
-        ref={boton}
-        type="button"
-        aria-expanded={abierto}
-        aria-haspopup="dialog"
-        aria-controls={abierto ? idPanel : undefined}
-        aria-label={activos ? `${etiqueta}, ${activos} activos` : etiqueta}
-        onClick={() => setAbierto((v) => !v)}
-        className={cn(
-          "relative inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          activos ? "border-primary bg-brand-tint text-brand-ink"
-          : tintado ? "border-brand-soft bg-brand-tint text-brand-ink hover:bg-brand-soft"
-          : "border-input bg-background text-foreground hover:bg-accent"
+      <Tooltip texto={activos ? `${etiqueta}, ${activos} activos` : etiqueta} oculto={abierto}>
+        {(d) => (
+          <button
+            ref={boton}
+            type="button"
+            aria-expanded={abierto}
+            aria-haspopup="dialog"
+            aria-controls={abierto ? idPanel : undefined}
+            aria-label={activos ? `${etiqueta}, ${activos} activos` : etiqueta}
+            aria-describedby={d}
+            onClick={() => setAbierto((v) => !v)}
+            className={cn(
+              "relative inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              activos ? "border-primary bg-brand-tint text-brand-ink"
+              : tintado ? "border-brand-soft bg-brand-tint text-brand-ink hover:bg-brand-soft"
+              : "border-input bg-background text-foreground hover:bg-accent"
+            )}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+            <span>{activos ? `${etiqueta} · ${activos}` : etiqueta}</span>
+          </button>
         )}
-      >
-        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
-        <span>{activos ? `${etiqueta} · ${activos}` : etiqueta}</span>
-      </button>
+      </Tooltip>
       {abierto && (
         <div
           id={idPanel}

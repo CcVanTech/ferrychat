@@ -5,7 +5,7 @@
  * se puede editar, cómo se repite un pedido y los textos que se derivan de
  * los datos. Vive en `lib/` para probarla sin navegador.
  */
-import { camposEditables, esSoloLectura } from "@/lib/pedidos-edicion";
+import { camposEditables, esSoloLectura, puedeVolverABorrador } from "@/lib/pedidos-edicion";
 import { puedeTransicionar, type EstadoPedido } from "@/lib/pedidos-transiciones";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 
@@ -38,6 +38,23 @@ export const ETIQUETA_TIPO_CORTA: Record<TipoEntrega, string> = {
 };
 
 export const TEXTO_SOLO_LECTURA = "Para cambiarlos, reabre o crea otro pedido";
+export const TEXTO_SOLO_LECTURA_CONFIRMADO = "Para cambiarlos, vuelve a borrador";
+/** Pista de «solo lectura» según el estado: un confirmado se corrige volviendo a borrador. */
+export const textoSoloLectura = (estado: string): string =>
+  estado === "confirmado" ? TEXTO_SOLO_LECTURA_CONFIRMADO : TEXTO_SOLO_LECTURA;
+
+/** Diálogo de «Volver a borrador» (solo desde confirmado). */
+export const DIALOGO_VOLVER_BORRADOR = {
+  titulo: "¿Volver el pedido a borrador?",
+  texto: "Se devuelve el stock de los artículos y podrás editar artículos, tipo de entrega y dirección. Tendrás que confirmarlo de nuevo.",
+  confirmar: "Volver a borrador",
+  cancelar: "Cancelar",
+  ocupado: "Volviendo a borrador…",
+  pista: "Devuelve el stock y te deja editar artículos y entrega",
+  aviso: "Pedido vuelto a borrador.",
+  conflicto: "El pedido ya cambió de estado; se actualizó la vista.",
+  error: "No se pudo volver el pedido a borrador. Vuelve a intentar.",
+} as const;
 
 export function plural(n: number, singular: string, plurales: string): string {
   return `${n} ${n === 1 ? singular : plurales}`;
@@ -234,7 +251,7 @@ export function minipista(estado: string): {
 /** Texto del botón de acción mientras la petición está en vuelo. */
 export const ETIQUETA_ACCION_EN_CURSO: Record<string, string> = {
   confirmar: "Confirmando…", preparando: "Preparando…", entregado: "Entregando…", reabrir: "Reabriendo…",
-  cancelar: "Cancelando…",
+  cancelar: "Cancelando…", volver_borrador: "Volviendo a borrador…",
 };
 
 /** Etiqueta del botón primario: la de la acción, o su gerundio mientras la petición está en vuelo. */
@@ -315,13 +332,15 @@ export function textoTotal(p: { status: string; totalMinor: number }, formato: (
 
 // ---------- acciones por estado ----------
 
-export type AccionPedido = "confirmar" | "preparando" | "entregado" | "repetir" | "reabrir";
+export type AccionPedido = "confirmar" | "preparando" | "entregado" | "repetir" | "reabrir" | "volver_borrador";
 
-/** Una acción primaria por estado; el cancelado suma «Repetir pedido» como secundaria. */
+/** Una acción primaria por estado, con una secundaria cuando corresponde. */
 export function accionesDeBarra(estado: EstadoPedido): { primaria: AccionPedido; secundaria?: AccionPedido } {
   switch (estado) {
     case "borrador": return { primaria: "confirmar" };
-    case "confirmado": return { primaria: "preparando" };
+    case "confirmado": return puedeVolverABorrador(estado)
+      ? { primaria: "preparando", secundaria: "volver_borrador" }
+      : { primaria: "preparando" };
     case "preparando": return { primaria: "entregado" };
     case "entregado": return { primaria: "repetir" };
     case "cancelado": return { primaria: "reabrir", secundaria: "repetir" };
@@ -330,7 +349,7 @@ export function accionesDeBarra(estado: EstadoPedido): { primaria: AccionPedido;
 
 export const ETIQUETA_ACCION: Record<AccionPedido, string> = {
   confirmar: "Confirmar pedido", preparando: "Preparar pedido", entregado: "Entregar pedido",
-  repetir: "Repetir pedido", reabrir: "Reabrir como borrador",
+  repetir: "Repetir pedido", reabrir: "Reabrir como borrador", volver_borrador: "Volver a borrador",
 };
 
 export const puedeCancelar = (estado: EstadoPedido): boolean => puedeTransicionar(estado, "cancelado");
@@ -446,3 +465,28 @@ export function cambiosDelPedido(
 export type PestanaPanel = "detalles" | "pedidos";
 export const leerPestana = (v: string | null | undefined): PestanaPanel =>
   v === "pedidos" ? "pedidos" : "detalles";
+
+/** «Guardar y preparar»: la transición solo corre si el guardado salió bien. */
+export async function guardarLuegoAccion(guardar: () => Promise<boolean>, luego: () => Promise<void>): Promise<boolean> {
+  if (!(await guardar())) return false;
+  await luego();
+  return true;
+}
+
+/** Copia texto; true solo si el portapapeles lo aceptó (sin éxito no hay aviso). */
+export async function copiarTexto(
+  texto: string,
+  escribir: ((t: string) => Promise<void>) | undefined = typeof navigator !== "undefined" ? navigator.clipboard?.writeText?.bind(navigator.clipboard) : undefined,
+): Promise<boolean> {
+  if (!escribir) return false;
+  try { await escribir(texto); return true; } catch { return false; }
+}
+
+/** El primario pasa a «Guardar y preparar» con cambios pendientes de dirección/nota y preparar permitido. */
+export function esGuardarYPreparar(primaria: AccionPedido, hayCambios: boolean, direccionNotaEditable: boolean): boolean {
+  return primaria === "preparando" && hayCambios && direccionNotaEditable;
+}
+
+export const ETIQUETA_GUARDAR_Y_PREPARAR = "Guardar y preparar";
+export const ETIQUETA_GUARDANDO_Y_PREPARANDO = "Guardando…";
+export const RUTA_TODOS_LOS_PEDIDOS = "/orders";

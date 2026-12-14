@@ -6,6 +6,7 @@ import { Check, LayoutGrid, List, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tooltip } from "@/components/ui/tooltip";
 import { Stepper } from "@/components/ui/stepper";
 import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
@@ -213,10 +214,14 @@ export function CatalogoPedido({
       className={cn("flex flex-col overflow-hidden p-0", modo === "pantalla" ? "h-full" : "h-[min(88dvh,700px)] max-w-4xl")}>
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-4 py-1">
         <h2 id={`${id}-titulo`} className="text-base font-bold">Buscar en catálogo</h2>
-        <button type="button" onClick={onCancelar} aria-label="Cerrar catálogo"
-          className="grid h-11 w-11 place-items-center rounded-full text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <X className="h-4 w-4" aria-hidden />
-        </button>
+        <Tooltip texto="Cerrar catálogo">
+          {(d) => (
+            <button type="button" onClick={onCancelar} aria-label="Cerrar catálogo" aria-describedby={d}
+              className="grid h-11 w-11 place-items-center rounded-full text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </Tooltip>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col min-[700px]:flex-row">
@@ -230,11 +235,15 @@ export function CatalogoPedido({
               </div>
               <div role="group" aria-label="Vista del catálogo" className="inline-flex shrink-0 gap-1">
                 {([["rejilla", LayoutGrid, "Ver en rejilla"], ["lista", List, "Ver en lista"]] as const).map(([v, Icono, nombre]) => (
-                  <button key={v} type="button" aria-pressed={vista === v} aria-label={nombre} onClick={() => setVista(v)}
-                    className={cn(AREA, "grid h-9 w-9 place-items-center rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      vista === v ? "border-primary bg-brand-tint text-brand-ink" : "border-input bg-background text-text-2 hover:bg-accent")}>
-                    <Icono className="h-4 w-4" aria-hidden />
-                  </button>
+                  <Tooltip key={v} texto={nombre}>
+                    {(d) => (
+                      <button type="button" aria-pressed={vista === v} aria-label={nombre} aria-describedby={d} onClick={() => setVista(v)}
+                        className={cn(AREA, "grid h-9 w-9 place-items-center rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          vista === v ? "border-primary bg-brand-tint text-brand-ink" : "border-input bg-background text-text-2 hover:bg-accent")}>
+                        <Icono className="h-4 w-4" aria-hidden />
+                      </button>
+                    )}
+                  </Tooltip>
                 ))}
               </div>
             </div>

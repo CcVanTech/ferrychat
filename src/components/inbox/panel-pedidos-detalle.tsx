@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Ban, History, Lock, Package, Plus, RotateCcw, Store, Truck, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, History, ListChecks, Lock, Package, Plus, RotateCcw, Store, Truck, Undo2, X } from "lucide-react";
+import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abierto-menu";
+import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
@@ -9,14 +11,15 @@ import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Stepper } from "@/components/ui/stepper";
+import { Tooltip } from "@/components/ui/tooltip";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { PistaProgreso } from "@/components/ui/pista-progreso";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import {
-  ETIQUETA_ACCION_EN_CURSO, etiquetaAccion, TEXTO_SOLO_LECTURA, detalleDeRespuesta, folioPedido, accionesDeBarra, cambiosDelPedido, direccionValida, metaDeLineas,
-  permisosDeEdicion, puedeCancelar, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente,
+  ETIQUETA_ACCION_EN_CURSO, etiquetaAccion, textoSoloLectura, DIALOGO_VOLVER_BORRADOR, detalleDeRespuesta, folioPedido, accionesDeBarra, cambiosDelPedido, direccionValida, metaDeLineas,
+  permisosDeEdicion, puedeCancelar, guardarLuegoAccion, copiarTexto, esGuardarYPreparar, ETIQUETA_GUARDAR_Y_PREPARAR, ETIQUETA_GUARDANDO_Y_PREPARANDO, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente,
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
@@ -51,7 +54,7 @@ const MENSAJE_PATCH: Record<string, string> = {
 };
 
 export function PanelPedidosDetalle({
-  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo,
+  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu,
 }: {
   id: string;
   /** Estado del pedido según la lista: si cambia fuera, se relee el detalle. */
@@ -64,6 +67,8 @@ export function PanelPedidosDetalle({
   onRepetir: (id: string) => void;
   ocupadoGlobal: boolean;
   cargarCatalogo: () => Promise<ArticuloPedidoDto[] | null>;
+  /** Ofrece (o retira, con null) «Cancelar pedido…» al menú ⋮ del panel. */
+  onRegistroMenu?: (r: RegistroPedidoDetalle | null) => void;
 }) {
   const [detalle, setDetalle] = useState<DetalleDto | null>(null);
   const [error, setError] = useState("");
@@ -71,7 +76,7 @@ export function PanelPedidosDetalle({
   const [catalogo, setCatalogo] = useState<ArticuloCatalogo[]>([]);
   const [selector, setSelector] = useState(false);
   const [avisos, setAvisos] = useState<AvisoCambio[]>([]);
-  const [pendiente, setPendiente] = useState<"cancelado" | "borrador" | null>(null);
+  const [pendiente, setPendiente] = useState<"cancelado" | "borrador" | "volver_borrador" | null>(null);
   const [quitado, setQuitado] = useState<{ clave: string; nombre: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
@@ -79,13 +84,24 @@ export function PanelPedidosDetalle({
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
   const [accionEnCurso, setAccionEnCurso] = useState<AccionPedido | null>(null);
+  const [guardandoYPreparando, setGuardandoYPreparando] = useState(false);
+  /** Error del guardado de dirección/nota: se muestra junto a los campos, no arriba. */
+  const [errorEdicion, setErrorEdicion] = useState("");
+  const [folioCopiado, setFolioCopiado] = useState(false);
+  /** Cerrojo síncrono: `ocupado` es estado y no frena un segundo clic en el mismo tick. */
+  const enVuelo = useRef(false);
+  const temporizadorCopia = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (temporizadorCopia.current) clearTimeout(temporizadorCopia.current); }, []);
   /** Número de la última lectura aplicada: una respuesta vieja nunca pisa a una más nueva. */
   const secuencia = useRef({ pedida: 0, aplicada: 0 });
+  /** Estado del último detalle aplicado: la lista solo fuerza otra lectura si discrepa de él. */
+  const estadoAplicado = useRef<string | null>(null);
 
   /** Aplica un detalle (de una lectura o de la respuesta de una acción) salvo que ya haya uno más nuevo. */
   const aplicar = useCallback((nuevo: DetalleDto, numero: number) => {
     if (numero < secuencia.current.aplicada) return;
     secuencia.current.aplicada = numero;
+    estadoAplicado.current = nuevo.order.status;
     setDetalle(nuevo);
   }, []);
 
@@ -101,15 +117,20 @@ export function PanelPedidosDetalle({
    * instante; si no vino (o vino torcido), relee. Después pide al panel
    * recargar la lista. Nada depende de que llegue el SSE.
    */
-  const aplicarRespuesta = useCallback(async (r: Response) => {
+  const aplicarRespuesta = useCallback(async (r: Response, notificar = true) => {
     const nuevo = detalleDeRespuesta<DetalleDto>(await r.json().catch(() => null));
     if (nuevo) aplicar(nuevo, ++secuencia.current.pedida);
     else await cargar();
-    onCambio();
+    if (notificar) onCambio();
   }, [aplicar, cargar, onCambio]);
 
-  // El panel monta este componente con `key={id}`: al cambiar el estado en la lista solo se relee.
-  useEffect(() => { void cargar(); }, [cargar, estadoLista]);
+  // El panel monta este componente con `key={id}`: lectura inicial una sola vez.
+  useEffect(() => { void cargar(); }, [cargar]);
+  // Si la lista dice otro estado que el detalle (cambió fuera de aquí), se relee.
+  // Tras una acción propia el detalle ya viene en la respuesta y coincide: no se relee.
+  useEffect(() => {
+    if (estadoLista && estadoAplicado.current !== null && estadoLista !== estadoAplicado.current) void cargar();
+  }, [estadoLista, cargar]);
   useEffect(() => { encabezadoRef.current?.focus(); }, [id]);
   useEffect(() => {
     if (!detalle) return;
@@ -151,7 +172,7 @@ export function PanelPedidosDetalle({
   async function abrirCatalogo() {
     const nuevos = await cargarCatalogo();
     if (nuevos) {
-      setAvisos(avisosDeCambio(loMostrado(), nuevos, (c) => formatMoneyCents(c, detalle?.order.currency ?? "MXN") ?? ""));
+      setAvisos(avisosDeCambio(loMostrado(), nuevos, (c) => formatMoneyCents(c, detalle?.order.currency ?? "") ?? ""));
       setCatalogo(nuevos);
     }
     setSelector(true);
@@ -170,21 +191,23 @@ export function PanelPedidosDetalle({
   const totales = detalle
     ? totalesDePedido({ estado: detalle.order.status, lineas: detalle.lines, snapshot: detalle.order })
     : null;
-  const dinero = (c: number) => formatMoneyCents(c, detalle?.order.currency ?? "MXN");
+  const dinero = (c: number) => (detalle ? formatMoneyCents(c, detalle.order.currency) : null);
 
   /** PATCH /api/orders/[id]; devuelve true si se aplicó. */
-  async function editar(body: Record<string, unknown>): Promise<boolean> {
-    setOcupado(true); setError("");
+  async function editar(body: Record<string, unknown>, opc: { intermedio?: boolean; enCampos?: boolean } = {}): Promise<boolean> {
+    setOcupado(true); setError(""); setErrorEdicion("");
     const r = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }).catch(() => null);
     setOcupado(false);
     if (!r?.ok) {
       const { code } = await leerError(r);
-      setError((code && MENSAJE_PATCH[code]) || "No se pudo guardar el cambio. Vuelve a intentar.");
+      const texto = (code && MENSAJE_PATCH[code]) || "No se pudo guardar el cambio. Vuelve a intentar.";
+      if (opc.enCampos) setErrorEdicion(texto); else setError(texto);
       return false;
     }
-    await aplicarRespuesta(r);
+    // Intermedio (guardar y luego preparar): la lista se relee tras la transición, no entre las dos.
+    await aplicarRespuesta(r, !opc.intermedio);
     return true;
   }
 
@@ -232,17 +255,54 @@ export function PanelPedidosDetalle({
   const hayCambios = direccionCambio || notaCambio || tipoCambio;
   const puedeGuardar = hayCambios && direccionValida(tipo, direccion) && !ocupado;
 
-  async function guardarDireccionNota() {
+  function cuerpoDireccionNota(): Record<string, unknown> {
     const body: Record<string, unknown> = {};
     if (tipoCambio) body.deliveryType = tipoLocal;
     if (direccionCambio) body.deliveryAddress = direccion.trim() || null;
     if (notaCambio) body.note = nota.trim() || null;
-    await editar(body);
+    return body;
+  }
+
+  async function guardarDireccionNota() {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    try { await editar(cuerpoDireccionNota(), { enCampos: true }); } finally { enVuelo.current = false; }
+  }
+
+  /** Guarda dirección/nota y, solo si se guardó, pasa a «preparando». Los campos no se tocan si falla. */
+  async function guardarYPreparar() {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    setGuardandoYPreparando(true);
+    try {
+      const ok = await guardarLuegoAccion(
+        () => editar(cuerpoDireccionNota(), { intermedio: true, enCampos: true }),
+        () => transicionar("preparando"),
+      );
+      if (!ok) {
+        const el = document.getElementById(tipo === "domicilio" && !direccion.trim() ? `ped-dir-${id}` : `ped-nota-${id}`);
+        el?.focus();
+      }
+    } finally { enVuelo.current = false; setGuardandoYPreparando(false); }
+  }
+
+  async function copiarFolio() {
+    if (!(await copiarTexto(folio))) return;
+    setFolioCopiado(true);
+    if (temporizadorCopia.current) clearTimeout(temporizadorCopia.current);
+    temporizadorCopia.current = setTimeout(() => setFolioCopiado(false), 2000);
   }
 
   async function ejecutar(accion: AccionPedido) {
     if (accion === "repetir") { onRepetir(id); return; }
     if (accion === "reabrir") { setPendiente("borrador"); return; }
+    if (accion === "volver_borrador") { setPendiente("volver_borrador"); return; }
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    try { await transicionar(accion); } finally { enVuelo.current = false; }
+  }
+
+  async function transicionar(accion: AccionPedido) {
     setOcupado(true); setError(""); setAccionEnCurso(accion);
     const r = accion === "confirmar"
       ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, { method: "POST" }).catch(() => null)
@@ -272,8 +332,30 @@ export function PanelPedidosDetalle({
     return true;
   }
 
+  /** Confirmado → borrador: repone el stock. `desde` evita pisar un cambio ajeno. */
+  async function volverABorrador() {
+    setOcupado(true); setError("");
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: "borrador", desde: "confirmado" }),
+    }).catch(() => null);
+    setOcupado(false); setPendiente(null);
+    if (!r?.ok) {
+      const { code } = await leerError(r);
+      if (code === "invalid_state") {
+        setError(""); onAviso(DIALOGO_VOLVER_BORRADOR.conflicto);
+        await cargar(); onCambio();
+      } else setError(DIALOGO_VOLVER_BORRADOR.error);
+      return;
+    }
+    cacheCatalogoPedidos.invalidar(); // el stock cambió
+    onAviso(DIALOGO_VOLVER_BORRADOR.aviso);
+    await aplicarRespuesta(r);
+  }
+
   async function confirmarPendiente() {
     if (!pendiente) return;
+    if (pendiente === "volver_borrador") { await volverABorrador(); return; }
     const a = pendiente;
     const ok = await cambiarEstado(a);
     if (ok && a === "cancelado") setCancelado(`${id}:${Date.now()}`);
@@ -289,36 +371,50 @@ export function PanelPedidosDetalle({
   const acciones = estado ? accionesDeBarra(estado) : null;
   const deshabilitado = ocupado || ocupadoGlobal;
 
+  // El menú ⋮ del panel ofrece «Cancelar pedido…» solo mientras este pedido está
+  // cargado y es cancelable; cualquier cambio de pedido, estado o desmontaje lo retira.
+  const registroRef = useRef(onRegistroMenu);
+  useEffect(() => { registroRef.current = onRegistroMenu; });
+  useEffect(() => {
+    registroRef.current?.(registroMenuPedido({
+      id, estado, deshabilitado,
+      onCancelar: () => { if (!enVuelo.current) setPendiente("cancelado"); },
+    }));
+    return () => registroRef.current?.(null);
+  }, [id, estado, deshabilitado]);
+  // Un diálogo de cancelación abierto no sobrevive a un estado que ya no permite cancelar.
+  useEffect(() => {
+    if (pendiente === "cancelado" && (!estado || !puedeCancelar(estado))) setPendiente(null);
+  }, [pendiente, estado]);
+
   const folio = folioPedido(id);
 
-  // UNA fila: «← Pedidos», folio, chip y, a la derecha, «Cancelar pedido». En un
-  // panel de ~340 px no cabe con texto: es un botón solo de icono con nombre
-  // accesible y `title`.
+  // Dos filas: la navegación («← Volver a la lista») y, debajo, el folio completo
+  // con su botón de copiar. Cancelar vive en el menú ⋮ del panel.
   const cabecera = (
-    <div className="flex items-center gap-1.5 border-b px-2 py-2">
+    <div className="border-b px-2 pb-2 pt-1">
       <button
         type="button"
         onClick={onVolver}
         aria-label={origen === "historial" ? "Volver al historial de pedidos" : "Volver a la lista de pedidos"}
-        className={cn(AREA_44, "inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[13px] font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+        className={cn(AREA_44, "inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-[13px] font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
       >
-        <ArrowLeft className="h-4 w-4" aria-hidden />
-        {origen === "historial" ? "Historial" : "Pedidos"}
+        <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
+        {origen === "historial" ? "Volver al historial" : "Volver a la lista"}
       </button>
-      <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-[9ch] truncate font-mono text-base font-semibold tracking-tight text-foreground focus:outline-none">{folio}</h3>
-      {estado && <ChipEstadoPedido status={estado} />}
-      {estado && puedeCancelar(estado) && (
+      <h3 ref={encabezadoRef} tabIndex={-1} className="px-2 font-mono text-base font-semibold tracking-tight text-foreground focus:outline-none">
         <button
           type="button"
-          disabled={deshabilitado}
-          onClick={() => setPendiente("cancelado")}
-          aria-label="Cancelar pedido"
-          title="Cancelar pedido"
-          className={cn(AREA_44_CUADRADO, "ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full text-danger-text hover:bg-danger-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50")}
+          onClick={() => void copiarFolio()}
+          aria-label={`Copiar folio ${folio}`}
+          title="Copiar folio"
+          className="inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-1.5 rounded-md px-1 text-left font-mono [overflow-wrap:anywhere] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Ban className="h-4 w-4" aria-hidden />
+          <span>{folio}</span>
+          {folioCopiado ? <Check className="h-4 w-4 shrink-0 text-success-text" aria-hidden /> : <Copy className="h-4 w-4 shrink-0 text-text-3" aria-hidden />}
         </button>
-      )}
+        <span role="status" className="sr-only">{folioCopiado ? "Folio copiado" : ""}</span>
+      </h3>
     </div>
   );
 
@@ -334,10 +430,12 @@ export function PanelPedidosDetalle({
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
-  // Con Entrega plegada, el pendiente accionable (dirección de un domicilio nuevo) sigue a la vista.
-  const avisoEntrega = tipoCambio && tipo === "domicilio" && !direccion.trim()
-    ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y escribe la dirección para entregar a domicilio.</p>
-    : null;
+  // Con la sección plegada, lo accionable (error de guardado o dirección pendiente) sigue a la vista.
+  const avisoEntrega = errorEdicion
+    ? <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>
+    : tipoCambio && tipo === "domicilio" && !direccion.trim()
+      ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y escribe la dirección para entregar a domicilio.</p>
+      : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -345,15 +443,16 @@ export function PanelPedidosDetalle({
           (Total + acción) queda fijo abajo, como en la maqueta. */}
       <div className="shrink-0">
         {cabecera}
-        {/* Un cancelado ya lo dice el chip de la cabecera: no se repite en el cuerpo. */}
-        {estado !== "cancelado" && (
-          <div className="border-b px-4 pb-6 pt-5">
-            <PistaProgreso pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />
-          </div>
-        )}
+        <section aria-labelledby="ped-estado" className="border-b px-4 pb-6 pt-4">
+          <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
+          {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
+          {estado === "cancelado"
+            ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
+            : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
+        </section>
       </div>
       {/* Maqueta: ≈24 px bajo la pista + ≈32 px antes de «Artículos» (≈60 visuales). */}
-      <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", estado === "cancelado" ? "pt-4" : "pt-8")}>
+      <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
 
         <section aria-labelledby="ped-art">
@@ -433,15 +532,20 @@ export function PanelPedidosDetalle({
                         etiqueta={`Cantidad de ${l.name}`} deshabilitado={deshabilitado}
                         onCambio={(n) => cambiarCantidad(l.id, n)}
                       />
-                      <button
-                        type="button"
-                        aria-label={detalle.lines.length === 1 ? `Quitar ${l.name} (el pedido necesita al menos un artículo)` : `Quitar ${l.name}`}
-                        disabled={deshabilitado || detalle.lines.length === 1}
-                        onClick={() => void quitar(l)}
-                        className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full border border-input text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40")}
-                      >
-                        <X className="h-4 w-4" aria-hidden />
-                      </button>
+                      <Tooltip texto={`Quitar ${l.name}`}>
+                        {(d) => (
+                          <button
+                            type="button"
+                            aria-label={detalle.lines.length === 1 ? `Quitar ${l.name} (el pedido necesita al menos un artículo)` : `Quitar ${l.name}`}
+                            aria-describedby={d}
+                            disabled={deshabilitado || detalle.lines.length === 1}
+                            onClick={() => void quitar(l)}
+                            className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full border border-input text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40")}
+                          >
+                            <X className="h-4 w-4" aria-hidden />
+                          </button>
+                        )}
+                      </Tooltip>
                     </div>
                   ) : (
                     <p className="text-xs text-text-2">{l.quantity} {l.unit}</p>
@@ -460,7 +564,7 @@ export function PanelPedidosDetalle({
               <div className="text-center"><EnlaceInventario /></div>
             </>
           ) : (
-            <p className="mt-2 flex items-start gap-1.5 text-xs text-text-3"><Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />{TEXTO_SOLO_LECTURA}</p>
+            <p className="mt-2 flex items-start gap-1.5 text-xs text-text-3"><Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />{textoSoloLectura(estado)}</p>
           )}
         </section>
 
@@ -497,7 +601,7 @@ export function PanelPedidosDetalle({
                 )}
                 <label className="block text-xs font-semibold text-text-2">
                   Nota del pedido
-                  <Textarea rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
+                  <Textarea id={`ped-nota-${id}`} rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
                 </label>
                 {tipo === "domicilio" && !direccion.trim() && (
                   <p className="text-xs text-warning-text">Escribe la dirección para entregar a domicilio.</p>
@@ -505,7 +609,8 @@ export function PanelPedidosDetalle({
                 {estado !== "borrador" && (
                   <p className="text-xs text-text-3">Se registra el cambio en la conversación.</p>
                 )}
-                <Button className="h-11" disabled={!puedeGuardar} onClick={() => void guardarDireccionNota()}>
+                {errorEdicion && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>}
+                <Button variant={esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? "outline" : "default"} className="h-11" disabled={!puedeGuardar || guardandoYPreparando} onClick={() => void guardarDireccionNota()}>
                   {ocupado && accionEnCurso === null ? "Guardando…" : "Guardar cambios"}
                 </Button>
               </>
@@ -514,6 +619,8 @@ export function PanelPedidosDetalle({
         </SeccionPlegable>
 
         <SeccionPlegable
+          secundaria
+          resumenSoloPlegada
           titulo="Cambios del pedido"
           icono={<History className="h-4 w-4" />}
           resumen={ultimo ? `Último: ${ultimo.texto}` : undefined}
@@ -543,14 +650,31 @@ export function PanelPedidosDetalle({
             <p className="truncate text-xs text-text-3">{metaDeLineas(detalle.lines)}</p>
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
-            <Button className="h-11 px-5" disabled={deshabilitado} onClick={() => void ejecutar(acciones.primaria)}>
-              {acciones.primaria === "reabrir" && <RotateCcw className="h-4 w-4" aria-hidden />}
-              {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
-            </Button>
-            {acciones.secundaria && (
-              <Button variant="ghost" className="h-11" disabled={deshabilitado} onClick={() => void ejecutar(acciones.secundaria!)}>
-                {etiquetaAccion(acciones.secundaria, false)}
+            {esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
+              <Button className="h-11 px-5" disabled={deshabilitado || !puedeGuardar || guardandoYPreparando} onClick={() => void guardarYPreparar()}>
+                {guardandoYPreparando ? ETIQUETA_GUARDANDO_Y_PREPARANDO : ETIQUETA_GUARDAR_Y_PREPARAR}
               </Button>
+            ) : (
+              <Button className="h-11 px-5" disabled={deshabilitado} onClick={() => void ejecutar(acciones.primaria)}>
+                {acciones.primaria === "reabrir" && <RotateCcw className="h-4 w-4" aria-hidden />}
+                {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
+              </Button>
+            )}
+            {acciones.secundaria && (
+              acciones.secundaria === "volver_borrador" ? (
+                <Tooltip texto={DIALOGO_VOLVER_BORRADOR.pista}>
+                  {(d) => (
+                    <Button variant="ghost" className="h-11" aria-describedby={d} disabled={deshabilitado} onClick={() => void ejecutar("volver_borrador")}>
+                      <Undo2 className="h-4 w-4" aria-hidden />
+                      {etiquetaAccion("volver_borrador", false)}
+                    </Button>
+                  )}
+                </Tooltip>
+              ) : (
+                <Button variant="ghost" className="h-11" disabled={deshabilitado} onClick={() => void ejecutar(acciones.secundaria!)}>
+                  {etiquetaAccion(acciones.secundaria, false)}
+                </Button>
+              )
             )}
           </div>
         </div>
@@ -564,6 +688,7 @@ export function PanelPedidosDetalle({
       {pendiente === "cancelado" && (
         <ConfirmDialog titulo="¿Cancelar el pedido?" etiquetaConfirmar="Cancelar pedido" destructivo ocupado={ocupado} etiquetaOcupado={ETIQUETA_ACCION_EN_CURSO.cancelar}
           onCancelar={() => setPendiente(null)} onConfirmar={() => void confirmarPendiente()}>
+          <p className="mb-2 font-mono font-semibold [overflow-wrap:anywhere]">{folio}</p>
           <p>Si el pedido ya estaba confirmado, el inventario se repone. Podrás deshacerlo unos segundos después o reabrirlo como borrador más tarde.</p>
         </ConfirmDialog>
       )}
@@ -571,6 +696,12 @@ export function PanelPedidosDetalle({
         <ConfirmDialog titulo="¿Reabrir como borrador?" etiquetaConfirmar="Reabrir como borrador" ocupado={ocupado} etiquetaOcupado={ETIQUETA_ACCION_EN_CURSO.reabrir}
           onCancelar={() => setPendiente(null)} onConfirmar={() => void confirmarPendiente()}>
           <p>El pedido vuelve a borrador sin tocar el inventario. Al confirmarlo otra vez se descontará de nuevo, si hay existencias.</p>
+        </ConfirmDialog>
+      )}
+      {pendiente === "volver_borrador" && (
+        <ConfirmDialog titulo={DIALOGO_VOLVER_BORRADOR.titulo} etiquetaConfirmar={DIALOGO_VOLVER_BORRADOR.confirmar} ocupado={ocupado} etiquetaOcupado={DIALOGO_VOLVER_BORRADOR.ocupado}
+          onCancelar={() => setPendiente(null)} onConfirmar={() => void confirmarPendiente()}>
+          <p>{DIALOGO_VOLVER_BORRADOR.texto}</p>
         </ConfirmDialog>
       )}
       {quitado && (

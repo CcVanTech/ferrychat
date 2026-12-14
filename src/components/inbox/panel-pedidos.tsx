@@ -2,18 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  avisoRepetir, filtrosPorDefecto, guardarFiltrosTexto, leerFiltros, lineasParaRepetir,
+  filtrosPorDefecto, guardarFiltrosTexto, leerFiltros,
   folioPedido, idAperturaDirecta, type FiltrosPedidos, type FiltroHistorial,
 } from "@/lib/pedidos-ui";
-import { DEFAULT_CURRENCY } from "@/lib/money";
+import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
+import { Button } from "@/components/ui/button";
 import { PanelPedidosLista } from "./panel-pedidos-lista";
 import { PanelPedidosDetalle } from "./panel-pedidos-detalle";
 import { PanelPedidosHistorial, TAMANO_PAGINA_HISTORIAL } from "./panel-pedidos-historial";
 import { PanelPedidosNuevo } from "./panel-pedidos-nuevo";
-import { leerError, type ArticuloPedidoDto, type PedidoPanelDto } from "./panel-pedidos-partes";
+import { repetirPedido } from "@/components/orders/repetir-pedido";
+import type { RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
+import type { ArticuloPedidoDto, PedidoPanelDto } from "./panel-pedidos-partes";
 
 const CLAVE_FILTROS = "panel-pedidos-filtros";
-const TEXTO_PRUEBA = "Las conversaciones de prueba no crean pedidos.";
 
 type Vista =
   | { tipo: "lista" }
@@ -27,16 +29,22 @@ type Vista =
  * panel (así comparte la relectura por eventos); aquí se pide recargarla.
  */
 export function PanelPedidos({
-  contactId, conversationId, pedidos, cargado, onRecargar, moneda, puedeCrear = true, solicitud,
+  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto,
 }: {
   contactId: string;
-  conversationId: string;
+  /**
+   * Conversación a la que se liga el pedido (Bandeja). Ausente en Pedidos y
+   * Contactos: ahí el pedido nace sin chat, aunque el contacto tenga uno.
+   */
+  conversationId?: string;
   /** Moneda de la organización (la que usa el servidor al crear el borrador). */
   moneda?: string | null;
   /** false en una conversación de prueba: no se ofrece «Nuevo pedido». */
   puedeCrear?: boolean;
   /** Pide abrir un pedido (`id`) o la lista (`id: null`); `n` crece con cada petición. */
   solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null;
+  /** Registro del pedido abierto para el menú ⋮ del panel (null al cerrarse o dejar de ser cancelable). */
+  onPedidoAbierto?: (r: RegistroPedidoAbierto | null) => void;
   pedidos: PedidoPanelDto[];
   cargado: boolean;
   onRecargar: () => Promise<void> | void;
@@ -87,39 +95,27 @@ export function PanelPedidos({
   /** Cualquier cambio de vista hecho por la persona frena la apertura directa. */
   function ir(v: Vista) { navegado.current = true; setVista(v); }
 
-  /** Siempre fresco: un artículo editado o agotado en otra pantalla no queda viejo. */
-  const cargarCatalogo = useCallback(async (): Promise<ArticuloPedidoDto[] | null> => {
-    const r = await fetch("/api/inventory").catch(() => null);
-    if (!r?.ok) return null;
-    const data = await r.json() as { items: ArticuloPedidoDto[] };
-    return data.items.filter((i) => i.active);
-  }, []);
+  // Una sola carga del catálogo por montaje del panel: se descarta al montar
+  // (un artículo editado en otra pantalla no llega viejo) y vale 60 s o hasta
+  // que un pedido cambie. Las vistas que la piden a la vez comparten la petición.
+  useEffect(() => { cacheCatalogoPedidos.invalidar(); }, []);
+  const cargarCatalogo = useCallback(
+    (): Promise<ArticuloPedidoDto[] | null> => cacheCatalogoPedidos.obtener(), []);
+
+  /** Un pedido cambió: el stock pudo moverse, así que el catálogo vuelve a pedirse. */
+  const onRecargar = useCallback(async () => {
+    cacheCatalogoPedidos.invalidar();
+    await onRecargarLista();
+  }, [onRecargarLista]);
 
   async function repetir(id: string) {
     setRepitiendo(true); setAviso("");
     try {
-      const [rd, catalogo] = await Promise.all([
-        fetch(`/api/orders/${encodeURIComponent(id)}`).catch(() => null),
-        cargarCatalogo(),
-      ]);
-      if (!rd?.ok || !catalogo) { setAviso("No se pudo repetir el pedido. Vuelve a intentar."); return; }
-      const { lines } = await rd.json() as { lines: { inventoryItemId: string; name: string; quantity: number }[] };
-      const r = lineasParaRepetir(lines, catalogo.map((a) => ({ id: a.id, name: a.name, stock: a.stock, active: a.active })));
-      if (r.lines.length === 0) { setAviso(avisoRepetir(r) || "No hay artículos disponibles para repetir."); return; }
-      const rc = await fetch("/api/orders", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ contactId, conversationId, lines: r.lines }),
-      }).catch(() => null);
-      if (!rc?.ok) {
-        const { code } = await leerError(rc);
-        setAviso(code === "sandbox_violation" ? TEXTO_PRUEBA : "No se pudo crear el borrador. Vuelve a intentar.");
-        return;
-      }
-      const { order } = await rc.json() as { order: { id: string } };
-      const extra = avisoRepetir(r);
-      setAviso(`Borrador ${folioPedido(order.id)} creado${extra ? `. ${extra}` : "."}`);
+      const r = await repetirPedido({ id, contactId, conversationId, cargarCatalogo });
+      setAviso(r.aviso);
+      if (!r.ok) return;
       await onRecargar();
-      ir({ tipo: "detalle", id: order.id, origen: "lista" });
+      ir({ tipo: "detalle", id: r.id, origen: "lista" });
     } finally {
       setRepitiendo(false);
     }
@@ -147,6 +143,9 @@ export function PanelPedidos({
   }
 
   const irLista = () => { setAviso(""); ir({ tipo: "lista" }); };
+  // La moneda sale de la organización (la que el servidor usa al guardar), o del
+  // último pedido; nunca se inventa una: sin ella no se ofrece el formulario.
+  const monedaNuevo = moneda ?? pedidos[0]?.currency ?? null;
 
   // Columna de altura completa: el detalle fija su cabecera y su pie y desplaza
   // solo el medio; el resto de vistas se desplazan enteras en su contenedor.
@@ -175,10 +174,19 @@ export function PanelPedidos({
         />
       )}
       </div>}
-      {vista.tipo === "nuevo" && puedeCrear && (
+      {vista.tipo === "nuevo" && puedeCrear && !cargado && (
+        <p role="status" className="px-4 py-6 text-sm text-text-3">Cargando pedidos…</p>
+      )}
+      {vista.tipo === "nuevo" && puedeCrear && cargado && !monedaNuevo && (
+        <div className="px-4 py-6 text-sm text-text-2">
+          <p role="alert">No se pudo determinar la moneda del negocio. Recarga la página e intenta de nuevo.</p>
+          <Button variant="outline" className="mt-3 h-11" onClick={irLista}>Volver a la lista</Button>
+        </div>
+      )}
+      {vista.tipo === "nuevo" && puedeCrear && cargado && monedaNuevo && (
         <PanelPedidosNuevo
           contactId={contactId} conversationId={conversationId} cargarCatalogo={cargarCatalogo}
-          moneda={moneda ?? pedidos[0]?.currency ?? DEFAULT_CURRENCY}
+          moneda={monedaNuevo}
           onCancelar={irLista}
           onCreado={async (id) => {
             setAviso(`Borrador creado: ${folioPedido(id)}`);
@@ -200,6 +208,7 @@ export function PanelPedidos({
           onRepetir={(id) => void repetir(id)}
           ocupadoGlobal={repitiendo}
           cargarCatalogo={cargarCatalogo}
+          onRegistroMenu={(r) => onPedidoAbierto?.(r ? { ...r, contactId } : null)}
         />
       )}
     </div>

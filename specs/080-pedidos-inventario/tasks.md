@@ -33,6 +33,17 @@
 - [x] Gates: `pnpm typecheck`, `pnpm lint`, `pnpm test` (1730) y `pnpm build`
   en verde.
 
+## Pedidos y Contactos (sin contrato ni esquema nuevos)
+
+- [x] Pedidos: «Nuevo pedido» (encabezado y vacío) → elegir/buscar o registrar
+  cliente en línea (reglas del alta manual) → mismo formulario de la Bandeja,
+  sin conversación; al guardar se refresca la lista y se abre el borrador.
+- [x] Pedidos: el cajón de detalle usa el detalle editable de la Bandeja (sin
+  cabecera/pie duplicados; hash `#pedido=`, filtros y regreso intactos).
+- [x] Contactos (solo `PEDIDOS=on`): panel lateral Detalles / Pedidos y
+  «Nuevo pedido» con el contacto preseleccionado; sin conversación.
+- [x] Moneda: la del negocio (viaja en `GET /api/orders`), nunca una fija.
+
 ## Pendiente
 
 - [ ] E2E de navegador feliz/infeliz contra una instancia aislada con Postgres

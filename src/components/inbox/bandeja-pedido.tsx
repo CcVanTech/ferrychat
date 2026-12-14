@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { ChevronUp, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
   textoResumen, topeDeStock, totalesDeBandeja, type ArticuloCatalogo, type Renglon,
 } from "@/lib/pedidos-catalogo";
@@ -20,15 +21,23 @@ export function CantidadCompacta({
   const enTope = max !== undefined && valor >= max;
   return (
     <div className="inline-flex items-center gap-2">
-      <button type="button" className={cn(BOTON_RED, AREA)} aria-label={`Quitar uno: ${nombre}`}
-        disabled={deshabilitado || valor <= 1} onClick={() => onCambio(valor - 1)}>
-        <Minus className="h-4 w-4" aria-hidden />
-      </button>
+      <Tooltip texto={`Quitar uno: ${nombre}`} alinear="inicio">
+        {(d) => (
+          <button type="button" className={cn(BOTON_RED, AREA)} aria-label={`Quitar uno: ${nombre}`} aria-describedby={d}
+            disabled={deshabilitado || valor <= 1} onClick={() => onCambio(valor - 1)}>
+            <Minus className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+      </Tooltip>
       <span aria-live="polite" className="min-w-6 text-center text-sm font-semibold tabular-nums"><span className="sr-only">Cantidad de {nombre}: </span>{valor}</span>
-      <button type="button" className={cn(BOTON_RED, AREA)} aria-label={`Agregar uno: ${nombre}`}
-        disabled={deshabilitado || enTope} onClick={() => onCambio(valor + 1)}>
-        <Plus className="h-4 w-4" aria-hidden />
-      </button>
+      <Tooltip texto={`Agregar uno: ${nombre}`} alinear="inicio">
+        {(d) => (
+          <button type="button" className={cn(BOTON_RED, AREA)} aria-label={`Agregar uno: ${nombre}`} aria-describedby={d}
+            disabled={deshabilitado || enTope} onClick={() => onCambio(valor + 1)}>
+            <Plus className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+      </Tooltip>
     </div>
   );
 }
@@ -52,10 +61,14 @@ export function RenglonBandeja({
     <li className="space-y-1 border-t py-2 first:border-t-0">
       <div className="flex items-start justify-between gap-2">
         <p className="line-clamp-2 min-w-0 break-words text-sm font-medium">{nombre}</p>
-        <button type="button" aria-label={`Quitar ${nombre} del pedido`} disabled={deshabilitado} onClick={onQuitar}
-          className={cn(BOTON_RED, AREA, "text-text-2")}>
-          <X className="h-4 w-4" aria-hidden />
-        </button>
+        <Tooltip texto={`Quitar ${nombre} del pedido`}>
+          {(d) => (
+            <button type="button" aria-label={`Quitar ${nombre} del pedido`} aria-describedby={d} disabled={deshabilitado} onClick={onQuitar}
+              className={cn(BOTON_RED, AREA, "text-text-2")}>
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </Tooltip>
       </div>
       <div className="flex items-center justify-between gap-2">
         <CantidadCompacta valor={renglon.quantity} max={tope} nombre={nombre} onCambio={onCantidad} deshabilitado={deshabilitado} />

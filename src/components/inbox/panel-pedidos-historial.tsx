@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { FilaExpandible } from "@/components/ui/fila-expandible";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import {
@@ -76,14 +77,19 @@ export function PanelPedidosHistorial({
   return (
     <div>
       <div className="flex items-center gap-1 px-2 py-2">
-        <button
-          type="button"
-          onClick={onVolver}
-          aria-label="Cerrar historial y volver a la lista de pedidos"
-          className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-        </button>
+        <Tooltip texto="Cerrar historial y volver a la lista de pedidos" alinear="inicio">
+          {(d) => (
+            <button
+              type="button"
+              onClick={onVolver}
+              aria-label="Cerrar historial y volver a la lista de pedidos"
+              aria-describedby={d}
+              className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </Tooltip>
         <h3 id="historial-pedidos" tabIndex={-1} className="text-sm font-bold tracking-tight">Historial de pedidos ({conteos.todos})</h3>
       </div>
       {conteos.todos > 0 && (

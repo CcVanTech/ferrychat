@@ -12,15 +12,30 @@ import { cn } from "@/lib/utils";
  * scroll o cuando `oculto` es true (p. ej. con su menú abierto).
  */
 
-const RETRASO_MS = 400;
+export const RETRASO_HOVER_MS = 400;
+export const RETRASO_FOCO_MS = 0;
+
+/** Retardo según el origen: el foco de teclado es inmediato; el cursor espera. */
+export function retrasoTooltip(origen: "hover" | "foco"): number {
+  return origen === "foco" ? RETRASO_FOCO_MS : RETRASO_HOVER_MS;
+}
+
+/** El hover solo cuenta con puntero fino que pueda pasar el cursor: en táctil no se depende de él. */
+export function hoverDisponible(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+}
 
 export function Tooltip({
   texto,
   oculto = false,
+  alinear = "fin",
   children,
 }: {
   texto: string;
   oculto?: boolean;
+  /** «fin»: el tooltip termina en el borde derecho del control; «inicio»: empieza en el izquierdo. */
+  alinear?: "inicio" | "fin";
   /** Recibe el id del tooltip para `aria-describedby` del control. */
   children: (describedBy: string) => ReactNode;
 }) {
@@ -29,7 +44,7 @@ export function Tooltip({
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [montado, setMontado] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [pos, setPos] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
+  const [pos, setPos] = useState<{ top: number; right?: number; left?: number }>({ top: 0, right: 0 });
 
   useEffect(() => { setMontado(true); }, []);
 
@@ -39,14 +54,17 @@ export function Tooltip({
     setVisible(false);
   }
 
-  function mostrar() {
+  function mostrar(origen: "hover" | "foco") {
+    if (origen === "hover" && !hoverDisponible()) return;
     if (temporizador.current) clearTimeout(temporizador.current);
     temporizador.current = setTimeout(() => {
       const r = envoltorio.current?.getBoundingClientRect();
       if (!r) return;
-      setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
+      setPos(alinear === "inicio"
+        ? { top: r.bottom + 6, left: Math.max(8, r.left) }
+        : { top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
       setVisible(true);
-    }, RETRASO_MS);
+    }, retrasoTooltip(origen));
   }
 
   useEffect(() => {
@@ -69,9 +87,9 @@ export function Tooltip({
     <span
       ref={envoltorio}
       className="inline-flex"
-      onMouseEnter={mostrar}
+      onMouseEnter={() => mostrar("hover")}
       onMouseLeave={ocultar}
-      onFocus={(e) => { if (e.target.matches(":focus-visible")) mostrar(); }}
+      onFocus={(e) => { if (e.target.matches(":focus-visible")) mostrar("foco"); }}
       onBlur={ocultar}
       onPointerDown={ocultar}
     >
@@ -80,9 +98,9 @@ export function Tooltip({
         <span
           id={id}
           role="tooltip"
-          style={{ top: pos.top, right: pos.right }}
+          style={{ top: pos.top, right: pos.right, left: pos.left }}
           className={cn(
-            "pointer-events-none fixed z-[90] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[12px] font-medium text-background shadow-pop transition-opacity duration-100 motion-reduce:transition-none",
+            "pointer-events-none fixed z-[90] max-w-[calc(100vw-1rem)] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[12px] font-medium text-background shadow-pop transition-opacity duration-100 motion-reduce:transition-none",
             visible && !oculto ? "opacity-100" : "opacity-0"
           )}
         >

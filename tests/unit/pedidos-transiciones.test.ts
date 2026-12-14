@@ -13,9 +13,10 @@ describe("transiciones de pedido", () => {
     }
   });
 
-  it("reabrir como borrador solo es válido desde cancelado", () => {
+  it("a borrador solo se vuelve desde confirmado (reversión) o cancelado (reapertura)", () => {
+    expect(puedeTransicionar("confirmado", "borrador")).toBe(true);
     expect(puedeTransicionar("cancelado", "borrador")).toBe(true);
-    for (const e of ESTADOS.filter((s) => s !== "cancelado")) {
+    for (const e of ["borrador", "preparando", "entregado"] as const) {
       expect(puedeTransicionar(e, "borrador")).toBe(false);
     }
   });

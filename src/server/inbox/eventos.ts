@@ -116,6 +116,7 @@ async function eventosDePedidos(organizationId: string, conversationId: string):
     .select({
       id: schema.orderStatusEvent.id,
       orderId: schema.orderStatusEvent.orderId,
+      estadoAnterior: schema.orderStatusEvent.fromStatus,
       estado: schema.orderStatusEvent.toStatus,
       occurredAt: schema.orderStatusEvent.occurredAt,
       actorNombre: schema.user.name,
@@ -137,7 +138,10 @@ async function eventosDePedidos(organizationId: string, conversationId: string):
     out.push({
       id: f.id,
       tipo: "pedido",
-      texto: textoEventoPedido({ folio: folioPedido(f.orderId), estado: f.estado, actorNombre: f.actorNombre }),
+      texto: textoEventoPedido({
+        folio: folioPedido(f.orderId), estado: f.estado,
+        estadoAnterior: f.estadoAnterior, actorNombre: f.actorNombre,
+      }),
       createdAt: f.occurredAt.toISOString(),
     });
   }

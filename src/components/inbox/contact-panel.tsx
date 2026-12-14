@@ -6,8 +6,10 @@ import { cacheEtapas } from "@/lib/cache-datos";
 import { decidirRelectura } from "@/lib/relectura-panel";
 import Link from "next/link";
 import {
+  Ban,
   Bot,
   Cable,
+  ClipboardList,
   ChevronRight,
   History,
   Inbox,
@@ -39,6 +41,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { Pestanas } from "@/components/ui/pestanas";
+import { Tooltip } from "@/components/ui/tooltip";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
@@ -46,7 +49,9 @@ import { resumenNotas } from "@/lib/resumen-panel";
 import { PanelPedidos } from "./panel-pedidos";
 import { PedidosActuales } from "./pedidos-actuales";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
-import { hayBorrador, leerPestana, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
+import { alcanceMenu, registroVigente, type RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
+import { RUTA_TODOS_LOS_PEDIDOS, hayBorrador, leerPestana, pedidosActuales, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
+import { cachePedidosDe, debeReleerPorEvento } from "@/lib/cache-pedidos";
 
 const CLAVE_PESTANA = "panel-contacto-pestana";
 
@@ -110,6 +115,7 @@ export function ContactPanel({
   // contacto no se asoman los del anterior mientras llegan los nuevos.
   const [ordersState, setOrdersState] = useState<{ contactId: string; list: PedidoPanelDto[]; currency: string | null } | null>(null);
   const [pestana, setPestana] = useState<PestanaPanel>("detalles");
+const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>(null);
   // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
   const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null>(null);
 
@@ -133,11 +139,19 @@ export function ContactPanel({
   }
   const ordersCargados = ordersState?.contactId === contactId;
 
-  const loadOrders = useCallback(async () => {
+  // Lecturas de la lista: numeradas para que una respuesta vieja nunca pise a
+  // una más nueva; `fresco` descarta la caché (tras escribir o por un evento).
+  const secPedidos = useRef({ pedida: 0, aplicada: 0 });
+  const ultimaCargaPedidos = useRef<number | null>(null);
+  const loadOrders = useCallback(async (fresco = true) => {
     if (!pedidos) return;
-    const response = await fetch(`/api/orders?contactId=${encodeURIComponent(contactId)}`).catch(() => null);
-    if (!response?.ok) return;
-    const data = await response.json() as { orders: PedidoPanelDto[]; currency?: string };
+    const numero = ++secPedidos.current.pedida;
+    const cache = cachePedidosDe(contactId);
+    if (fresco) cache.invalidar();
+    const data = await cache.obtener();
+    if (!data || numero < secPedidos.current.aplicada) return;
+    secPedidos.current.aplicada = numero;
+    ultimaCargaPedidos.current = Date.now();
     setOrdersState({ contactId, list: data.orders, currency: data.currency ?? null });
   }, [contactId, pedidos]);
 
@@ -226,7 +240,21 @@ export function ContactPanel({
     if (d.releer) void refreshLive();
   }, [refreshKey, notesLoaded, refreshLive]);
 
-  useEffect(() => { void loadOrders(); }, [loadOrders, refreshKey]);
+  // Carga inicial por contacto (con caché y promesa compartida)…
+  useEffect(() => { void loadOrders(false); }, [loadOrders]);
+  // …y después solo un evento SSE la repite, acotado por tiempo: el bus no
+  // distingue eventos de pedido. Las escrituras propias releen por `onRecargar`.
+  const claveEventoPedidos = useRef(refreshKey);
+  useEffect(() => {
+    if (claveEventoPedidos.current === refreshKey) return;
+    claveEventoPedidos.current = refreshKey;
+    if (debeReleerPorEvento({
+      habilitado: pedidos, ultimaCarga: ultimaCargaPedidos.current, ahora: Date.now(),
+      hayEnCurso: pedidosActuales(ordersState?.contactId === contactId ? ordersState.list : []).length > 0,
+    })) void loadOrders(true);
+    // `ordersState` se lee solo para decidir; no debe disparar este efecto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   async function moveToStage(stageId: string) {
     if (!leadId || stageId === currentStageId) return;
@@ -554,6 +582,28 @@ export function ContactPanel({
       onSelect: () => abrirPedidos(null, true),
     });
   }
+  if (pedidos) {
+    accionesMenu.push({
+      clave: "ver-todos-pedidos",
+      etiqueta: "Ver todos los pedidos",
+      icono: <ClipboardList className="h-4 w-4 text-text-3" />,
+      href: RUTA_TODOS_LOS_PEDIDOS,
+    });
+  }
+  // Pedido abierto en la pestaña Pedidos: su propio grupo, solo mientras vale.
+  const pedidoVigente = registroVigente(pedidoAbierto, contactId, pestana);
+  if (pedidoVigente) {
+    accionesMenu.push({
+      clave: "cancelar-pedido",
+      etiqueta: "Cancelar pedido…",
+      icono: <Ban className="h-4 w-4" />,
+      grupo: `Pedido ${pedidoVigente.folio}`,
+      deshabilitada: pedidoVigente.deshabilitado,
+      onSelect: pedidoVigente.onCancelar,
+      destructiva: true,
+    });
+  }
+  const alcance = alcanceMenu(contactId, pestana, pedidoVigente);
   if (onDeleteConversation) {
     accionesMenu.push({
       clave: "eliminar",
@@ -565,13 +615,18 @@ export function ContactPanel({
   }
 
   const botonOcultar = (
-    <button
-      onClick={onClose}
-      aria-label="Ocultar panel"
-      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-3 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
-    </button>
+    <Tooltip texto="Ocultar panel">
+      {(d) => (
+        <button
+          onClick={onClose}
+          aria-label="Ocultar panel"
+          aria-describedby={d}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-3 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRight className="h-4 w-4" strokeWidth={1.7} aria-hidden />
+        </button>
+      )}
+    </Tooltip>
   );
 
   return (
@@ -588,17 +643,21 @@ export function ContactPanel({
           acciones={
             <>
               {!conversation.isTest && (
-                <button
-                  type="button"
-                  aria-label="Nuevo pedido"
-                  title="Nuevo pedido"
-                  onClick={() => abrirPedidos(null, false, true)}
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-text transition-colors hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
-                </button>
+                <Tooltip texto="Nuevo pedido">
+                  {(d) => (
+                    <button
+                      type="button"
+                      aria-label="Nuevo pedido"
+                      aria-describedby={d}
+                      onClick={() => abrirPedidos(null, false, true)}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-text transition-colors hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    </button>
+                  )}
+                </Tooltip>
               )}
-              <MenuMasPanel acciones={accionesMenu} />
+              <MenuMasPanel acciones={accionesMenu} alcance={alcance} />
               {botonOcultar}
             </>
           }
@@ -615,10 +674,11 @@ export function ContactPanel({
                   conversationId={conversation.id}
                   pedidos={orders}
                   cargado={ordersCargados}
-                  onRecargar={loadOrders}
+                  onRecargar={() => loadOrders(true)}
                   moneda={moneda}
                   puedeCrear={!conversation.isTest}
                   solicitud={solicitud}
+                  onPedidoAbierto={setPedidoAbierto}
                 />
               ),
             },
@@ -630,7 +690,7 @@ export function ContactPanel({
           <header className="relative z-30 flex shrink-0 items-center justify-between border-b bg-background py-0.5 pl-4 pr-1.5 max-xl:bg-popover">
             <h3 className="kicker text-text-2">Detalles</h3>
             <div className="flex items-center">
-              <MenuMasPanel acciones={accionesMenu} />
+              <MenuMasPanel acciones={accionesMenu} alcance={alcance} />
               {botonOcultar}
             </div>
           </header>

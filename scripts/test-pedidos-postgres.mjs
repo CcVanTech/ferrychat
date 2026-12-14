@@ -5,13 +5,14 @@
  *
  * Un solo arnés, varias suites, elegidas con `--suite`:
  *   orders       concurrencia, idempotencia, rollback, cancelación, entrega,
- *                reapertura y aislamiento por organización
+ *                vuelta a borrador, reapertura y aislamiento por organización
  *   movimientos  paginación numerada (offset), empates y filtros
  *   import       vista previa, importación CSV, respaldos y exportación
  *   categorias   081: categorías, cascada de organización, FK y borrado con reasignación
  *   imagenes     081: fotos de artículo (asset, archivo, reemplazo, borrado y barrida)
  *   apariencia   081 (F3b): ícono, ajuste y fondo por artículo (defaults, validación, aislamiento)
  *   renombrar    081 (F3c): nombre y SKU editables (unicidad por organización, historial intacto)
+ *   panel       contratos de las rutas, concurrencia del panel y seed de ferretería
  *   all          todas, en ese orden (default)
  *
  * Uso:
@@ -24,6 +25,7 @@
  * datos no debe apuntar por accidente a la base de desarrollo.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -35,13 +37,14 @@ import * as schema from "../src/lib/db/schema.ts";
 import { newId } from "../src/lib/db/ids.ts";
 
 const SUITES = {
-  orders: "Pedidos: concurrencia, idempotencia, rollback, cancelación, entrega y reapertura",
+  orders: "Pedidos: concurrencia, idempotencia, rollback, cancelación, entrega, vuelta a borrador y reapertura",
   movimientos: "Movimientos: paginación numerada, empates y filtros",
   import: "Inventario: importación CSV, respaldos y exportación",
   categorias: "Categorías (081): cascada, FK sin reasignar, borrado atómico y unicidad",
   imagenes: "Fotos de artículo (081): subir, reemplazar, quitar, borrar artículo y barrida de eliminar.ts",
   apariencia: "Apariencia de artículo (081 F3b): ícono, ajuste y fondo — defaults, validación y aislamiento",
   renombrar: "Renombrar artículo (081 F3c): nombre y SKU únicos por organización, snapshots de pedidos y movimientos",
+  panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
 };
 
 const argv = process.argv.slice(2);
@@ -231,22 +234,24 @@ async function suiteOrders() {
       ok: false, reason: "invalid_state",
     });
 
-    // Reabrir como borrador: solo desde cancelado, sin tocar stock, con historial.
+    // Reabrir como borrador: la acción desde cancelado no toca stock y guarda el historial.
     const stockOf = async () => (await db.select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, inStock)))[0].stock;
-    assert.deepEqual(await servicio.reopenOrder({ organizationId: org1, orderId: delivered.id, actorUserId: actorId }), {
+    const reabrir = (orderId, organizationId = org1) =>
+      servicio.pasarABorrador({ organizationId, orderId, actorUserId: actorId, desde: "cancelado" });
+    assert.deepEqual(await reabrir(delivered.id), {
       ok: false, reason: "invalid_state",
     }, "un entregado no se reabre");
-    assert.deepEqual(await servicio.reopenOrder({ organizationId: org1, orderId: "no-existe", actorUserId: actorId }), {
+    assert.deepEqual(await reabrir("no-existe"), {
       ok: false, reason: "not_found",
     });
-    assert.deepEqual(await servicio.reopenOrder({ organizationId: org2, orderId: cancellable.id, actorUserId: actorId }), {
+    assert.deepEqual(await reabrir(cancellable.id, org2), {
       ok: false, reason: "not_found",
     }, "otro negocio no reabre");
     const reopenable = await order([{ inventoryItemId: inStock, quantity: 1 }]);
     assert.ok(reopenable);
-    assert.equal((await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).ok, false, "un borrador no se reabre");
+    assert.equal((await reabrir(reopenable.id)).ok, false, "un borrador no se reabre");
     await servicio.confirmOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId });
-    assert.equal((await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).ok, false, "un confirmado no se reabre");
+    assert.equal((await reabrir(reopenable.id)).ok, false, "un confirmado no se reabre");
     const before = await stockOf();
     await servicio.cancelOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId });
     const afterCancel = await stockOf();
@@ -254,11 +259,11 @@ async function suiteOrders() {
     const movementCount = async () =>
       (await db.select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, reopenable.id))).length;
     const movementsBefore = await movementCount();
-    assert.deepEqual(await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId }),
+    assert.deepEqual(await servicio.pasarABorrador({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId }),
       { ok: true, orderId: reopenable.id, changed: true });
     assert.equal(await stockOf(), afterCancel, "reabrir no mueve stock");
     assert.equal(await movementCount(), movementsBefore, "reabrir no crea movimientos");
-    assert.equal((await servicio.reopenOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).ok, false, "reabrir dos veces falla");
+    assert.equal((await reabrir(reopenable.id)).ok, false, "reabrir dos veces falla");
     // Segundo ciclo: confirmar descuenta de nuevo y volver a cancelar repone sin chocar con las llaves previas.
     assert.equal((await servicio.confirmOrder({ organizationId: org1, orderId: reopenable.id, actorUserId: actorId })).changed, true);
     assert.equal(await stockOf(), afterCancel - 1, "confirmar tras reabrir vuelve a descontar");
@@ -326,6 +331,95 @@ async function suiteOrders() {
     assert.deepEqual(kinds, ["direccion", "direccion", "direccion", "lineas", "nota", "nota", "tipo", "tipo", "tipo"]);
     assert.ok(eventos.every((e) => e.organizationId === org1 && e.actorUserId === actorId));
     assert.ok(!JSON.stringify(eventos).includes("Calle"), "el evento no guarda el texto (PII)");
+
+    // Volver a borrador conserva cantidades, anula el snapshot monetario y repone incluso lo inactivo.
+    const a = await item("REV-A", 7);
+    const b = await item("REV-B", 8);
+    const reversible = await order([{ inventoryItemId: b, quantity: 3 }, { inventoryItemId: a, quantity: 2 }]);
+    assert.ok(reversible);
+    const base = { organizationId: org1, orderId: reversible.id, actorUserId: actorId };
+    const volver = (orderId = reversible.id, organizationId = org1) =>
+      servicio.pasarABorrador({ ...base, organizationId, orderId, desde: "confirmado" });
+    const invalido = { ok: false, reason: "invalid_state" };
+    const exito = { ok: true, orderId: reversible.id, changed: true };
+    const filaReversible = async () => (await db.select().from(schema.customerOrder)
+      .where(eq(schema.customerOrder.id, reversible.id)))[0];
+    const stocks = async () => (await db.select({ stock: schema.inventoryItem.stock }).from(schema.inventoryItem)
+      .where(inArray(schema.inventoryItem.id, [a, b])).orderBy(asc(schema.inventoryItem.sku))).map((r) => r.stock);
+    const movimientos = () => db.select().from(schema.inventoryMovement)
+      .where(eq(schema.inventoryMovement.orderId, reversible.id));
+    const historia = () => db.select().from(schema.orderStatusEvent)
+      .where(eq(schema.orderStatusEvent.orderId, reversible.id)).orderBy(asc(schema.orderStatusEvent.occurredAt));
+
+    assert.deepEqual(await servicio.confirmOrder(base), exito);
+    assert.deepEqual(await volver(reversible.id, org2), { ok: false, reason: "not_found" });
+    assert.deepEqual(await volver(delivered.id), invalido);
+    assert.deepEqual(await volver(reopenable.id), invalido, "cancelado solo permite la acción Reabrir");
+    assert.deepEqual(await servicio.deleteInventoryItem({ organizationId: org1, itemId: b }), { status: "tiene_historial" });
+    await servicio.updateInventoryItem({ organizationId: org1, itemId: b, patch: { active: false } });
+    assert.deepEqual(await stocks(), [5, 5]);
+    // Una FK de actor que falla después de actualizar stock obliga a revertir todo.
+    await assert.rejects(() => servicio.pasarABorrador({ ...base, actorUserId: "actor-inexistente" }));
+    assert.deepEqual(await stocks(), [5, 5]);
+    assert.equal((await filaReversible()).status, "confirmado");
+    assert.equal((await movimientos()).length, 2);
+
+    const doble = await Promise.all([volver(), volver()]);
+    assert.equal(doble.filter((r) => r.ok && r.changed).length, 1);
+    assert.deepEqual(doble.find((r) => !r.ok), invalido);
+    assert.deepEqual(await stocks(), [7, 8]);
+    const borrador = await filaReversible();
+    assert.deepEqual([borrador.status, borrador.subtotalMinor, borrador.taxMinor, borrador.totalMinor, borrador.confirmedAt],
+      ["borrador", 0, 0, 0, null]);
+    const lineas = await db.select().from(schema.customerOrderLine).where(eq(schema.customerOrderLine.orderId, reversible.id));
+    assert.deepEqual(lineas.map((l) => [l.quantity, l.lineSubtotalMinor, l.lineTaxMinor]).sort(), [[2, 0, 0], [3, 0, 0]]);
+    const reposiciones = (await movimientos()).filter((m) => m.kind === "cancelacion");
+    assert.equal(reposiciones.length, 2);
+    assert.ok(reposiciones.every((m) => m.reason === `Vuelta a borrador ${reversible.id}` && m.actorUserId === actorId));
+    assert.deepEqual((await historia()).map((e) => [e.fromStatus, e.toStatus, e.actorUserId]),
+      [["borrador", "confirmado", actorId], ["confirmado", "borrador", actorId]]);
+
+    assert.deepEqual(await servicio.editOrder({ ...base, patch: {
+      deliveryType: "domicilio", deliveryAddress: "Nueva dirección", lines: [{ inventoryItemId: a, quantity: 1 }],
+    } }), exito);
+    assert.deepEqual(await servicio.confirmOrder(base), exito);
+    // Si confirma primero no hace nada; si confirma después, descuenta solo el nuevo ciclo.
+    const [vuelta, confirma] = await Promise.all([volver(), servicio.confirmOrder(base)]);
+    assert.deepEqual(vuelta, exito);
+    assert.ok(confirma.ok);
+    assert.deepEqual(await stocks(), confirma.changed ? [6, 8] : [7, 8]);
+    assert.equal((await filaReversible()).status, confirma.changed ? "confirmado" : "borrador");
+    assert.equal((await movimientos()).length, confirma.changed ? 7 : 6);
+    assert.deepEqual((await historia()).map((e) => e.toStatus), [
+      "confirmado", "borrador", "confirmado", "borrador", ...(confirma.changed ? ["confirmado"] : []),
+    ]);
+    if (!confirma.changed) assert.deepEqual(await servicio.confirmOrder(base), exito);
+
+    const [vueltaEnEdicion, edicion] = await Promise.all([
+      volver(), servicio.editOrder({ ...base, patch: { deliveryType: "retiro" } }),
+    ]);
+    assert.deepEqual(vueltaEnEdicion, exito);
+    assert.deepEqual(edicion, edicion.ok ? exito : { ok: false, reason: "field_locked" });
+    assert.equal((await filaReversible()).deliveryType, edicion.ok ? "retiro" : "domicilio");
+    assert.deepEqual(await stocks(), [7, 8]);
+
+    assert.deepEqual(await servicio.confirmOrder(base), exito);
+    const preparar = () => servicio.transitionOrder({ ...base, to: "preparando" });
+    const [preparado, vueltaEnPreparacion] = await Promise.all([preparar(), volver()]);
+    assert.deepEqual(preparado, preparado.ok ? exito : invalido);
+    assert.deepEqual(vueltaEnPreparacion, preparado.ok ? invalido : exito);
+    if (!preparado.ok) {
+      assert.deepEqual(await servicio.confirmOrder(base), exito);
+      assert.deepEqual(await preparar(), exito);
+    }
+    assert.deepEqual(await volver(), invalido);
+    assert.deepEqual(await stocks(), [6, 8], "preparando no repone stock");
+
+    // La creación ya bloquea el Laboratorio; tampoco se revierte si hubiera un vínculo anómalo.
+    const prueba = newId("conversation");
+    await db.insert(schema.conversation).values({ id: prueba, organizationId: org1, contactId, isTest: true });
+    await db.update(schema.customerOrder).set({ conversationId: prueba }).where(eq(schema.customerOrder.id, accepted.id));
+    assert.deepEqual(await volver(accepted.id), invalido);
   } finally {
     await db.delete(schema.inventoryMovement).where(inArray(schema.inventoryMovement.organizationId, [org1, org2])).catch(() => {});
     await db.delete(schema.organization).where(inArray(schema.organization.id, [org1, org2])).catch(() => {});
@@ -1146,7 +1240,18 @@ async function suiteRenombrar() {
 // ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar };
+function suitePanel() {
+  const resultado = spawnSync(process.execPath, [
+    "node_modules/vitest/vitest.mjs", "run", "--config", "tests/postgres/vitest.config.ts",
+  ], {
+    env: { ...process.env, ORDERS_TEST_DATABASE_URL: dbUrl, PEDIDOS: "on" },
+    stdio: "inherit",
+  });
+  if (resultado.error) throw resultado.error;
+  assert.equal(resultado.status, 0, `Vitest del panel: salida ${resultado.status}, señal ${resultado.signal}`);
+}
+
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, panel: suitePanel };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

@@ -9,7 +9,10 @@ import { tieneHistorial } from "@/server/orders/articulo-historial";
 import { descartarFotoDeArticulo } from "@/server/orders/imagen";
 import { aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { claveSku } from "@/lib/inventario-csv";
-import { PedidoEnPruebaError } from "@/server/orders/errores";
+import { DireccionRequeridaError, PedidoEnPruebaError } from "@/server/orders/errores";
+
+type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
+type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
 /** Artículo que faltó al confirmar: lo que hay y lo que el pedido pide. */
 export type ArticuloSinStock = { sku: string; name: string; disponible: number; pedido: number };
@@ -26,6 +29,11 @@ export type OrderResult =
 const cents = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const taxFor = (base: number, rateBps: number | null) =>
   rateBps === null ? 0 : Math.round((base * rateBps) / 10_000);
+
+// IDs ASCII: los bloqueos de FK al escribir renglones siguen el orden de confirmar/reponer.
+const ordenDeArticulos = () => sql`${schema.inventoryItem.id} collate "C"`;
+const porArticulo = (a: { inventoryItemId: string }, b: { inventoryItemId: string }) =>
+  a.inventoryItemId < b.inventoryItemId ? -1 : a.inventoryItemId > b.inventoryItemId ? 1 : 0;
 
 class OrderAbort extends Error {
   constructor(readonly result: OrderResult) {
@@ -64,8 +72,8 @@ export async function confirmOrder(input: {
       eq(schema.customerOrderLine.orderId, input.orderId)
     ));
     if (!lines.length) return { ok: false, reason: "empty_order" };
-    const ordered = [...lines].sort((a, b) => a.inventoryItemId.localeCompare(b.inventoryItemId));
-    // Ciclo: cuántas veces se confirmó antes (un reabierto vuelve a confirmarse).
+    const ordered = lines.sort(porArticulo);
+    // Ciclo: cuántas veces se confirmó antes de volver a borrador o reabrir.
     const [{ n: ciclo = 0 } = {}] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orderStatusEvent).where(scoped(
       schema.orderStatusEvent.organizationId, input.organizationId,
       and(eq(schema.orderStatusEvent.orderId, order.id), eq(schema.orderStatusEvent.toStatus, "confirmado"))
@@ -110,6 +118,7 @@ export async function confirmOrder(input: {
         inventoryItemId: item.id, orderId: order.id, kind: "confirmacion",
         quantityDelta: -line.quantity, stockAfter: item.stock, reason: `Pedido ${order.id}`,
         idempotencyKey: claveDeCiclo(`order:${order.id}:confirm:${item.id}`, ciclo), actorUserId: input.actorUserId,
+        createdAt: sql`clock_timestamp()`,
       });
     }
     const total = subtotal + tax;
@@ -127,7 +136,7 @@ export async function confirmOrder(input: {
     await tx.insert(schema.orderStatusEvent).values({
       id: newId("orderStatusEvent"), organizationId: input.organizationId,
       orderId: order.id, fromStatus: "borrador", toStatus: "confirmado",
-      actorUserId: input.actorUserId,
+      actorUserId: input.actorUserId, occurredAt: sql`clock_timestamp()`,
     });
     return { ok: true, orderId: order.id, changed: true };
     });
@@ -193,12 +202,12 @@ async function crearBorradorDePedido(input: {
     const items = await tx.select().from(schema.inventoryItem).where(scoped(
       schema.inventoryItem.organizationId, input.organizationId,
       inArray(schema.inventoryItem.id, ids)
-    ));
+    )).orderBy(ordenDeArticulos()).for("key share");
     if (items.length !== ids.length || items.some((item) => !item.active)) return null;
     // Sin tipo explícito, una dirección implica domicilio (compatibilidad con clientes previos).
     const direccion = input.deliveryAddress?.trim() || null;
     const deliveryType = input.deliveryType ?? (direccion ? "domicilio" : "retiro");
-    if (deliveryType === "domicilio" && !direccion) return null;
+    if (deliveryType === "domicilio" && !direccion) throw new DireccionRequeridaError();
     const orderId = newOrderId();
     await tx.insert(schema.customerOrder).values({
       id: orderId, organizationId: input.organizationId, contactId: input.contactId,
@@ -282,7 +291,7 @@ export async function editOrder(input: {
       if (!lines.length || ids.length !== lines.length) return { ok: false, reason: "invalid_lines" };
       const items = await tx.select().from(schema.inventoryItem).where(scoped(
         schema.inventoryItem.organizationId, input.organizationId, inArray(schema.inventoryItem.id, ids)
-      ));
+      )).orderBy(ordenDeArticulos()).for("key share");
       if (items.length !== ids.length || items.some((item) => !item.active)) return { ok: false, reason: "invalid_lines" };
       const actuales = await tx.select().from(schema.customerOrderLine).where(scoped(
         schema.customerOrderLine.organizationId, input.organizationId,
@@ -328,93 +337,105 @@ export async function transitionOrder(input: {
     )).limit(1).for("update");
     if (!order) return { ok: false, reason: "not_found" };
     if (order.status === input.to) return { ok: true, orderId: order.id, changed: false };
-    const expected = input.to === "preparando" ? "confirmado" : "preparando";
-    if (order.status !== expected) return { ok: false, reason: "invalid_state" };
+    if (!puedeTransicionar(order.status, input.to)) return { ok: false, reason: "invalid_state" };
     await tx.update(schema.customerOrder).set({ status: input.to, updatedAt: new Date() })
       .where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
     await tx.insert(schema.orderStatusEvent).values({
       id: newId("orderStatusEvent"), organizationId: input.organizationId,
       orderId: order.id, fromStatus: order.status, toStatus: input.to, actorUserId: input.actorUserId,
+      occurredAt: sql`clock_timestamp()`,
     });
     return { ok: true, orderId: order.id, changed: true };
   });
 }
 
-export async function cancelOrder(input: {
-  organizationId: string; orderId: string; actorUserId: string;
-}): Promise<OrderResult> {
-  return getDb().transaction(async (tx) => {
-    const rows = await tx.select().from(schema.customerOrder).where(scoped(
-      schema.customerOrder.organizationId, input.organizationId,
-      eq(schema.customerOrder.id, input.orderId)
-    )).limit(1).for("update");
-    const order = rows[0];
-    if (!order) return { ok: false, reason: "not_found" };
-    if (order.status === "cancelado") return { ok: true, orderId: order.id, changed: false };
-    if (order.status === "entregado") return { ok: false, reason: "invalid_state" };
-    if (order.status === "borrador") {
-      await tx.update(schema.customerOrder).set({ status: "cancelado", updatedAt: new Date() })
-        .where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
-      await tx.insert(schema.orderStatusEvent).values({
-        id: newId("orderStatusEvent"), organizationId: input.organizationId,
-        orderId: order.id, fromStatus: "borrador", toStatus: "cancelado", actorUserId: input.actorUserId,
-      });
-      return { ok: true, orderId: order.id, changed: true };
-    }
-    const lines = await tx.select().from(schema.customerOrderLine).where(scoped(
-      schema.customerOrderLine.organizationId, input.organizationId,
-      eq(schema.customerOrderLine.orderId, order.id)
-    ));
-    const [{ n: ciclo = 0 } = {}] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orderStatusEvent).where(scoped(
-      schema.orderStatusEvent.organizationId, input.organizationId,
-      and(eq(schema.orderStatusEvent.orderId, order.id), eq(schema.orderStatusEvent.toStatus, "cancelado"))
-    ));
-    for (const line of lines.sort((a, b) => a.inventoryItemId.localeCompare(b.inventoryItemId))) {
-      const [item] = await tx.update(schema.inventoryItem).set({
-        stock: sql`${schema.inventoryItem.stock} + ${line.quantity}`, updatedAt: new Date(),
-      }).where(scoped(schema.inventoryItem.organizationId, input.organizationId, eq(schema.inventoryItem.id, line.inventoryItemId)))
-        .returning();
-      if (!item) return { ok: false, reason: "invalid_state" };
-      await tx.insert(schema.inventoryMovement).values({
-        id: newId("inventoryMovement"), organizationId: input.organizationId,
-        inventoryItemId: item.id, orderId: order.id, kind: "cancelacion",
-        quantityDelta: line.quantity, stockAfter: item.stock, reason: `Cancelación ${order.id}`,
-        idempotencyKey: claveDeCiclo(`order:${order.id}:cancel:${item.id}`, ciclo), actorUserId: input.actorUserId,
-      });
-    }
-    await tx.update(schema.customerOrder).set({ status: "cancelado", updatedAt: new Date() })
-      .where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
-    await tx.insert(schema.orderStatusEvent).values({
-      id: newId("orderStatusEvent"), organizationId: input.organizationId,
-      orderId: order.id, fromStatus: order.status, toStatus: "cancelado", actorUserId: input.actorUserId,
-    });
-    return { ok: true, orderId: order.id, changed: true };
-  });
+export function cancelOrder(input: AccionSobrePedido): Promise<OrderResult> {
+  return revertirPedido(input, "cancelado");
 }
 
 /**
- * `cancelado → borrador`. Solo desde cancelado (un entregado o un pedido vivo
- * dan `invalid_state`). No toca inventario: cancelar ya repuso el stock y el
- * movimiento queda en el libro. Confirmar de nuevo descuenta otra vez.
+ * Volver desde confirmado repone stock; reabrir desde cancelado no.
+ * `desde` distingue las dos acciones si el cliente envía el estado que vio.
  */
-export async function reopenOrder(input: {
-  organizationId: string; orderId: string; actorUserId: string;
-}): Promise<OrderResult> {
-  return getDb().transaction(async (tx) => {
-    const [order] = await tx.select().from(schema.customerOrder).where(scoped(
-      schema.customerOrder.organizationId, input.organizationId,
-      eq(schema.customerOrder.id, input.orderId)
-    )).limit(1).for("update");
-    if (!order) return { ok: false, reason: "not_found" };
-    if (!puedeTransicionar(order.status, "borrador")) return { ok: false, reason: "invalid_state" };
-    await tx.update(schema.customerOrder).set({ status: "borrador", updatedAt: new Date() })
-      .where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
-    await tx.insert(schema.orderStatusEvent).values({
-      id: newId("orderStatusEvent"), organizationId: input.organizationId,
-      orderId: order.id, fromStatus: "cancelado", toStatus: "borrador", actorUserId: input.actorUserId,
+export function pasarABorrador(input: AccionSobrePedido & { desde?: "confirmado" | "cancelado" }): Promise<OrderResult> {
+  return revertirPedido(input, "borrador", input.desde);
+}
+
+async function revertirPedido(
+  input: AccionSobrePedido, destino: "borrador" | "cancelado", desde?: "confirmado" | "cancelado",
+): Promise<OrderResult> {
+  const { organizationId, orderId, actorUserId } = input;
+  try {
+    return await getDb().transaction(async (tx): Promise<OrderResult> => {
+      const pedido = scoped(schema.customerOrder.organizationId, organizationId, eq(schema.customerOrder.id, orderId));
+      const [order] = await tx.select().from(schema.customerOrder).where(pedido).for("update");
+      if (!order) return { ok: false, reason: "not_found" };
+      if (destino === "cancelado" && order.status === destino) return { ok: true, orderId, changed: false };
+      if ((desde && order.status !== desde) || !puedeTransicionar(order.status, destino)) {
+        return { ok: false, reason: "invalid_state" };
+      }
+      if (destino === "borrador" && order.conversationId) {
+        const [prueba] = await tx.select({ id: schema.conversation.id }).from(schema.conversation).where(scoped(
+          schema.conversation.organizationId, organizationId,
+          eq(schema.conversation.id, order.conversationId), eq(schema.conversation.isTest, true),
+        ));
+        if (prueba) return { ok: false, reason: "invalid_state" };
+      }
+
+      const reponer = order.status === "confirmado" || order.status === "preparando";
+      const limpiarTotales = destino === "borrador" && reponer;
+      if (reponer) await reponerStockDePedido(tx, input, destino);
+      if (limpiarTotales) {
+        await tx.update(schema.customerOrderLine).set({ lineSubtotalMinor: 0, lineTaxMinor: 0 }).where(scoped(
+          schema.customerOrderLine.organizationId, organizationId, eq(schema.customerOrderLine.orderId, orderId),
+        ));
+      }
+      await tx.update(schema.customerOrder).set({
+        status: destino, updatedAt: new Date(),
+        ...(limpiarTotales && { subtotalMinor: 0, taxMinor: 0, totalMinor: 0, confirmedAt: null }),
+      }).where(pedido);
+      await tx.insert(schema.orderStatusEvent).values({
+        id: newId("orderStatusEvent"), organizationId, orderId, actorUserId,
+        fromStatus: order.status, toStatus: destino, occurredAt: sql`clock_timestamp()`,
+      });
+      return { ok: true, orderId, changed: true };
     });
-    return { ok: true, orderId: order.id, changed: true };
-  });
+  } catch (error) {
+    if (error instanceof OrderAbort) return error.result;
+    throw error;
+  }
+}
+
+/** Con el pedido ya bloqueado, toma los artículos en el mismo orden que al confirmar. */
+async function reponerStockDePedido(tx: Transaccion, input: AccionSobrePedido, destino: "borrador" | "cancelado") {
+  const { organizationId, orderId, actorUserId } = input;
+  const aBorrador = destino === "borrador";
+  const lineas = await tx.select().from(schema.customerOrderLine).where(scoped(
+    schema.customerOrderLine.organizationId, organizationId, eq(schema.customerOrderLine.orderId, orderId),
+  ));
+  if (!lineas.length) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+  const [{ n: ciclo = 0 } = {}] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orderStatusEvent).where(scoped(
+    schema.orderStatusEvent.organizationId, organizationId,
+    eq(schema.orderStatusEvent.orderId, orderId), eq(schema.orderStatusEvent.toStatus, destino),
+    aBorrador ? eq(schema.orderStatusEvent.fromStatus, "confirmado") : undefined,
+  ));
+  for (const linea of lineas.sort(porArticulo)) {
+    const articulo = scoped(
+      schema.inventoryItem.organizationId, organizationId, eq(schema.inventoryItem.id, linea.inventoryItemId),
+    );
+    // Un artículo inactivo también recibe la reposición; las FK impiden que haya sido borrado.
+    const [item] = await tx.select({ stock: schema.inventoryItem.stock }).from(schema.inventoryItem).where(articulo).for("update");
+    if (!item) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+    const stock = item.stock + linea.quantity;
+    await tx.update(schema.inventoryItem).set({ stock, updatedAt: new Date() }).where(articulo);
+    await tx.insert(schema.inventoryMovement).values({
+      id: newId("inventoryMovement"), organizationId, inventoryItemId: linea.inventoryItemId,
+      orderId, kind: "cancelacion", quantityDelta: linea.quantity, stockAfter: stock, actorUserId,
+      reason: `${aBorrador ? "Vuelta a borrador" : "Cancelación"} ${orderId}`,
+      idempotencyKey: claveDeCiclo(`order:${orderId}:${aBorrador ? "draft" : "cancel"}:${linea.inventoryItemId}`, ciclo),
+      createdAt: sql`clock_timestamp()`,
+    });
+  }
 }
 
 export async function adjustInventory(input: {

@@ -71,7 +71,7 @@ describe("pedidos-ui: apertura directa y alerta", () => {
 describe("pedidos-ui: acciones y edición por estado", () => {
   it("una acción primaria por estado", () => {
     expect(accionesDeBarra("borrador")).toEqual({ primaria: "confirmar" });
-    expect(accionesDeBarra("confirmado")).toEqual({ primaria: "preparando" });
+    expect(accionesDeBarra("confirmado")).toEqual({ primaria: "preparando", secundaria: "volver_borrador" });
     expect(accionesDeBarra("preparando")).toEqual({ primaria: "entregado" });
     expect(accionesDeBarra("entregado")).toEqual({ primaria: "repetir" });
     expect(accionesDeBarra("cancelado")).toEqual({ primaria: "reabrir", secundaria: "repetir" });

@@ -29,7 +29,20 @@ export function CajonDetalle({
   acciones,
   retorno,
   sinRellenoVertical = false,
+  sinCabecera = false,
+  sinDesplazamiento = false,
 }: {
+  /**
+   * El contenido trae su propia cabecera (p. ej. el detalle de pedido: «← Pedidos», folio y
+   * estado): el cajón no dibuja la suya para no duplicarla. Quien lo usa debe darle una forma
+   * de cerrar (`onCerrar`); `Esc` y el fondo siguen cerrando.
+   */
+  sinCabecera?: boolean;
+  /**
+   * El contenido administra su propio desplazamiento y pie (cabecera y pie fijos, medio con
+   * scroll): el cuerpo del cajón ni rellena ni se desplaza.
+   */
+  sinDesplazamiento?: boolean;
   abierto: boolean;
   titulo: ReactNode;
   kicker: string;
@@ -129,27 +142,36 @@ export function CajonDetalle({
           "sm:max-w-[420px] sm:border-l lg:max-w-[420px] lg:rounded-2xl lg:border"
         )}
       >
-        <div className="flex flex-none items-start justify-between gap-3 border-b px-[18px] pb-3.5 pt-4">
-          <div className="min-w-0">
-            <p className="kicker">{kicker}</p>
-            <h2 className="mt-0.5 flex flex-wrap items-center gap-2 break-words text-[19px] font-semibold leading-tight text-foreground">
-              {titulo}
-            </h2>
+        {!sinCabecera && (
+          <div className="flex flex-none items-start justify-between gap-3 border-b px-[18px] pb-3.5 pt-4">
+            <div className="min-w-0">
+              <p className="kicker">{kicker}</p>
+              <h2 className="mt-0.5 flex flex-wrap items-center gap-2 break-words text-[19px] font-semibold leading-tight text-foreground">
+                {titulo}
+              </h2>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {acciones}
+              <button
+                ref={cerrarRef}
+                type="button"
+                aria-label="Cerrar detalle"
+                onClick={() => onCerrar()}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-md border bg-background text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {acciones}
-            <button
-              ref={cerrarRef}
-              type="button"
-              aria-label="Cerrar detalle"
-              onClick={() => onCerrar()}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-md border bg-background text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
-            >
-              <X className="h-4 w-4" aria-hidden />
-            </button>
-          </div>
-        </div>
-        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]", !sinRellenoVertical && "pb-[22px] pt-4")}>
+        )}
+        <div
+          className={cn(
+            "min-h-0 flex-1",
+            sinDesplazamiento
+              ? "flex flex-col overflow-hidden"
+              : cn("overflow-y-auto overscroll-contain px-[18px]", !sinRellenoVertical && "pb-[22px] pt-4")
+          )}
+        >
           {children}
         </div>
         {pie && (
