@@ -461,16 +461,18 @@ export function PanelPedidosDetalle({
           )}
         </section>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
-          {permisos.tipo ? (
-            <ControlTipoEntrega valor={tipo} onCambio={(t) => void cambiarTipo(t)} deshabilitado={deshabilitado} />
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[13px] text-text-2"><Lock className="h-3 w-3" aria-hidden />{tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}</span>
-          )}
-        </div>
+        <section aria-labelledby="ped-entrega">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <EncabezadoSeccion id="ped-entrega" icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
+            {permisos.tipo ? (
+              <ControlTipoEntrega valor={tipo} onCambio={(t) => void cambiarTipo(t)} deshabilitado={deshabilitado} />
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[13px] text-text-2"><Lock className="h-3 w-3" aria-hidden />{tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}</span>
+            )}
 
-        <SeccionPlegable
+          </div>
+          <SeccionPlegable
+          className="mt-1 pl-3"
           titulo={tituloDireccion(tipo)}
           icono={tipo === "domicilio" ? <MapPin className="h-4 w-4" /> : <StickyNote className="h-4 w-4" />}
           resumen={resumenDir}
@@ -508,6 +510,7 @@ export function PanelPedidosDetalle({
             )}
           </div>
         </SeccionPlegable>
+        </section>
 
         <SeccionPlegable
           titulo="Cambios del pedido"
