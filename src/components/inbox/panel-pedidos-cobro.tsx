@@ -41,7 +41,7 @@ export function PanelCobro({
   onAbonar: (amountMinor: number, method: MetodoCobro, reference: string) => Promise<string | null>;
   onAnular: (paymentId: string) => Promise<string | null>;
 }) {
-  const dinero = (c: number) => formatMoneyCents(c, moneda, "es-EC") ?? "";
+  const dinero = (c: number) => formatMoneyCents(c, moneda) ?? "";
   const [monto, setMonto] = useState("");
   const [metodo, setMetodo] = useState<MetodoCobro>("efectivo");
   const [referencia, setReferencia] = useState("");
