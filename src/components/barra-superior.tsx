@@ -31,7 +31,7 @@ export function BarraSuperior({
   branding: Branding;
   groups: NavGroup[];
   pathname: string;
-  unread: number;
+  unread: number; // chats con algo sin leer
   userName: string;
   role: string;
   apariencia: Apariencia;
@@ -106,6 +106,16 @@ function Pestana({ item, activa, unread }: { item: NavItem; activa: boolean; unr
 function useMenu() {
   const [abierto, setAbierto] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // Al salir con Tab el menú se cierra solo.
+  useEffect(() => {
+    if (!abierto) return;
+    const el = ref.current;
+    const salir = (e: FocusEvent) => {
+      if (e.relatedTarget && !el?.contains(e.relatedTarget as Node)) setAbierto(false);
+    };
+    el?.addEventListener("focusout", salir);
+    return () => el?.removeEventListener("focusout", salir);
+  }, [abierto]);
   useEffect(() => {
     if (!abierto) return;
     const fuera = (e: MouseEvent) => {

@@ -378,7 +378,7 @@ export function AppNav({
       branding={branding}
       groups={groups}
       pathname={pathname}
-      unread={unread}
+      unread={chats}
       userName={userName}
       role={role}
       apariencia={apariencia}
