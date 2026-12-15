@@ -7,7 +7,11 @@ Precondición: app viva sobre una base migrada, con `PEDIDOS=on`,
 `WA_MOCK_ENABLED=true` y `META_GRAPH_BASE_URL` apuntando al wa-mock de la
 propia app (`http://<host>:<puerto>/api/dev/wa-mock/graph`). No hace falta
 cerebro ni llave de IA. El arnés no envía nada a WhatsApp real: el wa-mock
-intercepta la Graph API.
+intercepta la Graph API. Para el smoke completo, enciende también
+`CHANNELS=whatsapp,instagram`, apunta `IG_GRAPH_BASE_URL` al mismo mock y
+configura `META_APP_SECRET` y `META_WEBHOOK_VERIFY_TOKEN` sintéticos tanto
+en la app como en el arnés. El entrante firmado de Instagram crea un
+contacto sin teléfono; el alta manual de contactos exige uno.
 
 ```bash
 BASE_URL=http://localhost:3000 \
@@ -64,10 +68,10 @@ falla.
 ## D6 — Smoke de UI (Playwright)
 
 15. En la Bandeja, el panel **Pedidos** de la conversación crea un borrador
-    con artículo, cantidad y dirección.
+    buscando el artículo en **Buscar en catálogo**, agregando una unidad,
+    eligiendo **Entrega a domicilio** y escribiendo la dirección.
 16. El detalle `/orders?pedido=…` muestra el **total estimado** del borrador
-    (no `USD 0.00`), el importe del renglón y el botón **Confirmar y
-    descontar stock**.
+    (no `USD 0.00`), el importe del renglón y el botón **Confirmar pedido**.
 17. Tras confirmar, el detalle muestra el total congelado y deja de ofrecer
     la confirmación, sin errores de JavaScript.
 18. Inventario avisa **Stock bajo** cuando la existencia llega al mínimo.
@@ -77,7 +81,8 @@ falla.
 19. Cancelar un confirmado repone el stock; reabrirlo (`cancelado → borrador`)
     lo deja en borrador **sin tocar el stock ni crear movimientos**. Un
     `entregado` no se reabre (409).
-20. UI: cancelar muestra el aviso «Deshacer»; deshacer deja borrador sin
+20. UI: en la Bandeja, **Más acciones → Cancelar pedido…** muestra el aviso
+    «Deshacer»; deshacer deja borrador sin
     tocar el stock. «Reabrir como borrador» aparece en un cancelado y **no**
     en un entregado (que tampoco ofrece «Cancelar pedido»).
 
@@ -97,31 +102,49 @@ falla.
     («Quitar 1», «Fijar en N») y bloqueo de quitar más que la existencia o de
     fijar la misma. Aplicar registra «Motivo: nota» en la trazabilidad.
 
-Si la UI cambia y el smoke se vuelve frágil, el mínimo aceptable es mantener
-los checks 15–17 (crear desde el panel, totales y botón Confirmar) y documentar
-aquí qué se dejó fuera; el flujo de dominio de D1–D5 no depende del navegador.
+## D10 — Pedido manual sin WhatsApp y Guardar y preparar
+
+24. En **Pedidos → Nuevo pedido**, se busca y elige al contacto de Instagram
+    sin teléfono. Se crea un borrador desde el catálogo y se confirma. Una
+    lectura de la API comprueba que el pedido pertenece al contacto y no
+    tiene una conversación ligada.
+25. En el pedido confirmado se cambia la dirección y se añade una nota.
+    Se simula HTTP 500 solo en el PATCH de esas dos ediciones. **Guardar y
+    preparar** muestra el error, conserva ambos campos escritos y no intenta
+    el PATCH de estado. Una lectura real verifica que sigue `confirmado` con
+    la dirección y la nota anteriores.
+26. Al retirar la simulación y reintentar, la API devuelve el pedido en
+    `preparando` con la dirección y la nota nuevas.
+
+El flujo de dominio de D1–D5 no depende del navegador.
 
 ## Cómo levantar una instancia aislada
 
 Para no tocar la instancia del dueño (3300/55432), usa puertos libres y una
-base temporal:
+base temporal. Ejecuta la receta desde una copia del código sin el `.env`
+de otra instancia, con las dependencias instaladas:
 
 ```bash
 docker run -d --rm --name ferrychat-pedidos-pg \
-  -e POSTGRES_PASSWORD=pedidos -p 55433:5432 postgres:16-alpine
+  -e POSTGRES_PASSWORD=pedidos -p 127.0.0.1:55433:5432 postgres:16-alpine
 
 DATABASE_URL='postgresql://postgres:pedidos@127.0.0.1:55433/postgres?options=-c%20timezone%3DUTC' \
   pnpm db:migrate
 
+export META_WEBHOOK_VERIFY_TOKEN='e2e-pedidos' META_APP_SECRET='e2e-pedidos-meta-secret'
+export IG_GRAPH_BASE_URL=http://127.0.0.1:3400/api/dev/wa-mock/graph
+
 APP_BASE_URL=http://127.0.0.1:3400 DATABASE_URL='…' \
 BETTER_AUTH_SECRET='e2e-pedidos-secret-123456' \
 ENCRYPTION_KEY="$(openssl rand -base64 32)" \
-META_WEBHOOK_VERIFY_TOKEN='e2e-pedidos' META_GRAPH_API_VERSION=v25.0 \
+META_GRAPH_API_VERSION=v25.0 \
 WA_MOCK_ENABLED=true META_GRAPH_BASE_URL=http://127.0.0.1:3400/api/dev/wa-mock/graph \
-PEDIDOS=on \
-  pnpm dev -p 3400
+OPENROUTER_BASE_URL=http://127.0.0.1:3400/api/dev/ai-mock \
+PEDIDOS=on CHANNELS=whatsapp,instagram \
+  pnpm dev --turbo -H 127.0.0.1 -p 3400
 
-BASE_URL=http://127.0.0.1:3400 node scripts/e2e-pedidos.mjs
+# Con las mismas variables exportadas en la terminal del arnés:
+BASE_URL=http://127.0.0.1:3400 pnpm e2e pedidos
 ```
 
 Al terminar: `docker rm -f ferrychat-pedidos-pg` y detén el proceso de la app.

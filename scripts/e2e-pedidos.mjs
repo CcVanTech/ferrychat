@@ -16,13 +16,14 @@
  *      detalle del trato.
  *   7. Camino infeliz: vender más que la existencia falla sin dejar pedido
  *      parcial ni movimiento.
- *   8. Smoke de UI (Playwright): el panel Pedidos de la Bandeja crea un
- *      borrador y su detalle enseña los totales y el botón Confirmar.
+ *   8. Smoke de UI (Playwright): catálogo de la Bandeja, pedido manual para
+ *      un contacto de Instagram sin teléfono y fallo/reintento de guardado.
+ *      Para sembrar ese contacto, sigue la receta de Instagram simulado del guion.
  *
  * Uso:
  *   BASE_URL=http://localhost:3000 \
  *   E2E_EMAIL=duena@negocio.test E2E_PASSWORD=... \
- *   node scripts/e2e-pedidos.mjs
+ *   pnpm e2e pedidos
  *
  * `BASE_URL` también acepta el nombre histórico `APP_BASE_URL`. Para saltar el
  * smoke de UI (por ejemplo en un CI sin navegador): `E2E_SIN_UI=1`.
@@ -31,6 +32,7 @@
  * crea lleva el sufijo de la corrida, y el guion no envía nada a WhatsApp real
  * (el wa-mock intercepta la Graph API).
  */
+import { createHmac } from "node:crypto";
 import { chromium } from "playwright";
 
 const BASE = (
@@ -171,6 +173,149 @@ async function abrirNavegador() {
   }
 }
 
+async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
+  await formulario.getByRole("button", { name: "Buscar en catálogo", exact: true }).click();
+  const catalogo = page.getByRole("dialog", { name: "Buscar en catálogo" });
+  await catalogo.getByRole("searchbox", { name: "Buscar artículo" }).fill(UI_SKU);
+  await catalogo.getByRole("button", { name: `Agregar ${nombre}`, exact: true }).click();
+  await catalogo.getByRole("button", { name: "Listo", exact: true }).click();
+  await formulario.getByRole("radio", { name: "Entrega a domicilio" }).click();
+  await formulario.getByRole("textbox", { name: "Dirección de entrega" }).fill(direccion);
+  const [respuesta] = await Promise.all([
+    page.waitForResponse((r) => r.url() === `${BASE}/api/orders` && r.request().method() === "POST"),
+    formulario.getByRole("button", { name: "Crear borrador", exact: true }).click(),
+  ]);
+  const pedido = (await respuesta.json()).order;
+  if (respuesta.status() !== 201 || !pedido?.id?.startsWith("ord_")) {
+    throw new Error(`Crear borrador por catálogo: HTTP ${respuesta.status()}, ${await respuesta.text()}`);
+  }
+  return pedido.id;
+}
+
+/** El alta manual exige teléfono: sembrar un contacto real sin él por Instagram simulado. */
+async function contactoSinWhatsapp() {
+  const secreto = process.env.META_APP_SECRET;
+  const token = process.env.META_WEBHOOK_VERIFY_TOKEN;
+  if (!secreto || !token || process.env.IG_GRAPH_BASE_URL !== `${BASE}/api/dev/wa-mock/graph`) {
+    throw new Error("El smoke sin WhatsApp necesita Instagram simulado (véase tests/e2e/us-pedidos.md).");
+  }
+  const igUserId = `1784${RUN}`;
+  const texto = `Entrada Instagram Pedidos ${RUN}`;
+  const conexion = await api("/api/settings/instagram", {
+    method: "PUT",
+    body: JSON.stringify({ source: "meta", igUserId, token: `token-ig-${igUserId}` }),
+  });
+  if (!conexion.res.ok) {
+    throw new Error(`Configurar Instagram simulado (requiere CHANNELS=whatsapp,instagram): ${conexion.texto}`);
+  }
+  const body = JSON.stringify({
+    object: "instagram",
+    entry: [{
+      id: igUserId,
+      messaging: [{
+        sender: { id: `igsid-pedidos-${RUN}` }, recipient: { id: igUserId },
+        timestamp: Date.now(), message: { mid: `mid-pedidos-${RUN}`, text: texto },
+      }],
+    }],
+  });
+  const entrega = await api(`/api/webhooks/ig/${encodeURIComponent(token)}`, {
+    method: "POST",
+    headers: { "x-hub-signature-256": `sha256=${createHmac("sha256", secreto).update(body).digest("hex")}` },
+    body,
+  });
+  if (!entrega.res.ok) throw new Error(`Entregar el entrante de Instagram simulado: HTTP ${entrega.res.status}`);
+
+  const conversacion = await hasta(async () => {
+    const { json } = await api("/api/conversations");
+    return json?.conversations?.find((c) => c.channel === "instagram" && c.preview === texto);
+  });
+  const id = conversacion?.contact?.id;
+  if (!id) throw new Error("No apareció el contacto nuevo de Instagram.");
+  const nombre = `Cliente sin WhatsApp ${RUN}`;
+  const contacto = await api(`/api/contacts/${encodeURIComponent(id)}`, {
+    method: "PATCH", body: JSON.stringify({ name: nombre }),
+  });
+  if (!contacto.res.ok || contacto.json?.contact?.phone !== null) {
+    throw new Error(`El contacto de Instagram debe existir y no tener teléfono: ${contacto.texto}`);
+  }
+  return { id, nombre };
+}
+
+async function recorridoPedidoManual(page, nombreArticulo) {
+  console.log("\n== UI: Pedido manual sin WhatsApp y Guardar y preparar ==");
+  const contacto = await contactoSinWhatsapp();
+  const direccionInicial = "Av. Manual 123";
+  const direccionNueva = "Av. Preparación 987";
+  const notaNueva = "Llamar al llegar al local";
+  await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Nuevo pedido", exact: true }).click();
+  const nuevo = page.getByRole("dialog", { name: "Nuevo pedido" });
+  await nuevo.getByRole("searchbox", { name: "Buscar cliente" }).fill(contacto.nombre);
+  await nuevo.getByRole("button", { name: contacto.nombre, exact: true }).click();
+  const id = await crearBorradorDesdeCatalogo(page, nuevo, nombreArticulo, direccionInicial);
+  const borrador = (await detalle(id))?.order;
+  ok("UI: crea un pedido manual para el contacto sin teléfono ni conversación ligada",
+    borrador?.contactId === contacto.id && borrador.conversationId === null &&
+    borrador.status === "borrador" && borrador.deliveryAddress === direccionInicial);
+
+  const cajon = page.getByRole("dialog");
+  await cajon.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+  await page.getByText("Pedido confirmado y stock descontado.").waitFor();
+  const antes = (await detalle(id))?.order;
+  if (antes?.status !== "confirmado") throw new Error("El pedido manual no quedó confirmado.");
+  const direccion = cajon.getByRole("textbox", { name: "Dirección de entrega", exact: true });
+  const nota = cajon.getByRole("textbox", { name: "Nota del pedido", exact: true });
+  await direccion.fill(direccionNueva);
+  await nota.fill(notaNueva);
+  const guardar = cajon.getByRole("button", { name: "Guardar y preparar", exact: true });
+
+  const urlPedido = `${BASE}/api/orders/${encodeURIComponent(id)}`;
+  const urlEstado = `${urlPedido}/status`;
+  let intentosGuardar = 0;
+  let intentosTransicion = 0;
+  const fallaEdicion = (route) => {
+    const req = route.request();
+    if (req.method() !== "PATCH") return route.fallback();
+    const body = req.postDataJSON();
+    if (Object.keys(body ?? {}).length !== 2 || body.deliveryAddress !== direccionNueva || body.note !== notaNueva) {
+      return route.fallback();
+    }
+    intentosGuardar++;
+    return route.fulfill({ status: 500, json: { error: { code: "fallo_simulado" } } });
+  };
+  const protegeEstado = (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    // Si la UI intenta tocar el estado pese al fallo, no dejar que llegue a la BD.
+    intentosTransicion++;
+    return route.abort();
+  };
+  await page.route(urlPedido, fallaEdicion);
+  await page.route(urlEstado, protegeEstado);
+  try {
+    await guardar.click();
+    await cajon.getByRole("alert").filter({ hasText: "No se pudo guardar el cambio" }).waitFor();
+    await guardar.and(cajon.locator("button:enabled")).waitFor();
+    const despues = (await detalle(id))?.order;
+    ok("UI: el PATCH de dirección/nota falla y no se intenta la transición",
+      intentosGuardar === 1 && intentosTransicion === 0, `ediciones=${intentosGuardar}, transiciones=${intentosTransicion}`);
+    ok("UI: ante el fallo, la dirección y la nota siguen escritas",
+      (await direccion.inputValue()) === direccionNueva && (await nota.inputValue()) === notaNueva);
+    ok("UI: ante el fallo, el progreso sigue en Confirmado",
+      (await cajon.locator('[aria-current="step"]').getByText("Confirmado", { exact: true }).count()) === 1);
+    ok("UI: tras el fallo, la lectura de la API conserva el estado, dirección y nota previos",
+      despues?.status === "confirmado" && despues.deliveryAddress === antes.deliveryAddress && despues.note === antes.note);
+  } finally {
+    await page.unroute(urlPedido, fallaEdicion);
+    await page.unroute(urlEstado, protegeEstado);
+  }
+
+  await guardar.click();
+  await page.getByText("Pedido en preparación.").waitFor();
+  const preparado = (await detalle(id))?.order;
+  ok("UI: el reintento guarda los mismos datos y prepara el pedido",
+    preparado?.status === "preparando" && preparado.deliveryAddress === direccionNueva && preparado.note === notaNueva);
+}
+
 async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoId, deshacerId }) {
   console.log("\n== Smoke de UI: el panel Pedidos crea un borrador y el detalle lo confirma ==");
   browser = await abrirNavegador();
@@ -211,20 +356,13 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   await panel.waitFor({ timeout: 15000 });
   await panel.getByRole("button", { name: "Nuevo" }).click();
 
-  const selector = panel.getByLabel("Artículo del renglón 1");
-  await selector.locator(`option[value="${uiItemId}"]`).waitFor({ state: "attached" });
-  await selector.selectOption(uiItemId);
-  await panel.getByLabel("Cantidad del renglón 1").fill("1");
-  await panel
-    .getByPlaceholder("Dirección de entrega (solo en este pedido)")
-    .fill("Av. de la UI 456");
-  await panel.getByRole("button", { name: "Crear borrador" }).click();
-
-  const aviso = panel.getByText(/Borrador creado: ord_/);
-  await aviso.waitFor({ timeout: 20000 });
-  const textoAviso = (await aviso.textContent()) ?? "";
-  const uiOrderId = textoAviso.match(/ord_[^\s]+/)?.[0] ?? "";
-  ok("UI: el panel crea un borrador con prefijo ord_", uiOrderId.startsWith("ord_"), textoAviso);
+  const direccion = "Av. de la UI 456";
+  const uiOrderId = await crearBorradorDesdeCatalogo(page, panel, uiItemName, direccion);
+  await panel.getByText(/Borrador creado: PED-/).waitFor({ timeout: 20000 });
+  const borrador = await detalle(uiOrderId);
+  ok("UI: la Bandeja crea un borrador desde el catálogo con un artículo y dirección",
+    borrador?.order?.status === "borrador" && borrador.order.deliveryAddress === direccion &&
+    borrador.lines.length === 1 && borrador.lines[0]?.inventoryItemId === uiItemId && borrador.lines[0].quantity === 1);
 
   await page.goto(`${BASE}/orders?pedido=${encodeURIComponent(uiOrderId)}`, {
     waitUntil: "domcontentloaded",
@@ -232,7 +370,7 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   const cajon = page.getByRole("dialog");
   await cajon.waitFor({ timeout: 20000 });
   ok("UI: ?pedido= abre el pedido en el cajón", (await cajon.getAttribute("aria-modal")) === "true");
-  const filaEstimada = cajon.getByText("Total estimado al confirmar");
+  const filaEstimada = cajon.getByText("Total estimado", { exact: true });
   await filaEstimada.waitFor({ timeout: 20000 });
   const textoEstimado = (await filaEstimada.locator("xpath=..").textContent()) ?? "";
   ok(
@@ -246,7 +384,7 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
     await page.locator("li", { hasText: uiItemName }).first().textContent()
   );
 
-  const botonConfirmar = page.getByRole("button", { name: /Confirmar y descontar stock/ });
+  const botonConfirmar = cajon.getByRole("button", { name: "Confirmar pedido", exact: true });
   ok("UI: el detalle ofrece Confirmar", (await botonConfirmar.count()) > 0);
   await botonConfirmar.click();
   await page.getByText("Pedido confirmado y stock descontado.").waitFor({ timeout: 20000 });
@@ -254,10 +392,11 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   ok(
     "UI: tras confirmar, el total deja de ser estimado",
     (await cajon.getByText("Total", { exact: true }).count()) > 0 &&
-      (await cajon.getByText("Total estimado al confirmar").count()) === 0
+      (await cajon.getByText("Total estimado", { exact: true }).count()) === 0
   );
-  ok("UI: confirmar refresca la lista sin cerrar el cajón", (await cajon.count()) === 1 &&
-    (await page.getByRole("button", { name: new RegExp(uiOrderId) }).first().textContent())?.includes("Confirmado"));
+  const filaConfirmada = page.locator(`button[data-detalle-id="${uiOrderId}"]`).getByText("Confirmado", { exact: true });
+  await filaConfirmada.waitFor({ state: "attached" });
+  ok("UI: confirmar refresca la lista sin cerrar el cajón", (await cajon.count()) === 1);
   ok("UI: sin errores de JavaScript en el recorrido", erroresDePagina.length === 0, erroresDePagina.join(" | "));
 
   await recorridoListadoPedidos(page, uiOrderId);
@@ -267,9 +406,10 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   await page.getByText(`Artículo ${RUN}`).first().waitFor({ timeout: 20000 });
   ok(
     "UI: Inventario avisa «Stock bajo» al llegar al mínimo",
-    (await page.getByText("Stock bajo").count()) > 0
+    (await page.locator(`button[data-detalle-id="${uiItemId}"]`).getByText("Stock bajo", { exact: true }).count()) > 0
   );
   await recorridoListadoInventario(page, uiItemName);
+  await recorridoPedidoManual(page, uiItemName);
   await recorridoMovimientos(page);
   await recorridoRecuperacion(page, { itemId, entregadoId, canceladoId, deshacerId });
   ok("UI: sin errores de JavaScript en todo el smoke", erroresDePagina.length === 0, erroresDePagina.join(" | "));
@@ -311,8 +451,10 @@ async function recorridoMovimientos(page) {
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiBusqueda.total} movimientos · Página 1 de ${apiBusqueda.paginas}`) }).waitFor({ timeout: 10000 });
   ok("UI: la búsqueda de movimientos por SKU filtra y vuelve a la página 1", true, `${apiBusqueda.total} movimientos`);
   await buscador.press("Escape");
-  await page.getByRole("status").filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
-  ok("UI: Esc limpia la búsqueda de movimientos", (await buscador.inputValue()) === "");
+  await pie.filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 2 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
+  ok("UI: Esc limpia la búsqueda y recupera la página sin filtros", (await buscador.inputValue()) === "");
+  await nav.getByRole("button", { name: "Página 1", exact: true }).click();
+  await pie.filter({ hasText: new RegExp(`Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
 
   // Filtro de fecha (días locales): «Hoy» no rompe el pie.
   ok("UI: Movimientos ofrece el filtro por fecha", (await page.getByLabel("Filtrar por fecha").count()) === 1);
@@ -348,14 +490,20 @@ async function recorridoRecuperacion(page, { itemId, entregadoId, canceladoId, d
   const stockAntes = (await articulo(itemId))?.stock;
   const movsAntes = (await movimientos(itemId)).length;
 
-  await page.goto(`${BASE}/orders?pedido=${encodeURIComponent(deshacerId)}`, { waitUntil: "domcontentloaded" });
-  const cajon = page.getByRole("dialog").first();
-  await cajon.waitFor({ timeout: 20000 });
-  await cajon.getByRole("button", { name: "Cancelar pedido" }).click();
+  await page.goto(`${BASE}/inbox`, { waitUntil: "domcontentloaded" });
+  await page.locator("[data-lista-chats]").getByRole("button", { name: new RegExp(CONTACT_NAME) }).click();
+  await page.getByRole("tab", { name: "Pedidos", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Pedidos" });
+  const folio = `PED-${deshacerId.slice(4).toUpperCase()}`;
+  await panel.getByRole("button", { name: new RegExp(`${folio}.*Abrir el pedido`) }).click();
+  // El menú cambia de ámbito al cargar el detalle y se cierra si ya estaba abierto.
+  await panel.getByRole("button", { name: "Preparar pedido", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Más acciones", exact: true }).click();
+  await page.getByRole("menu", { name: "Más acciones" }).getByRole("menuitem", { name: "Cancelar pedido…" }).click();
   const confirmacion = page.getByRole("dialog", { name: "¿Cancelar el pedido?" });
   await confirmacion.waitFor({ timeout: 5000 });
   await confirmacion.getByRole("button", { name: "Cancelar pedido" }).click();
-  const aviso = page.getByRole("status").filter({ hasText: `Pedido ${deshacerId} cancelado.` });
+  const aviso = page.getByRole("status").filter({ hasText: `Pedido ${folio} cancelado.` });
   await aviso.waitFor({ timeout: 15000 });
   ok("UI: cancelar muestra el aviso con «Deshacer»", (await aviso.getByRole("button", { name: "Deshacer" }).count()) === 1);
   ok("UI: cancelar repuso el stock", (await articulo(itemId))?.stock === stockAntes + 1, `stock=${(await articulo(itemId))?.stock}`);
@@ -366,7 +514,7 @@ async function recorridoRecuperacion(page, { itemId, entregadoId, canceladoId, d
   ok("UI: «Deshacer» deja el pedido en borrador", (await detalle(deshacerId))?.order?.status === "borrador");
   ok("UI: «Deshacer» no toca el stock", (await articulo(itemId))?.stock === stockCancelado);
   ok("UI: «Deshacer» no crea movimientos", (await movimientos(itemId)).length === movsCancelado && movsCancelado === movsAntes + 1);
-  ok("UI: el aviso desaparece tras deshacer", (await page.getByText(`Pedido ${deshacerId} cancelado.`).count()) === 0);
+  ok("UI: el aviso desaparece tras deshacer", (await aviso.count()) === 0);
 
   // Reabrir a mano un cancelado.
   await page.goto(`${BASE}/orders?pedido=${encodeURIComponent(canceladoId)}`, { waitUntil: "domcontentloaded" });
@@ -388,7 +536,7 @@ async function recorridoRecuperacion(page, { itemId, entregadoId, canceladoId, d
   await page.goto(`${BASE}/orders?pedido=${encodeURIComponent(entregadoId)}`, { waitUntil: "domcontentloaded" });
   const cajon3 = page.getByRole("dialog").first();
   await cajon3.waitFor({ timeout: 20000 });
-  await cajon3.getByText("Entregado", { exact: true }).first().waitFor({ timeout: 10000 });
+  await cajon3.locator('[aria-current="step"]').getByText("Entregado", { exact: true }).waitFor({ timeout: 10000 });
   ok("UI: un entregado NO ofrece «Reabrir como borrador»", (await page.getByRole("button", { name: "Reabrir como borrador" }).count()) === 0);
   ok("UI: un entregado tampoco ofrece «Cancelar pedido»", (await page.getByRole("button", { name: "Cancelar pedido" }).count()) === 0);
 }
@@ -449,7 +597,7 @@ async function recorridoListadoPedidos(page, orderId) {
   await cajon.waitFor({ timeout: 10000 });
   ok("UI: el hash refleja #pedido=", page.url().includes(`#pedido=${orderId}`), page.url());
   ok("UI: el foco entra al cajón", await cajon.evaluate((el) => el.contains(document.activeElement)));
-  await cajon.getByText("Historial").waitFor({ timeout: 10000 });
+  await cajon.getByRole("button", { name: /Cambios del pedido/ }).waitFor({ timeout: 10000 });
   await page.keyboard.press("Escape");
   await cajon.waitFor({ state: "detached", timeout: 5000 });
   ok("UI: Esc cierra el cajón", (await page.getByRole("dialog").count()) === 0);
@@ -458,8 +606,8 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.goto(`${BASE}/orders#pedido=${encodeURIComponent(orderId)}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("dialog").waitFor({ timeout: 20000 });
   ok("UI: el enlace #pedido= abre el cajón al cargar", true);
-  await page.getByRole("button", { name: "Cerrar detalle" }).click();
-  ok("UI: la X cierra el cajón", (await page.getByRole("dialog").count()) === 0);
+  await page.getByRole("button", { name: "Volver a la lista de pedidos" }).click();
+  ok("UI: «Volver a la lista» cierra el cajón", (await page.getByRole("dialog").count()) === 0);
   await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
 }
 
@@ -476,12 +624,16 @@ async function recorridoListadoInventario(page, nombre) {
   const buscador = page.getByRole("searchbox");
   await buscador.waitFor({ timeout: 20000 });
   const filas = page.locator("[data-detalle-id]");
+  const unArticulo = page.getByRole("status").filter({ hasText: /^1 de \d+ artículos?$/ });
   await filas.first().waitFor({ timeout: 20000 });
   await buscador.fill(UI_SKU.toLowerCase());
-  await page.getByText(/^1 de \d+$/).waitFor({ timeout: 5000 });
+  await unArticulo.waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por SKU encuentra el artículo", (await filas.count()) === 1, String(await filas.count()));
-  await buscador.fill(nombre.toLowerCase());
-  await page.getByText(/^1 de \d+$/).waitFor({ timeout: 5000 });
+  await buscador.fill("");
+  await filas.nth(2).waitFor({ timeout: 10000 });
+  const nombreNormalizado = nombre.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  await buscador.fill(nombreNormalizado);
+  await unArticulo.waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por nombre (sin acentos ni mayúsculas) también", (await filas.count()) === 1);
 
   // Tercera vista: Tarjetas (solo Inventario).
@@ -503,12 +655,12 @@ async function recorridoListadoInventario(page, nombre) {
   ok("UI: la vista Tarjetas persiste tras recargar", true);
   await page.getByRole("button", { name: "Lista", exact: true }).click();
   await buscador.fill(nombre.toLowerCase());
-  await page.getByText(/^1 de \d+$/).waitFor({ timeout: 5000 });
+  await unArticulo.waitFor({ timeout: 5000 });
 
   await page.getByRole("button", { name: "Tabla", exact: true }).click();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Inventario",
-    ["SKU", "Producto", "Existencia", "Mínimo", "Estado", "Precio", "Actualizado"].every((c, i) => cabeceras[i] === c),
+    ["Vista previa", "SKU", "Producto", "Categoría", "Existencia", "Mínimo", "Estado", "Precio", "Actualizado"].every((c, i) => cabeceras[i] === c),
     cabeceras.join(","));
   await page.getByRole("button", { name: "Lista", exact: true }).click();
 
@@ -517,14 +669,17 @@ async function recorridoListadoInventario(page, nombre) {
   const cajon = page.getByRole("dialog");
   await cajon.waitFor({ timeout: 10000 });
   ok("UI: el hash refleja #articulo=", page.url().includes("#articulo="), page.url());
-  await cajon.getByRole("heading", { name: "Trazabilidad" }).waitFor({ timeout: 10000 });
+  const resumen = cajon.getByRole("tab", { name: "Resumen", exact: true });
+  const historial = cajon.getByRole("tab", { name: "Historial", exact: true });
   const existenciaAntes = await cajon.locator("dt:has-text('Existencia') + dd").textContent();
   const stockInicial = Number(existenciaAntes?.match(/\d+/)?.[0] ?? "NaN");
   // Línea base: el alta con existencia inicial deja un «ajuste» y el pedido
   // confirmado del smoke de arriba, una «confirmación» (2 filas).
+  await historial.click();
   await cajon.locator("tbody tr").first().waitFor({ timeout: 10000 });
   const filasAntes = await movimientosDelUi(cajon);
   ok("UI: la trazabilidad arranca con alta + confirmación del pedido de UI", filasAntes === 2, String(filasAntes));
+  await resumen.click();
 
   // Formulario rediseñado: segmentado Agregar / Quitar / Fijar existencia.
   const modos = cajon.getByRole("radiogroup", { name: "Tipo de ajuste" }).getByRole("radio");
@@ -558,7 +713,10 @@ async function recorridoListadoInventario(page, nombre) {
   await cantidad.fill(String(stockInicial));
   await cajon.getByText(`La existencia ya es ${stockInicial}: no hay nada que ajustar.`).waitFor({ timeout: 5000 });
   ok("UI: fijar la misma existencia no permite aplicar", await enviar.isDisabled());
+  await historial.click();
+  await cajon.locator("tbody tr").first().waitFor({ timeout: 10000 });
   ok("UI: nada se aplicó con solo previsualizar", (await movimientosDelUi(cajon)) === filasAntes);
+  await resumen.click();
 
   // Aplicar de verdad: Agregar 2 con el motivo por defecto y una nota.
   await cajon.getByRole("radio", { name: "Agregar" }).click();
@@ -567,15 +725,18 @@ async function recorridoListadoInventario(page, nombre) {
   ok("UI: el botón de agregar dice «Agregar 2»", ((await enviar.textContent()) ?? "").trim() === "Agregar 2");
   await enviar.click();
   await cajon.getByText(`Ajuste registrado: existencia ${stockInicial} → ${stockInicial + 2}.`).waitFor({ timeout: 15000 });
-  await cajon.getByText("Compra: Reconteo E2E").waitFor({ timeout: 15000 });
-  const existenciaDespues = await cajon.locator("dt:has-text('Existencia') + dd").textContent();
-  ok("UI: el ajuste actualiza la existencia con el cajón abierto", existenciaAntes !== existenciaDespues, `${existenciaAntes} → ${existenciaDespues}`);
-  const movimiento = cajon.locator("tbody tr", { hasText: "Reconteo E2E" });
+  const existenciaDespues = cajon.locator("dt:has-text('Existencia') + dd").filter({ hasText: new RegExp(`^${stockInicial + 2}\\s`) });
+  await existenciaDespues.waitFor({ timeout: 15000 });
+  ok("UI: el ajuste actualiza la existencia con el cajón abierto", true);
+  ok("UI: tras aplicar el formulario se limpia la cantidad", (await cantidad.inputValue()) === "");
+  await historial.click();
+  const tabla = cajon.getByRole("table");
+  await tabla.getByText("Compra: Reconteo E2E", { exact: true }).waitFor({ timeout: 15000 });
+  const movimiento = tabla.getByRole("row").filter({ hasText: "Reconteo E2E" });
   const textoMov = (await movimiento.textContent()) ?? "";
   // La tabla del cajón separa el saldo en su columna: Fecha / Tipo / Movimiento / Saldo / Motivo.
   const saldoCelda = ((await movimiento.locator("td").nth(3).textContent()) ?? "").trim();
   ok("UI: la trazabilidad muestra tipo, delta con signo, saldo y motivo", /Ajuste/.test(textoMov) && /\+2/.test(textoMov) && saldoCelda === String(stockInicial + 2), `${textoMov} · saldo=${saldoCelda}`);
-  ok("UI: tras aplicar el formulario se limpia la cantidad", (await cantidad.inputValue()) === "");
   const pieCajon = cajon.getByRole("status").filter({ hasText: /movimientos? · Página 1 de 1/ });
   ok("UI: el cajón trae el pie de paginación del artículo", (await pieCajon.count()) === 1);
   await page.keyboard.press("Escape");
@@ -919,7 +1080,7 @@ async function main() {
       unit: "pieza",
       priceMinor: 2500,
       taxRateBps: null,
-      stock: 5,
+      stock: 3,
       minimumStock: 2,
     }),
   });
@@ -939,6 +1100,7 @@ async function main() {
 try {
   await main();
 } catch (error) {
+  checks++;
   failures++;
   console.error("\n✗ El arnés se detuvo:", error);
 } finally {
