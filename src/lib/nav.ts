@@ -166,3 +166,14 @@ export function settingsSections({
 export function isNavActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+
+/** Los destinos que van sueltos en la barra superior; el resto cae en «Más». */
+const BARRA_PRINCIPALES = ["/inbox", "/pipeline", "/contacts", "/inventory", "/orders", "/bookings"];
+
+/** Parte los grupos del menú en barra superior y «Más», sin perder ninguno. */
+export function barraNav(groups: NavGroup[]): { principales: NavItem[]; mas: NavItem[] } {
+  const todos = groups.flatMap((g) => g.items);
+  const principales = BARRA_PRINCIPALES.flatMap((href) => todos.filter((i) => i.href === href));
+  const mas = todos.filter((i) => !BARRA_PRINCIPALES.includes(i.href));
+  return { principales, mas };
+}

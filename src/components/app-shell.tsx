@@ -88,7 +88,7 @@ export function AppShell({
   return (
     // 061 · D1 — El marco: en escritorio la app son tarjetas separadas sobre
     // un fondo suave; en el teléfono la pantalla entera es la tarjeta.
-    <div className="app-marco app-escala flex overflow-hidden lg:gap-[var(--hueco)] lg:p-[var(--hueco)]">
+    <div className="app-marco app-escala flex overflow-hidden lg:flex-col">
       {navOpen && (
         <button
           aria-label="Cerrar el menú"
@@ -111,7 +111,7 @@ export function AppShell({
         onClose={() => setNavOpen(false)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col bg-background lg:gap-[var(--hueco)] lg:bg-transparent">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background lg:gap-[var(--hueco)] lg:bg-transparent lg:p-[var(--hueco)]">
         <header className="flex h-12 shrink-0 items-center gap-1.5 border-b bg-background px-2 text-foreground lg:hidden">
           <button
             onClick={() => setNavOpen(true)}

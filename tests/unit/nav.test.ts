@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appNavGroups,
+  barraNav,
   isNavActive,
   SETTINGS_ITEM,
   settingsSections,
@@ -152,5 +153,26 @@ describe("ajustes en tres secciones", () => {
       .map((l) => l.href);
     expect(hrefs).not.toContain("/lab");
     expect(appNavGroups({ role: "owner" }).flatMap((g) => g.items).map((i) => i.href)).toContain("/lab");
+  });
+});
+
+describe("barra superior y «Más»", () => {
+  it("con todo encendido: 6 destinos arriba y el resto en «Más»", () => {
+    const { principales, mas } = barraNav(appNavGroups({ agenda: true, pedidos: true, role: "owner" }));
+    expect(principales.map((i) => i.label)).toEqual([
+      "Bandeja",
+      "Pipeline",
+      "Contactos",
+      "Inventario",
+      "Pedidos",
+      "Citas",
+    ]);
+    expect(mas.map((i) => i.label)).toEqual(["Guía de inicio", "Agente", "Laboratorio", "Resultados"]);
+  });
+
+  it("lo apagado no aparece y un miembro no ve la guía", () => {
+    const { principales, mas } = barraNav(appNavGroups({ role: "member" }));
+    expect(principales.map((i) => i.href)).toEqual(["/inbox", "/pipeline", "/contacts"]);
+    expect(mas.map((i) => i.label)).toEqual(["Agente", "Laboratorio", "Resultados"]);
   });
 });
