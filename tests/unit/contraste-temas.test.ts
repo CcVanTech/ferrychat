@@ -259,7 +259,7 @@ describe("tema claro: no cambia", () => {
 });
 
 describe("pantalla de entrar: la marca se lee en los dos temas", () => {
-  // El titular de Vocero rellena su texto con el cian de la marca: en claro es
+  // El titular de FerryChat rellena su texto con el cian de la marca: en claro es
   // el de siempre (2.x) y en oscuro se aclara para que siga leyéndose.
   it("en claro, el cian y el resplandor son los de siempre", () => {
     expect(claro["--marca-cian"]).toBe("#00b4f0");

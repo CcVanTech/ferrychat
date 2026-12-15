@@ -22,7 +22,7 @@ describe("marcaDelProducto: el nombre decide el dibujo", () => {
     expect(marcaDelProducto("  FERRYCHAT ")).toBe("ferrychat");
   });
 
-  it("Vocero, sin distinguir mayúsculas → la «v»", () => {
+  it("la marca Vocero, sin distinguir mayúsculas → la «v»", () => {
     expect(marcaDelProducto("Vocero")).toBe("vocero");
     expect(marcaDelProducto("vocero")).toBe("vocero");
   });

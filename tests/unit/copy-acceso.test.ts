@@ -7,8 +7,8 @@ import {
 
 /**
  * La columna de marca de la entrada es white-label: su texto no nombra el
- * producto. El nombre sale de la organización. La única excepción es el
- * titular de Vocero, que es la marca de origen.
+ * producto. El nombre sale de la organización.
+ * La única excepción es la marca Vocero, que conserva su titular de landing.
  */
 
 const TODO_EL_COPY = [
@@ -17,7 +17,7 @@ const TODO_EL_COPY = [
 ];
 
 describe("copy de la columna de marca: neutro, sin nombrar el producto", () => {
-  it("ni el subtítulo ni los beneficios dicen FerryChat ni Vocero", () => {
+  it("ni el subtítulo ni los beneficios dicen FerryChat ni la marca Vocero", () => {
     for (const texto of TODO_EL_COPY) {
       expect(texto.toLowerCase()).not.toContain("ferrychat");
       expect(texto.toLowerCase()).not.toContain("vocero");
