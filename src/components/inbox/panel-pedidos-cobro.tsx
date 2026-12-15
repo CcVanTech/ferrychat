@@ -24,7 +24,7 @@ const TONO_ESTADO = {
 } as const;
 
 const fecha = (iso: string) =>
-  new Date(iso).toLocaleDateString("es-EC", { day: "2-digit", month: "short" });
+  new Date(iso).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }).replace(/\./g, "");
 
 /**
  * Cobro y abonos del pedido: total, lo cobrado, saldo y cada abono con su
@@ -41,7 +41,7 @@ export function PanelCobro({
   onAbonar: (amountMinor: number, method: MetodoCobro, reference: string) => Promise<string | null>;
   onAnular: (paymentId: string) => Promise<string | null>;
 }) {
-  const dinero = (c: number) => formatMoneyCents(c, moneda) ?? "";
+  const dinero = (c: number) => formatMoneyCents(c, moneda, "es-EC") ?? "";
   const [monto, setMonto] = useState("");
   const [metodo, setMetodo] = useState<MetodoCobro>("efectivo");
   const [referencia, setReferencia] = useState("");
@@ -49,6 +49,7 @@ export function PanelCobro({
   const [ocupado, setOcupado] = useState(false);
   const [anulando, setAnulando] = useState<string | null>(null);
 
+  const porcentaje = cobro.totalMinor > 0 ? Math.min(100, Math.floor((cobro.pagadoMinor * 100) / cobro.totalMinor)) : 0;
   const centavos = aCentavos(monto);
   const rechazo = rechazoDeAbono(estadoPedido, cobro, centavos ?? 0);
   // Mientras no hay monto escrito, solo importa si el pedido admite cobros.
@@ -60,7 +61,7 @@ export function PanelCobro({
     const fallo = await onAbonar(centavos, metodo, referencia.trim());
     setOcupado(false);
     if (fallo) { setError(fallo); return; }
-    setMonto(""); setReferencia("");
+    setMonto(""); setReferencia(""); setMetodo("efectivo");
   }
 
   async function anular(id: string) {
@@ -75,15 +76,33 @@ export function PanelCobro({
       <section aria-labelledby="ped-cobro">
         <div className="flex items-center justify-between">
           <EncabezadoSeccion id="ped-cobro" icono={<Banknote className="h-4 w-4" />}>Cobro</EncabezadoSeccion>
-          <span className={cn("inline-flex h-6 items-center rounded-full border bg-chip px-2.5 text-[13px] font-semibold", TONO_ESTADO[cobro.estado])}>
-            {ETIQUETA_ESTADO_COBRO[cobro.estado]}
-          </span>
+          {!bloqueo && (
+            <span className={cn("inline-flex h-6 items-center rounded-full border bg-chip px-2.5 text-[13px] font-semibold", TONO_ESTADO[cobro.estado])}>
+              {ETIQUETA_ESTADO_COBRO[cobro.estado]}
+            </span>
+          )}
         </div>
-        <dl className="mt-3 space-y-1.5 text-sm">
-          <div className="flex justify-between"><dt className="text-text-2">Total del pedido</dt><dd className="font-semibold tabular-nums">{dinero(cobro.totalMinor)}</dd></div>
-          <div className="flex justify-between"><dt className="text-text-2">Cobrado</dt><dd className="font-semibold tabular-nums">{dinero(cobro.pagadoMinor)}</dd></div>
-          <div className="flex justify-between border-t pt-1.5"><dt className="font-semibold">Saldo pendiente</dt><dd className="text-base font-bold tabular-nums">{dinero(cobro.saldoMinor)}</dd></div>
-        </dl>
+        {bloqueo ? (
+          <p role="status" className="mt-3 text-sm text-text-2">{MENSAJE_RECHAZO_ABONO[bloqueo]}</p>
+        ) : (
+          <>
+            <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+              <div className="rounded-lg bg-subtle p-2.5"><dt className="text-xs text-text-2">Total</dt><dd className="mt-0.5 font-bold tabular-nums">{dinero(cobro.totalMinor)}</dd></div>
+              <div className="rounded-lg bg-subtle p-2.5"><dt className="text-xs text-text-2">Abonado</dt><dd className="mt-0.5 font-bold tabular-nums text-success-text">{dinero(cobro.pagadoMinor)}</dd></div>
+              <div className={cn("rounded-lg p-2.5", cobro.saldoMinor > 0 ? "bg-warning-tint" : "bg-subtle")}>
+                <dt className="text-xs text-text-2">Saldo</dt>
+                <dd className={cn("mt-0.5 font-bold tabular-nums", cobro.saldoMinor > 0 && "text-warning-text")}>{dinero(cobro.saldoMinor)}</dd>
+              </div>
+            </dl>
+            <div
+              role="progressbar" aria-label="Porcentaje pagado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcentaje}
+              className="mt-3 h-2 overflow-hidden rounded-full bg-bg-panel"
+            >
+              <div className="h-full rounded-full bg-success" style={{ width: `${porcentaje}%` }} />
+            </div>
+            <p className="mt-1 text-xs text-text-2">{porcentaje} % pagado</p>
+          </>
+        )}
       </section>
 
       <section aria-labelledby="ped-abonos">
@@ -98,9 +117,11 @@ export function PanelCobro({
                   <p className={cn("font-semibold tabular-nums", a.voidedAt && "text-text-3 line-through")}>{dinero(a.amountMinor)}</p>
                   <p className="truncate text-xs text-text-3">
                     {fecha(a.paidAt)} · {ETIQUETA_METODO[a.method]}{a.reference ? ` · ${a.reference}` : ""}
-                    {a.voidedAt ? " · Anulado" : ""}
                   </p>
                 </div>
+                <span className={cn("inline-flex h-6 shrink-0 items-center rounded-full border bg-chip px-2.5 text-[13px] font-semibold", a.voidedAt ? "border-border-strong text-text-2" : "border-success-soft text-success-text")}>
+                  {a.voidedAt ? "Anulado" : "Recibido"}
+                </span>
                 {!a.voidedAt && (anulando === a.id ? (
                   <span className="flex shrink-0 items-center gap-1">
                     <Button variant="outline" className="h-9 px-3" disabled={ocupado} onClick={() => void anular(a.id)}>Sí, anular</Button>
@@ -118,14 +139,14 @@ export function PanelCobro({
       <section aria-labelledby="ped-nuevo-abono" className="space-y-3 rounded-xl border p-3">
         <EncabezadoSeccion id="ped-nuevo-abono" icono={<Banknote className="h-4 w-4" />}>Registrar abono</EncabezadoSeccion>
         {bloqueo ? (
-          <p role="status" className="text-sm text-text-2">{MENSAJE_RECHAZO_ABONO[bloqueo]}</p>
+          <p role="status" className="text-sm text-text-2">No se pueden registrar abonos en este estado.</p>
         ) : cobro.saldoMinor === 0 ? (
           <p role="status" className="text-sm text-text-2">El pedido está pagado por completo.</p>
         ) : (
           <>
             <label className="block text-xs font-semibold text-text-2">
               Monto
-              <Input inputMode="decimal" placeholder="0,00" className="mt-1" value={monto} onChange={(e) => setMonto(e.target.value)} />
+              <Input inputMode="decimal" placeholder="0,00" className="mt-1" value={monto} aria-invalid={monto.trim() !== "" && centavos === null} onChange={(e) => setMonto(e.target.value)} />
             </label>
             <div role="group" aria-label="Método de pago" className="grid grid-cols-3 gap-1">
               {METODOS_COBRO.map((m) => (
@@ -147,6 +168,7 @@ export function PanelCobro({
             {monto.trim() !== "" && (centavos === null
               ? <p role="status" className="text-xs text-warning-text">Escribe un monto válido, por ejemplo 12,50.</p>
               : rechazo && <p role="status" className="text-xs text-warning-text">{MENSAJE_RECHAZO_ABONO[rechazo]}</p>)}
+            {monto.trim() === "" && <p className="text-xs text-text-3">Escribe el monto que recibiste, por ejemplo 12,50.</p>}
             <Button className="h-11 w-full" disabled={ocupado || centavos === null || rechazo !== null} onClick={() => void registrar()}>
               {ocupado ? "Guardando…" : "Registrar abono"}
             </Button>
@@ -154,6 +176,12 @@ export function PanelCobro({
         )}
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
       </section>
+      <p className="flex flex-wrap items-center gap-1.5 text-xs text-text-2" aria-label="Estados de cobro">
+        Estados:
+        {(["pendiente", "abono", "pagado"] as const).map((e) => (
+          <span key={e} className={cn("inline-flex h-6 items-center rounded-full border bg-chip px-2 font-semibold", TONO_ESTADO[e])}>{ETIQUETA_ESTADO_COBRO[e]}</span>
+        ))}
+      </p>
     </div>
   );
 }
