@@ -46,9 +46,9 @@ export type Branding = {
 
 export const DEFAULT_BRANDING: Branding = {
   name: "FerryChat",
-  // El azul eléctrico heredado de vocerocrm.com: una instancia recién instalada se ve
-  // igual que la landing. Una agencia lo cambia en Configuración → Marca.
-  accent: "#0d5bff",
+  // El verde azulado del diseño de FERRYCHAT: una instancia recién instalada se ve
+  // igual que la demo de Christian. Una agencia lo cambia en Configuración → Marca.
+  accent: "#0a7568",
   currency: DEFAULT_CURRENCY,
   favicon: null,
 };
@@ -59,6 +59,10 @@ export const DEFAULT_BRANDING: Branding = {
  * quien quiera un CRM más discreto.
  */
 export const ACCENT_PRESETS: Record<string, { label: string; set: AccentSet }> = {
+  "#0a7568": {
+    label: "Verde azulado FERRYCHAT",
+    set: { accent: "#0a7568", hover: "#085f55", soft: "#99f6e4", tint: "#f0fdfa", text: "#0a7568", fg: "#ffffff" },
+  },
   "#0d5bff": {
     label: "Azul FerryChat",
     set: { accent: "#0d5bff", hover: "#0a4de6", soft: "#d3e2ff", tint: "#ebf1ff", text: "#0038d8", fg: "#ffffff" },

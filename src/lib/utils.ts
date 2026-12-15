@@ -24,13 +24,13 @@ export function initials(name: string): string {
 /* Paleta de los avatares del mockup de la landing (hsl(h 62% 52%)): tonos
    medios saturados, legibles con inicial blanca en los dos temas. */
 const AVATAR_COLORS = [
-  "bg-[#3985d1]", // azul
-  "bg-[#d17139]", // terracota
+  "bg-[#3378bc]", // azul
+  "bg-[#b05f30]", // terracota
   "bg-[#9e39d1]", // violeta
-  "bg-[#30a657]", // verde
+  "bg-[#268546]", // verde
   "bg-[#ce3b6c]", // frambuesa
-  "bg-[#b67c20]", // ámbar
-  "bg-[#30a6a6]", // turquesa
+  "bg-[#9d6b1c]", // ámbar
+  "bg-[#258181]", // turquesa
   "bg-[#6954d4]", // índigo
 ] as const;
 
