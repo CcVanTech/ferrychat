@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertTriangle, Bell, BellOff, LogOut, X } from "lucide-react";
+import { AlertTriangle, Bell, BellOff, LogOut, Menu, X } from "lucide-react";
 import { BrandTile } from "@/components/brand-mark";
 import { BotonInstalar } from "@/components/pwa";
 import { BotonActivarAvisos } from "@/components/activar-avisos";
@@ -21,6 +21,7 @@ import type { Apariencia } from "@/lib/temas";
 import { cn, initials } from "@/lib/utils";
 import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
 import { signOut } from "@/lib/auth/client";
+import { vaciarCachesCliente } from "@/lib/cache-cliente";
 import { useEvents } from "@/components/use-events";
 import {
   debeSonar,
@@ -76,6 +77,7 @@ export function AppNav({
   apariencia,
   commit,
   agenda = false,
+  pedidos = false,
   kicker = "CRM · WhatsApp",
   open = false,
   onClose,
@@ -98,6 +100,7 @@ export function AppNav({
    * todavía debe ver la entrada igual.
    */
   agenda?: boolean;
+  pedidos?: boolean;
   /** Solo aplica por debajo de `lg`: en escritorio el lateral es fijo. */
   open?: boolean;
   onClose?: () => void;
@@ -209,7 +212,7 @@ export function AppNav({
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };
   // #87 — Qué hay en el menú y en qué grupo lo decide `appNavGroups`; aquí
   // solo se pinta.
-  const groups = appNavGroups({ agenda, role });
+  const groups = appNavGroups({ agenda, pedidos, role });
 
   function renderItem(item: NavItem) {
     const active = isNavActive(pathname, item.href);
@@ -238,7 +241,9 @@ export function AppNav({
   const salir = async () => {
     // 051 — Los borradores no se quedan en una computadora compartida.
     limpiarBorradores();
+    vaciarCachesCliente();
     await signOut();
+    vaciarCachesCliente();
     router.push("/login");
     router.refresh();
   };
@@ -275,46 +280,17 @@ export function AppNav({
     </>
   );
 
-  return (
+  // El mismo contenido del cajón móvil y del riel expandido de escritorio.
+  const panel = (cerrar?: () => void) => (
     <>
-    <Riel
-      branding={branding}
-      groups={groups}
-      pathname={pathname}
-      unread={unread}
-      userName={userName}
-      role={role}
-      apariencia={apariencia}
-      campana={campana}
-      version={versionTexto}
-      versionTitulo={versionTitulo}
-      onSalir={() => void salir()}
-    />
-    <aside
-      // Móvil: cajón que se desliza desde la izquierda (siempre montado, así
-      // la transición corre en ambos sentidos). Escritorio: columna fija.
-      // `visibility` va en la transición a propósito: al cerrar mantiene el
-      // cajón visible mientras se desliza y recién entonces lo oculta, que es
-      // lo que lo saca del orden de tabulación en móvil.
-      className={cn(
-        // `text-foreground` explícito: sin él, el texto sin color propio (el
-        // nombre del usuario, el nombre white-label en BrandLogo) hereda el
-        // color YA CALCULADO en <body> con el tema de la página, no el de
-        // `.nav-dark` — y un texto oscuro sobre este fondo oscuro se pierde.
-        // 061 — Solo el teléfono: en escritorio el menú es el riel de iconos
-        // (abajo). Ya no lleva la barra azul marino: los neutros del tema.
-        "fixed inset-y-0 left-0 z-50 flex w-[17rem] shrink-0 flex-col overflow-y-auto rounded-r-[var(--radio-tarjeta)] bg-background px-3 pb-3.5 pt-4 text-foreground transition-[transform,visibility] duration-200 lg:hidden",
-        open ? "visible translate-x-0 shadow-pop" : "invisible -translate-x-full"
-      )}
-    >
       {/* Marca: el logo de FerryChat o, white-label, la inicial y el nombre */}
       <div className="mb-5 flex items-start gap-1.5 px-2 pt-0.5">
         {/* En móvil el cajón necesita su propio cierre: el velo no siempre es
             alcanzable con el pulgar. */}
         <button
-          onClick={onClose}
+          onClick={cerrar}
           aria-label="Cerrar el menú"
-          className="-ml-1 mt-0.5 rounded-md p-1.5 text-text-3 hover:bg-accent hover:text-foreground lg:hidden"
+          className="-ml-1 mt-0.5 rounded-md p-1.5 text-text-3 hover:bg-accent hover:text-foreground"
         >
           <X className="h-[18px] w-[18px]" strokeWidth={1.8} />
         </button>
@@ -393,6 +369,53 @@ export function AppNav({
       >
         {versionTexto}
       </p>
+    </>
+  );
+
+  const [expandido, setExpandido] = useState(false);
+  useEffect(() => setExpandido(localStorage.getItem("riel-expandido") === "1"), []);
+  const alternar = () =>
+    setExpandido((v) => {
+      localStorage.setItem("riel-expandido", v ? "0" : "1");
+      return !v;
+    });
+
+  return (
+    <>
+    <Riel
+      branding={branding}
+      groups={groups}
+      pathname={pathname}
+      unread={unread}
+      userName={userName}
+      role={role}
+      apariencia={apariencia}
+      campana={campana}
+      version={versionTexto}
+      versionTitulo={versionTitulo}
+      onSalir={() => void salir()}
+      panel={panel}
+      expandido={expandido}
+      onAlternar={alternar}
+    />
+    <aside
+      // Móvil: cajón que se desliza desde la izquierda (siempre montado, así
+      // la transición corre en ambos sentidos). Escritorio: columna fija.
+      // `visibility` va en la transición a propósito: al cerrar mantiene el
+      // cajón visible mientras se desliza y recién entonces lo oculta, que es
+      // lo que lo saca del orden de tabulación en móvil.
+      className={cn(
+        // `text-foreground` explícito: sin él, el texto sin color propio (el
+        // nombre del usuario, el nombre white-label en BrandLogo) hereda el
+        // color YA CALCULADO en <body> con el tema de la página, no el de
+        // `.nav-dark` — y un texto oscuro sobre este fondo oscuro se pierde.
+        // 061 — Solo el teléfono: en escritorio el menú es el riel de iconos
+        // (abajo). Ya no lleva la barra azul marino: los neutros del tema.
+        "fixed inset-y-0 left-0 z-50 flex w-[17rem] shrink-0 flex-col overflow-y-auto rounded-r-[var(--radio-tarjeta)] bg-background px-3 pb-3.5 pt-4 text-foreground transition-[transform,visibility] duration-200 lg:hidden",
+        open ? "visible translate-x-0 shadow-pop" : "invisible -translate-x-full"
+      )}
+    >
+      {panel(onClose)}
     </aside>
     </>
   );
@@ -415,6 +438,9 @@ function Riel({
   version,
   versionTitulo,
   onSalir,
+  panel,
+  expandido,
+  onAlternar,
 }: {
   branding: Branding;
   groups: ReturnType<typeof appNavGroups>;
@@ -427,6 +453,9 @@ function Riel({
   version: React.ReactNode;
   versionTitulo: string;
   onSalir: () => void;
+  panel: (cerrar?: () => void) => React.ReactNode;
+  expandido: boolean;
+  onAlternar: () => void;
 }) {
   const [cuenta, setCuenta] = useState(false);
   const cuentaRef = useRef<HTMLDivElement>(null);
@@ -449,39 +478,74 @@ function Riel({
   const boton = (item: NavItem) => {
     const active = isNavActive(pathname, item.href);
     return (
+      <Tip key={item.href} texto={item.label}>
       <Link
-        key={item.href}
         href={item.href}
         aria-label={item.label}
-        title={item.label}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "relative flex h-11 w-11 items-center justify-center rounded-full border transition-colors",
+          "relative flex h-11 items-center rounded-full border transition-colors",
+          "w-11 justify-center",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           active
             ? "border-transparent bg-riel-activo text-riel-activo-texto"
             : "border-border-strong text-text-2 hover:bg-accent hover:text-foreground"
         )}
       >
-        <item.icon className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden />
+        <item.icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden />
         {item.badge && unread > 0 && (
           <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
       </Link>
+      </Tip>
     );
   };
 
+  // Un solo contenedor anima el ancho; el riel y el menú se cruzan por opacidad.
   return (
+    <div
+      className={cn(
+        "tarjeta relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out motion-reduce:transition-none lg:block",
+        expandido ? "w-[17rem]" : "w-[76px]"
+      )}
+    >
+      <aside
+        aria-label="Menú"
+        inert={!expandido}
+        className={cn(
+          "absolute inset-y-0 left-0 flex w-[17rem] flex-col overflow-y-auto px-3 pb-3.5 pt-4 text-foreground transition-opacity duration-200 motion-reduce:transition-none",
+          expandido ? "opacity-100 delay-100" : "pointer-events-none opacity-0"
+        )}
+      >
+        {panel(onAlternar)}
+      </aside>
     <nav
       aria-label="Secciones"
-      className="tarjeta hidden w-[76px] shrink-0 flex-col items-center py-4 lg:flex"
+      inert={expandido}
+      className={cn(
+        "absolute inset-y-0 left-0 flex w-[76px] flex-col items-center py-4 transition-opacity duration-200 motion-reduce:transition-none",
+        expandido ? "pointer-events-none opacity-0" : "opacity-100 delay-100"
+      )}
     >
-      <Link href="/inbox" aria-label={branding.name} title={branding.name} className="rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <BrandTile branding={branding} className="h-11 w-11 rounded-[14px] text-[18px]" />
-      </Link>
-      <div className="mt-7 flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-y-auto">
+      <Tip texto="Abrir el menú">
+        <button
+          type="button"
+          onClick={onAlternar}
+          aria-label="Abrir el menú"
+          className="group relative h-11 w-11 rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <BrandTile
+            branding={branding}
+            className="h-11 w-11 rounded-[14px] text-[18px] transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0"
+          />
+          <span className="absolute inset-0 flex items-center justify-center rounded-[14px] bg-accent text-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            <Menu className="h-5 w-5" strokeWidth={1.8} aria-hidden />
+          </span>
+        </button>
+      </Tip>
+      <div className="mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-2.5 overflow-y-auto px-3 pb-2 pt-4">
         {groups.map((g, i) => (
           <div key={g.title ?? i} className="flex flex-col items-center gap-2.5">
             {i > 0 && <span className="my-0.5 h-px w-6 bg-border" aria-hidden />}
@@ -489,21 +553,24 @@ function Riel({
           </div>
         ))}
       </div>
-      <div className="mt-3 flex flex-col items-center gap-2.5">
-        <span className="flex h-11 w-11 items-center justify-center">{campana}</span>
+      <div className="mt-3 flex w-full flex-col items-center gap-2.5">
+        <Tip texto="Sonido de mensajes">
+          <span className="flex h-11 w-11 items-center justify-center">{campana}</span>
+        </Tip>
         {boton(SETTINGS_ITEM)}
         <div ref={cuentaRef} className="relative">
+          <Tip texto={userName} desactivado={cuenta}>
           <button
             type="button"
             onClick={() => setCuenta((v) => !v)}
             aria-label="Tu cuenta"
             aria-expanded={cuenta}
             aria-haspopup="dialog"
-            title={userName}
             className="flex h-11 w-11 items-center justify-center rounded-full bg-riel-activo text-[13px] font-bold text-riel-activo-texto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {initials(userName)}
           </button>
+          </Tip>
           {cuenta && (
             <div
               role="dialog"
@@ -538,5 +605,53 @@ function Riel({
         </div>
       </div>
     </nav>
+    </div>
+  );
+}
+
+/**
+ * Tooltip del riel. Va `fixed` y se mide al entrar: el riel scrollea
+ * (`overflow`) y un tooltip absoluto quedaría recortado.
+ */
+function Tip({
+  texto,
+  children,
+  desactivado = false,
+  bloque = false,
+}: {
+  texto: string;
+  children: React.ReactNode;
+  desactivado?: boolean;
+  bloque?: boolean;
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const mostrar = (e: React.SyntheticEvent<HTMLElement>) => {
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    // `.app-escala` aplica `zoom`: el rect viene en píxeles de pantalla y un
+    // `fixed` dentro se multiplica por el zoom. Se divide para que coincida.
+    const z = el.offsetWidth > 0 ? r.width / el.offsetWidth : 1;
+    setPos({ x: (r.right + 10) / z, y: (r.top + r.height / 2) / z });
+  };
+  return (
+    <span
+      className={bloque ? "block w-full" : "inline-flex"}
+      onMouseEnter={mostrar}
+      onFocus={mostrar}
+      onMouseLeave={() => setPos(null)}
+      onBlur={() => setPos(null)}
+      onClick={() => setPos(null)}
+    >
+      {children}
+      {pos && !desactivado && (
+        <span
+          role="tooltip"
+          style={{ left: pos.x, top: pos.y }}
+          className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-md bg-foreground px-2.5 py-1.5 text-[12px] font-semibold text-background shadow-pop"
+        >
+          {texto}
+        </span>
+      )}
+    </span>
   );
 }

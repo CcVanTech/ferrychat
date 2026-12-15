@@ -1,0 +1,108 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { BotOff, MessageSquareText, Pencil, Plus } from "lucide-react";
+import type { ContactDto } from "@/lib/types";
+import { formatPhone } from "@/lib/utils";
+import { SOURCE_LABELS } from "@/server/contact-source";
+import { PriorityBadge } from "@/components/pipeline/priority-picker";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Pestanas } from "@/components/ui/pestanas";
+import { CajonDetalle } from "@/components/lista/cajon-detalle";
+import { PedidosDeContacto } from "@/components/orders/pedidos-de-contacto";
+
+type PestanaContacto = "detalles" | "pedidos";
+
+/**
+ * 080 — Panel lateral de un contacto en Contactos (solo con `PEDIDOS=on`):
+ * «Detalles» y «Pedidos». Los pedidos usan las mismas vistas que la Bandeja
+ * (`PanelPedidos`) con el contacto ya elegido; el pedido nace sin chat aunque
+ * el contacto tenga conversación.
+ */
+export function ContactoPanel({
+  contacto, retorno, pestanaInicial = "detalles", onCerrar, onEditar,
+}: {
+  contacto: ContactDto;
+  retorno: React.RefObject<HTMLElement | null>;
+  pestanaInicial?: PestanaContacto;
+  onCerrar: () => void;
+  onEditar: (c: ContactDto) => void;
+}) {
+  const [pestana, setPestana] = useState<PestanaContacto>(pestanaInicial);
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; nuevo?: boolean } | null>(null);
+
+  function nuevoPedido() {
+    setPestana("pedidos");
+    setSolicitud((s) => ({ id: null, n: (s?.n ?? 0) + 1, nuevo: true }));
+  }
+
+  const detalles = (
+    <div className="space-y-4 px-[18px] py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {contacto.priority && <PriorityBadge value={contacto.priority} />}
+        {contacto.stageName && <Badge variant="outline">{contacto.stageName}</Badge>}
+        {contacto.archivedAt && <Badge variant="secondary">Archivado</Badge>}
+        {contacto.aiPaused && (
+          <Badge variant="warning" title="El agente no le responde a este contacto: lo atiendes tú">
+            <BotOff className="mr-1 h-3 w-3" strokeWidth={1.8} /> Sin agente
+          </Badge>
+        )}
+        {contacto.source?.source === "capturada" && (
+          <Badge variant="secondary">{SOURCE_LABELS[contacto.source.value]}</Badge>
+        )}
+      </div>
+      <dl className="space-y-3 text-sm">
+        <div>
+          <dt className="kicker">Teléfono</dt>
+          <dd className="mt-0.5">{contacto.phone ? formatPhone(contacto.phone) : "Sin teléfono"}</dd>
+        </div>
+        <div>
+          <dt className="kicker">Notas</dt>
+          <dd className="mt-0.5 whitespace-pre-wrap text-text-2">{contacto.notes || "Sin notas"}</dd>
+        </div>
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" onClick={() => onEditar(contacto)}>
+          <Pencil className="mr-1.5 h-4 w-4" aria-hidden /> Editar
+        </Button>
+        <Link href={`/inbox?contact=${contacto.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <MessageSquareText className="mr-1.5 h-4 w-4" aria-hidden /> Abrir conversación
+        </Link>
+      </div>
+    </div>
+  );
+
+  return (
+    <CajonDetalle
+      abierto
+      kicker="Contacto"
+      titulo={contacto.name}
+      onCerrar={onCerrar}
+      retorno={retorno}
+      sinDesplazamiento
+    >
+      <Pestanas
+        className="flex min-h-0 flex-1 flex-col"
+        variante="subrayada"
+        etiqueta="Secciones del contacto"
+        activa={pestana}
+        onCambio={setPestana}
+        acciones={
+          <Button type="button" size="sm" variant="ghost" onClick={nuevoPedido}
+            className="ml-auto mr-2 h-9 shrink-0 text-brand-text hover:bg-brand-tint">
+            <Plus className="mr-1 h-4 w-4" strokeWidth={2} aria-hidden /> Nuevo pedido
+          </Button>
+        }
+        pestanas={[
+          { id: "detalles", etiqueta: "Detalles", clasePanel: "min-h-0 flex-1 overflow-y-auto", contenido: detalles },
+          {
+            id: "pedidos", etiqueta: "Pedidos", clasePanel: "min-h-0 flex-1 overflow-hidden",
+            contenido: <PedidosDeContacto contactId={contacto.id} solicitud={solicitud} />,
+          },
+        ]}
+      />
+    </CajonDetalle>
+  );
+}

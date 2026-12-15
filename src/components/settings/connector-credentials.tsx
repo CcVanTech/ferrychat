@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { CONNECTOR_META, type ConnectorId } from "@/lib/agenda-connectors";
 
@@ -179,12 +180,13 @@ export function ConnectorCredentials({
         )}
 
         <div className="space-y-3">
-          {fields.map((f) => (
+          {fields.map((f) => {
+            const Campo = f.secret ? PasswordInput : Input;
+            return (
             <div key={f.name} className="space-y-1.5">
               <Label htmlFor={`${connector}-${f.name}`}>{f.label}</Label>
-              <Input
+              <Campo
                 id={`${connector}-${f.name}`}
-                type={f.secret ? "password" : "text"}
                 value={values[f.name] ?? ""}
                 placeholder={
                   f.secret && connection?.secretLast4
@@ -197,7 +199,8 @@ export function ConnectorCredentials({
               />
               {f.help && <p className="text-xs text-text-3">{f.help}</p>}
             </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

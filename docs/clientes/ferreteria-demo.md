@@ -4,10 +4,10 @@
   El negocio de demostración original, ahora como Markdown para poder
   cambiarlo con `scripts/cambiar-cliente.mjs`.
 
-  Es el mismo contenido de `pnpm seed:demo`, pero SOLO el perfil y el
+  Es el mismo contenido de `pnpm seed`, pero SOLO el perfil y el
   conocimiento: no crea contactos, conversaciones ni la corrida de Laboratorio.
   Para el demo completo (bandeja con hilos), usa una instancia nueva y corre
-  `pnpm seed:demo` allí.
+  `pnpm seed` allí.
 
   Hueco INTENCIONAL: no hay nada de garantías ni devoluciones, para que el
   Laboratorio encuentre algo real en su primera corrida.

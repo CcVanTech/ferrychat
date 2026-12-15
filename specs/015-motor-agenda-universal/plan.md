@@ -41,7 +41,7 @@ migración `drizzle/0009_motor_agenda.sql`, aditiva, re-ejecutable y aplicada
 SIEMPRE al arranque (bandera apagada = tablas inertes).
 
 **Testing**: Vitest para helpers puros y reglas del motor (incluida la carrera
-por unique-violation); `pnpm test:e2e` (`scripts/e2e-selftest.mjs`) con sección
+por unique-violation); `pnpm e2e selftest` (`scripts/e2e-selftest.mjs`) con sección
 de agenda nueva conducida contra la app viva + mocks de conectores; CI con
 matriz de dos configuraciones (FR-021).
 

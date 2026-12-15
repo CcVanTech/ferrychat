@@ -5,7 +5,7 @@ import Script from "next/script";
 import { CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { leerEventoDeAlta, opcionesDeInit, opcionesDeLogin } from "@/lib/meta/signup-event";
 
@@ -209,9 +209,8 @@ export function EmbeddedSignup({
                 PIN de verificación en dos pasos{" "}
                 <span className="font-normal text-muted-foreground">(opcional)</span>
               </Label>
-              <Input
+              <PasswordInput
                 id="embedded-pin"
-                type="password"
                 inputMode="numeric"
                 autoComplete="off"
                 maxLength={6}

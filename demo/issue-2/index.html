@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta · Asistente IA (issue #2) · FerryChat</title>
+<style>
+  /* Tokens tomados de la marca de FerryChat (src/app/globals.css): acento #0d5bff */
+  :root{--bg:#f6f8fc;--card:#fff;--fg:#0a1730;--muted:#5b6b86;--line:#dfe6f2;--primary:#0d5bff;--primary-soft:#e8f0ff;--ok:#12805c;--ok-soft:#e3f5ee;--warn:#9a5b00;--warn-soft:#fff3dc;--bad:#b42318;--bad-soft:#fde8e6;--in:#eaf7ef;--out:#ebf1ff}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg)}
+  button,input,select,textarea{font:inherit}
+  .simbanner{background:#1d2a44;color:#fff;padding:8px 16px;font-size:12.5px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .simbanner b{background:#ffd34d;color:#1d2a44;padding:2px 8px;border-radius:4px;letter-spacing:.04em}
+  .simbanner code{background:rgba(255,255,255,.12);padding:1px 6px;border-radius:4px}
+  header.top{background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:10px 18px}
+  .brand{font-weight:800;letter-spacing:-.01em;color:var(--primary)}
+  .brand small{display:block;font-weight:600;color:var(--muted);font-size:11px;letter-spacing:.02em}
+  nav.tabs{display:flex;gap:4px;flex-wrap:wrap}
+  nav.tabs button{border:0;background:none;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted);font-weight:600}
+  nav.tabs button[aria-selected="true"]{background:var(--primary-soft);color:var(--primary)}
+  nav.tabs button:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+  main{padding:16px 18px}
+  section[hidden]{display:none}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .muted{color:var(--muted)}
+  .small{font-size:12px}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-weight:700;font-size:12px}
+  .chip.bot{background:var(--ok-soft);color:var(--ok)}
+  .chip.pausa{background:var(--warn-soft);color:var(--warn)}
+  .chip.persona{background:var(--primary-soft);color:var(--primary)}
+  .chip.sin{background:var(--bad-soft);color:var(--bad)}
+  .sim{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;background:#ffd34d;color:#1d2a44;padding:1px 6px;border-radius:4px;vertical-align:middle}
+  .btn{border:1px solid var(--line);background:var(--card);padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:600;color:var(--fg)}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .grid-inbox{display:grid;grid-template-columns:300px 1fr 300px;gap:12px;min-height:600px}
+  @media (max-width:1000px){.grid-inbox{grid-template-columns:1fr}}
+  .list{display:flex;flex-direction:column;gap:6px}
+  .row{border:1px solid transparent;border-radius:10px;padding:9px 10px;cursor:pointer;background:var(--card)}
+  .row[aria-current="true"]{border-color:var(--primary);background:var(--primary-soft)}
+  .row .n{font-weight:700;display:flex;justify-content:space-between;gap:8px}
+  .thread{display:flex;flex-direction:column;min-height:560px}
+  .msgs{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px;background:#eef3fb;border-radius:10px;max-height:460px}
+  .bub{max-width:78%;padding:8px 11px;border-radius:12px;font-size:13.5px}
+  .bub.in{background:var(--in);align-self:flex-start;border:1px solid #b5dcc4}
+  .bub.out{background:var(--out);align-self:flex-end;border:1px solid #cdddfb}
+  .bub .who{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:2px}
+  .bub.bot .who{color:var(--ok)}
+  .composer{display:flex;gap:8px;margin-top:10px}
+  .composer input{flex:1;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .ctrl h3{margin:0 0 6px;font-size:13px}
+  .ctrl .b{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12.5px}
+  .log{font-size:12px;color:var(--muted);max-height:160px;overflow:auto;margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+  .log div{margin:2px 0}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+  .field label{font-weight:700;font-size:13px}
+  .field input,.field textarea,.field select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--fg)}
+  .field .help{font-size:12px;color:var(--muted)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:800px){.two{grid-template-columns:1fr}}
+  .bar{height:12px;background:var(--line);border-radius:999px;overflow:hidden}
+  .bar>span{display:block;height:100%;background:var(--primary)}
+  .bar.alto>span{background:var(--warn)}
+  .bar.lleno>span{background:var(--bad)}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  @media (max-width:800px){.kpis{grid-template-columns:1fr 1fr}}
+  .kpi .v{font-size:24px;font-weight:800}
+  .pend{border:1px dashed #c9d5ea;background:#fbfcff;border-radius:10px;padding:10px;color:var(--muted);font-size:12.5px}
+  .toggle{display:flex;align-items:center;gap:10px}
+  .toggle input{width:18px;height:18px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  td,th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+  .note{font-size:12px;color:var(--muted);margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="simbanner" role="note">
+  <b>MAQUETA SIMULADA</b>
+  <span>Datos ficticios. Ningún botón llama a WhatsApp, a Meta, a Zernio ni a un cerebro. Todo el estado vive en esta página y se pierde al recargar.</span>
+  <span>Código real de referencia: <code>src/app/(app)/inbox</code>, <code>settings/ai</code>, <code>results</code>.</span>
+</div>
+
+<header class="top">
+  <div class="brand">FerryChat<small>CRM · WhatsApp · maqueta issue #2</small></div>
+  <nav class="tabs" role="tablist" aria-label="Pantallas de la maqueta">
+    <button role="tab" aria-selected="true" data-tab="bandeja">Bandeja</button>
+    <button role="tab" aria-selected="false" data-tab="ajustes">Ajustes → Asistente</button>
+    <button role="tab" aria-selected="false" data-tab="resultados">Resultados · uso y topes</button>
+  </nav>
+  <a href="./requisitos-fase-1.html?v=interactivo">Requisitos fase 1 · issue #3</a>
+</header>
+
+<main>
+
+<!-- ===================== BANDEJA ===================== -->
+<section id="tab-bandeja">
+  <p class="muted small">Negocio ficticio: <b>Ferretería Demo «El Clavo»</b>. Ajusta el asistente con los botones de la columna derecha. <span class="sim">simulado</span></p>
+  <div class="grid-inbox">
+
+    <!-- Lista -->
+    <div class="card">
+      <div class="small muted" style="margin-bottom:8px">Conversaciones <span class="sim">simulado</span></div>
+      <div class="list" id="lista"></div>
+      <p class="note">Filtro «Esperando» (ficticio): las conversaciones con traspaso abierto o IA pausada.</p>
+    </div>
+
+    <!-- Hilo -->
+    <div class="card thread">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cerebro" checked> Cerebro conectado <span class="sim">simulado</span></label>
+        <div>
+          <div style="font-weight:800" id="h-nombre">—</div>
+          <div class="small muted" id="h-tel">—</div>
+        </div>
+        <span class="chip" id="chip">—</span>
+      </div>
+      <div class="msgs" id="msgs" aria-live="polite"></div>
+      <form class="composer" id="form">
+        <input id="texto" placeholder="Escribe una respuesta como persona del equipo…" aria-label="Respuesta como persona">
+        <button class="btn primary" type="submit">Enviar</button>
+      </form>
+      <p class="note">Al enviar como persona, la IA se pausa en esta conversación (lo que hace FerryChat al responder un humano). Envío simulado.</p>
+    </div>
+
+    <!-- Control -->
+    <div class="card ctrl" aria-label="Control del asistente">
+      <h3>Asistente en esta conversación <span class="sim">simulado</span></h3>
+      <div class="kv" id="kv"></div>
+
+      <div class="b">
+        <button class="btn primary" id="btn-tomar">Tomar control</button>
+        <button class="btn" id="btn-devolver">Devolver al bot</button>
+        <div class="small muted" style="margin-top:4px">Pausar la IA:</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn" data-pausa="1h">1 hora</button>
+          <button class="btn" data-pausa="manana">Hasta mañana</button>
+          <button class="btn" data-pausa="indefinida">Indefinida</button>
+        </div>
+      </div>
+
+      <div class="log" id="log" aria-label="Bitácora simulada"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <b>Escenarios para probar</b>
+    <ol class="small" style="margin:6px 0 0 18px;line-height:1.7">
+      <li><b>Tomar control</b> en «Lucía Ramírez» (bot activo): el chip pasa a «Persona», el bot deja de contestar y el composer queda libre.</li>
+      <li><b>Devolver al bot</b>: el chip vuelve a «Bot activo». Con la IA pausada indefinida, el botón la reactiva.</li>
+      <li><b>Pausar 1 hora</b> en «Mario Ortega»: el chip muestra «Pausado hasta…» y el texto dice cuándo vuelve sola.</li>
+      <li><b>Responder</b> con el composer: la conversación pasa a Persona y la IA se pausa (como en FerryChat al responder una persona).</li>
+      <li><b>Sin cerebro</b>: desmarca «Cerebro conectado» en la cabecera. Los controles del bot se deshabilitan y el chip dice «Sin cerebro».</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== AJUSTES ===================== -->
+<section id="tab-ajustes" hidden>
+  <p class="muted small">Ajustes → Asistente. Propuesta de pantalla: solo lo que FerryChat ya guarda o puede guardar. El prompt, el catálogo y las promociones siguen en el cerebro externo. <a href="./inventario.html">Ver catálogo de ejemplo y probar respuestas</a>. <span class="sim">simulado</span></p>
+  <div class="two">
+    <div class="card">
+      <div class="field">
+        <label for="a-activo">Asistente</label>
+        <div class="toggle"><input type="checkbox" id="a-activo" checked><span>Responder automáticamente cuando hay cerebro conectado</span></div>
+        <div class="help">Si el cerebro no responde, la conversación pasa a una persona. Bloqueado si no hay cerebro conectado.</div>
+      </div>
+      <div class="field">
+        <label for="a-palabras">Palabras que pasan a una persona</label>
+        <input id="a-palabras" value="humano, asesor, persona, reclamo, devolución">
+        <div class="help">Si el cliente escribe una de estas palabras, el asistente calla y la conversación pasa a una persona.</div>
+      </div>
+      <div class="field">
+        <label for="a-horario">Horario de atención (texto para el asistente)</label>
+        <input id="a-horario" value="Lunes a sábado, 8:00 a 19:00. Domingos cerrado.">
+        <div class="help">Texto informativo. No cambia cuándo responde el bot. Ficticio.</div>
+      </div>
+      <div class="field">
+        <label for="a-aviso">Aviso de IA en el primer mensaje</label>
+        <textarea id="a-aviso" rows="2">Hola, soy el asistente virtual de El Clavo. Si prefieres hablar con una persona, escribe «asesor».</textarea>
+        <div class="help">Se envía una vez al inicio de cada conversación nueva. <span class="sim">propuesta</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label for="a-tope">Tope diario de respuestas del asistente</label>
+        <input id="a-tope" type="number" min="0" value="300">
+        <div class="help">Al llegar al tope, el asistente deja de responder hasta mañana y la conversación pasa a una persona. 0 = sin tope. <span class="sim">propuesta · decisión pendiente</span></div>
+      </div>
+      <div class="field">
+        <label for="a-modo">Cuándo responde</label>
+        <select id="a-modo">
+          <option selected>Siempre</option>
+          <option>Solo fuera de horario</option>
+        </select>
+        <div class="help">Propuesta del issue (modo <i>fuera_de_horario</i>). No existe en el CRM actual. <span class="sim">propuesta</span></div>
+      </div>
+      <div class="pend">
+        <b>Pendiente, fuera de esta pantalla</b>
+        <ul style="margin:6px 0 0 18px">
+          <li>Modelo y llave: ya están en <b>Ajustes → IA</b> (cifrada, solo últimos 4).</li>
+          <li>Prompt del negocio, FAQ y catálogo: viven en el cerebro, no en el CRM.</li>
+        </ul>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button class="btn primary" id="btn-guardar">Guardar (simulado)</button>
+        <span class="small muted" id="guardado"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== RESULTADOS ===================== -->
+<section id="tab-resultados" hidden>
+  <p class="muted small">Uso del asistente y topes. Datos ficticios. <span class="sim">simulado</span></p>
+  <div class="kpis">
+    <div class="card kpi"><div class="muted small">Conversaciones del mes</div><div class="v">412</div></div>
+    <div class="card kpi"><div class="muted small">Respondidas por el asistente</div><div class="v">68 %</div></div>
+    <div class="card kpi"><div class="muted small">Pasaron a una persona</div><div class="v">31</div></div>
+    <div class="card kpi"><div class="muted small">Mediana primera respuesta</div><div class="v">14 s</div></div>
+  </div>
+
+  <div class="two" style="margin-top:12px">
+    <div class="card">
+      <b>Tope diario del asistente</b>
+      <p class="small muted" style="margin:6px 0">Respuestas de hoy frente al tope configurado en Ajustes → Asistente.</p>
+      <div class="bar" id="bar-tope" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="bar-fill" style="width:0%"></span></div>
+      <p class="small" id="tope-txt" style="margin-top:8px"></p>
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="btn-simular-dia">Simular +25 respuestas</button>
+        <button class="btn" id="btn-reset-dia">Reiniciar contador</button>
+      </div>
+      <p class="note">Simulación local: cada clic suma respuestas ficticias y llega al tope sin tocar ningún servicio.</p>
+    </div>
+
+    <div class="card">
+      <b>Respuestas del asistente por día (ficticio)</b>
+      <table style="margin-top:8px">
+        <thead><tr><th>Día</th><th>Respuestas</th><th>Pasaron a persona</th></tr></thead>
+        <tbody>
+          <tr><td>Lun 30 nov</td><td>44</td><td>3</td></tr>
+          <tr><td>Mar 1 dic</td><td>52</td><td>5</td></tr>
+          <tr><td>Mié 2 dic</td><td>39</td><td>2</td></tr>
+          <tr><td>Jue 3 dic</td><td>61</td><td>7</td></tr>
+          <tr><td>Vie 4 dic</td><td id="hoy-n">58</td><td id="hoy-p">4</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <b>Costo e IA</b>
+    <div class="pend" style="margin-top:8px">
+      Tokens y costo por respuesta: <b>no se muestran</b>. FerryChat no guarda tokens ni costo por mensaje (el cerebro es quien consume el modelo). Para mostrarlos hace falta que el cerebro los reporte. Decisión pendiente del análisis (<code>demo/issue-2/ANALISIS.md</code>, §5).
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+(() => {
+  // ---------- Datos ficticios ----------
+  const TOPE_DEFAULT = 300;
+  const estado = {
+    cerebro: true,            // false = sin cerebro conectado
+    respuestasHoy: 58,
+    tope: TOPE_DEFAULT,
+    conversaciones: [
+      { id: 'c1', nombre: 'Lucía Ramírez', tel: '+52 55 1234 5678', ultimo: 'Hola, ¿tienen taladros?', aiEnabled: true, pausaHasta: null, handoff: false,
+        msgs: [
+          { de: 'cliente', t: 'Hola, ¿tienen taladros inalámbricos?' },
+          { de: 'bot', t: 'Hola, soy el asistente de El Clavo. Sí, tenemos taladros inalámbricos de 12 V y 18 V. ¿Buscas uso doméstico o profesional?' },
+          { de: 'cliente', t: 'Profesional, para obra' }
+        ] },
+      { id: 'c2', nombre: 'Mario Ortega', tel: '+52 55 2222 0101', ultimo: '¿Hacen envíos?', aiEnabled: true, pausaHasta: null, handoff: false,
+        msgs: [
+          { de: 'cliente', t: '¿Hacen envíos a Puebla?' },
+          { de: 'bot', t: 'Sí, enviamos a todo el país en 2 a 4 días hábiles. ¿Quieres que te pase el costo?' }
+        ] },
+      { id: 'c3', nombre: 'Ana Torres', tel: '+52 55 3333 4444', ultimo: 'Quiero hablar con una persona', aiEnabled: false, pausaHasta: null, handoff: true,
+        msgs: [
+          { de: 'cliente', t: 'Quiero hablar con una persona, es sobre un pedido' },
+          { de: 'sistema', t: 'Traspaso: la conversación pasó a una persona («palabra: persona»).' }
+        ] }
+    ],
+    activa: 'c1',
+    tieneLog: []
+  };
+
+  const $ = (s) => document.querySelector(s);
+  const fmtHora = (d) => d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  const conv = () => estado.conversaciones.find(c => c.id === estado.activa);
+
+  function pausaActiva(c) { return c.pausaHasta && (c.pausaHasta === 'indefinida' || c.pausaHasta > Date.now()); }
+  function modo(c) {
+    if (!estado.cerebro) return { clase: 'sin', txt: 'Sin cerebro · persona' };
+    if (c.aiEnabled && !pausaActiva(c)) return { clase: 'bot', txt: 'Bot activo' };
+    if (pausaActiva(c)) {
+      const txt = c.pausaHasta === 'indefinida' ? 'Pausado · indefinido' : 'Pausado hasta ' + fmtHora(new Date(c.pausaHasta));
+      return { clase: 'pausa', txt };
+    }
+    return { clase: 'persona', txt: 'Persona al mando' };
+  }
+
+  function log(t) {
+    estado.tieneLog.unshift(fmtHora(new Date()) + ' · ' + t);
+    $('#log').innerHTML = estado.tieneLog.slice(0, 20).map(x => '<div>' + x + '</div>').join('');
+  }
+
+  function renderLista() {
+    $('#lista').innerHTML = estado.conversaciones.map(c => {
+      const m = modo(c);
+      return '<div class="row" role="button" tabindex="0" data-id="' + c.id + '" aria-current="' + (c.id === estado.activa) + '">' +
+        '<div class="n"><span>' + c.nombre + '</span><span class="chip ' + m.clase + '" style="font-size:10.5px;padding:1px 7px">' + m.txt.split(' ')[0] + '</span></div>' +
+        '<div class="small muted">' + c.ultimo + '</div></div>';
+    }).join('');
+  }
+
+  function renderHilo() {
+    const c = conv();
+    $('#h-nombre').textContent = c.nombre;
+    $('#h-tel').textContent = c.tel + ' · WhatsApp (simulado)';
+    const m = modo(c);
+    const chip = $('#chip');
+    chip.className = 'chip ' + m.clase;
+    chip.textContent = m.txt;
+    $('#msgs').innerHTML = c.msgs.map(x => {
+      if (x.de === 'sistema') return '<div class="small muted" style="text-align:center">' + x.t + '</div>';
+      const cls = x.de === 'cliente' ? 'in' : 'out';
+      const quien = x.de === 'cliente' ? c.nombre : (x.de === 'bot' ? 'Asistente (simulado)' : 'Persona del equipo (simulado)');
+      return '<div class="bub ' + cls + (x.de === 'bot' ? ' bot' : '') + '"><div class="who">' + quien + '</div>' + x.t + '</div>';
+    }).join('');
+    $('#msgs').scrollTop = 1e6;
+
+    $('#kv').innerHTML =
+      '<span class="muted">Estado</span><span>' + m.txt + '</span>' +
+      '<span class="muted">IA</span><span>' + (c.aiEnabled ? 'encendida' : 'apagada') + '</span>' +
+      '<span class="muted">Traspaso</span><span>' + (c.handoff ? 'abierto' : 'ninguno') + '</span>' +
+      '<span class="muted">Cerebro</span><span>' + (estado.cerebro ? 'conectado (simulado)' : 'no conectado') + '</span>';
+
+    const enPersona = !c.aiEnabled || pausaActiva(c);
+    $('#btn-tomar').disabled = !estado.cerebro || enPersona;
+    $('#btn-devolver').disabled = !estado.cerebro || !enPersona;
+    document.querySelectorAll('[data-pausa]').forEach(b => b.disabled = !estado.cerebro);
+    renderLista();
+  }
+
+  // ---------- Acciones de la bandeja (simuladas) ----------
+  $('#btn-tomar').addEventListener('click', () => {
+    const c = conv(); c.aiEnabled = false; c.pausaHasta = null;
+    log('Tomaste el control. El bot no contesta en esta conversación.');
+    renderHilo();
+  });
+  $('#btn-devolver').addEventListener('click', () => {
+    const c = conv(); c.aiEnabled = true; c.pausaHasta = null; c.handoff = false;
+    log('Devolviste la conversación al bot.');
+    renderHilo();
+  });
+  document.querySelectorAll('[data-pausa]').forEach(b => b.addEventListener('click', () => {
+    const c = conv(); const k = b.dataset.pausa;
+    if (k === 'indefinida') c.pausaHasta = 'indefinida';
+    else if (k === '1h') c.pausaHasta = Date.now() + 3600e3;
+    else { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); c.pausaHasta = d.getTime(); }
+    c.aiEnabled = true; // la pausa conserva la IA encendida, pero silenciada hasta la fecha
+    log('Pausaste el asistente: ' + b.textContent.toLowerCase() + '.');
+    renderHilo();
+  }));
+
+  $('#form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = $('#texto').value.trim(); if (!t) return;
+    const c = conv();
+    c.msgs.push({ de: 'persona', t });
+    c.ultimo = t;
+    if (c.aiEnabled && !pausaActiva(c)) { c.aiEnabled = false; log('Respondiste como persona: la IA se pausó en esta conversación.'); }
+    else log('Respondiste como persona (envío simulado).');
+    $('#texto').value = '';
+    renderHilo();
+  });
+
+  $('#cerebro').addEventListener('change', (e) => {
+    estado.cerebro = e.target.checked;
+    log(estado.cerebro ? 'Cerebro conectado (simulado).' : 'Cerebro desconectado (simulado): solo bandeja manual.');
+    renderHilo();
+  });
+
+  document.querySelectorAll('#lista').forEach(l => l.addEventListener('click', (e) => {
+    const r = e.target.closest('.row'); if (!r) return;
+    estado.activa = r.dataset.id; renderHilo();
+  }));
+
+  // ---------- Pestañas ----------
+  document.querySelectorAll('[role="tab"]').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('[role="tab"]').forEach(x => x.setAttribute('aria-selected', x === t ? 'true' : 'false'));
+    ['bandeja', 'ajustes', 'resultados'].forEach(k => { $('#tab-' + k).hidden = (k !== t.dataset.tab); });
+    if (t.dataset.tab === 'resultados') renderTope();
+  }));
+
+  // ---------- Ajustes ----------
+  $('#btn-guardar').addEventListener('click', () => {
+    $('#guardado').textContent = 'Guardado en esta maqueta (no se envía a ningún servidor).';
+    setTimeout(() => { $('#guardado').textContent = ''; }, 3500);
+  });
+
+  // ---------- Resultados: tope ----------
+  function renderTope() {
+    const tope = Math.max(0, parseInt($('#a-tope').value, 10) || 0);
+    const pct = tope ? Math.min(100, Math.round(estado.respuestasHoy / tope * 100)) : 0;
+    $('#bar-fill').style.width = pct + '%';
+    const bar = $('#bar-tope'); bar.className = 'bar' + (pct >= 100 ? ' lleno' : pct >= 80 ? ' alto' : '');
+    bar.setAttribute('aria-valuenow', pct);
+    $('#hoy-n').textContent = estado.respuestasHoy;
+    $('#tope-txt').innerHTML = tope === 0
+      ? 'Sin tope: ' + estado.respuestasHoy + ' respuestas hoy.'
+      : estado.respuestasHoy + ' de ' + tope + ' respuestas hoy (' + pct + ' %).' +
+        (estado.respuestasHoy >= tope ? ' <b>Tope alcanzado:</b> el asistente deja de responder hasta mañana y las conversaciones pasan a una persona.' : '');
+  }
+  $('#btn-simular-dia').addEventListener('click', () => { estado.respuestasHoy += 25; renderTope(); });
+  $('#btn-reset-dia').addEventListener('click', () => { estado.respuestasHoy = 0; renderTope(); });
+  $('#a-tope').addEventListener('input', renderTope);
+
+  renderHilo();
+  renderTope();
+  log('Maqueta cargada. Todo es simulado.');
+})();
+</script>
+</body>
+</html>

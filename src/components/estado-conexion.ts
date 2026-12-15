@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 /**
  * 056 — Cómo está el canal en tiempo real, compartido entre los `useEvents`
- * de la página (cada uno abre su conexión) y la banda «sin conexión» (D5).
+ * de la página (ahora comparten una sola) y la banda «sin conexión» (D5).
  * Basta con que uno esté caído para avisar.
  */
 

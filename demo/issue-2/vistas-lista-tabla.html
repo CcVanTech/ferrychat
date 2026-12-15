@@ -1,0 +1,1235 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>FerryChat · Pedidos e Inventario · Lista y tabla</title>
+<style>
+  @font-face{font-family:Urbanist;src:url("./recursos/urbanist-latin-variable.woff2") format("woff2");font-weight:100 900;font-display:swap}
+  :root{--bg:#fff;--sub:#eef4f0;--line:#e1e9e4;--strong:#cfdad3;--text:#141a17;--muted:#47524d;--ink:#151b18;--blue:#38594e;--marca:#629986;--marca-fg:#0f1419;--tint:#e4eee9;--shadow:0 1px 2px #14281e0a,0 10px 30px -14px #14281e29;
+    --ok-bg:#e3f5ee;--ok-fg:#0f6b4c;--warn-bg:#fff3dc;--warn-fg:#8a5300;--bad-bg:#fde8e6;--bad-fg:#a3231a;--info-bg:#e4eee9;--info-fg:#2f5145;--neutro-bg:#eef1ef;--neutro-fg:#47524d}
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;min-height:100dvh;color:var(--text);background:linear-gradient(150deg,#f1eee5,#cde1d5);font:15px/1.5 Urbanist,"Avenir Next",system-ui,sans-serif}
+  a{color:var(--blue)}
+  h1,h2,h3,p{margin:0}
+  button{font:inherit;cursor:pointer}
+  :focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+  [hidden]{display:none!important}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;letter-spacing:-.01em}
+  .meta{color:var(--muted);font-size:12.5px}
+  .kicker{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .nota{color:var(--muted);font-size:13px}
+
+  .marco{min-height:100dvh;display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;padding:12px}
+  .tarjeta{background:var(--bg);border-radius:24px;box-shadow:var(--shadow);min-width:0;display:flex;flex-direction:column}
+  .riel{display:flex;align-items:center;flex-direction:column;gap:10px;padding:16px 0}
+  .riel a,.riel .icono,.riel .marca{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--strong);border-radius:50%;color:var(--muted);text-decoration:none}
+  .riel .marca{background:var(--marca);border:0;color:var(--marca-fg);border-radius:14px;font-weight:800;margin-bottom:18px}
+  .riel svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .riel a[aria-current=page]{background:var(--ink);color:#fff;border-color:transparent}
+  .riel a:hover:not([aria-current]){background:var(--sub)}
+  .riel hr{width:24px;border:0;border-top:1px solid var(--line);margin:2px 0}
+  .riel .icono{opacity:.5}
+
+  .marca-barra{display:none}
+  .menu-movil{position:relative}
+  .menu-movil summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;cursor:pointer;border-radius:10px}
+  .menu-movil summary::-webkit-details-marker{display:none}
+  .menu-movil svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .marca-movil{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--marca);color:var(--marca-fg);font-weight:800}
+  .movil{position:absolute;z-index:5;top:48px;left:0;width:min(17rem,calc(100vw - 24px));background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:8px}
+  .movil a{display:block;padding:11px 12px;border-radius:10px;text-decoration:none;color:var(--muted);font-weight:650;min-height:44px}
+  .movil a[aria-current=page]{background:var(--tint);color:var(--blue)}
+
+  .superior{display:flex;align-items:flex-start;justify-content:space-between;gap:10px 24px;flex-wrap:wrap;padding:20px 24px;border-bottom:1px solid var(--line)}
+  .superior h1{font-size:24px;line-height:1.15;letter-spacing:-.035em;margin-top:2px}
+  .subtitulo{color:var(--muted);margin-top:5px;max-width:66ch}
+  .lado-cabecera{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none}
+  .etiqueta{display:inline-block;width:max-content;max-width:100%;font-size:12px;font-weight:650;padding:3px 10px;border-radius:20px;background:var(--tint);color:var(--blue)}
+  .paginas{display:inline-flex;gap:4px;background:var(--sub);border:1px solid var(--line);border-radius:999px;padding:4px}
+  .paginas a{display:inline-flex;align-items:center;height:40px;padding:0 16px;border-radius:999px;text-decoration:none;color:var(--muted);font-weight:700;white-space:nowrap}
+  .paginas a[aria-current=page]{background:var(--bg);color:var(--text);box-shadow:0 1px 2px #14281e14,0 4px 12px -6px #14281e26}
+
+  main{padding:20px 24px 28px;min-width:0}
+  .pantalla{min-width:0}
+  .barra-vista{display:flex;align-items:center;justify-content:space-between;gap:10px 12px;flex-wrap:wrap;margin-bottom:8px}
+  .pista-atajo{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:12.5px}
+  .pista-atajo kbd{font:600 11.5px/1 ui-monospace,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:2px 5px;background:var(--bg);color:var(--text)}
+  .conmutador{display:inline-flex;gap:2px;background:var(--sub);border:1px solid var(--line);border-radius:10px;padding:3px}
+  .conmutador button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:3px 10px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-size:13px;line-height:1;font-weight:700;white-space:nowrap}
+  /* El botón visible mide 30 px; ::after extiende el área táctil a 44 px sin agrandar la píldora. */
+  .conmutador button::after{content:"";position:absolute;inset:-7px -1px;border-radius:9px}
+  .conmutador button[aria-pressed=true]{background:var(--bg);color:var(--text);font-weight:800;box-shadow:0 1px 2px #14281e14,0 4px 12px -6px #14281e26}
+  .conmutador button:hover:not([aria-pressed=true]){color:var(--text)}
+  .conmutador button:focus-visible{outline-offset:2px}
+  .conmutador svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  .barra-busqueda{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+  .campo-busqueda{position:relative;display:flex;align-items:center;flex:0 1 340px;min-width:0;height:38px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+  .campo-busqueda:focus-within{border-color:var(--marca);box-shadow:0 0 0 3px var(--tint)}
+  .campo-busqueda>svg{width:15px;height:15px;flex:none;margin-left:10px;color:var(--muted);fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .campo-busqueda input{flex:1;min-width:0;height:100%;border:0;background:transparent;padding:0 8px;font:inherit;font-size:13.5px;color:var(--text)}
+  .campo-busqueda input:focus{outline:none}
+  .campo-busqueda input::placeholder{color:var(--muted);opacity:.85}
+  .campo-busqueda input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+  .limpiar-campo{display:grid;place-items:center;width:30px;height:30px;margin-right:4px;flex:none;border:0;border-radius:8px;background:transparent;color:var(--muted)}
+  .limpiar-campo:hover{background:var(--sub);color:var(--text)}
+  .limpiar-campo svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+  .filtros{display:flex;align-items:center;gap:10px;flex:0 1 auto;min-width:0}
+  .filtro-estado{position:relative;display:inline-flex;align-items:center;min-width:0}
+  .filtro-estado select{height:34px;max-width:100%;border:1px solid var(--line);border-radius:8px;background-color:var(--bg);color:var(--text);font:inherit;font-size:13px;font-weight:650;padding:0 30px 0 10px;appearance:none;-webkit-appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2347524d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;background-size:14px}
+  .filtro-estado select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+  .conteo{color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .persistencia{margin:0 0 14px;border-left:2px solid var(--strong);padding-left:10px}
+
+  .vacio-busqueda{display:flex;flex-direction:column;align-items:center;gap:6px;padding:32px 20px;text-align:center}
+  .vacio-busqueda p{margin:0}
+  .vacio-titulo{font-weight:750;color:var(--text);font-size:15px}
+  .vacio-sug{color:var(--muted);font-size:13.5px;max-width:46ch}
+  .boton-limpiar{margin-top:6px;display:inline-flex;align-items:center;height:34px;padding:0 14px;border:1px solid var(--strong);border-radius:9px;background:var(--bg);color:var(--text);font:inherit;font-size:13px;font-weight:700}
+  .boton-limpiar:hover{background:var(--sub)}
+
+  .panel-vista{border:1px solid var(--line);border-radius:20px;background:var(--bg);overflow:hidden;min-width:0}
+  .panel-lista{border:0;border-radius:0;background:transparent;overflow:visible}
+  .grupo+.grupo{margin-top:22px}
+  .grupo-cab{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 2px 8px}
+  .grupo-dia{font:600 11.5px/1.4 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0}
+  .grupo-cuenta{font:600 11.5px/1.4 ui-monospace,monospace;letter-spacing:.06em;color:var(--muted);font-variant-numeric:tabular-nums}
+  .lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .fila-item{min-width:0}
+  .fila{display:flex;align-items:center;flex-wrap:wrap;gap:2px 14px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:inherit;text-align:left;-webkit-appearance:none;appearance:none;transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+  .fila:hover{border-color:var(--strong);box-shadow:0 1px 2px #14281e14,0 10px 24px -18px #14281e59}
+  .fila:active{transform:translateY(1px)}
+  .hora{flex:none;width:50px;color:var(--muted);font-weight:600;font-size:13.5px;font-variant-numeric:tabular-nums}
+  .principal{flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .principal strong{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .principal .meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .stock{flex:none;font-variant-numeric:tabular-nums;font-weight:650;font-size:13.5px;white-space:nowrap}
+  .stock .mini{color:var(--muted);font-weight:600;font-size:12px}
+  .dato{flex:none;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+  .total{min-width:88px;text-align:right}
+
+  .badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.5;white-space:nowrap;background:var(--neutro-bg);color:var(--neutro-fg);flex:none}
+  .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+  .b-ok{background:var(--ok-bg);color:var(--ok-fg)}
+  .b-warn{background:var(--warn-bg);color:var(--warn-fg)}
+  .b-bad{background:var(--bad-bg);color:var(--bad-fg)}
+  .b-info{background:var(--info-bg);color:var(--info-fg)}
+  .b-neutro{background:var(--neutro-bg);color:var(--neutro-fg)}
+  .delta{flex:none;font-weight:800;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+  .delta.pos{color:var(--ok-fg)}
+  .delta.neg{color:var(--bad-fg)}
+  .delta.cero{color:var(--muted)}
+
+  /* Cajón lateral de detalle */
+  .drawer-capa{position:fixed;inset:0;z-index:60;display:flex;justify-content:flex-end;overflow:hidden;pointer-events:none}
+  .drawer-fondo{position:absolute;inset:0;background:#141a175e;opacity:0;transition:opacity .24s ease;pointer-events:auto}
+  .drawer-capa.abierto .drawer-fondo{opacity:1}
+  .drawer{position:relative;display:flex;flex-direction:column;width:400px;max-width:100%;height:100%;min-width:0;background:var(--bg);border-left:1px solid var(--line);box-shadow:-30px 0 70px -40px #14281e80;pointer-events:auto;transform:translateX(100%);transition:transform .24s ease}
+  .drawer-capa.abierto .drawer{transform:none}
+  .drawer-cab{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 14px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .drawer-cab h2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:19px;line-height:1.2;letter-spacing:-.025em;margin-top:3px;overflow-wrap:anywhere}
+  .drawer-cab .kicker{display:block}
+  .drawer-cerrar{flex:none;display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted)}
+  .drawer-cerrar:hover{background:var(--sub);color:var(--text)}
+  .drawer-cerrar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+  .drawer-cuerpo{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 18px 22px}
+  .drawer-pie{flex:none;display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--bg)}
+  .drawer-pie .nota{width:100%}
+
+  .detalle-datos{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:0}
+  .detalle-datos>div{min-width:0}
+  .detalle-datos .ancho{grid-column:1/-1}
+  .detalle-datos dt{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .detalle-datos dd{margin:2px 0 0;font-weight:650;overflow-wrap:anywhere}
+  .detalle-seccion{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+  .detalle-seccion h3{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+  .lineas{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+  .lineas li{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .linea-nombre{display:flex;flex-direction:column;gap:1px;min-width:0;font-weight:650}
+  .linea-derecha{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-variant-numeric:tabular-nums}
+  .linea-calc{color:var(--muted);font-size:12.5px;white-space:nowrap}
+  .linea-sub{font-weight:750;white-space:nowrap}
+  .totales{margin:14px 0 0;padding-top:10px;border-top:1px dashed var(--line);display:flex;flex-direction:column;gap:6px}
+  .totales>div{display:flex;justify-content:space-between;gap:12px}
+  .totales dt{color:var(--muted);font-weight:600}
+  .totales dd{margin:0;font-variant-numeric:tabular-nums;font-weight:650}
+  .fila-total{border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+  .fila-total dt,.fila-total dd{font-size:16px;font-weight:800;color:var(--text)}
+  .linea-tiempo{list-style:none;margin:0;padding:0}
+  .linea-tiempo li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .linea-tiempo li:last-child{border-bottom:0}
+  .linea-tiempo time{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .movs{list-style:none;margin:0;padding:0}
+  .movs li{padding:10px 0;border-bottom:1px solid var(--line)}
+  .movs li:last-child{border-bottom:0}
+  .mov-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:5px}
+  .mov-cab time{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .mov-cuerpo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+  .mov-cuerpo .saldo{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .mov-cuerpo .motivo{flex:1 1 100%;color:var(--muted);font-size:12.5px}
+  .ajuste-fila{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .ajuste-fila button{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--strong);border-radius:10px;background:var(--bg);color:var(--text);font-size:20px;font-weight:700;line-height:1}
+  .ajuste-fila button:hover:not(:disabled){background:var(--sub)}
+  .ajuste-fila button:disabled{opacity:.4;cursor:not-allowed}
+  .ajuste-fila output{min-width:52px;text-align:center;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+  .boton-detalle{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border:1px solid var(--strong);border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-size:13.5px;font-weight:700}
+  .boton-detalle.primario{background:var(--ink);border-color:transparent;color:#fff}
+  .boton-detalle.primario:hover{background:#26302b}
+  .boton-detalle.peligro{background:var(--bad-bg);border-color:#e7b4ae;color:var(--bad-fg)}
+  .boton-detalle:hover{filter:brightness(.99)}
+
+  .tabla-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:20px}
+  .tabla-scroll:focus-visible{outline-offset:-3px}
+  .fila-tabla{cursor:pointer}
+  .enlace-fila{display:inline;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--strong);text-underline-offset:3px}
+  .enlace-fila:hover{text-decoration-color:currentColor}
+  table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;min-width:560px}
+  th{background:var(--sub);font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:10px 14px;white-space:nowrap;border-bottom:1px solid var(--line)}
+  td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+  td .mono{white-space:nowrap}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:var(--sub)}
+  .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .vacio{padding:28px 16px;text-align:center;color:var(--muted)}
+
+  .historial{margin-top:26px}
+  .historial-cab{margin-bottom:12px}
+  .historial h2{font-size:19px;letter-spacing:-.02em;margin-top:2px}
+  .historial .nota{max-width:72ch;margin-top:4px}
+
+  .contrato{margin-top:26px;background:var(--sub);border:1px solid var(--line);border-radius:20px;padding:20px}
+  .contrato h2{font-size:19px;letter-spacing:-.02em;margin-top:2px}
+  .contrato h3{font-size:14px;margin:0 0 6px}
+  .contrato ul,.contrato ol{margin:0;padding-left:18px;color:var(--muted)}
+  .contrato li+li{margin-top:5px}
+  .contrato-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:16px}
+  .contrato-grid>*{min-width:0}
+  .contrato pre{max-width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;overflow:auto;font-size:12px;line-height:1.6;margin:0 0 8px}
+  .contrato code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .decisiones{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+  .contrato kbd{font:600 11.5px/1 ui-monospace,monospace;border:1px solid var(--strong);border-bottom-width:2px;border-radius:5px;padding:1px 5px;background:var(--bg);color:var(--text)}
+
+  .propuestas{max-width:980px;margin:20px auto 36px;padding:0 12px}
+  .propuestas-caja{background:var(--bg);border:2px dashed var(--strong);border-radius:20px;padding:20px 22px;box-shadow:var(--shadow)}
+  .propuestas .kicker{color:var(--blue)}
+  .propuestas h2{font-size:19px;letter-spacing:-.02em;margin-top:2px;color:var(--text)}
+  .propuestas .nota{max-width:72ch;margin-top:5px}
+  .propuestas ol{margin:14px 0 0;padding-left:20px;color:var(--muted)}
+  .propuestas li+li{margin-top:9px}
+  .propuestas strong{color:var(--text)}
+
+  @media(min-width:1024px){
+    .marco{transition:padding-right .24s ease}
+    body[data-drawer=abierto] .marco{padding-right:424px}
+    .drawer-capa{padding:12px}
+    .drawer-fondo{display:none}
+    .drawer{height:100%;border:1px solid var(--line);border-radius:20px;box-shadow:0 1px 2px #14281e14,0 30px 70px -40px #14281e80}
+  }
+  @media(max-width:1023px){
+    .marco{display:block;padding:0}
+    .tarjeta{border-radius:0;min-height:100dvh}
+    .riel{display:none}
+    .marca-barra{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);min-height:56px}
+    .marca-barra strong{font-size:16px;letter-spacing:-.02em}
+    .superior{padding:16px}
+    main{padding:16px}
+    .contrato-grid{grid-template-columns:1fr}
+    body[data-drawer=abierto]{overflow:hidden}
+    .drawer{width:100%;max-width:100%;border-left:0;box-shadow:none}
+  }
+  @media(min-width:701px) and (max-width:1023px){
+    .drawer{width:min(100%,420px)}
+  }
+  @media(max-width:700px){
+    .superior h1{font-size:21px}
+    .lado-cabecera{align-items:stretch;width:100%}
+    .paginas{width:100%}
+    .paginas a{flex:1;justify-content:center;padding:0 10px}
+    .barra-vista{align-items:center}
+    .barra-busqueda{flex-direction:column;align-items:stretch;gap:8px}
+    .campo-busqueda{flex:1 1 auto;width:100%}
+    .filtros{width:100%;overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px;scrollbar-width:none}
+    .filtros::-webkit-scrollbar{display:none}
+    .pista-atajo{display:none}
+    .contrato{padding:16px}
+    .propuestas{padding:0}
+    .propuestas-caja{padding:16px}
+    .hora{width:44px}
+    .drawer-cab{padding:14px 16px 12px}
+    .drawer-cuerpo{padding:14px 16px 20px}
+    .drawer-pie{padding:10px 16px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    .marco,.drawer,.drawer-fondo{transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="marco">
+  <nav class="riel" aria-label="Secciones de FerryChat">
+    <span class="marca" aria-hidden="true">F</span>
+    <a href="#pedidos" data-nav="pedidos" aria-label="Pedidos" title="Pedidos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v12H3zM3 17h18m-14 0v3m10-3v3M7 9h10"/></svg></a>
+    <a href="#inventario" data-nav="inventario" aria-label="Inventario" title="Inventario"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5v8l-9 5-9-5V8z M3 8l9 5 9-5m-9 5v8"/></svg></a>
+    <hr>
+    <span class="icono" title="Bandeja" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16l2 9v5H2v-5z M2 14h6l2 2h4l2-2h6"/></svg></span>
+    <span class="icono" title="Contactos" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M2 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2m1-15a3 3 0 0 1 0 6m5 9v-2a4 4 0 0 0-3-4"/></svg></span>
+    <hr>
+    <span class="icono" title="Resultados" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-4m5 4V8m5 8V5"/></svg></span>
+    <span class="icono" title="Ajustes" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-8 0v6"/></svg></span>
+  </nav>
+
+  <div class="tarjeta">
+    <div class="marca-barra">
+      <details class="menu-movil">
+        <summary aria-label="Menú de FerryChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></summary>
+        <nav class="movil" aria-label="Secciones de FerryChat">
+          <a href="#pedidos" data-nav="pedidos">Pedidos</a>
+          <a href="#inventario" data-nav="inventario">Inventario</a>
+        </nav>
+      </details>
+      <span class="marca-movil" aria-hidden="true">F</span><strong>FerryChat</strong>
+    </div>
+
+    <header class="superior">
+      <div class="titulo-pagina">
+        <p class="kicker" id="cab-kicker">Operación · ventas</p>
+        <h1 id="cab-titulo">Pedidos</h1>
+        <p class="subtitulo" id="cab-desc">Seguimiento de venta, despacho y cobro. La lista agrupa por día; la tabla sirve para revisar y comparar.</p>
+      </div>
+      <div class="lado-cabecera">
+        <span class="etiqueta">Maqueta · datos ficticios</span>
+        <nav class="paginas" aria-label="Pantallas de la maqueta">
+          <a href="#pedidos" data-nav="pedidos" aria-current="page">Pedidos</a>
+          <a href="#inventario" data-nav="inventario">Inventario</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="principal">
+      <div id="contenido"></div>
+
+      <section class="contrato" aria-labelledby="titulo-contrato">
+        <p class="kicker">Contrato del componente</p>
+        <h2 id="titulo-contrato">Qué se reutiliza y qué cambia</h2>
+        <p class="subtitulo">Pedidos e Inventario son hermanas: comparten el conmutador, la barra de búsqueda —campo, filtro, contador y limpiar—, la lista de tarjetas agrupada por día, el contenedor de tabla, el estado vacío y el cajón lateral de detalle. Cada pantalla aporta sus datos, sus columnas, el contenido del cajón y las acciones que ofrece.</p>
+        <div class="contrato-grid">
+          <div>
+            <h3>Se reutiliza</h3>
+            <ul>
+              <li>El conmutador <strong>Lista | Tabla</strong> compacto: 30 px visibles, iconos de 14 px, mismo foco y mismo estado activo.</li>
+              <li>La <strong>barra de búsqueda</strong>: campo de 38 px con lupa, botón de limpiar, filtro por estado y contador «n de total».</li>
+              <li>El filtrado en vivo (debounce de 150 ms), el estado vacío con acción y los atajos <kbd>/</kbd> y <kbd>Esc</kbd>, resueltos dentro del componente.</li>
+              <li>La <strong>lista como tarjetas independientes</strong>: el encabezado del día queda fuera del contenedor, como etiqueta de sección con contador; 8 px entre filas y 22 px entre grupos. La fila entera es un botón que abre el detalle.</li>
+              <li>El <strong>cajón lateral</strong>: overlay suave, panel de 400 px a la derecha, <code>role="dialog"</code> con <code>aria-modal</code>, título, cierre con X y <kbd>Esc</kbd>, foco al abrir y de vuelta a la fila, y enlaces <code>#pedido=</code> / <code>#articulo=</code>. Se abre con la fila, con el ID en la tabla, o desde el enlace al cargar; una sola función abre y cierra, y al cerrar conserva el hash de la pantalla. En móvil ocupa el ancho completo con cabecera fija y scroll interno; en tablet el overlay cierra al pulsar fuera.</li>
+              <li>El contenedor de tabla con <code>scope="col"</code> y scroll horizontal, y el orden reciente primero.</li>
+            </ul>
+            <p class="nota">El botón mide 30 px visibles; un pseudo-elemento <code>::after</code> extiende el área táctil a 44 px sin agrandar la píldora. En escritorio el cajón empuja el contenido para no tapar la búsqueda ni el conmutador; en móvil usa overlay.</p>
+          </div>
+          <div>
+            <h3>Cambia por pantalla</h3>
+            <ul>
+              <li>Las <strong>columnas</strong> de la tabla.</li>
+              <li>El <strong>render de la fila</strong>: un pedido muestra cliente y total; un artículo, SKU, existencia y precio.</li>
+              <li>Los <strong>badges</strong>: estados de pedido frente a estados de stock.</li>
+              <li>El <strong>contenido del cajón</strong>: Pedidos aporta cliente, dirección, líneas, subtotal/IVA/total, historial de estados y acciones según estado; Inventario aporta existencia, mínimo, estado, precio, el ajuste y la trazabilidad del artículo; el historial de movimientos abre el cajón del artículo.</li>
+              <li>Los <strong>datos</strong>, el <strong>texto de búsqueda</strong> (ID o cliente / SKU o producto), la <strong>función de agrupación</strong> y las opciones del filtro.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Contrato</h3>
+            <pre><code>&lt;BarraDeVista
+  busqueda={texto}
+  onBuscar={...}
+  filtro={estado}        // select
+  visibles={n}
+  total={total}          // «n de total»
+  onLimpiar={...} /&gt;
+
+&lt;VistaConmutable
+  vista="lista | tabla"
+  columnas={columnas}    // tabla
+  fila={renderFila}      // tarjeta de la lista
+  detalle={clave}        // «pedido=…» / «articulo=…»
+  agrupar={porDia}
+  orden="reciente"
+  vacio={&lt;SinResultados /&gt;} /&gt;
+
+&lt;DetalleLateral
+  abierto={bool}
+  titulo={...}
+  onCerrar={...}
+  hash="pedido | articulo"
+  contenido={&lt;DetallePedido | DetalleArticulo /&gt;}
+  acciones={acciones} /&gt;   // pie opcional</code></pre>
+            <p class="nota">El filtrado, el contador, los atajos y el cajón viven en el componente; cada pantalla aporta los datos, las columnas, la fila, el contenido del detalle y sus acciones.</p>
+          </div>
+        </div>
+        <div class="decisiones">
+          <h3>Decisiones pendientes</h3>
+          <ol>
+            <li><strong>Qué fecha muestra Inventario.</strong> Aquí se usa la última actualización; falta confirmar si debe ser esa o la de creación.</li>
+            <li><strong>Orden por defecto de Inventario.</strong> Hoy replica «más reciente primero». Si se ordena por nombre o SKU, la agrupación por día pierde sentido.</li>
+            <li><strong>Preferencia de vista.</strong> La nota asume que se guarda por usuario; queda decidir si es una sola preferencia o una por pantalla.</li>
+            <li><strong>Alcance de la búsqueda.</strong> ¿Solo ID/cliente y SKU/producto, o también notas, fecha y montos? Define si el filtro corre en el navegador o en el servidor.</li>
+            <li><strong>Tabla en móvil.</strong> ¿Se conservan todas las columnas con scroll o se ocultan las secundarias?</li>
+            <li><strong>Historial.</strong> ¿Comparte exactamente el mismo componente y orden, o se agrupa por producto?</li>
+            <li><strong>Cajón en escritorio.</strong> Aquí empuja el contenido (400 px) para dejar visibles la búsqueda y el conmutador; falta decidir si conviene un panel redimensionable o superpuesto con fondo atenuado.</li>
+            <li><strong>Stock al confirmar.</strong> La maqueta descuenta existencias y registra salidas al confirmar, y las devuelve al cancelar desde Confirmado o Preparando; falta confirmar si eso ocurre en el mismo paso o como movimiento aparte.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<section class="propuestas" aria-labelledby="titulo-propuestas">
+  <div class="propuestas-caja">
+    <p class="kicker">Propuestas · no implementadas</p>
+    <h2 id="titulo-propuestas">Siguientes mejoras del patrón</h2>
+    <p class="nota">Estas ideas no están en la maqueta y no forman parte de la interfaz: se listan para decidir si entran en Pedidos, Inventario y el resto de pantallas.</p>
+    <ol>
+      <li><strong>Filtros activos como chips removibles.</strong> Mostrar cada filtro aplicado como un chip con su «×» y un «Limpiar todo»: el usuario ve de un vistazo por qué la lista está acotada y puede quitar uno sin tocar el resto.</li>
+      <li><strong>Orden configurable.</strong> Un control de orden (reciente, ID, importe, estado) con dirección visible; en Inventario conviene ordenar por nombre o SKU, y para eso la agrupación por día tendría que ser opcional.</li>
+      <li><strong>Recordar última vista y búsqueda por sesión.</strong> Guardar Lista/Tabla y el texto buscado por pantalla en <code>sessionStorage</code>: volver desde el detalle o cambiar de pestaña no obliga a repetir el contexto, y se descarta al cerrar la sesión.</li>
+      <li><strong>Contador con rango de fechas.</strong> Un selector Hoy / 7 días / 30 días junto al contador («3 de 6 · últimos 7 días»), con el filtro resuelto en la consulta para no traer de más en instancias con muchos pedidos.</li>
+    </ol>
+  </div>
+</section>
+
+<div class="drawer-capa" id="drawer" hidden aria-hidden="true">
+  <div class="drawer-fondo" data-cerrar-detalle></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-titulo" tabindex="-1">
+    <header class="drawer-cab">
+      <div>
+        <p class="kicker" id="drawer-kicker">Detalle</p>
+        <h2 id="drawer-titulo">Detalle</h2>
+      </div>
+      <button type="button" class="drawer-cerrar" data-cerrar-detalle aria-label="Cerrar detalle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="drawer-cuerpo" id="drawer-cuerpo"></div>
+    <footer class="drawer-pie" id="drawer-pie"></footer>
+    <p class="sr-only" role="status" aria-live="polite" id="drawer-anuncio"></p>
+  </aside>
+</div>
+
+<script>
+  const $ = (sel, raiz = document) => raiz.querySelector(sel);
+  const iso = d => d.toISOString();
+  const usd = n => "USD " + n.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const hora = d => new Intl.DateTimeFormat("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+  const redondear = n => Math.round(n * 100) / 100;
+  const IVA = 0.15;
+  function totalesPedido(p) {
+    const subtotal = redondear(p.lineas.reduce((s, l) => s + l.cantidad * l.precio, 0));
+    const iva = redondear(subtotal * IVA);
+    return { subtotal, iva, total: redondear(subtotal + iva) };
+  }
+
+  function fecha(diasAtras, h, m) {
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    d.setDate(d.getDate() - diasAtras);
+    return d;
+  }
+  function etiquetaDia(d) {
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    const dia = new Date(d); dia.setHours(0, 0, 0, 0);
+    const dif = Math.round((hoy - dia) / 86400000);
+    if (dif === 0) return "Hoy";
+    if (dif === 1) return "Ayer";
+    const texto = new Intl.DateTimeFormat("es-EC", { weekday: "long", day: "numeric", month: "long" }).format(d);
+    return texto.charAt(0).toUpperCase() + texto.slice(1);
+  }
+  function fechaCorta(d) {
+    const et = etiquetaDia(d);
+    if (et === "Hoy" || et === "Ayer") return et;
+    return new Intl.DateTimeFormat("es-EC", { day: "numeric", month: "short" }).format(d);
+  }
+  function ordenar(datos, orden) {
+    const copia = [...datos];
+    if (orden === "nombre") copia.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    else copia.sort((a, b) => b.fecha - a.fecha);
+    return copia;
+  }
+
+  const ESTADO_PEDIDO = { borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando", entregado: "Entregado", cancelado: "Cancelado" };
+  const TONO_PEDIDO = { borrador: "neutro", confirmado: "info", preparando: "warn", entregado: "ok", cancelado: "bad" };
+  const badgePedido = estado => `<span class="badge b-${TONO_PEDIDO[estado] || "neutro"}">${ESTADO_PEDIDO[estado] || estado}</span>`;
+  const TONO_MOV = { Entrada: "ok", Salida: "bad", Ajuste: "neutro", Cancelación: "neutro" };
+  const badgeMov = tipo => `<span class="badge b-${TONO_MOV[tipo]}">${tipo}</span>`;
+  const deltaHTML = n => `<span class="delta ${n > 0 ? "pos" : n < 0 ? "neg" : "cero"}">${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}</span>`;
+  function estadoStock(a) {
+    if (a.existencia === 0) return { clave: "agotado", texto: "Agotado", tono: "bad" };
+    if (a.existencia <= a.minimo) return { clave: "bajo", texto: "Stock bajo", tono: "warn" };
+    return { clave: "disponible", texto: "Disponible", tono: "ok" };
+  }
+  const badgeStock = a => { const e = estadoStock(a); return `<span class="badge b-${e.tono}">${e.texto}</span>`; };
+
+  const pedidos = [
+    {
+      id: "ord_7K3M9QX2", cliente: "Marta Quispe", estado: "preparando", fecha: fecha(0, 10, 42),
+      direccion: "Av. Amazonas N34-120 y Naciones Unidas, Quito",
+      lineas: [
+        { sku: "TAL-104", nombre: "Taladro percutor ½″", cantidad: 1, precio: 49.9 },
+        { sku: "DIS-041", nombre: "Disco de corte 4½″", cantidad: 5, precio: 2.6 },
+        { sku: "CIN-005", nombre: "Cinta métrica 5 m", cantidad: 2, precio: 6.5 }
+      ],
+      historial: [
+        { estado: "borrador", fecha: fecha(0, 9, 10) },
+        { estado: "confirmado", fecha: fecha(0, 9, 40) },
+        { estado: "preparando", fecha: fecha(0, 10, 42) }
+      ]
+    },
+    {
+      id: "ord_4B8N2VT7", cliente: "Jorge Salinas", estado: "confirmado", fecha: fecha(0, 9, 15),
+      direccion: "Calle Los Shyris 1234 y Av. Eloy Alfaro, Quito",
+      lineas: [
+        { sku: "PIN-019", nombre: "Pintura vinílica blanca 19 L", cantidad: 2, precio: 38 },
+        { sku: "CIN-005", nombre: "Cinta métrica 5 m", cantidad: 1, precio: 6.5 },
+        { sku: "DIS-041", nombre: "Disco de corte 4½″", cantidad: 3, precio: 2.6 }
+      ],
+      historial: [
+        { estado: "borrador", fecha: fecha(0, 8, 30) },
+        { estado: "confirmado", fecha: fecha(0, 9, 15) }
+      ]
+    },
+    {
+      id: "ord_9F1C6HL3", cliente: "Rosa Paredes", estado: "borrador", fecha: fecha(0, 8, 3),
+      direccion: "Av. 6 de Diciembre y Bosmediano, Quito",
+      lineas: [
+        { sku: "CIN-005", nombre: "Cinta métrica 5 m", cantidad: 2, precio: 6.5 },
+        { sku: "DIS-041", nombre: "Disco de corte 4½″", cantidad: 1, precio: 2.6 }
+      ],
+      historial: [
+        { estado: "borrador", fecha: fecha(0, 8, 3) }
+      ]
+    },
+    {
+      id: "ord_2D5P8KR1", cliente: "Luis Andrade", estado: "entregado", fecha: fecha(1, 17, 28),
+      direccion: "Calle Chimborazo 456 y Aguirre, Guayaquil",
+      lineas: [
+        { sku: "PIN-019", nombre: "Pintura vinílica blanca 19 L", cantidad: 1, precio: 38 },
+        { sku: "DIS-041", nombre: "Disco de corte 4½″", cantidad: 2, precio: 2.6 }
+      ],
+      historial: [
+        { estado: "borrador", fecha: fecha(1, 14, 0) },
+        { estado: "confirmado", fecha: fecha(1, 14, 30) },
+        { estado: "preparando", fecha: fecha(1, 15, 10) },
+        { estado: "entregado", fecha: fecha(1, 17, 28) }
+      ]
+    },
+    {
+      id: "ord_6T9W3MZ5", cliente: "Ana Cevallos", estado: "entregado", fecha: fecha(1, 11, 7),
+      direccion: "Av. Juan Tanca Marengo km 4, Guayaquil",
+      lineas: [
+        { sku: "PIN-019", nombre: "Pintura vinílica blanca 19 L", cantidad: 3, precio: 38 },
+        { sku: "CIN-005", nombre: "Cinta métrica 5 m", cantidad: 4, precio: 6.5 },
+        { sku: "TAL-104", nombre: "Taladro percutor ½″", cantidad: 1, precio: 49.9 }
+      ],
+      historial: [
+        { estado: "borrador", fecha: fecha(1, 9, 0) },
+        { estado: "confirmado", fecha: fecha(1, 9, 30) },
+        { estado: "preparando", fecha: fecha(1, 10, 0) },
+        { estado: "entregado", fecha: fecha(1, 11, 7) }
+      ]
+    },
+    {
+      id: "ord_8H2J7XN4", cliente: "Pedro Guamán", estado: "cancelado", fecha: fecha(3, 15, 50),
+      direccion: "Calle Bolívar 789 y Sucre, Cuenca",
+      lineas: [
+        { sku: "CIN-005", nombre: "Cinta métrica 5 m", cantidad: 1, precio: 6.5 },
+        { sku: "DIS-041", nombre: "Disco de corte 4½″", cantidad: 2, precio: 2.6 }
+      ],
+      historial: [
+        { estado: "borrador", fecha: fecha(3, 15, 20) },
+        { estado: "confirmado", fecha: fecha(3, 15, 35) },
+        { estado: "cancelado", fecha: fecha(3, 15, 50) }
+      ]
+    }
+  ];
+
+  const articulos = [
+    { sku: "TAL-104", nombre: "Taladro percutor ½″", existencia: 3, minimo: 3, precio: 49.9, fecha: fecha(0, 11, 20) },
+    { sku: "DIS-041", nombre: "Disco de corte 4½″", existencia: 0, minimo: 4, precio: 2.6, fecha: fecha(0, 9, 5) },
+    { sku: "CIN-005", nombre: "Cinta métrica 5 m", existencia: 42, minimo: 10, precio: 6.5, fecha: fecha(1, 16, 40) },
+    { sku: "PIN-019", nombre: "Pintura vinílica blanca 19 L", existencia: 18, minimo: 6, precio: 38, fecha: fecha(3, 10, 12) }
+  ];
+
+  const movimientos = [
+    { sku: "CIN-005", nombre: "Cinta métrica 5 m", tipo: "Entrada", delta: 12, saldo: 42, motivo: "Compra a proveedor", fecha: fecha(0, 11, 20) },
+    { sku: "DIS-041", nombre: "Disco de corte 4½″", tipo: "Salida", delta: -4, saldo: 0, motivo: "Venta ord_7K3M9QX2", fecha: fecha(0, 9, 5) },
+    { sku: "TAL-104", nombre: "Taladro percutor ½″", tipo: "Ajuste", delta: -1, saldo: 3, motivo: "Conteo físico", fecha: fecha(0, 8, 40) },
+    { sku: "TAL-104", nombre: "Taladro percutor ½″", tipo: "Salida", delta: -2, saldo: 4, motivo: "Venta ord_4B8N2VT7", fecha: fecha(1, 16, 40) },
+    { sku: "PIN-019", nombre: "Pintura vinílica blanca 19 L", tipo: "Entrada", delta: 6, saldo: 18, motivo: "Compra a proveedor", fecha: fecha(3, 10, 12) },
+    { sku: "PIN-019", nombre: "Pintura vinílica blanca 19 L", tipo: "Cancelación", delta: 3, saldo: 12, motivo: "Pedido cancelado ord_8H2J7XN4", fecha: fecha(4, 16, 10) }
+  ];
+
+  const movHoy = () => movimientos.filter(m => etiquetaDia(m.fecha) === "Hoy").length;
+
+  function htmlLista(cfg) {
+    const items = ordenar(cfg.datos, cfg.orden);
+    if (!items.length) return `<p class="vacio">${cfg.vacio || "Sin registros."}</p>`;
+    const grupos = [];
+    for (const it of items) {
+      const g = cfg.agrupar ? cfg.agrupar(it) : "";
+      let ult = grupos[grupos.length - 1];
+      if (!ult || ult.g !== g) { ult = { g, items: [] }; grupos.push(ult); }
+      ult.items.push(it);
+    }
+    return grupos.map(g => `<div class="grupo">
+      ${g.g ? `<div class="grupo-cab">
+        <h3 class="grupo-dia">${g.g}</h3>
+        <span class="grupo-cuenta"><span class="sr-only">${g.items.length} ${cfg.plural}</span><span aria-hidden="true">${g.items.length}</span></span>
+      </div>` : ""}
+      <ul class="lista">${g.items.map(it => {
+        const clave = cfg.detalle ? cfg.detalle(it) : "";
+        return clave
+          ? `<li class="fila-item"><button type="button" class="fila" data-detalle="${clave}" aria-haspopup="dialog">${cfg.fila(it)}</button></li>`
+          : `<li class="fila-item"><div class="fila">${cfg.fila(it)}</div></li>`;
+      }).join("")}</ul>
+    </div>`).join("");
+  }
+
+  function htmlTabla(cfg) {
+    const items = ordenar(cfg.datos, cfg.orden);
+    return `<div class="tabla-scroll" role="region" aria-label="${cfg.etiqueta} en tabla" tabindex="0">
+      <table${cfg.min ? ` style="min-width:${cfg.min}px"` : ""}>
+        <caption class="sr-only">${cfg.etiqueta} en tabla, más recientes primero</caption>
+        <thead><tr>${cfg.columnas.map(c => `<th scope="col"${c.clase ? ` class="${c.clase}"` : ""}>${c.t}</th>`).join("")}</tr></thead>
+        <tbody>${items.map(it => {
+          const clave = cfg.detalle ? cfg.detalle(it) : "";
+          return `<tr${clave ? ` class="fila-tabla" data-detalle="${clave}"` : ""}>${cfg.columnas.map((c, i) => {
+            const celda = c.v(it);
+            const contenido = clave && i === 0
+              ? `<button type="button" class="enlace-fila" data-detalle="${clave}" aria-haspopup="dialog">${celda}</button>`
+              : celda;
+            return `<td${c.clase ? ` class="${c.clase}"` : ""}>${contenido}</td>`;
+          }).join("")}</tr>`;
+        }).join("")}</tbody>
+      </table>
+    </div>`;
+  }
+
+  const ICO_LISTA = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>`;
+  const ICO_TABLA = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>`;
+  const ICO_LUPA = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
+  const ICO_LIMPIAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
+
+  const normalizar = texto => (texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const escapar = texto => String(texto).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function htmlBarraBusqueda(cfg) {
+    const idCampo = `${cfg.id}-buscar`;
+    return `<div class="barra-busqueda">
+      <div class="campo-busqueda">
+        ${ICO_LUPA}
+        <label class="sr-only" for="${idCampo}">Buscar en ${cfg.etiqueta}</label>
+        <input id="${idCampo}" type="search" autocomplete="off" placeholder="${cfg.placeholder}">
+        <button type="button" class="limpiar-campo" aria-label="Limpiar búsqueda" data-accion="limpiar-consulta" hidden>${ICO_LIMPIAR}</button>
+      </div>
+      <div class="filtros">
+        <label class="filtro-estado">
+          <span class="sr-only">Filtrar ${cfg.etiqueta} por estado</span>
+          <select aria-label="Filtrar ${cfg.etiqueta} por estado">
+            ${cfg.filtros.map(f => `<option value="${f.valor}">${f.texto}</option>`).join("")}
+          </select>
+        </label>
+        <span class="conteo" aria-live="polite" data-conteo-busqueda>${cfg.datos.length} de ${cfg.datos.length}</span>
+      </div>
+    </div>`;
+  }
+
+  function htmlVista(cfg) {
+    const conBusqueda = Boolean(cfg.placeholder);
+    return `<div class="vista-conmutable" data-vista-conmutable data-id="${cfg.id}">
+      <div class="barra-vista">
+        <div class="conmutador" role="group" aria-label="Vista de ${cfg.etiqueta}">
+          <button type="button" data-vista="lista" aria-pressed="true" aria-controls="${cfg.id}-lista" aria-label="Ver ${cfg.etiqueta} en lista">${ICO_LISTA}<span>Lista</span></button>
+          <button type="button" data-vista="tabla" aria-pressed="false" aria-controls="${cfg.id}-tabla" aria-label="Ver ${cfg.etiqueta} en tabla">${ICO_TABLA}<span>Tabla</span></button>
+        </div>
+        ${conBusqueda ? `<span class="pista-atajo" aria-hidden="true"><kbd>/</kbd> buscar</span>` : `<span class="conteo" data-conteo-vista>${typeof cfg.conteo === "function" ? cfg.conteo() : cfg.conteo}</span>`}
+      </div>
+      ${conBusqueda ? htmlBarraBusqueda(cfg) : ""}
+      ${cfg.nota ? `<p class="nota persistencia">${cfg.nota}</p>` : ""}
+      <div class="panel-vista panel-lista" id="${cfg.id}-lista" data-panel="lista">${htmlLista(cfg)}</div>
+      <div class="panel-vista" id="${cfg.id}-tabla" data-panel="tabla" hidden>${htmlTabla(cfg)}</div>
+    </div>`;
+  }
+
+  function filtrar(cfg, estado) {
+    const consulta = normalizar(estado.query.trim());
+    return cfg.datos.filter(item => {
+      if (estado.estado !== "todos" && cfg.estadoDe(item) !== estado.estado) return false;
+      if (!consulta) return true;
+      return normalizar(cfg.busqueda(item)).includes(consulta);
+    });
+  }
+
+  function htmlVacio(cfg, estado) {
+    const consulta = estado.query.trim();
+    const motivo = consulta
+      ? `No hay ${cfg.plural} que coincidan con «${escapar(consulta)}»${estado.estado !== "todos" ? " en el estado elegido" : ""}.`
+      : `No hay ${cfg.plural} en el estado elegido.`;
+    return `<div class="vacio-busqueda">
+      <p class="vacio-titulo">No encontramos coincidencias</p>
+      <p class="vacio-sug">${motivo} Prueba con otro ${cfg.buscarPor} o quita el filtro.</p>
+      <button type="button" class="boton-limpiar" data-accion="limpiar">Limpiar búsqueda</button>
+    </div>`;
+  }
+
+  function pintarVista(bloque, cfg, estado) {
+    const datos = filtrar(cfg, estado);
+    const contador = bloque.querySelector("[data-conteo-busqueda]");
+    if (contador) contador.textContent = `${datos.length} de ${cfg.datos.length}`;
+    const limpiar = bloque.querySelector(".limpiar-campo");
+    if (limpiar) limpiar.hidden = estado.query.length === 0;
+    const lista = bloque.querySelector('[data-panel="lista"]');
+    const tabla = bloque.querySelector('[data-panel="tabla"]');
+    if (!datos.length) {
+      const html = htmlVacio(cfg, estado);
+      lista.innerHTML = html;
+      tabla.innerHTML = html;
+      return;
+    }
+    lista.innerHTML = htmlLista({ ...cfg, datos });
+    tabla.innerHTML = htmlTabla({ ...cfg, datos });
+  }
+
+  let instanciasVista = [];
+
+  function conectarVistas(raiz, configuraciones) {
+    const instancias = [];
+    raiz.querySelectorAll("[data-vista-conmutable]").forEach(bloque => {
+      const cfg = configuraciones[bloque.dataset.id];
+      const estado = { vista: "lista", query: "", estado: "todos" };
+      const botones = [...bloque.querySelectorAll(".conmutador button")];
+      const paneles = [...bloque.querySelectorAll("[data-panel]")];
+      const input = bloque.querySelector(".campo-busqueda input");
+      const select = bloque.querySelector(".filtro-estado select");
+      let temporizador;
+      const pintar = () => pintarVista(bloque, cfg, estado);
+
+      botones.forEach(boton => boton.addEventListener("click", () => {
+        estado.vista = boton.dataset.vista;
+        botones.forEach(b => b.setAttribute("aria-pressed", String(b === boton)));
+        paneles.forEach(p => { p.hidden = p.dataset.panel !== estado.vista; });
+      }));
+
+      if (input) {
+        input.addEventListener("input", () => {
+          estado.query = input.value;
+          const limpiar = bloque.querySelector(".limpiar-campo");
+          if (limpiar) limpiar.hidden = estado.query.length === 0;
+          clearTimeout(temporizador);
+          temporizador = setTimeout(pintar, 150);
+        });
+      }
+      if (select) select.addEventListener("change", () => {
+        estado.estado = select.value;
+        pintar();
+      });
+
+      bloque.addEventListener("click", evento => {
+        const fila = evento.target.closest("[data-detalle]");
+        if (fila) {
+          const clave = fila.dataset.detalle;
+          const corte = clave.indexOf("=");
+          const disparador = fila.matches("tr") ? fila.querySelector(".enlace-fila") : fila;
+          cambiarDetalle({ tipo: clave.slice(0, corte), id: decodeURIComponent(clave.slice(corte + 1)) }, { disparador });
+          return;
+        }
+        const accion = evento.target.closest("[data-accion]");
+        if (!accion) return;
+        if (accion.dataset.accion === "limpiar-consulta") {
+          estado.query = "";
+          if (input) input.value = "";
+          clearTimeout(temporizador);
+          pintar();
+          if (input) input.focus();
+          return;
+        }
+        estado.query = "";
+        estado.estado = "todos";
+        if (input) input.value = "";
+        if (select) select.value = "todos";
+        pintar();
+        if (input) input.focus();
+      });
+
+      instancias.push({ bloque, cfg, estado, input, select, pintar });
+    });
+    return instancias;
+  }
+  const cfgPedidos = {
+    id: "pedidos",
+    etiqueta: "Pedidos",
+    datos: pedidos,
+    orden: "reciente",
+    agrupar: it => etiquetaDia(it.fecha),
+    placeholder: "Buscar por ID o cliente",
+    buscarPor: "ID o cliente",
+    plural: "pedidos",
+    busqueda: p => `${p.id} ${p.cliente}`,
+    estadoDe: p => p.estado,
+    filtros: [
+      { valor: "todos", texto: "Todos los estados" },
+      { valor: "borrador", texto: "Borrador" },
+      { valor: "confirmado", texto: "Confirmado" },
+      { valor: "preparando", texto: "Preparando" },
+      { valor: "entregado", texto: "Entregado" },
+      { valor: "cancelado", texto: "Cancelado" }
+    ],
+    nota: "En la app esta preferencia se guardará por usuario; en la maqueta es local y vuelve a «Lista» al recargar.",
+    vacio: "Sin pedidos en este rango.",
+    detalle: p => `pedido=${p.id}`,
+    fila: p => `
+      <time class="hora" datetime="${iso(p.fecha)}">${hora(p.fecha)}</time>
+      <div class="principal"><strong class="mono">${p.id}</strong><span class="meta">${p.cliente}</span></div>
+      ${badgePedido(p.estado)}
+      <span class="dato total">${usd(totalesPedido(p).total)}</span>`,
+    columnas: [
+      { t: "Pedido", v: p => `<span class="mono">${p.id}</span>` },
+      { t: "Cliente", v: p => p.cliente },
+      { t: "Fecha y hora", v: p => `${fechaCorta(p.fecha)} · ${hora(p.fecha)}` },
+      { t: "Estado", v: p => badgePedido(p.estado) },
+      { t: "Total", clase: "num", v: p => usd(totalesPedido(p).total) }
+    ]
+  };
+
+  const cfgInventario = {
+    id: "inventario",
+    etiqueta: "Inventario",
+    datos: articulos,
+    orden: "reciente",
+    agrupar: it => etiquetaDia(it.fecha),
+    min: 820,
+    placeholder: "Buscar por SKU o producto",
+    buscarPor: "SKU o producto",
+    plural: "artículos",
+    busqueda: a => `${a.sku} ${a.nombre}`,
+    estadoDe: a => estadoStock(a).clave,
+    filtros: [
+      { valor: "todos", texto: "Todos los estados" },
+      { valor: "disponible", texto: "Disponible" },
+      { valor: "bajo", texto: "Stock bajo" },
+      { valor: "agotado", texto: "Agotado" }
+    ],
+    nota: "En la app esta preferencia se guardará por usuario; en la maqueta es local y vuelve a «Lista» al recargar.",
+    vacio: "Sin artículos.",
+    detalle: a => `articulo=${a.sku}`,
+    fila: a => `
+      <time class="hora" datetime="${iso(a.fecha)}">${hora(a.fecha)}</time>
+      <div class="principal"><strong>${a.nombre}</strong><span class="meta mono">${a.sku}</span></div>
+      <span class="stock"><b>${a.existencia}</b> / ${a.minimo}<span class="mini"> uds.</span></span>
+      ${badgeStock(a)}
+      <span class="dato total">${usd(a.precio)}</span>`,
+    columnas: [
+      { t: "SKU", v: a => `<span class="mono">${a.sku}</span>` },
+      { t: "Producto", v: a => a.nombre },
+      { t: "Existencia", clase: "num", v: a => a.existencia },
+      { t: "Mínimo", clase: "num", v: a => a.minimo },
+      { t: "Estado", v: a => badgeStock(a) },
+      { t: "Precio", clase: "num", v: a => usd(a.precio) },
+      { t: "Actualizado", v: a => `${fechaCorta(a.fecha)} · ${hora(a.fecha)}` }
+    ]
+  };
+
+  const cfgHistorial = {
+    id: "historial",
+    etiqueta: "Historial de movimientos",
+    datos: movimientos,
+    orden: "reciente",
+    agrupar: m => etiquetaDia(m.fecha),
+    min: 680,
+    conteo: () => `${movimientos.length} movimientos · ${movHoy()} de hoy`,
+    nota: null,
+    vacio: "Sin movimientos.",
+    plural: "movimientos",
+    buscarPor: "producto",
+    estadoDe: () => "todos",
+    detalle: m => `articulo=${m.sku}`,
+    fila: m => `
+      <time class="hora" datetime="${iso(m.fecha)}">${hora(m.fecha)}</time>
+      <div class="principal"><strong>${m.nombre}</strong><span class="meta">${m.sku} · ${m.motivo}</span></div>
+      ${badgeMov(m.tipo)}
+      ${deltaHTML(m.delta)}
+      <span class="stock"><span class="mini">Saldo </span><b>${m.saldo}</b></span>`,
+    columnas: [
+      { t: "Hora", v: m => `${fechaCorta(m.fecha)} · ${hora(m.fecha)}` },
+      { t: "Producto", v: m => `<strong>${m.nombre}</strong><br><span class="meta mono">${m.sku}</span>` },
+      { t: "Tipo", v: m => badgeMov(m.tipo) },
+      { t: "Cambio", clase: "num", v: m => deltaHTML(m.delta) },
+      { t: "Saldo", clase: "num", v: m => m.saldo },
+      { t: "Motivo", v: m => m.motivo }
+    ]
+  };
+
+  function htmlHistorial(cfg) {
+    return `<section class="historial" aria-labelledby="titulo-historial">
+      <header class="historial-cab">
+        <p class="kicker">Trazabilidad</p>
+        <h2 id="titulo-historial">Historial de movimientos</h2>
+        <p class="nota">Cada fila explica cómo se llegó al saldo actual. Entrada suma, salida resta; ajuste y cancelación corrigen. Los cuatro tipos comparten etiqueta y delta con signo.</p>
+      </header>
+      ${htmlVista(cfg)}
+    </section>`;
+  }
+
+  /* ---------- Cajón lateral de detalle ---------- */
+  const capaDetalle = document.getElementById("drawer");
+  const panelDetalle = capaDetalle.querySelector(".drawer");
+  const cuerpoDetalle = document.getElementById("drawer-cuerpo");
+  const pieDetalle = document.getElementById("drawer-pie");
+  const kickerDetalle = document.getElementById("drawer-kicker");
+  const tituloDetalle = document.getElementById("drawer-titulo");
+  const anuncioDetalle = document.getElementById("drawer-anuncio");
+  const btnCerrar = capaDetalle.querySelector(".drawer-cerrar");
+  const marcoApp = document.querySelector(".marco");
+  const propuestasApp = document.querySelector(".propuestas");
+  let detalle = { abierto: false, tipo: null, id: null, clave: null };
+  let ultimoFoco = null;
+  let temporizadorCierre;
+
+  const fechaHora = d => `${fechaCorta(d)} · ${hora(d)}`;
+
+  function inerts(activo) {
+    [marcoApp, propuestasApp].forEach(el => {
+      if (!el) return;
+      if (activo) el.setAttribute("inert", "");
+      else el.removeAttribute("inert");
+    });
+  }
+
+  function fijarHash(hash) {
+    try { history.replaceState(null, "", hash); }
+    catch { location.hash = hash.replace(/^#/, ""); }
+  }
+
+  /* Única puerta del cajón: es la ÚNICA función que toca `hidden`, la clase
+     `abierto`, `aria-hidden`, el foco y el hash del detalle.
+     destino = { tipo, id }  → abre (o cambia de registro)
+     destino = null          → cierra
+     opciones.disparador: elemento que abrió el cajón (foco de retorno)
+     opciones.desdeHash:  el cambio ya viene de la URL; no reescribirla
+     opciones.foco:       false si no se debe mover el foco (cambio de pantalla)
+     Sin requestAnimationFrame: en pestañas en segundo plano se difiere y
+     desordenaba el estado. El reflujo forzado basta para animar. */
+  function cambiarDetalle(destino, { disparador = null, desdeHash = false, foco = true } = {}) {
+    clearTimeout(temporizadorCierre);
+    const valido = destino && (destino.tipo === "pedido"
+      ? pedidos.some(p => p.id === destino.id)
+      : destino.tipo === "articulo" && articulos.some(a => a.sku === destino.id));
+
+    if (valido) {
+      const yaAbierto = detalle.abierto;
+      if (!yaAbierto) ultimoFoco = disparador || (document.activeElement !== document.body ? document.activeElement : null);
+      detalle = { abierto: true, tipo: destino.tipo, id: destino.id, clave: `${destino.tipo}=${destino.id}` };
+      renderDetalle();
+      capaDetalle.hidden = false;
+      capaDetalle.setAttribute("aria-hidden", "false");
+      void capaDetalle.offsetWidth;
+      capaDetalle.classList.add("abierto");
+      document.body.dataset.drawer = "abierto";
+      inerts(true);
+      if (!desdeHash) fijarHash(`#${detalle.clave}`);
+      if (foco && !yaAbierto) btnCerrar.focus({ preventScroll: true });
+      return;
+    }
+
+    const clave = detalle.clave;
+    const estabaAbierto = detalle.abierto;
+    detalle = { abierto: false, tipo: null, id: null, clave: null };
+    capaDetalle.classList.remove("abierto");
+    capaDetalle.setAttribute("aria-hidden", "true");
+    document.body.removeAttribute("data-drawer");
+    inerts(false);
+    temporizadorCierre = setTimeout(() => { if (!detalle.abierto) capaDetalle.hidden = true; }, 260);
+    if (!desdeHash && estabaAbierto) fijarHash(`#${pantallaActual}`);
+    if (!estabaAbierto || !foco) return;
+    let objetivo = null;
+    if (ultimoFoco && ultimoFoco.isConnected && ultimoFoco.offsetParent !== null) objetivo = ultimoFoco;
+    if (!objetivo) {
+      objetivo = [...document.querySelectorAll(`[data-detalle="${clave}"]`)].find(el => el.offsetParent !== null) || null;
+    }
+    if (!objetivo) {
+      const inst = instanciasVista.find(i => i.input && !i.bloque.closest("[data-pantalla]").hidden);
+      objetivo = inst ? inst.input : null;
+    }
+    ultimoFoco = null;
+    if (objetivo) objetivo.focus({ preventScroll: true });
+  }
+
+  function renderDetalle() {
+    if (!detalle.abierto) return;
+    anuncioDetalle.textContent = "";
+    if (detalle.tipo === "pedido") pintarPedido(detalle.id);
+    else pintarArticulo(detalle.id);
+  }
+
+  const ACCIONES_PEDIDO = {
+    borrador: [["confirmar", "Confirmar y descontar stock", "primario"], ["cancelar", "Cancelar", "peligro"]],
+    confirmado: [["preparar", "Marcar preparando", "primario"], ["cancelar", "Cancelar", "peligro"]],
+    preparando: [["entregar", "Marcar entregado", "primario"], ["cancelar", "Cancelar", "peligro"]],
+    entregado: [],
+    cancelado: []
+  };
+
+  function pintarPedido(id) {
+    const p = pedidos.find(x => x.id === id);
+    if (!p) return;
+    const t = totalesPedido(p);
+    kickerDetalle.textContent = "Pedido";
+    tituloDetalle.innerHTML = `<span class="mono">${p.id}</span> ${badgePedido(p.estado)}`;
+    cuerpoDetalle.innerHTML = `
+      <dl class="detalle-datos">
+        <div><dt>Cliente</dt><dd>${p.cliente}</dd></div>
+        <div><dt>Fecha y hora</dt><dd>${fechaHora(p.fecha)}</dd></div>
+        <div class="ancho"><dt>Dirección de entrega</dt><dd>${p.direccion}</dd></div>
+      </dl>
+      <section class="detalle-seccion" aria-labelledby="det-lineas">
+        <h3 id="det-lineas">Líneas</h3>
+        <ul class="lineas">
+          ${p.lineas.map(l => `<li>
+            <span class="linea-nombre">${l.nombre}<span class="meta mono">${l.sku}</span></span>
+            <span class="linea-derecha"><span class="linea-calc">${l.cantidad} × ${usd(l.precio)}</span><span class="linea-sub">${usd(l.cantidad * l.precio)}</span></span>
+          </li>`).join("")}
+        </ul>
+        <dl class="totales">
+          <div><dt>Subtotal</dt><dd>${usd(t.subtotal)}</dd></div>
+          <div><dt>IVA 15 %</dt><dd>${usd(t.iva)}</dd></div>
+          <div class="fila-total"><dt>Total</dt><dd>${usd(t.total)}</dd></div>
+        </dl>
+      </section>
+      <section class="detalle-seccion" aria-labelledby="det-historial">
+        <h3 id="det-historial">Historial de estados</h3>
+        <ol class="linea-tiempo">
+          ${p.historial.map(h => `<li><time datetime="${iso(h.fecha)}">${fechaHora(h.fecha)}</time>${badgePedido(h.estado)}</li>`).join("")}
+        </ol>
+      </section>`;
+    const acciones = ACCIONES_PEDIDO[p.estado] || [];
+    pieDetalle.hidden = false;
+    pieDetalle.innerHTML = acciones.length
+      ? acciones.map(([accion, texto, clase]) => `<button type="button" class="boton-detalle ${clase}" data-accion-pedido="${accion}">${texto}</button>`).join("")
+      : `<p class="nota">Este pedido no tiene acciones disponibles en su estado actual.</p>`;
+  }
+
+  function pintarArticulo(sku) {
+    const a = articulos.find(x => x.sku === sku);
+    if (!a) return;
+    const movs = movimientos.filter(m => m.sku === sku).sort((x, y) => y.fecha - x.fecha);
+    kickerDetalle.innerHTML = `Artículo · <span class="mono">${a.sku}</span>`;
+    tituloDetalle.textContent = a.nombre;
+    cuerpoDetalle.innerHTML = `
+      <dl class="detalle-datos">
+        <div><dt>Existencia</dt><dd>${a.existencia} <span class="meta">uds.</span></dd></div>
+        <div><dt>Mínimo</dt><dd>${a.minimo} uds.</dd></div>
+        <div><dt>Estado</dt><dd>${badgeStock(a)}</dd></div>
+        <div><dt>Precio</dt><dd>${usd(a.precio)}</dd></div>
+      </dl>
+      <section class="detalle-seccion" aria-labelledby="det-ajuste">
+        <h3 id="det-ajuste">Ajustar existencia</h3>
+        <div class="ajuste-fila">
+          <button type="button" data-ajuste="-1" aria-label="Restar una unidad"${a.existencia === 0 ? " disabled" : ""}>−</button>
+          <output aria-live="polite">${a.existencia}</output>
+          <button type="button" data-ajuste="1" aria-label="Sumar una unidad">+</button>
+          <span class="meta">Ajuste manual · queda registrado</span>
+        </div>
+      </section>
+      <section class="detalle-seccion" aria-labelledby="det-movs">
+        <h3 id="det-movs">Trazabilidad</h3>
+        ${movs.length ? `<ol class="movs">${movs.map(m => `<li>
+          <div class="mov-cab"><time datetime="${iso(m.fecha)}">${fechaHora(m.fecha)}</time>${badgeMov(m.tipo)}</div>
+          <div class="mov-cuerpo">${deltaHTML(m.delta)}<span class="saldo">Saldo ${m.saldo}</span><span class="motivo">${m.motivo}</span></div>
+        </li>`).join("")}</ol>` : `<p class="nota">Sin movimientos registrados para este artículo.</p>`}
+      </section>`;
+    pieDetalle.hidden = true;
+    pieDetalle.innerHTML = "";
+  }
+
+  function repintarTodo() {
+    instanciasVista.forEach(inst => {
+      inst.pintar();
+      const contador = inst.bloque.querySelector("[data-conteo-vista]");
+      if (contador && typeof inst.cfg.conteo === "function") contador.textContent = inst.cfg.conteo();
+    });
+  }
+
+  function descontarStock(p) {
+    p.lineas.forEach(l => {
+      const a = articulos.find(x => x.sku === l.sku);
+      if (!a) return;
+      const real = Math.min(l.cantidad, a.existencia);
+      if (!real) return;
+      a.existencia -= real;
+      a.fecha = new Date();
+      movimientos.unshift({ sku: a.sku, nombre: a.nombre, tipo: "Salida", delta: -real, saldo: a.existencia, motivo: `Venta ${p.id}`, fecha: new Date() });
+    });
+  }
+
+  function devolverStock(p) {
+    p.lineas.forEach(l => {
+      const a = articulos.find(x => x.sku === l.sku);
+      if (!a) return;
+      a.existencia += l.cantidad;
+      a.fecha = new Date();
+      movimientos.unshift({ sku: a.sku, nombre: a.nombre, tipo: "Cancelación", delta: l.cantidad, saldo: a.existencia, motivo: `Pedido cancelado ${p.id}`, fecha: new Date() });
+    });
+  }
+
+  function accionPedido(id, accion) {
+    const p = pedidos.find(x => x.id === id);
+    if (!p) return;
+    const destino = { confirmar: "confirmado", preparar: "preparando", entregar: "entregado", cancelar: "cancelado" }[accion];
+    if (!destino || p.estado === destino) return;
+    const anterior = p.estado;
+    if (destino === "confirmado") descontarStock(p);
+    if (destino === "cancelado" && (anterior === "confirmado" || anterior === "preparando")) devolverStock(p);
+    p.estado = destino;
+    p.historial.push({ estado: destino, fecha: new Date() });
+    repintarTodo();
+    renderDetalle();
+    anuncioDetalle.textContent = `Pedido ${p.id} actualizado a ${ESTADO_PEDIDO[destino]}.`;
+    const primera = pieDetalle.querySelector("button");
+    if (primera) primera.focus();
+    else btnCerrar.focus();
+  }
+
+  function ajustarArticulo(sku, delta) {
+    const a = articulos.find(x => x.sku === sku);
+    if (!a) return;
+    const nuevo = Math.max(0, a.existencia + delta);
+    const real = nuevo - a.existencia;
+    if (!real) return;
+    a.existencia = nuevo;
+    a.fecha = new Date();
+    movimientos.unshift({ sku: a.sku, nombre: a.nombre, tipo: "Ajuste", delta: real, saldo: nuevo, motivo: "Ajuste manual", fecha: new Date() });
+    repintarTodo();
+    renderDetalle();
+    anuncioDetalle.textContent = `Existencia de ${a.sku} actualizada a ${nuevo}.`;
+    const boton = cuerpoDetalle.querySelector(`[data-ajuste="${delta > 0 ? 1 : -1}"]`);
+    if (boton && !boton.disabled) boton.focus();
+    else btnCerrar.focus();
+  }
+
+  btnCerrar.addEventListener("click", () => cambiarDetalle(null));
+  capaDetalle.querySelector(".drawer-fondo").addEventListener("click", () => cambiarDetalle(null));
+  pieDetalle.addEventListener("click", evento => {
+    const boton = evento.target.closest("[data-accion-pedido]");
+    if (!boton || !detalle.abierto) return;
+    accionPedido(detalle.id, boton.dataset.accionPedido);
+  });
+  cuerpoDetalle.addEventListener("click", evento => {
+    const boton = evento.target.closest("[data-ajuste]");
+    if (!boton || !detalle.abierto) return;
+    ajustarArticulo(detalle.id, Number(boton.dataset.ajuste));
+  });
+
+  document.getElementById("contenido").innerHTML = `
+    <section class="pantalla" id="pantalla-pedidos" data-pantalla="pedidos">${htmlVista(cfgPedidos)}</section>
+    <section class="pantalla" id="pantalla-inventario" data-pantalla="inventario" hidden>
+      ${htmlVista(cfgInventario)}
+      ${htmlHistorial(cfgHistorial)}
+    </section>`;
+  instanciasVista = conectarVistas(document.getElementById("contenido"), {
+    pedidos: cfgPedidos,
+    inventario: cfgInventario,
+    historial: cfgHistorial
+  });
+
+  const vistaBuscableVisible = () => instanciasVista.find(inst => inst.input && !inst.bloque.closest("[data-pantalla]").hidden);
+
+  document.addEventListener("keydown", evento => {
+    if (detalle.abierto) {
+      if (evento.key === "Escape") {
+        evento.preventDefault();
+        cambiarDetalle(null);
+        return;
+      }
+      if (evento.key === "Tab") {
+        const enfocables = [...panelDetalle.querySelectorAll('button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+          .filter(el => el.offsetParent !== null);
+        if (!enfocables.length) { evento.preventDefault(); panelDetalle.focus(); return; }
+        const primero = enfocables[0];
+        const ultimo = enfocables[enfocables.length - 1];
+        if (evento.shiftKey && document.activeElement === primero) { evento.preventDefault(); ultimo.focus(); }
+        else if (!evento.shiftKey && document.activeElement === ultimo) { evento.preventDefault(); primero.focus(); }
+      }
+      return;
+    }
+    const esCampo = /^(INPUT|TEXTAREA|SELECT)$/.test(evento.target.tagName) || evento.target.isContentEditable;
+    if (evento.key === "/" && !esCampo && !evento.metaKey && !evento.ctrlKey && !evento.altKey) {
+      const inst = vistaBuscableVisible();
+      if (!inst) return;
+      evento.preventDefault();
+      inst.input.focus();
+      return;
+    }
+    if (evento.key === "Escape") {
+      const inst = vistaBuscableVisible();
+      if (!inst || (!inst.estado.query && inst.estado.estado === "todos")) return;
+      evento.preventDefault();
+      inst.estado.query = "";
+      inst.estado.estado = "todos";
+      inst.input.value = "";
+      if (inst.select) inst.select.value = "todos";
+      inst.pintar();
+      inst.input.focus();
+    }
+  });
+
+  const PANTALLAS = {
+    pedidos: { kicker: "Operación · ventas", titulo: "Pedidos", desc: "Seguimiento de venta, despacho y cobro. La lista agrupa por día; la tabla sirve para revisar y comparar." },
+    inventario: { kicker: "Operación · catálogo", titulo: "Inventario", desc: "Existencias por artículo, con mínimo y estado. Debajo, el historial de movimientos que explica cada saldo." }
+  };
+  let pantallaActual = "pedidos";
+
+  function mostrarPantalla(id) {
+    pantallaActual = id === "inventario" ? "inventario" : "pedidos";
+    document.querySelectorAll("[data-pantalla]").forEach(sec => { sec.hidden = sec.dataset.pantalla !== pantallaActual; });
+    const p = PANTALLAS[pantallaActual];
+    document.getElementById("cab-kicker").textContent = p.kicker;
+    document.getElementById("cab-titulo").textContent = p.titulo;
+    document.getElementById("cab-desc").textContent = p.desc;
+    document.querySelectorAll("a[data-nav]").forEach(a => {
+      if (a.dataset.nav === pantallaActual) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    document.title = `FerryChat · ${p.titulo} · Lista y tabla`;
+  }
+
+  function rutaActual() {
+    const hash = location.hash.replace(/^#/, "");
+    if (hash.startsWith("pedido=")) return { pantalla: "pedidos", tipo: "pedido", id: decodeURIComponent(hash.slice(7)) };
+    if (hash.startsWith("articulo=")) return { pantalla: "inventario", tipo: "articulo", id: decodeURIComponent(hash.slice(9)) };
+    return { pantalla: hash === "inventario" ? "inventario" : "pedidos" };
+  }
+
+  function aplicarRuta() {
+    const ruta = rutaActual();
+    mostrarPantalla(ruta.pantalla);
+    if (ruta.tipo) {
+      if (!detalle.abierto || detalle.clave !== `${ruta.tipo}=${ruta.id}`) cambiarDetalle({ tipo: ruta.tipo, id: ruta.id }, { desdeHash: true });
+    } else if (detalle.abierto) {
+      cambiarDetalle(null, { desdeHash: true, foco: false });
+    }
+  }
+
+  window.addEventListener("hashchange", aplicarRuta);
+  document.addEventListener("click", evento => {
+    const enlace = evento.target.closest("a[href^='#']");
+    if (enlace) {
+      const menu = enlace.closest("details");
+      if (menu) menu.open = false;
+    }
+  });
+  aplicarRuta();
+</script>
+</body>
+</html>

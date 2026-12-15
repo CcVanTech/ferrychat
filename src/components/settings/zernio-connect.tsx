@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
 /**
@@ -89,9 +90,8 @@ export function ZernioConnect({
     <div className="space-y-4">
       <div className="space-y-1.5 sm:max-w-md">
         <Label htmlFor={`${idPrefix}-token`}>API key de Zernio</Label>
-        <Input
+        <PasswordInput
           id={`${idPrefix}-token`}
-          type="password"
           value={token}
           onChange={(e) => setToken(e.target.value)}
           placeholder="sk_…"

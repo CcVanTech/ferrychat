@@ -8,10 +8,13 @@ import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
 import { ChannelBadge } from "@/components/channel-badge";
 import { matchesQuery } from "@/lib/search";
+import { DEMO_OPCIONES, type DemoOpcionClave } from "@/lib/demos";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { StatusChip } from "@/components/ui/status-chip";
+import { Select } from "@/components/ui/select";
 import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
@@ -62,11 +65,13 @@ function InboxEmptyState({
   const [seeding, setSeeding] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  async function seed() {
+  async function seed(cliente: DemoOpcionClave) {
     setSeeding(true);
-    const res = await fetch("/api/seed/demo", { method: "POST" }).catch(
-      () => null
-    );
+    const res = await fetch("/api/seed/demo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cliente }),
+    }).catch(() => null);
     setSeeding(false);
     if (res?.ok) onSeeded();
     else setFailed(true);
@@ -80,15 +85,24 @@ function InboxEmptyState({
       description={emptyInboxDescription(channels.map((ch) => CHANNEL_LABEL[ch]))}
       action={
         !failed && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={seeding}
-            onClick={() => void seed()}
-          >
-            <Sparkles className="h-4 w-4" strokeWidth={1.7} />
-            {seeding ? "Cargando demo…" : "Cargar datos de demostración"}
-          </Button>
+          <div className="flex flex-col items-stretch gap-2">
+            <p className="text-xs text-muted-foreground">
+              {seeding ? "Cargando demo…" : "Cargar datos de demostración:"}
+            </p>
+            {DEMO_OPCIONES.map((opcion) => (
+              <Button
+                key={opcion.clave}
+                size="sm"
+                variant="outline"
+                disabled={seeding}
+                title={opcion.descripcion}
+                onClick={() => void seed(opcion.clave)}
+              >
+                <Sparkles className="h-4 w-4" strokeWidth={1.7} />
+                {opcion.etiqueta}
+              </Button>
+            ))}
+          </div>
         )
       }
     />
@@ -404,14 +418,13 @@ export function ConversationList({
                 {stages.length > 0 && (
                   <label className="block space-y-1">
                     <span className="kicker text-text-3">Etapa</span>
-                    <select
+                    <Select
                       value={stage}
                       onChange={(e) => setStage(e.target.value)}
                       aria-label="Filtrar por etapa del embudo"
-                      className={cn(
-                        "w-full rounded-md border border-border-strong bg-background px-2 py-1.5 text-[13px]",
-                        FOCO_SEPARADO
-                      )}
+                      size="chip"
+                      variant="chip"
+                      className="w-full"
                     >
                       <option value="all">Toda etapa</option>
                       {stages.map((s) => (
@@ -419,7 +432,7 @@ export function ConversationList({
                           {s}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                 )}
                 {/* Como antes: sin ninguna, la casilla no aparece (salvo que esté marcada). */}
@@ -575,15 +588,11 @@ export function ConversationList({
                       </span>
                       <span className="mt-1.5 flex items-center gap-1.5">
                         {c.stageName && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
-                            <span
-                              className="h-[7px] w-[7px] rounded-full"
-                              style={{
-                                background: STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK,
-                              }}
-                            />
+                          <StatusChip
+                            puntoColor={STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK}
+                          >
                             {c.stageName}
-                          </span>
+                          </StatusChip>
                         )}
                         {porVencer(c) && (
                           // 052 — Pasada la ventana, solo con plantilla: se avisa antes.

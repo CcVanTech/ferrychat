@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import type { SourceValue, StageDto } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { altaManualLista } from "@/lib/contacto-manual";
 
 const SOURCES: { value: SourceValue; label: string }[] = [
   { value: "referido", label: "Referido" },
@@ -25,7 +27,7 @@ export function NewContactDialog({
   onOpenExisting,
 }: {
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (contact?: { id: string; name: string }) => void;
   /** Duplicado: en vez de un error seco, se ofrece ir a quien ya existe. */
   onOpenExisting: (contactId: string) => void;
 }) {
@@ -86,12 +88,12 @@ export function NewContactDialog({
       setError(data?.error?.message ?? "No se pudo guardar el contacto");
       return;
     }
-    onCreated();
+    onCreated(data?.contact);
   }
 
   // 11 dígitos = código de país + número. Ver la nota del endpoint sobre por
   // qué el código de país no puede faltar ni asumirse.
-  const listo = name.trim().length > 0 && phone.replace(/\D/g, "").length >= 11;
+  const listo = altaManualLista(name, phone);
 
   return (
     <div
@@ -146,35 +148,35 @@ export function NewContactDialog({
               <label className="text-sm font-medium" htmlFor="nc-source">
                 ¿De dónde salió?
               </label>
-              <select
+              <Select
                 id="nc-source"
                 value={source}
                 onChange={(e) => setSource(e.target.value as SourceValue)}
-                className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+                className="w-full"
               >
                 {SOURCES.map((s) => (
                   <option key={s.value} value={s.value}>
                     {s.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="nc-stage">
                 Etapa inicial
               </label>
-              <select
+              <Select
                 id="nc-stage"
                 value={stageId}
                 onChange={(e) => setStageId(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+                className="w-full"
               >
                 {stages.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

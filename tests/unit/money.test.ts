@@ -100,6 +100,7 @@ describe("catálogo de monedas", () => {
 
   it("la predeterminada existe y ningún grupo del selector queda vacío", () => {
     expect(isCurrency(DEFAULT_CURRENCY)).toBe(true);
+    expect(DEFAULT_CURRENCY).toBe("USD");
     for (const g of CURRENCY_GROUPS) {
       expect(CURRENCY_OPTIONS.some((c) => c.group === g.id), g.id).toBe(true);
     }

@@ -1,7 +1,7 @@
 # Guion E2E — 066: «Conectar con Meta» (Embedded Signup v4)
 
 > Automatizado en `scripts/e2e-embedded-signup.mjs` (31 checks):
-> `pnpm test:e2e:embedded-signup` con la app viva, el wa-mock encendido y
+> `pnpm e2e embedded-signup` con la app viva, el wa-mock encendido y
 > `META_APP_ID` + `META_EMBEDDED_CONFIG_ID` + `META_APP_SECRET` en el entorno.
 
 El wa-mock imita lo que Meta hace después del popup: canjea un `code` una sola

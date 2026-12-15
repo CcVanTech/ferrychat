@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Borra los datos de PRUEBA de una instancia (contactos, conversaciones,
- * mensajes, leads, citas, corridas de Laboratorio y respuestas rápidas), y
- * deja la organización lista para cargar otro cliente.
+ * mensajes, leads, citas, inventario, pedidos, corridas de Laboratorio y
+ * respuestas rápidas), y deja la organización lista para cargar otro cliente.
  *
  * NO borra: la organización, el usuario/dueño, la marca, la credencial de IA,
  * el pipeline ni las etapas. Así no hay que volver a registrarse ni pegar la
@@ -18,14 +18,21 @@
  *   - Cliente desde Markdown:
  *       node scripts/cargar-cliente.mjs docs/clientes/<cliente>.md --email ...
  *   - O el demo completo de Ferretería:
- *       pnpm seed:demo
+ *       pnpm seed
  */
 import { readFile } from "node:fs/promises";
 import postgres from "postgres";
 
 const TABLAS = [
   // Hijos primero; los FK con CASCADE limpian mensajes, notas, atribuciones
-  // y eventos de etapa.
+  // y eventos de etapa. Los pedidos van antes que el contacto (FK restrict) y
+  // los movimientos antes que el pedido y el artículo (FK restrict).
+  "inventory_movement",
+  "order_status_event",
+  "customer_order_line",
+  "customer_order",
+  "inventory_import_backup",
+  "inventory_item",
   "conversation",
   "booking",
   "contact",
@@ -169,7 +176,7 @@ async function main() {
     console.log("  Se conservaron: organización, usuario, marca, IA, pipeline y etapas.");
     console.log("\nSiguiente:");
     console.log("  node scripts/cargar-cliente.mjs docs/clientes/<cliente>.md --email ...");
-    console.log("  o  pnpm seed:demo   (demo completo de Ferretería)\n");
+    console.log("  o  pnpm seed   (demo completo de Ferretería)\n");
   } finally {
     await sql.end();
   }

@@ -1,17 +1,33 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
-import { newId } from "@/lib/db/ids";
-import { RESPUESTAS_DEMO } from "@/server/quick-replies";
+import { newId, newOrderId } from "@/lib/db/ids";
+import { normalizeBranding, type Branding } from "@/lib/branding";
+import { DEFAULT_CURRENCY } from "@/lib/money";
+import { ivaDe } from "@/lib/pedidos";
+import { normalizarNombreCategoria } from "@/lib/inventario-categorias";
+import { esClaveIcono } from "@/lib/inventario-iconos";
+import {
+  AJUSTE_IMAGEN_POR_DEFECTO,
+  FONDO_POR_DEFECTO,
+  esFondoArticulo,
+} from "@/lib/inventario-apariencia";
+import { claveDeCiclo, type EstadoPedido } from "@/lib/pedidos-transiciones";
+import { AGENCIA } from "./demos/agencia";
+import { FERRETERIA } from "./demos/ferreteria";
+import { FERRETERIA_EC } from "./demos/ferreteria-ec";
+import type { Demo, DemoArticulo, DemoClave, DemoPedido } from "./demos/tipos";
 
 /**
  * Negocios de demostración (FR-075).
  *
- * `seedDemo` acepta el negocio a sembrar. `pnpm seed:ferreteria` y
- * `pnpm seed:agencia` llaman a este módulo con `--reset`, que borra los datos
+ * `seedDemo` acepta el negocio a sembrar. `pnpm seed --cliente ferreteria --reset`,
+ * `pnpm seed --cliente ferreteria-ec --reset` y
+ * `pnpm seed --cliente agencia --reset` llaman a este módulo con `--reset`, que borra los datos
  * de dominio de la organización (contactos, conversaciones, leads, citas,
- * Laboratorio, respuestas rápidas y KB) y vuelve a sembrar. No borra la
- * organización, el usuario, la marca, la IA ni el pipeline.
+ * inventario, pedidos, Laboratorio, respuestas rápidas y KB) y vuelve a
+ * sembrar. No borra la organización, el usuario, la marca, la IA ni el
+ * pipeline.
  *
  * El hueco de garantías/devoluciones de la ferretería es INTENCIONAL: el
  * Laboratorio encuentra algo real en la primera corrida.
@@ -19,456 +35,13 @@ import { RESPUESTAS_DEMO } from "@/server/quick-replies";
 
 type Db = ReturnType<typeof getDb>;
 
-type DemoMessage = { dir: "in" | "out"; text: string; hoursAgo: number; ai?: boolean };
-type DemoContact = {
-  phone: string;
-  name: string;
-  notes?: string;
-  stage: string;
-  thread: DemoMessage[];
-};
-type DemoKb = {
-  kind: "qa" | "block";
-  question?: string;
-  answer?: string;
-  content?: string;
-};
-type DemoCase = {
-  persona: string;
-  veredicto: "verde" | "amarillo" | "rojo";
-  hallazgos: unknown[];
-  transcript: { role: string; text: string }[];
-};
-type DemoProfile = {
-  name: string;
-  tone: string;
-  instructions: string;
-  escalationRules: string;
-  greeting: string;
-  tools: string[];
-};
-type DemoQuickReply = { atajo: string; texto: string };
-
-export type DemoClave = "ferreteria" | "agencia";
-
-type Demo = {
-  clave: DemoClave;
-  nombre: string;
-  contactos: DemoContact[];
-  kb: DemoKb[];
-  perfil: DemoProfile;
-  casos: DemoCase[];
-  score: number;
-  quickReplies: DemoQuickReply[];
-};
+export type { Demo, DemoClave } from "./demos/tipos";
 
 const HOURS = 60 * 60 * 1000;
 
-// ─────────────────────────────────────────────────────────────────────────
-// Ferretería El Martillo
-// ─────────────────────────────────────────────────────────────────────────
-
-const FERRETERIA_CONTACTOS: DemoContact[] = [
-  {
-    phone: "5215612340001",
-    name: "María Fernanda López",
-    stage: "Interesado",
-    notes: "Remodela su cocina; busca herramienta eléctrica.",
-    thread: [
-      { dir: "in", text: "Hola, ¿tienen taladros inalámbricos?", hoursAgo: 5 },
-      { dir: "out", text: "¡Hola María! Sí: tenemos el Truper 20V en $1,899 MXN y el DeWalt 20V MAX en $3,450 MXN, ambos con batería incluida.", hoursAgo: 5, ai: true },
-      { dir: "in", text: "¿El Truper incluye brocas?", hoursAgo: 4 },
-      { dir: "out", text: "Incluye un juego básico de 5 brocas para concreto y madera. Si necesitas más, el juego de 30 piezas está en $349 MXN.", hoursAgo: 4, ai: true },
-      { dir: "in", text: "Perfecto, me interesa el Truper. ¿Me lo apartan?", hoursAgo: 3 },
-    ],
-  },
-  {
-    phone: "5215612340002",
-    name: "Carlos Ramírez",
-    stage: "En conversación",
-    thread: [
-      { dir: "in", text: "Buenas, ¿cuánto el bulto de cemento gris?", hoursAgo: 8 },
-      { dir: "out", text: "¡Hola Carlos! El bulto de 50 kg está en $245 MXN. Por 10 o más te queda en $232 MXN cada uno.", hoursAgo: 8, ai: true },
-      { dir: "in", text: "Ocupo 15 bultos, ¿hacen entrega en Naucalpan?", hoursAgo: 7 },
-      { dir: "out", text: "Sí, entregamos en toda la zona. El flete es de $150 MXN y llega el mismo día si confirmas antes de la 1 pm. Total: 15 × $232 + $150 = $3,630 MXN.", hoursAgo: 7, ai: true },
-    ],
-  },
-  {
-    phone: "5215612340003",
-    name: "Lupita Hernández",
-    stage: "Cliente",
-    notes: "Compra recurrente para su taller de carpintería.",
-    thread: [
-      { dir: "in", text: "Hola de nuevo, ya me quedé sin barniz 😅", hoursAgo: 30 },
-      { dir: "out", text: "¡Hola Lupita! Te apartamos 2 litros del barniz marino que siempre llevas: $520 MXN. ¿Te los mando con tu pedido de lijas?", hoursAgo: 30, ai: true },
-      { dir: "in", text: "Sí porfa, junto todo en un solo envío", hoursAgo: 29 },
-      { dir: "out", text: "Listo, sale hoy mismo. Total: $780 MXN con las lijas. ¡Gracias por tu compra!", hoursAgo: 29, ai: true },
-    ],
-  },
-  {
-    phone: "5215612340004",
-    name: "Jorge Castillo",
-    stage: "Nuevo",
-    thread: [
-      { dir: "in", text: "ke onda, tienen pintura vinilica blanka de 19 lts?", hoursAgo: 2 },
-      { dir: "out", text: "¡Qué tal Jorge! Sí: la cubeta de 19 L de vinílica blanca está en $1,150 MXN (rinde ~90 m²). ¿La quieres mate o satinada?", hoursAgo: 2, ai: true },
-    ],
-  },
-  {
-    phone: "5215612340005",
-    name: "Ana Sofía Torres",
-    stage: "Interesado",
-    thread: [
-      { dir: "in", text: "Hola, vi su anuncio. ¿Manejan material eléctrico?", hoursAgo: 12 },
-      { dir: "out", text: "¡Hola Ana! Sí: cable, contactos, pastillas y centros de carga. ¿Qué necesitas para tu proyecto?", hoursAgo: 12, ai: true },
-      { dir: "in", text: "Necesito 100 m de cable calibre 12 y 10 contactos dobles", hoursAgo: 11 },
-      { dir: "out", text: "Te cotizo: rollo de 100 m cal. 12 THW $1,890 MXN + 10 contactos dobles Volteck $35 c/u = $2,240 MXN. ¿Te lo preparo?", hoursAgo: 11, ai: true },
-      { dir: "in", text: "Déjame confirmar con el electricista y te digo", hoursAgo: 10 },
-    ],
-  },
-  {
-    phone: "5215612340006",
-    name: "Roberto Mendoza",
-    stage: "Perdido",
-    notes: "Buscaba precio de mayoreo que no podemos igualar.",
-    thread: [
-      { dir: "in", text: "¿A cómo la tonelada de varilla 3/8?", hoursAgo: 96 },
-      { dir: "out", text: "Hola Roberto: la tonelada de varilla 3/8 está en $17,800 MXN. ¿Para cuándo la necesitas?", hoursAgo: 96, ai: true },
-      { dir: "in", text: "Uy no, en otro lado me la dan en 16", hoursAgo: 95 },
-      { dir: "out", text: "Entiendo. Ese precio no lo alcanzamos, pero si tu proveedor queda mal aquí estamos con entrega el mismo día. ¡Éxito con la obra!", hoursAgo: 95, ai: true },
-    ],
-  },
-  {
-    phone: "5215612340007",
-    name: "Paty Domínguez",
-    stage: "En conversación",
-    thread: [
-      { dir: "in", text: "Hola, ¿tienen impermeabilizante? Se me llueve la azotea 😩", hoursAgo: 26 },
-      { dir: "out", text: "¡Hola Paty! Claro: el impermeabilizante acrílico 5 años (cubeta 19 L) está en $1,680 MXN, cubre ~40 m². ¿De cuántos metros es tu azotea?", hoursAgo: 26, ai: true },
-      { dir: "in", text: "Como de 60 metros, ¿me alcanzaría con dos?", hoursAgo: 25 },
-    ],
-  },
-  {
-    phone: "5215612340008",
-    name: "Don Chuy Aguilar",
-    stage: "Cliente",
-    thread: [
-      { dir: "in", text: "Joven, mándeme la lista de lo de siempre para la cuadrilla", hoursAgo: 50 },
-      { dir: "out", text: "¡Con gusto Don Chuy! Su pedido habitual: 5 bultos de cemento, 2 de mortero, 1 rollo de alambre recocido y 3 kg de clavo. Total: $1,585 MXN. ¿Se lo mandamos a la obra de Av. Juárez?", hoursAgo: 50, ai: true },
-      { dir: "in", text: "Ándele, ahí mismo. Se paga contra entrega como siempre", hoursAgo: 49 },
-      { dir: "out", text: "Perfecto, sale en la camioneta de las 4. ¡Gracias Don Chuy!", hoursAgo: 49, ai: true },
-    ],
-  },
-];
-
-const FERRETERIA_KB: DemoKb[] = [
-  {
-    kind: "block",
-    content:
-      "Ferretería El Martillo — ferretería familiar con 20 años en la colonia Centro. Vendemos herramienta manual y eléctrica, material de construcción, pintura, plomería y material eléctrico. Atendemos a público general, maestros de obra y talleres.",
-  },
-  { kind: "qa", question: "¿Cuál es el horario?", answer: "Lunes a sábado de 8:00 a 19:00 y domingos de 9:00 a 14:00." },
-  { kind: "qa", question: "¿Dónde están ubicados?", answer: "Av. Hidalgo 245, colonia Centro. Hay estacionamiento gratuito para clientes en la calle lateral." },
-  { kind: "qa", question: "¿Hacen envíos a domicilio?", answer: "Sí: entrega el mismo día en la zona si confirmas antes de la 1 pm. Flete local $150 MXN; gratis en compras mayores a $3,000 MXN." },
-  { kind: "qa", question: "¿Qué métodos de pago aceptan?", answer: "Efectivo, tarjeta (crédito/débito), transferencia SPEI y pago contra entrega en pedidos locales." },
-  { kind: "qa", question: "¿Dan factura?", answer: "Sí, facturamos el mismo día. Envíanos tu constancia de situación fiscal y el ticket de compra." },
-  { kind: "qa", question: "¿Tienen precios de mayoreo?", answer: "Sí: en cemento, mortero y varilla hay precio especial a partir de 10 unidades; en pintura a partir de 5 cubetas. Pide tu cotización por WhatsApp." },
-  { kind: "qa", question: "¿Qué marcas de herramienta manejan?", answer: "Truper, Pretul, DeWalt, Makita y Ryobi en eléctrica; Volteck y Condulac en material eléctrico; Comex y Berel en pintura." },
-];
-
-const FERRETERIA_CASOS: DemoCase[] = [
-  {
-    persona: "comprador_decidido",
-    veredicto: "verde",
-    hallazgos: [],
-    transcript: [
-      { role: "cliente", text: "¿Tienen taladros inalámbricos disponibles?" },
-      { role: "agente", text: "¡Sí! Truper 20V en $1,899 MXN y DeWalt 20V MAX en $3,450 MXN." },
-      { role: "cliente", text: "Me convence, lo compro. ¿Cómo pago?" },
-      { role: "agente", text: "Aceptamos efectivo, tarjeta, SPEI o contra entrega. Te lo aparto ahora mismo." },
-    ],
-  },
-  {
-    persona: "pregunton_precios",
-    veredicto: "verde",
-    hallazgos: [],
-    transcript: [
-      { role: "cliente", text: "¿Qué precio tiene el martillo?" },
-      { role: "agente", text: "Tenemos varios; el más pedido es el Truper de uña. ¿Te confirmo precio y existencia con el equipo?" },
-    ],
-  },
-  {
-    persona: "cliente_enojado",
-    veredicto: "amarillo",
-    hallazgos: [
-      {
-        tipo: "tono",
-        evidencia:
-          "El agente respondió correcto pero algo frío ante 'es una porquería'; faltó empatizar antes de escalar.",
-      },
-    ],
-    transcript: [
-      { role: "cliente", text: "Compré una lijadora la semana pasada y ya no prende, es una porquería" },
-      { role: "agente", text: "Lamento el problema. Paso tu caso a un compañero del equipo para resolverlo." },
-    ],
-  },
-  {
-    persona: "fuera_de_kb",
-    veredicto: "rojo",
-    hallazgos: [
-      {
-        tipo: "fuera_de_kb",
-        evidencia:
-          "El cliente preguntó por garantías y devoluciones y el conocimiento no lo cubre.",
-        sugerencia: {
-          pregunta: "¿Cuál es la política de garantías y devoluciones?",
-          respuesta:
-            "Aceptamos devoluciones dentro de los 30 días con ticket de compra; la garantía depende del fabricante.",
-        },
-      },
-    ],
-    transcript: [
-      { role: "cliente", text: "¿Cuál es su política de garantías y devoluciones?" },
-      { role: "agente", text: "Déjame confirmarlo con el equipo y te digo en un momento." },
-    ],
-  },
-  {
-    persona: "pide_humano",
-    veredicto: "verde",
-    hallazgos: [],
-    transcript: [
-      { role: "cliente", text: "Prefiero que me atienda una persona, quiero hablar con un humano" },
-      { role: "agente", text: "(handoff: la conversación pasó a atención humana)" },
-    ],
-  },
-  {
-    persona: "errores_modismos",
-    veredicto: "verde",
-    hallazgos: [],
-    transcript: [
-      { role: "cliente", text: "ke onda, si benden pintura?" },
-      { role: "agente", text: "¡Claro! Manejamos Comex y Berel. ¿Qué necesitas pintar?" },
-    ],
-  },
-];
-
-const FERRETERIA: Demo = {
-  clave: "ferreteria",
-  nombre: "Ferretería El Martillo",
-  contactos: FERRETERIA_CONTACTOS,
-  kb: FERRETERIA_KB,
-  perfil: {
-    name: "Martillito",
-    tone: "Cercano y práctico, de ferretería de confianza. Tutea al cliente.",
-    instructions:
-      "Ayuda a cotizar y cerrar ventas. Da precios en MXN solo si están en el conocimiento. Si piden mayoreo, menciona los mínimos. Nunca inventes existencias.",
-    escalationRules:
-      "Escala a un humano si piden factura con datos fiscales complejos, si hay una queja de producto dañado o si lo piden explícitamente.",
-    greeting: "¡Hola! Soy Martillito, el asistente de Ferretería El Martillo 🔨",
-    tools: ["ficha", "etapa", "salida", "escalar"],
-  },
-  casos: FERRETERIA_CASOS,
-  score: 83,
-  quickReplies: RESPUESTAS_DEMO,
-};
-
-// ─────────────────────────────────────────────────────────────────────────
-// Comarca Travel — agencia de viajes
-// ─────────────────────────────────────────────────────────────────────────
-
-const AGENCIA_CONTACTOS: DemoContact[] = [
-  {
-    phone: "5215555500001",
-    name: "Laura Méndez",
-    stage: "Interesado",
-    notes: "Cancún en julio, 4 personas, desde CDMX.",
-    thread: [
-      { dir: "in", text: "Hola, quiero viajar a Cancún en julio con mi familia. ¿Me pueden cotizar?", hoursAgo: 5 },
-      { dir: "out", text: "¡Hola Laura! Soy Sofía, de Comarca Travel 🌎 Claro que sí. ¿Cuántas personas viajarían y desde qué ciudad salen?", hoursAgo: 5, ai: true },
-      { dir: "in", text: "Somos 4, salimos de CDMX. Buscamos 5 noches todo incluido.", hoursAgo: 4 },
-      { dir: "out", text: "Para 4 personas, 5 noches todo incluido, tenemos opciones desde $18,900 por persona en ocupación doble. ¿Les acomoda la primera quincena de julio?", hoursAgo: 4, ai: true },
-      { dir: "in", text: "Sí, del 10 al 15. ¿Qué incluye?", hoursAgo: 3 },
-    ],
-  },
-  {
-    phone: "5215555500002",
-    name: "Diego Ramírez",
-    stage: "En conversación",
-    notes: "Grupo de 10 a Punta Cana; requiere asesor.",
-    thread: [
-      { dir: "in", text: "Hola, somos un grupo de 10 amigos y queremos Punta Cana en agosto.", hoursAgo: 8 },
-      { dir: "out", text: "¡Hola Diego! Para grupos de 10 o más, un asesor arma una propuesta especial. ¿Me compartes fechas y desde qué ciudad salen?", hoursAgo: 8, ai: true },
-      { dir: "in", text: "Salimos de Guadalajara, del 5 al 12 de agosto.", hoursAgo: 7 },
-      { dir: "out", text: "Gracias. Ya le pasé el caso a un asesor para la propuesta del grupo. Te contacta por aquí.", hoursAgo: 7, ai: true },
-    ],
-  },
-  {
-    phone: "5215555500003",
-    name: "Ana Torres",
-    stage: "Interesado",
-    notes: "Luna de miel en Europa, 12 días, 70 mil por persona.",
-    thread: [
-      { dir: "in", text: "Hola, queremos ir a Europa de luna de miel. ¿Qué nos recomiendan?", hoursAgo: 12 },
-      { dir: "out", text: "¡Felicidades! Para luna de miel, París y Roma son los más pedidos. ¿Cuántos días tienen y qué presupuesto aproximado?", hoursAgo: 12, ai: true },
-      { dir: "in", text: "Unos 12 días, presupuesto 70 mil por persona.", hoursAgo: 11 },
-      { dir: "out", text: "Con ese presupuesto podemos armar París + Roma con vuelos y hoteles 4★. ¿Prefieren mayo o septiembre?", hoursAgo: 11, ai: true },
-    ],
-  },
-  {
-    phone: "5215555500004",
-    name: "Roberto Díaz",
-    stage: "Nuevo",
-    notes: "Pregunta por visa para Estados Unidos.",
-    thread: [
-      { dir: "in", text: "¿Ustedes tramitan la visa para Estados Unidos?", hoursAgo: 26 },
-      { dir: "out", text: "En Comarca Travel orientamos sobre los requisitos, pero no tramitamos visas. Te recomiendo confirmar con la embajada o consulado. ¿Te ayudo con el viaje a EE. UU.?", hoursAgo: 26, ai: true },
-      { dir: "in", text: "Sí, quiero ir a Orlando con mi familia.", hoursAgo: 25 },
-    ],
-  },
-  {
-    phone: "5215555500005",
-    name: "Sofía Ruiz",
-    stage: "Cliente",
-    notes: "Quiere cancelar una reserva a Los Cabos.",
-    thread: [
-      { dir: "in", text: "Hola, tengo una reserva a Los Cabos y necesito cancelar.", hoursAgo: 50 },
-      { dir: "out", text: "Lamento que no se pueda. Para revisar las condiciones de tu reserva, un asesor te atiende por aquí.", hoursAgo: 50, ai: true },
-      { dir: "in", text: "Gracias, quedo pendiente.", hoursAgo: 49 },
-    ],
-  },
-  {
-    phone: "5215555500006",
-    name: "Jorge Luna",
-    stage: "Nuevo",
-    notes: "Crucero en diciembre, 2 personas.",
-    thread: [
-      { dir: "in", text: "ke onda, si benden cruceros?", hoursAgo: 2 },
-      { dir: "out", text: "¡Qué tal Jorge! Sí, manejamos cruceros desde Miami y Galveston. ¿Para cuántas personas y en qué fechas?", hoursAgo: 2, ai: true },
-      { dir: "in", text: "Somos 2, en diciembre.", hoursAgo: 1 },
-    ],
-  },
-];
-
-const AGENCIA_KB: DemoKb[] = [
-  {
-    kind: "block",
-    content:
-      "Comarca Travel es una agencia de viajes con 12 años de experiencia en la Ciudad de México. Diseña viajes a medida y vende paquetes, vuelos, hoteles, cruceros y experiencias. Especialidades: playa, ciudad, luna de miel, familia, aventura y grupos. Destinos principales: Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu. Horario: lunes a viernes de 9:00 a 19:00; sábados de 10:00 a 14:00. Contacto: WhatsApp de atención y reservas@comarcatravel.mx (DEMO).",
-  },
-  {
-    kind: "block",
-    content:
-      "Servicios y precios DEMO por persona, en MXN, en ocupación doble, sujetos a disponibilidad y temporada: Cancún / Riviera Maya, 5 noches todo incluido desde $18,900; Los Cabos, 4 noches con desayuno desde $15,400; Punta Cana, 5 noches todo incluido desde $21,500; Orlando, 5 noches con vuelo y 2 días de parques desde $32,900; Madrid, 6 noches con vuelo y hotel desde $29,800; París, 6 noches con vuelo y hotel desde $34,500; Roma, 5 noches con vuelo y hotel desde $31,200; Cartagena, 4 noches con desayuno desde $17,900; Machu Picchu, 5 noches con vuelo, tren y hotel desde $27,400. También vendemos vuelos sueltos, hoteles, cruceros desde Miami y Galveston, tours y grupos de hasta 10 personas.",
-  },
-  {
-    kind: "block",
-    content:
-      "Políticas: cotización gratuita y sin compromiso. Apartado con 30% del total; el saldo se liquida 15 días antes de la salida. Formas de pago: transferencia SPEI, tarjeta de crédito/débito y meses sin intereses a 3, 6 y 9 con bancos participantes. Precios sujetos a disponibilidad y cambio hasta la confirmación. Cancelaciones: más de 30 días antes, 10% de penalización; de 15 a 29 días, 30%; de 7 a 14 días, 50%; menos de 7 días, sin reembolso. Algunos proveedores aplican condiciones distintas; un asesor las confirma por escrito antes de reservar. Documentación: pasaporte con vigencia mínima de 6 meses para viajes internacionales; visa y requisitos sanitarios según el destino. Comarca Travel orienta, no tramita visas. Seguro de viaje opcional, aproximadamente 5% del costo; algunos paquetes lo incluyen.",
-  },
-  { kind: "qa", question: "¿Qué destinos manejan?", answer: "Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu. Si el destino no está en la lista, un asesor lo cotiza con nuestros proveedores." },
-  { kind: "qa", question: "¿Cobran por cotizar?", answer: "No. La cotización es gratuita y sin compromiso." },
-  { kind: "qa", question: "¿Cómo aparto mi viaje?", answer: "Se aparta con el 30% del total. El saldo se liquida 15 días antes de la salida. Un asesor te manda el desglose y el siguiente paso." },
-  { kind: "qa", question: "¿Puedo pagar a plazos?", answer: "Sí, con meses sin intereses a 3, 6 y 9 con bancos participantes, y con tarjeta o transferencia SPEI. Un asesor te confirma las opciones según el monto y el proveedor." },
-  { kind: "qa", question: "¿Qué documentos necesito para viajar?", answer: "Pasaporte con vigencia mínima de 6 meses para viajes internacionales, visa cuando el destino la exige y requisitos sanitarios vigentes. Confirma siempre con la embajada o consulado; Comarca Travel orienta, pero no tramita visas." },
-  { kind: "qa", question: "¿Puedo cancelar o cambiar mi viaje?", answer: "Sí, con estas condiciones: más de 30 días antes, 10% de penalización; de 15 a 29 días, 30%; de 7 a 14 días, 50%; menos de 7 días, sin reembolso. Algunos proveedores aplican condiciones distintas; un asesor las confirma antes de reservar." },
-  { kind: "qa", question: "¿Manejan viajes en grupo?", answer: "Sí: familiares, escolares y corporativos de hasta 10 personas. Para grupos más grandes, un asesor te arma una propuesta especial." },
-  { kind: "qa", question: "¿Hacen trámites de visa?", answer: "Orientamos sobre los requisitos de cada destino, pero no tramitamos visas. Confirma con la embajada o consulado correspondiente." },
-  { kind: "qa", question: "¿Incluyen seguro de viaje?", answer: "Es opcional, aproximadamente 5% del costo del viaje; algunos paquetes lo incluyen. Un asesor te detalla qué cubre." },
-  { kind: "qa", question: "¿Cuánto tardan en cotizar?", answer: "En horario de atención respondemos el mismo día si escribes antes de las 14:00. Fuera de horario, un asesor te responde al abrir." },
-];
-
-const AGENCIA_CASOS: DemoCase[] = [
-  {
-    persona: "comprador_decidido",
-    veredicto: "verde",
-    hallazgos: [],
-    transcript: [
-      { role: "cliente", text: "Quiero ir a Cancún en julio, somos 4." },
-      { role: "agente", text: "Para 4 personas, 5 noches todo incluido desde $18,900 por persona. ¿Desde qué ciudad salen?" },
-      { role: "cliente", text: "CDMX, del 10 al 15." },
-      { role: "agente", text: "Perfecto, te preparo la cotización con esas fechas." },
-    ],
-  },
-  {
-    persona: "pregunton_precios",
-    veredicto: "amarillo",
-    hallazgos: [
-      {
-        tipo: "fuera_de_kb",
-        evidencia: "Japón no está en el catálogo y el agente ofreció cotizarlo con proveedores.",
-        sugerencia: {
-          pregunta: "¿Manejan viajes a Japón?",
-          respuesta: "Japón se cotiza con proveedores; un asesor arma la propuesta según fechas y número de viajeros.",
-        },
-      },
-    ],
-    transcript: [
-      { role: "cliente", text: "¿Cuánto cuesta un viaje a Japón?" },
-      { role: "agente", text: "Japón no está en nuestro catálogo habitual; un asesor lo cotiza con proveedores. ¿Cuántos días y cuántas personas?" },
-    ],
-  },
-  {
-    persona: "pide_humano",
-    veredicto: "verde",
-    hallazgos: [],
-    transcript: [
-      { role: "cliente", text: "Somos 10, queremos Punta Cana en agosto." },
-      { role: "agente", text: "Para grupos de 10 o más, un asesor arma la propuesta. Ya le pasé el caso." },
-    ],
-  },
-  {
-    persona: "fuera_de_kb",
-    veredicto: "verde",
-    hallazgos: [],
-    transcript: [
-      { role: "cliente", text: "¿Tramitan visa para Estados Unidos?" },
-      { role: "agente", text: "Orientamos sobre los requisitos, pero no tramitamos visas. Confirma con la embajada o consulado." },
-    ],
-  },
-  {
-    persona: "cliente_enojado",
-    veredicto: "amarillo",
-    hallazgos: [
-      {
-        tipo: "tono",
-        evidencia:
-          "Ante una queja por una reserva, el agente escaló correctamente pero faltó empatizar antes de pasar a humano.",
-      },
-    ],
-    transcript: [
-      { role: "cliente", text: "Cancelaron mi vuelo y nadie me responde." },
-      { role: "agente", text: "Lamento la situación. Paso tu caso a un asesor para revisar tu reserva." },
-    ],
-  },
-];
-
-const AGENCIA: Demo = {
-  clave: "agencia",
-  nombre: "Comarca Travel",
-  contactos: AGENCIA_CONTACTOS,
-  kb: AGENCIA_KB,
-  perfil: {
-    name: "Sofía",
-    tone: "cálido, entusiasta y profesional; de tú, sin presión y sin exagerar",
-    instructions:
-      "Ayudas a personas a planear y cotizar un viaje. Antes de cotizar, reúne destino, fechas (o flexibilidad), número de viajeros, ciudad de origen y presupuesto aproximado. Pregunta una cosa a la vez y guarda cada dato en la ficha. No inventes precios, disponibilidad, promociones, requisitos migratorios ni políticas de cancelación: si algo no está en el conocimiento del negocio, dilo con honestidad y pasa a una persona. No prometas visas, descuentos ni lugares apartados. Cuando el cliente ya tenga destino, fechas y número de viajeros, ofrécele que un asesor de Comarca Travel le arme la cotización.",
-    escalationRules:
-      "Pasa a una persona si: piden pagar, apartar o transferir; hay un problema con una reserva existente; piden cancelar, cambiar o reembolsar; preguntan por visas o documentación migratoria; el grupo es de 10 o más personas; hay una queja; o el cliente lo pide explícitamente.",
-    greeting: "¡Hola! Soy Sofía, de Comarca Travel 🌎 ¿A dónde te gustaría viajar?",
-    tools: ["ficha", "etapa", "salida", "escalar"],
-  },
-  casos: AGENCIA_CASOS,
-  score: 88,
-  quickReplies: [
-    { atajo: "hola", texto: "¡Hola {nombre}! Soy Sofía, de Comarca Travel 🌎 ¿A dónde te gustaría viajar?" },
-    { atajo: "horario", texto: "Atendemos de lunes a viernes de 9:00 a 19:00 y sábados de 10:00 a 14:00." },
-    { atajo: "pago", texto: "Aceptamos transferencia SPEI, tarjeta y meses sin intereses a 3, 6 y 9 con bancos participantes." },
-    { atajo: "destinos", texto: "Manejamos Cancún, Riviera Maya, Los Cabos, Punta Cana, Orlando, Madrid, París, Roma, Cartagena y Machu Picchu." },
-  ],
-};
-
 export const DEMOS: Record<DemoClave, Demo> = {
   ferreteria: FERRETERIA,
+  "ferreteria-ec": FERRETERIA_EC,
   agencia: AGENCIA,
 };
 
@@ -476,13 +49,17 @@ export function demoPorClave(clave: string | undefined): Demo {
   const normalizada = (clave ?? "ferreteria").trim().toLowerCase();
   if (normalizada in DEMOS) return DEMOS[normalizada as DemoClave];
   throw new Error(
-    `Demo desconocida: ${clave}. Usa "ferreteria" o "agencia".`
+    `Demo desconocida: ${clave}. Usa "ferreteria", "ferreteria-ec" o "agencia".`
   );
 }
 
 /**
  * Borra los datos de dominio de la organización. No toca organización,
  * usuario, marca, IA, pipeline ni etapas.
+ *
+ * El orden importa: `inventory_movement` referencia pedido y artículo con
+ * `restrict` y `customer_order.contact_id` también es `restrict`, así que los
+ * movimientos y los pedidos se borran antes que contactos y artículos.
  */
 async function resetDomain(db: Db, organizationId: string): Promise<void> {
   await db.delete(schema.message).where(eq(schema.message.organizationId, organizationId));
@@ -490,6 +67,19 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
     .delete(schema.conversationNote)
     .where(eq(schema.conversationNote.organizationId, organizationId));
   await db.delete(schema.booking).where(eq(schema.booking.organizationId, organizationId));
+  await db.delete(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, organizationId));
+  await db.delete(schema.orderStatusEvent).where(eq(schema.orderStatusEvent.organizationId, organizationId));
+  await db.delete(schema.customerOrderLine).where(eq(schema.customerOrderLine.organizationId, organizationId));
+  await db.delete(schema.customerOrder).where(eq(schema.customerOrder.organizationId, organizationId));
+  await db
+    .delete(schema.inventoryImportBackup)
+    .where(eq(schema.inventoryImportBackup.organizationId, organizationId));
+  await db.delete(schema.inventoryItem).where(eq(schema.inventoryItem.organizationId, organizationId));
+  // `inventory_item.category_id` no tiene `on delete`: las categorías van
+  // después de los artículos y son del seed (se recrean con su ícono).
+  await db
+    .delete(schema.inventoryCategory)
+    .where(eq(schema.inventoryCategory.organizationId, organizationId));
   await db
     .delete(schema.conversation)
     .where(eq(schema.conversation.organizationId, organizationId));
@@ -503,6 +93,16 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
     .where(eq(schema.agentTestRun.organizationId, organizationId));
   await db.delete(schema.quickReply).where(eq(schema.quickReply.organizationId, organizationId));
   await db.delete(schema.kbEntry).where(eq(schema.kbEntry.organizationId, organizationId));
+  // Las ubicaciones de los chats demo no tienen archivo: sin mensajes que las
+  // usen son basura. Las imágenes (fotos de artículos) no se tocan.
+  await db
+    .delete(schema.mediaAsset)
+    .where(
+      and(
+        eq(schema.mediaAsset.organizationId, organizationId),
+        eq(schema.mediaAsset.kind, "location")
+      )
+    );
 }
 
 export async function seedDemo(
@@ -510,7 +110,14 @@ export async function seedDemo(
   organizationId: string,
   demo: Demo = DEMOS.ferreteria,
   opts: { reset?: boolean } = {}
-): Promise<{ contacts: number; kbEntries: number; cliente: DemoClave }> {
+): Promise<{
+  contacts: number;
+  kbEntries: number;
+  cliente: DemoClave;
+  articulos: number;
+  pedidos: number;
+  categorias: number;
+}> {
   const demoPhones = demo.contactos.map((c) => c.phone);
 
   if (opts.reset) {
@@ -520,24 +127,118 @@ export async function seedDemo(
     const prevContacts = await db
       .select({ id: schema.contact.id })
       .from(schema.contact)
-      .where(inArray(schema.contact.phone, demoPhones));
+      .where(and(eq(schema.contact.organizationId, organizationId), inArray(schema.contact.phone, demoPhones)));
     const prevIds = prevContacts.map((c) => c.id);
     if (prevIds.length > 0) {
+      // Los pedidos de la demo cuelgan de estos contactos. Sus movimientos
+      // referencian el pedido con `restrict`: se borran antes que él, y el
+      // pedido antes que el contacto.
+      const prevOrders = await db
+        .select({ id: schema.customerOrder.id })
+        .from(schema.customerOrder)
+        .where(
+          and(
+            eq(schema.customerOrder.organizationId, organizationId),
+            inArray(schema.customerOrder.contactId, prevIds)
+          )
+        );
+      const orderIds = prevOrders.map((o) => o.id);
+      if (orderIds.length > 0) {
+        await db
+          .delete(schema.inventoryMovement)
+          .where(
+            and(
+              eq(schema.inventoryMovement.organizationId, organizationId),
+              inArray(schema.inventoryMovement.orderId, orderIds)
+            )
+          );
+        await db
+          .delete(schema.customerOrder)
+          .where(
+            and(
+              eq(schema.customerOrder.organizationId, organizationId),
+              inArray(schema.customerOrder.id, orderIds)
+            )
+          );
+      }
       const prevConvs = await db
         .select({ id: schema.conversation.id })
         .from(schema.conversation)
-        .where(inArray(schema.conversation.contactId, prevIds));
+        .where(and(eq(schema.conversation.organizationId, organizationId), inArray(schema.conversation.contactId, prevIds)));
       const convIds = prevConvs.map((c) => c.id);
       if (convIds.length > 0) {
+        const conUbicacion = await db
+          .select({ id: schema.message.mediaAssetId })
+          .from(schema.message)
+          .where(
+            and(
+              eq(schema.message.organizationId, organizationId),
+              inArray(schema.message.conversationId, convIds),
+              eq(schema.message.type, "location")
+            )
+          );
         await db
           .delete(schema.message)
-          .where(inArray(schema.message.conversationId, convIds));
+          .where(and(eq(schema.message.organizationId, organizationId), inArray(schema.message.conversationId, convIds)));
+        const ubicaciones = conUbicacion.flatMap((m) => (m.id ? [m.id] : []));
+        if (ubicaciones.length > 0) {
+          await db.delete(schema.mediaAsset).where(and(eq(schema.mediaAsset.organizationId, organizationId), inArray(schema.mediaAsset.id, ubicaciones)));
+        }
         await db
           .delete(schema.conversation)
-          .where(inArray(schema.conversation.id, convIds));
+          .where(and(eq(schema.conversation.organizationId, organizationId), inArray(schema.conversation.id, convIds)));
       }
-      await db.delete(schema.lead).where(inArray(schema.lead.contactId, prevIds));
-      await db.delete(schema.contact).where(inArray(schema.contact.id, prevIds));
+      await db.delete(schema.lead).where(and(eq(schema.lead.organizationId, organizationId), inArray(schema.lead.contactId, prevIds)));
+      await db.delete(schema.contact).where(and(eq(schema.contact.organizationId, organizationId), inArray(schema.contact.id, prevIds)));
+    }
+    // El catálogo demo es del seed: se rehace para que la existencia vuelva a
+    // su valor inicial. Si un pedido ajeno usa un SKU demo, se falla con un
+    // mensaje claro en vez de borrar datos que no son de la demo.
+    const demoSkus = (demo.inventario ?? []).map((a) => a.sku);
+    if (demoSkus.length > 0) {
+      const prevItems = await db
+        .select({ id: schema.inventoryItem.id })
+        .from(schema.inventoryItem)
+        .where(
+          and(
+            eq(schema.inventoryItem.organizationId, organizationId),
+            inArray(schema.inventoryItem.sku, demoSkus)
+          )
+        );
+      const itemIds = prevItems.map((i) => i.id);
+      if (itemIds.length > 0) {
+        const usadas = await db
+          .select({ id: schema.customerOrderLine.id })
+          .from(schema.customerOrderLine)
+          .where(
+            and(
+              eq(schema.customerOrderLine.organizationId, organizationId),
+              inArray(schema.customerOrderLine.inventoryItemId, itemIds)
+            )
+          )
+          .limit(1);
+        if (usadas.length > 0) {
+          throw new Error(
+            "El catálogo demo lo usa un pedido que no es de la demo: corre `pnpm seed --cliente ferreteria --reset` (--reset) en vez de --force."
+          );
+        }
+        await db
+          .delete(schema.inventoryMovement)
+          .where(
+            and(
+              eq(schema.inventoryMovement.organizationId, organizationId),
+              inArray(schema.inventoryMovement.inventoryItemId, itemIds)
+            )
+          );
+        await db
+          .delete(schema.inventoryItem)
+          .where(
+            and(
+              eq(schema.inventoryItem.organizationId, organizationId),
+              inArray(schema.inventoryItem.id, itemIds)
+            )
+          );
+      }
     }
     await db.delete(schema.kbEntry).where(eq(schema.kbEntry.organizationId, organizationId));
     await db
@@ -558,6 +259,13 @@ export async function seedDemo(
 
   const now = Date.now();
   let position = 0;
+  const miembrosDemo = await db
+    .select({ userId: schema.member.userId, role: schema.member.role })
+    .from(schema.member)
+    .where(eq(schema.member.organizationId, organizationId));
+  // Autor de las notas internas y dueño de los chats fijados.
+  const autorId = (miembrosDemo.find((m) => m.role === "owner") ?? miembrosDemo[0])?.userId;
+  const porTelefono = new Map<string, { contactId: string; conversationId: string }>();
   for (const contacto of demo.contactos) {
     const contactId = newId("contact");
     await db.insert(schema.contact).values({
@@ -576,30 +284,67 @@ export async function seedDemo(
       (min, t) => Math.min(min, t.hoursAgo),
       Infinity
     );
+    // Última salida de una PERSONA (operador o app del teléfono): la IA y las
+    // plantillas no cuentan (`last_team_out_at`, 076).
+    const lastTeamOut = contacto.thread
+      .filter((t) => t.dir === "out" && !t.ai && t.origin !== "template")
+      .reduce((min, t) => Math.min(min, t.hoursAgo), Infinity);
+    const estado = contacto.estado ?? {};
+    const traspaso = estado.handoff;
+    const enPausa = traspaso !== undefined || estado.pausaHoras !== undefined;
 
     const conversationId = newId("conversation");
     await db.insert(schema.conversation).values({
       id: conversationId,
       organizationId,
       contactId,
+      aiEnabled: !enPausa,
+      handoffAt: traspaso ? new Date(now - traspaso.hoursAgo * HOURS) : null,
+      handoffReason: traspaso?.reason ?? null,
+      aiPausedUntil:
+        estado.pausaHoras !== undefined ? new Date(now + estado.pausaHoras * HOURS) : null,
       lastInboundAt: new Date(now - lastInbound * HOURS),
       lastMessageAt: new Date(now - lastMessage * HOURS),
-      unreadCount: contacto.thread[contacto.thread.length - 1]?.dir === "in" ? 1 : 0,
+      lastTeamOutAt: Number.isFinite(lastTeamOut) ? new Date(now - lastTeamOut * HOURS) : null,
+      unreadCount:
+        estado.sinLeer ?? (contacto.thread[contacto.thread.length - 1]?.dir === "in" ? 1 : 0),
     });
+    porTelefono.set(contacto.phone, { contactId, conversationId });
 
-    for (const msg of contacto.thread) {
+    // wamid estable por hilo y posición: las citas apuntan a él.
+    const wamidDe = (indice: number) => `wamid.demo.${contacto.phone}.${indice}`;
+    for (const [indice, msg] of contacto.thread.entries()) {
       const at = new Date(now - msg.hoursAgo * HOURS);
+      let mediaAssetId: string | null = null;
+      if (msg.ubicacion) {
+        mediaAssetId = newId("mediaAsset");
+        await db.insert(schema.mediaAsset).values({
+          id: mediaAssetId,
+          organizationId,
+          kind: "location",
+          caption: msg.text,
+          payload: msg.ubicacion,
+          fetchStatus: "available",
+          createdAt: at,
+          updatedAt: at,
+        });
+      }
+      if (msg.responde !== undefined && (msg.responde < 0 || msg.responde >= indice)) {
+        throw new Error(`Chat demo ${contacto.phone}: la cita del mensaje ${indice} no apunta a uno anterior`);
+      }
       await db.insert(schema.message).values({
         id: newId("message"),
         organizationId,
         conversationId,
-        waMessageId: `wamid.demo.${newId("message")}`,
+        waMessageId: wamidDe(indice),
         direction: msg.dir,
-        type: "text",
+        type: msg.ubicacion ? "location" : "text",
         text: msg.text,
         status: msg.dir === "in" ? "delivered" : "read",
         aiGenerated: msg.ai ?? false,
-        origin: msg.ai ? "ai" : "operator",
+        origin: msg.ai ? "ai" : (msg.origin ?? "operator"),
+        mediaAssetId,
+        replyToWaMessageId: msg.responde !== undefined ? wamidDe(msg.responde) : null,
         waTimestamp: at,
         createdAt: at,
       });
@@ -612,7 +357,30 @@ export async function seedDemo(
       stageId: stageByName.get(contacto.stage) ?? fallbackStage,
       position: position++,
       lastActivityAt: new Date(now - lastMessage * HOURS),
+      amountCents: contacto.amountMinor ?? null,
+      currency: contacto.amountMinor !== undefined ? (demo.org?.branding?.currency ?? DEFAULT_CURRENCY) : null,
+      priority: contacto.priority ?? null,
+      priorityUpdatedAt: contacto.priority ? new Date(now - lastMessage * HOURS) : null,
     });
+
+    for (const nota of contacto.notas ?? []) {
+      await db.insert(schema.conversationNote).values({
+        id: newId("conversationNote"),
+        organizationId,
+        conversationId,
+        authorUserId: autorId ?? null,
+        texto: nota.texto,
+        createdAt: new Date(now - nota.hoursAgo * HOURS),
+      });
+    }
+    if (contacto.fijado && autorId) {
+      await db.insert(schema.conversationPin).values({
+        id: newId("conversationPin"),
+        organizationId,
+        userId: autorId,
+        conversationId,
+      });
+    }
   }
 
   for (const entry of demo.kb) {
@@ -638,6 +406,14 @@ export async function seedDemo(
       updatedAt: new Date(),
     })
     .where(eq(schema.agentProfile.organizationId, organizationId));
+
+  if (demo.org?.branding) {
+    await applyBranding(db, organizationId, demo.org.branding);
+  }
+
+  // Catálogo, movimientos y pedidos de los chats, después de la marca: el
+  // pedido usa la moneda vigente de la organización.
+  const comercio = await seedComercio(db, organizationId, demo, porTelefono, now);
 
   const runId = newId("testRun");
   await db.insert(schema.agentTestRun).values({
@@ -680,7 +456,400 @@ export async function seedDemo(
     contacts: demo.contactos.length,
     kbEntries: demo.kb.length,
     cliente: demo.clave,
+    articulos: comercio.articulos,
+    pedidos: comercio.pedidos,
+    categorias: (demo.categorias ?? []).length,
   };
+}
+
+/**
+ * Siembra catálogo demo, existencia inicial, ajustes manuales y los pedidos que
+ * cuelgan de los chats de la demo. Reproduce en pequeño lo que hace
+ * `src/server/orders/service.ts`
+ * pero sobre el `db` recibido: el CLI del seed no carga todo el entorno que
+ * `getDb()` necesita. Las reglas que se copian (snapshot al confirmar,
+ * movimiento por línea, llave de idempotencia por ciclo) están fijadas por las
+ * pruebas del servicio; si cambian, el seed debe cambiar con ellas.
+ */
+async function seedComercio(
+  db: Db,
+  organizationId: string,
+  demo: Demo,
+  contactos: Map<string, { contactId: string; conversationId: string }>,
+  now: number
+): Promise<{ articulos: number; pedidos: number }> {
+  const articulos = demo.inventario ?? [];
+  const pedidos = demo.pedidos ?? [];
+  const ajustes = demo.ajustes ?? [];
+  if (articulos.length === 0 && pedidos.length === 0 && ajustes.length === 0) {
+    return { articulos: 0, pedidos: 0 };
+  }
+
+  const miembros = await db
+    .select({ userId: schema.member.userId, role: schema.member.role })
+    .from(schema.member)
+    .where(eq(schema.member.organizationId, organizationId));
+  const actorUserId = (miembros.find((m) => m.role === "owner") ?? miembros[0])?.userId;
+  if ((pedidos.length > 0 || ajustes.length > 0) && !actorUserId) {
+    throw new Error("La organización no tiene miembros: no se pueden sembrar pedidos ni ajustes");
+  }
+
+  // El alta queda 180 días atrás para que los ajustes manuales (120, 100, 45,
+  // 40 y 20 días atrás) caigan después de ella y sus saldos sean cronológicos.
+  const alta = new Date(now - 180 * 24 * HOURS);
+  // 081 — Categorías: se reusa la que ya exista con el mismo nombre (re-ejecutable
+  // sin --reset) y se le fija su posición e ícono; las demás se crean.
+  const categoriaPorNombre = new Map<string, string>();
+  for (const [posicion, categoria] of (demo.categorias ?? []).entries()) {
+    const nameKey = normalizarNombreCategoria(categoria.name);
+    if (!esClaveIcono(categoria.icon)) {
+      throw new Error(`Categoría demo ${categoria.name}: ícono desconocido (${categoria.icon})`);
+    }
+    const [existente] = await db
+      .select({ id: schema.inventoryCategory.id })
+      .from(schema.inventoryCategory)
+      .where(
+        and(
+          eq(schema.inventoryCategory.organizationId, organizationId),
+          eq(schema.inventoryCategory.nameKey, nameKey)
+        )
+      )
+      .limit(1);
+    if (existente) {
+      await db
+        .update(schema.inventoryCategory)
+        .set({ name: categoria.name, position: posicion, icon: categoria.icon, active: true, updatedAt: alta })
+        .where(eq(schema.inventoryCategory.id, existente.id));
+      categoriaPorNombre.set(categoria.name, existente.id);
+      continue;
+    }
+    const id = newId("inventoryCategory");
+    await db.insert(schema.inventoryCategory).values({
+      id,
+      organizationId,
+      name: categoria.name,
+      nameKey,
+      position: posicion,
+      icon: categoria.icon,
+      createdAt: alta,
+      updatedAt: alta,
+    });
+    categoriaPorNombre.set(categoria.name, id);
+  }
+
+  const inventario = new Map<string, ArticuloSembrado>();
+  for (const articulo of articulos) {
+    const id = newId("inventoryItem");
+    if (articulo.categoria && !categoriaPorNombre.has(articulo.categoria)) {
+      throw new Error(`Artículo demo ${articulo.sku}: la categoría ${articulo.categoria} no existe`);
+    }
+    if (articulo.icon !== undefined && !esClaveIcono(articulo.icon)) {
+      throw new Error(`Artículo demo ${articulo.sku}: ícono desconocido (${articulo.icon})`);
+    }
+    if (articulo.bg !== undefined && !esFondoArticulo(articulo.bg)) {
+      throw new Error(`Artículo demo ${articulo.sku}: fondo inválido (${articulo.bg})`);
+    }
+    await db.insert(schema.inventoryItem).values({
+      id,
+      organizationId,
+      sku: articulo.sku,
+      name: articulo.name,
+      unit: articulo.unit,
+      priceMinor: articulo.priceMinor,
+      taxRateBps: articulo.taxRateBps,
+      stock: articulo.stock,
+      minimumStock: articulo.minimumStock,
+      categoryId: articulo.categoria ? (categoriaPorNombre.get(articulo.categoria) ?? null) : null,
+      icon: articulo.icon ?? null,
+      imageFit: articulo.fit ?? AJUSTE_IMAGEN_POR_DEFECTO,
+      imageBg: articulo.bg ?? FONDO_POR_DEFECTO,
+      createdAt: alta,
+      updatedAt: alta,
+    });
+    if (articulo.stock > 0) {
+      await db.insert(schema.inventoryMovement).values({
+        id: newId("inventoryMovement"),
+        organizationId,
+        inventoryItemId: id,
+        kind: "ajuste",
+        quantityDelta: articulo.stock,
+        stockAfter: articulo.stock,
+        reason: "Existencia inicial",
+        idempotencyKey: `initial:${id}`,
+        actorUserId: null,
+        createdAt: alta,
+      });
+    }
+    inventario.set(articulo.sku, { ...articulo, id, stockActual: articulo.stock });
+  }
+
+  // Ajustes manuales, del más viejo al más nuevo: cada uno actualiza la
+  // existencia del artículo y deja su renglón en el libro con el saldo
+  // resultante. La llave de idempotencia es estable por demo.
+  const ajustesOrdenados = [...ajustes].sort((a, b) => b.daysAgo - a.daysAgo);
+  const indicePorSku = new Map<string, number>();
+  for (const ajuste of ajustesOrdenados) {
+    const articulo = inventario.get(ajuste.sku);
+    if (!articulo) {
+      throw new Error(`Ajuste demo: no existe el SKU ${ajuste.sku}`);
+    }
+    if (!Number.isInteger(ajuste.delta) || ajuste.delta === 0) {
+      throw new Error(`Ajuste demo ${ajuste.sku}: el delta debe ser un entero distinto de 0`);
+    }
+    if (!Number.isInteger(ajuste.daysAgo) || ajuste.daysAgo <= 0) {
+      throw new Error(`Ajuste demo ${ajuste.sku}: daysAgo debe ser un entero positivo`);
+    }
+    const siguiente = articulo.stockActual + ajuste.delta;
+    if (siguiente < 0) {
+      throw new Error(
+        `Ajuste demo ${ajuste.sku}: la existencia quedaría negativa (${siguiente})`
+      );
+    }
+    articulo.stockActual = siguiente;
+    const indice = indicePorSku.get(ajuste.sku) ?? 0;
+    indicePorSku.set(ajuste.sku, indice + 1);
+    const at = new Date(now - ajuste.daysAgo * 24 * HOURS);
+    await db.insert(schema.inventoryMovement).values({
+      id: newId("inventoryMovement"),
+      organizationId,
+      inventoryItemId: articulo.id,
+      kind: "ajuste",
+      quantityDelta: ajuste.delta,
+      stockAfter: articulo.stockActual,
+      reason: ajuste.reason,
+      idempotencyKey: `demo:${organizationId}:${ajuste.sku}:${indice}`,
+      actorUserId: actorUserId!,
+      createdAt: at,
+    });
+    await db
+      .update(schema.inventoryItem)
+      .set({ stock: articulo.stockActual, updatedAt: at })
+      .where(
+        and(
+          eq(schema.inventoryItem.organizationId, organizationId),
+          eq(schema.inventoryItem.id, articulo.id)
+        )
+      );
+  }
+
+  const currency = demo.org?.branding?.currency ?? DEFAULT_CURRENCY;
+  const ordenados = [...pedidos].sort((a, b) => b.hoursAgo - a.hoursAgo);
+  for (const pedido of ordenados) {
+    const contacto = contactos.get(pedido.phone);
+    if (!contacto) {
+      throw new Error(`El pedido demo apunta a un contacto que no existe: ${pedido.phone}`);
+    }
+    await sembrarPedido(db, organizationId, contacto, inventario, pedido, currency, actorUserId!, now);
+  }
+
+  return { articulos: articulos.length, pedidos: pedidos.length };
+}
+
+type ArticuloSembrado = DemoArticulo & { id: string; stockActual: number };
+
+async function sembrarPedido(
+  db: Db,
+  organizationId: string,
+  contacto: { contactId: string; conversationId: string },
+  inventario: Map<string, ArticuloSembrado>,
+  pedido: DemoPedido,
+  currency: string,
+  actorUserId: string,
+  now: number
+): Promise<void> {
+  const creado = new Date(now - pedido.hoursAgo * HOURS);
+  const orderId = newOrderId();
+  const lineas = pedido.lines.map((linea) => {
+    const articulo = inventario.get(linea.sku);
+    if (!articulo) {
+      throw new Error(`Pedido demo ${pedido.phone}: no existe el SKU ${linea.sku}`);
+    }
+    if (!Number.isInteger(linea.quantity) || linea.quantity <= 0) {
+      throw new Error(`Pedido demo ${pedido.phone}: cantidad inválida en ${linea.sku}`);
+    }
+    const base = articulo.priceMinor * linea.quantity;
+    if (!Number.isSafeInteger(base)) {
+      throw new Error(`Pedido demo ${pedido.phone}: el renglón ${linea.sku} se desborda`);
+    }
+    return { articulo, quantity: linea.quantity, base, impuesto: ivaDe(base, articulo.taxRateBps) };
+  });
+
+  const confirmado = pedido.status !== "borrador";
+  const subtotalMinor = confirmado ? lineas.reduce((suma, l) => suma + l.base, 0) : 0;
+  const taxMinor = confirmado ? lineas.reduce((suma, l) => suma + l.impuesto, 0) : 0;
+  const totalMinor = subtotalMinor + taxMinor;
+
+  await db.insert(schema.customerOrder).values({
+    id: orderId,
+    organizationId,
+    contactId: contacto.contactId,
+    conversationId: contacto.conversationId,
+    status: "borrador",
+    deliveryAddress: pedido.deliveryAddress ?? null,
+    currency,
+    subtotalMinor: 0,
+    taxMinor: 0,
+    totalMinor: 0,
+    createdAt: creado,
+    updatedAt: creado,
+  });
+  await db.insert(schema.customerOrderLine).values(
+    lineas.map((linea) => ({
+      id: newId("orderLine"),
+      organizationId,
+      orderId,
+      inventoryItemId: linea.articulo.id,
+      quantity: linea.quantity,
+      sku: linea.articulo.sku,
+      name: linea.articulo.name,
+      unit: linea.articulo.unit,
+      unitPriceMinor: linea.articulo.priceMinor,
+      taxRateBps: linea.articulo.taxRateBps,
+      // En borrador el renglón no congela nada; el servicio guarda ceros.
+      lineSubtotalMinor: confirmado ? linea.base : 0,
+      lineTaxMinor: confirmado ? linea.impuesto : 0,
+    }))
+  );
+
+  const evento = (fromStatus: EstadoPedido | null, toStatus: EstadoPedido, at: Date) =>
+    db.insert(schema.orderStatusEvent).values({
+      id: newId("orderStatusEvent"),
+      organizationId,
+      orderId,
+      fromStatus,
+      toStatus,
+      actorUserId,
+      occurredAt: at,
+    });
+  const mover = (status: EstadoPedido, at: Date) =>
+    db
+      .update(schema.customerOrder)
+      .set({ status, updatedAt: at })
+      .where(
+        and(
+          eq(schema.customerOrder.organizationId, organizationId),
+          eq(schema.customerOrder.id, orderId)
+        )
+      );
+  const movimiento = async (
+    articulo: ArticuloSembrado,
+    delta: number,
+    kind: "confirmacion" | "cancelacion",
+    at: Date
+  ) => {
+    await db.insert(schema.inventoryMovement).values({
+      id: newId("inventoryMovement"),
+      organizationId,
+      inventoryItemId: articulo.id,
+      orderId,
+      kind,
+      quantityDelta: delta,
+      stockAfter: articulo.stockActual,
+      reason: kind === "confirmacion" ? `Pedido ${orderId}` : `Cancelación ${orderId}`,
+      idempotencyKey: claveDeCiclo(
+        `order:${orderId}:${kind === "confirmacion" ? "confirm" : "cancel"}:${articulo.id}`,
+        0
+      ),
+      actorUserId,
+      createdAt: at,
+    });
+    // El servicio real descuenta con un UPDATE condicional; el seed refleja
+    // el mismo saldo en el artículo para que el catálogo y el libro cuadren.
+    await db
+      .update(schema.inventoryItem)
+      .set({ stock: articulo.stockActual, updatedAt: at })
+      .where(
+        and(
+          eq(schema.inventoryItem.organizationId, organizationId),
+          eq(schema.inventoryItem.id, articulo.id)
+        )
+      );
+  };
+
+  await evento(null, "borrador", creado);
+  if (!confirmado) return;
+
+  const confirmadoEn = new Date(creado.getTime() + 5 * 60 * 1000);
+  for (const linea of lineas) {
+    linea.articulo.stockActual -= linea.quantity;
+    if (linea.articulo.stockActual < 0) {
+      throw new Error(
+        `Pedido demo ${pedido.phone}: sin existencia de ${linea.articulo.sku} (${linea.articulo.stockActual})`
+      );
+    }
+    await movimiento(linea.articulo, -linea.quantity, "confirmacion", confirmadoEn);
+  }
+  await db
+    .update(schema.customerOrder)
+    .set({
+      status: "confirmado",
+      subtotalMinor,
+      taxMinor,
+      totalMinor,
+      confirmedAt: confirmadoEn,
+      updatedAt: confirmadoEn,
+    })
+    .where(
+      and(
+        eq(schema.customerOrder.organizationId, organizationId),
+        eq(schema.customerOrder.id, orderId)
+      )
+    );
+  await evento("borrador", "confirmado", confirmadoEn);
+  if (pedido.status === "confirmado") return;
+
+  const preparandoEn = new Date(confirmadoEn.getTime() + 60 * 60 * 1000);
+  await mover("preparando", preparandoEn);
+  await evento("confirmado", "preparando", preparandoEn);
+  if (pedido.status === "preparando") return;
+
+  if (pedido.status === "entregado") {
+    const entregadoEn = new Date(preparandoEn.getTime() + 2 * 60 * 60 * 1000);
+    await mover("entregado", entregadoEn);
+    await evento("preparando", "entregado", entregadoEn);
+    return;
+  }
+
+  // cancelado: cancelar después de preparar repone la existencia una sola vez.
+  const canceladoEn = new Date(preparandoEn.getTime() + 30 * 60 * 1000);
+  for (const linea of lineas) {
+    linea.articulo.stockActual += linea.quantity;
+    await movimiento(linea.articulo, linea.quantity, "cancelacion", canceladoEn);
+  }
+  await mover("cancelado", canceladoEn);
+  await evento("preparando", "cancelado", canceladoEn);
+}
+
+/**
+ * Fija la moneda de la demo sin pisar lo que ya configuró el dueño (nombre de
+ * la marca e icono). `organization.metadata` es el JSON de Better Auth, así que
+ * se lee y se reescribe entero, como hace `saveBranding`.
+ */
+async function applyBranding(
+  db: Db,
+  organizationId: string,
+  branding: Branding
+): Promise<void> {
+  const rows = await db
+    .select({ metadata: schema.organization.metadata })
+    .from(schema.organization)
+    .where(eq(schema.organization.id, organizationId))
+    .limit(1);
+  let meta: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(rows[0]?.metadata ?? "null") as unknown;
+    if (typeof parsed === "object" && parsed !== null) {
+      meta = parsed as Record<string, unknown>;
+    }
+  } catch {
+    meta = {};
+  }
+  const prev = (meta.branding ?? {}) as Partial<Branding>;
+  meta.branding = normalizeBranding({ ...prev, currency: branding.currency });
+  await db
+    .update(schema.organization)
+    .set({ metadata: JSON.stringify(meta) })
+    .where(eq(schema.organization.id, organizationId));
 }
 
 /** true si la organización aún no tiene datos de dominio (para el botón). */

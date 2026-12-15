@@ -11,6 +11,8 @@ export type ConversationDto = {
   contact: { id: string; name: string; phone: string | null };
   stageName: string | null;
   aiEnabled: boolean;
+  /** Conversación del Laboratorio: no crea pedidos. La Bandeja no las lista; el panel igual lo respeta. */
+  isTest?: boolean;
   handoffAt: string | null;
   /** 076 — Fin de la pausa manual con duración; null = indefinida (o sin pausa). */
   aiPausedUntil: string | null;

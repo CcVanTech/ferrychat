@@ -185,4 +185,4 @@ DV-VC-04). Errores tipados → HTTP: `not_connected/reconnect_required → 409`,
 "Ferretería El Martillo": DELETE scoped a la org demo en orden inverso de FKs →
 reinsertar. KB con 1–2 huecos INTENCIONALES (garantías y devoluciones) para que el
 Laboratorio demuestre hallazgos reales en la primera corrida; incluye una corrida de
-ejemplo guardada. Ejecutable por botón (solo BD de dominio vacía) y `pnpm seed:demo`.
+ejemplo guardada. Ejecutable por botón (solo BD de dominio vacía) y `pnpm seed`.

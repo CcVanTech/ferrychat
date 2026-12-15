@@ -13,7 +13,7 @@
  *      aunque esté lejos del final.
  *
  * Uso: node --env-file=<env> scripts/e2e-buscar-mensajes.mjs
- * (o `pnpm test:e2e:buscar-mensajes`). Sale con 1 si algún check falla.
+ * (o `pnpm e2e buscar-mensajes`). Sale con 1 si algún check falla.
  * Guion: tests/e2e/us-buscar-mensajes.md. `CAPTURAS_DIR` guarda capturas.
  */
 import { mkdirSync } from "node:fs";

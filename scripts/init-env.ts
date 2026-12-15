@@ -7,7 +7,7 @@
  *   pnpm init-env                                  # DOMAIN=localhost
  *   pnpm init-env --domain crm.tudominio.com       # tu dominio (y APP_BASE_URL)
  *
- * Se bundlea con esbuild (alias @ → ./src), igual que seed:demo. La lógica
+ * Se bundlea con esbuild (alias @ → ./src), igual que `pnpm seed`. La lógica
  * vive en src/server/doctor/init-env.ts.
  */
 import path from "node:path";

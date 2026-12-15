@@ -375,7 +375,7 @@ verificación final.
       `src/server/agenda/` + conectores; nota de la bandera) y
       `specs/README.md` (fila de `015` en la tabla de specs: ciclo completo)
 - [X] T058 Corrida final: gate técnico (`pnpm typecheck && pnpm lint && pnpm
-      build && pnpm test`) + `pnpm test:e2e` completo en LAS DOS
+      build && pnpm test`) + `pnpm e2e selftest` completo en LAS DOS
       configuraciones de la matriz + recorrido manual de
       `specs/015-motor-agenda-universal/quickstart.md`; lo intrínsecamente no
       automatizable (juicio visual de la UI) se marca pendiente de verificación

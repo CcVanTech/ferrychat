@@ -191,7 +191,7 @@ llegar.
   conversación.
 - **SC-003**: Las cuatro URLs hostiles quedan sin imagen y sin romper la ingesta;
   la lenta y la que falla terminan con imagen.
-- **SC-004**: Gate técnico y `pnpm test:e2e` en verde; la tarjeta se ve en un
+- **SC-004**: Gate técnico y `pnpm e2e selftest` en verde; la tarjeta se ve en un
   navegador en claro y oscuro, a 1440 y 390 px.
 - **SC-005** (pendiente de verificación humana): un clic real en un anuncio CTWA
   hacia un número conectado muestra el anuncio en la bandeja.

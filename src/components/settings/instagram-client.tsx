@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { ZernioConnect } from "@/components/settings/zernio-connect";
 import { cn } from "@/lib/utils";
@@ -236,9 +237,8 @@ export function InstagramClient() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ig-token">Token de acceso</Label>
-                  <Input
+                  <PasswordInput
                     id="ig-token"
-                    type="password"
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
                     placeholder="IGAA…"

@@ -91,7 +91,7 @@ que el sender: `is_test` no toca el mundo real.
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm build && pnpm test   # el piso
-pnpm test:e2e                                            # el arnés, con la app viva
+pnpm e2e selftest                                            # el arnés, con la app viva
 ```
 
 El arnés incluye la sección de atribución (guion `tests/e2e/us-atribucion.md`) y

@@ -11,7 +11,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import {
   AI_PROVIDERS,
   AI_PROVIDER_PRESETS,
@@ -287,21 +289,21 @@ export function AiClient() {
           <form onSubmit={guardar} className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="ai-provider">Proveedor</Label>
-              <select
+              <Select
                 id="ai-provider"
                 value={provider}
                 onChange={(e) => {
                   setProvider(e.target.value as AiProviderId);
                   setModelos(null);
                 }}
-                className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+                className="w-full"
               >
                 {AI_PROVIDERS.map((id) => (
                   <option key={id} value={id}>
                     {AI_PROVIDER_PRESETS[id].label}
                   </option>
                 ))}
-              </select>
+              </Select>
               <p className="text-xs text-muted-foreground">
                 {preset.baseUrl
                   ? `Habla con ${preset.baseUrl}. Una sola llave da acceso a los modelos de todos los laboratorios.`
@@ -365,9 +367,8 @@ export function AiClient() {
               <Label htmlFor="ai-token">
                 {cred ? "Reemplazar la llave" : "Llave del proveedor"}
               </Label>
-              <Input
+              <PasswordInput
                 id="ai-token"
-                type="password"
                 autoComplete="off"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}

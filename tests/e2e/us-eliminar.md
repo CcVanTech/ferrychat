@@ -70,6 +70,14 @@ node --env-file=.env scripts/e2e-eliminar.mjs
 15. Cancelada la cita, se elimina; la cita cancelada se queda en el historial
     del contacto, sin conversación.
 
+## Contacto con pedidos (con `PEDIDOS=on`)
+
+16. Con un pedido registrado (`customer_order`) de la persona, `DELETE …?contacto=1`
+    → 409 `contacto_con_pedidos` con el número de pedidos y la sugerencia de
+    eliminar solo la conversación. No se borra nada (ni adjuntos ni ficha).
+17. `DELETE` sin `?contacto=1` sobre esa misma conversación → 200: el contacto y
+    sus pedidos permanecen.
+
 ## Interfaz (a mano, claro y oscuro)
 
 - En Detalles, al fondo: «Eliminar conversación…». Un miembro del equipo no la

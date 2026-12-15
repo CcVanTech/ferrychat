@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { cachePlantillas } from "@/lib/cache-datos";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -34,6 +35,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 type Category = "UTILITY" | "MARKETING";
@@ -107,13 +109,15 @@ export function TemplatesClient() {
   const [creating, setCreating] = useState(false);
 
   const refetch = useCallback(async () => {
-    const res = await fetch("/api/templates").catch(() => null);
-    if (!res?.ok) {
+    // La Bandeja guarda las plantillas en caché: relectura o cambio la sueltan.
+    cachePlantillas.invalidar();
+    // Releer por la caché la deja rellena con el dato fresco.
+    const data = await cachePlantillas.obtener();
+    if (!data) {
       setTemplates((current) => current ?? []);
       return;
     }
-    const data = (await res.json()) as { templates: TemplateDto[] };
-    setTemplates(data.templates);
+    setTemplates(data.templates ?? []);
   }, []);
 
   /**
@@ -408,6 +412,7 @@ function CreateForm({
       setError(data?.error?.message ?? "No se pudo crear la plantilla");
       return;
     }
+    cachePlantillas.invalidar();
     onCreated();
   }
 
@@ -448,11 +453,11 @@ function CreateForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="tpl-lang">Idioma del mensaje</Label>
-            <select
+            <Select
               id="tpl-lang"
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
-              className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
+              className="w-full"
             >
               {TEMPLATE_LANGUAGE_GROUPS.map((g) => (
                 <optgroup key={g.id} label={g.label}>
@@ -463,7 +468,7 @@ function CreateForm({
                   ))}
                 </optgroup>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 

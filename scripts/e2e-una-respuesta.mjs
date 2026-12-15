@@ -16,7 +16,7 @@
  * Uso (configuración estándar de la 036, ver `scripts/lib/cerebro-falso.mjs`,
  * más `RED_DE_SEGURIDAD_MS=0` en la app):
  *   node --env-file=.env scripts/e2e-una-respuesta.mjs
- *   (o `pnpm test:e2e:una-respuesta`)
+ *   (o `pnpm e2e una-respuesta`)
  *
  * Sale con código 1 si algún check falla. Guion: tests/e2e/us-una-respuesta.md.
  */

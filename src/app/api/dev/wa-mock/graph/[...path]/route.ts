@@ -346,7 +346,7 @@ export async function GET(req: Request, ctx: Params) {
   // GET {phoneNumberId}?fields=... → validación del wizard
   if (path.length === 1) {
     return Response.json({
-      display_phone_number: "+52 55 0000 0000",
+      display_phone_number: "+593 99 000 0000",
       verified_name: "Número de prueba FerryChat",
       id: path[0],
     });

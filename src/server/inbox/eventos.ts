@@ -1,7 +1,8 @@
 import { and, asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { textoEventoEtapa, textoTraspaso, textoVuelta, type EventoHiloDto } from "@/lib/eventos-hilo";
+import { folioPedido, textoEventoEtapa, textoEventoPedido, textoTraspaso, textoVuelta, type EventoHiloDto } from "@/lib/eventos-hilo";
+import { pedidosEnabled } from "@/server/orders/flag";
 import { vueltasDeConversacion } from "@/server/inbox/reactivacion";
 
 /**
@@ -72,6 +73,11 @@ export async function eventosDeConversacion(
     }
   }
 
+  // 080: los pedidos de esta conversación (estado y cambios), sin texto de PII.
+  if (!conv.isTest && pedidosEnabled()) {
+    eventos.push(...(await eventosDePedidos(organizationId, conversationId)));
+  }
+
   // 076: cada vez que la IA volvió sola, con la pausa que terminó. Al volver
   // se borra `handoff_at`: sin esto el hilo ya no diría que hubo una persona.
   for (const v of await vueltasDeConversacion(organizationId, conversationId)) {
@@ -101,4 +107,72 @@ export async function eventosDeConversacion(
   }
 
   return eventos.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+async function eventosDePedidos(organizationId: string, conversationId: string): Promise<EventoHiloDto[]> {
+  const db = getDb();
+  const out: EventoHiloDto[] = [];
+  const estados = await db
+    .select({
+      id: schema.orderStatusEvent.id,
+      orderId: schema.orderStatusEvent.orderId,
+      estadoAnterior: schema.orderStatusEvent.fromStatus,
+      estado: schema.orderStatusEvent.toStatus,
+      occurredAt: schema.orderStatusEvent.occurredAt,
+      actorNombre: schema.user.name,
+    })
+    .from(schema.orderStatusEvent)
+    .innerJoin(schema.customerOrder, eq(schema.orderStatusEvent.orderId, schema.customerOrder.id))
+    .leftJoin(schema.user, eq(schema.orderStatusEvent.actorUserId, schema.user.id))
+    .where(
+      scoped(
+        schema.orderStatusEvent.organizationId,
+        organizationId,
+        and(
+          eq(schema.customerOrder.organizationId, organizationId),
+          eq(schema.customerOrder.conversationId, conversationId)
+        )
+      )
+    );
+  for (const f of estados) {
+    out.push({
+      id: f.id,
+      tipo: "pedido",
+      texto: textoEventoPedido({
+        folio: folioPedido(f.orderId), estado: f.estado,
+        estadoAnterior: f.estadoAnterior, actorNombre: f.actorNombre,
+      }),
+      createdAt: f.occurredAt.toISOString(),
+    });
+  }
+  const cambios = await db
+    .select({
+      id: schema.orderChangeEvent.id,
+      orderId: schema.orderChangeEvent.orderId,
+      kind: schema.orderChangeEvent.kind,
+      occurredAt: schema.orderChangeEvent.occurredAt,
+      actorNombre: schema.user.name,
+    })
+    .from(schema.orderChangeEvent)
+    .innerJoin(schema.customerOrder, eq(schema.orderChangeEvent.orderId, schema.customerOrder.id))
+    .leftJoin(schema.user, eq(schema.orderChangeEvent.actorUserId, schema.user.id))
+    .where(
+      scoped(
+        schema.orderChangeEvent.organizationId,
+        organizationId,
+        and(
+          eq(schema.customerOrder.organizationId, organizationId),
+          eq(schema.customerOrder.conversationId, conversationId)
+        )
+      )
+    );
+  for (const f of cambios) {
+    out.push({
+      id: f.id,
+      tipo: "pedido",
+      texto: textoEventoPedido({ folio: folioPedido(f.orderId), cambio: f.kind, actorNombre: f.actorNombre }),
+      createdAt: f.occurredAt.toISOString(),
+    });
+  }
+  return out;
 }

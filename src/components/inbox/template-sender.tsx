@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cachePlantillas } from "@/lib/cache-datos";
 import { templateLanguageName } from "@/lib/template-languages";
 import type { TemplateDto } from "@/lib/types";
 import { countVariables } from "@/lib/templates";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 
 /**
  * Selector de plantilla aprobada para conversaciones con ventana cerrada
@@ -27,13 +29,11 @@ export function TemplateSender({
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/templates")
-      .then((r) => (r.ok ? r.json() : { templates: [] }))
-      .then((d: { templates?: TemplateDto[] }) => {
+    cachePlantillas
+      .obtener()
+      .then((d) => {
         if (!cancelled) {
-          setTemplates(
-            (d.templates ?? []).filter((t) => t.status === "approved")
-          );
+          setTemplates((d?.templates ?? []).filter((t) => t.status === "approved"));
         }
       })
       .catch(() => {
@@ -99,14 +99,14 @@ export function TemplateSender({
     <div className="space-y-3">
       <div className="space-y-1.5">
         <Label htmlFor="template-select">Plantilla aprobada</Label>
-        <select
+        <Select
           id="template-select"
           value={selectedId}
           onChange={(e) => {
             setSelectedId(e.target.value);
             setVariables([]);
           }}
-          className="flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="w-full"
         >
           <option value="">Elige una plantilla…</option>
           {templates.map((t) => (
@@ -114,7 +114,7 @@ export function TemplateSender({
               {t.name} ({templateLanguageName(t.language)})
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       {selected && (
         <p className="rounded-md bg-subtle p-2.5 text-xs text-muted-foreground">

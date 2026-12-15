@@ -5,9 +5,14 @@ import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/au
 export function apiError(
   status: number,
   code: string,
-  message: string
+  message: string,
+  /** Llave aditiva opcional `error.details`; sin ella el cuerpo es idéntico al de siempre. */
+  details?: Record<string, unknown>
 ): Response {
-  return Response.json({ error: { code, message } }, { status });
+  return Response.json(
+    { error: details ? { code, message, details } : { code, message } },
+    { status }
+  );
 }
 
 /**

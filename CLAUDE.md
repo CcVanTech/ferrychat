@@ -147,7 +147,7 @@ pnpm typecheck && pnpm lint && pnpm build && pnpm test
 ```
 
 Guiones E2E por historia en `tests/e2e/*.md`. Parte de ellos ya están
-automatizados: con la app viva y los mocks encendidos, `pnpm test:e2e`
+automatizados: con la app viva y los mocks encendidos, `pnpm e2e selftest`
 (`scripts/e2e-selftest.mjs`) los conduce contra la app real y sale distinto de
 cero si algo falla. Al agregar una historia, extiende el arnés en vez de dejar
 solo el `.md`.

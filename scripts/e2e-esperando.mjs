@@ -26,7 +26,7 @@
  * Uso (configuración estándar de la 036, ver `scripts/lib/cerebro-falso.mjs`,
  * con `API_V1=on`):
  *   node --env-file=.env scripts/e2e-esperando.mjs
- *   (o `pnpm test:e2e:esperando`)
+ *   (o `pnpm e2e esperando`)
  *
  * Con `CAPTURAS_DIR=<carpeta>` guarda capturas de la pestaña, el cintillo y el
  * aviso. Sale con código 1 si algún check falla. Guion: tests/e2e/us-esperando.md.

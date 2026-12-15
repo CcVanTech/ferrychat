@@ -201,4 +201,4 @@ iniciar sesión si hace falta) y, al aceptar, se queda con un token. Las llaves
   `0027_api_v1_mcp`).
 - Pruebas: `tests/unit/api-v1.test.ts` (la puerta y que el OpenAPI no se
   desfase de las rutas), `tests/unit/mcp.test.ts`, `tests/unit/oauth.test.ts` y
-  el arnés E2E `pnpm test:e2e:api-mcp` contra la app viva.
+  el arnés E2E `pnpm e2e api-mcp` contra la app viva.

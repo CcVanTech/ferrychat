@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { cacheRespuestasRapidas } from "@/lib/cache-datos";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,11 +29,13 @@ export function QuickRepliesClient() {
   const [guardando, setGuardando] = useState(false);
 
   const cargar = useCallback(async () => {
-    const res = await fetch("/api/quick-replies").catch(() => null);
-    if (!res?.ok) return;
-    const d = (await res.json()) as { respuestas: RespuestaRapida[]; puedeEditar: boolean };
-    setLista(d.respuestas);
-    setPuedeEditar(d.puedeEditar);
+    // La Bandeja guarda esta lista en caché: cualquier cambio (o relectura) la suelta.
+    cacheRespuestasRapidas.invalidar();
+    // Releer por la caché la deja rellena con el dato fresco.
+    const d = await cacheRespuestasRapidas.obtener();
+    if (!d) return;
+    setLista(d.respuestas ?? []);
+    setPuedeEditar(Boolean(d.puedeEditar));
   }, []);
 
   useEffect(() => {

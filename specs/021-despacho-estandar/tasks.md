@@ -51,7 +51,7 @@
 - La tarjeta, en el navegador: «Activo · host · Último turno entregado…», el
   agente incluido «En silencio», y en ámbar con el motivo tras un turno que no
   llegó.
-- AC12: `pnpm test:e2e` sin `BRAIN_DISPATCH_URL` sobre una base nueva:
+- AC12: `pnpm e2e selftest` sin `BRAIN_DISPATCH_URL` sobre una base nueva:
   279/280, con `dispatch` vacía al terminar. El fallo («abre la ventana de
   24 h» de la sección #78) es una carrera del arnés que no toca este cambio:
   afirma sobre la primera foto de la conversación, tomada antes de que la

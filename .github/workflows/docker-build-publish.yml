@@ -1,4 +1,4 @@
-name: Imagen
+name: Docker Build & Publish
 
 # La imagen Docker de la instancia.
 #

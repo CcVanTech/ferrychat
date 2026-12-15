@@ -1,0 +1,15 @@
+/** Un artículo tal como lo devuelve `GET /api/inventory` (campos de 080 + categoría, foto y apariencia de 081). */
+export type Articulo = {
+  id: string; sku: string; name: string; unit: string; priceMinor: number;
+  taxRateBps: number | null; stock: number; minimumStock: number; active: boolean;
+  updatedAt: string;
+  /** 081 — categoría, vista previa y foto. */
+  categoryId?: string | null;
+  category?: { id: string; name: string; icon: string | null; active: boolean } | null;
+  imageAssetId?: string | null;
+  imageUrl?: string | null;
+  /** 081 (F3b) — apariencia propia: ícono (NULL = el de la categoría), ajuste de la foto y fondo. */
+  icon?: string | null;
+  imageFit?: string | null;
+  imageBg?: string | null;
+};

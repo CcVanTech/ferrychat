@@ -44,6 +44,8 @@ function createAuth() {
   const env = getEnv();
   return betterAuth({
     baseURL: env.APP_BASE_URL,
+    // APP_BASE_URL ya es de confianza por baseURL; aquí solo los extra.
+    trustedOrigins: env.AUTH_TRUSTED_ORIGINS,
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(getDb(), {
       provider: "pg",

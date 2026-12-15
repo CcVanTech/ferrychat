@@ -1,0 +1,150 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Search, X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
+
+/**
+ * 080 — Barra de búsqueda de los listados (Pedidos, Inventario).
+ *
+ * Campo con lupa y botón de limpiar, un `select` de filtro configurable y el
+ * contador «n de total». El texto se entrega con debounce (150 ms) para que
+ * escribir no refiltre en cada tecla; `/` enfoca el campo desde cualquier lado
+ * (salvo mientras se escribe en otro campo) y `Esc` limpia y suelta el foco.
+ */
+
+export type OpcionFiltro = { valor: string; etiqueta: string };
+
+const DEBOUNCE_MS = 150;
+
+function esEditable(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  return (
+    el.isContentEditable ||
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "SELECT"
+  );
+}
+
+export function BarraListado({
+  placeholder,
+  valor,
+  onCambio,
+  filtros,
+  filtro,
+  onFiltro,
+  etiquetaFiltro,
+  conteo,
+  fecha,
+  className,
+}: {
+  placeholder: string;
+  valor: string;
+  onCambio: (texto: string) => void;
+  /** Sin estas cuatro no hay `select` de filtro (Inventario filtra en su panel). */
+  filtros?: readonly OpcionFiltro[];
+  filtro?: string;
+  onFiltro?: (valor: string) => void;
+  etiquetaFiltro?: string;
+  /** Sin esto no hay contador «n de total» (Inventario lo muestra junto a sus chips). */
+  conteo?: { visibles: number; total: number };
+  /** Filtro de fecha u otro control extra, junto al select de estado. */
+  fecha?: ReactNode;
+  className?: string;
+}) {
+  const [texto, setTexto] = useState(valor);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alCambiar = useRef(onCambio);
+  alCambiar.current = onCambio;
+
+  // Un cambio externo (p. ej. «Limpiar búsqueda» del estado vacío) manda.
+  useEffect(() => { setTexto(valor); }, [valor]);
+  useEffect(() => () => {
+    if (temporizador.current) clearTimeout(temporizador.current);
+  }, []);
+
+  function programar(siguiente: string) {
+    setTexto(siguiente);
+    if (temporizador.current) clearTimeout(temporizador.current);
+    temporizador.current = setTimeout(() => alCambiar.current(siguiente), DEBOUNCE_MS);
+  }
+
+  function limpiar() {
+    if (temporizador.current) clearTimeout(temporizador.current);
+    setTexto("");
+    alCambiar.current("");
+  }
+
+  useEffect(() => {
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (esEditable(e.target)) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, []);
+
+  return (
+    <div className={cn("flex flex-wrap items-center justify-between gap-2.5", className)}>
+      <div className="flex h-[38px] min-w-0 flex-1 basis-[240px] items-center rounded-md border border-input bg-background focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft sm:max-w-[340px]">
+        <Search className="ml-2.5 h-[15px] w-[15px] shrink-0 text-text-3" aria-hidden />
+        <input
+          ref={inputRef}
+          type="search"
+          role="searchbox"
+          value={texto}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          autoComplete="off"
+          onChange={(e) => programar(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            if (texto) {
+              e.preventDefault();
+              limpiar();
+            } else {
+              inputRef.current?.blur();
+            }
+          }}
+          className="h-full min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 text-[13.5px] text-foreground placeholder:text-text-3 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        />
+        {texto && (
+          <button
+            type="button"
+            aria-label="Limpiar búsqueda"
+            onClick={() => { limpiar(); inputRef.current?.focus(); }}
+            className="mr-1 grid h-[30px] w-[30px] shrink-0 place-items-center rounded-md text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        {fecha}
+        {filtros && onFiltro && (
+          <Select
+            aria-label={etiquetaFiltro}
+            value={filtro}
+            onChange={(e) => onFiltro(e.target.value)}
+            size="sm"
+            className="max-w-full"
+          >
+            {filtros.map((o) => (
+              <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
+            ))}
+          </Select>
+        )}
+        {conteo && (
+          <p role="status" aria-live="polite" className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
+            {conteo.visibles} de {conteo.total}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

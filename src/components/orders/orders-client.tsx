@@ -1,0 +1,281 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ClipboardList, Plus, Search } from "lucide-react";
+import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { cn } from "@/lib/utils";
+import { formatMoneyCents } from "@/lib/money";
+import { fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
+import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
+import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
+import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
+import { BarraListado } from "@/components/lista/barra-listado";
+import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
+import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
+import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
+import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
+import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
+import { PanelPedidosDetalle } from "@/components/inbox/panel-pedidos-detalle";
+import type { ArticuloPedidoDto } from "@/components/inbox/panel-pedidos-partes";
+import { NuevoPedidoGlobal } from "./nuevo-pedido-global";
+import { repetirPedido } from "./repetir-pedido";
+
+type Order = {
+  id: string; contactId: string; contactName: string; status: string;
+  conversationId: string | null;
+  currency: string; subtotalMinor: number; taxMinor: number; totalMinor: number;
+  deliveryAddress: string | null; createdAt: string;
+};
+const STATUS_LABEL: Record<string, string> = {
+  borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",
+  entregado: "Entregado", cancelado: "Cancelado",
+};
+
+const ESTADOS = Object.keys(STATUS_LABEL);
+const FILTROS = [
+  { valor: FILTRO_TODOS, etiqueta: "Todos los estados" },
+  ...ESTADOS.map((valor) => ({ valor, etiqueta: STATUS_LABEL[valor]! })),
+];
+
+/** Confirmado y Entregado comparten el verde: el texto los distingue. */
+const TONO_ESTADO: Record<string, TonoStatus> = {
+  borrador: "neutral",
+  confirmado: "success",
+  preparando: "warning",
+  entregado: "success",
+  cancelado: "danger",
+};
+
+function BadgeEstado({ status }: { status: string }) {
+  return (
+    <StatusChip tono={TONO_ESTADO[status] ?? "neutral"}>
+      {STATUS_LABEL[status] ?? status}
+    </StatusChip>
+  );
+}
+
+const textoTotal = (order: Order) =>
+  order.status === "borrador" ? "Por confirmar" : formatMoneyCents(order.totalMinor, order.currency);
+
+export function OrdersClient() {
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [cargado, setCargado] = useState(false);
+  /** Moneda de la organización (viaja con la lista, aunque no haya pedidos). */
+  const [moneda, setMoneda] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const [texto, setTexto] = useState("");
+  const [filtro, setFiltro] = useState(FILTRO_TODOS);
+  const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
+  const [nuevoAbierto, setNuevoAbierto] = useState(false);
+  const [repitiendo, setRepitiendo] = useState(false);
+  const { id: selectedId, abrir, cerrar, retorno } = useDetalleHash("pedido");
+  const retornoNuevo = useRef<HTMLElement | null>(null);
+
+  const loadOrders = useCallback(async () => {
+    const response = await fetch("/api/orders").catch(() => null);
+    if (!response?.ok) {
+      setFeedback("No se pudieron cargar los pedidos.");
+      return;
+    }
+    const data = await response.json() as { orders: Order[]; currency?: string };
+    setOrders(data.orders);
+    setMoneda(data.currency ?? null);
+    setCargado(true);
+  }, []);
+
+  useEffect(() => { void loadOrders(); }, [loadOrders]);
+  // El filtro de fecha se recuerda por pantalla; llega tras montar.
+  useEffect(() => { setFecha(leerFiltroFecha("pedidos")); }, []);
+  // Compatibilidad: `?pedido=` abre el mismo cajón que el hash.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("pedido");
+    if (fromUrl && !window.location.hash) abrir(fromUrl);
+  }, [abrir]);
+
+  const cargarCatalogo = useCallback(
+    (): Promise<ArticuloPedidoDto[] | null> => cacheCatalogoPedidos.obtener(), []);
+  // Una carga del catálogo por apertura del cajón de detalle.
+  useEffect(() => { if (selectedId) cacheCatalogoPedidos.invalidar(); }, [selectedId]);
+
+  /** Un pedido cambió: relee la lista y, como el stock pudo moverse, el catálogo. */
+  const alCambiar = useCallback(() => {
+    cacheCatalogoPedidos.invalidar();
+    void loadOrders();
+  }, [loadOrders]);
+
+  async function repetir(id: string) {
+    const origen = orders.find((o) => o.id === id);
+    if (!origen) { setFeedback("No se pudo repetir el pedido. Vuelve a intentar."); return; }
+    setRepitiendo(true); setFeedback("");
+    try {
+      // Sin conversación: Pedidos no crea ni liga chats.
+      const r = await repetirPedido({ id, contactId: origen.contactId, cargarCatalogo });
+      setFeedback(r.aviso);
+      if (!r.ok) return;
+      cacheCatalogoPedidos.invalidar();
+      await loadOrders();
+      abrir(r.id);
+    } finally {
+      setRepitiendo(false);
+    }
+  }
+
+  function abrirNuevo(e: React.MouseEvent<HTMLButtonElement>) {
+    retornoNuevo.current = e.currentTarget;
+    setFeedback("");
+    setNuevoAbierto(true);
+  }
+
+  async function alCrear(id: string) {
+    setNuevoAbierto(false);
+    setFeedback(`Borrador creado: ${id}`);
+    await loadOrders();
+    // El nuevo borrador se abre en el mismo cajón de detalle (con su enlace #pedido=…).
+    abrir(id, retornoNuevo.current);
+  }
+
+  function cambiarFecha(siguiente: FiltroFecha) {
+    setFecha(siguiente);
+    guardarFiltroFecha(siguiente, "pedidos");
+  }
+
+  const visibles = useMemo(() => {
+    const porTextoYEstado = filtrarListado(orders, {
+      texto, filtro,
+      textosDe: (o) => [o.id, o.contactName],
+      filtroDe: (o) => o.status,
+    });
+    const rango = rangoDeFiltro(fecha.tipo, {
+      ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
+    });
+    return rango ? porTextoYEstado.filter((o) => dentroDeRango(o.createdAt, rango)) : porTextoYEstado;
+  }, [orders, texto, filtro, fecha]);
+
+  const ahora = new Date();
+  const columnas: ColumnaVista<Order>[] = [
+    { id: "id", titulo: "Pedido", orden: (a, b) => compararTexto(a.id, b.id), celda: (o) => <span className="font-mono text-xs">{o.id}</span> },
+    { id: "cliente", titulo: "Cliente", orden: (a, b) => compararTexto(a.contactName, b.contactName), celda: (o) => <span className="text-text-2">{o.contactName}</span> },
+    {
+      id: "fecha", titulo: "Fecha y hora", orden: (a, b) => compararInstante(a.createdAt, b.createdAt),
+      celda: (o) => <time dateTime={o.createdAt} className="whitespace-nowrap text-text-2">{fechaYHoraDePedido(o.createdAt, ahora)}</time>,
+    },
+    { id: "estado", titulo: "Estado", orden: (a, b) => compararTexto(STATUS_LABEL[a.status] ?? a.status, STATUS_LABEL[b.status] ?? b.status), celda: (o) => <BadgeEstado status={o.status} /> },
+    { id: "total", titulo: "Total", alinear: "derecha", orden: (a, b) => compararNumero(a.totalMinor, b.totalMinor), celda: (o) => <span className="text-foreground">{textoTotal(o)}</span> },
+  ];
+
+  const sinPedidos = orders.length === 0;
+  const puedeCrear = cargado && moneda !== null;
+  const vacio = sinPedidos ? (
+    <EmptyState icon={ClipboardList} title={cargado ? "Todavía no hay pedidos" : "Cargando pedidos…"}
+      description={cargado ? "Crea un pedido para un cliente o desde los detalles de una conversación." : undefined}
+      action={cargado ? (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {puedeCrear && (
+            <Button size="sm" onClick={abrirNuevo}><Plus className="mr-1.5 h-4 w-4" aria-hidden /> Nuevo pedido</Button>
+          )}
+          <Link href="/inbox" className={buttonVariants({ variant: "outline", size: "sm" })}>Ir a la bandeja</Link>
+        </div>
+      ) : undefined} />
+  ) : (
+    <EmptyState icon={Search} title="Sin resultados"
+      description="Ningún pedido coincide con la búsqueda, el estado o la fecha."
+      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); cambiarFecha({ tipo: "todas" }); }}>Limpiar búsqueda</Button>} />
+  );
+
+  return (
+    <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", (selectedId || nuevoAbierto) && "lg:pr-[444px]")}>
+      <header className="flex shrink-0 items-start justify-between gap-3 border-b p-4">
+        <div>
+          <p className="kicker">Trabajo</p>
+          <h1 className="mt-1 text-xl font-semibold text-foreground">Pedidos</h1>
+        </div>
+        <Button size="sm" onClick={abrirNuevo} disabled={!puedeCrear} className="shrink-0">
+          <Plus className="mr-1.5 h-4 w-4" aria-hidden /> Nuevo pedido
+        </Button>
+      </header>
+      {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
+      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
+        <VistaConmutable
+          pantalla="pedidos"
+          titulo="Pedidos"
+          items={visibles}
+          claveDe={(o) => o.id}
+          instantDe={(o) => o.createdAt}
+          columnas={columnas}
+          idColumna="id"
+          seleccionadoId={selectedId}
+          onAbrir={abrir}
+          vacio={vacio}
+          sustantivo={{ singular: "pedido", plural: "pedidos" }}
+          reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}`}
+          barra={
+            <BarraListado
+              placeholder="Buscar por ID o cliente"
+              valor={texto}
+              onCambio={setTexto}
+              filtros={FILTROS}
+              filtro={filtro}
+              onFiltro={setFiltro}
+              etiquetaFiltro="Filtrar por estado"
+              conteo={{ visibles: visibles.length, total: orders.length }}
+              fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
+            />
+          }
+          fila={(o) => (
+            <>
+              <time dateTime={o.createdAt} className="w-[50px] flex-none font-mono text-[13px] tabular-nums text-text-3">{horaDePedido(o.createdAt)}</time>
+              <span className="flex min-w-0 flex-[1_1_180px] flex-col">
+                <strong className="truncate font-mono text-xs font-semibold text-foreground">{o.id}</strong>
+                <span className="truncate text-sm text-text-2">{o.contactName}</span>
+              </span>
+              <BadgeEstado status={o.status} />
+              <span className="min-w-[88px] text-right text-sm font-bold tabular-nums text-foreground">{textoTotal(o)}</span>
+            </>
+          )}
+        />
+      </div>
+      <CajonDetalle
+        abierto={Boolean(selectedId) && !nuevoAbierto}
+        kicker="Pedido"
+        titulo="Pedido"
+        onCerrar={cerrar}
+        retorno={retorno}
+        sinCabecera
+        sinDesplazamiento
+      >
+        {selectedId && (
+          // El detalle trae su propia cabecera («← Pedidos», folio, estado y cancelar) y su
+          // pie (total + acción): el cajón no dibuja otros, para no duplicarlos.
+          <PanelPedidosDetalle
+            key={selectedId}
+            id={selectedId}
+            estadoLista={orders.find((o) => o.id === selectedId)?.status}
+            origen="lista"
+            onVolver={cerrar}
+            onCambio={alCambiar}
+            onAviso={setFeedback}
+            onRepetir={(id) => void repetir(id)}
+            ocupadoGlobal={repitiendo}
+            cargarCatalogo={cargarCatalogo}
+          />
+        )}
+      </CajonDetalle>
+      <CajonDetalle
+        abierto={nuevoAbierto && moneda !== null}
+        kicker="Nuevo pedido"
+        titulo="Nuevo pedido"
+        onCerrar={() => setNuevoAbierto(false)}
+        retorno={retornoNuevo}
+        sinCabecera
+        sinDesplazamiento
+      >
+        {moneda !== null && (
+          <NuevoPedidoGlobal moneda={moneda} onCreado={(id) => void alCrear(id)} onCerrar={() => setNuevoAbierto(false)} />
+        )}
+      </CajonDetalle>
+    </div>
+  );
+}

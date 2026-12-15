@@ -1,0 +1,17 @@
+import { apiError, withAuth } from "@/lib/api";
+import { nombreArchivoConFecha } from "@/lib/inventario-csv";
+import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
+import { respaldoComoCsv } from "@/server/orders/inventario-csv";
+import { respuestaCsv } from "@/server/orders/respuesta-csv";
+
+type Context = { params: Promise<{ id: string }> };
+export const dynamic = "force-dynamic";
+
+/** GET /api/inventory/imports/[id]/backup.csv — 404 si no existe o es de otra organización. */
+export const GET = withAuth(async (session, _request: Request, context: Context) => {
+  if (!pedidosEnabled()) return pedidosDisabledResponse();
+  const { id } = await context.params;
+  const csv = await respaldoComoCsv(session.organizationId, id);
+  if (csv === null) return apiError(404, "not_found", "No se encontró el respaldo");
+  return respuestaCsv(csv, nombreArchivoConFecha("respaldo-inventario"));
+});

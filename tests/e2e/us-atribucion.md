@@ -2,7 +2,7 @@
 
 Guion de comportamiento observable. Automatizado en la sección `016` de
 `scripts/e2e-selftest.mjs`: con la app viva y los mocks encendidos,
-`pnpm test:e2e` lo conduce y sale distinto de cero si algo falla.
+`pnpm e2e selftest` lo conduce y sale distinto de cero si algo falla.
 
 **Preparación**: app en `localhost` con `WA_MOCK_ENABLED=true`,
 `META_GRAPH_BASE_URL` → wa-mock, `BOT_API_KEY` y la BD migrada. La bandera

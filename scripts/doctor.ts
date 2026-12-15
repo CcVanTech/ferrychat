@@ -7,7 +7,7 @@
  *
  * Carga `.env` él mismo (sin pisar lo que ya traiga el entorno del proceso),
  * así que también sirve `node --env-file=.env .tmp-doctor.mjs`. Se bundlea
- * con esbuild (alias @ → ./src), igual que seed:demo; la lógica vive en
+ * con esbuild (alias @ → ./src), igual que `pnpm seed`; la lógica vive en
  * src/server/doctor/checks.ts.
  */
 import { existsSync } from "node:fs";

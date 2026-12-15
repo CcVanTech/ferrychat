@@ -1,6 +1,6 @@
 # E2E — 076: la IA vuelve sola
 
-Automatizado en `scripts/e2e-la-ia-vuelve.mjs` (`pnpm test:e2e:la-ia-vuelve`).
+Automatizado en `scripts/e2e-la-ia-vuelve.mjs` (`pnpm e2e la-ia-vuelve`).
 
 ## Preparación
 

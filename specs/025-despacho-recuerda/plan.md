@@ -96,7 +96,7 @@ AGENTS.md, CHANGELOG.md, specs/README.md
 - `scripts/e2e-despacho.mjs` en sus dos modos: con `BRAIN_DISPATCH_URL` (todas
   las secciones del 021 más «mientras piensa» y «persona en la ventana») y sin
   ella (agente incluido con un mensaje en vuelo).
-- `pnpm test:e2e` sin la variable: el agente incluido no cambió.
+- `pnpm e2e selftest` sin la variable: el agente incluido no cambió.
 - Migración sobre una base vacía y sobre una en `0016` con un despacho
   pendiente.
 - En vivo: dos mensajes seguidos por WhatsApp, respondidos.

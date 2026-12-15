@@ -1,6 +1,6 @@
 # E2E — 075: una sola respuesta por ráfaga y nunca silencio
 
-Automatizado en `scripts/e2e-una-respuesta.mjs` (`pnpm test:e2e:una-respuesta`).
+Automatizado en `scripts/e2e-una-respuesta.mjs` (`pnpm e2e una-respuesta`).
 
 ## Preparación
 

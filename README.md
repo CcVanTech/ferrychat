@@ -368,13 +368,22 @@ Caddy emite el certificado HTTPS solo. Verifica con
 
 La instancia trae dos negocios de demostración conmutables. El comando borra
 los datos de dominio (contactos, conversaciones, mensajes, leads, citas,
-Laboratorio, respuestas rápidas y KB) y siembra la demo elegida; conserva la
-organización, el dueño, la marca, la credencial de IA y el pipeline.
+inventario, pedidos, Laboratorio, respuestas rápidas y KB) y siembra la demo
+elegida; conserva la organización, el dueño, la marca, la credencial de IA y el
+pipeline. La Ferretería (México, MXN) además siembra 5 categorías, catálogo,
+**30 movimientos de existencia** (11 altas, 5 ajustes manuales y 14 de pedidos)
+y 7 pedidos colgados de sus chats (2 confirmados, 2 preparando, 1 entregado,
+1 cancelado y 1 borrador). El historial de `CAB-12-100` es el más rico: alta,
+compras a proveedor, merma, devolución y su pedido cancelado. La agencia
+(Ecuador, +593, USD) siembra 5 categorías, 16 artículos, **26 movimientos**
+(15 altas, 2 ajustes y 9 de pedidos) y 4 pedidos (confirmado, preparando,
+cancelado y borrador).
 
 ```bash
-pnpm seed:ferreteria   # 8 contactos, 8 entradas de KB y una corrida de Laboratorio
-pnpm seed:agencia      # 6 contactos, 13 entradas de KB y una corrida de Laboratorio
-pnpm db:reset          # deja la instancia vacía, sin contactos ni KB
+pnpm seed --cliente ferreteria --reset   # 14 contactos, 8 KB, 5 categorías, 11 artículos, 30 movimientos, 7 pedidos, 4 respuestas rápidas y 1 corrida de Laboratorio
+pnpm seed --cliente ferreteria-ec --reset # misma estructura en Guayaquil (+593, USD): 14 contactos, 8 KB, 5 categorías, 11 artículos, 30 movimientos, 7 pedidos, 4 respuestas rápidas y 1 corrida de Laboratorio
+pnpm seed --cliente agencia --reset      # 6 contactos, 13 KB, 5 categorías, 16 artículos, 26 movimientos, 4 pedidos, moneda USD y una corrida de Laboratorio
+pnpm db:reset                            # deja la instancia vacía, sin contactos, inventario ni pedidos
 ```
 
 Para un cliente real, usa un Markdown en `docs/clientes/<cliente>.md` y

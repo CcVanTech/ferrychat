@@ -1,14 +1,22 @@
 "use client";
 
 import { HANDOFF_LABELS } from "@/lib/eventos-hilo";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cacheEtapas } from "@/lib/cache-datos";
+import { decidirRelectura } from "@/lib/relectura-panel";
 import Link from "next/link";
 import {
+  Ban,
+  Bot,
   Cable,
-  Check,
+  ClipboardList,
   ChevronRight,
+  History,
   Inbox,
+  Plus,
   Power,
+  Route,
+  StickyNote,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -31,11 +39,23 @@ import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
+import { Pestanas } from "@/components/ui/pestanas";
+import { Tooltip } from "@/components/ui/tooltip";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
+import { resumenNotas } from "@/lib/resumen-panel";
+import { PanelPedidos } from "./panel-pedidos";
+import { PedidosActuales } from "./pedidos-actuales";
+import type { PedidoPanelDto } from "./panel-pedidos-partes";
+import { alcanceMenu, registroVigente, type RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
+import { RUTA_TODOS_LOS_PEDIDOS, hayBorrador, leerPestana, pedidosActuales, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
+import { cachePedidosDe, debeReleerPorEvento } from "@/lib/cache-pedidos";
+
+const CLAVE_PESTANA = "panel-contacto-pestana";
 
 type DuracionPausa = "1h" | "manana" | "indefinida";
-
 /** 076 — Las tres duraciones de la pausa manual. */
 const OPCIONES_PAUSA: { valor: DuracionPausa; etiqueta: string }[] = [
   { valor: "1h", etiqueta: "1 hora" },
@@ -56,6 +76,7 @@ function textoPausaHasta(iso: string | null): string {
 export function ContactPanel({
   conversation,
   refreshKey = 0,
+  pedidos = false,
   onPatchConversation,
   onDeleteConversation,
   onClose,
@@ -63,6 +84,7 @@ export function ContactPanel({
   conversation: ConversationDto;
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
+  pedidos?: boolean;
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
@@ -89,8 +111,49 @@ export function ContactPanel({
   // pero apagado, o nadie (bandeja manual). Sin esto, el toggle diría
   // «Respondiendo» cuando no contesta nadie.
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
+  // Los pedidos se guardan con el contacto al que pertenecen: al cambiar de
+  // contacto no se asoman los del anterior mientras llegan los nuevos.
+  const [ordersState, setOrdersState] = useState<{ contactId: string; list: PedidoPanelDto[]; currency: string | null } | null>(null);
+  const [pestana, setPestana] = useState<PestanaPanel>("detalles");
+const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>(null);
+  // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null>(null);
+
+  // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
+  useEffect(() => {
+    try { setPestana(leerPestana(localStorage.getItem(CLAVE_PESTANA))); } catch { /* sin storage */ }
+  }, []);
+  function elegirPestana(p: PestanaPanel) {
+    setPestana(p);
+    try { localStorage.setItem(CLAVE_PESTANA, p); } catch { /* modo privado */ }
+  }
 
   const contactId = conversation.contact.id;
+  const orders = ordersState?.contactId === contactId ? ordersState.list : [];
+  const moneda = ordersState?.contactId === contactId ? ordersState.currency : null;
+
+  /** Cambia a la pestaña Pedidos y pide abrir un pedido (o la lista con `null`). */
+  function abrirPedidos(id: string | null, historial = false, nuevo = false) {
+    elegirPestana("pedidos");
+    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, historial, nuevo }));
+  }
+  const ordersCargados = ordersState?.contactId === contactId;
+
+  // Lecturas de la lista: numeradas para que una respuesta vieja nunca pise a
+  // una más nueva; `fresco` descarta la caché (tras escribir o por un evento).
+  const secPedidos = useRef({ pedida: 0, aplicada: 0 });
+  const ultimaCargaPedidos = useRef<number | null>(null);
+  const loadOrders = useCallback(async (fresco = true) => {
+    if (!pedidos) return;
+    const numero = ++secPedidos.current.pedida;
+    const cache = cachePedidosDe(contactId);
+    if (fresco) cache.invalidar();
+    const data = await cache.obtener();
+    if (!data || numero < secPedidos.current.aplicada) return;
+    secPedidos.current.aplicada = numero;
+    ultimaCargaPedidos.current = Date.now();
+    setOrdersState({ contactId, list: data.orders, currency: data.currency ?? null });
+  }, [contactId, pedidos]);
 
   // Hasta donde se sabe, contesta: el CRM le despacha (agente conectado e
   // interruptor encendido) y, si hay /health, está en línea.
@@ -99,6 +162,10 @@ export function ContactPanel({
   // (por despacho o por /api/bot/*) respeta este flag, así que el toggle opera
   // siempre — `externalActive` solo matiza el texto.
   const aiActive = conversation.aiEnabled && !conversation.handoffAt;
+  // Sin cerebro que conteste (agente apagado, sin despacho o su /health caído),
+  // el interruptor de la conversación no significa nada: se muestra apagado.
+  // Mientras el estado no ha llegado, no se afirma nada.
+  const sinAgente = brain !== null && !externalActive;
 
   // Aparte del resto: consultar el /health del cerebro externo puede tardar
   // hasta 2 s, y eso no debe demorar la etapa ni la ficha.
@@ -114,7 +181,7 @@ export function ContactPanel({
     void loadBrain();
     const [detail, stagesRes] = await Promise.all([
       fetch(`/api/contacts/${contactId}`).then((r) => (r.ok ? r.json() : null)),
-      fetch("/api/pipeline/stages").then((r) => (r.ok ? r.json() : null)),
+      cacheEtapas.obtener(),
     ]).catch(() => [null, null]);
     if (detail) {
       setNotes(detail.contact?.notes ?? "");
@@ -147,17 +214,47 @@ export function ContactPanel({
     }
   }, [contactId, loadBrain]);
 
+  // `refreshKey` con el que la carga inicial se pidió: si no ha cambiado, esa
+  // carga ya trajo el estado fresco y repetirla (brain-status + contacto) sería
+  // pedir lo mismo dos veces al abrir el chat.
+  const refreshKeyRef = useRef(refreshKey);
+  refreshKeyRef.current = refreshKey;
+  const claveCargada = useRef<number | null>(null);
+
   useEffect(() => {
     setNotesLoaded(false);
     // Al cambiar de contacto no puede asomarse el anuncio del anterior.
     setAnuncio(null);
+    claveCargada.current = refreshKeyRef.current;
     void refetch();
   }, [refetch]);
 
   useEffect(() => {
-    if (!notesLoaded) return; // la carga inicial ya trae el estado fresco
-    void refreshLive();
+    // Un evento llegó durante o después de la carga: se relee en vivo.
+    const d = decidirRelectura({
+      notesLoaded,
+      claveCargada: claveCargada.current,
+      refreshKey,
+    });
+    claveCargada.current = d.claveCargada;
+    if (d.releer) void refreshLive();
   }, [refreshKey, notesLoaded, refreshLive]);
+
+  // Carga inicial por contacto (con caché y promesa compartida)…
+  useEffect(() => { void loadOrders(false); }, [loadOrders]);
+  // …y después solo un evento SSE la repite, acotado por tiempo: el bus no
+  // distingue eventos de pedido. Las escrituras propias releen por `onRecargar`.
+  const claveEventoPedidos = useRef(refreshKey);
+  useEffect(() => {
+    if (claveEventoPedidos.current === refreshKey) return;
+    claveEventoPedidos.current = refreshKey;
+    if (debeReleerPorEvento({
+      habilitado: pedidos, ultimaCarga: ultimaCargaPedidos.current, ahora: Date.now(),
+      hayEnCurso: pedidosActuales(ordersState?.contactId === contactId ? ordersState.list : []).length > 0,
+    })) void loadOrders(true);
+    // `ordersState` se lee solo para decidir; no debe disparar este efecto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   async function moveToStage(stageId: string) {
     if (!leadId || stageId === currentStageId) return;
@@ -198,24 +295,10 @@ export function ContactPanel({
     setSavingNotes(false);
   }
 
-  const currentIndex = stages.findIndex((s) => s.id === currentStageId);
+  const etapaActual = stages.find((s) => s.id === currentStageId);
 
-  return (
-    <div className="flex h-full flex-col">
-      {/* Por debajo de xl el panel flota (bg-popover, ver InboxClient): su
-          cabecera va del mismo tono para no dejar una franja más oscura. */}
-      <header className="sticky top-0 flex items-center justify-between border-b bg-background px-4 py-3 max-xl:bg-popover">
-        <h3 className="kicker text-text-2">Detalles</h3>
-        <button
-          onClick={onClose}
-          aria-label="Ocultar panel"
-          className="rounded p-1 text-text-3 hover:bg-accent hover:text-foreground"
-        >
-          <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
-        </button>
-      </header>
-
-      <div className="flex-1 overflow-y-auto">
+  const detalles = (
+    <>
         {/* Contacto */}
         <section className="border-b p-4">
           <div className="flex items-center gap-3">
@@ -257,7 +340,10 @@ export function ContactPanel({
           <div className="mt-3 rounded-md border bg-subtle px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[13px] font-medium">IA en esta conversación</p>
+                <p className="flex items-center gap-2 text-[13px] font-medium">
+                  <Bot className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  IA en esta conversación
+                </p>
                 <p className="text-[11px] text-text-3">
                   {conversation.handoffAt
                     ? "En pausa · atención humana"
@@ -265,12 +351,15 @@ export function ContactPanel({
                       ? textoPausaHasta(conversation.aiPausedUntil)
                       : externalActive
                         ? "Respondiendo"
-                        : "Activada"}
+                        : sinAgente
+                          ? "Sin agente conectado"
+                          : "Comprobando…"}
                 </p>
               </div>
               <Switch
                 size="sm"
-                checked={aiActive}
+                checked={aiActive && !sinAgente}
+                disabled={sinAgente}
                 label="IA en esta conversación"
                 onCheckedChange={() => {
                   if (aiActive) {
@@ -383,92 +472,231 @@ export function ContactPanel({
           )}
         </section>
 
-        {/* Stepper de etapa */}
+        {/* 080 — Pedidos en curso y resumen, entre la IA y la etapa. */}
+        {pedidos && (
+          <PedidosActuales
+            pedidos={orders}
+            cargado={ordersCargados}
+            onAbrir={(id) => abrirPedidos(id)}
+            onVerTodos={() => abrirPedidos(null)}
+          />
+        )}
+
+        {/* Pipeline del cliente: el orden de las etapas no es un historial. */}
         {stages.length > 0 && leadId && (
-          <section className="border-b p-4">
-            <p className="kicker mb-3">Etapa del pipeline</p>
-            <ol>
+          <SeccionPlegable
+            titulo="Pipeline del cliente"
+            icono={<Route className="h-4 w-4" />}
+            resumen={etapaActual?.name ?? "Sin etapa"}
+            clave="detalles-etapa"
+            className="border-b px-3 py-1 pb-2"
+          >
+            <ol role="list" aria-label="Etapas del pipeline" className="px-1 pb-2 pt-1">
               {stages.map((s, i) => {
-                const done = currentIndex >= 0 && i < currentIndex;
-                const current = s.id === currentStageId;
+                const actual = s.id === currentStageId;
+                const ultima = i === stages.length - 1;
                 return (
-                  <li key={s.id} className="relative flex gap-3 pb-4 last:pb-0">
-                    {i < stages.length - 1 && (
+                  <li key={s.id} className="relative">
+                    {/* Hilo continuo entre marcadores: del centro del marcador
+                        de esta fila al borde inferior; el marcador lo tapa. */}
+                    {!ultima && (
                       <span
-                        className={cn(
-                          "absolute left-[7px] top-4 h-full w-px",
-                          done ? "bg-brand" : "bg-border-strong"
-                        )}
+                        aria-hidden
+                        className="absolute bottom-0 left-4 top-5 w-px -translate-x-1/2 bg-border-strong"
                       />
                     )}
                     <button
+                      type="button"
                       onClick={() => void moveToStage(s.id)}
-                      aria-label={`Mover a ${s.name}`}
+                      aria-current={actual ? "step" : undefined}
+                      aria-label={actual ? s.name : `Mover a ${s.name}`}
                       className={cn(
-                        "relative z-10 mt-0.5 flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full transition-colors",
-                        done && "bg-brand text-brand-fg",
-                        current && "bg-brand ring-4 ring-brand-soft",
-                        !done && !current && "border border-border-strong bg-background hover:border-brand"
+                        "flex min-h-11 w-full items-start gap-3 rounded-md py-2.5 pl-2 pr-2 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        actual ? "font-semibold text-foreground" : "text-text-2 hover:text-foreground"
                       )}
                     >
-                      {done && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-                    </button>
-                    <button
-                      onClick={() => void moveToStage(s.id)}
-                      className={cn(
-                        "text-left text-[13px]",
-                        current ? "font-[650] text-brand-text" : "text-text-2 hover:text-foreground"
+                      <span aria-hidden className="relative flex h-5 w-4 shrink-0 items-center justify-center">
+                        <span
+                          className={cn(
+                            "h-3 w-3 rounded-full border",
+                            actual ? "border-brand bg-brand" : "border-border-strong bg-background"
+                          )}
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.name}</span>
+                      {actual && (
+                        <span aria-hidden className="shrink-0 pt-px text-xs font-medium text-brand-text">Actual</span>
                       )}
-                    >
-                      {s.name}
                     </button>
                   </li>
                 );
               })}
             </ol>
-          </section>
+          </SeccionPlegable>
         )}
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}
-        <FichaPanel ficha={ficha} onSave={saveFicha} />
+        <FichaPanel plegable ficha={ficha} onSave={saveFicha} />
 
-        {/* Notas */}
-        <section className={cn("p-4", onDeleteConversation && "border-b")}>
-          <p className="kicker mb-2">Notas del contacto</p>
-          <Textarea
-            rows={5}
-            placeholder="Lo fijo del cliente: dirección, cómo prefiere pagar… (lo de esta conversación va en Nota interna)"
-            value={notes}
-            disabled={!notesLoaded}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-          <Button
-            size="sm"
-            variant="secondary"
-            className="mt-2"
-            disabled={savingNotes || !notesLoaded}
-            onClick={() => void saveNotes()}
-          >
-            {savingNotes ? "Guardando…" : "Guardar notas del contacto"}
-          </Button>
-        </section>
-
-        {/* 026 — Al fondo y sin color de alarma: está a la mano de quien la
-            busca, no en el camino de quien solo vino a leer la ficha. */}
-        {onDeleteConversation && (
-          <section className="p-4">
-            <button
-              type="button"
-              onClick={() => setConfirmingDelete(true)}
-              className="flex items-center gap-1.5 rounded text-[13px] text-text-3 transition-colors hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        {/* Notas del contacto: plegable como la Ficha, cerrada por defecto. */}
+        <SeccionPlegable
+          titulo="Notas del contacto"
+          icono={<StickyNote className="h-4 w-4" />}
+          resumen={notesLoaded ? resumenNotas(notes) : undefined}
+          clave="detalles-notas"
+          className="px-3 py-1 pb-3"
+        >
+          <div className="px-1 pb-2 pt-1">
+            <Textarea
+              rows={5}
+              aria-label="Notas del contacto"
+              placeholder="Lo fijo del cliente: dirección, cómo prefiere pagar… (lo de esta conversación va en Nota interna)"
+              value={notes}
+              disabled={!notesLoaded}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2"
+              disabled={savingNotes || !notesLoaded}
+              onClick={() => void saveNotes()}
             >
-              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.7} />
-              Eliminar conversación…
-            </button>
-          </section>
-        )}
-      </div>
+              {savingNotes ? "Guardando…" : "Guardar notas del contacto"}
+            </Button>
+          </div>
+        </SeccionPlegable>
+    </>
+  );
+
+  // Un solo menú ⋮ para ambas pestañas: historial de pedidos (con PEDIDOS) y
+  // eliminar (solo quien hoy tiene permiso). No hay paleta de acciones en la
+  // app, así que no se ofrece «Buscar acción».
+  const accionesMenu: AccionMenuPanel[] = [];
+  if (pedidos && orders.length > 0) {
+    accionesMenu.push({
+      clave: "historial",
+      etiqueta: `Historial de pedidos (${pedidosAnteriores(orders).length})`,
+      icono: <History className="h-4 w-4 text-text-3" />,
+      onSelect: () => abrirPedidos(null, true),
+    });
+  }
+  if (pedidos) {
+    accionesMenu.push({
+      clave: "ver-todos-pedidos",
+      etiqueta: "Ver todos los pedidos",
+      icono: <ClipboardList className="h-4 w-4 text-text-3" />,
+      href: RUTA_TODOS_LOS_PEDIDOS,
+    });
+  }
+  // Pedido abierto en la pestaña Pedidos: su propio grupo, solo mientras vale.
+  const pedidoVigente = registroVigente(pedidoAbierto, contactId, pestana);
+  if (pedidoVigente) {
+    accionesMenu.push({
+      clave: "cancelar-pedido",
+      etiqueta: "Cancelar pedido…",
+      icono: <Ban className="h-4 w-4" />,
+      grupo: `Pedido ${pedidoVigente.folio}`,
+      deshabilitada: pedidoVigente.deshabilitado,
+      onSelect: pedidoVigente.onCancelar,
+      destructiva: true,
+    });
+  }
+  const alcance = alcanceMenu(contactId, pestana, pedidoVigente);
+  if (onDeleteConversation) {
+    accionesMenu.push({
+      clave: "eliminar",
+      etiqueta: "Eliminar conversación…",
+      icono: <Trash2 className="h-4 w-4" />,
+      onSelect: () => setConfirmingDelete(true),
+      destructiva: true,
+    });
+  }
+
+  const botonOcultar = (
+    <Tooltip texto="Ocultar panel">
+      {(d) => (
+        <button
+          onClick={onClose}
+          aria-label="Ocultar panel"
+          aria-describedby={d}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-3 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRight className="h-4 w-4" strokeWidth={1.7} aria-hidden />
+        </button>
+      )}
+    </Tooltip>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {pedidos ? (
+        <Pestanas
+          className="flex min-h-0 flex-1 flex-col"
+          variante="subrayada"
+          etiqueta="Secciones del panel"
+          activa={pestana}
+          onCambio={elegirPestana}
+          // Una sola fila como en la maqueta: pestañas a la izquierda; «+», ⋮ y
+          // ocultar a la derecha. Por debajo de xl el panel flota (bg-popover).
+          acciones={
+            <>
+              {!conversation.isTest && (
+                <Tooltip texto="Nuevo pedido">
+                  {(d) => (
+                    <button
+                      type="button"
+                      aria-label="Nuevo pedido"
+                      aria-describedby={d}
+                      onClick={() => abrirPedidos(null, false, true)}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-text transition-colors hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    </button>
+                  )}
+                </Tooltip>
+              )}
+              <MenuMasPanel acciones={accionesMenu} alcance={alcance} />
+              {botonOcultar}
+            </>
+          }
+          pestanas={[
+            { id: "detalles", etiqueta: "Detalles", clasePanel: "min-h-0 flex-1 overflow-y-auto", contenido: detalles },
+            {
+              // La pestaña no se desplaza: cada vista de Pedidos lo hace por dentro,
+              // y el detalle deja su cabecera y su pie (Total + acción) fijos.
+              id: "pedidos", etiqueta: "Pedidos", clasePanel: "min-h-0 flex-1 overflow-hidden", alerta: hayBorrador(orders),
+              contenido: (
+                <PanelPedidos
+                  key={contactId}
+                  contactId={contactId}
+                  conversationId={conversation.id}
+                  pedidos={orders}
+                  cargado={ordersCargados}
+                  onRecargar={() => loadOrders(true)}
+                  moneda={moneda}
+                  puedeCrear={!conversation.isTest}
+                  solicitud={solicitud}
+                  onPedidoAbierto={setPedidoAbierto}
+                />
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <>
+          {/* Sin PEDIDOS no hay pestañas: queda la cabecera simple. */}
+          <header className="relative z-30 flex shrink-0 items-center justify-between border-b bg-background py-0.5 pl-4 pr-1.5 max-xl:bg-popover">
+            <h3 className="kicker text-text-2">Detalles</h3>
+            <div className="flex items-center">
+              <MenuMasPanel acciones={accionesMenu} alcance={alcance} />
+              {botonOcultar}
+            </div>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto">{detalles}</div>
+        </>
+      )}
 
       {confirmingDelete && onDeleteConversation && (
         <DeleteConversationDialog

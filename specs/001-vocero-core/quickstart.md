@@ -15,7 +15,7 @@ pnpm dev                                                   # http://localhost:30
 ```
 
 Primer uso: registrarse (crea la organización) → botón "Cargar datos de demostración"
-(o `pnpm seed:demo`).
+(o `pnpm seed`).
 
 ## Modo de pruebas interno (self-test)
 

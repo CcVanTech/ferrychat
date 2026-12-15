@@ -1,6 +1,6 @@
 # E2E — Que no se pierda nada (074)
 
-Arnés: `scripts/e2e-que-no-se-pierda-nada.mjs` (`pnpm test:e2e:no-se-pierda`).
+Arnés: `scripts/e2e-que-no-se-pierda-nada.mjs` (`pnpm e2e no-se-pierda`).
 Spec: [`specs/074-que-no-se-pierda-nada/spec.md`](../../specs/074-que-no-se-pierda-nada/spec.md).
 
 Precondición: la configuración estándar de la 036 (ver la cabecera de

@@ -100,10 +100,10 @@ citas de prueba (y la app real, jamás: los mocks solo existen con
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm build && pnpm test   # el piso
-pnpm test:e2e                                            # el arnés, con la app viva
+pnpm e2e selftest                                            # el arnés, con la app viva
 ```
 
-`pnpm test:e2e` incluye la sección de agenda (guion `tests/e2e/us-agenda.md`):
+`pnpm e2e selftest` incluye la sección de agenda (guion `tests/e2e/us-agenda.md`):
 bandera apagada/encendida, camino feliz, las dos garantías con códigos exactos,
 la carrera, link pendiente + reintento, y sandbox. Sale distinto de cero si
 algo falla. En CI, los gates corren en la matriz de dos configuraciones: todo

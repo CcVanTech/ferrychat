@@ -32,7 +32,7 @@ ya presente.
 aditiva y aplicada siempre.
 
 **Testing**: Vitest para lo puro (payload, catálogo, centavos→unidades, bandera,
-traducción de filas de actividad) + `pnpm test:e2e` extendido, corrido en las
+traducción de filas de actividad) + `pnpm e2e selftest` extendido, corrido en las
 **dos** configuraciones. El mock de Graph aprende `POST {dataset}/events` (D10).
 
 **Target Platform**: el mismo monolito self-hosted; sin procesos ni servicios nuevos.

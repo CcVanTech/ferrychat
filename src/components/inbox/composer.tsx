@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { atajoBandeja } from "@/lib/atajos";
+import { cachePlantillas, cacheRespuestasRapidas } from "@/lib/cache-datos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import {
   useEffect,
@@ -130,11 +131,11 @@ export function Composer({
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/templates")
-      .then((r) => (r.ok ? r.json() : { templates: [] }))
-      .then((d: { templates?: TemplateDto[] }) => {
+    cachePlantillas
+      .obtener()
+      .then((d) => {
         if (!cancelled)
-          setTemplates((d.templates ?? []).filter((t) => t.status === "approved"));
+          setTemplates((d?.templates ?? []).filter((t) => t.status === "approved"));
       })
       .catch(() => {});
     return () => {
@@ -206,9 +207,9 @@ export function Composer({
   // conversación (028 D5).
   useEffect(() => {
     let vivo = true;
-    fetch("/api/quick-replies")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { respuestas?: RespuestaRapida[]; puedeEditar?: boolean } | null) => {
+    cacheRespuestasRapidas
+      .obtener()
+      .then((d) => {
         if (!vivo || !d) return;
         setRespuestas(d.respuestas ?? []);
         setPuedeEditarRespuestas(Boolean(d.puedeEditar));
