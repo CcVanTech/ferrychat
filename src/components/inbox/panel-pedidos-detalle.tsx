@@ -19,7 +19,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import {
   ETIQUETA_ACCION_EN_CURSO, etiquetaAccion, textoSoloLectura, DIALOGO_VOLVER_BORRADOR, detalleDeRespuesta, folioPedido, accionesDeBarra, cambiosDelPedido, direccionValida, metaDeLineas,
-  permisosDeEdicion, puedeCancelar, guardarLuegoAccion, copiarTexto, esGuardarYPreparar, ETIQUETA_GUARDAR_Y_PREPARAR, ETIQUETA_GUARDANDO_Y_PREPARANDO, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente,
+  permisosDeEdicion, puedeCancelar, guardarLuegoAccion, copiarTexto, esGuardarYPreparar, ETIQUETA_GUARDAR_Y_PREPARAR, ETIQUETA_GUARDANDO_Y_PREPARANDO, vistaDeArticulos, textoStockInsuficiente,
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
@@ -80,6 +80,8 @@ export function PanelPedidosDetalle({
   const [quitado, setQuitado] = useState<{ clave: string; nombre: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
+  // Vistas del pedido, como la maqueta de la Bandeja: Pedido y Entrega.
+  const [vista, setVista] = useState<"pedido" | "entrega">("pedido");
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
@@ -450,12 +452,29 @@ export function PanelPedidosDetalle({
             ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
             : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
+        <div role="tablist" aria-label="Vistas del pedido" className="flex border-b">
+          {(["pedido", "entrega"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={vista === v}
+              onClick={() => setVista(v)}
+              className={cn(
+                "h-11 flex-1 border-b-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                vista === v ? "border-brand text-brand-ink" : "border-transparent text-text-2 hover:text-foreground"
+              )}
+            >
+              {v === "pedido" ? "Pedido" : "Entrega"}
+            </button>
+          ))}
+        </div>
       </div>
       {/* Maqueta: ≈24 px bajo la pista + ≈32 px antes de «Artículos» (≈60 visuales). */}
       <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
 
-        <section aria-labelledby="ped-art">
+        <section aria-labelledby="ped-art" hidden={vista !== "pedido"}>
           <div className="flex items-center justify-between">
             <EncabezadoSeccion id="ped-art" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
             {!permisos.articulos && (
@@ -569,6 +588,7 @@ export function PanelPedidosDetalle({
         </section>
 
         {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
+        <div hidden={vista !== "entrega"}>
         <SeccionPlegable
           titulo="Entrega"
           icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
@@ -578,7 +598,7 @@ export function PanelPedidosDetalle({
               {tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}
             </span>
           )}
-          defaultOpen={seccionDireccionAbierta(estado)}
+          defaultOpen
           clave={`pedido-dir-${id}`}
           avisoPlegada={avisoEntrega}
         >
@@ -617,7 +637,9 @@ export function PanelPedidosDetalle({
             )}
           </div>
         </SeccionPlegable>
+        </div>
 
+        <div hidden={vista !== "pedido"}>
         <SeccionPlegable
           secundaria
           resumenSoloPlegada
@@ -635,6 +657,7 @@ export function PanelPedidosDetalle({
             ))}
           </ol>
         </SeccionPlegable>
+        </div>
       </div>
 
       <div
