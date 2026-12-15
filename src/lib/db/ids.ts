@@ -68,6 +68,7 @@ const prefixes = {
   orderLine: "orli",
   orderStatusEvent: "orse",
   orderChangeEvent: "ochg",
+  orderPayment: "opay",
   // 076 — la IA volvió sola a una conversación en pausa
   iaVuelta: "iav",
 } as const;

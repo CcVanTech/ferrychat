@@ -281,6 +281,13 @@
       "when": 1797115420020,
       "tag": "0039_fixed_daimon_hellstrom",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797357888307,
+      "tag": "0040_hard_black_tarantula",
+      "breakpoints": true
     }
   ]
 }

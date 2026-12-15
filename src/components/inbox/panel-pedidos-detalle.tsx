@@ -6,6 +6,8 @@ import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abi
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
+import { resumenDeCobro, type MetodoCobro, type ResumenCobro } from "@/lib/cobro";
+import { PanelCobro, type AbonoDto } from "./panel-pedidos-cobro";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { Button } from "@/components/ui/button";
@@ -39,7 +41,15 @@ type LineDto = {
   /** Aditivos del servidor para la miniatura; ausentes en respuestas viejas. */
   imageUrl?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 };
-type DetalleDto = { order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[] };
+type DetalleDto = {
+  order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[];
+  /** Cobro y abonos; ausentes en respuestas viejas. */
+  payments?: AbonoDto[]; cobro?: ResumenCobro;
+};
+type Vista = "pedido" | "entrega" | "cobro";
+const VISTAS: ReadonlyArray<{ id: Vista; etiqueta: string }> = [
+  { id: "pedido", etiqueta: "Pedido" }, { id: "entrega", etiqueta: "Entrega" }, { id: "cobro", etiqueta: "Cobro" },
+];
 
 const PASOS = [
   { id: "borrador", etiqueta: "Borrador" }, { id: "confirmado", etiqueta: "Confirmado" },
@@ -80,8 +90,9 @@ export function PanelPedidosDetalle({
   const [quitado, setQuitado] = useState<{ clave: string; nombre: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
-  // Vistas del pedido, como la maqueta de la Bandeja: Pedido y Entrega.
-  const [vista, setVista] = useState<"pedido" | "entrega">("pedido");
+  // Vistas del pedido, como la maqueta de la Bandeja: Pedido, Entrega y Cobro.
+  const [vista, setVista] = useState<Vista>("pedido");
+  const pestanasRef = useRef(new Map<Vista, HTMLButtonElement>());
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
@@ -304,6 +315,29 @@ export function PanelPedidosDetalle({
     try { await transicionar(accion); } finally { enVuelo.current = false; }
   }
 
+  /** Registra un abono; devuelve el texto del error o null si salió bien. */
+  async function abonar(amountMinor: number, method: MetodoCobro, reference: string): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/payments`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ amountMinor, method, ...(reference ? { reference } : {}) }),
+    }).catch(() => null);
+    if (!r?.ok) {
+      const data = await r?.json().catch(() => null) as { error?: { message?: string } } | null;
+      return data?.error?.message ?? "No se pudo registrar el abono. Vuelve a intentar.";
+    }
+    onAviso("Abono registrado.");
+    await aplicarRespuesta(r);
+    return null;
+  }
+
+  async function anularAbono(paymentId: string): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) return "No se pudo anular el abono. Vuelve a intentar.";
+    onAviso("Abono anulado.");
+    await aplicarRespuesta(r);
+    return null;
+  }
+
   async function transicionar(accion: AccionPedido) {
     setOcupado(true); setError(""); setAccionEnCurso(accion);
     const r = accion === "confirmar"
@@ -429,6 +463,7 @@ export function PanelPedidosDetalle({
     );
   }
 
+  const cobro = detalle.cobro ?? resumenDeCobro(detalle.order.totalMinor, detalle.payments ?? []);
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
@@ -453,19 +488,31 @@ export function PanelPedidosDetalle({
             : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
         <div role="tablist" aria-label="Vistas del pedido" className="flex border-b">
-          {(["pedido", "entrega"] as const).map((v) => (
+          {VISTAS.map((v, i) => (
             <button
-              key={v}
+              key={v.id}
+              ref={(el) => { if (el) pestanasRef.current.set(v.id, el); else pestanasRef.current.delete(v.id); }}
+              id={`ped-tab-${v.id}`}
               type="button"
               role="tab"
-              aria-selected={vista === v}
-              onClick={() => setVista(v)}
+              aria-selected={vista === v.id}
+              aria-controls={`ped-vista-${v.id}`}
+              tabIndex={vista === v.id ? 0 : -1}
+              onClick={() => setVista(v.id)}
+              onKeyDown={(e) => {
+                const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "Home" ? -i : e.key === "End" ? VISTAS.length - 1 - i : 0;
+                if (!d) return;
+                e.preventDefault();
+                const sig = VISTAS[(i + d + VISTAS.length) % VISTAS.length]!;
+                setVista(sig.id);
+                pestanasRef.current.get(sig.id)?.focus();
+              }}
               className={cn(
                 "h-11 flex-1 border-b-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                vista === v ? "border-brand text-brand-ink" : "border-transparent text-text-2 hover:text-foreground"
+                vista === v.id ? "border-brand text-brand-ink" : "border-transparent text-text-2 hover:text-foreground"
               )}
             >
-              {v === "pedido" ? "Pedido" : "Entrega"}
+              {v.etiqueta}
             </button>
           ))}
         </div>
@@ -474,7 +521,7 @@ export function PanelPedidosDetalle({
       <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
 
-        <section aria-labelledby="ped-art" hidden={vista !== "pedido"}>
+        <section id="ped-vista-pedido" role="tabpanel" aria-labelledby="ped-tab-pedido" hidden={vista !== "pedido"}>
           <div className="flex items-center justify-between">
             <EncabezadoSeccion id="ped-art" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
             {!permisos.articulos && (
@@ -588,7 +635,7 @@ export function PanelPedidosDetalle({
         </section>
 
         {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
-        <div hidden={vista !== "entrega"}>
+        <div id="ped-vista-entrega" role="tabpanel" aria-labelledby="ped-tab-entrega" hidden={vista !== "entrega"}>
         <SeccionPlegable
           titulo="Entrega"
           icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
@@ -657,6 +704,16 @@ export function PanelPedidosDetalle({
             ))}
           </ol>
         </SeccionPlegable>
+        </div>
+        <div id="ped-vista-cobro" role="tabpanel" aria-labelledby="ped-tab-cobro" hidden={vista !== "cobro"}>
+          <PanelCobro
+            estadoPedido={estado}
+            moneda={detalle.order.currency}
+            cobro={cobro}
+            abonos={detalle.payments ?? []}
+            onAbonar={abonar}
+            onAnular={anularAbono}
+          />
         </div>
       </div>
 

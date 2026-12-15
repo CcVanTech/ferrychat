@@ -1867,3 +1867,31 @@ export const orderChangeEvent = pgTable(
   },
   (t) => [index("order_change_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
 );
+
+/**
+ * Cobros y abonos de un pedido. El importe va en la unidad menor (centavos),
+ * igual que los totales del pedido. Un abono no se borra: se anula (con quién
+ * y cuándo) para que el historial del dinero quede completo.
+ */
+export const orderPayment = pgTable(
+  "order_payment",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    method: text("method", { enum: ["efectivo", "transferencia", "tarjeta"] }).notNull(),
+    /** Referencia del comprobante (número de transferencia, voucher…). No es un archivo. */
+    reference: text("reference"),
+    paidAt: timestamp("paid_at").notNull().defaultNow(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    voidedAt: timestamp("voided_at"),
+    voidedByUserId: text("voided_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("order_payment_org_order_idx").on(t.organizationId, t.orderId, t.paidAt),
+    check("order_payment_amount_positive", sql`${t.amountMinor} > 0`),
+    check("order_payment_method_check", sql`${t.method} IN ('efectivo', 'transferencia', 'tarjeta')`),
+  ]
+);
