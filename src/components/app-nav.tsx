@@ -230,7 +230,7 @@ export function AppNav({
         />
         <span className="flex-1">{item.label}</span>
         {item.badge && unread > 0 && (
-          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg">
+          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-xs font-bold text-brand-fg">
             {unread}
           </span>
         )}
@@ -327,12 +327,12 @@ export function AppNav({
       {renderItem(SETTINGS_ITEM)}
 
       <div className="mt-1 flex items-center gap-2.5 rounded-sm px-2.5 py-2 hover:bg-accent">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-text">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-riel-activo text-xs font-bold text-riel-activo-texto">
           {initials(userName)}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-semibold">{userName}</span>
-          <span className="block truncate text-[11px] text-text-3">
+          <span className="block truncate text-xs text-text-3">
             {role === "owner" ? "Propietario" : "Equipo"} · En línea
           </span>
         </span>
@@ -364,7 +364,7 @@ export function AppNav({
           advertencia: basta 3:1 para un gráfico) y el texto va en `text-2`,
           que pasa AA sobre la barra en cualquier tema. */}
       <p
-        className="mt-2 px-2.5 font-mono text-[10.5px] tracking-[0.06em] text-text-2"
+        className="mt-2 px-2.5 font-mono text-xs tracking-[0.06em] text-text-2"
         title={versionTitle(branding.name, version)}
       >
         {versionTexto}
@@ -494,7 +494,7 @@ function Riel({
       >
         <item.icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden />
         {item.badge && unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg">
+          <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-xs font-bold text-brand-fg">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -597,7 +597,7 @@ function Riel({
                 <LogOut className="h-5 w-5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
                 Cerrar sesión
               </button>
-              <p className="px-2.5 pb-1 pt-1.5 font-mono text-[10.5px] tracking-[0.06em] text-text-2" title={versionTitulo}>
+              <p className="px-2.5 pb-1 pt-1.5 font-mono text-xs tracking-[0.06em] text-text-2" title={versionTitulo}>
                 {version}
               </p>
             </div>

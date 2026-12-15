@@ -344,7 +344,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   <Bot className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   IA en esta conversación
                 </p>
-                <p className="text-[11px] text-text-3">
+                <p className="text-xs text-text-3">
                   {conversation.handoffAt
                     ? "En pausa · atención humana"
                     : !conversation.aiEnabled
@@ -383,7 +383,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                 className="mt-2.5 rounded-md border bg-background p-2.5"
               >
                 <p className="text-[12px] font-medium">¿Por cuánto tiempo pausas la IA?</p>
-                <p className="mt-0.5 text-[11px] text-text-3">
+                <p className="mt-0.5 text-xs text-text-3">
                   Al terminar, vuelve a contestar cuando el cliente escriba.
                 </p>
                 <div className="mt-2 grid grid-cols-3 gap-1.5">
@@ -403,7 +403,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                 </div>
                 <button
                   type="button"
-                  className="mt-2 text-[11px] text-text-3 underline underline-offset-2 hover:text-foreground"
+                  className="mt-2 text-xs text-text-3 underline underline-offset-2 hover:text-foreground"
                   onClick={() => setEligiendoPausa(false)}
                 >
                   Cancelar
@@ -412,7 +412,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             )}
 
             {brain && externalActive ? (
-              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-text-3">
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-text-3">
                 <Cable className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
                 {externalAnswerLabel(brain)}
               </p>
@@ -422,7 +422,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-text"
                   strokeWidth={1.7}
                 />
-                <p className="text-[11px] leading-relaxed text-warning-text">
+                <p className="text-xs leading-relaxed text-warning-text">
                   Tu agente no está en línea: nadie contesta en automático hasta
                   que vuelva.
                   <Link
@@ -439,7 +439,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-text"
                   strokeWidth={1.7}
                 />
-                <p className="text-[11px] leading-relaxed text-warning-text">
+                <p className="text-xs leading-relaxed text-warning-text">
                   Tu agente está conectado pero apagado: contestas tú.
                   <Link
                     href="/agent"
@@ -450,7 +450,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                 </p>
               </div>
             ) : brain ? (
-              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-text-3">
+              <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-text-3">
                 <Inbox className="mt-px h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
                 <span>
                   Bandeja manual: sin agente conectado, contestas tú.{" "}

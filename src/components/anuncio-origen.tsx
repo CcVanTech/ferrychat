@@ -95,7 +95,7 @@ export function AnuncioOrigen({ anuncio }: { anuncio: AnuncioDto }) {
         </div>
       </div>
 
-      <div className="mt-2 space-y-0.5 text-[11px] text-text-3">
+      <div className="mt-2 space-y-0.5 text-xs text-text-3">
         <p>
           Primer mensaje · {fecha}
           {anuncio.mediaType === "video" ? " · con video" : ""}

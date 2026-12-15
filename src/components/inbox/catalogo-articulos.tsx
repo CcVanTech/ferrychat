@@ -88,7 +88,7 @@ function Tarjeta({ articulo, cantidad, dinero, onCantidad }: {
         </span>
       )}
       <p className="line-clamp-2 min-h-[2.5rem] break-words pr-6 text-sm font-semibold leading-5">{articulo.name}</p>
-      <p className="truncate font-mono text-[11px] text-text-2">{articulo.sku}</p>
+      <p className="truncate font-mono text-xs text-text-2">{articulo.sku}</p>
       <div className="max-h-[120px] overflow-hidden rounded-[12px]">
         <MiniaturaArticulo nombre={articulo.name} imagenUrl={articulo.imageUrl} icono={articulo.category?.icon}
           apariencia={articulo} tamano="lg" className="rounded-[12px] border" />
@@ -117,7 +117,7 @@ function FilaLista({ articulo, cantidad, dinero, onCantidad }: {
             {enPedido && <><Check className="mr-1 inline h-3.5 w-3.5" strokeWidth={3} aria-hidden /><span className="sr-only">En el pedido: </span></>}
             {articulo.name}
           </p>
-          <p className="truncate font-mono text-[11px] text-text-2">{articulo.sku}</p>
+          <p className="truncate font-mono text-xs text-text-2">{articulo.sku}</p>
         </div>
         <div className="shrink-0 text-right text-xs">
           <span className="block text-text-2 tabular-nums">Stock {articulo.stock}</span>

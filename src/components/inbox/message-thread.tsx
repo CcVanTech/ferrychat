@@ -216,7 +216,7 @@ function NotaInterna({ nota, onBorrar }: { nota: NotaDto; onBorrar?: (n: NotaDto
       data-nota-id={nota.id}
       className="my-2 rounded-[12px] border border-warning-soft bg-warning-tint px-3 py-2 text-[13.5px] leading-[1.45] text-foreground shadow-sm"
     >
-      <div className="mb-0.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-warning-text">
+      <div className="mb-0.5 flex items-center gap-1.5 text-xs font-semibold text-warning-text">
         <Lock className="h-3 w-3" strokeWidth={2} aria-hidden />
         <span>Nota interna</span>
         <span className="font-normal opacity-80">
@@ -362,10 +362,10 @@ function EventoHilo({ evento }: { evento: EventoHiloDto }) {
           : UserRoundCheck;
   return (
     <div data-evento-id={evento.id} className="my-2 flex justify-center px-2">
-      <span className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-border bg-background/80 px-3 py-1 text-center text-[11.5px] text-text-2 shadow-sm">
+      <span className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-border bg-background/80 px-3 py-1 text-center text-xs text-text-2 shadow-sm">
         <Icono className="h-3.5 w-3.5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
         <span className="min-w-0 break-words">{evento.texto}</span>
-        <span className="shrink-0 font-mono text-[10px] text-text-3">{bubbleTime(evento.createdAt)}</span>
+        <span className="shrink-0 font-mono text-xs text-text-3">{bubbleTime(evento.createdAt)}</span>
       </span>
     </div>
   );
@@ -686,7 +686,7 @@ export function MessageThread({
                 <span className="float-right ml-2 mt-1 flex items-center gap-1">
                   {m.aiGenerated && (
                     <span
-                      className="inline-flex items-center gap-0.5 text-[10px] font-medium text-brand-ink"
+                      className="inline-flex items-center gap-0.5 text-xs font-medium text-brand-ink"
                       title="Respuesta generada por IA"
                     >
                       <Sparkles className="h-3 w-3" strokeWidth={1.7} /> IA
@@ -694,7 +694,7 @@ export function MessageThread({
                   )}
                   {m.origin === "manual" && (
                     <span
-                      className="inline-flex items-center gap-0.5 text-[10px] font-medium text-text-3"
+                      className="inline-flex items-center gap-0.5 text-xs font-medium text-text-3"
                       title="Enviado a mano desde la app de WhatsApp Business"
                     >
                       <Smartphone className="h-3 w-3" strokeWidth={1.7} /> Celular
@@ -702,14 +702,14 @@ export function MessageThread({
                   )}
                   {m.editedAt && (
                     <span
-                      className="text-[10px] italic text-text-3"
+                      className="text-xs italic text-text-3"
                       title={`Editado a las ${bubbleTime(m.editedAt)}`}
                       data-editado
                     >
                       Editado
                     </span>
                   )}
-                  <span className="font-mono text-[10px] tracking-[0.04em] text-text-3">
+                  <span className="font-mono text-xs tracking-[0.04em] text-text-3">
                     {bubbleTime(m.createdAt)}
                   </span>
                   {out && <StatusTicks status={m.status} />}
@@ -717,7 +717,7 @@ export function MessageThread({
                 {m.editedAt && (
                   // 074 — Lo que decía la primera vez: lo que el equipo pudo
                   // haber leído y contestado.
-                  <details className="clear-both mt-1 text-[11.5px] leading-snug text-text-3" data-original>
+                  <details className="clear-both mt-1 text-xs leading-snug text-text-3" data-original>
                     <summary className="cursor-pointer select-none hover:text-text-2">
                       Ver el original
                     </summary>
@@ -729,7 +729,7 @@ export function MessageThread({
                 {out && m.status === "failed" && (
                   // El triángulo solo decía "algo falló". El motivo lo manda
                   // Meta y lo guardábamos sin enseñarlo nunca.
-                  <p className="mt-1.5 flex items-start gap-1.5 rounded-md border border-danger-soft bg-danger-tint px-2 py-1.5 text-[11.5px] leading-snug text-danger-text">
+                  <p className="mt-1.5 flex items-start gap-1.5 rounded-md border border-danger-soft bg-danger-tint px-2 py-1.5 text-xs leading-snug text-danger-text">
                     <AlertTriangle
                       className="mt-[1px] h-3.5 w-3.5 shrink-0"
                       strokeWidth={1.8}

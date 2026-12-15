@@ -175,7 +175,7 @@ function RegistroEnLinea({
           Teléfono con código de país
           <Input className="mt-1 h-11" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="52 555 000 1234" />
         </label>
-        <p className="text-[11px] text-text-3">
+        <p className="text-xs text-text-3">
           Incluye el código de país (52 para México): sin él, WhatsApp no lo reconoce como la misma persona que te escriba después.
         </p>
         {duplicado && (

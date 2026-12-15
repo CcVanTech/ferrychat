@@ -125,7 +125,7 @@ export function ConfirmarEliminarDialog({
             </div>
           </>
         )}
-        <p role="status" className="mt-3 min-h-[18px] text-[11px] text-text-2">{mensaje}</p>
+        <p role="status" className="mt-3 min-h-[18px] text-xs text-text-2">{mensaje}</p>
       </div>
     </div>,
     document.body

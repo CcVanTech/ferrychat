@@ -15,7 +15,7 @@ export function PriorityBadge({ value }: { value: PriorityValue }) {
   return (
     <span
       className={cn(
-        "rounded-full border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        "rounded-full border px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide",
         TONO[value]
       )}
     >

@@ -165,7 +165,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
   return (
     <div className="rounded-lg border bg-card">
       <div className={cn("hidden md:block", cargando && "opacity-60")}>
-        <table className="w-full table-fixed text-[11px]">
+        <table className="w-full table-fixed text-xs">
           <colgroup>
             <col style={{ width: "26%" }} />
             <col style={{ width: "23%" }} />
@@ -173,7 +173,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
             <col style={{ width: "10%" }} />
             <col style={{ width: "27%" }} />
           </colgroup>
-          <thead className="border-b bg-subtle text-[9px] uppercase tracking-normal text-text-3">
+          <thead className="border-b bg-subtle text-xs uppercase tracking-normal text-text-3">
             <tr>
               <th scope="col" className="whitespace-nowrap px-1.5 py-1.5 text-left font-bold">Fecha</th>
               <th scope="col" className="whitespace-nowrap px-1.5 py-1.5 text-left font-bold">Tipo</th>
@@ -185,7 +185,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
           <tbody>
             {datos.items.map((m) => (
               <tr key={m.id} className="border-b whitespace-nowrap align-middle last:border-0">
-                <td className="px-1.5 py-1.5 font-mono text-[10px] tabular-nums text-text-3">
+                <td className="px-1.5 py-1.5 font-mono text-xs tabular-nums text-text-3">
                   <time dateTime={m.createdAt}>{fechaCortaRelativa(m.createdAt, ahora)}</time>
                 </td>
                 <td className="px-1.5 py-1.5 font-semibold text-foreground">
@@ -206,7 +206,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
           <li key={m.id} className="flex items-start justify-between gap-3 px-3 py-2">
             <div className="min-w-0">
               <p className="font-semibold text-foreground">{ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}</p>
-              <time dateTime={m.createdAt} className="block font-mono text-[11px] tabular-nums text-text-3">
+              <time dateTime={m.createdAt} className="block font-mono text-xs tabular-nums text-text-3">
                 {fechaCortaRelativa(m.createdAt, ahora)}
               </time>
               {m.reason && (
@@ -215,7 +215,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
             </div>
             <div className="flex-none text-right">
               <Delta valor={m.quantityDelta} />
-              <p className="text-[11px] tabular-nums text-text-3">saldo {m.stockAfter}</p>
+              <p className="text-xs tabular-nums text-text-3">saldo {m.stockAfter}</p>
             </div>
           </li>
         ))}

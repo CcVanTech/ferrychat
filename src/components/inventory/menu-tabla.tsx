@@ -112,9 +112,9 @@ export function MenuTabla({
             {seleccionMultiple && <Check className="h-4 w-4 shrink-0 text-brand" aria-hidden />}
           </button>
           {!permiteSeleccion ? (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas solo aplican a la vista Tabla; la selección múltiple, a Tabla y Tarjetas.</p>
+            <p className="px-2.5 pb-1.5 pt-0.5 text-xs text-text-3">Las columnas solo aplican a la vista Tabla; la selección múltiple, a Tabla y Tarjetas.</p>
           ) : !esTabla ? (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas solo aplican a la vista Tabla.</p>
+            <p className="px-2.5 pb-1.5 pt-0.5 text-xs text-text-3">Las columnas solo aplican a la vista Tabla.</p>
           ) : null}
             </>
           )}

@@ -564,7 +564,7 @@ export function Composer({
           ) : (
             <span />
           )}
-          <p className="font-mono text-[10.5px] tracking-[0.04em] text-text-3">
+          <p className="font-mono text-xs tracking-[0.04em] text-text-3">
             No se envía al cliente
           </p>
         </div>
@@ -884,7 +884,7 @@ export function Composer({
         ) : (
           <span />
         )}
-        <p className="font-mono text-[10.5px] tracking-[0.04em] text-text-3">
+        <p className="font-mono text-xs tracking-[0.04em] text-text-3">
           {soloPersona
             ? `Ventana humana · quedan ${formatRemainingLong(human!.remainingMs)}`
             : `Ventana abierta · quedan ${formatRemaining(conversation.windowRemainingMs)}`}

@@ -59,7 +59,7 @@ export function StatCard({
           )}
         </p>
       )}
-      {hint && <p className="mt-1 text-[11px] text-text-3">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-text-3">{hint}</p>}
     </Tile>
   );
 }

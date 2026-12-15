@@ -87,7 +87,7 @@ export function AdsSection({
             )}
           </div>
 
-          <div className="space-y-1 text-[11px] text-text-3">
+          <div className="space-y-1 text-xs text-text-3">
             <p>
               «Ventas» son los prospectos del periodo que hoy están en Ganado; «Cierre» es
               ventas entre prospectos, atenuado con menos de 10 (muestra chica).
@@ -123,7 +123,7 @@ function Filas({ primera, filas }: { primera: string; filas: Fila[] }) {
                 <dd className="text-sm font-semibold">
                   <TasaCorta rate={f.conteos.winRate} conDenominador={false} />
                 </dd>
-                <dd className="truncate text-[11px] text-text-3">
+                <dd className="truncate text-xs text-text-3">
                   {f.conteos.winRate.value === null ? "cierre" : `cierre de ${f.conteos.winRate.sample}`}
                 </dd>
               </div>
@@ -173,7 +173,7 @@ function Anuncio({ anuncio: a }: { anuncio: AdRowDto }) {
         <p className="truncate font-medium sm:max-w-[20rem]" title={titular}>
           {titular}
         </p>
-        <p className="truncate text-[11px] text-text-3 sm:max-w-[20rem]">
+        <p className="truncate text-xs text-text-3 sm:max-w-[20rem]">
           {etiquetaDeOrigen(a.sourceType)}
           {a.sourceId && <span className="font-mono"> · {a.sourceId}</span>}
         </p>
@@ -187,7 +187,7 @@ function Dato({ etiqueta, valor }: { etiqueta: string; valor: number }) {
     <div className="min-w-0">
       <dt className="sr-only">{etiqueta}</dt>
       <dd className="text-sm font-semibold tabular-nums">{valor}</dd>
-      <dd className="truncate text-[11px] text-text-3" aria-hidden>
+      <dd className="truncate text-xs text-text-3" aria-hidden>
         {etiqueta}
       </dd>
     </div>
@@ -218,7 +218,7 @@ function TasaCorta({ rate, conDenominador = true }: { rate: RateDto; conDenomina
       title={`${rate.value}% de ${rate.sample} prospectos${rate.reliable ? "" : " · muestra chica"}`}
     >
       {rate.value}%
-      {conDenominador && <span className="ml-1 text-[11px] text-text-3">de {rate.sample}</span>}
+      {conDenominador && <span className="ml-1 text-xs text-text-3">de {rate.sample}</span>}
     </span>
   );
 }

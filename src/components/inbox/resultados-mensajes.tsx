@@ -104,7 +104,7 @@ export function ResultadosMensajes({
                       {multiChannel && <ChannelBadge channel={r.channel} />}
                       <span className="truncate text-sm font-semibold">{r.contactName}</span>
                     </span>
-                    <span className="shrink-0 font-mono text-[10.5px] tracking-[0.02em] text-text-3">
+                    <span className="shrink-0 font-mono text-xs tracking-[0.02em] text-text-3">
                       {formatTime(r.createdAt)}
                     </span>
                   </span>
@@ -125,7 +125,7 @@ export function ResultadosMensajes({
             </li>
           ))}
           {estado.resultados.length >= BUSQUEDA_MAX_RESULTADOS && (
-            <li className="px-4 py-2.5 text-[11.5px] text-text-3">
+            <li className="px-4 py-2.5 text-xs text-text-3">
               Se muestran los {BUSQUEDA_MAX_RESULTADOS} más recientes. Escribe algo más preciso para afinar.
             </li>
           )}

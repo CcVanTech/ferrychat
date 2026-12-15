@@ -81,7 +81,7 @@ function Campo({ id, etiqueta, error, children }: { id: string; etiqueta: string
     <div className="space-y-1.5">
       <Label htmlFor={id}>{etiqueta}</Label>
       {children}
-      {error && <p id={`${id}-error`} role="alert" className="text-[11px] text-danger-text">{error}</p>}
+      {error && <p id={`${id}-error`} role="alert" className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -194,7 +194,7 @@ export function EditarArticulo({
             apariencia={apariencia} tamano="xl" className="border-0 ring-1 ring-border" />
           {fase && (
             <span role="status" className="absolute inset-0 grid place-items-center rounded-xl bg-overlay text-center">
-              <span className="flex flex-col items-center gap-1 rounded-md bg-background px-2 py-1 text-[11px] font-semibold text-foreground">
+              <span className="flex flex-col items-center gap-1 rounded-md bg-background px-2 py-1 text-xs font-semibold text-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                 {TEXTO_FASE[fase]}
               </span>
@@ -205,7 +205,7 @@ export function EditarArticulo({
           <p className="kicker">Vista previa</p>
           <p className="truncate text-sm font-semibold text-foreground">{actual.name.trim() || item.name}</p>
           <p className="truncate font-mono text-xs text-text-3">{actual.sku.trim() || item.sku} · {item.unit}</p>
-          <p className="mt-0.5 text-[11px] text-text-3">Así se ve en la tarjeta. Toca para ampliarla.</p>
+          <p className="mt-0.5 text-xs text-text-3">Así se ve en la tarjeta. Toca para ampliarla.</p>
         </div>
       </div>
 
@@ -220,7 +220,7 @@ export function EditarArticulo({
           <Input id="editar-sku" ref={skuRef} maxLength={MAX_SKU + 20} className="h-9 font-mono text-[13px] md:h-8" value={actual.sku} disabled={ocupado}
             aria-invalid={errores.sku ? true : undefined} aria-describedby={errores.sku ? "editar-sku-error" : "editar-sku-ayuda"}
             onChange={(e) => { setActual((a) => ({ ...a, sku: e.target.value })); limpiar("sku"); }} />
-          <p id="editar-sku-ayuda" className="text-[11px] text-text-3">
+          <p id="editar-sku-ayuda" className="text-xs text-text-3">
             Es la llave de la importación CSV: si lo cambias, un CSV con el SKU anterior creará un artículo nuevo. Los pedidos ya confirmados conservan el suyo.
           </p>
         </Campo>
@@ -250,7 +250,7 @@ export function EditarArticulo({
             </Campo>
           )}
         </div>
-        <p className="text-[11px] text-text-3">
+        <p className="text-xs text-text-3">
           El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante; los confirmados conservan el suyo.
           La existencia solo cambia con «Ajustar existencia» (pestaña Resumen).
         </p>
@@ -271,7 +271,7 @@ export function EditarArticulo({
 
       {/* Un único pie fijo: guardar y descartar solo cuando hay cambios. */}
       <div className="sticky bottom-0 z-20 -mx-[18px] flex min-h-[3.25rem] items-center gap-2 border-t bg-background px-[18px] pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
-        <p role="status" className={cn("min-w-0 flex-1 text-[11px] leading-snug", error ? "text-danger-text" : "text-text-2")}>
+        <p role="status" className={cn("min-w-0 flex-1 text-xs leading-snug", error ? "text-danger-text" : "text-text-2")}>
           {mensaje || (sucio ? "Hay cambios sin guardar." : "")}
         </p>
         <Button size="sm" type="button" variant="outline" className="min-h-9 shrink-0" disabled={!sucio || ocupado} onClick={descartar}>Descartar</Button>

@@ -99,10 +99,10 @@ function CamposPrecio({
         {campo("min", "Mínimo", min, v.errorMin)}
         {campo("max", "Máximo", max, v.errorMax)}
       </div>
-      <p id={`${id}-error`} role="alert" className={cn("mt-1 text-[11px] text-danger-text", !mensaje && "sr-only")}>
+      <p id={`${id}-error`} role="alert" className={cn("mt-1 text-xs text-danger-text", !mensaje && "sr-only")}>
         {mensaje ?? ""}
       </p>
-      <p className="mt-0.5 text-[11px] text-text-3">En {moneda}. Déjalo vacío para no limitar.</p>
+      <p className="mt-0.5 text-xs text-text-3">En {moneda}. Déjalo vacío para no limitar.</p>
     </>
   );
 }

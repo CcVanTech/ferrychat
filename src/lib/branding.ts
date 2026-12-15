@@ -61,7 +61,7 @@ export const DEFAULT_BRANDING: Branding = {
 export const ACCENT_PRESETS: Record<string, { label: string; set: AccentSet }> = {
   "#0a7568": {
     label: "Verde azulado FERRYCHAT",
-    set: { accent: "#0a7568", hover: "#085f55", soft: "#99f6e4", tint: "#f0fdfa", text: "#0a7568", fg: "#ffffff" },
+    set: { accent: "#0a7568", hover: "#085f55", soft: "#ccfbf1", tint: "#f0fdfa", text: "#0a7568", fg: "#ffffff" },
   },
   "#0d5bff": {
     label: "Azul FerryChat",

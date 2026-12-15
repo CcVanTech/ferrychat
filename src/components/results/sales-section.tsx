@@ -190,7 +190,7 @@ export function SalesSection({
           </div>
 
           {data.completeFrom && (
-            <p className="text-[11px] text-text-3">
+            <p className="text-xs text-text-3">
               Los tiempos usan movimientos registrados desde el{" "}
               {new Date(data.completeFrom).toLocaleDateString("es-MX", {
                 day: "numeric",

@@ -230,7 +230,7 @@ export function FotoArticulo({
             {extra}
           </div>
         )}
-        <p aria-live="polite" role="status" className={cn("min-h-[16px] text-[11px]", mensaje ? "text-danger-text" : "text-text-3")}>
+        <p aria-live="polite" role="status" className={cn("min-h-[16px] text-xs", mensaje ? "text-danger-text" : "text-text-3")}>
           {mensaje || estado}
         </p>
       </div>
@@ -310,7 +310,7 @@ export function ElegirFotoNueva({
             </Button>
           )}
         </div>
-        <p aria-live="polite" role="status" className={cn("min-h-[16px] text-[11px]", error ? "text-danger-text" : "text-text-3")}>
+        <p aria-live="polite" role="status" className={cn("min-h-[16px] text-xs", error ? "text-danger-text" : "text-text-3")}>
           {error || (procesando ? "Preparando foto…" : "")}
         </p>
       </div>

@@ -72,7 +72,7 @@ describe("white-label: acento", () => {
     expect(resolveAccentSet(DEFAULT_BRANDING.accent)).toEqual({
       accent: "#0a7568",
       hover: "#085f55",
-      soft: "#99f6e4",
+      soft: "#ccfbf1",
       tint: "#f0fdfa",
       text: "#0a7568",
       fg: "#ffffff",

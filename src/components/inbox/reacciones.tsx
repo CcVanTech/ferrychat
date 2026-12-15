@@ -84,7 +84,7 @@ export function FilaReacciones({
         />
       </div>
       {reaccion.bloqueo && (
-        <p data-reaccion-bloqueo className="px-1 pt-1 text-[11.5px] leading-snug text-text-3">
+        <p data-reaccion-bloqueo className="px-1 pt-1 text-xs leading-snug text-text-3">
           {reaccion.bloqueo}
         </p>
       )}
@@ -237,7 +237,7 @@ export function ReaccionesBurbuja({
               {g.emoji}
             </span>
             {g.cuantos > 1 && (
-              <span className="text-[11px] font-medium text-text-2">{g.cuantos}</span>
+              <span className="text-xs font-medium text-text-2">{g.cuantos}</span>
             )}
           </>
         );

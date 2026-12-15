@@ -558,7 +558,7 @@ export function InboxClient({
                   </p>
                   <p
                     className={cn(
-                      "mt-0.5 font-mono text-[10.5px] tracking-[0.04em]",
+                      "mt-0.5 font-mono text-xs tracking-[0.04em]",
                       selected.windowOpen
                         ? "font-medium text-success-text"
                         : selected.humanWindow?.open

@@ -335,7 +335,7 @@ export function ConversationList({
                         : `Ver solo ${CHANNEL_LABEL[ch]}`
                     }
                     className={cn(
-                      "flex items-center gap-1 rounded-full border py-[3px] pl-[5px] pr-2 text-[11.5px] font-medium transition-colors",
+                      "flex items-center gap-1 rounded-full border py-[3px] pl-[5px] pr-2 text-xs font-medium transition-colors",
                       FOCO_SEPARADO,
                       on
                         ? "border-brand bg-brand-veil text-foreground"
@@ -382,7 +382,7 @@ export function ConversationList({
                 <span
                   data-pestana-count={f.id}
                   className={cn(
-                    "font-mono text-[11px] font-medium",
+                    "font-mono text-xs font-medium",
                     f.id === "esperando" && f.count > 0 ? "font-bold text-danger-text" : "text-text-3"
                   )}
                 >
@@ -445,7 +445,7 @@ export function ConversationList({
                       className="h-4 w-4 accent-[var(--accent)]"
                     />
                     <span className="flex-1">Por vencer</span>
-                    <span className="font-mono text-[11px] text-text-3">{venciendo.length}</span>
+                    <span className="font-mono text-xs text-text-3">{venciendo.length}</span>
                   </label>
                 )}
                 {(deAnuncios.length > 0 || soloAnuncios) && (
@@ -457,7 +457,7 @@ export function ConversationList({
                       className="h-4 w-4 accent-[var(--accent)]"
                     />
                     <span className="flex-1">De anuncios</span>
-                    <span className="font-mono text-[11px] text-text-3">{deAnuncios.length}</span>
+                    <span className="font-mono text-xs text-text-3">{deAnuncios.length}</span>
                   </label>
                 )}
                 {stages.length === 0 && venciendo.length === 0 && deAnuncios.length === 0 && nFiltros === 0 && (
@@ -552,7 +552,7 @@ export function ConversationList({
                         </span>
                         <span
                           className={cn(
-                            "flex shrink-0 items-center gap-1 font-mono text-[10.5px] tracking-[0.02em]",
+                            "flex shrink-0 items-center gap-1 font-mono text-xs tracking-[0.02em]",
                             unread ? "font-semibold text-brand-ink" : "text-text-3"
                           )}
                         >
@@ -581,7 +581,7 @@ export function ConversationList({
                           })()}
                         </span>
                         {unread && (
-                          <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-semibold text-brand-fg">
+                          <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-semibold text-brand-fg">
                             {c.unreadCount}
                           </span>
                         )}
@@ -598,7 +598,7 @@ export function ConversationList({
                           // 052 — Pasada la ventana, solo con plantilla: se avisa antes.
                           <span
                             data-vence
-                            className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] font-semibold text-warning-text"
+                            className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-xs font-semibold text-warning-text"
                           >
                             <Clock3 className="h-3 w-3" strokeWidth={1.8} />
                             {etiquetaVence(c.windowRemainingMs)}
@@ -610,7 +610,7 @@ export function ConversationList({
                             data-espera={minutos}
                             title="Espera a una persona desde su primer mensaje sin respuesta"
                             className={cn(
-                              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold",
                               COLOR_NIVEL[nivelDeEspera(minutos)]
                             )}
                           >
@@ -619,7 +619,7 @@ export function ConversationList({
                           </span>
                         ) : (
                           c.handoffAt && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] text-warning-text">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-xs text-warning-text">
                               <UserRound className="h-3 w-3" strokeWidth={1.7} />
                               Atención humana
                             </span>
@@ -627,7 +627,7 @@ export function ConversationList({
                         )}
                         {c.anuncio && (
                           <span
-                            className="inline-flex min-w-0 items-center gap-1 rounded-full border border-info-soft bg-info-tint px-2 py-0.5 text-[11px] text-info-text"
+                            className="inline-flex min-w-0 items-center gap-1 rounded-full border border-info-soft bg-info-tint px-2 py-0.5 text-xs text-info-text"
                             title={titularDeOrigen(c.anuncio.headline, c.anuncio.sourceType)}
                           >
                             <Megaphone className="h-3 w-3 shrink-0" strokeWidth={1.7} />

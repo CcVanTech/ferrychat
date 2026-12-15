@@ -200,13 +200,13 @@ function BarraDeComandos({
                   {r.clase === "pantalla" ? r.item.label : r.conv.contact.name}
                 </span>
                 {r.clase === "conversacion" && r.conv.contact.phone && (
-                  <span className="shrink-0 font-mono text-[11px] text-text-3">{r.conv.contact.phone}</span>
+                  <span className="shrink-0 font-mono text-xs text-text-3">{r.conv.contact.phone}</span>
                 )}
               </div>
             </li>
           ))}
         </ul>
-        <p className="border-t px-3 py-2 text-[11.5px] text-text-3">
+        <p className="border-t px-3 py-2 text-xs text-text-3">
           ↑ ↓ para moverte · Enter para ir · <kbd className="font-mono">?</kbd> para ver los atajos
         </p>
       </div>
@@ -245,7 +245,7 @@ function AyudaAtajos({ onClose }: { onClose: () => void }) {
                     {a.teclas.map((t) => (
                       <kbd
                         key={t}
-                        className="min-w-[1.6rem] rounded-md border border-border-strong bg-subtle px-1.5 py-0.5 text-center font-mono text-[11.5px]"
+                        className="min-w-[1.6rem] rounded-md border border-border-strong bg-subtle px-1.5 py-0.5 text-center font-mono text-xs"
                       >
                         {t}
                       </kbd>

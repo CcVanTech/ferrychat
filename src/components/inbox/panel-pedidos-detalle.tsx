@@ -468,7 +468,7 @@ export function PanelPedidosDetalle({
                 <caption className="sr-only">Artículos del pedido</caption>
                 <colgroup><col /><col className="w-12" /><col className="w-[5.5rem]" /></colgroup>
                 <thead>
-                  <tr className="border-b text-[11px] font-semibold uppercase tracking-wide text-text-2">
+                  <tr className="border-b text-xs font-semibold uppercase tracking-wide text-text-2">
                     <th scope="col" className="px-3 py-2 font-semibold">Artículo</th>
                     <th scope="col" className="px-1 py-2 text-center font-semibold">Cant.</th>
                     <th scope="col" className="px-3 py-2 text-right font-semibold">Importe</th>
@@ -490,7 +490,7 @@ export function PanelPedidosDetalle({
                             />
                             <div className="min-w-0">
                               <p className="truncate text-[13px] font-medium" title={l.name}>{l.name}</p>
-                              <p className="truncate font-mono text-[11px] text-text-3">{l.sku}</p>
+                              <p className="truncate font-mono text-xs text-text-3">{l.sku}</p>
                             </div>
                           </div>
                         </td>

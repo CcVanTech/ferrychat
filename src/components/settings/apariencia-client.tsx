@@ -136,7 +136,7 @@ export function AparienciaClient({
                     <span className="truncate text-[13.5px] font-semibold">{nombre}</span>
                     {activo && <Check className="h-4 w-4 shrink-0 text-brand-ink" strokeWidth={2.2} aria-hidden />}
                   </span>
-                  <span className="block px-1 pb-0.5 text-[11.5px] leading-snug text-text-3">
+                  <span className="block px-1 pb-0.5 text-xs leading-snug text-text-3">
                     {id === "propio" ? "Tus tres colores." : TEMAS[id].descripcion}
                   </span>
                 </button>
@@ -166,7 +166,7 @@ export function AparienciaClient({
                       className="h-9 w-9 cursor-pointer rounded-lg border bg-transparent p-0.5"
                     />
                     {etiqueta}
-                    <span className="font-mono text-[11px] text-text-3">{colores[k]}</span>
+                    <span className="font-mono text-xs text-text-3">{colores[k]}</span>
                   </label>
                 ))}
               </div>
