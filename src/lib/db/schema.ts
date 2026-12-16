@@ -1702,6 +1702,21 @@ export const inventoryCategory = pgTable(
   ]
 );
 
+/** Familias y subfamilias (dos niveles): organizan el catálogo aparte de las categorías. */
+export const inventoryFamily = pgTable(
+  "inventory_family",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    /** NULL = familia; con valor = subfamilia de esa familia. */
+    parentId: text("parent_id"),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("inventory_family_org_idx").on(t.organizationId, t.parentId, t.position)]
+);
+
 /** 080 — Catálogo y pedidos manuales. Cantidad discreta; dinero en unidades menores. */
 export const inventoryItem = pgTable(
   "inventory_item",
@@ -1719,6 +1734,10 @@ export const inventoryItem = pgTable(
     active: boolean("active").notNull().default(true),
     /** 081 — NO ACTION a propósito: borrar una categoría con artículos exige reasignar (ver data-model). */
     categoryId: text("category_id").references(() => inventoryCategory.id),
+    familyId: text("family_id").references(() => inventoryFamily.id, { onDelete: "set null" }),
+    description: text("description"),
+    /** Cuándo se espera reponer (AAAA-MM-DD). */
+    restockDate: text("restock_date"),
     /** 081 — foto del artículo en `media_asset`; borrar el asset deja el artículo sin foto. */
     imageAssetId: text("image_asset_id").references(() => mediaAsset.id, { onDelete: "set null" }),
     /**

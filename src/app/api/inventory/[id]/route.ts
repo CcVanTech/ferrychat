@@ -2,6 +2,7 @@ import { withAuth, apiError, parseBody } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
 import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventario-apariencia";
+import { familiaValida } from "@/server/orders/familias";
 import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { SkuDuplicadoError, deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
@@ -24,6 +25,9 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   });
   if (categoria === "categoria_invalida") return apiError(422, "categoria_invalida", "La categoría no existe");
   if (categoria === "categoria_inactiva") return apiError(422, "categoria_inactiva", "La categoría está desactivada");
+  if (!(await familiaValida(session.organizationId, parsed.data.familyId))) {
+    return apiError(422, "familia_invalida", "La familia no existe");
+  }
   let item;
   try {
     item = await updateInventoryItem({

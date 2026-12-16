@@ -295,6 +295,13 @@
       "when": 1797453173066,
       "tag": "0041_acoustic_firedrake",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797457093743,
+      "tag": "0042_majestic_firestar",
+      "breakpoints": true
     }
   ]
 }

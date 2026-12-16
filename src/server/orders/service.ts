@@ -477,7 +477,7 @@ export class SkuDuplicadoError extends Error {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { name, sku, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
+  const { name, sku, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg, familyId, description, restockDate } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const cambios = {
@@ -491,6 +491,9 @@ export async function updateInventoryItem(input: {
     ...(minimumStock !== undefined && { minimumStock }),
     ...(active !== undefined && { active }),
     ...(categoryId !== undefined && { categoryId }),
+    ...(familyId !== undefined && { familyId }),
+    ...(description !== undefined && { description: description || null }),
+    ...(restockDate !== undefined && { restockDate }),
     updatedAt: new Date(),
   };
   const donde = scoped(
@@ -581,6 +584,8 @@ export async function createInventoryItem(input: {
   organizationId: string; sku: string; name: string; unit: string;
   priceMinor: number; taxRateBps: number | null; stock: number; minimumStock: number;
   categoryId?: string | null;
+  familyId?: string | null;
+  description?: string | null;
   /** 081 (F3b) — apariencia opcional; sin ella valen los predeterminados de la base. */
   icon?: string | null;
   imageFit?: string;

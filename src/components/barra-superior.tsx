@@ -15,6 +15,7 @@ import { cn, initials } from "@/lib/utils";
  * a la cuenta. Solo se ve desde `lg`; en teléfono sigue el cajón lateral.
  */
 import { MenuSaldos } from "./menu-saldos";
+import { AlertasStock } from "./alertas-stock";
 
 export function BarraSuperior({
   branding,
@@ -56,6 +57,7 @@ export function BarraSuperior({
       </nav>
       <div className="flex shrink-0 items-center gap-1">
         <MenuSaldos />
+        <AlertasStock />
         {campana}
         <ThemeToggle initial={apariencia} />
         <Link
