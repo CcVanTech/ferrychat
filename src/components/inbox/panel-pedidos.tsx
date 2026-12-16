@@ -29,8 +29,11 @@ type Vista =
  * panel (así comparte la relectura por eventos); aquí se pide recargarla.
  */
 export function PanelPedidos({
-  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto,
+  vista: vistaFija, onVista, contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto,
 }: {
+  /** Pestaña del panel de la Bandeja (Pedido, Entrega o Cobro). */
+  vista?: "pedido" | "entrega" | "cobro";
+  onVista?: (v: "pedido" | "entrega" | "cobro") => void;
   contactId: string;
   /**
    * Conversación a la que se liga el pedido (Bandeja). Ausente en Pedidos y
@@ -77,6 +80,14 @@ export function PanelPedidos({
     const unico = idAperturaDirecta(pedidos, navegado.current);
     if (unico) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: unico, origen: "lista" } : v));
   }, [cargado, pedidos]);
+
+  // En la Bandeja las pestañas muestran directamente el pedido en curso.
+  useEffect(() => {
+    if (!vistaFija || !cargado || navegado.current) return;
+    const actual = pedidos.find((p) => p.status !== "cancelado" && p.status !== "entregado")
+      ?? pedidos.find((p) => p.status !== "cancelado");
+    if (actual) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: actual.id, origen: "lista" } : v));
+  }, [vistaFija, cargado, pedidos]);
 
   // Petición desde «Pedidos actuales» de Detalles: abrir un pedido (o la lista).
   useEffect(() => {
@@ -203,6 +214,8 @@ export function PanelPedidos({
           key={`${vista.id}-${vista.n ?? 0}`}
           id={vista.id}
           vistaInicial={vista.pestana}
+          vistaFija={vistaFija}
+          onVista={onVista}
           estadoLista={pedidos.find((p) => p.id === vista.id)?.status}
           origen={vista.origen}
           // Volver limpia el origen: «← Pedidos» nunca regresa a un historial ya cerrado.

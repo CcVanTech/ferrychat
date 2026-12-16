@@ -533,3 +533,23 @@
     height: calc(100dvh / var(--escala));
   }
 }
+
+/* FERRYCHAT — los temas «slate» siguen la maqueta aprobada de la Bandeja:
+   una sola letra (sin monoespaciada en horas y rótulos) y sin el cintillo de
+   espera encima de todo (la pestaña «Esperando» sigue en la lista). */
+:root[data-tema^="slate"] .font-mono,
+:root[data-tema^="slate"] .kicker {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+:root[data-tema^="slate"] [data-esperando-cintillo] {
+  display: none;
+}
+/* El hilo lleva el gris de la maqueta; la zona de escribir queda blanca. */
+:root[data-tema^="slate"] .thread-bg.tarjeta,
+:root[data-tema^="slate"] .thread-bg {
+  background-color: var(--chat-bg);
+}
+:root[data-tema^="slate"] .thread-bg > :not(:first-child) {
+  background-color: var(--bg);
+}

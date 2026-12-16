@@ -109,7 +109,7 @@ export function ResultsClient({
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-6">
         <SalesSection {...sales} currency={currency} />
         <AdsSection {...ads} />
-        <BotSection {...bot} agenda={agenda} />
+        <div data-ia><BotSection {...bot} agenda={agenda} /></div>
         <HygieneSection {...hygiene} currency={currency} />
       </div>
     </div>

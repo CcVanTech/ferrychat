@@ -1,3 +1,4 @@
+import { agentEnabled } from "@/server/agent-flag";
 import { redirect } from "next/navigation";
 import { OnboardingClient } from "@/components/onboarding/onboarding-client";
 import { getSessionOrNull } from "@/lib/auth/session";
@@ -13,6 +14,7 @@ export const dynamic = "force-dynamic";
  * a WhatsApp, vuelve por el menú y ve su avance sin recargar nada a mano.
  */
 export default async function OnboardingPage() {
+  if (!agentEnabled()) redirect("/inbox");
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
   if (!canConfigure(session.role)) redirect("/inbox");

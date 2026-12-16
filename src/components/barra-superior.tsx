@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, LogOut, Settings } from "lucide-react";
-import { BrandLogo } from "@/components/brand-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { Branding } from "@/lib/branding";
 import { barraNav, isNavActive, SETTINGS_ITEM, type NavGroup, type NavItem } from "@/lib/nav";
@@ -48,7 +47,7 @@ export function BarraSuperior({
 
   return (
     <header className="hidden h-14 shrink-0 items-center gap-2 border-b bg-background px-4 text-foreground lg:flex">
-      <BrandLogo branding={branding} className="mr-2 shrink-0" />
+      <span className="mr-3 shrink-0 text-[17px] font-extrabold uppercase tracking-tight text-brand-ink">{branding.name}</span>
       <nav aria-label="Secciones" className="flex min-w-0 flex-1 items-center gap-1">
         {principales.map((item) => (
           <Pestana key={item.href} item={item} activa={isNavActive(pathname, item.href)} unread={unread} />

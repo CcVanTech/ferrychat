@@ -10,6 +10,7 @@ import { resumenDeCobro, type MetodoCobro, type ResumenCobro } from "@/lib/cobro
 import { PanelCobro, type AbonoDto } from "./panel-pedidos-cobro";
 import { DireccionesCliente, leerExtra, type ExtraContacto } from "./direcciones-cliente";
 import { RecordatorioCobro } from "./recordatorio-cobro";
+import { ResumenPedido } from "./resumen-pedido";
 import { refrescarSaldos } from "@/components/use-saldos";
 import { alertaDeSaldo } from "@/lib/saldos";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
@@ -69,8 +70,11 @@ const MENSAJE_PATCH: Record<string, string> = {
 };
 
 export function PanelPedidosDetalle({
-  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, vistaInicial,
+  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, vistaInicial, vistaFija, onVista,
 }: {
+  /** En la Bandeja las pestañas Pedido/Entrega/Cobro las pone el panel. */
+  vistaFija?: Vista;
+  onVista?: (v: Vista) => void;
   id: string;
   /** Pestaña con la que abre (p. ej. Cobro desde «Registrar abono»). */
   vistaInicial?: Vista;
@@ -98,7 +102,9 @@ export function PanelPedidosDetalle({
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
   // Vistas del pedido, como la maqueta de la Bandeja: Pedido, Entrega y Cobro.
-  const [vista, setVista] = useState<Vista>(vistaInicial ?? "pedido");
+  const [vistaPropia, setVistaPropia] = useState<Vista>(vistaInicial ?? "pedido");
+  const vista = vistaFija ?? vistaPropia;
+  const setVista = (v: Vista) => { setVistaPropia(v); onVista?.(v); };
   const pestanasRef = useRef(new Map<Vista, HTMLButtonElement>());
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
@@ -451,7 +457,24 @@ export function PanelPedidosDetalle({
 
   // Dos filas: la navegación («← Volver a la lista») y, debajo, el folio completo
   // con su botón de copiar. Cancelar vive en el menú ⋮ del panel.
-  const cabecera = (
+  const cabecera = vistaFija ? (
+    <div className="border-b px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-0 truncate text-sm font-bold focus:outline-none">Pedido {folio}</h3>
+        {detalle && <ChipEstadoPedido status={detalle.order.status} />}
+      </div>
+      <div className="mt-1 flex items-center justify-between gap-2">
+        {detalle && detalle.order.status !== "cancelado" && (
+          <p className="text-xs text-text-2">
+            {PASOS.map((p, i) => (
+              <span key={p.id}>{i > 0 && " → "}<span className={p.id === detalle.order.status ? "font-bold text-foreground" : undefined}>{p.etiqueta}</span></span>
+            ))}
+          </p>
+        )}
+        <button type="button" onClick={onVolver} className="ml-auto shrink-0 text-xs font-semibold text-brand-ink underline underline-offset-2">Ver todos</button>
+      </div>
+    </div>
+  ) : (
     <div className="border-b px-2 pb-2 pt-1">
       <button
         type="button"
@@ -505,14 +528,14 @@ export function PanelPedidosDetalle({
           (Total + acción) queda fijo abajo, como en la maqueta. */}
       <div className="shrink-0">
         {cabecera}
-        <section aria-labelledby="ped-estado" className="border-b px-4 pb-6 pt-4">
+        <section aria-labelledby="ped-estado" hidden={Boolean(vistaFija)} className="border-b px-4 pb-6 pt-4">
           <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
           {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
           {estado === "cancelado"
             ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
             : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
-        <div role="tablist" aria-label="Vistas del pedido" className="flex border-b">
+        <div role="tablist" aria-label="Vistas del pedido" hidden={Boolean(vistaFija)} className={cn(!vistaFija && "flex", "border-b")}>
           {VISTAS.map((v, i) => (
             <button
               key={v.id}
@@ -563,7 +586,18 @@ export function PanelPedidosDetalle({
               <span className="inline-flex items-center gap-1 text-xs text-text-3"><Lock className="h-3 w-3" aria-hidden /> Solo lectura</span>
             )}
           </div>
-          {vistaDeArticulos(estado) === "tabla" && (
+          {vistaFija && vistaDeArticulos(estado) === "tabla" && (
+            <ResumenPedido
+              lineas={detalle.lines.map((l) => ({ ...l, total: totalDeLinea(l, estado) }))}
+              totalMinor={totales.totalMinor}
+              ivaMinor={detalle.order.taxMinor}
+              cobro={cobro}
+              conCobro={estado !== "borrador"}
+              recordatorio={detalle.order.paymentReminderAt ?? null}
+              dinero={(c) => dinero(c) ?? ""}
+            />
+          )}
+          {!vistaFija && vistaDeArticulos(estado) === "tabla" && (
             <div className="mt-2 overflow-hidden rounded-2xl border bg-card">
               <table className="w-full table-fixed border-collapse text-left">
                 <caption className="sr-only">Artículos del pedido</caption>

@@ -576,13 +576,13 @@ export function InboxClient({
                   size="md"
                 />
                 <div className="min-w-0">
-                  <p className="flex min-w-0 items-center gap-1.5 text-[15px] font-bold leading-tight tracking-tight lg:text-[18px] lg:font-semibold">
+                  <p className="flex min-w-0 items-center gap-1.5 text-[15px] font-bold leading-tight tracking-tight lg:text-base">
                     {multiChannel && <ChannelBadge channel={selected.channel} />}
                     <span className="truncate">{selected.contact.name}</span>
                   </p>
                   <p
                     className={cn(
-                      "mt-0.5 font-mono text-xs tracking-[0.04em]",
+                      "mt-0.5 text-xs",
                       selected.windowOpen
                         ? "font-medium text-success-text"
                         : selected.humanWindow?.open
@@ -591,7 +591,7 @@ export function InboxClient({
                     )}
                   >
                     {selected.windowOpen
-                      ? "ventana abierta"
+                      ? [selected.contact.phone && formatPhone(selected.contact.phone), "ventana 24 h abierta"].filter(Boolean).join(" · ")
                       : selected.humanWindow?.open
                         ? // 024: pasadas 24 h en Instagram o Messenger solo
                           // contesta una persona. No se llama «atención

@@ -1,3 +1,5 @@
+// La guía de inicio pertenece al agente: se prueba con su bandera encendida.
+process.env.AGENTE = "on";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**

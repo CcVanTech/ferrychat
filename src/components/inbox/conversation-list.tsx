@@ -296,9 +296,9 @@ export function ConversationList({
   return (
     // 061 · D3 — El buscador en cápsula, aparte y arriba; debajo, la lista en
     // su tarjeta. En el teléfono va igual, sin el marco alrededor.
-    <div className="flex h-full flex-col bg-background lg:gap-[var(--hueco)] lg:bg-transparent">
-      <div className="px-4 pt-3 lg:p-0">
-        <div className="flex items-center gap-2 rounded-full border border-border-strong bg-chip px-3.5 py-[7px] shadow-sm transition-[border-color,box-shadow] focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft lg:tarjeta lg:rounded-full lg:border-transparent lg:px-4 lg:py-3">
+    <div className="flex h-full flex-col bg-background lg:tarjeta lg:overflow-hidden">
+      <div className="p-3 pb-2">
+        <div className="flex items-center gap-2 rounded-lg border border-border-strong bg-chip px-3 py-2 transition-[border-color,box-shadow] focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft">
           <Search className="h-4 w-4 shrink-0 text-text-3" strokeWidth={1.7} />
           <input
             ref={inputRef}
@@ -319,11 +319,10 @@ export function ConversationList({
           )}
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col bg-background lg:tarjeta lg:overflow-hidden">
-      <header className="border-b px-4 pb-3 pt-3.5">
+      <div className="flex min-h-0 flex-1 flex-col">
+      <header className={cn("px-3", multiChannel ? "pb-2" : "sr-only")}>
         <div className="flex items-center gap-2">
-          <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
-          <span className="font-mono text-[12px] text-text-3">{conversations.length}</span>
+          <h2 className="sr-only">Bandeja</h2>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
               {channels.map((ch) => {
@@ -363,11 +362,11 @@ export function ConversationList({
       {/* 052 (enmienda) — «Todas | No leídas» y un solo botón «Filtrar»: la
           etapa, «Por vencer» y «De anuncios» viven en su menú, y lo elegido
           se ve abajo como etiquetas que se quitan con ✕. */}
-      <div className="border-b px-4">
+      <div className="border-b px-3 pb-2">
         {/* 077 — Con «Esperando» son tres pestañas: más juntas, y «Filtrar»
             queda en su icono para que quepa en el celular. */}
         <div className="flex items-center gap-2">
-          <div role="tablist" aria-label="Qué conversaciones ver" className="flex min-w-0 items-center gap-3">
+          <div role="tablist" aria-label="Qué conversaciones ver" className="flex min-w-0 items-center gap-1.5">
             {pestanas.map((f) => (
               <button
                 key={f.id}
@@ -375,11 +374,11 @@ export function ConversationList({
                 aria-selected={filter === f.id}
                 onClick={() => setFilter(f.id)}
                 className={cn(
-                  "-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[13px] font-semibold transition-colors",
+                  "flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[12px] font-semibold transition-colors",
                   FOCO_SEPARADO,
                   filter === f.id
-                    ? "border-brand text-foreground"
-                    : "border-transparent text-text-3 hover:text-foreground"
+                    ? "border-brand bg-[var(--bg-active)] text-brand-ink"
+                    : "border-border-strong text-text-2 hover:bg-subtle"
                 )}
               >
                 {f.label}
@@ -631,7 +630,7 @@ export function ConversationList({
                           </span>
                         ) : (
                           c.handoffAt && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-xs text-warning-text">
+                            <span data-ia className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-xs text-warning-text">
                               <UserRound className="h-3 w-3" strokeWidth={1.7} />
                               Atención humana
                             </span>

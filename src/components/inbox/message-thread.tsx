@@ -361,7 +361,7 @@ function EventoHilo({ evento }: { evento: EventoHiloDto }) {
           ? Bot
           : UserRoundCheck;
   return (
-    <div data-evento-id={evento.id} className="my-2 flex justify-center px-2">
+    <div data-evento-id={evento.id} data-ia={/\bIA\b|agente/i.test(evento.texto) || undefined} className="my-2 flex justify-center px-2">
       <span className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-border bg-background/80 px-3 py-1 text-center text-xs text-text-2 shadow-sm">
         <Icono className="h-3.5 w-3.5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
         <span className="min-w-0 break-words">{evento.texto}</span>
@@ -686,6 +686,7 @@ export function MessageThread({
                 <span className="float-right ml-2 mt-1 flex items-center gap-1">
                   {m.aiGenerated && (
                     <span
+                      data-ia
                       className="inline-flex items-center gap-0.5 text-xs font-medium text-brand-ink"
                       title="Respuesta generada por IA"
                     >

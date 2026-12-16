@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { isMockEnabled } from "@/lib/env";
+import { isSimulatedWhatsApp } from "@/server/simulado";
+import { agentEnabled, CSS_SIN_AGENTE } from "@/server/agent-flag";
 import { cookies, headers } from "next/headers";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { leerSesion } from "@/lib/auth/leer-sesion";
@@ -28,7 +29,8 @@ export default async function AppLayout({
   // El agente encendido y sin con qué pensar se ve desde fuera igual que un
   // bot roto. Se resuelve en el servidor y en el layout para que se vea desde
   // CUALQUIER pantalla, no solo desde el panel de un contacto (#85).
-  const aviso = await avisoIaDe(session.organizationId);
+  const agente = agentEnabled();
+  const aviso = agente ? await avisoIaDe(session.organizationId) : null;
   // 077 — Qué ve esta persona de «Esperando» (cintillo, aviso, sonido) se
   // resuelve aquí para que el primer pintado ya lo sepa. Vive en su cookie,
   // como la apariencia; sin ella, lo de siempre: cintillo y aviso con sonido.
@@ -50,11 +52,12 @@ export default async function AppLayout({
       agenda={agendaEnabled()}
       pedidos={pedidosEnabled()}
       kicker={navKicker([...enabledChannels()])}
-      aviso={<AvisoIaBanner aviso={aviso} />}
+      aviso={aviso ? <AvisoIaBanner aviso={aviso} /> : null}
       esperando={{ userId: session.userId, ...avisoEsperando }}
     >
-      {isMockEnabled() && (
-        <p className="pointer-events-none fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-full border border-warning-soft bg-warning-tint px-3 py-0.5 text-xs font-semibold text-warning-text">
+      {!agente && <style>{CSS_SIN_AGENTE}</style>}
+      {isSimulatedWhatsApp() && (
+        <p className="pointer-events-none fixed bottom-0 right-2 z-50 text-[11px] font-semibold text-warning-text">
           Modo de prueba: nada se envía a WhatsApp
         </p>
       )}
