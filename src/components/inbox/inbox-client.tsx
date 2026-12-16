@@ -626,8 +626,9 @@ export function InboxClient({
               acciones={
                 <AccionesVenta
                   onOfrecer={pedidos && !selected.isTest ? () => pedirAlPanel(null) : undefined}
-                  onPedirDatos={() => sugerir(TEXTO_PEDIR_DATOS)}
-                  onRapidas={() => sugerir("/")}
+                  // Con la ventana cerrada no hay caja donde escribir: no se ofrecen.
+                  onPedirDatos={selected.windowOpen || selected.humanWindow?.open ? () => sugerir(TEXTO_PEDIR_DATOS) : undefined}
+                  onRapidas={selected.windowOpen || selected.humanWindow?.open ? () => sugerir("/") : undefined}
                 />
               }
               // 028: uno por conversación. Sin la llave, el borrador, el adjunto

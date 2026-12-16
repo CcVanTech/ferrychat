@@ -11,14 +11,19 @@ const BOTON =
 /** Accesos de venta encima de la caja de respuesta. Nada se envía solo. */
 export function AccionesVenta({
   onOfrecer, onPedirDatos, onRapidas,
-}: { onOfrecer?: () => void; onPedirDatos: () => void; onRapidas: () => void }) {
+}: { onOfrecer?: () => void; onPedirDatos?: () => void; onRapidas?: () => void }) {
+  if (!onOfrecer && !onPedirDatos && !onRapidas) return null;
   return (
     <div role="group" aria-label="Acciones de venta" className="flex shrink-0 flex-wrap gap-2 border-t px-4 pt-2">
       {onOfrecer && (
         <button type="button" className={BOTON} onClick={onOfrecer}><Plus className="h-4 w-4" aria-hidden />Ofrecer producto</button>
       )}
-      <button type="button" className={BOTON} onClick={onPedirDatos}><MapPin className="h-4 w-4" aria-hidden />Pedir datos de entrega</button>
-      <button type="button" className={BOTON} onClick={onRapidas}><Zap className="h-4 w-4" aria-hidden />Respuestas rápidas</button>
+      {onPedirDatos && (
+        <button type="button" className={BOTON} onClick={onPedirDatos}><MapPin className="h-4 w-4" aria-hidden />Pedir datos de entrega</button>
+      )}
+      {onRapidas && (
+        <button type="button" className={BOTON} onClick={onRapidas}><Zap className="h-4 w-4" aria-hidden />Respuestas rápidas</button>
+      )}
     </div>
   );
 }
