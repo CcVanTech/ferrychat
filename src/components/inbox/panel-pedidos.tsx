@@ -19,7 +19,7 @@ const CLAVE_FILTROS = "panel-pedidos-filtros";
 
 type Vista =
   | { tipo: "lista" }
-  | { tipo: "detalle"; id: string; origen: "lista" | "historial" }
+  | { tipo: "detalle"; id: string; origen: "lista" | "historial"; pestana?: "cobro"; n?: number }
   | { tipo: "historial" }
   | { tipo: "nuevo" };
 
@@ -42,7 +42,7 @@ export function PanelPedidos({
   /** false en una conversación de prueba: no se ofrece «Nuevo pedido». */
   puedeCrear?: boolean;
   /** Pide abrir un pedido (`id`) o la lista (`id: null`); `n` crece con cada petición. */
-  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null;
+  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null;
   /** Registro del pedido abierto para el menú ⋮ del panel (null al cerrarse o dejar de ser cancelable). */
   onPedidoAbierto?: (r: RegistroPedidoAbierto | null) => void;
   pedidos: PedidoPanelDto[];
@@ -87,7 +87,10 @@ export function PanelPedidos({
     setVista(
       solicitud.nuevo && puedeCrear ? { tipo: "nuevo" }
       : solicitud.historial ? { tipo: "historial" }
-      : solicitud.id ? { tipo: "detalle", id: solicitud.id, origen: "lista" }
+      : solicitud.id ? {
+          tipo: "detalle", id: solicitud.id, origen: "lista",
+          ...(solicitud.cobro ? { pestana: "cobro" as const, n: solicitud.n } : {}),
+        }
       : { tipo: "lista" }
     );
   }, [solicitud, puedeCrear]);
@@ -197,8 +200,9 @@ export function PanelPedidos({
       )}
       {vista.tipo === "detalle" && (
         <PanelPedidosDetalle
-          key={vista.id}
+          key={`${vista.id}-${vista.n ?? 0}`}
           id={vista.id}
+          vistaInicial={vista.pestana}
           estadoLista={pedidos.find((p) => p.id === vista.id)?.status}
           origen={vista.origen}
           // Volver limpia el origen: «← Pedidos» nunca regresa a un historial ya cerrado.

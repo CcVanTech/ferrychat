@@ -288,6 +288,13 @@
       "when": 1797357888307,
       "tag": "0040_hard_black_tarantula",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797453173066,
+      "tag": "0041_acoustic_firedrake",
+      "breakpoints": true
     }
   ]
 }

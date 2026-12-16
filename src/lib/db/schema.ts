@@ -146,6 +146,8 @@ export const contact = pgTable(
     /** Business-Scoped User ID si se conoce (003). */
     waUserId: text("wa_user_id"),
     name: text("name").notNull(),
+    /** De qué red social llegó (la elige quien atiende). */
+    origin: text("origin", { enum: ["instagram", "facebook", "tiktok", "whatsapp", "otro"] }),
     /**
      * Quién puso este nombre.
      *
@@ -1772,6 +1774,9 @@ export const customerOrder = pgTable(
     /** «retiro» (en tienda) o «domicilio»; el domicilio exige dirección. */
     deliveryType: text("delivery_type", { enum: ["retiro", "domicilio"] }).notNull().default("retiro"),
     note: text("note"),
+    /** Recordatorio interno de cobro; no envía nada. */
+    paymentReminderAt: timestamp("payment_reminder_at"),
+    paymentReminderNote: text("payment_reminder_note"),
     currency: text("currency").notNull(),
     subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull().default(0),
     taxMinor: bigint("tax_minor", { mode: "number" }).notNull().default(0),
@@ -1894,4 +1899,22 @@ export const orderPayment = pgTable(
     check("order_payment_amount_positive", sql`${t.amountMinor} > 0`),
     check("order_payment_method_check", sql`${t.method} IN ('efectivo', 'transferencia', 'tarjeta')`),
   ]
+);
+
+export const contactAddress = pgTable(
+  "contact_address",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    contactId: text("contact_id").notNull().references(() => contact.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    street: text("street").notNull(),
+    crossStreet: text("cross_street"),
+    houseNumber: text("house_number"),
+    sector: text("sector"),
+    city: text("city").notNull(),
+    reference: text("reference"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("contact_address_org_contact_idx").on(t.organizationId, t.contactId)]
 );

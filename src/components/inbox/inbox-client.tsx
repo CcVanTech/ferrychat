@@ -28,6 +28,8 @@ import {
 import { citaDe, PEDIR_EN_TEXTO } from "./helpers";
 import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-compartida";
 import { ContactPanel } from "./contact-panel";
+import { FranjaSaldo } from "./aviso-saldo";
+import { AccionesVenta, TEXTO_PEDIR_DATOS } from "./acciones-venta";
 
 /**
  * Texto que ya salió del compositor pero cuyo POST todavía viaja. Existe solo
@@ -80,7 +82,11 @@ export function InboxClient({
     conversationId: string;
     text: string;
     nonce: number;
+    /** Se añade a lo ya escrito en vez de reemplazarlo. */
+    sumar?: boolean;
   } | null>(null);
+  // Petición al panel: abrir el cobro de un pedido (`orderId`) o uno nuevo (null).
+  const [abrirPedido, setAbrirPedido] = useState<{ conversationId: string; n: number; orderId: string | null } | null>(null);
   // Arranca cerrado: en pantallas angostas el panel de detalles es un cajón
   // ENCIMA del hilo, así que abrirlo por defecto taparía la conversación. El
   // efecto de abajo lo abre solo si de veras hay tres columnas de ancho.
@@ -207,6 +213,24 @@ export function InboxClient({
       setReplyTo(null);
     }
   }, []);
+
+  /** Escribe en la caja sin enviar: la persona revisa y manda. */
+  const sugerir = useCallback((text: string) => {
+    const id = selectedIdRef.current;
+    if (id) setDraft((d) => ({ conversationId: id, text, sumar: true, nonce: (d?.nonce ?? 0) + 1 }));
+  }, []);
+  useEffect(() => {
+    const alPedir = () => sugerir(TEXTO_PEDIR_DATOS);
+    window.addEventListener("ferrychat:pedir-datos", alPedir);
+    return () => window.removeEventListener("ferrychat:pedir-datos", alPedir);
+  }, [sugerir]);
+
+  function pedirAlPanel(orderId: string | null) {
+    const conversationId = selectedIdRef.current;
+    if (!conversationId) return;
+    togglePanel(true);
+    setAbrirPedido((a) => ({ conversationId, orderId, n: (a?.n ?? 0) + 1 }));
+  }
 
   // Enlace directo desde Contactos/Pipeline: /inbox?contact=<id>
   const searchParams = useSearchParams();
@@ -595,7 +619,17 @@ export function InboxClient({
                 </button>
               )}
             </header>
+            {pedidos && (
+              <FranjaSaldo contactId={selected.contact.id} onAbonar={(orderId) => pedirAlPanel(orderId)} />
+            )}
             <Composer
+              acciones={
+                <AccionesVenta
+                  onOfrecer={pedidos && !selected.isTest ? () => pedirAlPanel(null) : undefined}
+                  onPedirDatos={() => sugerir(TEXTO_PEDIR_DATOS)}
+                  onRapidas={() => sugerir("/")}
+                />
+              }
               // 028: uno por conversación. Sin la llave, el borrador, el adjunto
               // elegido y el panel abierto pasaban a la siguiente conversación.
               // 043: el hilo va dentro (la zona donde se suelta una imagen es
@@ -716,6 +750,7 @@ export function InboxClient({
               conversation={selected}
               refreshKey={detailRev}
               pedidos={pedidos}
+              abrir={abrirPedido?.conversationId === selected.id ? abrirPedido : null}
               onPatchConversation={patchConversation}
               onDeleteConversation={canDelete ? deleteConversation : undefined}
               onClose={() => togglePanel(false)}

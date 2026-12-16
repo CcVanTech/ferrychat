@@ -15,6 +15,8 @@ import { cn, initials } from "@/lib/utils";
  * cada día como pestañas y «Más» con el resto. Ajustes es el engranaje, junto
  * a la cuenta. Solo se ve desde `lg`; en teléfono sigue el cajón lateral.
  */
+import { MenuSaldos } from "./menu-saldos";
+
 export function BarraSuperior({
   branding,
   groups,
@@ -54,6 +56,7 @@ export function BarraSuperior({
         {mas.length > 0 && <MenuMas items={mas} pathname={pathname} activo={masActivo} />}
       </nav>
       <div className="flex shrink-0 items-center gap-1">
+        <MenuSaldos />
         {campana}
         <ThemeToggle initial={apariencia} />
         <Link

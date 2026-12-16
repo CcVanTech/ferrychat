@@ -22,6 +22,9 @@ import { hayDialogoAbierto } from "@/components/atajos-globales";
 import { etiquetaVence, porVencer } from "@/lib/filtros-bandeja";
 import { fijadosPrimero } from "@/lib/fijados";
 import { PinMark, PinRowButton } from "./pin-toggle";
+import { useSaldos } from "@/components/use-saldos";
+import { saldoDeContacto } from "@/lib/saldos";
+import { formatMoneyCents } from "@/lib/money";
 import { ResultadosMensajes, TituloSeccion } from "./resultados-mensajes";
 import { buscaEnMensajes } from "@/lib/busqueda-mensajes";
 import {
@@ -135,6 +138,7 @@ export function ConversationList({
   const [filter, setFilter] = useState<"all" | "unread" | "esperando">("all");
   // Los minutos de espera avanzan solos; no se pide nada al servidor.
   const ahora = useReloj();
+  const saldos = useSaldos();
   const [soloPorVencer, setSoloPorVencer] = useState(false);
   const [soloAnuncios, setSoloAnuncios] = useState(false);
   const [menuFiltros, setMenuFiltros] = useState(false);
@@ -586,7 +590,15 @@ export function ConversationList({
                           </span>
                         )}
                       </span>
-                      <span className="mt-1.5 flex items-center gap-1.5">
+                      <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {(() => {
+                          const debe = saldoDeContacto(saldos, c.contact.id);
+                          return debe && (
+                            <span className="inline-flex items-center rounded-full border border-danger-soft bg-danger-tint px-2 py-0.5 text-xs font-semibold text-danger-text">
+                              Debe {formatMoneyCents(debe.saldoMinor, debe.currency)}
+                            </span>
+                          );
+                        })()}
                         {c.stageName && (
                           <StatusChip
                             puntoColor={STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK}

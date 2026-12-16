@@ -46,6 +46,7 @@ import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { resumenNotas } from "@/lib/resumen-panel";
+import { FichaCliente } from "./ficha-cliente";
 import { PanelPedidos } from "./panel-pedidos";
 import { PedidosActuales } from "./pedidos-actuales";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
@@ -77,6 +78,7 @@ export function ContactPanel({
   conversation,
   refreshKey = 0,
   pedidos = false,
+  abrir = null,
   onPatchConversation,
   onDeleteConversation,
   onClose,
@@ -85,6 +87,8 @@ export function ContactPanel({
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
   pedidos?: boolean;
+  /** Petición desde el hilo: abrir el cobro de un pedido o armar uno nuevo. */
+  abrir?: { n: number; orderId: string | null } | null;
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
@@ -117,7 +121,7 @@ export function ContactPanel({
   const [pestana, setPestana] = useState<PestanaPanel>("detalles");
 const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>(null);
   // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
-  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null>(null);
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null>(null);
 
   // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
   useEffect(() => {
@@ -129,6 +133,17 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   }
 
   const contactId = conversation.contact.id;
+
+  useEffect(() => {
+    if (!abrir) return;
+    elegirPestana("pedidos");
+    setSolicitud((s) => ({
+      id: abrir.orderId, n: (s?.n ?? 0) + 1,
+      nuevo: abrir.orderId === null, cobro: abrir.orderId !== null,
+    }));
+    // Solo una petición nueva (otro `n`) vuelve a abrir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrir?.n]);
   const orders = ordersState?.contactId === contactId ? ordersState.list : [];
   const moneda = ordersState?.contactId === contactId ? ordersState.currency : null;
 
@@ -471,6 +486,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </div>
           )}
         </section>
+
+        <FichaCliente contactId={contactId} pedidos={pedidos ? orders : null} />
 
         {/* 080 — Pedidos en curso y resumen, entre la IA y la etapa. */}
         {pedidos && (

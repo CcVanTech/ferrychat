@@ -54,12 +54,15 @@ export function Composer({
   children,
   onNota,
   draft = null,
+  acciones,
 }: {
+  /** Accesos de venta encima de la caja (Ofrecer producto, datos de entrega…). */
+  acciones?: React.ReactNode;
   /**
    * 074 — Texto sugerido que se escribe en la caja (no se envía): la persona
    * lo revisa y lo manda. `nonce` permite pedir el mismo texto otra vez.
    */
-  draft?: { text: string; nonce: number } | null;
+  draft?: { text: string; nonce: number; sumar?: boolean } | null;
   conversation: ConversationDto;
   onSend: (text: string, replyTo: MessageDto | null) => Promise<string | null>;
   onSent: () => void;
@@ -152,13 +155,15 @@ export function Composer({
   useEffect(() => {
     if (!draft) return;
     setModo("responder");
-    setText(draft.text);
+    const previo = taRef.current?.value ?? "";
+    const nuevo = draft.sumar && previo.trim() ? `${previo.trimEnd()} ${draft.text}` : draft.text;
+    setText(nuevo);
     setError(null);
     requestAnimationFrame(() => {
       const el = taRef.current;
       if (!el) return;
       el.focus();
-      el.setSelectionRange(draft.text.length, draft.text.length);
+      el.setSelectionRange(nuevo.length, nuevo.length);
       autogrow();
     });
     // Solo cuando llega una sugerencia nueva (`nonce`), no en cada render.
@@ -356,6 +361,7 @@ export function Composer({
         }}
       >
         {children}
+        {acciones}
         {content}
         {conError && error && (
           <p role="alert" className="bg-background px-[18px] pb-3 text-xs text-destructive">

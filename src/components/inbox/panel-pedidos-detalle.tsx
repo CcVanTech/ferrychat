@@ -8,6 +8,10 @@ import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { resumenDeCobro, type MetodoCobro, type ResumenCobro } from "@/lib/cobro";
 import { PanelCobro, type AbonoDto } from "./panel-pedidos-cobro";
+import { DireccionesCliente, leerExtra, type ExtraContacto } from "./direcciones-cliente";
+import { RecordatorioCobro } from "./recordatorio-cobro";
+import { refrescarSaldos } from "@/components/use-saldos";
+import { alertaDeSaldo } from "@/lib/saldos";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { Button } from "@/components/ui/button";
@@ -34,6 +38,7 @@ type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string;
   subtotalMinor: number; taxMinor: number; totalMinor: number;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
+  contactId: string; paymentReminderAt?: string | null; paymentReminderNote?: string | null;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
@@ -64,9 +69,11 @@ const MENSAJE_PATCH: Record<string, string> = {
 };
 
 export function PanelPedidosDetalle({
-  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu,
+  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, vistaInicial,
 }: {
   id: string;
+  /** Pestaña con la que abre (p. ej. Cobro desde «Registrar abono»). */
+  vistaInicial?: Vista;
   /** Estado del pedido según la lista: si cambia fuera, se relee el detalle. */
   estadoLista: string | undefined;
   origen: "lista" | "historial";
@@ -91,7 +98,7 @@ export function PanelPedidosDetalle({
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
   // Vistas del pedido, como la maqueta de la Bandeja: Pedido, Entrega y Cobro.
-  const [vista, setVista] = useState<Vista>("pedido");
+  const [vista, setVista] = useState<Vista>(vistaInicial ?? "pedido");
   const pestanasRef = useRef(new Map<Vista, HTMLButtonElement>());
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
@@ -150,7 +157,15 @@ export function PanelPedidosDetalle({
     setDireccion(detalle.order.deliveryAddress ?? "");
     setNota(detalle.order.note ?? "");
     setTipoLocal(null);
+    // Cualquier cambio del pedido puede mover la alerta de saldo.
+    void refrescarSaldos();
   }, [detalle]);
+
+  const contactoDelPedido = detalle?.order.contactId;
+  const [extra, setExtra] = useState<ExtraContacto | null>(null);
+  useEffect(() => {
+    if (contactoDelPedido) void leerExtra(contactoDelPedido).then(setExtra);
+  }, [contactoDelPedido]);
 
   const estado = detalle?.order.status;
   const esBorrador = estado === "borrador";
@@ -338,6 +353,15 @@ export function PanelPedidosDetalle({
     return null;
   }
 
+  async function guardarRecordatorio(at: string | null, note: string | null): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/recordatorio`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ at, note }),
+    }).catch(() => null);
+    if (!r?.ok) return "No se pudo guardar el recordatorio.";
+    await aplicarRespuesta(r, false);
+    return null;
+  }
+
   async function transicionar(accion: AccionPedido) {
     setOcupado(true); setError(""); setAccionEnCurso(accion);
     const r = accion === "confirmar"
@@ -464,6 +488,7 @@ export function PanelPedidosDetalle({
   }
 
   const cobro = detalle.cobro ?? resumenDeCobro(detalle.order.totalMinor, detalle.payments ?? []);
+  const debe = alertaDeSaldo(detalle.order.status, cobro.saldoMinor);
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
@@ -513,6 +538,9 @@ export function PanelPedidosDetalle({
               )}
             >
               {v.etiqueta}
+              {v.id === "cobro" && debe && (
+                <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-danger align-middle"><span className="sr-only">: falta cobrar</span></span>
+              )}
             </button>
           ))}
         </div>
@@ -520,6 +548,13 @@ export function PanelPedidosDetalle({
       {/* Maqueta: ≈24 px bajo la pista + ≈32 px antes de «Artículos» (≈60 visuales). */}
       <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
+
+        {debe && vista === "pedido" && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-danger-soft bg-danger-tint px-3 py-2">
+            <p className="text-[13px] font-semibold text-danger-text">Falta cobrar {dinero(cobro.saldoMinor)}</p>
+            <Button variant="outline" className="h-9 shrink-0 px-3" onClick={() => setVista("cobro")}>Registrar abono</Button>
+          </div>
+        )}
 
         <section id="ped-vista-pedido" role="tabpanel" aria-labelledby="ped-tab-pedido" hidden={vista !== "pedido"}>
           <div className="flex items-center justify-between">
@@ -661,6 +696,15 @@ export function PanelPedidosDetalle({
             ) : (
               <>
                 {tipo === "domicilio" && (
+                  <Button type="button" variant="outline" className="h-9 px-3" onClick={() => window.dispatchEvent(new CustomEvent("ferrychat:pedir-datos"))}>
+                    Pedir datos al cliente
+                  </Button>
+                )}
+                {tipo === "domicilio" && extra && (
+                  <DireccionesCliente contactId={detalle.order.contactId} direcciones={extra.addresses}
+                    onGuardada={setExtra} onElegir={setDireccion} actual={direccion} />
+                )}
+                {tipo === "domicilio" && (
                   <label className="block text-xs font-semibold text-text-2">
                     Dirección de entrega
                     <Textarea id={`ped-dir-${id}`} rows={2} maxLength={1000} className="mt-1 text-sm" value={direccion} onChange={(e) => setDireccion(e.target.value)} />
@@ -706,6 +750,11 @@ export function PanelPedidosDetalle({
         </SeccionPlegable>
         </div>
         <div id="ped-vista-cobro" role="tabpanel" aria-labelledby="ped-tab-cobro" hidden={vista !== "cobro"}>
+          <dl aria-label="Detalle del total" className="mb-4 space-y-1 text-[13px]">
+            <div className="flex justify-between"><dt className="text-text-2">Subtotal</dt><dd className="tabular-nums">{dinero(totales.totalMinor - (detalle.order.taxMinor))}</dd></div>
+            <div className="flex justify-between"><dt className="text-text-2">IVA</dt><dd className="tabular-nums">{dinero(detalle.order.taxMinor)}</dd></div>
+            <div className="flex justify-between font-bold"><dt>Total</dt><dd className="tabular-nums">{dinero(totales.totalMinor)}</dd></div>
+          </dl>
           <PanelCobro
             estadoPedido={estado}
             moneda={detalle.order.currency}
@@ -714,6 +763,16 @@ export function PanelPedidosDetalle({
             onAbonar={abonar}
             onAnular={anularAbono}
           />
+          {debe && (
+            <div className="mt-4">
+              <RecordatorioCobro
+                key={detalle.order.paymentReminderAt ?? "sin"}
+                at={detalle.order.paymentReminderAt ?? null}
+                nota={detalle.order.paymentReminderNote ?? null}
+                onGuardar={guardarRecordatorio}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -727,7 +786,9 @@ export function PanelPedidosDetalle({
           <div className="min-w-0">
             <p className="text-xs text-text-3">{totales.estimado ? "Total estimado" : "Total"}</p>
             <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
-            <p className="truncate text-xs text-text-3">{metaDeLineas(detalle.lines)}</p>
+            {debe
+              ? <p className="text-[13px] font-bold tabular-nums text-danger-text">Saldo {dinero(cobro.saldoMinor)}</p>
+              : <p className="truncate text-xs text-text-3">{metaDeLineas(detalle.lines)}</p>}
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
             {esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
