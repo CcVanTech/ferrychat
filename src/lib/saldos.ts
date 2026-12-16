@@ -18,13 +18,11 @@ export type SaldoPendiente = {
   currency: string;
 };
 
-/** Suma por contacto. Con monedas distintas se queda la del pedido más reciente. */
+/** Lo que debe un contacto: un total por moneda (nunca se suman monedas distintas). */
 export function saldoDeContacto(saldos: readonly SaldoPendiente[], contactId: string) {
-  const suyos = saldos.filter((s) => s.contactId === contactId);
-  const primero = suyos[0];
-  if (!primero) return null;
-  const saldoMinor = suyos
-    .filter((s) => s.currency === primero.currency)
-    .reduce((t, s) => t + s.saldoMinor, 0);
-  return { saldoMinor, currency: primero.currency, pedidos: suyos };
+  const pedidos = saldos.filter((s) => s.contactId === contactId);
+  if (pedidos.length === 0) return null;
+  const porMoneda = new Map<string, number>();
+  for (const s of pedidos) porMoneda.set(s.currency, (porMoneda.get(s.currency) ?? 0) + s.saldoMinor);
+  return { totales: [...porMoneda].map(([currency, saldoMinor]) => ({ currency, saldoMinor })), pedidos };
 }

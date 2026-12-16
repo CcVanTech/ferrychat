@@ -17,6 +17,7 @@ import {
 import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
 import { AvisosCatalogo, CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
 import { ListaRenglones } from "./bandeja-pedido";
+import { DireccionesCliente, leerExtra, type ExtraContacto } from "./direcciones-cliente";
 
 /** Formulario «Nuevo pedido» (borrador). Los artículos se eligen en «Buscar en catálogo». */
 export function PanelPedidosNuevo({
@@ -38,6 +39,8 @@ export function PanelPedidosNuevo({
   const [avisos, setAvisos] = useState<AvisoCambio[]>([]);
   const [tipo, setTipo] = useState<TipoEntrega>("retiro");
   const [direccion, setDireccion] = useState("");
+  const [extra, setExtra] = useState<ExtraContacto | null>(null);
+  useEffect(() => { void leerExtra(contactId).then(setExtra); }, [contactId]);
   const [nota, setNota] = useState("");
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
   const [quitado, setQuitado] = useState<{ clave: string; nombre: string; itemId: string; cantidad: number } | null>(null);
@@ -186,6 +189,10 @@ export function PanelPedidosNuevo({
           <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
           <ControlTipoEntrega valor={tipo} onCambio={setTipo} />
         </div>
+        {tipo === "domicilio" && extra && (
+          <DireccionesCliente contactId={contactId} direcciones={extra.addresses}
+            onGuardada={setExtra} onElegir={setDireccion} actual={direccion} />
+        )}
         {tipo === "domicilio" && (
           <label className="block text-xs font-semibold text-text-2">
             Dirección de entrega

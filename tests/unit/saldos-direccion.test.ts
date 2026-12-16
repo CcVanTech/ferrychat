@@ -15,9 +15,12 @@ describe("alerta de saldo", () => {
     expect(alertaDeSaldo("entregado", 0)).toBe(false);
   });
 
-  it("suma por contacto sin mezclar monedas", () => {
+  it("suma por contacto, un total por moneda", () => {
     const lista = [saldo("a", 3659), saldo("a", 2000), saldo("a", 500, "MXN"), saldo("b", 10)];
-    expect(saldoDeContacto(lista, "a")?.saldoMinor).toBe(5659);
+    expect(saldoDeContacto(lista, "a")?.totales).toEqual([
+      { currency: "USD", saldoMinor: 5659 },
+      { currency: "MXN", saldoMinor: 500 },
+    ]);
     expect(saldoDeContacto(lista, "c")).toBeNull();
   });
 });

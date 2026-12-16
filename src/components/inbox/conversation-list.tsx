@@ -24,7 +24,7 @@ import { fijadosPrimero } from "@/lib/fijados";
 import { PinMark, PinRowButton } from "./pin-toggle";
 import { useSaldos } from "@/components/use-saldos";
 import { saldoDeContacto } from "@/lib/saldos";
-import { formatMoneyCents } from "@/lib/money";
+import { formatTotales } from "@/lib/money";
 import { ResultadosMensajes, TituloSeccion } from "./resultados-mensajes";
 import { buscaEnMensajes } from "@/lib/busqueda-mensajes";
 import {
@@ -595,7 +595,7 @@ export function ConversationList({
                           const debe = saldoDeContacto(saldos, c.contact.id);
                           return debe && (
                             <span className="inline-flex items-center rounded-full border border-danger-soft bg-danger-tint px-2 py-0.5 text-xs font-semibold text-danger-text">
-                              Debe {formatMoneyCents(debe.saldoMinor, debe.currency)}
+                              Debe {formatTotales(debe.totales)}
                             </span>
                           );
                         })()}

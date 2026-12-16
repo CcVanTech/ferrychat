@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isMockEnabled } from "@/lib/env";
 import { cookies, headers } from "next/headers";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { leerSesion } from "@/lib/auth/leer-sesion";
@@ -52,6 +53,11 @@ export default async function AppLayout({
       aviso={<AvisoIaBanner aviso={aviso} />}
       esperando={{ userId: session.userId, ...avisoEsperando }}
     >
+      {isMockEnabled() && (
+        <p className="pointer-events-none fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-full border border-warning-soft bg-warning-tint px-3 py-0.5 text-xs font-semibold text-warning-text">
+          Modo de prueba: nada se envía a WhatsApp
+        </p>
+      )}
       {/* 073 — La sesión la renueva el navegador: ver `leerSesion`. */}
       <SessionKeepalive />
       {children}

@@ -45,6 +45,23 @@ import {
   type RespuestaRapida,
 } from "@/lib/respuestas-rapidas";
 
+/** Salida cuando la ventana está cerrada: el chat en el WhatsApp de quien atiende. */
+function EnlaceMiWhatsApp({ telefono }: { telefono: string | null }) {
+  const digitos = telefono?.replace(/\D/g, "");
+  if (!digitos) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2">
+      <a
+        href={`https://wa.me/${digitos}`} target="_blank" rel="noopener noreferrer"
+        className="font-semibold text-brand-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Escribir desde mi WhatsApp
+      </a>
+      <span className="text-xs text-text-3">Lo que envíes ahí puede no quedar registrado aquí.</span>
+    </span>
+  );
+}
+
 export function Composer({
   conversation,
   onSend,
@@ -165,6 +182,8 @@ export function Composer({
       el.focus();
       el.setSelectionRange(nuevo.length, nuevo.length);
       autogrow();
+      // «Respuestas rápidas» escribe «/»: hay que abrir su menú.
+      releerToken();
     });
     // Solo cuando llega una sugerencia nueva (`nonce`), no en cada render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -630,16 +649,12 @@ export function Composer({
     return withDropZone(
       <div className="px-[18px] py-3.5">
         {pestanas}
-        <div className="mb-3 flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
-          <Clock3 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.7} />
-          <div>
-            <p className="font-medium">La ventana de 24 horas está cerrada.</p>
-            <p className="opacity-80">
-              WhatsApp solo permite texto libre dentro de las 24 horas
-              siguientes al último mensaje del cliente. Para retomar la
-              conversación, envía una plantilla aprobada.
-            </p>
-          </div>
+        <div data-window="closed" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-2">
+          <p className="flex items-center gap-1.5">
+            <Clock3 className="h-4 w-4 shrink-0 text-warning-text" strokeWidth={1.7} aria-hidden />
+            <span><span className="font-semibold">La ventana de 24 horas está cerrada.</span> Responde con una plantilla.</span>
+          </p>
+          <EnlaceMiWhatsApp telefono={conversation.channel === "whatsapp" ? conversation.contact.phone : null} />
         </div>
         <TemplateSender conversationId={conversation.id} onSent={onSent} />
       </div>,

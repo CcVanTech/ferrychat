@@ -1,7 +1,7 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
-import { formatMoneyCents } from "@/lib/money";
+import { formatTotales } from "@/lib/money";
 import { folioPedido } from "@/lib/pedidos-ui";
 import { saldoDeContacto } from "@/lib/saldos";
 import { useSaldos } from "@/components/use-saldos";
@@ -16,7 +16,7 @@ export function FranjaSaldo({ contactId, onAbonar }: { contactId: string; onAbon
     <div className="flex shrink-0 items-center justify-between gap-3 border-b border-danger-soft bg-danger-tint px-4 py-2">
       <p className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-danger-text">
         <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="truncate">{que} con saldo pendiente: {formatMoneyCents(suyo.saldoMinor, suyo.currency)}</span>
+        <span className="truncate">{que} con saldo pendiente: {formatTotales(suyo.totales)}</span>
       </p>
       <button
         type="button"

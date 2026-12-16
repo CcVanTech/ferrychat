@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ETIQUETA_ORIGEN, ORIGENES, type Origen } from "@/lib/direccion";
-import { formatMoneyCents } from "@/lib/money";
+import { formatTotales } from "@/lib/money";
 import { saldoDeContacto } from "@/lib/saldos";
 import { useSaldos } from "@/components/use-saldos";
 import { cn } from "@/lib/utils";
@@ -63,7 +63,7 @@ export function FichaCliente({
           <dd>{new Date(extra.createdAt).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }).replace(/\./g, "")}</dd></div>
         {pedidos && <div className="flex justify-between gap-2"><dt className="text-text-2">Pedidos</dt><dd className="font-semibold">{vigentes}</dd></div>}
         {saldo && <div className="flex justify-between gap-2"><dt className="text-text-2">Saldo pendiente</dt>
-          <dd className="font-bold tabular-nums text-danger-text">{formatMoneyCents(saldo.saldoMinor, saldo.currency)}</dd></div>}
+          <dd className="font-bold tabular-nums text-danger-text">{formatTotales(saldo.totales)}</dd></div>}
       </dl>
       <div className="flex flex-wrap gap-2">
         <Link href="/pipeline" className={enlace}>Ir a Pipeline</Link>
