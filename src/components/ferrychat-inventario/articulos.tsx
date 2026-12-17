@@ -9,10 +9,18 @@ import { Input } from "@/components/ui/input";
 import { claveNombre, familiaDe, rutaDeFamilia } from "@/lib/familias";
 import { estadoDeStock } from "@/lib/inventario";
 import { formatMoneyCents } from "@/lib/money";
+import { etiquetaDescuento } from "@/lib/promos";
 import { chip, enviar, EstadoStock, pvp, SELECT, TD, TH, type Producto } from "./comunes";
 import type { Datos } from "./inventario";
 
 const FILTROS = { texto: "", familia: "", sub: "", categoria: "", iva: "", bajo: false, activos: true };
+
+/** El primer código activo que cubre el producto, como «TIKPINTA −15 %». */
+function PromoDelProducto({ producto, promos, dinero }: { producto: Producto; promos: Datos["promos"]; dinero: (c: number) => string }) {
+  const x = promos.find((c) => c.active && (c.appliesToAll || c.itemIds.includes(producto.id)));
+  if (!x) return <>—</>;
+  return <span className="whitespace-nowrap rounded-full border border-warning-soft bg-warning-tint px-2.5 py-0.5 text-xs font-semibold text-warning-text">{x.code} −{etiquetaDescuento(x.kind, x.valueMinor, dinero)}</span>;
+}
 
 export function Articulos({
   datos, currency, puedeAdministrar, onEditar, onNuevo, onCambio,
@@ -138,7 +146,7 @@ export function Articulos({
                 <td className={`${TD} tabular-nums`}>{p.stock} / {p.minimumStock}</td>
                 <td className={`${TD} tabular-nums`}>{dinero(p.priceMinor)}</td>
                 <td className={`${TD} tabular-nums`}>{dinero(pvp(p.priceMinor, p.taxRateBps))}</td>
-                <td className={TD}>—</td>
+                <td className={TD}><PromoDelProducto producto={p} promos={datos.promos} dinero={dinero} /></td>
                 <td className={TD}><EstadoStock item={p} /></td>
                 <td className={TD}>{editar(p)}</td>
               </tr>

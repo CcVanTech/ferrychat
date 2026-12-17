@@ -1,5 +1,6 @@
 "use client";
 
+import { OrigenYSaldo } from "@/components/ferrychat-pipeline/origen-y-saldo";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { MessageSquareText, Package, X } from "lucide-react";
@@ -150,6 +151,7 @@ export function LeadDrawer({
         </header>
 
         <div className="flex-1 overflow-y-auto">
+          <OrigenYSaldo contactId={lead.contact.id} />
           {/* Quién */}
           <section className="border-b p-4">
             <div className="flex items-center gap-3">

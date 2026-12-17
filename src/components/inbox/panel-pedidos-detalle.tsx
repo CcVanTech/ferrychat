@@ -10,6 +10,7 @@ import { resumenDeCobro, type MetodoCobro, type ResumenCobro } from "@/lib/cobro
 import { PanelCobro, type AbonoDto } from "./panel-pedidos-cobro";
 import { DireccionesCliente, leerExtra, type ExtraContacto } from "./direcciones-cliente";
 import { RecordatorioCobro } from "./recordatorio-cobro";
+import { CodigoDescuento } from "./codigo-descuento";
 import { ResumenPedido } from "./resumen-pedido";
 import { refrescarSaldos } from "@/components/use-saldos";
 import { alertaDeSaldo } from "@/lib/saldos";
@@ -39,7 +40,7 @@ type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string;
   subtotalMinor: number; taxMinor: number; totalMinor: number;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
-  contactId: string; paymentReminderAt?: string | null; paymentReminderNote?: string | null;
+  contactId: string; discountMinor?: number; promoCode?: string | null; paymentReminderAt?: string | null; paymentReminderNote?: string | null;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
@@ -361,6 +362,19 @@ export function PanelPedidosDetalle({
     return null;
   }
 
+  async function aplicarCodigo(code: string | null): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/promo`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }),
+    }).catch(() => null);
+    if (!r?.ok) {
+      const d = await r?.json().catch(() => null) as { error?: { message?: string } } | null;
+      return d?.error?.message ?? "No se pudo aplicar el código.";
+    }
+    onAviso(code ? "Código aplicado." : "Código quitado.");
+    await aplicarRespuesta(r);
+    return null;
+  }
+
   async function guardarRecordatorio(at: string | null, note: string | null): Promise<string | null> {
     const r = await fetch(`/api/orders/${encodeURIComponent(id)}/recordatorio`, {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ at, note }),
@@ -581,6 +595,10 @@ export function PanelPedidosDetalle({
           </div>
         )}
 
+        {vista === "pedido" && (esBorrador || detalle.order.promoCode) && (
+          <CodigoDescuento codigo={detalle.order.promoCode ?? null} editable={esBorrador && permisos.articulos} onAplicar={aplicarCodigo} />
+        )}
+
         <section id="ped-vista-pedido" role="tabpanel" aria-labelledby="ped-tab-pedido" hidden={vista !== "pedido"}>
           <div className="flex items-center justify-between">
             <EncabezadoSeccion id="ped-art" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
@@ -593,6 +611,8 @@ export function PanelPedidosDetalle({
               lineas={detalle.lines.map((l) => ({ ...l, total: totalDeLinea(l, estado) }))}
               totalMinor={totales.totalMinor}
               ivaMinor={detalle.order.taxMinor}
+              descuento={{ monto: detalle.order.discountMinor ?? 0, codigo: detalle.order.promoCode ?? null }}
+              subtotalMinor={detalle.order.subtotalMinor}
               cobro={cobro}
               conCobro={estado !== "borrador"}
               recordatorio={detalle.order.paymentReminderAt ?? null}
@@ -788,7 +808,10 @@ export function PanelPedidosDetalle({
         </div>
         <div id="ped-vista-cobro" role="tabpanel" aria-labelledby="ped-tab-cobro" hidden={vista !== "cobro"}>
           <dl aria-label="Detalle del total" className="mb-4 space-y-1 text-[13px]">
-            <div className="flex justify-between"><dt className="text-text-2">Subtotal</dt><dd className="tabular-nums">{dinero(totales.totalMinor - (detalle.order.taxMinor))}</dd></div>
+            <div className="flex justify-between"><dt className="text-text-2">Subtotal</dt><dd className="tabular-nums">{dinero(detalle.order.subtotalMinor ?? totales.totalMinor - detalle.order.taxMinor)}</dd></div>
+            {(detalle.order.discountMinor ?? 0) > 0 && (
+              <div className="flex justify-between text-success-text"><dt>Descuento {detalle.order.promoCode}</dt><dd className="tabular-nums">−{dinero(detalle.order.discountMinor ?? 0)}</dd></div>
+            )}
             <div className="flex justify-between"><dt className="text-text-2">IVA</dt><dd className="tabular-nums">{dinero(detalle.order.taxMinor)}</dd></div>
             <div className="flex justify-between font-bold"><dt>Total</dt><dd className="tabular-nums">{dinero(totales.totalMinor)}</dd></div>
           </dl>

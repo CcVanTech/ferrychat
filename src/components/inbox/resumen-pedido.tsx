@@ -7,8 +7,10 @@ const FILA = "flex justify-between gap-2 py-0.5 text-[13px]";
 
 /** Pestaña «Pedido» de la Bandeja, como la maqueta: productos, totales y cobro. */
 export function ResumenPedido({
-  lineas, totalMinor, ivaMinor, cobro, conCobro, recordatorio, dinero,
+  lineas, totalMinor, ivaMinor, descuento, subtotalMinor, cobro, conCobro, recordatorio, dinero,
 }: {
+  descuento: { monto: number; codigo: string | null };
+  subtotalMinor?: number;
   lineas: Linea[];
   totalMinor: number;
   ivaMinor: number;
@@ -31,7 +33,8 @@ export function ResumenPedido({
         ))}
       </ul>
       <h4 className={TITULO}>Totales</h4>
-      <div className={FILA}><span>Subtotal</span><span className="tabular-nums">{dinero(totalMinor - ivaMinor)}</span></div>
+      <div className={FILA}><span>Subtotal</span><span className="tabular-nums">{dinero(subtotalMinor ?? totalMinor - ivaMinor)}</span></div>
+      {descuento.monto > 0 && <div className={`${FILA} text-success-text`}><span>Descuento {descuento.codigo}</span><span className="tabular-nums">−{dinero(descuento.monto)}</span></div>}
       <div className={FILA}><span>IVA</span><span className="tabular-nums">{dinero(ivaMinor)}</span></div>
       <div className={`${FILA} font-bold`}><span>Total con IVA</span><span className="tabular-nums">{dinero(totalMinor)}</span></div>
       {conCobro && (

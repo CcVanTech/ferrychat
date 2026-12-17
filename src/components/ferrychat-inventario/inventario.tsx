@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { MovimientosGlobal } from "@/components/inventory/movimientos";
 import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
 import type { Familia } from "@/lib/familias";
+import type { PromoDto } from "@/server/promos";
 import { estadoDeStock } from "@/lib/inventario";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export type Datos = {
   categorias: CategoriaDto[];
   sinCategoria: number;
   familias: Familia[];
+  promos: PromoDto[];
 };
 
 const leer = async <T,>(url: string): Promise<T | null> => {
@@ -41,14 +43,15 @@ export function Inventario({ currency, puedeAdministrar }: { currency: string; p
   const [version, setVersion] = useState(0);
 
   const cargar = useCallback(async () => {
-    const [i, c, f] = await Promise.all([
+    const [i, c, f, pr] = await Promise.all([
       leer<{ items: Producto[] }>("/api/inventory"),
       leer<{ categories: CategoriaDto[]; uncategorized: number }>("/api/inventory/categories"),
       leer<{ families: Familia[] }>("/api/inventory/families"),
+      leer<{ promos: PromoDto[] }>("/api/promos"),
     ]);
-    if (!i || !c || !f) { setError("No se pudo cargar el inventario. Recarga la página."); return; }
+    if (!i || !c || !f || !pr) { setError("No se pudo cargar el inventario. Recarga la página."); return; }
     setError("");
-    setDatos({ items: i.items, categorias: c.categories, sinCategoria: c.uncategorized, familias: f.families });
+    setDatos({ items: i.items, categorias: c.categories, sinCategoria: c.uncategorized, familias: f.families, promos: pr.promos });
   }, []);
   useEffect(() => { void cargar(); }, [cargar]);
 

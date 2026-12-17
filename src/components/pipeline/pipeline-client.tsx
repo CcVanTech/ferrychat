@@ -1,5 +1,9 @@
 "use client";
 
+import { useSaldos } from "@/components/use-saldos";
+import { saldoDeContacto } from "@/lib/saldos";
+import { ETIQUETA_ORIGEN, type Origen } from "@/lib/direccion";
+import { formatTotales } from "@/lib/money";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -31,7 +35,8 @@ export type BoardLead = {
   stageId: string;
   position: number;
   lastActivityAt: string | null;
-  contact: { id: string; name: string; phone: string | null };
+  contact: { id: string; name: string; phone: string | null; origin?: string | null };
+  promoCode?: string | null;
   conversationId: string | null;
   amountCents: number | null;
   currency: string | null;
@@ -370,6 +375,20 @@ function StageFooter({ leads, currency }: { leads: BoardLead[]; currency: string
   );
 }
 
+/** Origen, deuda y código de descuento del cliente, como en la maqueta. */
+function EtiquetasDeTrato({ lead }: { lead: BoardLead }) {
+  const debe = saldoDeContacto(useSaldos(), lead.contact.id);
+  const etiqueta = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold";
+  if (!lead.contact.origin && !debe && !lead.promoCode) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {lead.contact.origin && <span className={etiqueta}>{ETIQUETA_ORIGEN[lead.contact.origin as Origen] ?? lead.contact.origin}</span>}
+      {debe && <span className={cn(etiqueta, "border-danger-soft bg-danger-tint text-danger-text")}>Debe {formatTotales(debe.totales)}</span>}
+      {lead.promoCode && <span className={etiqueta}>{lead.promoCode}</span>}
+    </div>
+  );
+}
+
 function DraggableLead({
   lead,
   currency,
@@ -454,6 +473,7 @@ function LeadCard({
           </Link>
         )}
       </div>
+      <EtiquetasDeTrato lead={lead} />
       {!overlay && onEditAmount && (
         <button
           // `stopPropagation` en pointerdown: sin esto, tocar el monto empieza

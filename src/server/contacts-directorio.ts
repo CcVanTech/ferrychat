@@ -39,6 +39,7 @@ export async function compras(organizationId: string) {
       id: o.id, contactId: o.contactId, contactName: schema.contact.name, taxId: schema.contact.taxId,
       origin: schema.contact.origin, status: o.status, deliveryType: o.deliveryType,
       totalMinor: o.totalMinor, currency: o.currency, createdAt: o.createdAt,
+      promoCode: o.promoCode, discountMinor: o.discountMinor,
     })
     .from(o)
     .innerJoin(schema.contact, eq(o.contactId, schema.contact.id))
