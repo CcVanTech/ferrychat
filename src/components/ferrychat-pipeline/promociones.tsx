@@ -9,6 +9,7 @@ import { ETIQUETA_ORIGEN, ORIGENES } from "@/lib/direccion";
 import { etiquetaDescuento, type TipoPromo } from "@/lib/promos";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import type { PromoDto } from "@/server/promos";
+import { SelectorProductos } from "./selector-productos";
 
 type Producto = { id: string; name: string; sku: string };
 const ETIQUETA = "block text-xs font-semibold text-text-2";
@@ -165,13 +166,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
               <button type="button" aria-pressed={!f.appliesToAll} className={chip(!f.appliesToAll)} onClick={() => set({ appliesToAll: false })}>Elegir productos…</button>
             </div>
           </div>
-          {!f.appliesToAll && (
-            <ul className="max-h-36 overflow-y-auto rounded-md border bg-background p-2 text-[13px]">
-              {productos.map((p) => (
-                <li key={p.id}><label className="flex items-center gap-2"><input type="checkbox" checked={f.itemIds.includes(p.id)} onChange={(e) => set({ itemIds: e.target.checked ? [...f.itemIds, p.id] : f.itemIds.filter((x) => x !== p.id) })} />{p.name} <span className="text-xs text-text-3">{p.sku}</span></label></li>
-              ))}
-            </ul>
-          )}
+          {!f.appliesToAll && <SelectorProductos productos={productos} elegidos={f.itemIds} onCambio={(ids) => set({ itemIds: ids })} />}
           <div className="grid grid-cols-3 gap-2">
             <label className={ETIQUETA}>Desde<Input className="mt-1" type="date" value={f.validFrom} onChange={(e) => set({ validFrom: e.target.value })} /></label>
             <label className={ETIQUETA}>Hasta<Input className="mt-1" type="date" value={f.validTo} onChange={(e) => set({ validTo: e.target.value })} /></label>
