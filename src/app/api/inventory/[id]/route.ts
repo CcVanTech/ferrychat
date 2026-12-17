@@ -1,3 +1,5 @@
+import { sesionPuede } from "@/server/business";
+import { MENSAJE_SIN_PERMISO } from "@/lib/permisos";
 import { withAuth, apiError, parseBody } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
@@ -14,6 +16,9 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const parsed = await parseBody(request, articuloPatchSchema);
   if (!parsed.ok) return parsed.response;
+  const d = parsed.data;
+  const tocaPrecios = [d.priceMinor, d.taxRateBps, d.minimumStock, d.name, d.sku].some((x) => x !== undefined);
+  if (tocaPrecios && !(await sesionPuede(session, "inventario"))) return apiError(403, "forbidden", MENSAJE_SIN_PERMISO);
   // Después de validar: el 403 solo aparece por lo que de verdad intenta, y un PATCH mixto se rechaza entero.
   const rechazo = rechazoDePatch(session.role, parsed.data);
   if (rechazo) return apiError(403, "forbidden", rechazo);

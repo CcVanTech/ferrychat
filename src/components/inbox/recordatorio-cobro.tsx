@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -19,6 +19,13 @@ export function RecordatorioCobro({
   onGuardar: (at: string | null, nota: string | null) => Promise<string | null>;
 }) {
   const [cuando, setCuando] = useState(() => aLocal(at));
+  // Ajustes › Pagos: si hay días sugeridos y aún no hay recordatorio, se propone la fecha.
+  useEffect(() => {
+    if (at) return;
+    void fetch("/api/settings/business").then((r) => (r.ok ? r.json() : null)).then((n: { reminderDays: number | null } | null) => {
+      if (n?.reminderDays) setCuando((c) => c || aLocal(new Date(Date.now() + n.reminderDays! * 86_400_000).toISOString()));
+    }).catch(() => {});
+  }, [at]);
   const [texto, setTexto] = useState(nota ?? "");
   const [estado, setEstado] = useState("");
   const [ocupado, setOcupado] = useState(false);

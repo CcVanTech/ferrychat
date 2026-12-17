@@ -1,3 +1,5 @@
+import { sesionPuede } from "@/server/business";
+import { MENSAJE_SIN_PERMISO } from "@/lib/permisos";
 import { withAuth } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { getDb, schema } from "@/lib/db";
@@ -53,6 +55,7 @@ const itemSchema = z.object({
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  if (!(await sesionPuede(session, "inventario"))) return apiError(403, "forbidden", MENSAJE_SIN_PERMISO);
   const parsed = await parseBody(request, itemSchema);
   if (!parsed.ok) return parsed.response;
   const apariencia = aparienciaInvalida(parsed.data);

@@ -17,8 +17,10 @@ const UNIDADES = ["unidad", "saco", "caneca", "galón", "litro", "kg", "metro", 
 const ETIQUETA = "block text-xs font-semibold text-text-2";
 
 export function ProductoDialog({
-  producto, datos, currency, puedeAdministrar, onCerrar, onGuardado, onFoto,
+  producto, datos, currency, puedeAdministrar, ivaPorDefecto = 1500, onCerrar, onGuardado, onFoto,
 }: {
+  /** IVA que propone un producto nuevo (Ajustes › Pagos e impuestos). */
+  ivaPorDefecto?: number;
   /** `null` = producto nuevo. */
   producto: Producto | null;
   datos: Datos;
@@ -36,7 +38,7 @@ export function ProductoDialog({
     stock: String(producto?.stock ?? 0),
     minimo: String(producto?.minimumStock ?? 0),
     grava: producto ? producto.taxRateBps !== null : true,
-    tarifa: String((producto?.taxRateBps ?? 1500) / 100),
+    tarifa: String((producto?.taxRateBps ?? ivaPorDefecto) / 100),
     familia: familiaDe(datos.familias, producto?.familyId) ?? "",
     sub: datos.familias.find((x) => x.id === producto?.familyId)?.parentId ? producto!.familyId! : "",
     categoria: producto?.categoryId ?? "",

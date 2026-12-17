@@ -1,3 +1,5 @@
+import { sesionPuede } from "@/server/business";
+import { MENSAJE_SIN_PERMISO } from "@/lib/permisos";
 import { withAuth, apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
@@ -13,6 +15,7 @@ const adjustment = z.object({
 
 export const POST = withAuth(async (session, request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  if (!(await sesionPuede(session, "inventario"))) return apiError(403, "forbidden", MENSAJE_SIN_PERMISO);
   const parsed = await parseBody(request, adjustment);
   if (!parsed.ok) return parsed.response;
   const { id } = await context.params;

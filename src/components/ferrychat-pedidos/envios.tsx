@@ -1,10 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { chip, enviar, SELECT, TD, TH } from "@/components/ferrychat-inventario/comunes";
 import { Button } from "@/components/ui/button";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
-import { Input } from "@/components/ui/input";
 import { aDiaLocal, cuadricula, esEnvio, estadoDeEnvio, ETIQUETA_ENVIO, MAX_POR_HOJA, MIN_POR_HOJA, NOMBRE_FORMATO, saldoDePedido, semanaDe, type FormatoEtiqueta } from "@/lib/envios";
 import { formatTotales } from "@/lib/money";
 import { folioPedido } from "@/lib/pedidos-ui";
@@ -173,14 +173,10 @@ export function Envios({
       {ajustando && (
         <DialogoModal etiquetadoPor="ajustes-titulo" onCerrar={() => setAjustando(false)} className="w-[min(460px,95vw)] space-y-3 rounded-xl border bg-background p-4 shadow-pop">
           <h2 id="ajustes-titulo" className="text-base font-bold">Ajustar etiquetas</h2>
-          {(["nombre", "direccion", "telefono"] as const).map((k) => (
-            <label key={k} className="block text-xs font-semibold text-text-2">{k === "nombre" ? "Remitente (su negocio)" : k === "direccion" ? "Dirección del remitente" : "Teléfono del remitente"}
-              <Input className="mt-1" maxLength={120} value={ajustes.remitente[k]} onChange={(e) => onAjustes({ ...ajustes, remitente: { ...ajustes.remitente, [k]: e.target.value } })} />
-            </label>
-          ))}
+          <div className="rounded-md bg-subtle p-3 text-[13px]"><b>{ajustes.remitente.nombre || "—"}</b><br />{[ajustes.remitente.direccion, ajustes.remitente.telefono].filter(Boolean).join(" · ") || "Sin dirección ni teléfono"}<br /><Link href="/settings/branding" className="text-xs underline">Cambiar en Ajustes › Empresa y marca</Link></div>
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={ajustes.telefonoCliente} onChange={(e) => onAjustes({ ...ajustes, telefonoCliente: e.target.checked })} /> Mostrar el teléfono del cliente</label>
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={ajustes.saldo} onChange={(e) => onAjustes({ ...ajustes, saldo: e.target.checked })} /> Mostrar el saldo a cobrar</label>
-          <p className="text-xs text-text-3">Se guarda en este navegador.</p>
+          <p className="text-xs text-text-3">Estas dos opciones se recuerdan en este navegador; el formato por defecto se cambia en Ajustes › Impresión y etiquetas.</p>
           <div className="flex justify-end"><Button className="h-9" onClick={() => setAjustando(false)}>Listo</Button></div>
         </DialogoModal>
       )}

@@ -1708,6 +1708,28 @@ export const inventoryCategory = pgTable(
   ]
 );
 
+/** Ajustes del negocio (una fila por organización): empresa, pagos, etiquetas y permisos del Miembro. */
+export const businessSetting = pgTable("business_setting", {
+  organizationId: text("organization_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  taxId: text("tax_id"),
+  phone: text("phone"),
+  city: text("city"),
+  address: text("address"),
+  /** IVA por defecto en puntos base (1500 = 15 %). */
+  defaultTaxBps: integer("default_tax_bps").notNull().default(1500),
+  /** Formas de pago que se aceptan, separadas por coma. */
+  paymentMethods: text("payment_methods").notNull().default("efectivo,transferencia,tarjeta"),
+  transferInfo: text("transfer_info"),
+  /** Días para sugerir el recordatorio de cobro; null = no sugerir. */
+  reminderDays: integer("reminder_days"),
+  labelFormat: text("label_format").notNull().default("a4"),
+  labelPerSheet: integer("label_per_sheet").notNull().default(8),
+  labelShowPhone: boolean("label_show_phone").notNull().default(true),
+  labelShowBalance: boolean("label_show_balance").notNull().default(true),
+  memberPerms: jsonb("member_perms").notNull().default({}),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 /** Códigos de descuento (Pipeline › Promociones). */
 export const promoCode = pgTable(
   "promo_code",

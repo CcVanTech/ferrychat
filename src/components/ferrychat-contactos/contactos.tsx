@@ -29,7 +29,7 @@ const leer = async <T,>(url: string): Promise<T | null> => {
 };
 
 /** Contactos como la maqueta: directorio con ficha al lado, compras y ventas. */
-export function Contactos({ pedidos }: { pedidos: boolean }) {
+export function Contactos({ pedidos, ventas = true }: { pedidos: boolean; ventas?: boolean }) {
   const [pestana, setPestana] = useState<Pestana>("directorio");
   const [clientes, setClientes] = useState<Cliente[] | null>(null);
   const [compras, setCompras] = useState<Compra[]>([]);
@@ -41,17 +41,17 @@ export function Contactos({ pedidos }: { pedidos: boolean }) {
   const cargar = useCallback(async () => {
     const [d, c] = await Promise.all([
       leer<{ contacts: Cliente[] }>("/api/contacts/directory"),
-      pedidos ? leer<{ orders: Compra[] }>("/api/contacts/purchases") : Promise.resolve({ orders: [] }),
+      pedidos && ventas ? leer<{ orders: Compra[] }>("/api/contacts/purchases") : Promise.resolve({ orders: [] }),
     ]);
     if (!d || !c) { setError("No se pudieron cargar los contactos. Recarga la página."); return; }
     setError("");
     setClientes(d.contacts);
     setCompras(c.orders);
-  }, [pedidos]);
+  }, [pedidos, ventas]);
   useEffect(() => { void cargar(); }, [cargar]);
 
   const abierto = ficha && ficha !== "nuevo" ? clientes?.find((c) => c.id === ficha) ?? null : null;
-  const secciones = PESTANAS.filter(([id]) => pedidos || id === "directorio");
+  const secciones = PESTANAS.filter(([id]) => (pedidos && ventas) || id === "directorio");
 
   return (
     <div className="flex h-full min-h-0 bg-background">

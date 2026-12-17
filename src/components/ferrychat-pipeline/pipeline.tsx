@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PipelineClient } from "@/components/pipeline/pipeline-client";
 import { cn } from "@/lib/utils";
 import { Promociones } from "./promociones";
@@ -9,12 +9,14 @@ import { Resultados } from "./resultados";
 const PESTANAS = [["pipeline", "Pipeline"], ["promociones", "Promociones"], ["resultados", "Resultados"]] as const;
 
 /** Pipeline como la maqueta: tablero, promociones y resultados. */
-export function Pipeline({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
+export function Pipeline({ currency, puedeAdministrar, verResultados = true }: { currency: string; puedeAdministrar: boolean; verResultados?: boolean }) {
   const [pestana, setPestana] = useState<(typeof PESTANAS)[number][0]>("pipeline");
+  // «Más › Resultados» llega con #resultados.
+  useEffect(() => { if (verResultados && window.location.hash === "#resultados") setPestana("resultados"); }, [verResultados]);
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div role="tablist" aria-label="Secciones de Pipeline" className="flex shrink-0 border-b">
-        {PESTANAS.map(([id, etiqueta]) => (
+        {PESTANAS.filter(([id]) => verResultados || id !== "resultados").map(([id, etiqueta]) => (
           <button
             key={id} type="button" role="tab" aria-selected={pestana === id} onClick={() => setPestana(id)}
             className={cn(

@@ -41,6 +41,10 @@ export function Inventario({ currency, puedeAdministrar }: { currency: string; p
   const [editando, setEditando] = useState<Producto | "nuevo" | null>(null);
   const [ajustando, setAjustando] = useState(false);
   const [version, setVersion] = useState(0);
+  const [iva, setIva] = useState(1500);
+  useEffect(() => {
+    void fetch("/api/settings/business").then((r) => (r.ok ? r.json() : null)).then((n: { defaultTaxBps: number } | null) => n && setIva(n.defaultTaxBps)).catch(() => {});
+  }, []);
 
   const cargar = useCallback(async () => {
     const [i, c, f, pr] = await Promise.all([
@@ -112,7 +116,7 @@ export function Inventario({ currency, puedeAdministrar }: { currency: string; p
       {datos && editando && (
         <ProductoDialog
           producto={editando === "nuevo" ? null : datos.items.find((x) => x.id === editando.id) ?? editando}
-          datos={datos} currency={currency} puedeAdministrar={puedeAdministrar}
+          datos={datos} currency={currency} puedeAdministrar={puedeAdministrar} ivaPorDefecto={iva}
           onCerrar={() => setEditando(null)}
           onFoto={() => void cargar()}
           onGuardado={(texto) => { setEditando(null); void cambiado(texto); }}

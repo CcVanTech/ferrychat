@@ -19,15 +19,24 @@ export type AjustesEtiqueta = typeof POR_DEFECTO;
 export function useAjustesEtiqueta(nombreNegocio: string) {
   const [ajustes, setAjustes] = useState<AjustesEtiqueta>({ ...POR_DEFECTO, remitente: { ...POR_DEFECTO.remitente, nombre: nombreNegocio } });
   useEffect(() => {
+    // El remitente y los valores por defecto salen de Ajustes › Empresa y Etiquetas.
+    void fetch("/api/settings/business").then((r) => (r.ok ? r.json() : null)).then((n: { phone: string | null; city: string | null; address: string | null; labelFormat: FormatoEtiqueta; labelPerSheet: number; labelShowPhone: boolean; labelShowBalance: boolean } | null) => {
+      if (!n) return;
+      const direccion = [n.address, n.city].filter(Boolean).join(", ");
+      setAjustes((a) => ({ ...a, remitente: { nombre: nombreNegocio, direccion, telefono: n.phone ?? "" } }));
+      try { if (localStorage.getItem(CLAVE)) return; } catch { /* sin guardado */ }
+      setAjustes((a) => ({ ...a, formato: n.labelFormat, porHoja: n.labelPerSheet, telefonoCliente: n.labelShowPhone, saldo: n.labelShowBalance }));
+    }).catch(() => {});
     try {
       const g = JSON.parse(localStorage.getItem(CLAVE) ?? "null") as Partial<AjustesEtiqueta> | null;
       const formato = (g?.formato as string) === "termica" ? "termica" : "a4";
-      if (g) setAjustes((a) => ({ ...a, ...g, formato, porHoja: medidasDe("a4", g.porHoja ?? 8).porHoja, remitente: { ...a.remitente, ...g.remitente } }));
+      if (g) setAjustes((a) => ({ ...a, ...g, formato, porHoja: medidasDe("a4", g.porHoja ?? 8).porHoja, remitente: a.remitente }));
     } catch { /* sin guardado */ }
-  }, []);
+  }, [nombreNegocio]);
   const cambiar = (siguiente: AjustesEtiqueta) => {
     setAjustes(siguiente);
-    try { localStorage.setItem(CLAVE, JSON.stringify(siguiente)); } catch { /* modo privado */ }
+    // El remitente no se guarda aquí: viene de Ajustes.
+    try { localStorage.setItem(CLAVE, JSON.stringify({ ...siguiente, remitente: undefined })); } catch { /* modo privado */ }
   };
   return [ajustes, cambiar] as const;
 }

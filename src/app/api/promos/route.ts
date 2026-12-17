@@ -1,6 +1,7 @@
+import { sesionPuede } from "@/server/business";
+import { MENSAJE_SIN_PERMISO } from "@/lib/permisos";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
 import { crearPromo, listarPromos } from "@/server/promos";
 import { respuestaDePromo } from "@/server/promos-respuesta";
 
@@ -25,7 +26,7 @@ export const cuerpoPromo = z.strictObject({
   .refine((v) => v.appliesToAll || v.itemIds.length > 0, { message: "Elige al menos un producto" });
 
 export const POST = withAuth(async (session, request: Request) => {
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede crear códigos");
+  if (!(await sesionPuede(session, "codigos"))) return apiError(403, "forbidden", MENSAJE_SIN_PERMISO);
   const parsed = await parseBody(request, cuerpoPromo);
   if (!parsed.ok) return parsed.response;
   return respuestaDePromo(session.organizationId, await crearPromo(session.organizationId, parsed.data), 201);

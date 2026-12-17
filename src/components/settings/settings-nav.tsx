@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { settingsSections } from "@/lib/nav";
+import { settingsSectionsFerrychat } from "@/lib/nav";
 
 /**
  * #87 — Ajustes en tres secciones (Canales, Agente, Negocio). Qué enlaces
@@ -22,7 +22,9 @@ export function SettingsNav({
   messenger = false,
   tiktok = false,
   api = false,
+  agente = false,
 }: {
+  agente?: boolean;
   agenda?: boolean;
   atribucion?: boolean;
   instagram?: boolean;
@@ -31,7 +33,7 @@ export function SettingsNav({
   api?: boolean;
 }) {
   const pathname = usePathname();
-  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, api });
+  const sections = settingsSectionsFerrychat({ agenda, atribucion, instagram, messenger, tiktok, api, agente });
   return (
     <nav
       aria-label="Ajustes"

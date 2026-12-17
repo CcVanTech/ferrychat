@@ -4,12 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Inventario: desactivar, reactivar y eliminar son solo de quien configura (owner o admin). */
 const mocks = vi.hoisted(() => ({
-  session: vi.fn(), actualizar: vi.fn(), borrar: vi.fn(), previa: vi.fn(), aplicar: vi.fn(),
+  session: vi.fn(), permisoInventario: { valor: false }, actualizar: vi.fn(), borrar: vi.fn(), previa: vi.fn(), aplicar: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", async (original) => ({
   ...(await original<typeof import("@/lib/auth/session")>()),
   requireSession: mocks.session,
+}));
+// El permiso «Cambiar precios e inventario» del Miembro lo enciende el propietario en Ajustes.
+vi.mock("@/server/business", () => ({
+  sesionPuede: async (s: { role: string }) => ["owner", "admin"].includes(s.role) || mocks.permisoInventario.valor,
 }));
 vi.mock("@/server/orders/flag", () => ({
   pedidosEnabled: () => true,
@@ -45,6 +49,7 @@ const como = (role: string) => mocks.session.mockResolvedValue({ organizationId:
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.permisoInventario.valor = false;
   como("member");
   mocks.actualizar.mockResolvedValue({ id: "it_1" });
   mocks.borrar.mockResolvedValue({ status: "deleted" });
@@ -87,7 +92,13 @@ describe("PATCH /api/inventory/[id]", () => {
     expect(mocks.actualizar).not.toHaveBeenCalled();
   });
 
-  it("un miembro sí edita precio, IVA y mínimo", async () => {
+  it("un miembro sin el permiso no cambia precio, IVA ni mínimo", async () => {
+    expect((await patch({ priceMinor: 100, taxRateBps: 1600, minimumStock: 3 })).status).toBe(403);
+    expect(mocks.actualizar).not.toHaveBeenCalled();
+  });
+
+  it("un miembro con el permiso sí edita precio, IVA y mínimo", async () => {
+    mocks.permisoInventario.valor = true;
     expect((await patch({ priceMinor: 100, taxRateBps: 1600, minimumStock: 3 })).status).toBe(200);
     expect(mocks.actualizar).toHaveBeenCalledTimes(1);
   });

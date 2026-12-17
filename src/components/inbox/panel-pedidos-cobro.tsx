@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Banknote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +48,16 @@ export function PanelCobro({
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [anulando, setAnulando] = useState<string | null>(null);
+  // Ajustes › Pagos: qué formas se aceptan y los datos para transferir.
+  const [metodosOk, setMetodosOk] = useState<string[] | null>(null);
+  const [transferencia, setTransferencia] = useState<string | null>(null);
+  useEffect(() => {
+    void fetch("/api/settings/business").then((r) => (r.ok ? r.json() : null)).then((n: { paymentMethods: string[]; transferInfo: string | null } | null) => {
+      if (!n) return;
+      setMetodosOk(n.paymentMethods);
+      setTransferencia(n.transferInfo);
+    }).catch(() => {});
+  }, []);
 
   const porcentaje = cobro.totalMinor > 0 ? Math.min(100, Math.floor((cobro.pagadoMinor * 100) / cobro.totalMinor)) : 0;
   const centavos = aCentavos(monto);
@@ -149,7 +159,7 @@ export function PanelCobro({
               <Input inputMode="decimal" placeholder="0,00" className="mt-1" value={monto} aria-invalid={monto.trim() !== "" && centavos === null} onChange={(e) => setMonto(e.target.value)} />
             </label>
             <div role="group" aria-label="Método de pago" className="grid grid-cols-3 gap-1">
-              {METODOS_COBRO.map((m) => (
+              {METODOS_COBRO.filter((m) => !metodosOk || metodosOk.includes(m)).map((m) => (
                 <button
                   key={m} type="button" aria-pressed={metodo === m} onClick={() => setMetodo(m)}
                   className={cn(
@@ -161,6 +171,7 @@ export function PanelCobro({
                 </button>
               ))}
             </div>
+            {metodo === "transferencia" && transferencia && <p className="rounded-md bg-subtle p-2 text-xs text-text-2">Datos para transferir: {transferencia}</p>}
             <label className="block text-xs font-semibold text-text-2">
               Referencia del comprobante (opcional)
               <Input maxLength={120} className="mt-1" value={referencia} onChange={(e) => setReferencia(e.target.value)} />
