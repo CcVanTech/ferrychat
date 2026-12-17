@@ -330,6 +330,13 @@
       "when": 1797517947160,
       "tag": "0046_misty_mesmero",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797523164522,
+      "tag": "0047_minor_moira_mactaggert",
+      "breakpoints": true
     }
   ]
 }

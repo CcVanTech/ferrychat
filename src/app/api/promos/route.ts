@@ -18,12 +18,13 @@ export const cuerpoPromo = z.strictObject({
   valueMinor: z.number().int().min(1).max(100_000_000),
   appliesToAll: z.boolean(),
   itemIds: z.array(z.string().min(1)).max(500),
+  familyIds: z.array(z.string().min(1)).max(200).default([]),
   validFrom: fecha,
   validTo: fecha,
   maxUses: z.number().int().min(1).max(1_000_000).nullable().optional(),
   active: z.boolean(),
 }).refine((v) => v.kind !== "percent" || v.valueMinor <= 10_000, { message: "El porcentaje no puede pasar de 100" })
-  .refine((v) => v.appliesToAll || v.itemIds.length > 0, { message: "Elige al menos un producto" });
+  .refine((v) => v.appliesToAll || v.itemIds.length > 0 || v.familyIds.length > 0, { message: "Elige al menos un producto o una familia" });
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!(await sesionPuede(session, "codigos"))) return apiError(403, "forbidden", MENSAJE_SIN_PERMISO);

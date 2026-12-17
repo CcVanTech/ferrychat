@@ -84,7 +84,7 @@ export async function confirmOrder(input: {
     let tax = 0;
     let discount = 0;
     const promo = await promoDeCalculo(input.organizationId, order.promoCodeId);
-    const lineasBase = ordered.map((l) => ({ itemId: l.inventoryItemId, subtotalMinor: 0 }));
+    const lineasBase: Array<{ itemId: string; familyId: string | null; subtotalMinor: number }> = ordered.map((l) => ({ itemId: l.inventoryItemId, familyId: null, subtotalMinor: 0 }));
     const snapshots: Array<{ id: string; itemId: string; qty: number; sku: string; name: string; unit: string; price: number; rate: number | null; lineSubtotal: number; lineTax: number }> = [];
 
     for (const line of ordered) {
@@ -114,6 +114,7 @@ export async function confirmOrder(input: {
       }
       const lineSubtotal = item.priceMinor * line.quantity;
       lineasBase[snapshots.length]!.subtotalMinor = lineSubtotal;
+      lineasBase[snapshots.length]!.familyId = item.familyId;
       const lineTax = 0;
       if (!cents(lineSubtotal) || !cents(lineTax)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
       subtotal += lineSubtotal;

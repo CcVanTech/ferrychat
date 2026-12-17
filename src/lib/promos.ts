@@ -8,18 +8,52 @@ export type PromoCalculo = {
   valueMinor: number;
   appliesToAll: boolean;
   itemIds: readonly string[];
+  /** Familias y subfamilias elegidas; marcar una familia incluye sus subfamilias (ver `expandirFamilias`). */
+  familyIds?: readonly string[];
 };
+
+type LineaPromo = { itemId: string; familyId?: string | null };
+
+/** ¿El código cubre esta línea? Producto elegido, o su familia/subfamilia, o todo el catálogo. */
+export function cubreLinea(promo: PromoCalculo, l: LineaPromo): boolean {
+  return promo.appliesToAll || promo.itemIds.includes(l.itemId) || (!!l.familyId && !!promo.familyIds?.includes(l.familyId));
+}
+
+/** Las familias elegidas más las subfamilias de cada familia elegida (también las que se creen después). */
+export function expandirFamilias(
+  familias: ReadonlyArray<{ id: string; parentId: string | null }>, elegidas: readonly string[]
+): string[] {
+  const set = new Set(elegidas);
+  for (const f of familias) if (f.parentId && set.has(f.parentId)) set.add(f.id);
+  return [...set];
+}
+
+/** Texto de «Aplica a»: «Todo el catálogo», «Familia: Pinturas», «3 productos»… */
+export function textoAplicaA(
+  promo: { appliesToAll: boolean; itemIds: readonly string[]; familyIds?: readonly string[] },
+  familias: ReadonlyArray<{ id: string; name: string; parentId: string | null }>
+): string {
+  if (promo.appliesToAll) return "Todo el catálogo";
+  const partes: string[] = [];
+  const elegidas = (promo.familyIds ?? []).map((id) => familias.find((x) => x.id === id)).filter((x) => !!x);
+  const madres = elegidas.filter((x) => !x.parentId).map((x) => x.name);
+  const subs = elegidas.filter((x) => x.parentId).map((x) => `${familias.find((m) => m.id === x.parentId)?.name ?? ""} › ${x.name}`);
+  if (madres.length) partes.push(`${madres.length > 1 ? "Familias" : "Familia"}: ${madres.join(", ")}`);
+  if (subs.length) partes.push(`${subs.length > 1 ? "Subfamilias" : "Subfamilia"}: ${subs.join(", ")}`);
+  if (promo.itemIds.length) partes.push(`${promo.itemIds.length} ${promo.itemIds.length === 1 ? "producto" : "productos"}`);
+  return partes.join(" · ") || "Sin productos";
+}
 
 /**
  * Descuento de cada línea (mismo orden que `lineas`). Solo entran las líneas
  * que cubre el código y nunca se descuenta más de lo que vale la línea.
  */
 export function descuentoPorLinea(
-  lineas: ReadonlyArray<{ itemId: string; subtotalMinor: number }>,
+  lineas: ReadonlyArray<{ itemId: string; familyId?: string | null; subtotalMinor: number }>,
   promo: PromoCalculo
 ): number[] {
-  const entra = (l: { itemId: string }) => promo.appliesToAll || promo.itemIds.includes(l.itemId);
-  const base = lineas.map((l) => (entra(l) ? l.subtotalMinor : 0));
+  // Un producto que cae en varias reglas del mismo código se descuenta una sola vez.
+  const base = lineas.map((l) => (cubreLinea(promo, l) ? l.subtotalMinor : 0));
   const total = base.reduce((s, x) => s + x, 0);
   if (total <= 0) return lineas.map(() => 0);
   if (promo.kind === "percent") {
@@ -49,13 +83,14 @@ export const MENSAJE_RECHAZO_PROMO: Record<MotivoRechazo, string> = {
 /** `null` = se puede usar. `hoy` es AAAA-MM-DD; `usos` son los pedidos vigentes que ya lo usaron. */
 export function rechazoDeCodigo(
   promo: PromoCalculo & { active: boolean; validFrom: string | null; validTo: string | null; maxUses: number | null },
-  ctx: { hoy: string; usos: number; itemIdsDelPedido: readonly string[] }
+  ctx: { hoy: string; usos: number; itemIdsDelPedido: readonly string[]; lineasDelPedido?: readonly LineaPromo[] }
 ): MotivoRechazo | null {
   if (!promo.active) return "inactivo";
   if (promo.validFrom && ctx.hoy < promo.validFrom) return "aun_no";
   if (promo.validTo && ctx.hoy > promo.validTo) return "vencido";
   if (promo.maxUses !== null && ctx.usos >= promo.maxUses) return "agotado";
-  if (!promo.appliesToAll && !ctx.itemIdsDelPedido.some((id) => promo.itemIds.includes(id))) return "sin_productos";
+  const lineas = ctx.lineasDelPedido ?? ctx.itemIdsDelPedido.map((itemId) => ({ itemId }));
+  if (!lineas.some((l) => cubreLinea(promo, l))) return "sin_productos";
   return null;
 }
 

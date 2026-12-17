@@ -4,7 +4,7 @@ import { useSaldos } from "@/components/use-saldos";
 import { saldoDeContacto } from "@/lib/saldos";
 import { ETIQUETA_ORIGEN, type Origen } from "@/lib/direccion";
 import { formatTotales } from "@/lib/money";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   DndContext,
@@ -17,18 +17,18 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { MessageSquareText, Settings2, Trophy, XCircle } from "lucide-react";
+import { MessageSquareText, Trophy, XCircle } from "lucide-react";
 import type { LossReason, PriorityValue, StageDto } from "@/lib/types";
 import { DEFAULT_CURRENCY, formatMoneyCents, isCurrency, sumable } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
-import { Button } from "@/components/ui/button";
 import { formatTime } from "@/components/inbox/helpers";
 import { StageManager } from "./stage-manager";
 import { LossReasonDialog } from "./loss-reason-dialog";
 import { AmountDialog } from "./amount-dialog";
 import { PriorityBadge } from "./priority-picker";
 import { LeadDrawer } from "./lead-drawer";
+import { BarraPipeline, colorDeEtapa, NuevoTrato, SIN_FILTROS, type FiltrosTablero } from "./barra-pipeline";
 
 export type BoardLead = {
   id: string;
@@ -43,12 +43,15 @@ export type BoardLead = {
   priority: PriorityValue | null;
 };
 
-export function PipelineClient() {
+export function PipelineClient({ puedeEtapas = true }: { puedeEtapas?: boolean }) {
   const [stages, setStages] = useState<StageDto[]>([]);
   const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
   const [leads, setLeads] = useState<BoardLead[]>([]);
   const [activeLead, setActiveLead] = useState<BoardLead | null>(null);
   const [managing, setManaging] = useState(false);
+  const [filtros, setFiltros] = useState<FiltrosTablero>(SIN_FILTROS);
+  const [nuevo, setNuevo] = useState(false);
+  const saldos = useSaldos();
   /** Arrastre hacia una etapa perdida, esperando el motivo. */
   const [pendingLoss, setPendingLoss] = useState<{
     leadId: string;
@@ -175,14 +178,33 @@ export function PipelineClient() {
     void moverLead(leadId, stageId);
   }
 
+  const visibles = useMemo(() => {
+    const q = filtros.texto.trim().toLowerCase();
+    return leads.filter((l) => {
+      const debe = !!saldoDeContacto(saldos, l.contact.id);
+      return (!q || l.contact.name.toLowerCase().includes(q) || (l.contact.phone ?? "").includes(q)) &&
+        (!filtros.prioridad || (filtros.prioridad === "sin" ? !l.priority : l.priority === filtros.prioridad)) &&
+        (!filtros.origen || l.contact.origin === filtros.origen) &&
+        (!filtros.pago || (filtros.pago === "debe") === debe);
+    });
+  }, [leads, filtros, saldos]);
+
+  const totales = useMemo(() => {
+    const suma = (kind: "open" | "won") => visibles
+      .filter((l) => stages.find((s) => s.id === l.stageId)?.kind === kind && l.amountCents !== null && sumable({ amountCents: l.amountCents, currency: l.currency }, currency))
+      .reduce((t, l) => t + (l.amountCents ?? 0), 0);
+    const deben = saldos.filter((s) => visibles.some((l) => l.contact.id === s.contactId));
+    const porMoneda = new Map<string, number>();
+    for (const s of deben) porMoneda.set(s.currency, (porMoneda.get(s.currency) ?? 0) + s.saldoMinor);
+    return { enCurso: suma("open"), ganado: suma("won"), porCobrar: porMoneda.size ? formatTotales([...porMoneda].map(([c, m]) => ({ currency: c, saldoMinor: m }))) : formatMoneyCents(0, currency) ?? "" };
+  }, [visibles, stages, saldos, currency]);
+
+  const abiertas = stages.filter((s) => s.kind === "open");
+
   return (
     <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6 sm:py-4">
-        <h2 className="text-[17px] font-bold tracking-tight">Pipeline</h2>
-        <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
-          <Settings2 className="h-4 w-4" /> Gestionar etapas
-        </Button>
-      </header>
+      <BarraPipeline filtros={filtros} onFiltros={setFiltros} totales={totales} currency={currency} puedeEtapas={puedeEtapas}
+        onEtapas={() => setManaging(true)} onNuevo={() => setNuevo(true)} />
 
       {/* El tablero se arrastra en horizontal; en el teléfono cada columna
           se detiene en su sitio (snap) para no quedar a medio camino. */}
@@ -197,10 +219,11 @@ export function PipelineClient() {
               <StageColumn
                 key={stage.id}
                 stage={stage}
+                color={colorDeEtapa(stage, abiertas.indexOf(stage))}
                 currency={currency}
                 onEditAmount={setEditandoMonto}
                 onOpen={(l) => setAbiertoId(l.id)}
-                leads={leads
+                leads={visibles
                   .filter((l) => l.stageId === stage.id)
                   .sort((a, b) => a.position - b.position)}
               />
@@ -213,6 +236,10 @@ export function PipelineClient() {
           </DragOverlay>
         </DndContext>
       </div>
+
+      {nuevo && (
+        <NuevoTrato stages={stages} currency={currency} onCerrar={() => setNuevo(false)} onCreado={() => { setNuevo(false); void refetch(); }} />
+      )}
 
       {managing && (
         <StageManager
@@ -296,12 +323,14 @@ function totalesDeEtapa(leads: BoardLead[], businessCurrency: string) {
 
 function StageColumn({
   stage,
+  color,
   leads,
   currency,
   onEditAmount,
   onOpen,
 }: {
   stage: StageDto;
+  color: string;
   leads: BoardLead[];
   currency: string;
   onEditAmount: (lead: BoardLead) => void;
@@ -311,6 +340,7 @@ function StageColumn({
   return (
     <div
       ref={setNodeRef}
+      style={{ borderTopColor: color, borderTopWidth: 4 }}
       className={cn(
         "flex h-full w-64 shrink-0 snap-start flex-col rounded-lg border border-border-strong bg-subtle transition-[box-shadow,border-color]",
         isOver && "border-brand ring-[3px] ring-brand-soft"

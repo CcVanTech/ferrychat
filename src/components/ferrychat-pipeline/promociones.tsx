@@ -6,14 +6,16 @@ import { chip, enviar, SELECT, TD, TH } from "@/components/ferrychat-inventario/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ETIQUETA_ORIGEN, ORIGENES } from "@/lib/direccion";
-import { etiquetaDescuento, type TipoPromo } from "@/lib/promos";
+import { etiquetaDescuento, textoAplicaA, type TipoPromo } from "@/lib/promos";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import type { PromoDto } from "@/server/promos";
+import type { Familia } from "@/lib/familias";
+import { SelectorFamilias } from "./selector-familias";
 import { SelectorProductos } from "./selector-productos";
 
 type Producto = { id: string; name: string; sku: string };
 const ETIQUETA = "block text-xs font-semibold text-text-2";
-const VACIO = { code: "", description: "", network: "", kind: "percent" as TipoPromo, valor: "10", appliesToAll: true, itemIds: [] as string[], validFrom: "", validTo: "", maxUses: "", active: true };
+const VACIO = { code: "", description: "", network: "", kind: "percent" as TipoPromo, valor: "10", appliesToAll: true, itemIds: [] as string[], familyIds: [] as string[], modo: "productos" as "productos" | "familias", validFrom: "", validTo: "", maxUses: "", active: true };
 
 const cargarPromos = async () => {
   const r = await fetch("/api/promos").catch(() => null);
@@ -24,6 +26,7 @@ const cargarPromos = async () => {
 export function Promociones({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
   const [promos, setPromos] = useState<PromoDto[] | null>(null);
   const [productos, setProductos] = useState<Producto[]>([]);
+  const [familias, setFamilias] = useState<Familia[]>([]);
   const [edicion, setEdicion] = useState<{ id: string | null; f: typeof VACIO } | null>(null);
   const [texto, setTexto] = useState("");
   const [soloActivas, setSoloActivas] = useState(true);
@@ -35,6 +38,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
 
   useEffect(() => {
     void cargarPromos().then(setPromos);
+    void fetch("/api/inventory/families").then((r) => (r.ok ? r.json() : null)).then((d: { families: Familia[] } | null) => d && setFamilias(d.families)).catch(() => {});
     void fetch("/api/inventory").then((r) => (r.ok ? r.json() : null)).then((d: { items: Producto[] } | null) => d && setProductos(d.items)).catch(() => {});
   }, []);
 
@@ -49,7 +53,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
       id: p.id,
       f: { code: p.code, description: p.description ?? "", network: p.network ?? "", kind: p.kind,
         valor: p.kind === "percent" ? String(p.valueMinor / 100) : (p.valueMinor / 100).toFixed(2),
-        appliesToAll: p.appliesToAll, itemIds: p.itemIds, validFrom: p.validFrom ?? "", validTo: p.validTo ?? "",
+        appliesToAll: p.appliesToAll, itemIds: p.itemIds, familyIds: p.familyIds, modo: p.itemIds.length === 0 && p.familyIds.length > 0 ? "familias" : "productos", validFrom: p.validFrom ?? "", validTo: p.validTo ?? "",
         maxUses: p.maxUses === null ? "" : String(p.maxUses), active: p.active },
     } : { id: null, f: VACIO });
   };
@@ -61,7 +65,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
     if (!valueMinor || valueMinor <= 0) { setError("Escribe el valor del descuento."); return; }
     const cuerpo = {
       code: f.code, description: f.description || null, network: f.network || null, kind: f.kind, valueMinor,
-      appliesToAll: f.appliesToAll, itemIds: f.itemIds, validFrom: f.validFrom || null, validTo: f.validTo || null,
+      appliesToAll: f.appliesToAll, itemIds: f.appliesToAll ? [] : f.itemIds, familyIds: f.appliesToAll ? [] : f.familyIds, validFrom: f.validFrom || null, validTo: f.validTo || null,
       maxUses: f.maxUses ? Number(f.maxUses) : null, active: f.active,
     };
     setError("");
@@ -75,7 +79,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
   async function alternar(p: PromoDto) {
     const fallo = await enviar(`/api/promos/${p.id}`, "PATCH", {
       code: p.code, description: p.description, network: p.network, kind: p.kind, valueMinor: p.valueMinor,
-      appliesToAll: p.appliesToAll, itemIds: p.itemIds, validFrom: p.validFrom, validTo: p.validTo, maxUses: p.maxUses, active: !p.active,
+      appliesToAll: p.appliesToAll, itemIds: p.itemIds, familyIds: p.familyIds, validFrom: p.validFrom, validTo: p.validTo, maxUses: p.maxUses, active: !p.active,
     });
     if (fallo) { setError(fallo); return; }
     setPromos(await cargarPromos());
@@ -120,7 +124,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
                     <button type="button" aria-label={`Copiar ${p.code}`} title="Copiar código" className="text-text-3 hover:text-foreground" onClick={() => void copiar(p.code)}>{copiado === p.code ? "✓" : "⧉"}</button>
                   </td>
                   <td className={TD}>{p.network ?? "—"}</td>
-                  <td className={TD}>{etiquetaDescuento(p.kind, p.valueMinor, dinero)} · {p.appliesToAll ? "todo" : `${p.itemIds.length} prod.`}</td>
+                  <td className={TD}>{etiquetaDescuento(p.kind, p.valueMinor, dinero)}<br /><span className="text-xs text-text-3">{textoAplicaA(p, familias)}</span></td>
                   <td className={`${TD} tabular-nums`}>{p.uses} / {p.maxUses ?? "sin límite"}</td>
                   <td className={TD}>{p.validTo ? new Date(`${p.validTo}T12:00:00`).toLocaleDateString("es-EC", { day: "numeric", month: "short" }).replace(/\./g, "") : "—"}</td>
                   <td className={TD}>
@@ -163,10 +167,12 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
           <div><span className={ETIQUETA}>Aplica a</span>
             <div className="mt-1 flex gap-1.5">
               <button type="button" aria-pressed={f.appliesToAll} className={chip(f.appliesToAll)} onClick={() => set({ appliesToAll: true })}>Todo el catálogo</button>
-              <button type="button" aria-pressed={!f.appliesToAll} className={chip(!f.appliesToAll)} onClick={() => set({ appliesToAll: false })}>Elegir productos…</button>
+              <button type="button" aria-pressed={!f.appliesToAll && f.modo === "productos"} className={chip(!f.appliesToAll && f.modo === "productos")} onClick={() => set({ appliesToAll: false, modo: "productos" })}>Elegir productos…</button>
+              <button type="button" aria-pressed={!f.appliesToAll && f.modo === "familias"} className={chip(!f.appliesToAll && f.modo === "familias")} onClick={() => set({ appliesToAll: false, modo: "familias" })}>Familia / subfamilia</button>
             </div>
           </div>
-          {!f.appliesToAll && <SelectorProductos productos={productos} elegidos={f.itemIds} onCambio={(ids) => set({ itemIds: ids })} />}
+          {!f.appliesToAll && f.modo === "familias" && <SelectorFamilias familias={familias} elegidas={f.familyIds} onCambio={(ids) => set({ familyIds: ids })} />}
+          {!f.appliesToAll && f.modo === "productos" && <SelectorProductos productos={productos} elegidos={f.itemIds} onCambio={(ids) => set({ itemIds: ids })} />}
           <div className="grid grid-cols-3 gap-2">
             <label className={ETIQUETA}>Desde<Input className="mt-1" type="date" value={f.validFrom} onChange={(e) => set({ validFrom: e.target.value })} /></label>
             <label className={ETIQUETA}>Hasta<Input className="mt-1" type="date" value={f.validTo} onChange={(e) => set({ validTo: e.target.value })} /></label>
@@ -179,7 +185,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button className="h-9" disabled={!f.code.trim() || (!f.appliesToAll && f.itemIds.length === 0)} onClick={() => void guardar()}>Guardar código</Button>
+            <Button className="h-9" disabled={!f.code.trim() || (!f.appliesToAll && (f.modo === "familias" ? f.familyIds.length === 0 : f.itemIds.length === 0))} onClick={() => void guardar()}>Guardar código</Button>
             {edicion.id && <Button variant="outline" className="h-9" onClick={() => set({ active: !f.active })}>{f.active ? "Activo ✓" : "Pausado"}</Button>}
             <Button variant="ghost" className="h-9" onClick={() => setEdicion(null)}>Cancelar</Button>
             {edicion.id && <Button variant="outline" className="ml-auto h-9" onClick={() => setConfirmando(true)}>Eliminar…</Button>}

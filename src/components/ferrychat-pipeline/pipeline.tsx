@@ -29,7 +29,7 @@ export function Pipeline({ currency, puedeAdministrar, verResultados = true }: {
         ))}
       </div>
       <div role="tabpanel" className={cn("min-h-0 flex-1", pestana === "pipeline" ? "overflow-hidden" : "overflow-auto p-4")}>
-        {pestana === "pipeline" && <PipelineClient />}
+        {pestana === "pipeline" && <PipelineClient puedeEtapas={puedeAdministrar} />}
         {pestana === "promociones" && <Promociones currency={currency} puedeAdministrar={puedeAdministrar} />}
         {pestana === "resultados" && <Resultados />}
       </div>

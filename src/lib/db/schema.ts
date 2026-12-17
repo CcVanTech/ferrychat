@@ -1763,6 +1763,16 @@ export const promoCodeItem = pgTable(
   (t) => [primaryKey({ columns: [t.promoId, t.inventoryItemId] })]
 );
 
+/** Familias o subfamilias a las que aplica un código (incluye los productos que se creen después). */
+export const promoCodeFamily = pgTable(
+  "promo_code_family",
+  {
+    promoId: text("promo_id").notNull().references(() => promoCode.id, { onDelete: "cascade" }),
+    familyId: text("family_id").notNull().references(() => inventoryFamily.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.promoId, t.familyId] })]
+);
+
 /** Familias y subfamilias (dos niveles): organizan el catálogo aparte de las categorías. */
 export const inventoryFamily = pgTable(
   "inventory_family",
