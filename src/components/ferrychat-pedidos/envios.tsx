@@ -5,7 +5,7 @@ import { chip, enviar, SELECT, TD, TH } from "@/components/ferrychat-inventario/
 import { Button } from "@/components/ui/button";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { Input } from "@/components/ui/input";
-import { aDiaLocal, esEnvio, estadoDeEnvio, ETIQUETA_ENVIO, FORMATOS, saldoDePedido, semanaDe, type FormatoEtiqueta } from "@/lib/envios";
+import { aDiaLocal, cuadricula, esEnvio, estadoDeEnvio, ETIQUETA_ENVIO, MAX_POR_HOJA, MIN_POR_HOJA, NOMBRE_FORMATO, saldoDePedido, semanaDe, type FormatoEtiqueta } from "@/lib/envios";
 import { formatTotales } from "@/lib/money";
 import { folioPedido } from "@/lib/pedidos-ui";
 import { cn } from "@/lib/utils";
@@ -126,15 +126,22 @@ export function Envios({
         <aside aria-label="Etiquetas" className="space-y-3 rounded-lg bg-subtle p-3">
           <b className="text-sm">Vista previa · etiquetas</b>
           <div className="flex flex-wrap items-center gap-1.5">
-            {(Object.keys(FORMATOS) as FormatoEtiqueta[]).map((f) => (
-              <button key={f} type="button" aria-pressed={ajustes.formato === f} className={chip(ajustes.formato === f)} onClick={() => onAjustes({ ...ajustes, formato: f })}>{FORMATOS[f].nombre}</button>
+            {(["a4", "termica"] as FormatoEtiqueta[]).map((f) => (
+              <button key={f} type="button" aria-pressed={ajustes.formato === f} className={chip(ajustes.formato === f)} onClick={() => onAjustes({ ...ajustes, formato: f })}>{NOMBRE_FORMATO[f]}</button>
             ))}
             <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" checked={fragil} onChange={(e) => setFragil(e.target.checked)} /> Frágil</label>
           </div>
-          {ajustes.formato === "a4-8" && (
-            <label className="flex items-center gap-2 text-xs text-text-2">Empezar en la casilla
-              <select className={SELECT} value={salto} onChange={(e) => setSalto(Number(e.target.value))}>{[0, 1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n + 1}</option>)}</select>
-            </label>
+          {ajustes.formato === "a4" && (
+            <div className="flex flex-wrap items-center gap-3 text-xs text-text-2">
+              <label className="flex items-center gap-2">Etiquetas por hoja
+                <select aria-label="Etiquetas por hoja" className={SELECT} value={ajustes.porHoja} onChange={(e) => { onAjustes({ ...ajustes, porHoja: Number(e.target.value) }); setSalto(0); }}>
+                  {Array.from({ length: MAX_POR_HOJA - MIN_POR_HOJA + 1 }, (_, i) => MIN_POR_HOJA + i).map((n) => { const c = cuadricula(n); return <option key={n} value={n}>{n} ({c.columnas}×{c.filas})</option>; })}
+                </select>
+              </label>
+              <label className="flex items-center gap-2">Empezar en la casilla
+                <select className={SELECT} value={Math.min(salto, ajustes.porHoja - 1)} onChange={(e) => setSalto(Number(e.target.value))}>{Array.from({ length: ajustes.porHoja }, (_, n) => <option key={n} value={n}>{n + 1}</option>)}</select>
+              </label>
+            </div>
           )}
           {elegidos.length === 0 ? (
             <p className="text-xs text-text-3">Elija pedidos de la lista para ver sus etiquetas.</p>
@@ -142,13 +149,13 @@ export function Envios({
             <div className="flex flex-wrap gap-2">
               {etiquetas.slice(0, 2).map((d) => (
                 <div key={d.id} className="origin-top-left" style={{ zoom: ajustes.formato === "termica" ? 0.55 : 0.8, border: "1px dashed #94A3B8" }}>
-                  <Etiqueta d={d} remitente={ajustes.remitente} formato={ajustes.formato} saldo={ajustes.saldo} telefonoCliente={ajustes.telefonoCliente} />
+                  <Etiqueta d={d} remitente={ajustes.remitente} formato={ajustes.formato} porHoja={ajustes.porHoja} saldo={ajustes.saldo} telefonoCliente={ajustes.telefonoCliente} />
                 </div>
               ))}
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button className="h-9" disabled={elegidos.length === 0} onClick={() => onImprimir(etiquetas, ajustes.formato === "a4-8" ? salto : 0)}>🖨 Imprimir {elegidos.length} {elegidos.length === 1 ? "etiqueta" : "etiquetas"}</Button>
+            <Button className="h-9" disabled={elegidos.length === 0} onClick={() => onImprimir(etiquetas, ajustes.formato === "a4" ? salto : 0)}>🖨 Imprimir {elegidos.length} {elegidos.length === 1 ? "etiqueta" : "etiquetas"}</Button>
             <Button variant="outline" className="h-9" disabled={elegidos.length === 0} onClick={() => setVista(true)}>Vista previa</Button>
             <Button variant="outline" className="h-9" onClick={() => setAjustando(true)}>Ajustar</Button>
           </div>
@@ -159,7 +166,7 @@ export function Envios({
         <DialogoModal etiquetadoPor="vista-titulo" onCerrar={() => setVista(false)} className="max-h-[92vh] w-[min(900px,96vw)] overflow-auto rounded-xl border bg-subtle p-4 shadow-pop">
           <div className="mb-2 flex items-center justify-between"><h2 id="vista-titulo" className="text-base font-bold">Vista previa de impresión · tamaño real</h2><Button variant="outline" className="h-9" onClick={() => setVista(false)}>Cerrar</Button></div>
           <div className="space-y-3">
-            <Hojas etiquetas={etiquetas} ajustes={ajustes} salto={ajustes.formato === "a4-8" ? salto : 0} />
+            <Hojas etiquetas={etiquetas} ajustes={ajustes} salto={ajustes.formato === "a4" ? salto : 0} />
           </div>
         </DialogoModal>
       )}

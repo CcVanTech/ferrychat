@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { FORMATOS, repartirEnHojas, type FormatoEtiqueta } from "@/lib/envios";
+import { escalaDe, medidasDe, repartirEnHojas, type FormatoEtiqueta } from "@/lib/envios";
 import { formatMoneyCents } from "@/lib/money";
 
 export type DatosEtiqueta = {
@@ -12,7 +12,7 @@ export type DatosEtiqueta = {
 export type Remitente = { nombre: string; direccion: string; telefono: string };
 
 const CLAVE = "ferrychat_etiqueta";
-const POR_DEFECTO = { remitente: { nombre: "", direccion: "", telefono: "" }, formato: "a4-8" as FormatoEtiqueta, saldo: true, telefonoCliente: true };
+const POR_DEFECTO = { remitente: { nombre: "", direccion: "", telefono: "" }, formato: "a4" as FormatoEtiqueta, porHoja: 8, saldo: true, telefonoCliente: true };
 export type AjustesEtiqueta = typeof POR_DEFECTO;
 
 /** Lo que se eligió para imprimir, guardado en este navegador. */
@@ -21,7 +21,8 @@ export function useAjustesEtiqueta(nombreNegocio: string) {
   useEffect(() => {
     try {
       const g = JSON.parse(localStorage.getItem(CLAVE) ?? "null") as Partial<AjustesEtiqueta> | null;
-      if (g) setAjustes((a) => ({ ...a, ...g, remitente: { ...a.remitente, ...g.remitente } }));
+      const formato = (g?.formato as string) === "termica" ? "termica" : "a4";
+      if (g) setAjustes((a) => ({ ...a, ...g, formato, porHoja: medidasDe("a4", g.porHoja ?? 8).porHoja, remitente: { ...a.remitente, ...g.remitente } }));
     } catch { /* sin guardado */ }
   }, []);
   const cambiar = (siguiente: AjustesEtiqueta) => {
@@ -33,17 +34,17 @@ export function useAjustesEtiqueta(nombreNegocio: string) {
 
 /** Una etiqueta en blanco y negro, en milímetros reales. */
 export function Etiqueta({
-  d, remitente, formato, saldo, telefonoCliente, bulto = "1 de 1",
-}: { d: DatosEtiqueta; remitente: Remitente; formato: FormatoEtiqueta; saldo: boolean; telefonoCliente: boolean; bulto?: string }) {
-  const { anchoMm, altoMm } = FORMATOS[formato];
+  d, remitente, formato, porHoja, saldo, telefonoCliente, bulto = "1 de 1",
+}: { d: DatosEtiqueta; remitente: Remitente; formato: FormatoEtiqueta; porHoja: number; saldo: boolean; telefonoCliente: boolean; bulto?: string }) {
+  const { anchoMm, altoMm } = medidasDe(formato, porHoja);
   const grande = formato === "termica";
-  const k = grande ? 1 : 0.62;
+  const k = escalaDe(anchoMm, altoMm);
   const px = (n: number) => `${(n * k).toFixed(1)}px`;
   const folio = d.folio;
   return (
     <div
       className="etiqueta flex flex-col overflow-hidden bg-white text-black"
-      style={{ width: `${anchoMm}mm`, height: `${altoMm}mm`, padding: grande ? "4mm" : "2.5mm", gap: px(7), boxSizing: "border-box" }}
+      style={{ width: `${anchoMm}mm`, height: `${altoMm}mm`, padding: grande ? "4mm" : `${Math.max(1, 2.5 * k / 0.62)}mm`, gap: px(7), boxSizing: "border-box" }}
     >
       <div className="flex items-start justify-between gap-2 border-b-2 border-black" style={{ fontSize: px(16), lineHeight: 1.25, paddingBottom: px(5) }}>
         <div><b>DE: {remitente.nombre || "—"}</b><br />{[remitente.direccion, remitente.telefono].filter(Boolean).join(" · ")}</div>
@@ -71,20 +72,20 @@ export function Etiqueta({
 export function Hojas({
   etiquetas, ajustes, salto = 0,
 }: { etiquetas: DatosEtiqueta[]; ajustes: AjustesEtiqueta; salto?: number }) {
-  const f = FORMATOS[ajustes.formato];
+  const f = medidasDe(ajustes.formato, ajustes.porHoja);
   const hojas = repartirEnHojas(etiquetas, f.porHoja, salto);
   return (
     <>
       {hojas.map((hoja, i) => (
         <div
           key={i} className="hoja-etiquetas bg-white"
-          style={ajustes.formato === "a4-8"
-            ? { width: "210mm", height: "297mm", display: "grid", gridTemplateColumns: "105mm 105mm", gridAutoRows: "74.25mm", breakAfter: "page" }
+          style={ajustes.formato === "a4"
+            ? { width: "210mm", height: "297mm", display: "grid", gridTemplateColumns: `repeat(${f.columnas}, ${f.anchoMm}mm)`, gridAutoRows: `${f.altoMm}mm`, breakAfter: "page" }
             : { width: "100mm", height: "150mm", breakAfter: "page" }}
         >
           {hoja.map((d, j) => (
-            <div key={j} style={ajustes.formato === "a4-8" ? { outline: "1px dashed #888", outlineOffset: -1 } : undefined}>
-              {d && <Etiqueta d={d} remitente={ajustes.remitente} formato={ajustes.formato} saldo={ajustes.saldo} telefonoCliente={ajustes.telefonoCliente} />}
+            <div key={j} style={ajustes.formato === "a4" ? { outline: "1px dashed #888", outlineOffset: -1, overflow: "hidden" } : undefined}>
+              {d && <Etiqueta d={d} remitente={ajustes.remitente} formato={ajustes.formato} porHoja={ajustes.porHoja} saldo={ajustes.saldo} telefonoCliente={ajustes.telefonoCliente} />}
             </div>
           ))}
         </div>
@@ -106,7 +107,7 @@ export function Impresion({ etiquetas, ajustes, salto, onTerminado }: { etiqueta
   }, [onTerminado]);
   return createPortal(
     <div className="etiquetas-impresion">
-      <style>{`@media print { @page { size: ${FORMATOS[ajustes.formato].pagina}; margin: 0 } }`}</style>
+      <style>{`@media print { @page { size: ${medidasDe(ajustes.formato, ajustes.porHoja).pagina}; margin: 0 } }`}</style>
       <Hojas etiquetas={etiquetas} ajustes={ajustes} salto={salto} />
     </div>,
     document.body

@@ -53,12 +53,31 @@ export function semanaDe(base: Date, semanas = 0): Array<{ fecha: string; corto:
   }));
 }
 
-export type FormatoEtiqueta = "a4-8" | "termica";
+export type FormatoEtiqueta = "a4" | "termica";
+export const MIN_POR_HOJA = 4;
+export const MAX_POR_HOJA = 16;
 
-export const FORMATOS: Record<FormatoEtiqueta, { nombre: string; anchoMm: number; altoMm: number; porHoja: number; pagina: string }> = {
-  "a4-8": { nombre: "Hoja A4 · 8 por hoja", anchoMm: 105, altoMm: 74.25, porHoja: 8, pagina: "A4" },
-  termica: { nombre: "Térmica 10 × 15 cm", anchoMm: 100, altoMm: 150, porHoja: 1, pagina: "100mm 150mm" },
-};
+/** Cuadrícula automática de una hoja A4 con `n` etiquetas: 4 = 2×2, 8 = 2×4, 16 = 4×4. */
+export function cuadricula(n: number): { columnas: number; filas: number; porHoja: number } {
+  const porHoja = Math.min(MAX_POR_HOJA, Math.max(MIN_POR_HOJA, Math.round(n) || 8));
+  const columnas = porHoja <= 8 ? 2 : porHoja <= 12 ? 3 : 4;
+  return { columnas, filas: Math.ceil(porHoja / columnas), porHoja };
+}
+
+/** Medidas de cada etiqueta; en A4 salen de la cuadrícula. */
+export function medidasDe(formato: FormatoEtiqueta, porHoja: number) {
+  if (formato === "termica") return { anchoMm: 100, altoMm: 150, porHoja: 1, columnas: 1, filas: 1, pagina: "100mm 150mm" };
+  const c = cuadricula(porHoja);
+  return { anchoMm: 210 / c.columnas, altoMm: 297 / c.filas, porHoja: c.porHoja, columnas: c.columnas, filas: c.filas, pagina: "A4" };
+}
+
+/** Escala del texto: 1 = etiqueta térmica; se reduce con el tamaño para que nada se corte. */
+export function escalaDe(anchoMm: number, altoMm: number): number {
+  if (anchoMm >= 100 && altoMm >= 140) return 1;
+  return 0.62 * Math.min(anchoMm / 105, altoMm / 74.25, 1.6);
+}
+
+export const NOMBRE_FORMATO: Record<FormatoEtiqueta, string> = { a4: "Hoja A4", termica: "Térmica 10 × 15 cm" };
 
 /** Reparte las etiquetas en hojas; con `salto` las primeras casillas quedan vacías. */
 export function repartirEnHojas<T>(etiquetas: readonly T[], porHoja: number, salto = 0): Array<Array<T | null>> {

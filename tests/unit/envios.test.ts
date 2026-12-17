@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estadoDeEnvio, estadoDePago, esEnvio, repartirEnHojas, saldoDePedido, semanaDe } from "@/lib/envios";
+import { cuadricula, escalaDe, medidasDe, estadoDeEnvio, estadoDePago, esEnvio, repartirEnHojas, saldoDePedido, semanaDe } from "@/lib/envios";
 
 const p = (status: string, paid = 0, total = 1000, extra = {}) => ({ status, totalMinor: total, paidMinor: paid, deliveryType: "domicilio", shipDate: null, shipmentState: null, ...extra });
 
@@ -35,5 +35,20 @@ describe("envíos", () => {
     expect(repartirEnHojas([1, 2, 3], 8)).toEqual([[1, 2, 3]]);
     expect(repartirEnHojas([1, 2, 3], 2)).toEqual([[1, 2], [3]]);
     expect(repartirEnHojas([1, 2], 4, 3)).toEqual([[null, null, null, 1], [2]]);
+  });
+  it("la cuadrícula del A4 va de 4 a 16", () => {
+    expect(cuadricula(4)).toEqual({ columnas: 2, filas: 2, porHoja: 4 });
+    expect(cuadricula(8)).toEqual({ columnas: 2, filas: 4, porHoja: 8 });
+    expect(cuadricula(16)).toEqual({ columnas: 4, filas: 4, porHoja: 16 });
+    expect(cuadricula(2).porHoja).toBe(4);
+    expect(cuadricula(40).porHoja).toBe(16);
+    for (let n = 4; n <= 16; n++) { const c = cuadricula(n); expect(c.columnas * c.filas).toBeGreaterThanOrEqual(n); }
+  });
+  it("mide cada etiqueta y reduce el texto con el tamaño", () => {
+    const m = medidasDe("a4", 16);
+    expect(m.anchoMm).toBe(52.5);
+    expect(m.altoMm).toBeCloseTo(74.25);
+    expect(escalaDe(52.5, 74.25)).toBeLessThan(escalaDe(105, 74.25));
+    expect(escalaDe(100, 150)).toBe(1);
   });
 });
