@@ -1801,6 +1801,10 @@ export const customerOrder = pgTable(
     /** Recordatorio interno de cobro; no envía nada. */
     paymentReminderAt: timestamp("payment_reminder_at"),
     paymentReminderNote: text("payment_reminder_note"),
+    /** Día en que sale el envío (AAAA-MM-DD). */
+    shipDate: text("ship_date"),
+    /** «En camino» es del envío, no un estado del pedido. */
+    shipmentState: text("shipment_state", { enum: ["en_camino"] }),
     currency: text("currency").notNull(),
     subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull().default(0),
     taxMinor: bigint("tax_minor", { mode: "number" }).notNull().default(0),

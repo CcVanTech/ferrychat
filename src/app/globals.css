@@ -553,3 +553,12 @@
 :root[data-tema^="slate"] .thread-bg > :not(:first-child) {
   background-color: var(--bg);
 }
+
+/* Etiquetas de envío: en pantalla no existen; en papel es lo único que sale. */
+.etiquetas-impresion { display: none; }
+@media print {
+  body > *:not(.etiquetas-impresion) { display: none !important; }
+  .etiquetas-impresion { display: block !important; position: static; }
+  html, body { background: #fff !important; margin: 0; }
+  .hoja-etiquetas { margin: 0; box-shadow: none; }
+}

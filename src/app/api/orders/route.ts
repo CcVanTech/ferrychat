@@ -8,6 +8,7 @@ import { createDraftOrder } from "@/server/orders/service";
 import { resumenDeLineas } from "@/server/orders/detalle";
 import { getBranding } from "@/server/branding";
 import { respuestaDeErrorDePedido } from "@/server/orders/errores";
+import { abonadoPorPedido, telefonoPorContacto } from "@/server/orders/lista-extra";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +66,10 @@ export const GET = withAuth(async (session, request: Request) => {
     .orderBy(desc(schema.customerOrder.createdAt), desc(schema.customerOrder.id)).limit(limit + 1);
   const hasMore = orders.length > limit;
   orders.length = Math.min(orders.length, limit);
-  const resumen = await resumenDeLineas(session.organizationId, orders.map(({ order }) => order.id));
+  const ids = orders.map(({ order }) => order.id);
+  const resumen = await resumenDeLineas(session.organizationId, ids);
+  const pagos = await abonadoPorPedido(session.organizationId, ids);
+  const telefonos = await telefonoPorContacto(session.organizationId, orders.map(({ order }) => order.contactId));
   // Aditivo: la moneda de la organización (la misma con que POST guarda el borrador).
   const { currency } = await getBranding(session.organizationId);
   const ultimo = orders.at(-1);
@@ -77,6 +81,8 @@ export const GET = withAuth(async (session, request: Request) => {
     nextCursor,
     orders: orders.map(({ order, contactName }) => ({
       ...order, contactName,
+      contactPhone: telefonos.get(order.contactId) ?? null,
+      paidMinor: pagos.get(order.id) ?? 0,
       lines: resumen.get(order.id)?.lines ?? [],
       lineCount: resumen.get(order.id)?.lineCount ?? 0,
     })),

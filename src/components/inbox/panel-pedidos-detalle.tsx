@@ -70,8 +70,10 @@ const MENSAJE_PATCH: Record<string, string> = {
 };
 
 export function PanelPedidosDetalle({
-  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, vistaInicial, vistaFija, onVista,
+  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, vistaInicial, vistaFija, onVista, extras,
 }: {
+  /** Bloque extra al inicio de la pestaña Entrega (Pedidos: fecha de envío y etiqueta). */
+  extras?: React.ReactNode;
   /** En la Bandeja las pestañas Pedido/Entrega/Cobro las pone el panel. */
   vistaFija?: Vista;
   onVista?: (v: Vista) => void;
@@ -705,6 +707,7 @@ export function PanelPedidosDetalle({
 
         {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
         <div id="ped-vista-entrega" role="tabpanel" aria-labelledby="ped-tab-entrega" hidden={vista !== "entrega"}>
+        {extras}
         <SeccionPlegable
           titulo="Entrega"
           icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
