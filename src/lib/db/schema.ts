@@ -1,4 +1,5 @@
 import {
+  primaryKey,
   boolean,
   check,
   index,
@@ -1707,6 +1708,39 @@ export const inventoryCategory = pgTable(
   ]
 );
 
+/** Códigos de descuento (Pipeline › Promociones). */
+export const promoCode = pgTable(
+  "promo_code",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    description: text("description"),
+    /** Red social donde se comparte (Instagram, TikTok…). */
+    network: text("network"),
+    kind: text("kind", { enum: ["percent", "fixed"] }).notNull(),
+    /** Porcentaje en puntos base (1500 = 15 %) o monto en centavos. */
+    valueMinor: integer("value_minor").notNull(),
+    appliesToAll: boolean("applies_to_all").notNull().default(true),
+    validFrom: text("valid_from"),
+    validTo: text("valid_to"),
+    maxUses: integer("max_uses"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("promo_code_org_code_uq").on(t.organizationId, t.code)]
+);
+
+/** Productos a los que aplica un código que no es para todo el catálogo. */
+export const promoCodeItem = pgTable(
+  "promo_code_item",
+  {
+    promoId: text("promo_id").notNull().references(() => promoCode.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id").notNull().references(() => inventoryItem.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.promoId, t.inventoryItemId] })]
+);
+
 /** Familias y subfamilias (dos niveles): organizan el catálogo aparte de las categorías. */
 export const inventoryFamily = pgTable(
   "inventory_family",
@@ -1803,6 +1837,10 @@ export const customerOrder = pgTable(
     paymentReminderNote: text("payment_reminder_note"),
     /** Día en que sale el envío (AAAA-MM-DD). */
     shipDate: text("ship_date"),
+    /** Código de descuento aplicado (un código por pedido); se descuenta antes del IVA. */
+    promoCodeId: text("promo_code_id").references(() => promoCode.id, { onDelete: "set null" }),
+    promoCode: text("promo_code"),
+    discountMinor: bigint("discount_minor", { mode: "number" }).notNull().default(0),
     /** «En camino» es del envío, no un estado del pedido. */
     shipmentState: text("shipment_state", { enum: ["en_camino"] }),
     currency: text("currency").notNull(),
