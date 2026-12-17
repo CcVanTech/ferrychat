@@ -148,6 +148,11 @@ export const contact = pgTable(
     name: text("name").notNull(),
     /** De qué red social llegó (la elige quien atiende). */
     origin: text("origin", { enum: ["instagram", "facebook", "tiktok", "whatsapp", "otro"] }),
+    /** Cédula o RUC (opcional). */
+    taxId: text("tax_id"),
+    email: text("email"),
+    city: text("city"),
+    company: text("company"),
     /**
      * Quién puso este nombre.
      *
@@ -1932,7 +1937,9 @@ export const contactAddress = pgTable(
     houseNumber: text("house_number"),
     sector: text("sector"),
     city: text("city").notNull(),
+    province: text("province"),
     reference: text("reference"),
+    isPrimary: boolean("is_primary").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("contact_address_org_contact_idx").on(t.organizationId, t.contactId)]

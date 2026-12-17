@@ -6,7 +6,9 @@ export type CamposDireccion = {
   houseNumber?: string | null;
   sector?: string | null;
   city: string;
+  province?: string | null;
   reference?: string | null;
+  isPrimary?: boolean;
 };
 
 export const ORIGENES = ["instagram", "facebook", "tiktok", "whatsapp", "otro"] as const;
@@ -23,7 +25,7 @@ export const ETIQUETA_ORIGEN: Record<Origen, string> = {
 export function componerDireccion(d: CamposDireccion): string {
   const limpio = (v: string | null | undefined) => (v ?? "").trim();
   const calle = [limpio(d.street), limpio(d.crossStreet)].filter(Boolean).join(" y ");
-  const linea = [calle, limpio(d.houseNumber), limpio(d.sector), limpio(d.city)].filter(Boolean).join(", ");
+  const linea = [calle, limpio(d.houseNumber), limpio(d.sector), limpio(d.city), limpio(d.province)].filter(Boolean).join(", ");
   const ref = limpio(d.reference);
   return ref ? `${linea}. Ref.: ${ref}` : linea;
 }

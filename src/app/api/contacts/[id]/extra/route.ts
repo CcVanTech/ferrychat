@@ -1,12 +1,19 @@
 import { z } from "zod";
 import { withAuth, apiError, parseBody } from "@/lib/api";
 import { ORIGENES } from "@/lib/direccion";
-import { extraDeContacto, guardarOrigen } from "@/server/contacts-extra";
+import { extraDeContacto, guardarDatos } from "@/server/contacts-extra";
 
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
 
-const cuerpo = z.strictObject({ origin: z.enum(ORIGENES).nullable() });
+const texto = z.string().trim().max(160).nullable().optional();
+const cuerpo = z.strictObject({
+  origin: z.enum(ORIGENES).nullable().optional(),
+  taxId: texto,
+  email: texto,
+  city: texto,
+  company: texto,
+});
 
 export const GET = withAuth(async (session, _request: Request, context: Context) => {
   const { id } = await context.params;
@@ -18,7 +25,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   const parsed = await parseBody(request, cuerpo);
   if (!parsed.ok) return parsed.response;
   const { id } = await context.params;
-  if (!(await guardarOrigen(session.organizationId, id, parsed.data.origin))) {
+  if (!(await guardarDatos(session.organizationId, id, parsed.data))) {
     return apiError(404, "not_found", "Contacto no encontrado");
   }
   return Response.json(await extraDeContacto(session.organizationId, id));
