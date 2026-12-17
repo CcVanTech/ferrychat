@@ -59,7 +59,7 @@ export function Contactos({ pedidos }: { pedidos: boolean }) {
         <div role="tablist" aria-label="Secciones de contactos" className="flex shrink-0 border-b">
           {secciones.map(([id, etiqueta]) => (
             <button
-              key={id} type="button" role="tab" aria-selected={pestana === id} onClick={() => setPestana(id)}
+              key={id} type="button" role="tab" aria-selected={pestana === id} onClick={() => { setPestana(id); setFicha(null); }}
               className={cn(
                 "h-12 flex-1 border-b-[3px] text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 pestana === id ? "border-brand text-brand-ink" : "border-transparent text-text-2 hover:text-foreground"

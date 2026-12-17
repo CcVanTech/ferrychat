@@ -161,7 +161,7 @@ export function Ventas({ compras }: { compras: Compra[] }) {
         {tarjeta("Por cobrar", texto(ventas, debe), "bg-warning-tint")}
         {tarjeta("Pedidos", String(ventas.length))}
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-2">
         <section aria-label="Histórico por cliente">
           <h3 className="kicker mb-1 text-text-2">Histórico por cliente</h3>
           <table className="w-full border-collapse">
