@@ -26,7 +26,7 @@ import { CatalogoPedido } from "./catalogo-articulos";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
-  AREA_44, SIN_ELEVACION, ChipEstadoPedido, ControlTipoEntrega, EstadoPedidoCabecera, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
+  AREA_44, ChipEstadoPedido, ControlTipoEntrega, EstadoPedidoCabecera, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
 } from "./panel-pedidos-partes";
 
 type OrderDto = {
@@ -585,7 +585,7 @@ export function PanelPedidosDetalle({
                   <p className="text-xs text-text-3">Se registra el cambio en la conversación.</p>
                 )}
                 {errorEdicion && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>}
-                <Button variant={esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? "outline" : "default"} className={cn("h-11", SIN_ELEVACION)} disabled={!puedeGuardar || guardandoYPreparando} onClick={() => void guardarDireccionNota()}>
+                <Button variant={esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? "outline" : "default"} className="h-11" disabled={!puedeGuardar || guardandoYPreparando} onClick={() => void guardarDireccionNota()}>
                   {ocupado && accionEnCurso === null ? "Guardando…" : "Guardar cambios"}
                 </Button>
               </>
@@ -631,11 +631,11 @@ export function PanelPedidosDetalle({
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
             {esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
-              <Button className={cn("h-11 px-5", SIN_ELEVACION)} disabled={deshabilitado || !puedeGuardar || guardandoYPreparando} onClick={() => void guardarYPreparar()}>
+              <Button className="h-11 px-5" disabled={deshabilitado || !puedeGuardar || guardandoYPreparando} onClick={() => void guardarYPreparar()}>
                 {guardandoYPreparando ? ETIQUETA_GUARDANDO_Y_PREPARANDO : ETIQUETA_GUARDAR_Y_PREPARAR}
               </Button>
             ) : (
-              <Button className={cn("h-11 px-5", SIN_ELEVACION)} disabled={deshabilitado} onClick={() => void ejecutar(acciones.primaria)}>
+              <Button className="h-11 px-5" disabled={deshabilitado} onClick={() => void ejecutar(acciones.primaria)}>
                 {acciones.primaria === "reabrir" && <RotateCcw className="h-4 w-4" aria-hidden />}
                 {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
               </Button>

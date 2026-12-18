@@ -32,13 +32,6 @@ export type ArticuloPedidoDto = {
 export const AREA_44 = "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']";
 export const AREA_44_CUADRADO = "relative before:absolute before:-inset-1.5 before:content-['']";
 
-/**
- * 082 — El `Button` compartido se levanta 1 px al pasar el cursor (`hover:-translate-y-px`,
- * `ui/button.tsx` variantes default y outline). En el cajón de pedido solo debe cambiar el color:
- * esta clase anula el desplazamiento (twMerge deja ganar a la última) sin tocar el componente.
- */
-export const SIN_ELEVACION = "hover:translate-y-0";
-
 const ICONO_ESTADO: Record<EstadoPedido, typeof Check> = {
   borrador: FileText, confirmado: Check, preparando: Package, entregado: CheckCheck, cancelado: Ban,
 };

@@ -385,20 +385,28 @@ async function probarCabeceraYFoco(cajon, a, ok) {
   assert.equal(geometria.relleno, "0px", "El scroll no tiene relleno arriba: el encabezado fijo se pega sin hueco");
   assert.equal(geometria.sticky, "sticky");
   assert.notEqual(geometria.estadoSticky, "sticky");
-  // Hover: solo cambia el color; el botón no se levanta ni cambia de tamaño.
+  // Hover y presionado: solo cambia el tono (fondo); el botón no se mueve ni cambia de tamaño.
   const pie = cajon.getByRole("region", { name: "Total y acción del pedido" });
-  for (const [nombre, control, propiedad] of [
-    ["acción primaria del pie", pie.getByRole("button").first(), "backgroundColor"],
-    ["Agregar", boton(cajon, "Buscar en catálogo"), "borderTopColor"],
+  const fondo = (control) => control.evaluate((el) => getComputedStyle(el).backgroundColor);
+  for (const [nombre, control] of [
+    ["acción primaria del pie", pie.getByRole("button").first()],
+    ["Agregar", boton(cajon, "Buscar en catálogo")],
   ]) {
-    await cajon.page().mouse.move(5, 5);
-    await cajon.page().waitForTimeout(350);
-    const antes = { caja: await control.boundingBox(), color: await control.evaluate((el, p) => getComputedStyle(el)[p], propiedad) };
+    const pagina = cajon.page();
+    await pagina.mouse.move(5, 5);
+    await pagina.waitForTimeout(350);
+    const reposo = { caja: await control.boundingBox(), color: await fondo(control) };
     await control.hover();
-    await cajon.page().waitForTimeout(350);
-    const despues = { caja: await control.boundingBox(), color: await control.evaluate((el, p) => getComputedStyle(el)[p], propiedad) };
-    assert.deepEqual(despues.caja, antes.caja, `${nombre}: no se mueve ni cambia de tamaño al pasar el cursor`);
-    assert.notEqual(despues.color, antes.color, `${nombre}: al pasar el cursor cambia el color (${propiedad})`);
+    await pagina.waitForTimeout(350);
+    const hover = { caja: await control.boundingBox(), color: await fondo(control) };
+    await pagina.mouse.down();
+    await pagina.waitForTimeout(350);
+    const presionado = { caja: await control.boundingBox(), color: await fondo(control) };
+    await pagina.mouse.move(5, 5); // se suelta fuera: no dispara el clic
+    await pagina.mouse.up();
+    assert.deepEqual([hover.caja, presionado.caja], [reposo.caja, reposo.caja], `${nombre}: no se mueve ni cambia de tamaño`);
+    assert.notEqual(hover.color, reposo.color, `${nombre}: el hover cambia el tono`);
+    assert.notEqual(presionado.color, hover.color, `${nombre}: presionar pronuncia el tono`);
   }
   await cajon.page().mouse.move(5, 5);
   await chip(cajon, a).click(); // clic con ratón: el campo recibe el foco por código

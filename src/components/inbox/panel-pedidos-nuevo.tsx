@@ -15,7 +15,7 @@ import {
   type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon,
 } from "@/lib/pedidos-catalogo";
 import { quitarSeleccionados, restaurarQuitados, textoQuitado, type RenglonQuitado } from "@/lib/pedidos-renglones";
-import { AREA_44, SIN_ELEVACION, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
+import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
 import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 
@@ -230,7 +230,7 @@ export function PanelPedidosNuevo({
             <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
             <p className="truncate text-xs text-text-3">{lineas.length === 0 ? "Sin artículos" : metaDeLineas(lineas)}</p>
           </div>
-          <Button type="submit" className={cn("h-11 shrink-0 px-5", SIN_ELEVACION)} disabled={guardando || lineas.length === 0}>{guardando ? "Creando…" : "Crear borrador"}</Button>
+          <Button type="submit" className="h-11 shrink-0 px-5" disabled={guardando || lineas.length === 0}>{guardando ? "Creando…" : "Crear borrador"}</Button>
         </div>
       </div>
       {catalogoAbierto && (
