@@ -41,7 +41,7 @@ function vigilarEntrada() {
 vigilarEntrada();
 
 const BOTON_COMPACTO =
-  "relative mx-0.5 grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full bg-transparent text-foreground transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
+  "relative mx-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-transparent text-foreground transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
 
 /**
  * «− N +» con tope. Los botones miden 36 px visibles con área táctil de 48 (44 con el zoom 0.93).
@@ -104,7 +104,7 @@ export function Stepper({
           role="group"
           aria-label={`Cantidad: ${etiqueta}`}
           data-anillo={anillo}
-          className="inline-flex h-8 items-center rounded-full border border-input bg-background data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring"
+          className="inline-flex h-9 items-center rounded-full border border-input bg-background data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring"
         >
           <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (
@@ -138,7 +138,7 @@ export function Stepper({
               else if (e.key === "ArrowUp") { e.preventDefault(); aplicar(valor + 1); }
               else if (e.key === "ArrowDown") { e.preventDefault(); aplicar(valor - 1); }
             }}
-            className="h-[30px] w-9 min-w-0 rounded-none border-0 bg-transparent p-0 text-center text-[13.5px] font-bold tabular-nums text-foreground selection:bg-brand-soft outline-none focus-visible:outline-none disabled:opacity-50"
+            className="h-[34px] w-14 min-w-0 rounded-none border-0 bg-transparent p-0 text-center text-[15px] font-bold tabular-nums text-foreground selection:bg-brand-soft outline-none focus-visible:outline-none disabled:opacity-50"
           />
           <Tooltip texto={etiquetaMas ?? `Agregar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (
