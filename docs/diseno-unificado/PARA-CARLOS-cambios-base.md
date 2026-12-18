@@ -19,5 +19,8 @@ Los nombres son tentativos; los definitivos irán en las migraciones.
 | Ajustes | datos de la empresa | RUC, teléfono, ciudad, dirección | Remitente de etiquetas |
 | Ajustes | permisos del miembro (nuevo) | permiso, permitido | Qué puede hacer un vendedor (hay que aplicarlo también en el servidor) |
 | Ajustes | ajustes del negocio | formato de etiqueta, IVA por defecto, datos de transferencia, días para recordar cobro | Impresión y cobros |
+| Laboratorio | `contact_segment` (nueva) | nombre, descripción, color, orden | Segmentos para clasificar clientes |
+| Laboratorio | `contact` | `segment_id` (FK, al borrar el segmento queda NULL) | Segmento del cliente (migración 0048) |
+| Laboratorio | `bulk_message` y `bulk_message_recipient` (nuevas) | título, texto, plantilla, simulado; por cliente: modo (texto_libre / plantilla / omitido) y texto ya personalizado | Historial de envíos masivos. En esta versión SIEMPRE simulado: no se llama a Meta |
 
 Todo nuevo lleva `organization_id` y pasa por `scoped()`, como el resto de tu código.

@@ -72,6 +72,7 @@ export function appNavGroups({
     trabajo.push({ href: "/inventory", label: "Inventario", icon: Package });
     trabajo.push({ href: "/orders", label: "Pedidos", icon: ClipboardList });
   }
+  trabajo.push({ href: "/laboratorio", label: "Laboratorio", icon: FlaskConical });
 
   const agente: NavItem[] = [];
   // Un miembro del equipo no puede hacer ninguno de los pasos de la guía.
@@ -80,7 +81,7 @@ export function appNavGroups({
   }
   agente.push(
     { href: "/agent", label: "Agente", icon: Sparkles },
-    { href: "/lab", label: "Laboratorio", icon: FlaskConical }
+    { href: "/lab", label: "Pruebas", icon: ListChecks }
   );
 
   return [

@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   primaryKey,
   boolean,
   check,
@@ -154,6 +155,8 @@ export const contact = pgTable(
     email: text("email"),
     city: text("city"),
     company: text("company"),
+    /** Laboratorio: segmento al que pertenece (NULL = sin segmento). */
+    segmentId: text("segment_id").references((): AnyPgColumn => contactSegment.id, { onDelete: "set null" }),
     /**
      * Quién puso este nombre.
      *
@@ -2017,4 +2020,52 @@ export const contactAddress = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("contact_address_org_contact_idx").on(t.organizationId, t.contactId)]
+);
+
+/** Laboratorio — Segmentos para clasificar clientes (ej. «Comprador decidido»). */
+export const contactSegment = pgTable(
+  "contact_segment",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    color: text("color").notNull().default("indigo"),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("contact_segment_org_name_uq").on(t.organizationId, t.name)]
+);
+
+/** Laboratorio — Un mensaje masivo. En 1.ª versión siempre SIMULADO: no sale nada a Meta. */
+export const bulkMessage = pgTable(
+  "bulk_message",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    segmentId: text("segment_id").references(() => contactSegment.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    templateId: text("template_id").references(() => template.id, { onDelete: "set null" }),
+    simulated: boolean("simulated").notNull().default(true),
+    createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("bulk_message_org_idx").on(t.organizationId, t.createdAt)]
+);
+
+/** Laboratorio — Destinatario de un mensaje masivo: cómo habría salido y el texto ya personalizado. */
+export const bulkMessageRecipient = pgTable(
+  "bulk_message_recipient",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    bulkMessageId: text("bulk_message_id").notNull().references(() => bulkMessage.id, { onDelete: "cascade" }),
+    contactId: text("contact_id").references(() => contact.id, { onDelete: "set null" }),
+    contactName: text("contact_name").notNull(),
+    /** texto_libre = dentro de 24 h; plantilla = fuera de la ventana; omitido = fuera y sin plantilla. */
+    mode: text("mode", { enum: ["texto_libre", "plantilla", "omitido"] }).notNull(),
+    renderedText: text("rendered_text").notNull(),
+  },
+  (t) => [index("bulk_recipient_msg_idx").on(t.bulkMessageId)]
 );

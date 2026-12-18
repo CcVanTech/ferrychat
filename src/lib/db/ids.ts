@@ -62,6 +62,9 @@ const prefixes = {
   // 081 — categorías del catálogo
   inventoryCategory: "icat",
   inventoryFamily: "ifam",
+  contactSegment: "seg",
+  bulkMessage: "bulk",
+  bulkMessageRecipient: "bulkr",
   promoCode: "prom",
   inventoryMovement: "imv",
   // 080 — respaldo del catálogo previo a una importación CSV

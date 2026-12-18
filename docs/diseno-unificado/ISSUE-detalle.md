@@ -2,7 +2,7 @@
 
 Resumen del trabajo del PR #11 (rama `ada/ferrychat-unificado`). Todo es adición sobre tu código; no se tocó `main`. Las capturas usan **datos ficticios** (base aparte, nombres y teléfonos inventados). Maquetas y tablas por ventana: `docs/diseno-unificado/`.
 
-**Pendiente de aprobación (no programado):** Laboratorio de segmentos y mensajes masivos personalizados (ver al final).
+**Nuevo (aprobado por Christian):** Laboratorio de segmentos y mensajes personalizados, en modo SIMULADO (sección 7).
 
 Base común: `AGENTE` off por defecto (UI del agente oculta, sin borrar código), tema slate + verde azulado, Public Sans, letra mínima 12 px. Modo de prueba con `scripts/simulador-whatsapp.mjs` (nada llega a WhatsApp real).
 
@@ -49,11 +49,20 @@ Base común: `AGENTE` off por defecto (UI del agente oculta, sin borrar código)
 - **Qué cambió:** organización Negocio / Canales / Mensajes; Empresa y marca; Usuarios y permisos del Miembro; Etapas del pipeline editables; Pagos e impuestos (formas de pago, IVA por defecto, datos de transferencia, días de recordatorio); Impresión y etiquetas.
 - **Base de datos:** `business_setting` (0046).
 
+## 7. Laboratorio (menú «Más»)
+![Laboratorio](IMG/16-laboratorio.jpg)
+- **Qué hace:** segmentos de clientes (ej. «Comprador decidido») con color y descripción (crear, editar, eliminar); al elegir un segmento aparece la lista de sus clientes (buscador, marcar todos/ninguno, cambiar el segmento de cada uno) y un recuadro para escribir UN mensaje con `{nombre}`, `{primer_nombre}`, `{ciudad}`, `{segmento}`, con vista previa por cliente. Muestra cuántos están dentro de las 24 h (texto libre) y cuántos fuera (solo plantilla aprobada por Meta) y deja elegir la plantilla.
+- **SIMULADO:** el botón «Enviar» solo registra el envío y el texto ya personalizado de cada cliente (historial). **No llama a Meta**; el envío real queda pendiente de que Christian y Carlos lo activen.
+- **Decisiones:** (a) este es el «Laboratorio» del menú «Más»; el de Carlos (`/lab`, pruebas del agente de IA) pasa a «Agente › Pruebas» y sigue oculto tras `AGENTE`, sin borrar código. (b) Fuera de 24 h sin plantilla elegida el cliente queda «omitido» (no recibiría nada). (c) La ventana se calcula con el último mensaje entrante de sus conversaciones de WhatsApp.
+- **Base de datos (migración 0048):** tablas `contact_segment`, `bulk_message`, `bulk_message_recipient`; columna `contact.segment_id` (FK, al borrar el segmento queda NULL; no se borra ningún cliente).
+- **Sin permiso especial:** cualquier miembro puede usarlo (decisión abierta si debe ser permiso del Miembro, como Anular abonos).
+- **No probado:** envío real por WhatsApp (no existe aún), plantillas reales sincronizadas con Meta, y clientes de Instagram/Messenger/TikTok (la lista usa la ventana de WhatsApp).
+
 ## Permisos del Miembro (aplicados en el servidor)
 Anular abonos, cambiar precios e inventario, crear códigos, ver resultados/ventas y entrar a Ajustes. Owner y admin siempre pueden; el Miembro solo si se activa en Ajustes › Usuarios y permisos. Probado con una cuenta Miembro: 403 sin permiso, 200 con él.
 
-## Migraciones 0040 a 0047 (requieren tu revisión)
-0040 `order_payment` · 0041 `contact_address`, `contact.origin`, recordatorio · 0042 familias y datos de producto · 0043 ficha del contacto · 0044 envío · 0045 códigos de descuento · 0046 `business_setting` · **0047 `promo_code_family`**.
+## Migraciones 0040 a 0048 (requieren tu revisión)
+0040 `order_payment` · 0041 `contact_address`, `contact.origin`, recordatorio · 0042 familias y datos de producto · 0043 ficha del contacto · 0044 envío · 0045 códigos de descuento · 0046 `business_setting` · **0047 `promo_code_family`** · **0048 Laboratorio** (`contact_segment`, `bulk_message`, `bulk_message_recipient`, `contact.segment_id`).
 
 ## Banderas
 `AGENTE` (off por defecto; `AGENTE=on` devuelve toda la UI del agente: menús, Ajustes › IA, `/agent`, `/lab`, `/onboarding`). `PEDIDOS` sigue como estaba.
@@ -66,8 +75,8 @@ Anular abonos, cambiar precios e inventario, crear códigos, ver resultados/vent
 - Editar o eliminar una categoría desde la nueva pantalla de Organización.
 - Ningún WhatsApp real conectado.
 
-## Pendiente de aprobación: Laboratorio y mensajes masivos
-Propuesta (maqueta, nada programado): segmentos de clientes (ej. «Comprador decidido») y un mensaje por WhatsApp personalizado con el nombre, enviado uno por uno. Respeta la regla de Meta: texto libre solo dentro de 24 h; fuera de esa ventana, solo plantillas aprobadas (la pantalla muestra cuántos están dentro y fuera). En pruebas queda SIMULADO. Ojo: tu menú ya tiene un «Laboratorio» (`/lab`, pruebas del agente); falta decidir el nombre. Hasta que Christian y tú lo aprueben no se programa.
+## Pendiente
+Envío real de mensajes masivos (hoy simulado): requiere decidir el proveedor de WhatsApp y plantillas aprobadas.
 
 ## Pregunta abierta
 ¿Quién será el proveedor de WhatsApp (coexistencia con el teléfono)? Detalle en `docs/diseno-unificado/PARA-CONECTAR-WHATSAPP.md`.

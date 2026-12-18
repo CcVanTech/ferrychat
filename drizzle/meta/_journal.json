@@ -337,6 +337,13 @@
       "when": 1797523164522,
       "tag": "0047_minor_moira_mactaggert",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797562937660,
+      "tag": "0048_curvy_tombstone",
+      "breakpoints": true
     }
   ]
 }

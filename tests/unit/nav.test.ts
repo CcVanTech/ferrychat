@@ -21,21 +21,22 @@ describe("barra lateral agrupada", () => {
     const groups = appNavGroups({ role: "member" });
     expect(groups.map((g) => g.title)).toEqual(["Trabajo", "Agente", undefined]);
     expect(labels(groups)).toEqual([
-      ["Bandeja", "Pipeline", "Contactos"],
-      ["Agente", "Laboratorio"],
+      ["Bandeja", "Pipeline", "Contactos", "Laboratorio"],
+      ["Agente", "Pruebas"],
       ["Resultados"],
     ]);
   });
 
-  it("AGENDA añade Citas al final de Trabajo", () => {
+  it("AGENDA añade Citas antes del Laboratorio, que cierra Trabajo", () => {
     const [trabajo] = appNavGroups({ agenda: true, role: "member" });
     expect(trabajo!.items.map((i) => i.label)).toEqual([
       "Bandeja",
       "Pipeline",
       "Contactos",
       "Citas",
+      "Laboratorio",
     ]);
-    expect(trabajo!.items.at(-1)!.href).toBe("/bookings");
+    expect(trabajo!.items.at(-1)!.href).toBe("/laboratorio");
   });
 
   it("PEDIDOS añade Inventario y Pedidos solo con la bandera encendida", () => {
@@ -147,7 +148,7 @@ describe("ajustes en tres secciones", () => {
     );
   });
 
-  it("el Laboratorio no está en Ajustes: sigue en el menú principal", () => {
+  it("las Pruebas del agente no están en Ajustes: siguen en el menú principal", () => {
     const hrefs = settingsSections({ agenda: true, atribucion: true, messenger: true })
       .flatMap((s) => s.links)
       .map((l) => l.href);
@@ -167,12 +168,12 @@ describe("barra superior y «Más»", () => {
       "Pedidos",
       "Citas",
     ]);
-    expect(mas.map((i) => i.label)).toEqual(["Guía de inicio", "Agente", "Laboratorio", "Resultados"]);
+    expect(mas.map((i) => i.label)).toEqual(["Laboratorio", "Guía de inicio", "Agente", "Pruebas", "Resultados"]);
   });
 
   it("lo apagado no aparece y un miembro no ve la guía", () => {
     const { principales, mas } = barraNav(appNavGroups({ role: "member" }));
     expect(principales.map((i) => i.href)).toEqual(["/inbox", "/pipeline", "/contacts"]);
-    expect(mas.map((i) => i.label)).toEqual(["Agente", "Laboratorio", "Resultados"]);
+    expect(mas.map((i) => i.label)).toEqual(["Laboratorio", "Agente", "Pruebas", "Resultados"]);
   });
 });
