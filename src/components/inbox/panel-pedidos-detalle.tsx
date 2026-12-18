@@ -26,8 +26,10 @@ import { CatalogoPedido } from "./catalogo-articulos";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
-  AREA_44, ChipEstadoPedido, ControlTipoEntrega, EstadoPedidoCabecera, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
+  AREA_44, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
 } from "./panel-pedidos-partes";
+import { StatusChip } from "@/components/ui/status-chip";
+import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 
 type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string;
@@ -433,7 +435,7 @@ export function PanelPedidosDetalle({
         </button>
         <span role="status" className="sr-only">{folioCopiado ? "Folio copiado" : ""}</span>
       </h3>
-      {estado && <EstadoPedidoCabecera status={estado} className="ml-auto" />}
+      {estado && <StatusChip tono={TONO_ESTADO[estado]} className="ml-auto">{ETIQUETA_ESTADO[estado]}</StatusChip>}
       </div>
     </div>
   );

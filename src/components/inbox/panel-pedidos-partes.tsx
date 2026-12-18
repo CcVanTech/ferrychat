@@ -61,34 +61,6 @@ export function ChipEstadoPedido({ status, className }: { status: string; classN
   );
 }
 
-/**
- * 082 — Estado del pedido en la cabecera del detalle: solo texto sobre un color propio de cada
- * estado (sin icono ni punto), con los tokens de estado de `globals.css`; a la derecha del folio.
- * Cada estado tiene su color: borrador neutro, confirmado info, preparando ámbar, entregado
- * verde, cancelado rojo.
- */
-const COLOR_ESTADO_CABECERA: Record<EstadoPedido, string> = {
-  borrador: "border-border-strong bg-subtle text-text-2",
-  confirmado: "border-info-soft bg-info-tint text-info-text",
-  preparando: "border-warning-soft bg-warning-tint text-warning-text",
-  entregado: "border-success-soft bg-success-tint text-success-text",
-  cancelado: "border-danger-soft bg-danger-tint text-danger-text",
-};
-
-export function EstadoPedidoCabecera({ status, className }: { status: string; className?: string }) {
-  const estado = esEstado(status) ? status : null;
-  return (
-    <span
-      className={cn(
-        "inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 text-[13px] font-semibold leading-none",
-        estado ? COLOR_ESTADO_CABECERA[estado] : COLOR_ESTADO_CABECERA.borrador, className
-      )}
-    >
-      {estado ? ETIQUETA_ESTADO[estado] : status}
-    </span>
-  );
-}
-
 export function IconoTipo({ tipo, className }: { tipo: TipoEntrega; className?: string }) {
   const Icono = tipo === "domicilio" ? Truck : Store;
   return <Icono aria-hidden className={cn("h-3.5 w-3.5 shrink-0 text-text-2", className)} />;

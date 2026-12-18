@@ -47,12 +47,11 @@ nombre accesible (en español).
 
 - A0. **Cabecera del detalle**: el chip de estado del pedido va en la misma
   fila que el folio pero en el **extremo derecho** (`ml-auto`), separado del
-  folio y fuera de su `h3`. Es **solo texto sobre un color propio de cada
-  estado, sin icono ni punto**, con tokens de `globals.css`: borrador neutro
-  (`subtle`/`text-2`), confirmado `info`, preparando `warning`, entregado
-  `success`, cancelado `danger` (tint + soft + text; legible en claro y
-  oscuro). «Nuevo pedido» no lleva chip (aún no hay estado). Las listas
-  siguen usando el chip con icono de siempre.
+  folio y fuera de su `h3`. Es **el mismo chip de las listas de pedidos**
+  (`StatusChip`: punto de color + etiqueta, sin icono; mismos tonos que
+  `TONO_ESTADO` de `pedidos-ui`): no hay colores ni tratamiento propios de la
+  cabecera. «Nuevo pedido» no lleva chip (aún no hay estado). El chip con
+  icono de `ChipEstadoPedido` queda para las listas del panel y el cancelado.
 - A0b. **Qué es fijo y qué se desplaza**: la cabecera (Volver + folio + chip)
   queda fija arriba; «Estado del pedido» (la pista) va **dentro** del cuerpo
   con scroll y se desplaza con el contenido. Entre «Estado del pedido» y

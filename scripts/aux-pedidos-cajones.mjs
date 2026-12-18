@@ -361,12 +361,19 @@ async function probarCabeceraYFoco(cajon, a, ok) {
   const fila = encabezado.locator("xpath=..");
   assert.equal(await fila.getByText("Borrador", { exact: true }).count(), 1, "El chip de estado va junto al folio");
   assert.equal(await encabezado.getByText("Borrador", { exact: true }).count(), 0, "El chip no forma parte del título del folio");
+  // Mismo chip que las listas: punto de color + etiqueta (StatusChip), sin icono.
   const chipEstado = fila.getByText("Borrador", { exact: true });
-  assert.equal(await chipEstado.locator("svg").count(), 0, "El estado no lleva icono");
+  assert.equal(await chipEstado.locator("svg").count(), 0, "El estado no lleva icono, sino punto");
+  const punto = await chipEstado.evaluate((el) => {
+    const d = el.querySelector("span[aria-hidden]");
+    if (!d) return null;
+    const r = d.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height), color: getComputedStyle(d).backgroundColor };
+  });
+  assert(punto && punto.w === punto.h && punto.w >= 6 && punto.color !== "rgba(0, 0, 0, 0)", `El estado lleva un punto de color: ${JSON.stringify(punto)}`);
   const [cajaFolio, cajaChip, cajaFila] = await Promise.all([encabezado, chipEstado, fila].map((l) => l.boundingBox()));
   assert(cajaChip.x > cajaFolio.x + cajaFolio.width + 24, "El estado va al otro extremo, separado del folio");
   assert(Math.abs((cajaChip.x + cajaChip.width) - (cajaFila.x + cajaFila.width)) <= 16, "El estado queda alineado a la derecha de la cabecera");
-  assert.notEqual(await chipEstado.evaluate((el) => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)", "El estado tiene color propio");
   const geometria = await cajon.evaluate((raiz) => {
     const desplazable = (el) => { for (let n = el; n; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n; return null; };
     const estado = Array.from(raiz.querySelectorAll("section")).find((s) => s.getAttribute("aria-label") === "Estado del pedido" || s.querySelector("#ped-estado"));
