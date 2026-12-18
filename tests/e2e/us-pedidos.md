@@ -1,7 +1,8 @@
-# E2E — Inventario y pedidos manuales (080)
+# E2E — Inventario, pedidos manuales y vistas del cajón (080/082)
 
-Arnés: [`scripts/e2e-pedidos.mjs`](../../scripts/e2e-pedidos.mjs). Spec:
-[`specs/080-pedidos-inventario/spec.md`](../../specs/080-pedidos-inventario/spec.md).
+Arnés: [`scripts/e2e-pedidos.mjs`](../../scripts/e2e-pedidos.mjs). Specs:
+[080 — Inventario y pedidos](../../specs/080-pedidos-inventario/spec.md) y
+[082 — Vistas del cajón](../../specs/082-cajon-pedido-vistas/spec.md).
 
 Precondición: app viva sobre una base migrada, con `PEDIDOS=on`,
 `WA_MOCK_ENABLED=true` y `META_GRAPH_BASE_URL` apuntando al wa-mock de la
@@ -20,8 +21,9 @@ node scripts/e2e-pedidos.mjs
 ```
 
 `BASE_URL` también acepta el nombre histórico `APP_BASE_URL`; las credenciales
-salen de `E2E_EMAIL` / `E2E_PASSWORD`. Todo lo que crea lleva un sufijo por
-corrida, así que se puede repetir sobre la misma base. Con `pnpm e2e pedidos --sin-ui` (o `E2E_SIN_UI=1`) se
+salen de `E2E_EMAIL` / `E2E_PASSWORD`. Ejecuta **solo sobre una instancia
+aislada y desechable**: el arnés cambia las conexiones de WhatsApp/Instagram
+y crea datos con un sufijo por corrida. Con `pnpm e2e pedidos --sin-ui` (o `E2E_SIN_UI=1`) se
 salta el smoke de navegador (CI sin Chromium). Sale con código 1 si algún check
 falla.
 
@@ -118,23 +120,68 @@ falla.
 
 El flujo de dominio de D1–D5 no depende del navegador.
 
+## D11 — Vistas del cajón, selección y avisos (082)
+
+El smoke anterior abre el cajón real en **Bandeja**. Este recorrido abre los
+mismos componentes en **Pedidos**, en un contexto Chromium nuevo con la sesión
+de la prueba. Siembra seis artículos identificables por SKU, con precio 10.00,
+stock 4, nombres largos y una foto PNG real. No depende de los nombres ni del
+precio de ningún artículo de la demo.
+
+Para verificar 082 sin pasar primero por los recorridos históricos de
+Inventario/Pedidos, usa `BASE_URL=http://127.0.0.1:3400 pnpm e2e pedidos --solo-cajones`
+en la misma instancia aislada. Este filtro prepara sus propios pedidos de solo
+lectura y no necesita Instagram; sí requiere Chromium, WhatsApp mock y
+`PEDIDOS=on`. No se puede combinar con `--sin-ui`. `pnpm e2e pedidos` sigue
+ejecutando la suite normal con sus comprobaciones históricas intactas.
+Si falla «Nuevo pedido», se reporta el fallo y se usa un borrador de API
+solo para poder comprobar el detalle. El fallo original sigue contando y
+produce salida 1. El resultado de J1 no sustituye ni da por pasado J3.
+
+| Criterios | Qué comprueba el recorrido |
+| --- | --- |
+| A–D, K | El valor roto de la preferencia cae a Cómoda. Se puede alternar con el pedido vacío. Se agregan seis artículos, se usa `+`/`−`, Enter/Esc/↑/↓, se prueban dígitos, campo vacío, «Máx. 4», `c/u` y el foco. En Lista, tabular recorre casilla → chip → casilla de la fila siguiente, el foco es visible, y el chip abre un solo editor con el campo seleccionado. Segundo toque o cambio de vista cierran el editor. |
+| C, E–G | La foto real aparece en Cómoda; en Lista no hay `<img>` y al abrir y recargar el detalle no se solicita la URL de esa foto. Vista, cantidades, orden y selección sobreviven a los cambios de vista que les corresponden. La fila seleccionada cambia de fondo sin borde lateral de acento ni alteración de tamaño; quitar uno o varios y deshacer devuelve las cantidades y posiciones, no la selección. Nuevo puede quedar vacío; en el detalle se mantiene el último artículo con explicación. |
+| H–I | En el detalle, un cambio de cantidad vive tras recargar. Se cambian realmente precio y existencias con las API de Inventario; se vence el TTL de cliente sin espera real y se abre/cierra el catálogo para detectar el cambio. Se verifican las dos líneas de aviso, el chip, la franja y el punto de precio. Un 422 simulado **solo** para el PATCH de renglones de ese pedido muestra el error sin limpiar avisos; se comprueba el bloqueo mientras está en vuelo. Reintentar desde la franja aplica ambos cambios, acota a 1 y recalcula el total a 79.00. Otro PATCH responde 409 y la vista/selección y la cantidad persistida se conservan. Un artículo agotado no puede subir de 1. En Nuevo se prueba un cambio de solo precio: el total debe seguir en 10.00 mientras está pendiente y pasar a 19.00 al aplicar. |
+| J | Confirmado, preparando, entregado y cancelado: texto de solo lectura, tabla conservada **sin** toggle de vistas (J3; la spec 082 se contradice con J2, que pide el toggle: el guion verifica lo implementado y la decisión queda pendiente), con cantidad e importe y sin controles de edición. El confirmado tiene foto real para comprobar que no se dibuja en Lista. |
+| L | Con selección y avisos simultáneos se mide la fila compacta y el desborde en viewports de 360, 375, 420 y 460 px. En 375 px, la última casilla resulta tocable por encima de la barra y la franja; la barra no se desplaza con el cuerpo. Se aplica `data-theme` claro/oscuro a la UI real. Opcional: `E2E_PEDIDOS_CAPTURAS=/ruta/temporal` escribe dos PNG en 375 px. |
+
+Los localizadores usan los roles del spec y los textos actuales. Puntos de
+integración si cambia el marcado: `abrirCatalogo()` acepta un disparador
+«Agregar»/«Buscar en catálogo», pero el diálogo de búsqueda se sigue llamando
+«Buscar en catálogo»; se espera la región «Artículos» y lista semántica
+«Artículos del/en el pedido», campo de texto «Cantidad de …», y pie con
+«Total estimado». Deshacer se busca a nivel de página por si el aviso usa
+portal. Si se cambia la semántica de un control, comprueba primero el contrato
+del 082 antes de relajar el selector.
+
+Pendiente de revisión complementaria: contraste/legibilidad de las capturas,
+safe area real en dispositivo con recorte, tamaños táctiles, continuidad
+aproximada del scroll al alternar y ausencia de anuncios duplicados con lector
+de pantalla. Este recorrido no simula permisos de otro rol, indisponibilidad
+de `localStorage` ni cada ruta de error de red/validación; el 422 y el 409
+son respuestas sintéticas del navegador, no fallos reales del servidor.
+
 ## Cómo levantar una instancia aislada
 
 Para no tocar la instancia del dueño (3300/55432), usa puertos libres y una
-base temporal. Ejecuta la receta desde una copia del código sin el `.env`
-de otra instancia, con las dependencias instaladas:
+base temporal. Ejecuta desde una copia del código sin archivos `.env*` de
+otra instancia (se conserva `.env.example`), con las dependencias instaladas.
+Para el smoke necesitas Chromium (`pnpm exec playwright install chromium`)
+o Chrome del sistema. El disco de medios también debe ser aislado y escribible:
 
 ```bash
 docker run -d --rm --name ferrychat-pedidos-pg \
   -e POSTGRES_PASSWORD=pedidos -p 127.0.0.1:55433:5432 postgres:16-alpine
 
-DATABASE_URL='postgresql://postgres:pedidos@127.0.0.1:55433/postgres?options=-c%20timezone%3DUTC' \
-  pnpm db:migrate
+export DATABASE_URL='postgresql://postgres:pedidos@127.0.0.1:55433/postgres?options=-c%20timezone%3DUTC'
+pnpm db:migrate
 
 export META_WEBHOOK_VERIFY_TOKEN='e2e-pedidos' META_APP_SECRET='e2e-pedidos-meta-secret'
 export IG_GRAPH_BASE_URL=http://127.0.0.1:3400/api/dev/wa-mock/graph
+export MEDIA_DIR="$(mktemp -d)"
 
-APP_BASE_URL=http://127.0.0.1:3400 DATABASE_URL='…' \
+APP_BASE_URL=http://127.0.0.1:3400 \
 BETTER_AUTH_SECRET='e2e-pedidos-secret-123456' \
 ENCRYPTION_KEY="$(openssl rand -base64 32)" \
 META_GRAPH_API_VERSION=v25.0 \
@@ -143,8 +190,14 @@ OPENROUTER_BASE_URL=http://127.0.0.1:3400/api/dev/ai-mock \
 PEDIDOS=on CHANNELS=whatsapp,instagram \
   pnpm dev --turbo -H 127.0.0.1 -p 3400
 
-# Con las mismas variables exportadas en la terminal del arnés:
+# En otra terminal, exporta DATABASE_URL, META_WEBHOOK_VERIFY_TOKEN,
+# META_APP_SECRET e IG_GRAPH_BASE_URL con los mismos valores.
+# Primero crea una cuenta dueña en http://127.0.0.1:3400/register y usa sus datos:
+export E2E_EMAIL='duena@negocio.test' E2E_PASSWORD='contraseña-local-de-prueba'
+# Solo sobre la base temporal: --reset elimina todos los datos de dominio.
+pnpm seed --cliente ferreteria --reset
 BASE_URL=http://127.0.0.1:3400 pnpm e2e pedidos
 ```
 
-Al terminar: `docker rm -f ferrychat-pedidos-pg` y detén el proceso de la app.
+Al terminar: detén la app, ejecuta `docker rm -f ferrychat-pedidos-pg` y
+elimina el directorio temporal de medios creado para esta corrida.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "./tooltip";
@@ -22,13 +22,16 @@ export function leerEntero(texto: string): number | null {
 const BOTON =
   "relative grid h-9 w-9 shrink-0 place-items-center rounded-full border border-input bg-background text-foreground before:absolute before:-inset-1.5 before:content-[''] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
+const BOTON_COMPACTO =
+  "relative grid h-[30px] w-8 shrink-0 place-items-center bg-transparent text-foreground first:rounded-l-full last:rounded-r-full before:absolute before:-inset-x-1.5 before:-inset-y-2 before:content-[''] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35";
+
 /**
  * «− N +» con tope. Los botones miden 36 px visibles con área táctil de 48 (44 con el zoom 0.93).
  * El número es un campo editable: se confirma al salir o con Enter y siempre
  * se acota a [min, max]. Lo escrito inválido vuelve al valor anterior.
  */
 export function Stepper({
-  valor, onCambio, min = 0, max, etiqueta, etiquetaMenos, etiquetaMas, mostrarMax = true, deshabilitado, className,
+  valor, onCambio, min = 0, max, etiqueta, etiquetaMenos, etiquetaMas, mostrarMax = true, deshabilitado, className, compacto = false,
 }: {
   valor: number;
   onCambio: (n: number) => void;
@@ -42,8 +45,17 @@ export function Stepper({
   mostrarMax?: boolean;
   deshabilitado?: boolean;
   className?: string;
+  /**
+   * 082 — Píldora unificada de 32 px (botones de 44 px de área táctil) para los renglones del
+   * cajón de pedido. Suma el teclado de la maqueta: el campo se selecciona al enfocar, solo admite
+   * dígitos (4 como máximo), ↑/↓ suben y bajan, Esc restaura y suelta el foco.
+   */
+  compacto?: boolean;
 }) {
   const idPista = useId();
+  const campo = useRef<HTMLInputElement>(null);
+  /** Esc descarta lo escrito: el blur que le sigue no debe confirmarlo (y el cajón, que escucha Esc en `document`, no debe cerrarse). */
+  const descartar = useRef(false);
   const [borrador, setBorrador] = useState(String(valor));
   useEffect(() => setBorrador(String(valor)), [valor]);
 
@@ -57,6 +69,74 @@ export function Stepper({
     const final = acotar(n, min, max);
     setBorrador(String(final));
     if (final !== valor) onCambio(final);
+  }
+
+  if (compacto) {
+    /** Un botón que se deshabilita en el tope suelta el foco: pasa al campo. */
+    const aplicar = (n: number) => {
+      const final = acotar(n, min, max);
+      if (final === valor) return;
+      onCambio(final);
+      if (final <= min || (max !== undefined && final >= max)) requestAnimationFrame(() => campo.current?.focus());
+    };
+    return (
+      <div className={cn("inline-flex items-center", className)}>
+        <div
+          role="group"
+          aria-label={`Cantidad: ${etiqueta}`}
+          className="inline-flex h-8 items-center rounded-full border border-input bg-background focus-within:border-ring"
+        >
+          <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
+            {(d) => (
+              <button
+                type="button"
+                className={BOTON_COMPACTO}
+                aria-label={etiquetaMenos ?? `Quitar uno: ${etiqueta}`}
+                aria-describedby={d}
+                disabled={deshabilitado || enPiso}
+                onClick={() => aplicar(valor - 1)}
+              >
+                <Minus className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )}
+          </Tooltip>
+          <input
+            ref={campo}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            aria-label={etiqueta}
+            value={borrador}
+            disabled={deshabilitado}
+            maxLength={4}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setBorrador(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            onBlur={() => { if (descartar.current) descartar.current = false; else confirmar(); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); confirmar(); }
+              else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); descartar.current = true; setBorrador(String(valor)); e.currentTarget.blur(); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); aplicar(valor + 1); }
+              else if (e.key === "ArrowDown") { e.preventDefault(); aplicar(valor - 1); }
+            }}
+            className="h-[30px] w-9 min-w-0 rounded-none border-x border-border bg-transparent p-0 text-center text-[13.5px] font-bold tabular-nums text-foreground selection:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
+          />
+          <Tooltip texto={etiquetaMas ?? `Agregar uno: ${etiqueta}`} alinear="inicio">
+            {(d) => (
+              <button
+                type="button"
+                className={BOTON_COMPACTO}
+                aria-label={etiquetaMas ?? `Agregar uno: ${etiqueta}`}
+                aria-describedby={d}
+                disabled={deshabilitado || enTope}
+                onClick={() => aplicar(valor + 1)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )}
+          </Tooltip>
+        </div>
+      </div>
+    );
   }
 
   return (

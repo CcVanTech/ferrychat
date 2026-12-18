@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, Package, Plus, Store, Truck } from "lucide-react";
+import { ArrowLeft, Store, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,12 +11,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatMoneyCents } from "@/lib/money";
 import { direccionValida, metaDeLineas, type TipoEntrega } from "@/lib/pedidos-ui";
 import {
-  ajustarAlStock, avisosDeCambio, conCantidad, mostradoDesdeCatalogo, textoResumen, totalesDeBandeja,
+  ajustarAlStock, avisosDeCambio, conCantidad, mostradoDesdeCatalogo, topeDeStock, totalesDeBandeja,
   type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon,
 } from "@/lib/pedidos-catalogo";
+import { quitarSeleccionados, restaurarQuitados, textoQuitado, type RenglonQuitado } from "@/lib/pedidos-renglones";
 import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
-import { AvisosCatalogo, CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
-import { ListaRenglones } from "./bandeja-pedido";
+import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
+import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 
 /** Formulario «Nuevo pedido» (borrador). Los artículos se eligen en «Buscar en catálogo». */
 export function PanelPedidosNuevo({
@@ -40,7 +41,9 @@ export function PanelPedidosNuevo({
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
-  const [quitado, setQuitado] = useState<{ clave: string; nombre: string; itemId: string; cantidad: number } | null>(null);
+  const [quitado, setQuitado] = useState<{ clave: string; texto: string; registros: RenglonQuitado<Renglon>[] } | null>(null);
+  const [vista, setVista] = useVistaCajon();
+  const { sel, alternar, limpiar } = useSeleccionRenglones(lineas.map((l) => l.inventoryItemId));
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
 
@@ -94,21 +97,36 @@ export function PanelPedidosNuevo({
     setCatalogoAbierto(false);
   }
 
-  function cambiar(itemId: string, n: number) {
-    const previo = lineas.find((l) => l.inventoryItemId === itemId)?.quantity ?? 0;
-    if (n <= 0 && previo > 0) {
-      const nombre = inventario.find((a) => a.id === itemId)?.name ?? "artículo";
-      setQuitado({ clave: `${itemId}:${Date.now()}`, nombre, itemId, cantidad: previo });
-      setAvisos((prev) => prev.filter((a) => a.itemId !== itemId));
-    }
-    setLineas((prev) => conCantidad(prev, itemId, n));
+  const cambiar = (itemId: string, n: number) => setLineas((prev) => conCantidad(prev, itemId, n));
+
+  /** Quita todo lo seleccionado de una vez; «Deshacer» lo devuelve a su posición. */
+  function quitarSeleccion() {
+    const { restantes, quitados } = quitarSeleccionados(lineas, (l) => l.inventoryItemId, sel);
+    if (quitados.length === 0) return;
+    const nombres = quitados.map((q) => inventario.find((a) => a.id === q.item.inventoryItemId)?.name ?? "artículo");
+    setQuitado({ clave: `${quitados.map((q) => q.item.inventoryItemId).join(",")}:${Date.now()}`, texto: textoQuitado(nombres), registros: quitados });
+    setAvisos((prev) => prev.filter((a) => restantes.some((r) => r.inventoryItemId === a.itemId)));
+    setLineas(restantes);
+    limpiar();
   }
 
   function deshacer() {
     if (!quitado) return;
-    const { itemId, cantidad } = quitado;
+    const { registros } = quitado;
     setQuitado(null);
-    setLineas((prev) => (prev.some((l) => l.inventoryItemId === itemId) ? prev : conCantidad(prev, itemId, cantidad)));
+    setLineas((prev) => restaurarQuitados(prev, registros, (l) => l.inventoryItemId));
+  }
+
+  /** «Actualizar» del encabezado y del pie: aplica todos los avisos a la vez. */
+  function actualizarTodos() {
+    const hoy = mostradoDesdeCatalogo(lineas, inventario);
+    setMostrado((prev) => {
+      const m = new Map(prev);
+      for (const a of avisos) { const v = hoy.get(a.itemId); if (v) m.set(a.itemId, v); }
+      return m;
+    });
+    setLineas((prev) => ajustarAlStock(prev, inventario));
+    setAvisos([]);
   }
 
   async function crear(e: React.FormEvent) {
@@ -136,8 +154,19 @@ export function PanelPedidosNuevo({
     onCreado(data.order.id);
   }
 
-  const totales = totalesDeBandeja(lineas, inventario);
-  const resumen = textoResumen(totales, totales.sinPrecio && totales.totalMinor === 0 ? null : dinero(totales.totalMinor));
+  // H3: el precio que se ve (renglón y total) es el último aplicado; cambia solo con «Actualizar».
+  const precioVisto = (a: ArticuloCatalogo) => { const m = mostrado.get(a.id); return m ? m.priceMinor ?? null : a.priceMinor ?? null; };
+  const catalogoVisto = inventario.map((a) => ({ ...a, priceMinor: precioVisto(a) }));
+  const totales = totalesDeBandeja(lineas, catalogoVisto);
+  const filas: FilaRenglon[] = lineas.map((l) => {
+    const a = inventario.find((x) => x.id === l.inventoryItemId);
+    return {
+      id: l.inventoryItemId, nombre: a?.name ?? "Artículo", sku: a?.sku ?? "", unidad: a?.unit ?? "",
+      cantidad: l.quantity, max: a ? Math.max(topeDeStock(a.stock), 1) : undefined, precioMinor: a ? precioVisto(a) : null,
+      imagenUrl: a?.imageUrl, icono: a?.icon, imageFit: a?.imageFit, imageBg: a?.imageBg, iconoCategoria: a?.category?.icon ?? null,
+      precioPendiente: avisos.some((v) => v.itemId === l.inventoryItemId && v.tipo === "precio"),
+    };
+  });
   const catalogoVacio = cargado && inventario.length === 0;
 
   return (
@@ -156,14 +185,12 @@ export function PanelPedidosNuevo({
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {mensaje && <p role="status" className="break-words text-xs text-text-2">{mensaje}</p>}
-        <AvisosCatalogo avisos={avisos} onActualizar={actualizar} />
-
-        <section aria-labelledby="nuevo-articulos" className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <EncabezadoSeccion id="nuevo-articulos" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
-            {lineas.length > 0 && <span className="text-xs tabular-nums text-text-2">{resumen}</span>}
-          </div>
-          {lineas.length === 0 ? (
+        <RenglonesPedido
+          idTitulo="nuevo-articulos" filas={filas} dinero={dinero} vista={vista} onVista={setVista}
+          seleccion={sel} onAlternar={alternar} onCantidad={cambiar} deshabilitado={guardando}
+          avisos={avisos} onActualizarTodo={actualizarTodos}
+          onAgregar={() => void abrirCatalogo()} agregarDeshabilitado={catalogoVacio || guardando}
+          vacio={(
             <div className="rounded-2xl border border-dashed p-4 text-center text-sm text-text-2">
               {catalogoVacio ? (
                 <>
@@ -172,15 +199,10 @@ export function PanelPedidosNuevo({
                 </>
               ) : <p>Aún no hay artículos en el pedido.</p>}
             </div>
-          ) : (
-            <ListaRenglones renglones={lineas} catalogo={inventario} dinero={dinero} onCantidad={cambiar}
-              onQuitar={(id) => cambiar(id, 0)} className="rounded-2xl border bg-card px-3" />
           )}
-          <Button type="button" variant="outline" className="h-11 w-full" disabled={catalogoVacio} onClick={() => void abrirCatalogo()}>
-            <Plus className="h-4 w-4" aria-hidden /> {lineas.length === 0 ? "Buscar en catálogo" : "Agregar artículos"}
-          </Button>
-          {!catalogoVacio && <div className="text-center"><EnlaceInventario /></div>}
-        </section>
+        >
+          {!catalogoVacio && <div className="mt-2 text-center"><EnlaceInventario /></div>}
+        </RenglonesPedido>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
@@ -197,11 +219,13 @@ export function PanelPedidosNuevo({
           <Textarea rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
         </label>
       </div>
+      <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} deshabilitado={guardando} />
       <div
         role="region"
         aria-label="Total y acción del pedido"
         className="shrink-0 border-t bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-2px_12px_color-mix(in_srgb,var(--text)_8%,transparent)]"
       >
+        <FranjaAvisos avisos={avisos} onActualizar={actualizarTodos} deshabilitado={guardando} />
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-text-3">{totales.sinPrecio ? "Total estimado" : "Total"}</p>
@@ -216,7 +240,7 @@ export function PanelPedidosNuevo({
           onCancelar={() => setCatalogoAbierto(false)} onConfirmar={confirmarCatalogo} />
       )}
       {quitado && (
-        <AvisoDeshacer clave={quitado.clave} mensaje={`Quitado: ${quitado.nombre}`} ocupado={false}
+        <AvisoDeshacer clave={quitado.clave} mensaje={quitado.texto} ocupado={false}
           onDeshacer={deshacer} onCerrar={() => setQuitado(null)} />
       )}
     </form>

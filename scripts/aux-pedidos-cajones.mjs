@@ -1,0 +1,611 @@
+/** Recorridos del spec 082, invocados únicamente por e2e-pedidos.mjs. */
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+const CLAVE_VISTA = "ferrychat.pedidos.cajon-vista";
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const escapar = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const boton = (raiz, name) => raiz.getByRole("button", { name, exact: typeof name === "string" });
+const status = (raiz, texto) => raiz.getByRole("status").filter({ hasText: texto });
+const articulos = (cajon) => cajon.getByRole("region", { name: "Artículos", exact: true });
+const titulo = (cajon, a) => articulos(cajon).getByText(a.name, { exact: true });
+const listaArticulos = (cajon) => articulos(cajon).getByRole("list", { name: /^Artículos (?:del|en el) pedido$/ });
+const fila = (cajon, a) => listaArticulos(cajon).getByRole("listitem")
+  .filter({ has: cajon.page().getByText(a.name, { exact: true }) });
+const campo = (cajon, a) => articulos(cajon).getByRole("textbox", { name: new RegExp(`^Cantidad de ${escapar(a.name)}(?: en .+)?$`) });
+const chip = (cajon, a) => boton(articulos(cajon), new RegExp(`^Cambiar cantidad de ${escapar(a.name)}:`));
+const casilla = (cajon, a, marcada = false) =>
+  articulos(cajon).getByRole("button", { name: `${marcada ? "Quitar selección de" : "Seleccionar"} ${a.name}`, exact: true, pressed: marcada });
+const vistas = (cajon) => {
+  const grupo = articulos(cajon).getByRole("group", { name: "Vista de la lista", exact: true });
+  return {
+    comoda: boton(grupo, "Vista cómoda (con imagen)"),
+    lista: boton(grupo, "Vista lista (compacta, sin imagen)"),
+  };
+};
+const agregar = (cajon) => boton(cajon, /^(?:Agregar(?: artículos)?|Buscar en catálogo(?: y agregar artículos)?)$/);
+
+export async function abrirCatalogo(page, cajon) {
+  await agregar(cajon).click();
+  const catalogo = page.getByRole("dialog", { name: "Buscar en catálogo", exact: true });
+  await catalogo.waitFor();
+  return catalogo;
+}
+
+async function vistaActiva(cajon, esperada) {
+  const { comoda, lista } = vistas(cajon);
+  await (esperada === "comoda" ? comoda : lista).and(cajon.locator('[aria-pressed="true"]')).waitFor();
+  assert.deepEqual([await comoda.getAttribute("aria-pressed"), await lista.getAttribute("aria-pressed")],
+    esperada === "comoda" ? ["true", "false"] : ["false", "true"]);
+}
+
+async function foco(control) {
+  await control.and(control.page().locator(":focus")).waitFor({ timeout: 2000 });
+}
+
+async function cantidadEnCampo(campo, cantidad) {
+  await campo.and(campo.page().locator(`input[value="${cantidad}"]`)).waitFor({ timeout: 2000 });
+  assert.equal(await campo.inputValue(), String(cantidad));
+}
+
+async function cantidadEnChip(cajon, a, n) {
+  const control = chip(cajon, a);
+  await control.and(boton(cajon, `Cambiar cantidad de ${a.name}: ${n} pieza${n === 1 ? "" : "s"}`)).waitFor();
+  assert.equal((await control.textContent()).trim(), `×${n}`);
+}
+
+async function ordenVisible(cajon, esperado) {
+  const filas = listaArticulos(cajon).getByRole("listitem");
+  for (const a of esperado) await fila(cajon, a).waitFor();
+  assert.equal(await filas.count(), esperado.length);
+  const textos = await filas.allTextContents();
+  esperado.forEach((a, i) => assert(textos[i].includes(a.name), `Orden visual: se esperaba ${a.name} en la posición ${i + 1}; DOM: ${JSON.stringify(textos.map((t) => t.slice(0, 40)))}`));
+}
+
+async function sinSeleccion(cajon) {
+  await boton(cajon, "Quitar").waitFor({ state: "detached" });
+  assert.equal(await status(cajon, /\d+ seleccionados?/).count(), 0, "La barra vacía no debe quedar en el DOM");
+}
+
+async function estiloFila(control) {
+  return control.evaluate((el) => {
+    const css = getComputedStyle(el);
+    const lado = [
+      css.borderLeftWidth,
+      css.borderLeftWidth === "0px" ? "" : css.borderLeftColor,
+      css.boxShadow.includes("inset") ? css.boxShadow : "",
+      ...["::before", "::after"].map((pseudo) => {
+        const p = getComputedStyle(el, pseudo);
+        return p.content === "none" || p.content === "normal"
+          ? "" : [p.position, p.left, p.width, p.backgroundColor, p.borderLeftWidth].join("|");
+      }),
+    ];
+    return { fondo: css.backgroundColor, lado, ancho: el.offsetWidth, alto: el.offsetHeight };
+  });
+}
+
+async function probarCantidadComoda(cajon, a, ok) {
+  const input = campo(cajon, a);
+  const mas = boton(fila(cajon, a), new RegExp(`^Agregar uno.*${escapar(a.name)}`));
+  const menos = boton(fila(cajon, a), new RegExp(`^Quitar uno.*${escapar(a.name)}`));
+  assert(await menos.isDisabled(), "No se debe bajar de 1");
+  assert.equal(await fila(cajon, a).getByText(/c\/u/).count(), 0);
+  await mas.click();
+  await foco(mas);
+  await cantidadEnCampo(input, 2);
+  await fila(cajon, a).getByText(/c\/u/).waitFor();
+  await menos.click();
+  await foco(input); // «−» se ha deshabilitado
+  await cantidadEnCampo(input, 1);
+  await input.fill("9a23456");
+  assert.match(await input.inputValue(), /^\d{1,4}$/);
+  await input.press("Enter");
+  await cantidadEnCampo(input, 4);
+  await foco(input);
+  assert(await mas.isDisabled(), "No se debe superar la existencia");
+  await fila(cajon, a).getByText("Máx. 4", { exact: true }).waitFor();
+  await input.press("ArrowDown");
+  await cantidadEnCampo(input, 3);
+  await input.press("ArrowUp");
+  await cantidadEnCampo(input, 4);
+  await input.fill("");
+  await input.press("Enter");
+  await cantidadEnCampo(input, 4);
+  await escenario(ok, "082 D2/K3 Nuevo: Esc restaura la cantidad anterior y deja abierto el cajón", async () => {
+    await input.fill("2");
+    await input.press("Escape");
+    await cantidadEnCampo(input, 4);
+    assert(!await input.evaluate((el) => el === document.activeElement), "Esc debe soltar el foco, no cerrar el cajón");
+  });
+  await input.fill("2");
+  await input.press("Enter");
+  await cantidadEnCampo(input, 2);
+}
+
+async function probarEditorLista(page, cajon, a, b) {
+  const control = casilla(cajon, a, true);
+  await control.focus();
+  await page.keyboard.press("Tab");
+  await foco(chip(cajon, a));
+  assert(await chip(cajon, a).evaluate((el) => {
+    const css = getComputedStyle(el);
+    return el.matches(":focus-visible") && (css.boxShadow !== "none" || css.outlineStyle !== "none");
+  }), "Al tabular se debe ver el foco en el chip");
+  await page.keyboard.press("Space");
+  assert.equal(await chip(cajon, a).getAttribute("aria-expanded"), "true");
+  await foco(campo(cajon, a));
+  assert(await campo(cajon, a).evaluate((el) => el.selectionStart === 0 && el.selectionEnd === el.value.length),
+    "Al abrir el editor se selecciona la cantidad");
+  await chip(cajon, b).click();
+  await campo(cajon, b).waitFor();
+  assert.equal(await chip(cajon, a).getAttribute("aria-expanded"), "false");
+  assert.equal(await campo(cajon, a).count(), 0);
+  await chip(cajon, b).click();
+  await foco(chip(cajon, b));
+  assert.equal(await chip(cajon, b).getAttribute("aria-expanded"), "false");
+  // Con todos los editores cerrados se tabula de casilla a chip a la fila siguiente.
+  await casilla(cajon, a, true).focus();
+  await page.keyboard.press("Tab");
+  await foco(chip(cajon, a));
+  await page.keyboard.press("Tab");
+  await foco(casilla(cajon, b));
+  await chip(cajon, a).click();
+}
+
+async function quitarYDeshacer(cajon, todos, mensaje, restantes, vistaTrasQuitar) {
+  await boton(cajon, "Quitar").press("Enter");
+  // AvisoDeshacer puede vivir en un portal, no forzar que sea hijo del diálogo.
+  const aviso = status(cajon.page(), mensaje);
+  await aviso.waitFor();
+  await ordenVisible(cajon, restantes);
+  await sinSeleccion(cajon);
+  if (vistaTrasQuitar) await vistas(cajon)[vistaTrasQuitar].press("Space");
+  await boton(aviso, "Deshacer").press("Space");
+  await aviso.waitFor({ state: "detached" });
+  await ordenVisible(cajon, todos);
+  await sinSeleccion(cajon);
+}
+
+async function abrirNuevo(page, base, contacto, prepararVista = false) {
+  await page.goto(`${base}/orders`, { waitUntil: "domcontentloaded" });
+  if (prepararVista) await page.evaluate((clave) => localStorage.setItem(clave, "valor-roto"), CLAVE_VISTA);
+  await boton(page, "Nuevo pedido").click();
+  const cajon = page.getByRole("dialog", { name: "Nuevo pedido", exact: true });
+  await cajon.getByRole("searchbox", { name: "Buscar cliente" }).fill(contacto);
+  // Un contacto con WhatsApp incluye el teléfono en el nombre accesible del botón.
+  await cajon.getByRole("list", { name: "Contactos", exact: true }).getByRole("button")
+    .filter({ has: page.getByText(contacto, { exact: true }) }).click();
+  return cajon;
+}
+
+async function agregarArticulos(page, cajon, items) {
+  const catalogo = await abrirCatalogo(page, cajon);
+  for (const a of items) {
+    await catalogo.getByRole("searchbox", { name: "Buscar artículo" }).fill(a.sku);
+    await boton(catalogo, `Agregar ${a.name}`).click();
+  }
+  await boton(catalogo, "Listo").click();
+}
+
+async function probarNuevo({ page, base, contacto, items, ok }) {
+  const cajon = await abrirNuevo(page, base, contacto, true);
+  await vistaActiva(cajon, "comoda");
+  await cajon.getByText("Aún no hay artículos en el pedido.", { exact: true }).waitFor();
+  await vistas(cajon).lista.click();
+  await vistaActiva(cajon, "lista");
+  await cajon.getByText("Aún no hay artículos en el pedido.", { exact: true }).waitFor();
+  await vistas(cajon).comoda.click();
+
+  await agregarArticulos(page, cajon, items);
+
+  const [a, b, c] = items;
+  await ordenVisible(cajon, items);
+  const imagen = fila(cajon, a).locator("img");
+  await imagen.waitFor();
+  assert.equal(await imagen.getAttribute("src"), a.imageUrl);
+  await probarCantidadComoda(cajon, a, ok);
+  await campo(cajon, b).fill("2");
+  await campo(cajon, b).press("Enter");
+  await sinSeleccion(cajon);
+  await casilla(cajon, a).press("Space");
+  await status(cajon, /\b1 seleccionado\b/).waitFor();
+  await titulo(cajon, c).click();
+  await status(cajon, /\b2 seleccionados\b/).waitFor();
+  await vistas(cajon).lista.click();
+  await vistaActiva(cajon, "lista");
+  await foco(vistas(cajon).lista);
+  await ordenVisible(cajon, items);
+  assert.equal(await articulos(cajon).locator("img").count(), 0);
+  await cantidadEnChip(cajon, a, 2);
+  await cantidadEnChip(cajon, b, 2);
+  await casilla(cajon, a, true).waitFor();
+  await casilla(cajon, c, true).waitFor();
+
+  const marcada = await estiloFila(fila(cajon, a));
+  await casilla(cajon, a, true).click();
+  const sinMarcar = await estiloFila(fila(cajon, a));
+  assert.notEqual(marcada.fondo, sinMarcar.fondo, "La selección debe tintar el fondo");
+  assert.deepEqual({ ...marcada, fondo: null }, { ...sinMarcar, fondo: null }, "La selección no añade franja ni cambia dimensiones");
+  await casilla(cajon, a).click();
+  await probarEditorLista(page, cajon, a, b);
+  await vistas(cajon).comoda.click();
+  await vistas(cajon).lista.click();
+  assert.equal(await chip(cajon, a).getAttribute("aria-expanded"), "false");
+  assert.equal(await campo(cajon, a).count(), 0);
+  await quitarYDeshacer(cajon, items, /Quitados: 2 artículos/, items.filter((x) => x !== a && x !== c), "comoda");
+  assert.equal(await campo(cajon, a).inputValue(), "2");
+  await casilla(cajon, b).click();
+  await quitarYDeshacer(cajon, items, `Quitado: ${b.name}`, items.filter((x) => x !== b), "lista");
+  await cantidadEnChip(cajon, b, 2);
+  for (const item of items) await casilla(cajon, item).click();
+  await boton(cajon, "Quitar").click();
+  await cajon.getByText("Aún no hay artículos en el pedido.", { exact: true }).waitFor();
+  assert(await boton(cajon, "Crear borrador").isDisabled(), "Quitar el último renglón está permitido solo en Nuevo");
+  const aviso = status(page, /Quitados: 6 artículos/);
+  await boton(aviso, "Deshacer").click();
+  await ordenVisible(cajon, items);
+  await sinSeleccion(cajon);
+  ok("082 Nuevo: vistas, stepper y teclado, selección, quitar y deshacer conservan posición y cantidad", true);
+
+  const [respuesta] = await Promise.all([
+    page.waitForResponse((r) => r.url() === `${base}/api/orders` && r.request().method() === "POST"),
+    boton(cajon, "Crear borrador").click(),
+  ]);
+  assert.equal(respuesta.status(), 201, await respuesta.text());
+  const id = (await respuesta.json()).order?.id;
+  assert(id, "Crear borrador debe devolver un ID");
+  return id;
+}
+
+async function probarAvisoNuevo({ page, base, contacto, api, articulo }) {
+  const cajon = await abrirNuevo(page, base, contacto);
+  await agregarArticulos(page, cajon, [articulo]);
+  const total = cajon.getByRole("region", { name: "Total y acción del pedido", exact: true });
+  await total.getByText(/10[.,]00/).waitFor();
+  const precio = await api(`/api/inventory/${articulo.id}`, {
+    method: "PATCH", body: JSON.stringify({ priceMinor: 1900 }),
+  });
+  assert(precio.res.ok, precio.texto);
+  await page.clock.fastForward(61_000);
+  await boton(await abrirCatalogo(page, cajon), "Listo").click();
+  const pie = cajon.getByRole("status").filter({ has: page.getByText("1 precio sin aplicar", { exact: true }) });
+  await pie.waitFor();
+  const previo = await total.getByText(/10[.,]00/).count();
+  await boton(pie, /^Actualizar\b/).click();
+  await pie.waitFor({ state: "detached" });
+  await total.getByText(/19[.,]00/).waitFor();
+  assert.equal(previo, 1, "El total de Nuevo ya mostró 19.00 antes de «Actualizar», con el precio todavía pendiente");
+}
+
+async function abrirDetalle(page, base, id) {
+  await page.goto(`${base}/orders?pedido=${encodeURIComponent(id)}`, { waitUntil: "domcontentloaded" });
+  const cajon = page.getByRole("dialog", { name: "Pedido", exact: true });
+  await articulos(cajon).waitFor();
+  return cajon;
+}
+
+async function cantidadGuardada(detalle, id, a, n) {
+  const datos = await detalle(id);
+  assert.equal(datos?.lines?.find((linea) => linea.inventoryItemId === a.id)?.quantity, n, `Cantidad persistida de ${a.name}`);
+}
+
+async function cambiarExistencia(api, a, delta, clave) {
+  const r = await api(`/api/inventory/${a.id}/adjust`, {
+    method: "POST", body: JSON.stringify({ delta, reason: "Prueba de avisos 082", idempotencyKey: clave }),
+  });
+  assert(r.res.ok, r.texto);
+}
+
+async function subirFoto(api, itemId) {
+  const foto = await api(`/api/inventory/${itemId}/image`, {
+    method: "PUT", headers: { "content-type": "image/png" }, body: PNG,
+  });
+  assert(foto.res.ok && foto.json?.item?.imageUrl, `Preparar la foto de prueba: ${foto.texto}`);
+  return foto.json.item.imageUrl;
+}
+
+async function probarMovil(page, cajon, items, pie, revisar) {
+  const carpeta = process.env.E2E_PEDIDOS_CAPTURAS;
+  if (carpeta) await mkdir(carpeta, { recursive: true });
+  const [a] = items;
+  await casilla(cajon, a).click();
+  const barra = status(cajon, /\b1 seleccionado\b/);
+  try {
+    for (const ancho of [360, 375, 420, 460]) {
+      await page.setViewportSize({ width: ancho, height: 700 });
+      const cuerpo = await articulos(cajon).evaluate((el) => {
+        let padre = el.parentElement;
+        while (padre && !/^(auto|scroll)$/.test(getComputedStyle(padre).overflowY)) padre = padre.parentElement;
+        return padre && { scroll: padre.scrollWidth, cliente: padre.clientWidth };
+      });
+      assert(cuerpo && cuerpo.scroll <= cuerpo.cliente + 1, `Desborde del cuerpo en ${ancho}px: ${JSON.stringify(cuerpo)}`);
+      for (const [nombre, control] of [["cajón", cajon], ["lista", listaArticulos(cajon)], ["selección", barra], ["franja", pie]]) {
+        const anchoReal = await control.evaluate((el) => ({ scroll: el.scrollWidth, cliente: el.clientWidth }));
+        assert(anchoReal.scroll <= anchoReal.cliente + 1, `Desborde de ${nombre} en ${ancho}px: ${JSON.stringify(anchoReal)}`);
+      }
+      const alto = (await fila(cajon, a).boundingBox()).height;
+      assert(alto >= 39 && alto <= 54, `Fila compacta de ${alto}px en ${ancho}px (se esperan ≈46px)`);
+      assert.equal(await titulo(cajon, a).getAttribute("title"), a.name);
+    }
+    await page.setViewportSize({ width: 375, height: 700 });
+    const ultima = casilla(cajon, items.at(-1));
+    const antes = await barra.boundingBox();
+    await ultima.click({ trial: true }); // hace scroll y comprueba que ninguna barra intercepta el toque
+    const ultimaCaja = await ultima.boundingBox();
+    const barraCaja = await barra.boundingBox();
+    const pieCaja = await pie.boundingBox();
+    assert(ultimaCaja.y + ultimaCaja.height <= barraCaja.y + 1 && barraCaja.y < pieCaja.y,
+      "La última fila debe quedar alcanzable por encima de la barra y la franja");
+    assert(Math.abs(antes.y - barraCaja.y) <= 1, "La barra de selección no debe desplazarse con el cuerpo");
+    await revisar.click({ trial: true }); // el chip del encabezado debe seguir siendo accesible
+    // Se comprueba la hoja de estilos real, no el selector de tema (otro flujo).
+    for (const tema of ["light", "dark"]) {
+      await page.locator("html").evaluate((el, valor) => {
+        el.dataset.theme = valor;
+        el.dataset.tema = valor === "dark" ? "noche" : "menta";
+      }, tema);
+      assert(await revisar.isVisible() && await pie.isVisible() && await barra.isVisible());
+      if (carpeta) await page.screenshot({ animations: "disabled", path: join(carpeta, `082-lista-375-${tema}.png`) });
+    }
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await casilla(cajon, a, true).click();
+    await sinSeleccion(cajon);
+  }
+}
+
+async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
+  const [a, b] = items;
+  const fotos = [];
+  const registrarFoto = (r) => {
+    if (r.url() === new URL(a.imageUrl, base).href) fotos.push(r.url());
+  };
+  page.on("request", registrarFoto);
+  // El contexto bloquea service workers; una ruta pasante inhabilita además la caché HTTP.
+  const pasarFoto = (route) => route.continue();
+  const urlFoto = new URL(a.imageUrl, base).href;
+  await page.route(urlFoto, pasarFoto);
+  const url = `${base}/api/orders/${encodeURIComponent(id)}`;
+  let cajon;
+  try {
+    cajon = await abrirDetalle(page, base, id);
+    await vistaActiva(cajon, "lista");
+    await cantidadEnChip(cajon, a, 2);
+    await cantidadEnChip(cajon, b, 2);
+    await chip(cajon, a).click();
+    // Llegar al valor por la UI y verificar la respuesta y luego la persistencia real.
+    const [r] = await Promise.all([
+      page.waitForResponse((r) => r.url() === url && r.request().method() === "PATCH"),
+      campo(cajon, a).press("ArrowUp"),
+    ]);
+    assert(r.ok(), await r.text());
+    await cantidadEnChip(cajon, a, 3);
+    await cantidadGuardada(detalle, id, a, 3);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await vistaActiva(cajon, "lista");
+    await cantidadEnChip(cajon, a, 3);
+    assert.equal(await articulos(cajon).locator("img").count(), 0);
+    assert.deepEqual(fotos, [], "Abrir/recargar el detalle en Lista no debe pedir la foto");
+  } finally {
+    page.off("request", registrarFoto);
+    await page.unroute(urlFoto, pasarFoto);
+  }
+  const ordenDetalle = (await detalle(id)).lines.map((linea) =>
+    items.find((item) => item.id === linea.inventoryItemId));
+  assert(ordenDetalle.length === items.length && ordenDetalle.every(Boolean), "El detalle debe traer todos los artículos creados");
+  await ordenVisible(cajon, ordenDetalle);
+  await casilla(cajon, b).click();
+  await quitarYDeshacer(cajon, ordenDetalle, `Quitado: ${b.name}`, ordenDetalle.filter((x) => x !== b));
+  await cantidadGuardada(detalle, id, b, 2);
+  ok("082 Detalle: cantidad persistida tras recargar; Lista sin foto; quitar y deshacer preserva el orden", true);
+
+  // Esperar el catálogo inicial; cambiarlo fuera del cajón mediante las API de Inventario.
+  await abrirCatalogo(page, cajon);
+  await boton(page.getByRole("dialog", { name: "Buscar en catálogo" }), "Listo").click();
+  const precio = await api(`/api/inventory/${a.id}`, {
+    method: "PATCH", body: JSON.stringify({ priceMinor: 1900 }),
+  });
+  assert(precio.res.ok, precio.texto);
+  await cambiarExistencia(api, a, -3, `082-${run}-stock-a`);
+  // Si el catálogo sigue caliente, vencer su TTL de 60s sin sleeps ni mocks de datos.
+  await page.clock.fastForward(61_000);
+  const catalogo = await abrirCatalogo(page, cajon);
+  await boton(catalogo, "Listo").click();
+  const revisar = boton(cajon, "2 cambios sin aplicar. Revisar");
+  const pie = cajon.getByRole("status").filter({ has: page.getByText("2 cambios sin aplicar", { exact: true }) });
+  const punto = articulos(cajon).getByRole("img", { name: "Precio por actualizar", exact: true });
+  await revisar.waitFor();
+  await pie.waitFor();
+  await punto.waitFor();
+  assert.equal(await revisar.getAttribute("aria-expanded"), "false");
+  await revisar.press("Enter");
+  assert.equal(await revisar.getAttribute("aria-expanded"), "true");
+  const actualizar = boton(cajon, "Actualizar (2)");
+  const cambioStock = cajon.getByText(`Quedan 1 de ${a.name}`, { exact: true });
+  const cambioPrecio = cajon.getByText(new RegExp(`^El precio de ${escapar(a.name)} cambió de .+ a .+`));
+  await cambioStock.waitFor();
+  await cambioPrecio.waitFor();
+  await escenario(ok, "082 L Móvil y temas: fila compacta, sin desborde y última casilla alcanzable",
+    () => probarMovil(page, cajon, ordenDetalle, pie, revisar));
+  await vistas(cajon).comoda.click();
+  await pie.waitFor();
+  await punto.waitFor();
+  await vistas(cajon).lista.click();
+  if ((await revisar.getAttribute("aria-expanded")) === "false") await revisar.click();
+
+  // Una única respuesta 422 sintética, solo para el PATCH con renglones de este pedido.
+  let liberarFallo;
+  const falloPendiente = new Promise((resolver) => { liberarFallo = resolver; });
+  const fallarLineas = async (route) => {
+    const req = route.request();
+    if (req.method() !== "PATCH" || !Array.isArray(req.postDataJSON()?.lines)) return route.fallback();
+    await falloPendiente;
+    await route.fulfill({ status: 422, json: { error: { code: "invalid_lines" } } });
+  };
+  const alerta = cajon.getByRole("alert").filter({ hasText: "Artículos inválidos o repetidos." });
+  await page.route(url, fallarLineas);
+  try {
+    await Promise.all([
+      page.waitForRequest((r) => r.url() === url && r.method() === "PATCH"),
+      actualizar.press("Enter"),
+    ]);
+    assert(await actualizar.isDisabled() && await chip(cajon, a).isDisabled() && await casilla(cajon, a).isDisabled(),
+      "Los controles se deben bloquear mientras se guarda el pedido");
+    liberarFallo();
+    await alerta.waitFor();
+    for (const control of [revisar, pie, punto, cambioStock, cambioPrecio, actualizar]) await control.waitFor();
+    await cantidadEnChip(cajon, a, 3);
+    await cantidadGuardada(detalle, id, a, 3);
+  } finally {
+    liberarFallo();
+    await page.unroute(url, fallarLineas);
+  }
+
+  // Reintentar desde el pie; una selección simultánea no forma parte de la actualización.
+  await casilla(cajon, b).click();
+  await boton(pie, /^Actualizar(?:\b|$)/).click();
+  await revisar.waitFor({ state: "detached" });
+  for (const control of [pie, punto, actualizar, cambioStock, cambioPrecio]) {
+    assert.equal(await control.count(), 0, "Todos los indicadores deben desaparecer tras aplicar los cambios");
+  }
+  await casilla(cajon, b, true).waitFor();
+  await cantidadEnChip(cajon, a, 1);
+  await cantidadGuardada(detalle, id, a, 1);
+  const total = cajon.getByText("Total estimado", { exact: true }).locator("xpath=..");
+  await total.getByText(/79[.,]00/).waitFor();
+  ok("082 H Detalle: dos avisos, bloqueo en vuelo, error 422 preserva indicadores y Actualizar deja 79.00", true);
+
+  // Un 409 al editar cantidad: volver al valor persistido, sin perder la selección.
+  const rechazar = (route) => route.request().method() !== "PATCH"
+    ? route.fallback()
+    : route.fulfill({ status: 409, json: { error: { code: "invalid_state" } } });
+  await page.route(url, rechazar);
+  try {
+    await chip(cajon, b).click();
+    await campo(cajon, b).press("ArrowUp");
+    await cajon.getByRole("alert").filter({ hasText: "El pedido es de solo lectura en este estado." }).waitFor();
+    await cantidadEnChip(cajon, b, 2);
+    const editorB = campo(cajon, b);
+    if (await editorB.isVisible()) assert.equal(await editorB.inputValue(), "2", "El campo visible tampoco conserva el cambio rechazado");
+    await casilla(cajon, b, true).waitFor();
+    await vistaActiva(cajon, "lista");
+    await cantidadGuardada(detalle, id, b, 2);
+    ok("082 I2 Detalle: 409 revierte la cantidad y conserva selección y vista", true);
+  } finally {
+    await page.unroute(url, rechazar);
+  }
+
+  await cambiarExistencia(api, a, -1, `082-${run}-stock-cero`);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await vistaActiva(cajon, "lista");
+  await chip(cajon, a).click();
+  await fila(cajon, a).getByText(/Máx\. 1|Agotado/i).waitFor();
+  assert(await boton(fila(cajon, a), /^Agregar uno/).isDisabled());
+  await chip(cajon, a).click();
+  await sinSeleccion(cajon);
+
+  for (const articulo of items.slice(1)) await casilla(cajon, articulo).click();
+  await boton(cajon, "Quitar").click();
+  await status(page, /Quitados: 5 artículos/).waitFor();
+  await ordenVisible(cajon, [a]);
+  await casilla(cajon, a).click();
+  const quitar = boton(cajon, "Quitar");
+  if (await quitar.isEnabled()) await quitar.click();
+  // El bloqueo puede anunciarse como descripción accesible o texto visible.
+  const explicacion = await quitar.getAttribute("aria-label");
+  if (!/al menos un artículo/i.test(explicacion ?? "")) {
+    const motivo = page.getByText(/al menos un artículo|Artículos inválidos o repetidos/).first();
+    if (!await motivo.isVisible() && await quitar.isDisabled()) await quitar.hover();
+    await motivo.waitFor();
+  }
+  await ordenVisible(cajon, [a]);
+  assert.equal((await detalle(id)).lines.length, 1);
+}
+
+async function probarSoloLectura({ page, base, api, detalle, soloLectura, ok }) {
+  const idConFoto = (await detalle(soloLectura.confirmado)).lines[0].inventoryItemId;
+  const foto = await subirFoto(api, idConFoto);
+  for (const [estado, id] of Object.entries(soloLectura)) {
+    const cajon = await abrirDetalle(page, base, id);
+    const region = articulos(cajon);
+    const sinEdicion = async () => {
+      assert.equal(await agregar(cajon).count(), 0);
+      assert.equal(await region.getByRole("button", { name: /^(Seleccionar|Quitar selección|Cambiar cantidad|Agregar uno|Quitar uno|\d+ cambios? sin aplicar)/ }).count(), 0);
+      assert.equal(await region.locator("input").count(), 0);
+      assert.equal(await status(cajon, /sin aplicar/).count(), 0);
+      assert.equal(await boton(cajon, "Deshacer").count(), 0);
+      await sinSeleccion(cajon);
+    };
+    await escenario(ok, `082 J1 Solo lectura (${estado}): explicación y sin controles de edición`, async () => {
+      await region.getByText(estado === "confirmado" ? "Para cambiarlos, vuelve a borrador" : "Para cambiarlos, reabre o crea otro pedido", { exact: true }).waitFor();
+      await sinEdicion();
+    });
+    // La spec 082 se contradice: J2 pide el toggle Cómoda/Lista en solo lectura y J3 pide
+    // conservar la tabla de hoy sin rediseñarla. La app implementa J3 (tabla, sin toggle);
+    // aquí se verifica ese comportamiento. Si se decide J2, este chequeo debe cambiar.
+    await escenario(ok, `082 J3 Solo lectura (${estado}): tabla conservada, sin toggle de vistas, con cantidad e importe`, async () => {
+      assert.equal(await vistas(cajon).comoda.count(), 0, "En solo lectura no debe haber toggle (J3: se conserva la tabla)");
+      assert.equal(await vistas(cajon).lista.count(), 0, "En solo lectura no debe haber toggle (J3: se conserva la tabla)");
+      const linea = (await detalle(id)).lines[0];
+      const tabla = region.getByRole("table", { name: "Artículos del pedido" });
+      await tabla.waitFor();
+      const filaTabla = tabla.getByRole("row").filter({ has: page.getByText(linea.name, { exact: true }) });
+      await filaTabla.getByRole("cell", { name: String(linea.quantity), exact: true }).waitFor();
+      await sinEdicion();
+      if (estado === "confirmado") assert.equal(await region.locator("img").first().getAttribute("src"), foto);
+    });
+  }
+}
+
+/** Un fallo de UI no oculta los resultados de los escenarios independientes. */
+async function escenario(ok, nombre, correr) {
+  try {
+    const resultado = await correr();
+    ok(nombre, true);
+    return resultado;
+  } catch (error) {
+    ok(nombre, false);
+    console.error(error);
+    return null;
+  }
+}
+
+export async function recorridoCajones({ page, base, run, api, detalle, ok, contacto, contactId, soloLectura }) {
+  console.log("\n== 082 · Cajones de pedido: Cómoda y Lista ==");
+  page.setDefaultTimeout(8000);
+  await page.clock.install();
+  const items = [];
+  for (let n = 1; n <= 6; n++) {
+    const sku = `PED-082-${run}-${n}`;
+    const name = `Artículo ${run} ${n} — Accesorio de ferretería para taller de mantenimiento`;
+    const alta = await api("/api/inventory", { method: "POST", body: JSON.stringify({
+      sku, name, unit: "pieza", priceMinor: 1000, taxRateBps: null, stock: 4, minimumStock: 0,
+    }) });
+    assert.equal(alta.res.status, 201, alta.texto);
+    const id = alta.json?.item?.id;
+    assert(id, `Falta el ID del artículo de prueba ${sku}`);
+    items.push({ id, sku, name });
+  }
+  const [a] = items;
+  a.imageUrl = await subirFoto(api, a.id);
+
+  let id = await escenario(ok, "082 Nuevo: crea el borrador y deja la preferencia Lista", async () => {
+    const creado = await probarNuevo({ page, base, contacto, items, ok });
+    assert.equal(await page.evaluate((clave) => localStorage.getItem(clave), CLAVE_VISTA), "lista");
+    return creado;
+  });
+  if (!id) {
+    console.log("  → Nuevo sigue fallido; se prepara un borrador por API para probar Detalle de forma independiente.");
+    const borrador = await api("/api/orders", { method: "POST", body: JSON.stringify({
+      contactId, lines: items.map((item, i) => ({ inventoryItemId: item.id, quantity: i < 2 ? 2 : 1 })),
+    }) });
+    assert.equal(borrador.res.status, 201, borrador.texto);
+    id = borrador.json.order.id;
+    await page.evaluate((clave) => localStorage.setItem(clave, "lista"), CLAVE_VISTA);
+  }
+  await escenario(ok, "082 Detalle: recorrido interactivo", () => probarDetalle({ page, base, api, detalle, id, items, ok, run }));
+  await escenario(ok, "082 H3 Nuevo: el total cambia al aplicar el nuevo precio, no antes",
+    () => probarAvisoNuevo({ page, base, contacto, api, articulo: items[2] }));
+  await probarSoloLectura({ page, base, api, detalle, soloLectura, ok });
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Copy, History, ListChecks, Lock, Package, Plus, RotateCcw, Store, Truck, Undo2, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, History, ListChecks, Lock, Package, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
 import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abierto-menu";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,6 @@ import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Stepper } from "@/components/ui/stepper";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { PistaProgreso } from "@/components/ui/pista-progreso";
@@ -23,9 +22,11 @@ import {
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
-import { AvisosCatalogo, CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
+import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
+import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
+import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
-  AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
+  AREA_44, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
 } from "./panel-pedidos-partes";
 
 type OrderDto = {
@@ -77,8 +78,10 @@ export function PanelPedidosDetalle({
   const [selector, setSelector] = useState(false);
   const [avisos, setAvisos] = useState<AvisoCambio[]>([]);
   const [pendiente, setPendiente] = useState<"cancelado" | "borrador" | "volver_borrador" | null>(null);
-  const [quitado, setQuitado] = useState<{ clave: string; nombre: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
+  const [quitado, setQuitado] = useState<{ clave: string; texto: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
+  const [vista, setVista] = useVistaCajon();
+  const { sel, alternar, limpiar } = useSeleccionRenglones((detalle?.lines ?? []).map((l) => l.inventoryItemId));
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
@@ -184,6 +187,12 @@ export function PanelPedidosDetalle({
     if (ok) setAvisos((prev) => prev.filter((a) => a.clave !== aviso.clave));
   }
 
+  /** «Actualizar» del encabezado y del pie: un solo guardado y desaparecen todos los avisos; si falla, ninguno. */
+  async function actualizarTodos() {
+    const ok = await editar({ lines: ajustarAlStock(lineasActuales(), catalogo) });
+    if (ok) setAvisos([]);
+  }
+
   const permisos = estado ? permisosDeEdicion(estado) : null;
   const tipo: TipoEntrega = tipoLocal ?? detalle?.order.deliveryType ?? "retiro";
   const ahora = new Date();
@@ -213,13 +222,21 @@ export function PanelPedidosDetalle({
 
   const lineasActuales = () => (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
 
-  const cambiarCantidad = (lineId: string, cantidad: number) =>
-    void editar({ lines: (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.id === lineId ? cantidad : l.quantity })) });
+  const cambiarCantidad = (itemId: string, cantidad: number) =>
+    void editar({ lines: (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.inventoryItemId === itemId ? cantidad : l.quantity })) });
 
-  async function quitar(linea: LineDto) {
+  /** Quita todo lo seleccionado en un solo guardado; «Deshacer» reenvía los renglones previos. */
+  async function quitarSeleccion() {
     const previas = lineasActuales();
-    const ok = await editar({ lines: previas.filter((l) => l.inventoryItemId !== linea.inventoryItemId) });
-    if (ok) setQuitado({ clave: `${linea.id}:${Date.now()}`, nombre: linea.name, lineas: previas });
+    const idsQuitar = new Set(sel);
+    const nombres = (detalle?.lines ?? []).filter((l) => idsQuitar.has(l.inventoryItemId)).map((l) => l.name);
+    const restantes = previas.filter((l) => !idsQuitar.has(l.inventoryItemId));
+    if (nombres.length === 0 || restantes.length === 0) return;
+    const ok = await editar({ lines: restantes });
+    if (!ok) return; // el servidor rechazó: los renglones y la selección quedan como estaban
+    limpiar();
+    setAvisos((prev) => prev.filter((a) => restantes.some((r) => r.inventoryItemId === a.itemId)));
+    setQuitado({ clave: `${[...idsQuitar].join(",")}:${Date.now()}`, texto: textoQuitado(nombres), lineas: previas });
   }
 
   async function deshacerQuitar() {
@@ -427,6 +444,17 @@ export function PanelPedidosDetalle({
     );
   }
 
+  const filas: FilaRenglon[] = detalle.lines.map((l) => {
+    const stock = stockDe(l.inventoryItemId);
+    const a = catalogo.find((x) => x.id === l.inventoryItemId);
+    return {
+      id: l.inventoryItemId, nombre: l.name, sku: l.sku, unidad: l.unit, cantidad: l.quantity,
+      max: stock !== undefined ? Math.max(stock, 1) : undefined, precioMinor: l.unitPriceMinor,
+      imagenUrl: l.imageUrl, icono: l.icon, imageFit: l.imageFit, imageBg: l.imageBg, iconoCategoria: a?.category?.icon ?? null,
+      precioPendiente: avisos.some((v) => v.itemId === l.inventoryItemId && v.tipo === "precio"),
+    };
+  });
+  const seleccionaTodo = sel.size > 0 && sel.size >= detalle.lines.length;
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
@@ -455,15 +483,23 @@ export function PanelPedidosDetalle({
       <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
 
+        {vistaDeArticulos(estado) === "tarjetas" ? (
+          <RenglonesPedido
+            idTitulo="ped-art" filas={filas} dinero={(c) => dinero(c) ?? ""} vista={vista} onVista={setVista}
+            seleccion={sel} onAlternar={alternar} onCantidad={cambiarCantidad} deshabilitado={deshabilitado}
+            avisos={avisos} onActualizarTodo={() => void actualizarTodos()}
+            onAgregar={() => void abrirCatalogo()} agregarDeshabilitado={deshabilitado}
+            vacio={<p className="text-sm text-text-3">Sin artículos en el pedido.</p>}
+          >
+            <div className="mt-2 text-center"><EnlaceInventario /></div>
+          </RenglonesPedido>
+        ) : (
         <section aria-labelledby="ped-art">
           <div className="flex items-center justify-between">
             <EncabezadoSeccion id="ped-art" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
-            {!permisos.articulos && (
-              <span className="inline-flex items-center gap-1 text-xs text-text-3"><Lock className="h-3 w-3" aria-hidden /> Solo lectura</span>
-            )}
+            <span className="inline-flex items-center gap-1 text-xs text-text-3"><Lock className="h-3 w-3" aria-hidden /> Solo lectura</span>
           </div>
-          {vistaDeArticulos(estado) === "tabla" && (
-            <div className="mt-2 overflow-hidden rounded-2xl border bg-card">
+          <div className="mt-2 overflow-hidden rounded-2xl border bg-card">
               <table className="w-full table-fixed border-collapse text-left">
                 <caption className="sr-only">Artículos del pedido</caption>
                 <colgroup><col /><col className="w-12" /><col className="w-[5.5rem]" /></colgroup>
@@ -501,72 +537,10 @@ export function PanelPedidosDetalle({
                   })}
                 </tbody>
               </table>
-            </div>
-          )}
-          {vistaDeArticulos(estado) === "tarjetas" && (
-          <ul className="mt-2 divide-y rounded-2xl border bg-card">
-            {detalle.lines.map((l) => {
-              const total = totalDeLinea(l, estado);
-              return (
-                <li key={l.id} className="space-y-2 p-3">
-                  <div className="flex items-start gap-3">
-                    <MiniaturaArticulo
-                      nombre={l.name}
-                      imagenUrl={l.imageUrl}
-                      apariencia={{ icon: l.icon ?? null, imageFit: l.imageFit ?? null, imageBg: l.imageBg ?? null }}
-                      tamano="xs"
-                      className="rounded-[10px]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-medium">{l.name}</p>
-                      <p className="mt-0.5 text-xs text-text-3">
-                        <span className="font-mono">{l.sku}</span> · {formatMoneyCents(l.unitPriceMinor, detalle.order.currency)} / {l.unit}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums">{total === null ? "Sin precio" : dinero(total)}</span>
-                  </div>
-                  {permisos.articulos ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <Stepper
-                        valor={l.quantity} min={1} max={stockDe(l.inventoryItemId) !== undefined ? Math.max(stockDe(l.inventoryItemId)!, 1) : undefined}
-                        etiqueta={`Cantidad de ${l.name}`} deshabilitado={deshabilitado}
-                        onCambio={(n) => cambiarCantidad(l.id, n)}
-                      />
-                      <Tooltip texto={`Quitar ${l.name}`}>
-                        {(d) => (
-                          <button
-                            type="button"
-                            aria-label={detalle.lines.length === 1 ? `Quitar ${l.name} (el pedido necesita al menos un artículo)` : `Quitar ${l.name}`}
-                            aria-describedby={d}
-                            disabled={deshabilitado || detalle.lines.length === 1}
-                            onClick={() => void quitar(l)}
-                            className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full border border-input text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40")}
-                          >
-                            <X className="h-4 w-4" aria-hidden />
-                          </button>
-                        )}
-                      </Tooltip>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-text-2">{l.quantity} {l.unit}</p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          )}
-          {permisos.articulos ? (
-            <>
-              <AvisosCatalogo avisos={avisos} onActualizar={(a) => void actualizarAviso(a)} className="mt-2" />
-              <Button variant="outline" className="mt-2 h-11 w-full" disabled={deshabilitado} onClick={() => void abrirCatalogo()}>
-                <Plus className="h-4 w-4" aria-hidden /> Buscar en catálogo
-              </Button>
-              <div className="text-center"><EnlaceInventario /></div>
-            </>
-          ) : (
-            <p className="mt-2 flex items-start gap-1.5 text-xs text-text-3"><Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />{textoSoloLectura(estado)}</p>
-          )}
+          </div>
+          <p className="mt-2 flex items-start gap-1.5 text-xs text-text-3"><Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />{textoSoloLectura(estado)}</p>
         </section>
+        )}
 
         {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
         <SeccionPlegable
@@ -637,11 +611,16 @@ export function PanelPedidosDetalle({
         </SeccionPlegable>
       </div>
 
+      {permisos.articulos && (
+        <BarraSeleccion cantidad={sel.size} onQuitar={() => void quitarSeleccion()} deshabilitado={deshabilitado}
+          motivoBloqueo={seleccionaTodo ? "El pedido necesita al menos un artículo" : undefined} />
+      )}
       <div
         role="region"
         aria-label="Total y acción del pedido"
         className="shrink-0 border-t bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-2px_12px_color-mix(in_srgb,var(--text)_8%,transparent)]"
       >
+        {permisos.articulos && <FranjaAvisos avisos={avisos} onActualizar={() => void actualizarTodos()} deshabilitado={deshabilitado} />}
         {totales.faltaPrecio && <p className="mb-1 text-xs text-warning-text">Algún artículo no tiene precio: el total no está completo.</p>}
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -705,7 +684,7 @@ export function PanelPedidosDetalle({
         </ConfirmDialog>
       )}
       {quitado && (
-        <AvisoDeshacer clave={quitado.clave} mensaje={`Quitado: ${quitado.nombre}`} ocupado={ocupado}
+        <AvisoDeshacer clave={quitado.clave} mensaje={quitado.texto} ocupado={ocupado}
           onDeshacer={() => void deshacerQuitar()} onCerrar={() => setQuitado(null)} />
       )}
       {cancelado && (
