@@ -8,6 +8,7 @@ import { BrandTile } from "@/components/brand-mark";
 import { BotonInstalar } from "@/components/pwa";
 import { BotonActivarAvisos } from "@/components/activar-avisos";
 import { limpiarBorradores } from "@/lib/borradores";
+import { limpiarBorradoresPedidoDelNavegador } from "@/lib/borrador-pedido-local";
 import {
   alDesmontarBandeja,
   alPublicarLista,
@@ -241,6 +242,7 @@ export function AppNav({
   const salir = async () => {
     // 051 — Los borradores no se quedan en una computadora compartida.
     limpiarBorradores();
+    limpiarBorradoresPedidoDelNavegador(); // copias locales de pedidos en borrador
     vaciarCachesCliente();
     await signOut();
     vaciarCachesCliente();
