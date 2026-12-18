@@ -15,7 +15,7 @@ import { ProductoDialog } from "./producto-dialog";
 import type { Producto } from "./comunes";
 
 const PESTANAS = [
-  ["articulos", "Artículos"], ["organizacion", "Organización"], ["movimientos", "Movimientos"], ["alertas", "Alertas"],
+  ["articulos", "Inventario"], ["organizacion", "Organización"], ["movimientos", "Movimiento"], ["alertas", "Alerta"],
 ] as const;
 type Pestana = (typeof PESTANAS)[number][0];
 
@@ -101,7 +101,7 @@ export function Inventario({ currency, puedeAdministrar }: { currency: string; p
           />
         )}
         {datos && pestana === "organizacion" && (
-          <Organizacion datos={datos} puedeAdministrar={puedeAdministrar} onCambio={cambiado} />
+          <Organizacion datos={datos} currency={currency} puedeAdministrar={puedeAdministrar} onCambio={cambiado} />
         )}
         {pestana === "movimientos" && (
           <div className="space-y-3">
