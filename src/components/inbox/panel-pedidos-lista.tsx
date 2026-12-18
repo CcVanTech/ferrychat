@@ -1,48 +1,21 @@
 "use client";
 
-import { ChevronRight, ClipboardList, Plus, Search } from "lucide-react";
+import { ClipboardList, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatMoneyCents } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { GrupoChipsFiltro } from "@/components/ui/chip-filtro";
 import { PopoverFiltros } from "@/components/ui/popover-filtros";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import {
-  ESTADOS_PEDIDO, ETIQUETA_ESTADO, ETIQUETA_TIPO, agruparPedidos, filtrosActivos, filtrosPorDefecto,
-  textoLinea2, textoTotal, tipoDe, pedidosAnteriores, folioPedido, minipista, vacioDeLista,
+  ESTADOS_PEDIDO, ETIQUETA_ESTADO, agruparPedidos, filtrosActivos, filtrosPorDefecto,
+  pedidosAnteriores, vacioDeLista,
   type EstadoPedido, type FiltrosPedidos, type PeriodoFiltro, type TipoFiltro,
 } from "@/lib/pedidos-ui";
-import { AREA_44, ChipEstadoPedido, EtiquetaTipo, MiniPistaPedido, type PedidoPanelDto } from "./panel-pedidos-partes";
-
-function FilaPedido({ pedido, ahora, onAbrir }: { pedido: PedidoPanelDto; ahora: Date; onAbrir: (id: string) => void }) {
-  const total = textoTotal(pedido, (c) => formatMoneyCents(c, pedido.currency) ?? "");
-  const tipo = tipoDe(pedido);
-  const linea2 = textoLinea2(pedido, ahora, false);
-  const folio = folioPedido(pedido.id);
-  return (
-    <button
-      type="button"
-      onClick={() => onAbrir(pedido.id)}
-      aria-label={`${folio}, ${ETIQUETA_TIPO[tipo]}, ${ETIQUETA_ESTADO[pedido.status as EstadoPedido] ?? pedido.status}, ${minipista(pedido.status).texto}, ${total}. Abrir el pedido`}
-      className="flex min-h-14 w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-    >
-      <span className="min-w-0 flex-1 space-y-1.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-[9ch] truncate font-mono text-sm font-semibold text-foreground">{folio}</span>
-          <ChipEstadoPedido status={pedido.status} />
-          <span className="ml-auto shrink-0 whitespace-nowrap pl-1 text-sm font-bold tabular-nums text-foreground">{total}</span>
-        </span>
-        <span className="flex min-w-0 items-center gap-2">
-          <EtiquetaTipo tipo={tipo} />
-          <span className="truncate text-xs text-text-2">{linea2}</span>
-        </span>
-        <MiniPistaPedido status={pedido.status} />
-      </span>
-      <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-text-3" />
-    </button>
-  );
-}
+import { ordenarConFijados } from "@/lib/pedidos-fijados";
+import { FilaPedidoCompacta } from "./fila-pedido-compacta";
+import { usePedidosFijados } from "./use-pedidos-fijados";
+import { AREA_44, type PedidoPanelDto } from "./panel-pedidos-partes";
 
 const PERIODOS: { valor: PeriodoFiltro; etiqueta: string }[] = [
   { valor: "hoy", etiqueta: "Hoy" }, { valor: "7", etiqueta: "7 días" },
@@ -66,7 +39,14 @@ export function PanelPedidosLista({
   onHistorial: () => void;
 }) {
   const ahora = new Date();
+  const { fijados, alternar } = usePedidosFijados();
   const grupos = agruparPedidos(pedidos, filtros, ahora);
+  const fila = (p: PedidoPanelDto) => (
+    <FilaPedidoCompacta
+      key={p.id} pedido={p} ahora={ahora} fijado={fijados.includes(p.id)}
+      onAbrir={onAbrir} onAlternarFijado={alternar} variante="lista"
+    />
+  );
   const activos = filtrosActivos(filtros);
   const nAnteriores = pedidosAnteriores(pedidos).length;
   const vacio = vacioDeLista(activos, grupos.visibles, nAnteriores, grupos.total);
@@ -151,13 +131,13 @@ export function PanelPedidosLista({
       {grupos.enCurso.length > 0 && (
         <section aria-label={`En curso (${grupos.enCurso.length})`}>
           <h4 className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-text-2">En curso ({grupos.enCurso.length})</h4>
-          {grupos.enCurso.map((p) => <FilaPedido key={p.id} pedido={p} ahora={ahora} onAbrir={onAbrir} />)}
+          {ordenarConFijados(grupos.enCurso, fijados).map(fila)}
         </section>
       )}
       {grupos.anteriores.length > 0 && (
         <SeccionPlegable titulo={`Anteriores (${grupos.anteriores.length})`} clave="pedidos-anteriores" className="px-3 pt-2">
           <div className="-mx-3">
-            {grupos.anteriores.map((p) => <FilaPedido key={p.id} pedido={p} ahora={ahora} onAbrir={onAbrir} />)}
+            {ordenarConFijados(grupos.anteriores, fijados).map(fila)}
           </div>
         </SeccionPlegable>
       )}

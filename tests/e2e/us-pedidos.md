@@ -163,6 +163,30 @@ de pantalla. Este recorrido no simula permisos de otro rol, indisponibilidad
 de `localStorage` ni cada ruta de error de red/validación; el 422 y el 409
 son respuestas sintéticas del navegador, no fallos reales del servidor.
 
+## D12 — Fila compacta y pedidos fijados del panel (083, criterios A–F y H)
+
+Manual con Playwright (el arnés `scripts/e2e-pedidos.mjs` solo abre filas por su
+nombre accesible, `…Abrir el pedido`, que se conserva). Contacto con ≥ 4 pedidos
+en estados distintos y un total de seis cifras con símbolo.
+
+1. **Fila (A, B)**: a 1440 y 375 px, folio, chip y total comparten línea; la
+   segunda línea es gris y más pequeña; sin desbordes en fila ni panel, tampoco
+   en «Pedidos actuales» (Detalles) ni en el historial; altura ≥ 44 px.
+   Tabulación: abrir pedido → fijar → siguiente fila.
+2. **Fijar (C, E)**: fijar el 3.º y luego el 1.º los deja arriba en ese orden, el
+   resto intacto; «Fijar pedido» ↔ «Quitar fijado» con `aria-pressed` y `title`;
+   fijar no abre el pedido y el foco se queda en el botón; quitar devuelve el
+   lugar. Fijar en «Pedidos actuales» se ve en la lista y viceversa.
+3. **Persistencia (F)**: recargar conserva el orden; `ferrychat.pedidos.fijados`
+   con `{`, con ids inexistentes o con elementos no cadena no da errores y la
+   lista queda normal; con `Storage.prototype.setItem` lanzando, fijar funciona
+   en la pestaña.
+4. **Filtro (E5)**: un fijado excluido por el filtro no aparece; al quitar el
+   filtro reaparece fijado.
+5. **Tema y móvil (H)**: claro y oscuro a 1440 y 375 px sin desbordes.
+
+Lógica pura en `tests/unit/pedidos-fijados.test.ts`.
+
 ## Cómo levantar una instancia aislada
 
 Para no tocar la instancia del dueño (3300/55432), usa puertos libres y una
