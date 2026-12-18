@@ -17,6 +17,7 @@ import {
   type ArticuloCatalogo, type AvisoCambio, type Renglon,
 } from "@/lib/pedidos-catalogo";
 import { BandejaPedido } from "./bandeja-pedido";
+import { BotonActualizarInventario } from "./boton-actualizar-inventario";
 
 const AREA = "relative before:absolute before:-inset-1 before:content-['']";
 
@@ -165,7 +166,7 @@ function useModoCatalogo() {
  * el resultado con «Listo». Fijados no hay: no existe esa fuente de datos.
  */
 export function CatalogoPedido({
-  items, renglones: iniciales, dinero, avisos = [], onActualizar, onCancelar, onConfirmar, etiquetaConfirmar = "Listo", exigirUno = true,
+  items, renglones: iniciales, dinero, avisos = [], onActualizar, onCancelar, onConfirmar, etiquetaConfirmar = "Listo", exigirUno = true, onRecargar,
 }: {
   items: ReadonlyArray<ArticuloCatalogo>;
   renglones: ReadonlyArray<Renglon>;
@@ -177,6 +178,8 @@ export function CatalogoPedido({
   etiquetaConfirmar?: string;
   /** El pedido necesita al menos un artículo para confirmar. */
   exigirUno?: boolean;
+  /** Recarga el catálogo (stock y precios); lanza si falla. Sin ella no hay botón. Los renglones elegidos aquí se conservan. */
+  onRecargar?: () => Promise<void>;
 }) {
   const id = useId();
   const [renglones, setRenglones] = useState<Renglon[]>(() => [...iniciales]);
@@ -216,6 +219,8 @@ export function CatalogoPedido({
       className={cn("flex flex-col overflow-hidden p-0", modo === "pantalla" ? "h-full" : "h-[min(88dvh,700px)] max-w-4xl")}>
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-4 py-1">
         <h2 id={`${id}-titulo`} className="text-base font-bold">Buscar en catálogo</h2>
+        <div className="flex min-w-0 items-center gap-1">
+        {onRecargar && <BotonActualizarInventario onRecargar={onRecargar} />}
         <Tooltip texto="Cerrar catálogo">
           {(d) => (
             <button type="button" onClick={onCancelar} aria-label="Cerrar catálogo" aria-describedby={d}
@@ -224,6 +229,7 @@ export function CatalogoPedido({
             </button>
           )}
         </Tooltip>
+        </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col min-[700px]:flex-row">

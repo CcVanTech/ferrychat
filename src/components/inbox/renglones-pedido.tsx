@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Stepper } from "@/components/ui/stepper";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import type { AvisoCambio } from "@/lib/pedidos-catalogo";
+import { BotonActualizarInventario } from "./boton-actualizar-inventario";
 import {
   alternarSeleccion, guardarVistaCajon, leerVistaCajon, seleccionVigente, textoFranjaAvisos, textoSeleccion,
   type VistaCajon,
@@ -202,7 +203,7 @@ function FilaLista({ fila, dinero, marcada, abierta, onAlternar, onEditor, onCan
  */
 export function RenglonesPedido({
   idTitulo, className, filas, dinero, vista, onVista, seleccion, onAlternar, onCantidad, deshabilitado,
-  avisos, onActualizarTodo, onAgregar, agregarDeshabilitado, vacio, children,
+  avisos, onActualizarTodo, onAgregar, agregarDeshabilitado, onRecargar, vacio, children,
 }: {
   idTitulo: string;
   /** Relleno de la sección (arriba, no en el contenedor con scroll: el `sticky` se pega a su borde). */
@@ -219,6 +220,8 @@ export function RenglonesPedido({
   onActualizarTodo: () => void;
   onAgregar: () => void;
   agregarDeshabilitado?: boolean;
+  /** «Actualizar inventario»: recarga stock y precios (lanza si falla). Sin ella no hay botón. */
+  onRecargar?: () => Promise<void>;
   /** Contenido cuando no hay renglones. */
   vacio: ReactNode;
   children?: ReactNode;
@@ -258,6 +261,7 @@ export function RenglonesPedido({
                 <AlertTriangle className="h-3 w-3" aria-hidden /><span aria-hidden>{n}</span>
               </button>
             )}
+            {onRecargar && <BotonActualizarInventario onRecargar={onRecargar} />}
             <div role="group" aria-label="Vista de la lista" className="inline-flex shrink-0 items-center gap-0.5 rounded-full border bg-background p-0.5">
               {([
                 ["comoda", "Vista cómoda (con imagen)", LayoutList],

@@ -16,6 +16,7 @@ import {
 } from "@/lib/pedidos-catalogo";
 import { quitarSeleccionados, restaurarQuitados, textoQuitado, type RenglonQuitado } from "@/lib/pedidos-renglones";
 import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
+import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 
@@ -73,6 +74,15 @@ export function PanelPedidosNuevo({
     setAvisos(avisosDeCambio(mostrado, nuevos, dinero));
     setInventario(nuevos);
     setCatalogoAbierto(true);
+  }
+
+  /** «Actualizar inventario»: invalida la caché, relee el catálogo y deja que `avisos` diga qué cambió. Lanza si falla. */
+  async function recargarInventario() {
+    cacheCatalogoPedidos.invalidar();
+    const nuevos = await cargarCatalogo();
+    if (!nuevos) throw new Error("catalogo");
+    setAvisos(avisosDeCambio(mostrado, nuevos, dinero));
+    setInventario(nuevos);
   }
 
   function actualizar(aviso: AvisoCambio) {
@@ -190,6 +200,7 @@ export function PanelPedidosNuevo({
           seleccion={sel} onAlternar={alternar} onCantidad={cambiar} deshabilitado={guardando}
           avisos={avisos} onActualizarTodo={actualizarTodos}
           onAgregar={() => void abrirCatalogo()} agregarDeshabilitado={catalogoVacio || guardando}
+          onRecargar={recargarInventario}
           vacio={(
             <div className="rounded-2xl border border-dashed p-4 text-center text-sm text-text-2">
               {catalogoVacio ? (
@@ -235,7 +246,7 @@ export function PanelPedidosNuevo({
       </div>
       {catalogoAbierto && (
         <CatalogoPedido items={inventario} renglones={lineas} dinero={dinero} avisos={avisos} onActualizar={actualizar}
-          onCancelar={() => setCatalogoAbierto(false)} onConfirmar={confirmarCatalogo} />
+          onCancelar={() => setCatalogoAbierto(false)} onConfirmar={confirmarCatalogo} onRecargar={recargarInventario} />
       )}
       {quitado && (
         <AvisoDeshacer clave={quitado.clave} mensaje={quitado.texto} ocupado={false}
