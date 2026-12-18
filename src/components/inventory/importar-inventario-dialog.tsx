@@ -180,7 +180,7 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
                     <input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} className="mt-0.5 accent-primary" />
                     <span>
                       Actualizar los {existentes} SKU existentes
-                      <span className="block text-[11px]">
+                      <span className="block text-xs">
                         Sobrescribe nombre, unidad, precio, IVA, mínimo y activo con lo del archivo. Antes se guarda un respaldo
                         del catálogo; la existencia no cambia. Sin marcar, esos SKU se omiten.
                       </span>

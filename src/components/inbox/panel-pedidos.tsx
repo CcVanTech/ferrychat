@@ -19,7 +19,7 @@ const CLAVE_FILTROS = "panel-pedidos-filtros";
 
 type Vista =
   | { tipo: "lista" }
-  | { tipo: "detalle"; id: string; origen: "lista" | "historial" }
+  | { tipo: "detalle"; id: string; origen: "lista" | "historial"; pestana?: "cobro"; n?: number }
   | { tipo: "historial" }
   | { tipo: "nuevo" };
 
@@ -29,8 +29,11 @@ type Vista =
  * panel (así comparte la relectura por eventos); aquí se pide recargarla.
  */
 export function PanelPedidos({
-  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto,
+  vista: vistaFija, onVista, contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto,
 }: {
+  /** Pestaña del panel de la Bandeja (Pedido, Entrega o Cobro). */
+  vista?: "pedido" | "entrega" | "cobro";
+  onVista?: (v: "pedido" | "entrega" | "cobro") => void;
   contactId: string;
   /**
    * Conversación a la que se liga el pedido (Bandeja). Ausente en Pedidos y
@@ -42,7 +45,7 @@ export function PanelPedidos({
   /** false en una conversación de prueba: no se ofrece «Nuevo pedido». */
   puedeCrear?: boolean;
   /** Pide abrir un pedido (`id`) o la lista (`id: null`); `n` crece con cada petición. */
-  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null;
+  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null;
   /** Registro del pedido abierto para el menú ⋮ del panel (null al cerrarse o dejar de ser cancelable). */
   onPedidoAbierto?: (r: RegistroPedidoAbierto | null) => void;
   pedidos: PedidoPanelDto[];
@@ -78,6 +81,14 @@ export function PanelPedidos({
     if (unico) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: unico, origen: "lista" } : v));
   }, [cargado, pedidos]);
 
+  // En la Bandeja las pestañas muestran directamente el pedido en curso.
+  useEffect(() => {
+    if (!vistaFija || !cargado || navegado.current) return;
+    const actual = pedidos.find((p) => p.status !== "cancelado" && p.status !== "entregado")
+      ?? pedidos.find((p) => p.status !== "cancelado");
+    if (actual) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: actual.id, origen: "lista" } : v));
+  }, [vistaFija, cargado, pedidos]);
+
   // Petición desde «Pedidos actuales» de Detalles: abrir un pedido (o la lista).
   useEffect(() => {
     if (!solicitud || solicitud.n === solicitudAtendida.current) return;
@@ -87,7 +98,10 @@ export function PanelPedidos({
     setVista(
       solicitud.nuevo && puedeCrear ? { tipo: "nuevo" }
       : solicitud.historial ? { tipo: "historial" }
-      : solicitud.id ? { tipo: "detalle", id: solicitud.id, origen: "lista" }
+      : solicitud.id ? {
+          tipo: "detalle", id: solicitud.id, origen: "lista",
+          ...(solicitud.cobro ? { pestana: "cobro" as const, n: solicitud.n } : {}),
+        }
       : { tipo: "lista" }
     );
   }, [solicitud, puedeCrear]);
@@ -197,8 +211,11 @@ export function PanelPedidos({
       )}
       {vista.tipo === "detalle" && (
         <PanelPedidosDetalle
-          key={vista.id}
+          key={`${vista.id}-${vista.n ?? 0}`}
           id={vista.id}
+          vistaInicial={vista.pestana}
+          vistaFija={vistaFija}
+          onVista={onVista}
           estadoLista={pedidos.find((p) => p.id === vista.id)?.status}
           origen={vista.origen}
           // Volver limpia el origen: «← Pedidos» nunca regresa a un historial ya cerrado.

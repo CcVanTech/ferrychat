@@ -106,7 +106,7 @@ export function BrainStatusCard({
         </dl>
 
         {lastSeenAt && (
-          <p className="text-[11px] text-text-3">
+          <p className="text-xs text-text-3">
             La última llamada de tu agente se cuenta desde el último arranque del
             CRM.
           </p>

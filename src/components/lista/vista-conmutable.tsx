@@ -230,7 +230,7 @@ export function VistaConmutable<T>({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-background pb-2">
         <p className="hidden items-center gap-1.5 text-xs text-text-3 sm:inline-flex">
-          <kbd className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">/</kbd>
+          <kbd className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-mono text-xs font-semibold text-foreground">/</kbd>
           para buscar
         </p>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -268,7 +268,7 @@ export function VistaConmutable<T>({
               <caption className="sr-only">
                 {titulo}, {orden ? "ordenado por la columna elegida" : agrupar ? "del más reciente al más antiguo" : "en el orden elegido"}
               </caption>
-              <thead className="sticky top-0 z-10 border-b bg-subtle text-[11.5px] uppercase tracking-wide text-text-3">
+              <thead className="sticky top-0 z-10 border-b bg-subtle text-xs uppercase tracking-wide text-text-3">
                 <tr>
                   {seleccion && (
                     <th scope="col" className="w-10 px-2 py-1">
@@ -394,8 +394,8 @@ export function VistaConmutable<T>({
               <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
                 {agrupar && (
                   <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
-                    <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
-                    <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
+                    <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
+                    <span className="font-mono text-xs font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
                   </div>
                 )}
                 <ul className="grid grid-cols-2 gap-3 min-[480px]:[grid-template-columns:repeat(auto-fill,minmax(208px,1fr))]">
@@ -448,8 +448,8 @@ export function VistaConmutable<T>({
               <section key={grupo.clave || "sin-fecha"} aria-label={grupo.etiqueta} className="[&+&]:mt-[22px]">
                 {agrupar && (
                   <div className="mx-0.5 mb-2 flex items-baseline justify-between gap-3">
-                    <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
-                    <span className="font-mono text-[11.5px] font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
+                    <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.09em] text-text-3">{grupo.etiqueta}</h2>
+                    <span className="font-mono text-xs font-semibold tabular-nums text-text-3">{grupo.items.length}</span>
                   </div>
                 )}
                 <ul className="flex flex-col gap-2">

@@ -27,7 +27,7 @@ export function QuoteBlock({
       {autor && (
         <span
           className={cn(
-            "block truncate text-[11.5px] font-semibold",
+            "block truncate text-xs font-semibold",
             cita.direction === "out" ? "text-brand-ink" : "text-info-text"
           )}
         >

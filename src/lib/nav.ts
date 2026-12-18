@@ -72,6 +72,7 @@ export function appNavGroups({
     trabajo.push({ href: "/inventory", label: "Inventario", icon: Package });
     trabajo.push({ href: "/orders", label: "Pedidos", icon: ClipboardList });
   }
+  trabajo.push({ href: "/laboratorio", label: "Laboratorio", icon: FlaskConical });
 
   const agente: NavItem[] = [];
   // Un miembro del equipo no puede hacer ninguno de los pasos de la guía.
@@ -80,14 +81,14 @@ export function appNavGroups({
   }
   agente.push(
     { href: "/agent", label: "Agente", icon: Sparkles },
-    { href: "/lab", label: "Laboratorio", icon: FlaskConical }
+    { href: "/lab", label: "Pruebas", icon: ListChecks }
   );
 
   return [
     { title: "Trabajo", items: trabajo },
     { title: "Agente", items: agente },
     // 019 — Se mide al final: primero se atiende y se organiza.
-    { items: [{ href: "/results", label: "Resultados", icon: ChartColumn }] },
+    { items: [{ href: "/pipeline#resultados", label: "Resultados", icon: ChartColumn }] },
   ];
 }
 
@@ -162,7 +163,55 @@ export function settingsSections({
   ];
 }
 
+/**
+ * Ajustes de FERRYCHAT: Negocio (empresa, equipo, etapas, pagos, etiquetas),
+ * Canales, Mensajes y Más opciones. La IA solo aparece con la bandera del agente.
+ */
+export function settingsSectionsFerrychat({
+  agenda = false, atribucion = false, instagram = false, messenger = false, tiktok = false, api = false, agente = false,
+}: {
+  agenda?: boolean; atribucion?: boolean; instagram?: boolean; messenger?: boolean; tiktok?: boolean; api?: boolean; agente?: boolean;
+}): SettingsSection[] {
+  const canales: SettingsLink[] = [];
+  if (instagram || messenger || tiktok) canales.push({ href: "/settings/channels", label: "Estado" });
+  canales.push({ href: "/settings/whatsapp", label: "WhatsApp" });
+  if (instagram) canales.push({ href: "/settings/instagram", label: "Instagram" });
+  if (messenger) canales.push({ href: "/settings/messenger", label: "Messenger" });
+  if (tiktok) canales.push({ href: "/settings/tiktok", label: "TikTok" });
+  const mas: SettingsLink[] = [{ href: "/settings/appearance", label: "Apariencia" }];
+  if (agente) mas.push({ href: "/settings/ai", label: "Inteligencia artificial" });
+  if (agenda) mas.push({ href: "/settings/calendar", label: "Agenda" });
+  if (atribucion) mas.push({ href: "/settings/ads", label: "Anuncios" });
+  if (api) mas.push({ href: "/settings/api", label: "API y MCP" });
+  return [
+    {
+      title: "Negocio",
+      links: [
+        { href: "/settings/branding", label: "Empresa y marca" },
+        { href: "/settings/team", label: "Usuarios y permisos" },
+        { href: "/settings/stages", label: "Etapas del pipeline" },
+        { href: "/settings/payments", label: "Pagos e impuestos" },
+        { href: "/settings/labels", label: "Impresión y etiquetas" },
+      ],
+    },
+    { title: "Canales", links: canales },
+    { title: "Mensajes", links: [{ href: "/settings/templates", label: "Plantillas" }, { href: "/settings/quick-replies", label: "Respuestas rápidas" }] },
+    { title: "Más opciones", links: mas },
+  ];
+}
+
 /** Activa si la ruta es la entrada o cuelga de ella (`/inbox/cv_123`). */
 export function isNavActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Los destinos que van sueltos en la barra superior; el resto cae en «Más». */
+const BARRA_PRINCIPALES = ["/inbox", "/pipeline", "/contacts", "/inventory", "/orders", "/bookings"];
+
+/** Parte los grupos del menú en barra superior y «Más», sin perder ninguno. */
+export function barraNav(groups: NavGroup[]): { principales: NavItem[]; mas: NavItem[] } {
+  const todos = groups.flatMap((g) => g.items);
+  const principales = BARRA_PRINCIPALES.flatMap((href) => todos.filter((i) => i.href === href));
+  const mas = todos.filter((i) => !BARRA_PRINCIPALES.includes(i.href));
+  return { principales, mas };
 }

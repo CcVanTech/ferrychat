@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { OrdersClient } from "@/components/orders/orders-client";
+import { Pedidos } from "@/components/ferrychat-pedidos/pedidos";
+import { getBranding } from "@/server/branding";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { pedidosEnabled } from "@/server/orders/flag";
 
@@ -7,6 +8,8 @@ export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
   if (!pedidosEnabled()) notFound();
-  if (!(await getSessionOrNull())) notFound();
-  return <OrdersClient />;
+  const session = await getSessionOrNull();
+  if (!session) notFound();
+  const { name } = await getBranding(session.organizationId);
+  return <Pedidos negocio={name} />;
 }

@@ -1,4 +1,6 @@
 import {
+  type AnyPgColumn,
+  primaryKey,
   boolean,
   check,
   index,
@@ -146,6 +148,15 @@ export const contact = pgTable(
     /** Business-Scoped User ID si se conoce (003). */
     waUserId: text("wa_user_id"),
     name: text("name").notNull(),
+    /** De qué red social llegó (la elige quien atiende). */
+    origin: text("origin", { enum: ["instagram", "facebook", "tiktok", "whatsapp", "otro"] }),
+    /** Cédula o RUC (opcional). */
+    taxId: text("tax_id"),
+    email: text("email"),
+    city: text("city"),
+    company: text("company"),
+    /** Laboratorio: segmento al que pertenece (NULL = sin segmento). */
+    segmentId: text("segment_id").references((): AnyPgColumn => contactSegment.id, { onDelete: "set null" }),
     /**
      * Quién puso este nombre.
      *
@@ -1700,6 +1711,86 @@ export const inventoryCategory = pgTable(
   ]
 );
 
+/** Ajustes del negocio (una fila por organización): empresa, pagos, etiquetas y permisos del Miembro. */
+export const businessSetting = pgTable("business_setting", {
+  organizationId: text("organization_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  taxId: text("tax_id"),
+  phone: text("phone"),
+  city: text("city"),
+  address: text("address"),
+  /** IVA por defecto en puntos base (1500 = 15 %). */
+  defaultTaxBps: integer("default_tax_bps").notNull().default(1500),
+  /** Formas de pago que se aceptan, separadas por coma. */
+  paymentMethods: text("payment_methods").notNull().default("efectivo,transferencia,tarjeta"),
+  transferInfo: text("transfer_info"),
+  /** Días para sugerir el recordatorio de cobro; null = no sugerir. */
+  reminderDays: integer("reminder_days"),
+  labelFormat: text("label_format").notNull().default("a4"),
+  labelPerSheet: integer("label_per_sheet").notNull().default(8),
+  labelShowPhone: boolean("label_show_phone").notNull().default(true),
+  labelShowBalance: boolean("label_show_balance").notNull().default(true),
+  memberPerms: jsonb("member_perms").notNull().default({}),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/** Códigos de descuento (Pipeline › Promociones). */
+export const promoCode = pgTable(
+  "promo_code",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    description: text("description"),
+    /** Red social donde se comparte (Instagram, TikTok…). */
+    network: text("network"),
+    kind: text("kind", { enum: ["percent", "fixed"] }).notNull(),
+    /** Porcentaje en puntos base (1500 = 15 %) o monto en centavos. */
+    valueMinor: integer("value_minor").notNull(),
+    appliesToAll: boolean("applies_to_all").notNull().default(true),
+    validFrom: text("valid_from"),
+    validTo: text("valid_to"),
+    maxUses: integer("max_uses"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("promo_code_org_code_uq").on(t.organizationId, t.code)]
+);
+
+/** Productos a los que aplica un código que no es para todo el catálogo. */
+export const promoCodeItem = pgTable(
+  "promo_code_item",
+  {
+    promoId: text("promo_id").notNull().references(() => promoCode.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id").notNull().references(() => inventoryItem.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.promoId, t.inventoryItemId] })]
+);
+
+/** Familias o subfamilias a las que aplica un código (incluye los productos que se creen después). */
+export const promoCodeFamily = pgTable(
+  "promo_code_family",
+  {
+    promoId: text("promo_id").notNull().references(() => promoCode.id, { onDelete: "cascade" }),
+    familyId: text("family_id").notNull().references(() => inventoryFamily.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.promoId, t.familyId] })]
+);
+
+/** Familias y subfamilias (dos niveles): organizan el catálogo aparte de las categorías. */
+export const inventoryFamily = pgTable(
+  "inventory_family",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    /** NULL = familia; con valor = subfamilia de esa familia. */
+    parentId: text("parent_id"),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("inventory_family_org_idx").on(t.organizationId, t.parentId, t.position)]
+);
+
 /** 080 — Catálogo y pedidos manuales. Cantidad discreta; dinero en unidades menores. */
 export const inventoryItem = pgTable(
   "inventory_item",
@@ -1717,6 +1808,10 @@ export const inventoryItem = pgTable(
     active: boolean("active").notNull().default(true),
     /** 081 — NO ACTION a propósito: borrar una categoría con artículos exige reasignar (ver data-model). */
     categoryId: text("category_id").references(() => inventoryCategory.id),
+    familyId: text("family_id").references(() => inventoryFamily.id, { onDelete: "set null" }),
+    description: text("description"),
+    /** Cuándo se espera reponer (AAAA-MM-DD). */
+    restockDate: text("restock_date"),
     /** 081 — foto del artículo en `media_asset`; borrar el asset deja el artículo sin foto. */
     imageAssetId: text("image_asset_id").references(() => mediaAsset.id, { onDelete: "set null" }),
     /**
@@ -1772,6 +1867,17 @@ export const customerOrder = pgTable(
     /** «retiro» (en tienda) o «domicilio»; el domicilio exige dirección. */
     deliveryType: text("delivery_type", { enum: ["retiro", "domicilio"] }).notNull().default("retiro"),
     note: text("note"),
+    /** Recordatorio interno de cobro; no envía nada. */
+    paymentReminderAt: timestamp("payment_reminder_at"),
+    paymentReminderNote: text("payment_reminder_note"),
+    /** Día en que sale el envío (AAAA-MM-DD). */
+    shipDate: text("ship_date"),
+    /** Código de descuento aplicado (un código por pedido); se descuenta antes del IVA. */
+    promoCodeId: text("promo_code_id").references(() => promoCode.id, { onDelete: "set null" }),
+    promoCode: text("promo_code"),
+    discountMinor: bigint("discount_minor", { mode: "number" }).notNull().default(0),
+    /** «En camino» es del envío, no un estado del pedido. */
+    shipmentState: text("shipment_state", { enum: ["en_camino"] }),
     currency: text("currency").notNull(),
     subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull().default(0),
     taxMinor: bigint("tax_minor", { mode: "number" }).notNull().default(0),
@@ -1866,4 +1972,100 @@ export const orderChangeEvent = pgTable(
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },
   (t) => [index("order_change_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
+);
+
+/**
+ * Cobros y abonos de un pedido. El importe va en la unidad menor (centavos),
+ * igual que los totales del pedido. Un abono no se borra: se anula (con quién
+ * y cuándo) para que el historial del dinero quede completo.
+ */
+export const orderPayment = pgTable(
+  "order_payment",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    method: text("method", { enum: ["efectivo", "transferencia", "tarjeta"] }).notNull(),
+    /** Referencia del comprobante (número de transferencia, voucher…). No es un archivo. */
+    reference: text("reference"),
+    paidAt: timestamp("paid_at").notNull().defaultNow(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    voidedAt: timestamp("voided_at"),
+    voidedByUserId: text("voided_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("order_payment_org_order_idx").on(t.organizationId, t.orderId, t.paidAt),
+    check("order_payment_amount_positive", sql`${t.amountMinor} > 0`),
+    check("order_payment_method_check", sql`${t.method} IN ('efectivo', 'transferencia', 'tarjeta')`),
+  ]
+);
+
+export const contactAddress = pgTable(
+  "contact_address",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    contactId: text("contact_id").notNull().references(() => contact.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    street: text("street").notNull(),
+    crossStreet: text("cross_street"),
+    houseNumber: text("house_number"),
+    sector: text("sector"),
+    city: text("city").notNull(),
+    province: text("province"),
+    reference: text("reference"),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("contact_address_org_contact_idx").on(t.organizationId, t.contactId)]
+);
+
+/** Laboratorio — Segmentos para clasificar clientes (ej. «Comprador decidido»). */
+export const contactSegment = pgTable(
+  "contact_segment",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    color: text("color").notNull().default("indigo"),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("contact_segment_org_name_uq").on(t.organizationId, t.name)]
+);
+
+/** Laboratorio — Un mensaje masivo. En 1.ª versión siempre SIMULADO: no sale nada a Meta. */
+export const bulkMessage = pgTable(
+  "bulk_message",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    segmentId: text("segment_id").references(() => contactSegment.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    templateId: text("template_id").references(() => template.id, { onDelete: "set null" }),
+    simulated: boolean("simulated").notNull().default(true),
+    createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("bulk_message_org_idx").on(t.organizationId, t.createdAt)]
+);
+
+/** Laboratorio — Destinatario de un mensaje masivo: cómo habría salido y el texto ya personalizado. */
+export const bulkMessageRecipient = pgTable(
+  "bulk_message_recipient",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    bulkMessageId: text("bulk_message_id").notNull().references(() => bulkMessage.id, { onDelete: "cascade" }),
+    contactId: text("contact_id").references(() => contact.id, { onDelete: "set null" }),
+    contactName: text("contact_name").notNull(),
+    /** texto_libre = dentro de 24 h; plantilla = fuera de la ventana; omitido = fuera y sin plantilla. */
+    mode: text("mode", { enum: ["texto_libre", "plantilla", "omitido"] }).notNull(),
+    renderedText: text("rendered_text").notNull(),
+  },
+  (t) => [index("bulk_recipient_msg_idx").on(t.bulkMessageId)]
 );

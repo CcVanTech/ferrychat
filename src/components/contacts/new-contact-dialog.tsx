@@ -135,7 +135,7 @@ export function NewContactDialog({
               onChange={(e) => setPhone(e.target.value)}
               placeholder="52 555 000 1234"
             />
-            <p className="text-[11px] text-text-3">
+            <p className="text-xs text-text-3">
               Escríbelo con espacios si quieres, pero{" "}
               <strong>incluye el código de país</strong> (52 para México). Sin
               él, WhatsApp no lo reconoce como la misma persona que te escriba

@@ -355,7 +355,7 @@ export function AudioPlayer({ src, className }: { src: string; className?: strin
             style={{ left: `${progreso * 100}%` }}
           />
         </div>
-        <span className="mt-0.5 block font-mono text-[10.5px] tracking-[0.04em] text-text-3">
+        <span className="mt-0.5 block font-mono text-xs tracking-[0.04em] text-text-3">
           {etiquetaTiempo}
         </span>
       </div>
@@ -364,7 +364,7 @@ export function AudioPlayer({ src, className }: { src: string; className?: strin
         onClick={cambiarVelocidad}
         aria-label={`Velocidad ${velocidad}×. Cambiar velocidad`}
         title="Velocidad de reproducción"
-        className="w-[42px] shrink-0 rounded-full border border-border-strong bg-background px-1.5 py-0.5 text-center text-[11.5px] font-semibold tabular-nums text-text-2 transition-colors hover:border-brand hover:text-brand-ink"
+        className="w-[42px] shrink-0 rounded-full border border-border-strong bg-background px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-text-2 transition-colors hover:border-brand hover:text-brand-ink"
       >
         {velocidad}×
       </button>

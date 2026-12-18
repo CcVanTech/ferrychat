@@ -40,17 +40,20 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
-import { Pestanas } from "@/components/ui/pestanas";
+import { clasePestana } from "@/components/ui/pestanas";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { resumenNotas } from "@/lib/resumen-panel";
+import { FichaCliente } from "./ficha-cliente";
+import { useSaldos } from "@/components/use-saldos";
+import { saldoDeContacto } from "@/lib/saldos";
 import { PanelPedidos } from "./panel-pedidos";
 import { PedidosActuales } from "./pedidos-actuales";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
 import { alcanceMenu, registroVigente, type RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
-import { RUTA_TODOS_LOS_PEDIDOS, hayBorrador, leerPestana, pedidosActuales, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
+import { RUTA_TODOS_LOS_PEDIDOS, leerPestana, pedidosActuales, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
 import { cachePedidosDe, debeReleerPorEvento } from "@/lib/cache-pedidos";
 
 const CLAVE_PESTANA = "panel-contacto-pestana";
@@ -77,6 +80,7 @@ export function ContactPanel({
   conversation,
   refreshKey = 0,
   pedidos = false,
+  abrir = null,
   onPatchConversation,
   onDeleteConversation,
   onClose,
@@ -85,6 +89,8 @@ export function ContactPanel({
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
   pedidos?: boolean;
+  /** Petición desde el hilo: abrir el cobro de un pedido o armar uno nuevo. */
+  abrir?: { n: number; orderId: string | null } | null;
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
@@ -115,9 +121,12 @@ export function ContactPanel({
   // contacto no se asoman los del anterior mientras llegan los nuevos.
   const [ordersState, setOrdersState] = useState<{ contactId: string; list: PedidoPanelDto[]; currency: string | null } | null>(null);
   const [pestana, setPestana] = useState<PestanaPanel>("detalles");
+  // Pestañas de la maqueta: Ficha | Pedido | Entrega | Cobro.
+  const [vistaPedido, setVistaPedido] = useState<"pedido" | "entrega" | "cobro">("pedido");
+  const debeAlgo = saldoDeContacto(useSaldos(pedidos), conversation.contact.id) !== null;
 const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>(null);
   // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
-  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null>(null);
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null>(null);
 
   // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
   useEffect(() => {
@@ -129,6 +138,18 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   }
 
   const contactId = conversation.contact.id;
+
+  useEffect(() => {
+    if (!abrir) return;
+    elegirPestana("pedidos");
+    setVistaPedido(abrir.orderId === null ? "pedido" : "cobro");
+    setSolicitud((s) => ({
+      id: abrir.orderId, n: (s?.n ?? 0) + 1,
+      nuevo: abrir.orderId === null, cobro: abrir.orderId !== null,
+    }));
+    // Solo una petición nueva (otro `n`) vuelve a abrir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrir?.n]);
   const orders = ordersState?.contactId === contactId ? ordersState.list : [];
   const moneda = ordersState?.contactId === contactId ? ordersState.currency : null;
 
@@ -300,7 +321,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   const detalles = (
     <>
         {/* Contacto */}
-        <section className="border-b p-4">
+        <section data-ia className="border-b p-4">
           <div className="flex items-center gap-3">
             <ContactAvatar
               name={conversation.contact.name}
@@ -344,7 +365,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   <Bot className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   IA en esta conversación
                 </p>
-                <p className="text-[11px] text-text-3">
+                <p className="text-xs text-text-3">
                   {conversation.handoffAt
                     ? "En pausa · atención humana"
                     : !conversation.aiEnabled
@@ -383,7 +404,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                 className="mt-2.5 rounded-md border bg-background p-2.5"
               >
                 <p className="text-[12px] font-medium">¿Por cuánto tiempo pausas la IA?</p>
-                <p className="mt-0.5 text-[11px] text-text-3">
+                <p className="mt-0.5 text-xs text-text-3">
                   Al terminar, vuelve a contestar cuando el cliente escriba.
                 </p>
                 <div className="mt-2 grid grid-cols-3 gap-1.5">
@@ -403,7 +424,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                 </div>
                 <button
                   type="button"
-                  className="mt-2 text-[11px] text-text-3 underline underline-offset-2 hover:text-foreground"
+                  className="mt-2 text-xs text-text-3 underline underline-offset-2 hover:text-foreground"
                   onClick={() => setEligiendoPausa(false)}
                 >
                   Cancelar
@@ -412,7 +433,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             )}
 
             {brain && externalActive ? (
-              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-text-3">
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-text-3">
                 <Cable className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
                 {externalAnswerLabel(brain)}
               </p>
@@ -422,7 +443,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-text"
                   strokeWidth={1.7}
                 />
-                <p className="text-[11px] leading-relaxed text-warning-text">
+                <p className="text-xs leading-relaxed text-warning-text">
                   Tu agente no está en línea: nadie contesta en automático hasta
                   que vuelva.
                   <Link
@@ -439,7 +460,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-text"
                   strokeWidth={1.7}
                 />
-                <p className="text-[11px] leading-relaxed text-warning-text">
+                <p className="text-xs leading-relaxed text-warning-text">
                   Tu agente está conectado pero apagado: contestas tú.
                   <Link
                     href="/agent"
@@ -450,7 +471,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                 </p>
               </div>
             ) : brain ? (
-              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-text-3">
+              <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-text-3">
                 <Inbox className="mt-px h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
                 <span>
                   Bandeja manual: sin agente conectado, contestas tú.{" "}
@@ -471,6 +492,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </div>
           )}
         </section>
+
+        <FichaCliente contactId={contactId} pedidos={pedidos ? orders : null} />
 
         {/* 080 — Pedidos en curso y resumen, entre la IA y la etapa. */}
         {pedidos && (
@@ -632,58 +655,65 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   return (
     <div className="flex h-full min-h-0 flex-col">
       {pedidos ? (
-        <Pestanas
-          className="flex min-h-0 flex-1 flex-col"
-          variante="subrayada"
-          etiqueta="Secciones del panel"
-          activa={pestana}
-          onCambio={elegirPestana}
-          // Una sola fila como en la maqueta: pestañas a la izquierda; «+», ⋮ y
-          // ocultar a la derecha. Por debajo de xl el panel flota (bg-popover).
-          acciones={
-            <>
-              {!conversation.isTest && (
-                <Tooltip texto="Nuevo pedido">
-                  {(d) => (
-                    <button
-                      type="button"
-                      aria-label="Nuevo pedido"
-                      aria-describedby={d}
-                      onClick={() => abrirPedidos(null, false, true)}
-                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-text transition-colors hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
-                    </button>
-                  )}
-                </Tooltip>
-              )}
-              <MenuMasPanel acciones={accionesMenu} alcance={alcance} />
-              {botonOcultar}
-            </>
-          }
-          pestanas={[
-            { id: "detalles", etiqueta: "Detalles", clasePanel: "min-h-0 flex-1 overflow-y-auto", contenido: detalles },
-            {
-              // La pestaña no se desplaza: cada vista de Pedidos lo hace por dentro,
-              // y el detalle deja su cabecera y su pie (Total + acción) fijos.
-              id: "pedidos", etiqueta: "Pedidos", clasePanel: "min-h-0 flex-1 overflow-hidden", alerta: hayBorrador(orders),
-              contenido: (
-                <PanelPedidos
-                  key={contactId}
-                  contactId={contactId}
-                  conversationId={conversation.id}
-                  pedidos={orders}
-                  cargado={ordersCargados}
-                  onRecargar={() => loadOrders(true)}
-                  moneda={moneda}
-                  puedeCrear={!conversation.isTest}
-                  solicitud={solicitud}
-                  onPedidoAbierto={setPedidoAbierto}
-                />
-              ),
-            },
-          ]}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="relative z-30 flex shrink-0 items-center border-b bg-background pr-1 max-xl:bg-popover">
+            <div role="tablist" aria-label="Secciones del panel" className="flex min-w-0 flex-1">
+              {(["ficha", "pedido", "entrega", "cobro"] as const).map((t) => {
+                const marcada = t === "ficha" ? pestana === "detalles" : pestana === "pedidos" && vistaPedido === t;
+                return (
+                  <button
+                    key={t} type="button" role="tab" aria-selected={marcada}
+                    onClick={() => {
+                      if (t === "ficha") { elegirPestana("detalles"); return; }
+                      setVistaPedido(t);
+                      elegirPestana("pedidos");
+                    }}
+                    className={cn(clasePestana("subrayada", marcada), "flex-1 px-1")}
+                  >
+                    {t[0]!.toUpperCase() + t.slice(1)}
+                    {t === "cobro" && debeAlgo && (
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-danger"><span className="sr-only">falta cobrar</span></span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {!conversation.isTest && (
+              <Tooltip texto="Nuevo pedido">
+                {(d) => (
+                  <button
+                    type="button"
+                    aria-label="Nuevo pedido"
+                    aria-describedby={d}
+                    onClick={() => { setVistaPedido("pedido"); abrirPedidos(null, false, true); }}
+                    className="grid h-11 w-8 shrink-0 place-items-center rounded-full text-brand-text hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                  </button>
+                )}
+              </Tooltip>
+            )}
+            <MenuMasPanel acciones={accionesMenu} alcance={alcance} />
+            {botonOcultar}
+          </div>
+          <div role="tabpanel" hidden={pestana !== "detalles"} className="min-h-0 flex-1 overflow-y-auto">{detalles}</div>
+          <div role="tabpanel" hidden={pestana !== "pedidos"} className="min-h-0 flex-1 overflow-hidden">
+            <PanelPedidos
+              key={contactId}
+              vista={vistaPedido}
+              onVista={setVistaPedido}
+              contactId={contactId}
+              conversationId={conversation.id}
+              pedidos={orders}
+              cargado={ordersCargados}
+              onRecargar={() => loadOrders(true)}
+              moneda={moneda}
+              puedeCrear={!conversation.isTest}
+              solicitud={solicitud}
+              onPedidoAbierto={setPedidoAbierto}
+            />
+          </div>
+        </div>
       ) : (
         <>
           {/* Sin PEDIDOS no hay pestañas: queda la cabecera simple. */}

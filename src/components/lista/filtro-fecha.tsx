@@ -144,7 +144,7 @@ export function FiltroFechaSelector({
           }
         >
           <div className="grid grid-cols-2 gap-2">
-            <label className="text-[11.5px] font-semibold text-text-2">
+            <label className="text-xs font-semibold text-text-2">
               Desde
               <input
                 ref={desdeRef}
@@ -156,7 +156,7 @@ export function FiltroFechaSelector({
                 className={`mt-1 ${ESTILO_FECHA}`}
               />
             </label>
-            <label className="text-[11.5px] font-semibold text-text-2">
+            <label className="text-xs font-semibold text-text-2">
               Hasta
               <input
                 type="date"
@@ -169,7 +169,7 @@ export function FiltroFechaSelector({
               />
             </label>
           </div>
-          <p className="mt-2 text-[11px] text-text-3">Hasta hoy como máximo.</p>
+          <p className="mt-2 text-xs text-text-3">Hasta hoy como máximo.</p>
           <div className="mt-3 flex items-center justify-end gap-2">
             <Button type="button" size="sm" variant="outline" onClick={limpiar}>
               Limpiar

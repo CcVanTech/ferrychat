@@ -1,3 +1,5 @@
+import { descuentoPorLinea } from "@/lib/promos";
+import { promoDeCalculo } from "@/server/promos";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
@@ -80,6 +82,9 @@ export async function confirmOrder(input: {
     ));
     let subtotal = 0;
     let tax = 0;
+    let discount = 0;
+    const promo = await promoDeCalculo(input.organizationId, order.promoCodeId);
+    const lineasBase: Array<{ itemId: string; familyId: string | null; subtotalMinor: number }> = ordered.map((l) => ({ itemId: l.inventoryItemId, familyId: null, subtotalMinor: 0 }));
     const snapshots: Array<{ id: string; itemId: string; qty: number; sku: string; name: string; unit: string; price: number; rate: number | null; lineSubtotal: number; lineTax: number }> = [];
 
     for (const line of ordered) {
@@ -108,7 +113,9 @@ export async function confirmOrder(input: {
         });
       }
       const lineSubtotal = item.priceMinor * line.quantity;
-      const lineTax = taxFor(lineSubtotal, item.taxRateBps);
+      lineasBase[snapshots.length]!.subtotalMinor = lineSubtotal;
+      lineasBase[snapshots.length]!.familyId = item.familyId;
+      const lineTax = 0;
       if (!cents(lineSubtotal) || !cents(lineTax)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
       subtotal += lineSubtotal;
       tax += lineTax;
@@ -121,8 +128,16 @@ export async function confirmOrder(input: {
         createdAt: sql`clock_timestamp()`,
       });
     }
-    const total = subtotal + tax;
-    if (![subtotal, tax, total].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+    // El código descuenta antes del IVA: el IVA se calcula sobre lo que queda de cada línea.
+    const descuentos = promo ? descuentoPorLinea(lineasBase, promo) : lineasBase.map(() => 0);
+    snapshots.forEach((s, i) => {
+      const d = descuentos[i] ?? 0;
+      s.lineTax = taxFor(s.lineSubtotal - d, s.rate);
+      tax += s.lineTax;
+      discount += d;
+    });
+    const total = subtotal - discount + tax;
+    if (![subtotal, tax, total, discount].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
     for (const s of snapshots) {
       await tx.update(schema.customerOrderLine).set({
         sku: s.sku, name: s.name, unit: s.unit, unitPriceMinor: s.price,
@@ -130,7 +145,7 @@ export async function confirmOrder(input: {
       }).where(scoped(schema.customerOrderLine.organizationId, input.organizationId, eq(schema.customerOrderLine.id, s.id)));
     }
     await tx.update(schema.customerOrder).set({
-      status: "confirmado", subtotalMinor: subtotal, taxMinor: tax, totalMinor: total,
+      status: "confirmado", subtotalMinor: subtotal, taxMinor: tax, totalMinor: total, discountMinor: discount,
       confirmedAt: new Date(), updatedAt: new Date(),
     }).where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
     await tx.insert(schema.orderStatusEvent).values({
@@ -392,7 +407,7 @@ async function revertirPedido(
       }
       await tx.update(schema.customerOrder).set({
         status: destino, updatedAt: new Date(),
-        ...(limpiarTotales && { subtotalMinor: 0, taxMinor: 0, totalMinor: 0, confirmedAt: null }),
+        ...(limpiarTotales && { subtotalMinor: 0, taxMinor: 0, totalMinor: 0, discountMinor: 0, confirmedAt: null }),
       }).where(pedido);
       await tx.insert(schema.orderStatusEvent).values({
         id: newId("orderStatusEvent"), organizationId, orderId, actorUserId,
@@ -477,7 +492,7 @@ export class SkuDuplicadoError extends Error {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { name, sku, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
+  const { name, sku, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg, familyId, description, restockDate } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const cambios = {
@@ -491,6 +506,9 @@ export async function updateInventoryItem(input: {
     ...(minimumStock !== undefined && { minimumStock }),
     ...(active !== undefined && { active }),
     ...(categoryId !== undefined && { categoryId }),
+    ...(familyId !== undefined && { familyId }),
+    ...(description !== undefined && { description: description || null }),
+    ...(restockDate !== undefined && { restockDate }),
     updatedAt: new Date(),
   };
   const donde = scoped(
@@ -581,6 +599,8 @@ export async function createInventoryItem(input: {
   organizationId: string; sku: string; name: string; unit: string;
   priceMinor: number; taxRateBps: number | null; stock: number; minimumStock: number;
   categoryId?: string | null;
+  familyId?: string | null;
+  description?: string | null;
   /** 081 (F3b) — apariencia opcional; sin ella valen los predeterminados de la base. */
   icon?: string | null;
   imageFit?: string;

@@ -86,6 +86,11 @@ export function sumable(
 }
 
 /** Dinero para mostrar. Recibe centavos porque es como viaja y como se guarda. */
+/** "USD 260.00 + $3,810.00" para lo que se debe en más de una moneda. */
+export function formatTotales(totales: ReadonlyArray<{ currency: string; saldoMinor: number }>): string {
+  return totales.map((t) => formatMoneyCents(t.saldoMinor, t.currency)).join(" + ");
+}
+
 export function formatMoneyCents(
   cents: number | null | undefined,
   currency: string,

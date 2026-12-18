@@ -101,13 +101,13 @@ export function MonthGrid({
                     onSelect(b);
                   }}
                   className={cn(
-                    "flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-1 py-px text-left text-[11.5px] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+                    "flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-1 py-px text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
                     b.id === selectedId && "bg-accent",
                     b.status === "cancelada" && "text-text-3 line-through"
                   )}
                 >
                   <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", bookingTone(b).dot)} />
-                  <span className="hidden shrink-0 font-mono text-[10.5px] text-text-3 sm:inline">
+                  <span className="hidden shrink-0 font-mono text-xs text-text-3 sm:inline">
                     {hhmm(startMin)}
                   </span>
                   <span className="truncate">{bookingTitle(b)}</span>
@@ -120,7 +120,7 @@ export function MonthGrid({
                     e.stopPropagation();
                     onOpenDay(day);
                   }}
-                  className="w-full rounded-[5px] px-1 text-left text-[11px] font-semibold text-text-2 hover:bg-accent"
+                  className="w-full rounded-[5px] px-1 text-left text-xs font-semibold text-text-2 hover:bg-accent"
                 >
                   +{extra} más
                 </button>

@@ -91,17 +91,17 @@ export function PanelPedidosLista({
           }
         >
           <fieldset className="space-y-2">
-            <legend className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-2">Estado</legend>
+            <legend className="text-xs font-bold uppercase tracking-[0.08em] text-text-2">Estado</legend>
             <GrupoChipsFiltro multiple className="gap-1.5" chipClassName="px-2.5" etiqueta="Filtrar por estado" opciones={estadoChips} valor={filtros.estados}
               onCambio={(estados) => onFiltros({ ...filtros, estados })} />
           </fieldset>
           <fieldset className="space-y-2">
-            <legend className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-2">Tipo</legend>
+            <legend className="text-xs font-bold uppercase tracking-[0.08em] text-text-2">Tipo</legend>
             <GrupoChipsFiltro className="gap-1.5" chipClassName="px-2.5" etiqueta="Filtrar por tipo" opciones={TIPOS} valor={filtros.tipo}
               onCambio={(t) => onFiltros({ ...filtros, tipo: t ?? "todos" })} />
           </fieldset>
           <fieldset className="space-y-2">
-            <legend className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-2">Período</legend>
+            <legend className="text-xs font-bold uppercase tracking-[0.08em] text-text-2">Período</legend>
             <GrupoChipsFiltro className="gap-1.5" chipClassName="px-2.5" etiqueta="Filtrar por período" opciones={PERIODOS} valor={filtros.periodo}
               onCambio={(p) => onFiltros({ ...filtros, periodo: p ?? "todo" })} />
           </fieldset>

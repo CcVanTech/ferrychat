@@ -6,6 +6,14 @@ import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abi
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
+import { resumenDeCobro, type MetodoCobro, type ResumenCobro } from "@/lib/cobro";
+import { PanelCobro, type AbonoDto } from "./panel-pedidos-cobro";
+import { DireccionesCliente, leerExtra, type ExtraContacto } from "./direcciones-cliente";
+import { RecordatorioCobro } from "./recordatorio-cobro";
+import { CodigoDescuento } from "./codigo-descuento";
+import { ResumenPedido } from "./resumen-pedido";
+import { refrescarSaldos } from "@/components/use-saldos";
+import { alertaDeSaldo } from "@/lib/saldos";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { Button } from "@/components/ui/button";
@@ -19,7 +27,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import {
   ETIQUETA_ACCION_EN_CURSO, etiquetaAccion, textoSoloLectura, DIALOGO_VOLVER_BORRADOR, detalleDeRespuesta, folioPedido, accionesDeBarra, cambiosDelPedido, direccionValida, metaDeLineas,
-  permisosDeEdicion, puedeCancelar, guardarLuegoAccion, copiarTexto, esGuardarYPreparar, ETIQUETA_GUARDAR_Y_PREPARAR, ETIQUETA_GUARDANDO_Y_PREPARANDO, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente,
+  permisosDeEdicion, puedeCancelar, guardarLuegoAccion, copiarTexto, esGuardarYPreparar, ETIQUETA_GUARDAR_Y_PREPARAR, ETIQUETA_GUARDANDO_Y_PREPARANDO, vistaDeArticulos, textoStockInsuficiente,
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
@@ -32,6 +40,7 @@ type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string;
   subtotalMinor: number; taxMinor: number; totalMinor: number;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
+  contactId: string; discountMinor?: number; promoCode?: string | null; paymentReminderAt?: string | null; paymentReminderNote?: string | null;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
@@ -39,7 +48,15 @@ type LineDto = {
   /** Aditivos del servidor para la miniatura; ausentes en respuestas viejas. */
   imageUrl?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 };
-type DetalleDto = { order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[] };
+type DetalleDto = {
+  order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[];
+  /** Cobro y abonos; ausentes en respuestas viejas. */
+  payments?: AbonoDto[]; cobro?: ResumenCobro;
+};
+type Vista = "pedido" | "entrega" | "cobro";
+const VISTAS: ReadonlyArray<{ id: Vista; etiqueta: string }> = [
+  { id: "pedido", etiqueta: "Pedido" }, { id: "entrega", etiqueta: "Entrega" }, { id: "cobro", etiqueta: "Cobro" },
+];
 
 const PASOS = [
   { id: "borrador", etiqueta: "Borrador" }, { id: "confirmado", etiqueta: "Confirmado" },
@@ -54,9 +71,16 @@ const MENSAJE_PATCH: Record<string, string> = {
 };
 
 export function PanelPedidosDetalle({
-  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu,
+  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, vistaInicial, vistaFija, onVista, extras,
 }: {
+  /** Bloque extra al inicio de la pestaña Entrega (Pedidos: fecha de envío y etiqueta). */
+  extras?: React.ReactNode;
+  /** En la Bandeja las pestañas Pedido/Entrega/Cobro las pone el panel. */
+  vistaFija?: Vista;
+  onVista?: (v: Vista) => void;
   id: string;
+  /** Pestaña con la que abre (p. ej. Cobro desde «Registrar abono»). */
+  vistaInicial?: Vista;
   /** Estado del pedido según la lista: si cambia fuera, se relee el detalle. */
   estadoLista: string | undefined;
   origen: "lista" | "historial";
@@ -80,6 +104,11 @@ export function PanelPedidosDetalle({
   const [quitado, setQuitado] = useState<{ clave: string; nombre: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
+  // Vistas del pedido, como la maqueta de la Bandeja: Pedido, Entrega y Cobro.
+  const [vistaPropia, setVistaPropia] = useState<Vista>(vistaInicial ?? "pedido");
+  const vista = vistaFija ?? vistaPropia;
+  const setVista = (v: Vista) => { setVistaPropia(v); onVista?.(v); };
+  const pestanasRef = useRef(new Map<Vista, HTMLButtonElement>());
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
@@ -137,7 +166,15 @@ export function PanelPedidosDetalle({
     setDireccion(detalle.order.deliveryAddress ?? "");
     setNota(detalle.order.note ?? "");
     setTipoLocal(null);
+    // Cualquier cambio del pedido puede mover la alerta de saldo.
+    void refrescarSaldos();
   }, [detalle]);
+
+  const contactoDelPedido = detalle?.order.contactId;
+  const [extra, setExtra] = useState<ExtraContacto | null>(null);
+  useEffect(() => {
+    if (contactoDelPedido) void leerExtra(contactoDelPedido).then(setExtra);
+  }, [contactoDelPedido]);
 
   const estado = detalle?.order.status;
   const esBorrador = estado === "borrador";
@@ -302,6 +339,51 @@ export function PanelPedidosDetalle({
     try { await transicionar(accion); } finally { enVuelo.current = false; }
   }
 
+  /** Registra un abono; devuelve el texto del error o null si salió bien. */
+  async function abonar(amountMinor: number, method: MetodoCobro, reference: string): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/payments`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ amountMinor, method, ...(reference ? { reference } : {}) }),
+    }).catch(() => null);
+    if (!r?.ok) {
+      const data = await r?.json().catch(() => null) as { error?: { message?: string } } | null;
+      return data?.error?.message ?? "No se pudo registrar el abono. Vuelve a intentar.";
+    }
+    onAviso("Abono registrado.");
+    await aplicarRespuesta(r);
+    return null;
+  }
+
+  async function anularAbono(paymentId: string): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) return "No se pudo anular el abono. Vuelve a intentar.";
+    onAviso("Abono anulado.");
+    await aplicarRespuesta(r);
+    return null;
+  }
+
+  async function aplicarCodigo(code: string | null): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/promo`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }),
+    }).catch(() => null);
+    if (!r?.ok) {
+      const d = await r?.json().catch(() => null) as { error?: { message?: string } } | null;
+      return d?.error?.message ?? "No se pudo aplicar el código.";
+    }
+    onAviso(code ? "Código aplicado." : "Código quitado.");
+    await aplicarRespuesta(r);
+    return null;
+  }
+
+  async function guardarRecordatorio(at: string | null, note: string | null): Promise<string | null> {
+    const r = await fetch(`/api/orders/${encodeURIComponent(id)}/recordatorio`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ at, note }),
+    }).catch(() => null);
+    if (!r?.ok) return "No se pudo guardar el recordatorio.";
+    await aplicarRespuesta(r, false);
+    return null;
+  }
+
   async function transicionar(accion: AccionPedido) {
     setOcupado(true); setError(""); setAccionEnCurso(accion);
     const r = accion === "confirmar"
@@ -391,7 +473,24 @@ export function PanelPedidosDetalle({
 
   // Dos filas: la navegación («← Volver a la lista») y, debajo, el folio completo
   // con su botón de copiar. Cancelar vive en el menú ⋮ del panel.
-  const cabecera = (
+  const cabecera = vistaFija ? (
+    <div className="border-b px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-0 truncate text-sm font-bold focus:outline-none">Pedido {folio}</h3>
+        {detalle && <ChipEstadoPedido status={detalle.order.status} />}
+      </div>
+      <div className="mt-1 flex items-center justify-between gap-2">
+        {detalle && detalle.order.status !== "cancelado" && (
+          <p className="text-xs text-text-2">
+            {PASOS.map((p, i) => (
+              <span key={p.id}>{i > 0 && " → "}<span className={p.id === detalle.order.status ? "font-bold text-foreground" : undefined}>{p.etiqueta}</span></span>
+            ))}
+          </p>
+        )}
+        <button type="button" onClick={onVolver} className="ml-auto shrink-0 text-xs font-semibold text-brand-ink underline underline-offset-2">Ver todos</button>
+      </div>
+    </div>
+  ) : (
     <div className="border-b px-2 pb-2 pt-1">
       <button
         type="button"
@@ -427,6 +526,8 @@ export function PanelPedidosDetalle({
     );
   }
 
+  const cobro = detalle.cobro ?? resumenDeCobro(detalle.order.totalMinor, detalle.payments ?? []);
+  const debe = alertaDeSaldo(detalle.order.status, cobro.saldoMinor);
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
@@ -443,32 +544,88 @@ export function PanelPedidosDetalle({
           (Total + acción) queda fijo abajo, como en la maqueta. */}
       <div className="shrink-0">
         {cabecera}
-        <section aria-labelledby="ped-estado" className="border-b px-4 pb-6 pt-4">
+        <section aria-labelledby="ped-estado" hidden={Boolean(vistaFija)} className="border-b px-4 pb-6 pt-4">
           <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
           {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
           {estado === "cancelado"
             ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
             : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
+        <div role="tablist" aria-label="Vistas del pedido" hidden={Boolean(vistaFija)} className={cn(!vistaFija && "flex", "border-b")}>
+          {VISTAS.map((v, i) => (
+            <button
+              key={v.id}
+              ref={(el) => { if (el) pestanasRef.current.set(v.id, el); else pestanasRef.current.delete(v.id); }}
+              id={`ped-tab-${v.id}`}
+              type="button"
+              role="tab"
+              aria-selected={vista === v.id}
+              aria-controls={`ped-vista-${v.id}`}
+              tabIndex={vista === v.id ? 0 : -1}
+              onClick={() => setVista(v.id)}
+              onKeyDown={(e) => {
+                const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "Home" ? -i : e.key === "End" ? VISTAS.length - 1 - i : 0;
+                if (!d) return;
+                e.preventDefault();
+                const sig = VISTAS[(i + d + VISTAS.length) % VISTAS.length]!;
+                setVista(sig.id);
+                pestanasRef.current.get(sig.id)?.focus();
+              }}
+              className={cn(
+                "h-11 flex-1 border-b-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                vista === v.id ? "border-brand text-brand-ink" : "border-transparent text-text-2 hover:text-foreground"
+              )}
+            >
+              {v.etiqueta}
+              {v.id === "cobro" && debe && (
+                <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-danger align-middle"><span className="sr-only">: falta cobrar</span></span>
+              )}
+            </button>
+          ))}
+        </div>
       </div>
       {/* Maqueta: ≈24 px bajo la pista + ≈32 px antes de «Artículos» (≈60 visuales). */}
       <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
 
-        <section aria-labelledby="ped-art">
+        {debe && vista === "pedido" && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-danger-soft bg-danger-tint px-3 py-2">
+            <p className="text-[13px] font-semibold text-danger-text">Falta cobrar {dinero(cobro.saldoMinor)}</p>
+            <Button variant="outline" className="h-9 shrink-0 px-3" onClick={() => setVista("cobro")}>Registrar abono</Button>
+          </div>
+        )}
+
+        {vista === "pedido" && (esBorrador || detalle.order.promoCode) && (
+          <CodigoDescuento codigo={detalle.order.promoCode ?? null} editable={esBorrador && permisos.articulos} onAplicar={aplicarCodigo} />
+        )}
+
+        <section id="ped-vista-pedido" role="tabpanel" aria-labelledby="ped-tab-pedido" hidden={vista !== "pedido"}>
           <div className="flex items-center justify-between">
             <EncabezadoSeccion id="ped-art" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
             {!permisos.articulos && (
               <span className="inline-flex items-center gap-1 text-xs text-text-3"><Lock className="h-3 w-3" aria-hidden /> Solo lectura</span>
             )}
           </div>
-          {vistaDeArticulos(estado) === "tabla" && (
+          {vistaFija && vistaDeArticulos(estado) === "tabla" && (
+            <ResumenPedido
+              lineas={detalle.lines.map((l) => ({ ...l, total: totalDeLinea(l, estado) }))}
+              totalMinor={totales.totalMinor}
+              ivaMinor={detalle.order.taxMinor}
+              descuento={{ monto: detalle.order.discountMinor ?? 0, codigo: detalle.order.promoCode ?? null }}
+              subtotalMinor={detalle.order.subtotalMinor}
+              cobro={cobro}
+              conCobro={estado !== "borrador"}
+              recordatorio={detalle.order.paymentReminderAt ?? null}
+              dinero={(c) => dinero(c) ?? ""}
+            />
+          )}
+          {!vistaFija && vistaDeArticulos(estado) === "tabla" && (
             <div className="mt-2 overflow-hidden rounded-2xl border bg-card">
               <table className="w-full table-fixed border-collapse text-left">
                 <caption className="sr-only">Artículos del pedido</caption>
                 <colgroup><col /><col className="w-12" /><col className="w-[5.5rem]" /></colgroup>
                 <thead>
-                  <tr className="border-b text-[11px] font-semibold uppercase tracking-wide text-text-2">
+                  <tr className="border-b text-xs font-semibold uppercase tracking-wide text-text-2">
                     <th scope="col" className="px-3 py-2 font-semibold">Artículo</th>
                     <th scope="col" className="px-1 py-2 text-center font-semibold">Cant.</th>
                     <th scope="col" className="px-3 py-2 text-right font-semibold">Importe</th>
@@ -490,7 +647,7 @@ export function PanelPedidosDetalle({
                             />
                             <div className="min-w-0">
                               <p className="truncate text-[13px] font-medium" title={l.name}>{l.name}</p>
-                              <p className="truncate font-mono text-[11px] text-text-3">{l.sku}</p>
+                              <p className="truncate font-mono text-xs text-text-3">{l.sku}</p>
                             </div>
                           </div>
                         </td>
@@ -569,6 +726,8 @@ export function PanelPedidosDetalle({
         </section>
 
         {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
+        <div id="ped-vista-entrega" role="tabpanel" aria-labelledby="ped-tab-entrega" hidden={vista !== "entrega"}>
+        {extras}
         <SeccionPlegable
           titulo="Entrega"
           icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
@@ -578,7 +737,7 @@ export function PanelPedidosDetalle({
               {tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}
             </span>
           )}
-          defaultOpen={seccionDireccionAbierta(estado)}
+          defaultOpen
           clave={`pedido-dir-${id}`}
           avisoPlegada={avisoEntrega}
         >
@@ -593,6 +752,15 @@ export function PanelPedidosDetalle({
               </>
             ) : (
               <>
+                {tipo === "domicilio" && (
+                  <Button type="button" variant="outline" className="h-9 px-3" onClick={() => window.dispatchEvent(new CustomEvent("ferrychat:pedir-datos"))}>
+                    Pedir datos al cliente
+                  </Button>
+                )}
+                {tipo === "domicilio" && extra && (
+                  <DireccionesCliente contactId={detalle.order.contactId} direcciones={extra.addresses}
+                    onGuardada={setExtra} onElegir={setDireccion} actual={direccion} />
+                )}
                 {tipo === "domicilio" && (
                   <label className="block text-xs font-semibold text-text-2">
                     Dirección de entrega
@@ -617,7 +785,9 @@ export function PanelPedidosDetalle({
             )}
           </div>
         </SeccionPlegable>
+        </div>
 
+        <div hidden={vista !== "pedido"}>
         <SeccionPlegable
           secundaria
           resumenSoloPlegada
@@ -635,6 +805,35 @@ export function PanelPedidosDetalle({
             ))}
           </ol>
         </SeccionPlegable>
+        </div>
+        <div id="ped-vista-cobro" role="tabpanel" aria-labelledby="ped-tab-cobro" hidden={vista !== "cobro"}>
+          <dl aria-label="Detalle del total" className="mb-4 space-y-1 text-[13px]">
+            <div className="flex justify-between"><dt className="text-text-2">Subtotal</dt><dd className="tabular-nums">{dinero(detalle.order.subtotalMinor ?? totales.totalMinor - detalle.order.taxMinor)}</dd></div>
+            {(detalle.order.discountMinor ?? 0) > 0 && (
+              <div className="flex justify-between text-success-text"><dt>Descuento {detalle.order.promoCode}</dt><dd className="tabular-nums">−{dinero(detalle.order.discountMinor ?? 0)}</dd></div>
+            )}
+            <div className="flex justify-between"><dt className="text-text-2">IVA</dt><dd className="tabular-nums">{dinero(detalle.order.taxMinor)}</dd></div>
+            <div className="flex justify-between font-bold"><dt>Total</dt><dd className="tabular-nums">{dinero(totales.totalMinor)}</dd></div>
+          </dl>
+          <PanelCobro
+            estadoPedido={estado}
+            moneda={detalle.order.currency}
+            cobro={cobro}
+            abonos={detalle.payments ?? []}
+            onAbonar={abonar}
+            onAnular={anularAbono}
+          />
+          {debe && (
+            <div className="mt-4">
+              <RecordatorioCobro
+                key={detalle.order.paymentReminderAt ?? "sin"}
+                at={detalle.order.paymentReminderAt ?? null}
+                nota={detalle.order.paymentReminderNote ?? null}
+                onGuardar={guardarRecordatorio}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       <div
@@ -647,7 +846,9 @@ export function PanelPedidosDetalle({
           <div className="min-w-0">
             <p className="text-xs text-text-3">{totales.estimado ? "Total estimado" : "Total"}</p>
             <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
-            <p className="truncate text-xs text-text-3">{metaDeLineas(detalle.lines)}</p>
+            {debe
+              ? <p className="text-[13px] font-bold tabular-nums text-danger-text">Saldo {dinero(cobro.saldoMinor)}</p>
+              : <p className="truncate text-xs text-text-3">{metaDeLineas(detalle.lines)}</p>}
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
             {esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (

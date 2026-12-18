@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertTriangle, Bell, BellOff, LogOut, Menu, X } from "lucide-react";
-import { BrandTile } from "@/components/brand-mark";
+import { AlertTriangle, Bell, BellOff, LogOut, X } from "lucide-react";
+import { BarraSuperior } from "@/components/barra-superior";
 import { BotonInstalar } from "@/components/pwa";
 import { BotonActivarAvisos } from "@/components/activar-avisos";
 import { limpiarBorradores } from "@/lib/borradores";
@@ -230,7 +230,7 @@ export function AppNav({
         />
         <span className="flex-1">{item.label}</span>
         {item.badge && unread > 0 && (
-          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg">
+          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-xs font-bold text-brand-fg">
             {unread}
           </span>
         )}
@@ -327,12 +327,12 @@ export function AppNav({
       {renderItem(SETTINGS_ITEM)}
 
       <div className="mt-1 flex items-center gap-2.5 rounded-sm px-2.5 py-2 hover:bg-accent">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-text">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-riel-activo text-xs font-bold text-riel-activo-texto">
           {initials(userName)}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-semibold">{userName}</span>
-          <span className="block truncate text-[11px] text-text-3">
+          <span className="block truncate text-xs text-text-3">
             {role === "owner" ? "Propietario" : "Equipo"} · En línea
           </span>
         </span>
@@ -364,7 +364,7 @@ export function AppNav({
           advertencia: basta 3:1 para un gráfico) y el texto va en `text-2`,
           que pasa AA sobre la barra en cualquier tema. */}
       <p
-        className="mt-2 px-2.5 font-mono text-[10.5px] tracking-[0.06em] text-text-2"
+        className="mt-2 px-2.5 font-mono text-xs tracking-[0.06em] text-text-2"
         title={versionTitle(branding.name, version)}
       >
         {versionTexto}
@@ -372,21 +372,13 @@ export function AppNav({
     </>
   );
 
-  const [expandido, setExpandido] = useState(false);
-  useEffect(() => setExpandido(localStorage.getItem("riel-expandido") === "1"), []);
-  const alternar = () =>
-    setExpandido((v) => {
-      localStorage.setItem("riel-expandido", v ? "0" : "1");
-      return !v;
-    });
-
   return (
     <>
-    <Riel
+    <BarraSuperior
       branding={branding}
       groups={groups}
       pathname={pathname}
-      unread={unread}
+      unread={chats}
       userName={userName}
       role={role}
       apariencia={apariencia}
@@ -394,9 +386,6 @@ export function AppNav({
       version={versionTexto}
       versionTitulo={versionTitulo}
       onSalir={() => void salir()}
-      panel={panel}
-      expandido={expandido}
-      onAlternar={alternar}
     />
     <aside
       // Móvil: cajón que se desliza desde la izquierda (siempre montado, así
@@ -418,240 +407,5 @@ export function AppNav({
       {panel(onClose)}
     </aside>
     </>
-  );
-}
-
-/**
- * 061 · D2 — El riel de iconos del escritorio: la marca arriba, las mismas
- * entradas del menú (según rol y banderas) como botones redondos, y abajo la
- * campana, Ajustes y la cuenta. La activa va rellena con la tinta del tema.
- */
-function Riel({
-  branding,
-  groups,
-  pathname,
-  unread,
-  userName,
-  role,
-  apariencia,
-  campana,
-  version,
-  versionTitulo,
-  onSalir,
-  panel,
-  expandido,
-  onAlternar,
-}: {
-  branding: Branding;
-  groups: ReturnType<typeof appNavGroups>;
-  pathname: string;
-  unread: number;
-  userName: string;
-  role: string;
-  apariencia: Apariencia;
-  campana: React.ReactNode;
-  version: React.ReactNode;
-  versionTitulo: string;
-  onSalir: () => void;
-  panel: (cerrar?: () => void) => React.ReactNode;
-  expandido: boolean;
-  onAlternar: () => void;
-}) {
-  const [cuenta, setCuenta] = useState(false);
-  const cuentaRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!cuenta) return;
-    const fuera = (e: MouseEvent) => {
-      if (!cuentaRef.current?.contains(e.target as Node)) setCuenta(false);
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setCuenta(false);
-    };
-    document.addEventListener("mousedown", fuera);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", fuera);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [cuenta]);
-
-  const boton = (item: NavItem) => {
-    const active = isNavActive(pathname, item.href);
-    return (
-      <Tip key={item.href} texto={item.label}>
-      <Link
-        href={item.href}
-        aria-label={item.label}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          "relative flex h-11 items-center rounded-full border transition-colors",
-          "w-11 justify-center",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          active
-            ? "border-transparent bg-riel-activo text-riel-activo-texto"
-            : "border-border-strong text-text-2 hover:bg-accent hover:text-foreground"
-        )}
-      >
-        <item.icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden />
-        {item.badge && unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        )}
-      </Link>
-      </Tip>
-    );
-  };
-
-  // Un solo contenedor anima el ancho; el riel y el menú se cruzan por opacidad.
-  return (
-    <div
-      className={cn(
-        "tarjeta relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out motion-reduce:transition-none lg:block",
-        expandido ? "w-[17rem]" : "w-[76px]"
-      )}
-    >
-      <aside
-        aria-label="Menú"
-        inert={!expandido}
-        className={cn(
-          "absolute inset-y-0 left-0 flex w-[17rem] flex-col overflow-y-auto px-3 pb-3.5 pt-4 text-foreground transition-opacity duration-200 motion-reduce:transition-none",
-          expandido ? "opacity-100 delay-100" : "pointer-events-none opacity-0"
-        )}
-      >
-        {panel(onAlternar)}
-      </aside>
-    <nav
-      aria-label="Secciones"
-      inert={expandido}
-      className={cn(
-        "absolute inset-y-0 left-0 flex w-[76px] flex-col items-center py-4 transition-opacity duration-200 motion-reduce:transition-none",
-        expandido ? "pointer-events-none opacity-0" : "opacity-100 delay-100"
-      )}
-    >
-      <Tip texto="Abrir el menú">
-        <button
-          type="button"
-          onClick={onAlternar}
-          aria-label="Abrir el menú"
-          className="group relative h-11 w-11 rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <BrandTile
-            branding={branding}
-            className="h-11 w-11 rounded-[14px] text-[18px] transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0"
-          />
-          <span className="absolute inset-0 flex items-center justify-center rounded-[14px] bg-accent text-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-            <Menu className="h-5 w-5" strokeWidth={1.8} aria-hidden />
-          </span>
-        </button>
-      </Tip>
-      <div className="mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-2.5 overflow-y-auto px-3 pb-2 pt-4">
-        {groups.map((g, i) => (
-          <div key={g.title ?? i} className="flex flex-col items-center gap-2.5">
-            {i > 0 && <span className="my-0.5 h-px w-6 bg-border" aria-hidden />}
-            {g.items.map(boton)}
-          </div>
-        ))}
-      </div>
-      <div className="mt-3 flex w-full flex-col items-center gap-2.5">
-        <Tip texto="Sonido de mensajes">
-          <span className="flex h-11 w-11 items-center justify-center">{campana}</span>
-        </Tip>
-        {boton(SETTINGS_ITEM)}
-        <div ref={cuentaRef} className="relative">
-          <Tip texto={userName} desactivado={cuenta}>
-          <button
-            type="button"
-            onClick={() => setCuenta((v) => !v)}
-            aria-label="Tu cuenta"
-            aria-expanded={cuenta}
-            aria-haspopup="dialog"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-riel-activo text-[13px] font-bold text-riel-activo-texto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {initials(userName)}
-          </button>
-          </Tip>
-          {cuenta && (
-            <div
-              role="dialog"
-              aria-label="Tu cuenta"
-              className="absolute bottom-0 left-full z-50 ml-3 w-64 space-y-1 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-pop"
-            >
-              <div className="px-2.5 pb-1.5 pt-1">
-                <p className="truncate text-[14px] font-semibold">{userName}</p>
-                <p className="text-[12px] text-text-3">
-                  {role === "owner" ? "Propietario" : "Equipo"} · En línea
-                </p>
-              </div>
-              <div className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13.5px] text-text-2">
-                Tema
-                <ThemeToggle initial={apariencia} />
-              </div>
-              <BotonActivarAvisos className={navItemClass(false)} />
-              <BotonInstalar className={navItemClass(false)} />
-              <button
-                type="button"
-                onClick={onSalir}
-                className={cn(navItemClass(false), "w-full")}
-              >
-                <LogOut className="h-5 w-5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
-                Cerrar sesión
-              </button>
-              <p className="px-2.5 pb-1 pt-1.5 font-mono text-[10.5px] tracking-[0.06em] text-text-2" title={versionTitulo}>
-                {version}
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-    </nav>
-    </div>
-  );
-}
-
-/**
- * Tooltip del riel. Va `fixed` y se mide al entrar: el riel scrollea
- * (`overflow`) y un tooltip absoluto quedaría recortado.
- */
-function Tip({
-  texto,
-  children,
-  desactivado = false,
-  bloque = false,
-}: {
-  texto: string;
-  children: React.ReactNode;
-  desactivado?: boolean;
-  bloque?: boolean;
-}) {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const mostrar = (e: React.SyntheticEvent<HTMLElement>) => {
-    const el = e.currentTarget;
-    const r = el.getBoundingClientRect();
-    // `.app-escala` aplica `zoom`: el rect viene en píxeles de pantalla y un
-    // `fixed` dentro se multiplica por el zoom. Se divide para que coincida.
-    const z = el.offsetWidth > 0 ? r.width / el.offsetWidth : 1;
-    setPos({ x: (r.right + 10) / z, y: (r.top + r.height / 2) / z });
-  };
-  return (
-    <span
-      className={bloque ? "block w-full" : "inline-flex"}
-      onMouseEnter={mostrar}
-      onFocus={mostrar}
-      onMouseLeave={() => setPos(null)}
-      onBlur={() => setPos(null)}
-      onClick={() => setPos(null)}
-    >
-      {children}
-      {pos && !desactivado && (
-        <span
-          role="tooltip"
-          style={{ left: pos.x, top: pos.y }}
-          className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-md bg-foreground px-2.5 py-1.5 text-[12px] font-semibold text-background shadow-pop"
-        >
-          {texto}
-        </span>
-      )}
-    </span>
   );
 }

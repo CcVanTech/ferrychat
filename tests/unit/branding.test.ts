@@ -63,18 +63,18 @@ describe("white-label: acento", () => {
     expect(lum).toBeLessThan(0xd0);
   });
 
-  it("hex inválido cae al default (el azul FerryChat)", () => {
-    expect(resolveAccentSet("rojo")).toEqual(ACCENT_PRESETS["#0d5bff"]!.set);
+  it("hex inválido cae al default (el verde azulado FERRYCHAT)", () => {
+    expect(resolveAccentSet("rojo")).toEqual(ACCENT_PRESETS["#0a7568"]!.set);
   });
 
-  it("el azul FerryChat es el default y trae los valores exactos de la landing", () => {
-    expect(DEFAULT_BRANDING.accent).toBe("#0d5bff");
+  it("el verde azulado FERRYCHAT es el default y trae los valores del diseño", () => {
+    expect(DEFAULT_BRANDING.accent).toBe("#0a7568");
     expect(resolveAccentSet(DEFAULT_BRANDING.accent)).toEqual({
-      accent: "#0d5bff",
-      hover: "#0a4de6",
-      soft: "#d3e2ff",
-      tint: "#ebf1ff",
-      text: "#0038d8",
+      accent: "#0a7568",
+      hover: "#085f55",
+      soft: "#ccfbf1",
+      tint: "#f0fdfa",
+      text: "#0a7568",
       fg: "#ffffff",
     });
   });
@@ -109,7 +109,7 @@ describe("white-label: acento en tema oscuro", () => {
 
   it("hex inválido en oscuro también cae al acento por defecto", () => {
     expect(resolveAccentSet("rojo", "dark")).toEqual(
-      resolveAccentSet("#0d5bff", "dark")
+      resolveAccentSet("#0a7568", "dark")
     );
   });
 
@@ -146,15 +146,15 @@ describe("white-label: barra lateral bicolor (.nav-dark)", () => {
     expect(nav).not.toContain(resolveAccentSet("#3f5972", "light").accent);
   });
 
-  it("con el azul FerryChat, la barra se ve como siempre", () => {
+  it("con el verde azulado FERRYCHAT, la barra se ve como siempre", () => {
     // La receta de la barra es la de antes: el ítem activo del tema claro no
     // cambia aunque el tema oscuro de la página sí.
     expect(resolveNavAccentSet(DEFAULT_BRANDING.accent)).toEqual({
-      accent: "#256bff",
-      hover: "#4883ff",
-      soft: "#122c63",
-      tint: "#0e1e41",
-      text: "#6295ff",
+      accent: "#238377",
+      hover: "#46978d",
+      soft: "#12323d",
+      tint: "#0e2031",
+      text: "#60a69d",
       fg: "#ffffff",
     });
   });
@@ -216,7 +216,7 @@ describe("white-label: normalización", () => {
   });
 
   it("acento inválido → default", () => {
-    expect(normalizeBranding({ accent: "azul" }).accent).toBe("#0d5bff");
+    expect(normalizeBranding({ accent: "azul" }).accent).toBe("#0a7568");
     expect(normalizeBranding({ accent: "#3F6B66" }).accent).toBe("#3f6b66");
   });
 });

@@ -381,11 +381,11 @@ function Reschedule({
                     d === selected ? "border-brand bg-brand-tint text-brand-text" : "hover:bg-accent"
                   )}
                 >
-                  <span className="text-[11px] font-medium first-letter:uppercase">{prefix}</span>
+                  <span className="text-xs font-medium first-letter:uppercase">{prefix}</span>
                   <span className="text-sm font-semibold tabular-nums">
                     {h.day} {h.month}
                   </span>
-                  <span className="text-[10.5px] text-text-3">{list.length} libres</span>
+                  <span className="text-xs text-text-3">{list.length} libres</span>
                 </button>
               );
             })}

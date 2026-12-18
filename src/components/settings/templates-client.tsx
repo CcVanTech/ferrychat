@@ -311,7 +311,7 @@ function HowItWorks({ defaultOpen }: { defaultOpen: boolean }) {
             {steps.map((s, i) => (
               <li key={s.title} className="rounded-md border bg-background p-3">
                 <p className="flex items-center gap-2 font-medium">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
                     {i + 1}
                   </span>
                   {s.title}
@@ -564,7 +564,7 @@ function CreateForm({
             <div className="rounded-lg bg-chat p-4">
               <div className="ml-auto max-w-[85%] rounded-lg border border-bubble-out-border bg-bubble-out px-3 py-2 text-sm text-bubble-out-text shadow-sm">
                 <p className="whitespace-pre-wrap">{preview}</p>
-                <p className="mt-1 text-right text-[10px] opacity-60">10:30</p>
+                <p className="mt-1 text-right text-xs opacity-60">10:30</p>
               </div>
             </div>
           </div>

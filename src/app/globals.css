@@ -19,7 +19,7 @@
 
     /* 061 — La familia de la interfaz (ver layout.tsx). 062 la cambia con
        data-letra. */
-    --font-sans: var(--font-urbanist), var(--font-archivo);
+    --font-sans: var(--font-public-sans), var(--font-urbanist), var(--font-archivo);
     /* 062 — Tamaño (zoom de la app) y densidad (filas y espacio entre
        tarjetas). Los cambia Ajustes → Apariencia con data-tamano y
        data-densidad. */
@@ -68,11 +68,11 @@
     --bubble-out-text: var(--text);
 
     /* Acento (default: azul FerryChat; el white-label lo sobreescribe) */
-    --accent: #0d5bff;
-    --accent-hover: #0a4de6;
-    --accent-soft: #d3e2ff;
-    --accent-tint: #ebf1ff;
-    --accent-text: #0038d8;
+    --accent: #0a7568;
+    --accent-hover: #085f55;
+    --accent-soft: #ccfbf1;
+    --accent-tint: #f0fdfa;
+    --accent-text: #0a7568;
     --accent-fg: #ffffff;
     /* El acento como TINTA (una hora, un enlace) y como anillo de foco. En
        claro son el acento mismo; en oscuro, sus variantes aclaradas: el
@@ -185,7 +185,7 @@
     /* ≥ 4.5:1 incluso sobre el hover más claro: la `.kicker` mide 10.5px. */
     --text-3: #a5b2ab;
     /* Solo iconos y deshabilitado (≥ 3:1), nunca texto de lectura. */
-    --text-4: #76847d;
+    --text-4: #7d8b84;
     /* Bordes ≥ 1.6:1 contra la página (214) y ≥ 1.4:1 contra lo que flota. */
     --border: #3d4e46;
     --border-strong: #506259;
@@ -202,11 +202,11 @@
 
     /* Acento: respaldo con el azul FerryChat calculado para este fondo; el
        white-label lo recalcula (ver resolveAccentSet en lib/branding). */
-    --accent: #0d5bff;
-    --accent-hover: #3475ff;
-    --accent-soft: #143c82;
-    --accent-tint: #16335e;
-    --accent-text: #6f9eff;
+    --accent: #238377;
+    --accent-hover: #46978d;
+    --accent-soft: #1e4d46;
+    --accent-tint: #1c3e38;
+    --accent-text: #6dada5;
     --accent-fg: #ffffff;
     --accent-ink: var(--accent-text);
     --ring: var(--accent-text);
@@ -517,6 +517,7 @@
 }
 
 /* 062 — Ajustes → Apariencia: letra, tamaño y densidad. */
+:root[data-letra="public-sans"] { --font-sans: var(--font-public-sans), var(--font-urbanist); }
 :root[data-letra="archivo"] { --font-sans: var(--font-archivo), var(--font-urbanist); }
 :root[data-letra="inter"] { --font-sans: var(--font-inter), var(--font-urbanist); }
 :root[data-letra="plex"] { --font-sans: var(--font-plex-sans), var(--font-urbanist); }
@@ -531,4 +532,33 @@
     zoom: var(--escala);
     height: calc(100dvh / var(--escala));
   }
+}
+
+/* FERRYCHAT — los temas «slate» siguen la maqueta aprobada de la Bandeja:
+   una sola letra (sin monoespaciada en horas y rótulos) y sin el cintillo de
+   espera encima de todo (la pestaña «Esperando» sigue en la lista). */
+:root[data-tema^="slate"] .font-mono,
+:root[data-tema^="slate"] .kicker {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+:root[data-tema^="slate"] [data-esperando-cintillo] {
+  display: none;
+}
+/* El hilo lleva el gris de la maqueta; la zona de escribir queda blanca. */
+:root[data-tema^="slate"] .thread-bg.tarjeta,
+:root[data-tema^="slate"] .thread-bg {
+  background-color: var(--chat-bg);
+}
+:root[data-tema^="slate"] .thread-bg > :not(:first-child) {
+  background-color: var(--bg);
+}
+
+/* Etiquetas de envío: en pantalla no existen; en papel es lo único que sale. */
+.etiquetas-impresion { display: none; }
+@media print {
+  body > *:not(.etiquetas-impresion) { display: none !important; }
+  .etiquetas-impresion { display: block !important; position: static; }
+  html, body { background: #fff !important; margin: 0; }
+  .hoja-etiquetas { margin: 0; box-shadow: none; }
 }

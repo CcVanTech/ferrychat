@@ -174,7 +174,7 @@ export function ImportContactsDialog({
                   />
                   <span>
                     El agente no les responde
-                    <span className="block text-[11px] text-text-3">
+                    <span className="block text-xs text-text-3">
                       Para clientes o miembros que quieres atender tú. Sus
                       mensajes llegan a la Bandeja sin que el agente conteste.
                       Aplica también a los que ya existían.

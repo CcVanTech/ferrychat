@@ -331,7 +331,7 @@ export function AgendaClient() {
                 >
                   {meta.label}
                   {!meta.external && (
-                    <span className="ml-2 text-[11px] font-normal text-text-3">
+                    <span className="ml-2 text-xs font-normal text-text-3">
                       sin dependencias
                     </span>
                   )}

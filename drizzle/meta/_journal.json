@@ -281,6 +281,69 @@
       "when": 1797115420020,
       "tag": "0039_fixed_daimon_hellstrom",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797357888307,
+      "tag": "0040_hard_black_tarantula",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797453173066,
+      "tag": "0041_acoustic_firedrake",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797457093743,
+      "tag": "0042_majestic_firestar",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797459910623,
+      "tag": "0043_equal_tenebrous",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797515996115,
+      "tag": "0044_nasty_northstar",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797517147846,
+      "tag": "0045_friendly_miek",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797517947160,
+      "tag": "0046_misty_mesmero",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797523164522,
+      "tag": "0047_minor_moira_mactaggert",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797562937660,
+      "tag": "0048_curvy_tombstone",
+      "breakpoints": true
     }
   ]
 }

@@ -229,11 +229,11 @@ export function SelectorArticulo({
                       <MiniaturaArticulo nombre={item.name} imagenUrl={item.imageUrl} icono={item.category?.icon} apariencia={item} tamano="xs" className="opacity-70" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{item.name}</span>
-                        <span className="block truncate font-mono text-[11px] text-text-4">
+                        <span className="block truncate font-mono text-xs text-text-4">
                           {item.sku}
                         </span>
                       </span>
-                      <span className="shrink-0 text-[11px]">renglón {usados.get(item.id)}</span>
+                      <span className="shrink-0 text-xs">renglón {usados.get(item.id)}</span>
                     </li>
                   ))
                 )}
@@ -289,11 +289,11 @@ export function SelectorArticulo({
                   <MiniaturaArticulo nombre={item.name} imagenUrl={item.imageUrl} icono={item.category?.icon} apariencia={item} tamano="xs" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-foreground">{item.name}</span>
-                    <span className="block truncate font-mono text-[11px] text-text-3">{item.sku}</span>
+                    <span className="block truncate font-mono text-xs text-text-3">{item.sku}</span>
                   </span>
                   <span
                     className={cn(
-                      "shrink-0 text-[11px] tabular-nums",
+                      "shrink-0 text-xs tabular-nums",
                       item.stock > 0 ? "text-text-3" : "text-warning-text"
                     )}
                   >
@@ -320,7 +320,7 @@ export function SelectorArticulo({
           <EnlaceInventario />
         </div>
 
-        <p className="border-t px-4 py-2 text-[11px] text-text-3">
+        <p className="border-t px-4 py-2 text-xs text-text-3">
           {multiple
             ? "↑ ↓ mover · Enter marcar · Ctrl/⌘+Enter agregar · Esc cerrar"
             : "↑ ↓ para moverte · Enter para elegir · Esc para cerrar"}

@@ -22,6 +22,9 @@ import { hayDialogoAbierto } from "@/components/atajos-globales";
 import { etiquetaVence, porVencer } from "@/lib/filtros-bandeja";
 import { fijadosPrimero } from "@/lib/fijados";
 import { PinMark, PinRowButton } from "./pin-toggle";
+import { useSaldos } from "@/components/use-saldos";
+import { saldoDeContacto } from "@/lib/saldos";
+import { formatTotales } from "@/lib/money";
 import { ResultadosMensajes, TituloSeccion } from "./resultados-mensajes";
 import { buscaEnMensajes } from "@/lib/busqueda-mensajes";
 import {
@@ -135,6 +138,7 @@ export function ConversationList({
   const [filter, setFilter] = useState<"all" | "unread" | "esperando">("all");
   // Los minutos de espera avanzan solos; no se pide nada al servidor.
   const ahora = useReloj();
+  const saldos = useSaldos();
   const [soloPorVencer, setSoloPorVencer] = useState(false);
   const [soloAnuncios, setSoloAnuncios] = useState(false);
   const [menuFiltros, setMenuFiltros] = useState(false);
@@ -292,9 +296,9 @@ export function ConversationList({
   return (
     // 061 · D3 — El buscador en cápsula, aparte y arriba; debajo, la lista en
     // su tarjeta. En el teléfono va igual, sin el marco alrededor.
-    <div className="flex h-full flex-col bg-background lg:gap-[var(--hueco)] lg:bg-transparent">
-      <div className="px-4 pt-3 lg:p-0">
-        <div className="flex items-center gap-2 rounded-full border border-border-strong bg-chip px-3.5 py-[7px] shadow-sm transition-[border-color,box-shadow] focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft lg:tarjeta lg:rounded-full lg:border-transparent lg:px-4 lg:py-3">
+    <div className="flex h-full flex-col bg-background lg:tarjeta lg:overflow-hidden">
+      <div className="p-3 pb-2">
+        <div className="flex items-center gap-2 rounded-lg border border-border-strong bg-chip px-3 py-2 transition-[border-color,box-shadow] focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft">
           <Search className="h-4 w-4 shrink-0 text-text-3" strokeWidth={1.7} />
           <input
             ref={inputRef}
@@ -315,11 +319,10 @@ export function ConversationList({
           )}
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col bg-background lg:tarjeta lg:overflow-hidden">
-      <header className="border-b px-4 pb-3 pt-3.5">
+      <div className="flex min-h-0 flex-1 flex-col">
+      <header className={cn("px-3", multiChannel ? "pb-2" : "sr-only")}>
         <div className="flex items-center gap-2">
-          <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
-          <span className="font-mono text-[12px] text-text-3">{conversations.length}</span>
+          <h2 className="sr-only">Bandeja</h2>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
               {channels.map((ch) => {
@@ -335,7 +338,7 @@ export function ConversationList({
                         : `Ver solo ${CHANNEL_LABEL[ch]}`
                     }
                     className={cn(
-                      "flex items-center gap-1 rounded-full border py-[3px] pl-[5px] pr-2 text-[11.5px] font-medium transition-colors",
+                      "flex items-center gap-1 rounded-full border py-[3px] pl-[5px] pr-2 text-xs font-medium transition-colors",
                       FOCO_SEPARADO,
                       on
                         ? "border-brand bg-brand-veil text-foreground"
@@ -359,11 +362,11 @@ export function ConversationList({
       {/* 052 (enmienda) — «Todas | No leídas» y un solo botón «Filtrar»: la
           etapa, «Por vencer» y «De anuncios» viven en su menú, y lo elegido
           se ve abajo como etiquetas que se quitan con ✕. */}
-      <div className="border-b px-4">
+      <div className="border-b px-3 pb-2">
         {/* 077 — Con «Esperando» son tres pestañas: más juntas, y «Filtrar»
             queda en su icono para que quepa en el celular. */}
         <div className="flex items-center gap-2">
-          <div role="tablist" aria-label="Qué conversaciones ver" className="flex min-w-0 items-center gap-3">
+          <div role="tablist" aria-label="Qué conversaciones ver" className="flex min-w-0 items-center gap-1.5">
             {pestanas.map((f) => (
               <button
                 key={f.id}
@@ -371,18 +374,18 @@ export function ConversationList({
                 aria-selected={filter === f.id}
                 onClick={() => setFilter(f.id)}
                 className={cn(
-                  "-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[13px] font-semibold transition-colors",
+                  "flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[12px] font-semibold transition-colors",
                   FOCO_SEPARADO,
                   filter === f.id
-                    ? "border-brand text-foreground"
-                    : "border-transparent text-text-3 hover:text-foreground"
+                    ? "border-brand bg-[var(--bg-active)] text-brand-ink"
+                    : "border-border-strong text-text-2 hover:bg-subtle"
                 )}
               >
                 {f.label}
                 <span
                   data-pestana-count={f.id}
                   className={cn(
-                    "font-mono text-[11px] font-medium",
+                    "font-mono text-xs font-medium",
                     f.id === "esperando" && f.count > 0 ? "font-bold text-danger-text" : "text-text-3"
                   )}
                 >
@@ -445,7 +448,7 @@ export function ConversationList({
                       className="h-4 w-4 accent-[var(--accent)]"
                     />
                     <span className="flex-1">Por vencer</span>
-                    <span className="font-mono text-[11px] text-text-3">{venciendo.length}</span>
+                    <span className="font-mono text-xs text-text-3">{venciendo.length}</span>
                   </label>
                 )}
                 {(deAnuncios.length > 0 || soloAnuncios) && (
@@ -457,7 +460,7 @@ export function ConversationList({
                       className="h-4 w-4 accent-[var(--accent)]"
                     />
                     <span className="flex-1">De anuncios</span>
-                    <span className="font-mono text-[11px] text-text-3">{deAnuncios.length}</span>
+                    <span className="font-mono text-xs text-text-3">{deAnuncios.length}</span>
                   </label>
                 )}
                 {stages.length === 0 && venciendo.length === 0 && deAnuncios.length === 0 && nFiltros === 0 && (
@@ -552,7 +555,7 @@ export function ConversationList({
                         </span>
                         <span
                           className={cn(
-                            "flex shrink-0 items-center gap-1 font-mono text-[10.5px] tracking-[0.02em]",
+                            "flex shrink-0 items-center gap-1 font-mono text-xs tracking-[0.02em]",
                             unread ? "font-semibold text-brand-ink" : "text-text-3"
                           )}
                         >
@@ -581,12 +584,20 @@ export function ConversationList({
                           })()}
                         </span>
                         {unread && (
-                          <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-semibold text-brand-fg">
+                          <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-semibold text-brand-fg">
                             {c.unreadCount}
                           </span>
                         )}
                       </span>
-                      <span className="mt-1.5 flex items-center gap-1.5">
+                      <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {(() => {
+                          const debe = saldoDeContacto(saldos, c.contact.id);
+                          return debe && (
+                            <span className="inline-flex items-center rounded-full border border-danger-soft bg-danger-tint px-2 py-0.5 text-xs font-semibold text-danger-text">
+                              Debe {formatTotales(debe.totales)}
+                            </span>
+                          );
+                        })()}
                         {c.stageName && (
                           <StatusChip
                             puntoColor={STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK}
@@ -598,7 +609,7 @@ export function ConversationList({
                           // 052 — Pasada la ventana, solo con plantilla: se avisa antes.
                           <span
                             data-vence
-                            className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] font-semibold text-warning-text"
+                            className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-xs font-semibold text-warning-text"
                           >
                             <Clock3 className="h-3 w-3" strokeWidth={1.8} />
                             {etiquetaVence(c.windowRemainingMs)}
@@ -610,7 +621,7 @@ export function ConversationList({
                             data-espera={minutos}
                             title="Espera a una persona desde su primer mensaje sin respuesta"
                             className={cn(
-                              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold",
                               COLOR_NIVEL[nivelDeEspera(minutos)]
                             )}
                           >
@@ -619,7 +630,7 @@ export function ConversationList({
                           </span>
                         ) : (
                           c.handoffAt && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] text-warning-text">
+                            <span data-ia className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-xs text-warning-text">
                               <UserRound className="h-3 w-3" strokeWidth={1.7} />
                               Atención humana
                             </span>
@@ -627,7 +638,7 @@ export function ConversationList({
                         )}
                         {c.anuncio && (
                           <span
-                            className="inline-flex min-w-0 items-center gap-1 rounded-full border border-info-soft bg-info-tint px-2 py-0.5 text-[11px] text-info-text"
+                            className="inline-flex min-w-0 items-center gap-1 rounded-full border border-info-soft bg-info-tint px-2 py-0.5 text-xs text-info-text"
                             title={titularDeOrigen(c.anuncio.headline, c.anuncio.sourceType)}
                           >
                             <Megaphone className="h-3 w-3 shrink-0" strokeWidth={1.7} />

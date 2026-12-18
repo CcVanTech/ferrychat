@@ -105,7 +105,7 @@ export function ControlesImagen({
             ) : undefined}
           />
         </div>
-        <p className="mt-1 text-[11px] text-text-3">La foto se aplica al elegirla; no espera a «Guardar».</p>
+        <p className="mt-1 text-xs text-text-3">La foto se aplica al elegirla; no espera a «Guardar».</p>
         {mostrarIcono && (
           <div id={idIconos} hidden={!verIconos} className="mt-3">
             {verIconos && (
@@ -182,14 +182,14 @@ export function ControlesImagen({
                     )}
                   >
                     {marcada ? <Check className="h-4 w-4" aria-hidden />
-                      : opcion === "auto" ? <span className="text-[11px] font-bold" aria-hidden>Aa</span>
+                      : opcion === "auto" ? <span className="text-xs font-bold" aria-hidden>Aa</span>
                       : opcion === "libre" ? <Palette className="h-4 w-4" aria-hidden />
                       : null}
                   </button>
                 );
               }}
             />
-            <p className="mt-1 text-[11px] text-text-3" aria-live="polite">
+            <p className="mt-1 text-xs text-text-3" aria-live="polite">
               {etiquetaDeFondo(valor.imageBg)}
               {valor.imageBg === "auto" ? ": un color estable según el nombre del artículo." : "."}
             </p>
@@ -220,14 +220,14 @@ export function ControlesImagen({
                 }}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-[13px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50 md:h-8"
               />
-              <p id={`${idIconos}-hex-ayuda`} className={cn("text-[11px]", hexInvalido ? "text-danger-text" : "text-text-3")}>
+              <p id={`${idIconos}-hex-ayuda`} className={cn("text-xs", hexInvalido ? "text-danger-text" : "text-text-3")}>
                 {hexInvalido ? "Usa el formato #rrggbb (por ejemplo #1a2b3c). Mientras no sea válido se conserva el último color." : "El texto y el ícono sobre este color se ajustan solos para leerse."}
               </p>
             </div>
           </div>
         )}
 
-        <p className="text-[11px] text-text-3">
+        <p className="text-xs text-text-3">
           {tieneFoto
             ? "«Mostrar completa» deja ver toda la foto; el fondo se ve en las franjas y en las partes transparentes."
             : "El ajuste aplica cuando el artículo tiene foto; el fondo también colorea el ícono y las iniciales."}

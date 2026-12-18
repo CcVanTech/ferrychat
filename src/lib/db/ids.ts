@@ -61,6 +61,11 @@ const prefixes = {
   inventoryItem: "sku",
   // 081 — categorías del catálogo
   inventoryCategory: "icat",
+  inventoryFamily: "ifam",
+  contactSegment: "seg",
+  bulkMessage: "bulk",
+  bulkMessageRecipient: "bulkr",
+  promoCode: "prom",
   inventoryMovement: "imv",
   // 080 — respaldo del catálogo previo a una importación CSV
   inventoryImportBackup: "iib",
@@ -68,6 +73,8 @@ const prefixes = {
   orderLine: "orli",
   orderStatusEvent: "orse",
   orderChangeEvent: "ochg",
+  orderPayment: "opay",
+  contactAddress: "cadr",
   // 076 — la IA volvió sola a una conversación en pausa
   iaVuelta: "iav",
 } as const;

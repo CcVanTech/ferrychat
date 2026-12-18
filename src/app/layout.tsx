@@ -18,6 +18,12 @@ import "./globals.css";
 // interfaz va en Urbanist (geométrica y ligera, como la referencia del diseño
 // de tarjetas); Archivo, la de vocerocrm.com, queda cargada para elegirla
 // (062). `--font-sans` se arma en globals.css a partir de estas.
+const publicSans = localFont({
+  src: "./fonts/public-sans-latin-variable.woff2",
+  weight: "100 900",
+  variable: "--font-public-sans",
+  display: "swap",
+});
 const urbanist = localFont({
   src: "./fonts/urbanist-latin-variable.woff2",
   weight: "100 900",
@@ -94,12 +100,12 @@ export default async function RootLayout({
   // 062 · D6 — La apariencia (tema, letra, tamaño y densidad) se resuelve en
   // el servidor: el primer pintado ya la trae, sin parpadeo.
   const { apariencia } = await aparienciaActual().catch(() => ({
-    apariencia: { tema: "menta", letra: "urbanist", tamano: "normal", densidad: "normal" } as const,
+    apariencia: { tema: "slate", letra: "public-sans", tamano: "normal", densidad: "normal" } as const,
   }));
   return (
     <html
       lang="es"
-      className={`${urbanist.variable} ${archivo.variable} ${inter.variable} ${plexSans.variable} ${instrumentSerif.variable} ${plexMono.variable}`}
+      className={`${publicSans.variable} ${urbanist.variable} ${archivo.variable} ${inter.variable} ${plexSans.variable} ${instrumentSerif.variable} ${plexMono.variable}`}
       // La preferencia siempre es explícita: viaja resuelta en el HTML del
       // servidor, así que no hay divergencia con el cliente ni parpadeo.
       {...atributosHtml(apariencia)}

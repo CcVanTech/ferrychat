@@ -43,7 +43,7 @@ export function QuickReplyMenu({
       data-testid="menu-respuestas-rapidas"
       className="absolute bottom-full left-2 right-2 z-30 mb-2 max-h-[min(320px,50dvh)] overflow-hidden rounded-xl border border-border-strong bg-popover text-popover-foreground shadow-xl"
     >
-      <p className="border-b px-3 py-2 font-mono text-[10.5px] uppercase tracking-[0.08em] text-text-3">
+      <p className="border-b px-3 py-2 font-mono text-xs uppercase tracking-[0.08em] text-text-3">
         Respuestas rápidas
       </p>
       {vacio ? (

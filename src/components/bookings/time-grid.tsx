@@ -108,7 +108,7 @@ export function TimeGrid({
       <div className="grid" style={{ gridTemplateColumns: columns, minWidth: multi ? "40rem" : undefined }}>
         {/* Encabezados: pegados arriba mientras se desplaza la rejilla. Capas:
             esquina > días > horas > columnas (cada columna aísla las suyas). */}
-        <div className="sticky left-0 top-0 z-40 flex items-end justify-end border-b border-r bg-card px-1.5 pb-1.5 font-mono text-[10px] text-text-3">
+        <div className="sticky left-0 top-0 z-40 flex items-end justify-end border-b border-r bg-card px-1.5 pb-1.5 font-mono text-xs text-text-3">
           {tzLabel}
         </div>
         {days.map((day) => {
@@ -141,7 +141,7 @@ export function TimeGrid({
           {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
             <span
               key={h}
-              className="absolute right-1.5 -translate-y-1/2 font-mono text-[10.5px] text-text-3"
+              className="absolute right-1.5 -translate-y-1/2 font-mono text-xs text-text-3"
               style={{ top: h * HOUR_PX }}
             >
               {hhmm(h * 60)}
@@ -268,7 +268,7 @@ function EventBlock({
         cols > 1 ? "px-1" : "px-1.5",
         // En una línea, la hora que no cabe junto al nombre salta a una
         // segunda línea que queda oculta: se ve entera o no se ve.
-        compact ? "flex flex-wrap content-start items-center gap-x-1 text-[11px]" : "py-1 text-[11.5px]",
+        compact ? "flex flex-wrap content-start items-center gap-x-1 text-xs" : "py-1 text-xs",
         bookingTone(b).box,
         selected && "ring-2 ring-brand ring-offset-1 ring-offset-background"
       )}
@@ -296,7 +296,7 @@ function EventBlock({
       {showTime && (
         <span
           className={cn(
-            "font-mono text-[10.5px] opacity-80",
+            "font-mono text-xs opacity-80",
             // En una línea el nombre manda. En la semana del celular la hora
             // ni se intenta.
             compact ? cn("shrink-0 whitespace-nowrap", narrow && "hidden sm:inline") : "mt-0.5 block truncate"

@@ -1,3 +1,6 @@
+import { MENSAJE_SIN_PERMISO } from "@/lib/permisos";
+import { sesionPuede } from "@/server/business";
+import { agentEnabled } from "@/server/agent-flag";
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { canConfigure } from "@/lib/auth/roles";
 import { getSessionOrNull } from "@/lib/auth/session";
@@ -15,11 +18,16 @@ export default async function SettingsLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   // 069 — Ajustes → API solo existe con la bandera y para quien configura.
-  const api = apiV1Enabled() && canConfigure((await getSessionOrNull())?.role);
+  const session = await getSessionOrNull();
+  const api = apiV1Enabled() && canConfigure(session?.role);
+  // Un Miembro solo entra a Ajustes si el propietario se lo encendió.
+  if (session && !(await sesionPuede(session, "ajustes"))) {
+    return <p role="alert" className="p-6 text-sm text-text-2">{MENSAJE_SIN_PERMISO}</p>;
+  }
   return (
     <div className="flex h-full flex-col">
       <header className="border-b px-4 py-3 sm:px-6 sm:py-4">
-        <h2 className="text-[17px] font-bold tracking-tight">Configuración</h2>
+        <h2 className="text-[17px] font-bold tracking-tight">Ajustes</h2>
       </header>
       {/* En móvil las pestañas van arriba (en fila), no como columna lateral. */}
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
@@ -30,6 +38,7 @@ export default async function SettingsLayout({
           messenger={isChannelEnabled("messenger")}
           tiktok={isChannelEnabled("tiktok")}
           api={api}
+          agente={agentEnabled()}
         />
         <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
       </div>

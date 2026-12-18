@@ -33,7 +33,7 @@ function Miniatura({ pedido }: { pedido: PedidoPanelDto }) {
         tamano="xs"
       />
       {resto > 0 && (
-        <b className="absolute -bottom-1 -right-1 grid min-w-5 place-items-center rounded-full border border-background bg-primary px-1 text-[10px] font-bold leading-4 text-primary-foreground">
+        <b className="absolute -bottom-1 -right-1 grid min-w-5 place-items-center rounded-full border border-background bg-primary px-1 text-xs font-bold leading-4 text-primary-foreground">
           +{resto}
         </b>
       )}

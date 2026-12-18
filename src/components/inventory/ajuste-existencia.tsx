@@ -105,7 +105,7 @@ export function AjusteExistencia({
             value={cantidad} disabled={guardando}
             aria-invalid={error ? true : undefined} aria-describedby="ajuste-detalle"
             onChange={(e) => { setCantidad(e.target.value); setMensaje(""); }} />
-          <div id="ajuste-detalle" className="mt-0.5 min-h-[18px] text-[11px]">
+          <div id="ajuste-detalle" className="mt-0.5 min-h-[18px] text-xs">
             {error ? <p className="text-destructive">{error}</p>
               : vista ? <p className="font-semibold tabular-nums text-foreground">{vista}</p>
               : <p className="text-text-3">Existencia actual: {item.stock} {item.unit}</p>}
@@ -123,14 +123,14 @@ export function AjusteExistencia({
               onChange={(e) => setNota(e.target.value)} />
           </label>
         </div>
-        <p className="text-[11px] text-text-3">
+        <p className="text-xs text-text-3">
           Cada ajuste queda registrado en la trazabilidad con quién lo hizo, la hora y la existencia resultante.
         </p>
         <Button size="sm" type="submit" variant="secondary" disabled={guardando || !calculo.ok}
           title="Aplica el ajuste y lo registra con usuario, hora y existencia resultante">
           <ArrowDownUp className="mr-1.5 h-4 w-4" /> {guardando ? "Guardando…" : textoAccion}
         </Button>
-        <p role="status" className="min-h-[18px] text-[11px] text-text-2">{mensaje}</p>
+        <p role="status" className="min-h-[18px] text-xs text-text-2">{mensaje}</p>
       </form>
     </section>
   );

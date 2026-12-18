@@ -1,4 +1,10 @@
 import { mockGuard } from "@/lib/dev-guard";
+import { getCredentialsByPhoneNumberId } from "@/server/whatsapp/credentials";
+import {
+  buildInboundPayload,
+  buildStatusPayload,
+  deliverToWebhook,
+} from "@/server/dev/wa-mock-inbound";
 import { getEnv } from "@/lib/env";
 import {
   getWaMockState,
@@ -572,6 +578,26 @@ export async function POST(req: Request, ctx: Params) {
       body,
       at: new Date().toISOString(),
     });
+    // Solo para probar a mano en local: el «cliente» contesta a los 3 segundos.
+    if (process.env.WA_MOCK_AUTOREPLY === "true" && destino) {
+      const phoneNumberId = path[0]!;
+      setTimeout(() => {
+        void getCredentialsByPhoneNumberId(phoneNumberId).then(async (creds) => {
+          const wabaId = creds?.wabaId ?? "WABA-MOCK";
+          await deliverToWebhook(
+            buildStatusPayload({ wabaId, phoneNumberId, waMessageId, status: "delivered" })
+          );
+          await deliverToWebhook(
+            buildInboundPayload({
+              phoneNumberId,
+              wabaId,
+              from: destino,
+              text: "[PRUEBA] Respuesta simulada del cliente. ¿Me confirma el precio y la entrega?",
+            })
+          );
+        });
+      }, 3000);
+    }
     return Response.json({
       messaging_product: "whatsapp",
       contacts: [{ input: body.to, wa_id: body.to }],

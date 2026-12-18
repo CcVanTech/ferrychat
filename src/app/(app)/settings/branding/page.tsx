@@ -1,4 +1,6 @@
 import { BrandingClient } from "@/components/settings/branding-client";
+import { EmpresaCard } from "@/components/ferrychat-ajustes/negocio";
+import { canConfigure } from "@/lib/auth/roles";
 import { FaviconCard } from "@/components/settings/favicon-card";
 import { getBranding } from "@/server/branding";
 import { getSessionOrNull } from "@/lib/auth/session";
@@ -23,6 +25,7 @@ export default async function BrandingSettingsPage() {
         kicker={navKicker([...enabledChannels()])}
       />
       <FaviconCard branding={branding} />
+      <EmpresaCard puedeEditar={canConfigure(session?.role)} nombre={branding.name} />
     </div>
   );
 }

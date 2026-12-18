@@ -211,7 +211,7 @@ export function ApiDocs({ spec: contrato, base }: { spec: unknown; base: string 
                 <CardTitle className="flex flex-wrap items-center gap-2 font-mono text-[15px]">
                   <span className="rounded bg-brand-tint px-1.5 py-0.5 text-[12px] uppercase text-brand-text">{v}</span>
                   {path}
-                  {quien && <span className="rounded border px-1.5 py-0.5 text-[11px] font-normal text-text-2">{quien}</span>}
+                  {quien && <span className="rounded border px-1.5 py-0.5 text-xs font-normal text-text-2">{quien}</span>}
                 </CardTitle>
                 <CardDescription>
                   <span className="font-semibold text-foreground">{op.summary}</span>

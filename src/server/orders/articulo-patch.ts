@@ -34,6 +34,9 @@ export const articuloPatchSchema = z.object({
    * `icon: null` quita el ícono propio. Cualquier miembro puede cambiarla.
    */
   icon: z.string().min(1).max(40).nullable().optional(),
+  familyId: z.string().min(1).max(64).nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  restockDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   imageFit: z.string().min(1).max(20).optional(),
   imageBg: z.string().min(1).max(20).optional(),
 }).strict().refine(

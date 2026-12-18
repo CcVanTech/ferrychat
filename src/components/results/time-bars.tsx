@@ -64,7 +64,7 @@ export function TimeBars({
           >
             {/* Una sola referencia de escala, recesiva: el tope, y la base. */}
             <div className="absolute inset-x-0 top-0 border-t border-border" />
-            <span className="absolute right-0 top-0 -translate-y-full pb-0.5 text-[10px] leading-none text-text-3">
+            <span className="absolute right-0 top-0 -translate-y-full pb-0.5 text-xs leading-none text-text-3">
               {format(tope)}
             </span>
             <div className="absolute inset-x-0 bottom-0 border-t border-border-strong" />
@@ -101,7 +101,7 @@ export function TimeBars({
             )}
           </div>
 
-          <div className="relative mt-1 h-4 text-[11px] text-text-3" aria-hidden>
+          <div className="relative mt-1 h-4 text-xs text-text-3" aria-hidden>
             {points.map((p, i) =>
               i % cada === 0 ? (
                 <span

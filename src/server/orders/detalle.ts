@@ -3,6 +3,8 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
 import { normalizeOrderId } from "@/lib/pedidos";
+import { resumenDeCobro } from "@/lib/cobro";
+import { abonosDePedido } from "@/server/orders/pagos";
 
 /**
  * DTO de detalle de un pedido (GET y PATCH comparten forma). El ID se busca
@@ -22,7 +24,7 @@ export async function detalleDePedido(organizationId: string, id: string) {
   }
   if (!record) return null;
   const orderId = record.order.id;
-  const [lines, history, changes] = await Promise.all([
+  const [lines, history, changes, abonos] = await Promise.all([
     getDb().select().from(schema.customerOrderLine).where(scoped(
       schema.customerOrderLine.organizationId, organizationId,
       eq(schema.customerOrderLine.orderId, orderId)
@@ -38,9 +40,11 @@ export async function detalleDePedido(organizationId: string, id: string) {
       schema.orderChangeEvent.organizationId, organizationId,
       eq(schema.orderChangeEvent.orderId, orderId)
     )).orderBy(asc(schema.orderChangeEvent.occurredAt)),
+    abonosDePedido(organizationId, orderId),
   ]);
   const conImagen = await conApariencia(organizationId, lines);
-  return { order: { ...record.order, contactName: record.contactName }, lines: conImagen, history, changes };
+  const cobro = resumenDeCobro(record.order.totalMinor, abonos);
+  return { order: { ...record.order, contactName: record.contactName }, lines: conImagen, history, changes, payments: abonos, cobro };
 }
 
 /**

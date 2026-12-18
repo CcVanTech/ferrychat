@@ -44,6 +44,7 @@ const SUITES = {
   imagenes: "Fotos de artículo (081): subir, reemplazar, quitar, borrar artículo y barrida de eliminar.ts",
   apariencia: "Apariencia de artículo (081 F3b): ícono, ajuste y fondo — defaults, validación y aislamiento",
   renombrar: "Renombrar artículo (081 F3c): nombre y SKU únicos por organización, snapshots de pedidos y movimientos",
+  cobro: "Cobro (Fase 3b): abonos, saldo, carrera de abonos, anulación, estados sin cobro y aislamiento",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
 };
 
@@ -114,6 +115,7 @@ const categorias = await import("@/server/orders/categorias");
 const imagenes = await import("@/server/orders/imagen");
 const apariencia = await import("@/lib/inventario-apariencia");
 const { eliminarConversacion } = await import("@/server/inbox/eliminar");
+const pagos = await import("@/server/orders/pagos");
 
 // ─────────────────────────────────────────────────────────────────────────
 // orders
@@ -1240,6 +1242,78 @@ async function suiteRenombrar() {
 // ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
+
+// ───────────────────────────────────────────────────────
+// cobro
+// ───────────────────────────────────────────────────────
+async function suiteCobro() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const actorId = newId("member");
+  const contactId = newId("contact");
+  await db.insert(schema.organization).values([
+    { id: org1, name: "Cobro QA", slug: `${org1}-qa` },
+    { id: org2, name: "Cobro QA otra", slug: `${org2}-qa` },
+  ]);
+  await db.insert(schema.user).values({ id: actorId, name: "QA", email: `${org1}@cobro.invalid` });
+  await db.insert(schema.contact).values({ id: contactId, organizationId: org1, waIdentity: `${org1}-c`, name: "Cliente QA" });
+  const itemId = newId("inventoryItem");
+  await db.insert(schema.inventoryItem).values({
+    id: itemId, organizationId: org1, sku: "COBRO1", name: "COBRO1", unit: "pieza",
+    priceMinor: 10000, taxRateBps: 0, stock: 50, minimumStock: 0,
+  });
+  const nuevo = async () => {
+    const o = await servicio.createDraftOrder({
+      organizationId: org1, contactId, currency: "USD", lines: [{ inventoryItemId: itemId, quantity: 1 }],
+    });
+    assert.ok(o);
+    return o;
+  };
+  const abono = (orderId, amountMinor, owner = org1) => pagos.registrarAbono({
+    organizationId: owner, orderId, actorUserId: actorId, amountMinor, method: "efectivo", reference: null,
+  });
+  const saldo = async (orderId) => {
+    const filas = await pagos.abonosDePedido(org1, orderId);
+    return 10000 - filas.filter((a) => !a.voidedAt).reduce((t, a) => t + a.amountMinor, 0);
+  };
+
+  // Borrador: no se cobra.
+  const borrador = await nuevo();
+  assert.deepEqual(await abono(borrador.id, 1000), { ok: false, reason: "pedido_sin_confirmar" });
+
+  // Confirmado: abono parcial, saldo exacto y sobrepago rechazado.
+  const pedido = await nuevo();
+  assert.equal((await servicio.confirmOrder({ organizationId: org1, orderId: pedido.id, actorUserId: actorId })).ok, true);
+  assert.equal((await abono(pedido.id, 4000)).ok, true);
+  assert.equal(await saldo(pedido.id), 6000);
+  assert.deepEqual(await abono(pedido.id, 6001), { ok: false, reason: "supera_saldo" });
+  assert.deepEqual(await abono(pedido.id, 0), { ok: false, reason: "monto_invalido" });
+
+  // Carrera: dos abonos de 4000 a la vez sobre 6000 de saldo → solo uno entra.
+  const carrera = await Promise.all([abono(pedido.id, 4000), abono(pedido.id, 4000)]);
+  assert.equal(carrera.filter((r) => r.ok).length, 1, "el pedido bloqueado impide pasarse del saldo");
+  assert.equal(await saldo(pedido.id), 2000);
+
+  // Anular devuelve el saldo y es idempotente; otra organización no puede anular.
+  const [primero] = await pagos.abonosDePedido(org1, pedido.id);
+  assert.deepEqual(await pagos.anularAbono({ organizationId: org2, orderId: pedido.id, paymentId: primero.id, actorUserId: actorId }), { ok: false, reason: "not_found" });
+  assert.equal((await pagos.anularAbono({ organizationId: org1, orderId: pedido.id, paymentId: primero.id, actorUserId: actorId })).ok, true);
+  assert.equal((await pagos.anularAbono({ organizationId: org1, orderId: pedido.id, paymentId: primero.id, actorUserId: actorId })).ok, true);
+  assert.equal(await saldo(pedido.id), 6000);
+  const [anulado] = (await pagos.abonosDePedido(org1, pedido.id)).filter((a) => a.id === primero.id);
+  assert.ok(anulado.voidedAt, "el abono anulado queda en el historial");
+
+  // Aislamiento: otra organización no ve ni cobra el pedido.
+  assert.deepEqual(await abono(pedido.id, 100, org2), { ok: false, reason: "not_found" });
+  assert.equal((await pagos.abonosDePedido(org2, pedido.id)).length, 0);
+
+  // Cancelado: no se cobra.
+  const cancelado = await nuevo();
+  await servicio.confirmOrder({ organizationId: org1, orderId: cancelado.id, actorUserId: actorId });
+  await servicio.cancelOrder({ organizationId: org1, orderId: cancelado.id, actorUserId: actorId });
+  assert.deepEqual(await abono(cancelado.id, 1000), { ok: false, reason: "pedido_cancelado" });
+}
+
 function suitePanel() {
   const resultado = spawnSync(process.execPath, [
     "node_modules/vitest/vitest.mjs", "run", "--config", "tests/postgres/vitest.config.ts",
@@ -1251,7 +1325,7 @@ function suitePanel() {
   assert.equal(resultado.status, 0, `Vitest del panel: salida ${resultado.status}, señal ${resultado.signal}`);
 }
 
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, panel: suitePanel };
+const ejecutar = { cobro: suiteCobro, orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, panel: suitePanel };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

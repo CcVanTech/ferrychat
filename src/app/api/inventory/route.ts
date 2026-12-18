@@ -1,3 +1,5 @@
+import { sesionPuede } from "@/server/business";
+import { MENSAJE_SIN_PERMISO } from "@/lib/permisos";
 import { withAuth } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { getDb, schema } from "@/lib/db";
@@ -8,6 +10,7 @@ import { z } from "zod";
 import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
 import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
+import { familiaValida } from "@/server/orders/familias";
 import { createInventoryItem } from "@/server/orders/service";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +45,8 @@ const itemSchema = z.object({
   stock: z.number().int().min(0).max(2_000_000_000).default(0),
   minimumStock: z.number().int().min(0).max(2_000_000_000).default(0),
   categoryId: z.string().min(1).max(64).nullable().optional(),
+  familyId: z.string().min(1).max(64).nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
   // 081 (F3b) — apariencia opcional; la lista cerrada la valida `aparienciaInvalida`.
   icon: z.string().min(1).max(40).nullable().optional(),
   imageFit: z.string().min(1).max(20).optional(),
@@ -50,6 +55,7 @@ const itemSchema = z.object({
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  if (!(await sesionPuede(session, "inventario"))) return apiError(403, "forbidden", MENSAJE_SIN_PERMISO);
   const parsed = await parseBody(request, itemSchema);
   if (!parsed.ok) return parsed.response;
   const apariencia = aparienciaInvalida(parsed.data);
@@ -59,6 +65,9 @@ export const POST = withAuth(async (session, request: Request) => {
   });
   if (categoria === "categoria_invalida") return apiError(422, "categoria_invalida", "La categoría no existe");
   if (categoria === "categoria_inactiva") return apiError(422, "categoria_inactiva", "La categoría está desactivada");
+  if (!(await familiaValida(session.organizationId, parsed.data.familyId))) {
+    return apiError(422, "familia_invalida", "La familia no existe");
+  }
   let item: { id: string } | null;
   try {
     item = await createInventoryItem({ ...parsed.data, organizationId: session.organizationId });

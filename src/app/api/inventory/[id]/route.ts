@@ -1,7 +1,10 @@
+import { sesionPuede } from "@/server/business";
+import { MENSAJE_SIN_PERMISO } from "@/lib/permisos";
 import { withAuth, apiError, parseBody } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
 import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventario-apariencia";
+import { familiaValida } from "@/server/orders/familias";
 import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { SkuDuplicadoError, deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
@@ -13,6 +16,9 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const parsed = await parseBody(request, articuloPatchSchema);
   if (!parsed.ok) return parsed.response;
+  const d = parsed.data;
+  const tocaPrecios = [d.priceMinor, d.taxRateBps, d.minimumStock, d.name, d.sku].some((x) => x !== undefined);
+  if (tocaPrecios && !(await sesionPuede(session, "inventario"))) return apiError(403, "forbidden", MENSAJE_SIN_PERMISO);
   // Después de validar: el 403 solo aparece por lo que de verdad intenta, y un PATCH mixto se rechaza entero.
   const rechazo = rechazoDePatch(session.role, parsed.data);
   if (rechazo) return apiError(403, "forbidden", rechazo);
@@ -24,6 +30,9 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   });
   if (categoria === "categoria_invalida") return apiError(422, "categoria_invalida", "La categoría no existe");
   if (categoria === "categoria_inactiva") return apiError(422, "categoria_inactiva", "La categoría está desactivada");
+  if (!(await familiaValida(session.organizationId, parsed.data.familyId))) {
+    return apiError(422, "familia_invalida", "La familia no existe");
+  }
   let item;
   try {
     item = await updateInventoryItem({

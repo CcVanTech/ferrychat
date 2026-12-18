@@ -419,7 +419,7 @@ function EditDialog({
             />
             <span>
               El agente no le responde
-              <span className="block text-[11px] text-text-3">
+              <span className="block text-xs text-text-3">
                 Sus mensajes llegan a la Bandeja y los atiendes tú.
               </span>
             </span>
