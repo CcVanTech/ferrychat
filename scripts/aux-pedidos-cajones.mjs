@@ -285,6 +285,21 @@ async function abrirDetalle(page, base, id) {
   return cajon;
 }
 
+const guardarCambios = (cajon) => boton(cajon, "Guardar cambios");
+const sinGuardar = (cajon) => cajon.getByRole("status").filter({ hasText: /^Cambios sin guardar$/ });
+const franjaRecuperar = (cajon) => status(cajon, /Hay cambios sin guardar de esta sesión/);
+const claveCopia = (id) => `ferrychat:pedido-borrador:${id}`;
+
+/** Pulsa «Guardar cambios» y espera la respuesta del PATCH del pedido (una sola petición con todo lo editado). */
+async function guardarYEsperar(page, cajon, url) {
+  const [r] = await Promise.all([
+    page.waitForResponse((x) => x.url() === url && x.request().method() === "PATCH"),
+    guardarCambios(cajon).click(),
+  ]);
+  assert(r.ok(), await r.text());
+  await sinGuardar(cajon).waitFor({ state: "detached" });
+}
+
 async function cantidadGuardada(detalle, id, a, n) {
   const datos = await detalle(id);
   assert.equal(datos?.lines?.find((linea) => linea.inventoryItemId === a.id)?.quantity, n, `Cantidad persistida de ${a.name}`);
@@ -447,18 +462,39 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
     await cantidadEnChip(cajon, a, 2);
     await cantidadEnChip(cajon, b, 2);
     await probarCabeceraYFoco(cajon, a, ok);
+    // Edición local: la cantidad cambia al instante y NO se envía nada al servidor.
+    const parches = [];
+    const verParche = (r) => { if (r.url() === url && r.method() === "PATCH") parches.push(r.postData()); };
+    page.on("request", verParche);
     await chip(cajon, a).click();
-    // Llegar al valor por la UI y verificar la respuesta y luego la persistencia real.
-    const [r] = await Promise.all([
-      page.waitForResponse((r) => r.url() === url && r.request().method() === "PATCH"),
-      campo(cajon, a).press("ArrowUp"),
-    ]);
-    assert(r.ok(), await r.text());
+    await campo(cajon, a).press("ArrowUp");
     await cantidadEnChip(cajon, a, 3);
+    await sinGuardar(cajon).waitFor();
+    await page.clock.fastForward(1000); // vence el debounce (400 ms) de la copia local
+    page.off("request", verParche);
+    assert.deepEqual(parches, [], "Cambiar una cantidad no debe hacer PATCH");
+    await cantidadGuardada(detalle, id, a, 2);
+    await page.waitForFunction((k) => localStorage.getItem(k) !== null, claveCopia(id));
+
+    // SIN guardar: al recargar aparece la franja y «Recuperar» restaura la cantidad (el servidor sigue en 2).
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await vistaActiva(cajon, "lista");
+    await cantidadEnChip(cajon, a, 2);
+    await franjaRecuperar(cajon).waitFor();
+    await boton(franjaRecuperar(cajon), "Recuperar").click();
+    await cantidadEnChip(cajon, a, 3);
+    await franjaRecuperar(cajon).waitFor({ state: "detached" });
+    await sinGuardar(cajon).waitFor();
+    await cantidadGuardada(detalle, id, a, 2);
+
+    // «Guardar cambios»: un solo PATCH; después la cantidad vive tras recargar y la copia local desaparece.
+    await guardarYEsperar(page, cajon, url);
     await cantidadGuardada(detalle, id, a, 3);
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), claveCopia(id)), null, "Guardar borra la copia local");
     await page.reload({ waitUntil: "domcontentloaded" });
     await vistaActiva(cajon, "lista");
     await cantidadEnChip(cajon, a, 3);
+    assert.equal(await franjaRecuperar(cajon).count(), 0, "Sin cambios pendientes no hay franja de recuperación");
     assert.equal(await articulos(cajon).locator("img").count(), 0);
     assert.deepEqual(fotos, [], "Abrir/recargar el detalle en Lista no debe pedir la foto");
   } finally {
@@ -472,7 +508,7 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
   await casilla(cajon, b).click();
   await quitarYDeshacer(cajon, ordenDetalle, `Quitado: ${b.name}`, ordenDetalle.filter((x) => x !== b));
   await cantidadGuardada(detalle, id, b, 2);
-  ok("082 Detalle: cantidad persistida tras recargar; Lista sin foto; quitar y deshacer preserva el orden", true);
+  ok("082 Detalle: cantidad persistida al guardar y recuperable sin guardar; Lista sin foto; quitar y deshacer (local) preserva el orden", true);
 
   // Esperar el catálogo inicial; cambiarlo fuera del cajón mediante las API de Inventario.
   await abrirCatalogo(page, cajon);
@@ -508,7 +544,24 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
   await vistas(cajon).lista.click();
   if ((await revisar.getAttribute("aria-expanded")) === "false") await revisar.click();
 
-  // Una única respuesta 422 sintética, solo para el PATCH con renglones de este pedido.
+  // «Actualizar» ahora es local: acota a 1 por el stock y toma el precio nuevo SIN enviar nada.
+  const parchesActualizar = [];
+  const verActualizar = (r) => { if (r.url() === url && r.method() === "PATCH") parchesActualizar.push(r.method()); };
+  page.on("request", verActualizar);
+  await actualizar.press("Enter");
+  await revisar.waitFor({ state: "detached" });
+  for (const control of [pie, punto, actualizar, cambioStock, cambioPrecio]) {
+    assert.equal(await control.count(), 0, "Todos los indicadores deben desaparecer tras aplicar los cambios");
+  }
+  await cantidadEnChip(cajon, a, 1);
+  await sinGuardar(cajon).waitFor();
+  const total = cajon.getByText("Total estimado", { exact: true }).locator("xpath=..");
+  await total.getByText(/79[.,]00/).waitFor();
+  page.off("request", verActualizar);
+  assert.deepEqual(parchesActualizar, [], "«Actualizar» no debe hacer PATCH");
+  await cantidadGuardada(detalle, id, a, 3);
+
+  // Una única respuesta 422 sintética al GUARDAR: se muestra el error y se conservan los cambios locales.
   let liberarFallo;
   const falloPendiente = new Promise((resolver) => { liberarFallo = resolver; });
   const fallarLineas = async (route) => {
@@ -522,35 +575,31 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
   try {
     await Promise.all([
       page.waitForRequest((r) => r.url() === url && r.method() === "PATCH"),
-      actualizar.press("Enter"),
+      guardarCambios(cajon).click(),
     ]);
-    assert(await actualizar.isDisabled() && await chip(cajon, a).isDisabled() && await casilla(cajon, a).isDisabled(),
+    assert(await chip(cajon, a).isDisabled() && await casilla(cajon, a).isDisabled(),
       "Los controles se deben bloquear mientras se guarda el pedido");
     liberarFallo();
     await alerta.waitFor();
-    for (const control of [revisar, pie, punto, cambioStock, cambioPrecio, actualizar]) await control.waitFor();
-    await cantidadEnChip(cajon, a, 3);
+    await cantidadEnChip(cajon, a, 1);
+    await sinGuardar(cajon).waitFor();
+    await total.getByText(/79[.,]00/).waitFor();
     await cantidadGuardada(detalle, id, a, 3);
   } finally {
     liberarFallo();
     await page.unroute(url, fallarLineas);
   }
 
-  // Reintentar desde el pie; una selección simultánea no forma parte de la actualización.
+  // Reintentar: una selección simultánea no forma parte del guardado.
   await casilla(cajon, b).click();
-  await boton(pie, /^Actualizar(?:\b|$)/).click();
-  await revisar.waitFor({ state: "detached" });
-  for (const control of [pie, punto, actualizar, cambioStock, cambioPrecio]) {
-    assert.equal(await control.count(), 0, "Todos los indicadores deben desaparecer tras aplicar los cambios");
-  }
+  await guardarYEsperar(page, cajon, url);
   await casilla(cajon, b, true).waitFor();
   await cantidadEnChip(cajon, a, 1);
   await cantidadGuardada(detalle, id, a, 1);
-  const total = cajon.getByText("Total estimado", { exact: true }).locator("xpath=..");
   await total.getByText(/79[.,]00/).waitFor();
-  ok("082 H Detalle: dos avisos, bloqueo en vuelo, error 422 preserva indicadores y Actualizar deja 79.00", true);
+  ok("082 H Detalle: dos avisos, «Actualizar» local, error 422 al guardar conserva los cambios y reintentar deja 79.00", true);
 
-  // Un 409 al editar cantidad: volver al valor persistido, sin perder la selección.
+  // Un 409 al guardar: el cambio local se conserva (no se revierte), con selección y vista intactas.
   const rechazar = (route) => route.request().method() !== "PATCH"
     ? route.fallback()
     : route.fulfill({ status: 409, json: { error: { code: "invalid_state" } } });
@@ -558,17 +607,20 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
   try {
     await chip(cajon, b).click();
     await campo(cajon, b).press("ArrowUp");
+    await cantidadEnChip(cajon, b, 3);
+    await guardarCambios(cajon).click();
     await cajon.getByRole("alert").filter({ hasText: "El pedido es de solo lectura en este estado." }).waitFor();
-    await cantidadEnChip(cajon, b, 2);
-    const editorB = campo(cajon, b);
-    if (await editorB.isVisible()) assert.equal(await editorB.inputValue(), "2", "El campo visible tampoco conserva el cambio rechazado");
+    await cantidadEnChip(cajon, b, 3);
+    await sinGuardar(cajon).waitFor();
     await casilla(cajon, b, true).waitFor();
     await vistaActiva(cajon, "lista");
     await cantidadGuardada(detalle, id, b, 2);
-    ok("082 I2 Detalle: 409 revierte la cantidad y conserva selección y vista", true);
+    ok("082 I2 Detalle: 409 al guardar conserva el cambio local, la selección y la vista", true);
   } finally {
     await page.unroute(url, rechazar);
   }
+  await guardarYEsperar(page, cajon, url);
+  await cantidadGuardada(detalle, id, b, 3);
 
   await cambiarExistencia(api, a, -1, `082-${run}-stock-cero`);
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -594,6 +646,8 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
     await motivo.waitFor();
   }
   await ordenVisible(cajon, [a]);
+  assert.equal((await detalle(id)).lines.length, 6, "Quitar es local: el servidor conserva los 6 artículos hasta guardar");
+  await guardarYEsperar(page, cajon, url);
   assert.equal((await detalle(id)).lines.length, 1);
 }
 

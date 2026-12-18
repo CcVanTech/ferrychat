@@ -147,6 +147,22 @@ produce salida 1. El resultado de J1 no sustituye ni da por pasado J3.
 | A0, K2b | En el detalle, el chip de estado («Borrador») está junto al folio y fuera de su título; «Estado del pedido» comparte el contenedor con scroll de «Artículos» (no es fijo, sin borde inferior) y solo «Artículos» es `sticky`. Al abrir el editor de cantidad con clic, el campo y su píldora no tienen `box-shadow` (sin anillo); tras Esc sigue sin anillo. |
 | L | Con selección y avisos simultáneos se mide la fila compacta y el desborde en viewports de 360, 375, 420 y 460 px. En 375 px, la última casilla resulta tocable por encima de la barra y la franja; la barra no se desplaza con el cuerpo. Se aplica `data-theme` claro/oscuro a la UI real. Opcional: `E2E_PEDIDOS_CAPTURAS=/ruta/temporal` escribe dos PNG en 375 px. |
 
+> **Edición local del borrador (enmienda a H–I).** En el detalle de un
+> borrador un cambio de cantidad, «Quitar»/«Deshacer» y el resultado de «Listo»
+> **no hacen `PATCH`**: cambian la copia local, recalculan el total al instante
+> y activan «Cambios sin guardar» + «Guardar cambios». Un solo `PATCH` sale al
+> guardar, confirmar o «Guardar y preparar»; si el servidor lo rechaza (422/409)
+> se muestra el error y se conservan los cambios locales. Pendiente de adaptar
+> en `scripts/aux-pedidos-cajones.mjs` (ya adaptado): sin guardar no hay
+> `PATCH` y, tras recargar, la franja «Hay cambios sin guardar de esta
+> sesión» con «Recuperar» restaura la cantidad; «Guardar cambios» persiste y
+> borra la copia; «Actualizar» es local; el 422/409 simulado ocurre **al
+> guardar** y conserva los cambios locales; quitar es local hasta guardar.
+> Casos nuevos aún sin cubrir en el arnés: (1) «Descartar» de la franja; (2) «Volver a la lista» con cambios abre
+> «¿Salir sin guardar?»; (3) Confirmar con cambios guarda y confirma en ese
+> orden y, si el guardado falla, no confirma; (4) si `updatedAt` cambió, la
+> franja añade «El pedido cambió desde entonces».
+
 Los localizadores usan los roles del spec y los textos actuales. Puntos de
 integración si cambia el marcado: `abrirCatalogo()` acepta un disparador
 «Agregar»/«Buscar en catálogo», pero el diálogo de búsqueda se sigue llamando

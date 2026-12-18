@@ -124,6 +124,24 @@ nombre accesible (en español).
   local; en el detalle de un borrador, el `PATCH` actual del renglón con sus
   mismos errores (ver H).
 
+> **Enmienda — edición local del borrador.** En un pedido en **borrador** del
+> detalle, las ediciones (cantidades, quitar/deshacer, «Listo» del catálogo,
+> tipo de entrega, dirección y nota) viven en estado local del cajón y **no
+> viajan al servidor** hasta «Guardar cambios» (un solo `PATCH` con todo lo
+> editado), «Confirmar pedido» o «Guardar y preparar» (que guardan primero y,
+> solo si salió bien, ejecutan la acción). Esto reemplaza lo dicho en D3, F2,
+> I2 e I4 sobre el `PATCH` por cambio y la reversión al valor persistido:
+> si el servidor rechaza el guardado, se muestra el error y **se conservan los
+> cambios locales**. Junto a «Guardar cambios» aparece «Cambios sin guardar».
+> «Volver a la lista» con cambios pregunta «¿Salir sin guardar?» (Guardar
+> ahora / Salir / Volver). Las ediciones se copian a `localStorage`
+> (`ferrychat:pedido-borrador:{id}`, debounce 400 ms, vence a los 7 días,
+> se borra al guardar, al descartar y al cerrar sesión); al reabrir el pedido
+> una franja ofrece «Recuperar» o «Descartar» y avisa «El pedido cambió desde
+> entonces» si `updatedAt` difiere (y recalcula los avisos de stock/precio).
+> Lógica pura en `src/lib/borrador-pedido-local.ts`, probada en
+> `tests/unit/borrador-pedido-local.test.ts`.
+
 ### E. Selección y «Quitar»
 
 - E1. La casilla es un botón `aria-pressed` con nombre «Seleccionar
