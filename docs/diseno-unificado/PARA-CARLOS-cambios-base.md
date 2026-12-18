@@ -24,3 +24,5 @@ Los nombres son tentativos; los definitivos irán en las migraciones.
 | Laboratorio | `bulk_message` y `bulk_message_recipient` (nuevas) | título, texto, plantilla, simulado; por cliente: modo (texto_libre / plantilla / omitido) y texto ya personalizado | Historial de envíos masivos. En esta versión SIEMPRE simulado: no se llama a Meta |
 
 Todo nuevo lleva `organization_id` y pasa por `scoped()`, como el resto de tu código.
+
+Laboratorio: decisión de Christian (2026-12-17): lo puede usar cualquier Miembro, sin permiso aparte en Ajustes › Usuarios y permisos.

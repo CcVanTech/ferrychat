@@ -55,7 +55,7 @@ Base común: `AGENTE` off por defecto (UI del agente oculta, sin borrar código)
 - **SIMULADO:** el botón «Enviar» solo registra el envío y el texto ya personalizado de cada cliente (historial). **No llama a Meta**; el envío real queda pendiente de que Christian y Carlos lo activen.
 - **Decisiones:** (a) este es el «Laboratorio» del menú «Más»; el de Carlos (`/lab`, pruebas del agente de IA) pasa a «Agente › Pruebas» y sigue oculto tras `AGENTE`, sin borrar código. (b) Fuera de 24 h sin plantilla elegida el cliente queda «omitido» (no recibiría nada). (c) La ventana se calcula con el último mensaje entrante de sus conversaciones de WhatsApp.
 - **Base de datos (migración 0048):** tablas `contact_segment`, `bulk_message`, `bulk_message_recipient`; columna `contact.segment_id` (FK, al borrar el segmento queda NULL; no se borra ningún cliente).
-- **Sin permiso especial:** cualquier miembro puede usarlo (decisión abierta si debe ser permiso del Miembro, como Anular abonos).
+- **Permisos (decidido por Christian):** cualquier Miembro puede usar el Laboratorio, sin permiso aparte.
 - **No probado:** envío real por WhatsApp (no existe aún), plantillas reales sincronizadas con Meta, y clientes de Instagram/Messenger/TikTok (la lista usa la ventana de WhatsApp).
 
 ## Permisos del Miembro (aplicados en el servidor)
