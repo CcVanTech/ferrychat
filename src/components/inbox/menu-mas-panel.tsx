@@ -64,7 +64,14 @@ export function MenuMasPanel({ acciones, alcance }: {
   }
 
   return (
-    <div ref={raiz} className="relative">
+    <div
+      ref={raiz}
+      className="relative"
+      // Dentro de un diálogo (084: catálogo), Esc con el menú abierto cierra solo el menú: no sube al diálogo.
+      onKeyDown={(e) => {
+        if (abierto && e.key === "Escape") { e.stopPropagation(); e.preventDefault(); setAbierto(false); boton.current?.focus(); }
+      }}
+    >
       <Tooltip texto="Más acciones" oculto={abierto}>
         {(d) => (
           <button

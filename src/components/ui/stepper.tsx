@@ -104,7 +104,7 @@ export function Stepper({
           role="group"
           aria-label={`Cantidad: ${etiqueta}`}
           data-anillo={anillo}
-          className="inline-flex h-9 items-center rounded-full border border-input bg-background data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring"
+          className="inline-flex h-9 items-center rounded-full border border-input bg-background [.w-full>&]:w-full data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring"
         >
           <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (
@@ -138,7 +138,7 @@ export function Stepper({
               else if (e.key === "ArrowUp") { e.preventDefault(); aplicar(valor + 1); }
               else if (e.key === "ArrowDown") { e.preventDefault(); aplicar(valor - 1); }
             }}
-            className="h-[34px] w-14 min-w-0 rounded-none border-0 bg-transparent p-0 text-center text-[15px] font-bold tabular-nums text-foreground selection:bg-brand-soft outline-none focus-visible:outline-none disabled:opacity-50"
+            className="h-[34px] w-14 min-w-0 [.w-full_&]:w-auto [.w-full_&]:flex-1 rounded-none border-0 bg-transparent p-0 text-center text-[15px] font-bold tabular-nums text-foreground selection:bg-brand-soft outline-none focus-visible:outline-none disabled:opacity-50"
           />
           <Tooltip texto={etiquetaMas ?? `Agregar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (
