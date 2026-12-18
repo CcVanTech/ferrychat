@@ -22,11 +22,11 @@ import {
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
-import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
+import { CatalogoPedido } from "./catalogo-articulos";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
-  AREA_44, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
+  AREA_44, SIN_ELEVACION, ChipEstadoPedido, ControlTipoEntrega, EstadoPedidoCabecera, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
 } from "./panel-pedidos-partes";
 
 type OrderDto = {
@@ -419,7 +419,8 @@ export function PanelPedidosDetalle({
         <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
         {origen === "historial" ? "Volver al historial" : "Volver a la lista"}
       </button>
-      <h3 ref={encabezadoRef} tabIndex={-1} className="px-2 font-mono text-base font-semibold tracking-tight text-foreground focus:outline-none">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2">
+      <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-0 font-mono text-base font-semibold tracking-tight text-foreground outline-none focus:outline-none focus-visible:outline-none">
         <button
           type="button"
           onClick={() => void copiarFolio()}
@@ -432,6 +433,8 @@ export function PanelPedidosDetalle({
         </button>
         <span role="status" className="sr-only">{folioCopiado ? "Folio copiado" : ""}</span>
       </h3>
+      {estado && <EstadoPedidoCabecera status={estado} className="ml-auto" />}
+      </div>
     </div>
   );
 
@@ -469,18 +472,18 @@ export function PanelPedidosDetalle({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Cabecera y pista quedan fijas arriba, el medio se desplaza y el pie
           (Total + acción) queda fijo abajo, como en la maqueta. */}
-      <div className="shrink-0">
-        {cabecera}
-        <section aria-labelledby="ped-estado" className="border-b px-4 pb-6 pt-4">
+      <div className="shrink-0">{cabecera}</div>
+      {/* Sin relleno arriba en el scroll: el encabezado `sticky` de «Artículos» se pega a la cabecera
+          fija (top 0 es el borde del contenedor, no su contenido). El aire de arriba lo da la pista.
+          Pista → «Artículos»: 16 px − 12 px (margen negativo) = 4 px de caja, ≈19 px hasta el título. */}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+        <section aria-labelledby="ped-estado" className="-mb-3 pt-3">
           <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
           {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
           {estado === "cancelado"
             ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
             : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
-      </div>
-      {/* Maqueta: ≈24 px bajo la pista + ≈32 px antes de «Artículos» (≈60 visuales). */}
-      <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
 
         {vistaDeArticulos(estado) === "tarjetas" ? (
@@ -490,9 +493,7 @@ export function PanelPedidosDetalle({
             avisos={avisos} onActualizarTodo={() => void actualizarTodos()}
             onAgregar={() => void abrirCatalogo()} agregarDeshabilitado={deshabilitado}
             vacio={<p className="text-sm text-text-3">Sin artículos en el pedido.</p>}
-          >
-            <div className="mt-2 text-center"><EnlaceInventario /></div>
-          </RenglonesPedido>
+          />
         ) : (
         <section aria-labelledby="ped-art">
           <div className="flex items-center justify-between">
@@ -584,7 +585,7 @@ export function PanelPedidosDetalle({
                   <p className="text-xs text-text-3">Se registra el cambio en la conversación.</p>
                 )}
                 {errorEdicion && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>}
-                <Button variant={esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? "outline" : "default"} className="h-11" disabled={!puedeGuardar || guardandoYPreparando} onClick={() => void guardarDireccionNota()}>
+                <Button variant={esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? "outline" : "default"} className={cn("h-11", SIN_ELEVACION)} disabled={!puedeGuardar || guardandoYPreparando} onClick={() => void guardarDireccionNota()}>
                   {ocupado && accionEnCurso === null ? "Guardando…" : "Guardar cambios"}
                 </Button>
               </>
@@ -630,11 +631,11 @@ export function PanelPedidosDetalle({
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
             {esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
-              <Button className="h-11 px-5" disabled={deshabilitado || !puedeGuardar || guardandoYPreparando} onClick={() => void guardarYPreparar()}>
+              <Button className={cn("h-11 px-5", SIN_ELEVACION)} disabled={deshabilitado || !puedeGuardar || guardandoYPreparando} onClick={() => void guardarYPreparar()}>
                 {guardandoYPreparando ? ETIQUETA_GUARDANDO_Y_PREPARANDO : ETIQUETA_GUARDAR_Y_PREPARAR}
               </Button>
             ) : (
-              <Button className="h-11 px-5" disabled={deshabilitado} onClick={() => void ejecutar(acciones.primaria)}>
+              <Button className={cn("h-11 px-5", SIN_ELEVACION)} disabled={deshabilitado} onClick={() => void ejecutar(acciones.primaria)}>
                 {acciones.primaria === "reabrir" && <RotateCcw className="h-4 w-4" aria-hidden />}
                 {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
               </Button>

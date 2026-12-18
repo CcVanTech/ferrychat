@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, LayoutGrid, List, Search, X } from "lucide-react";
+import { Check, LayoutGrid, List, Plus, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,13 +60,15 @@ function ControlArticulo({ articulo, cantidad, onCantidad }: {
   }
   if (control === "agregar") {
     return (
-      <Button className={cn("h-9 w-full", AREA)} aria-label={`Agregar ${articulo.name}`} onClick={() => onCantidad(1)}>
-        Agregar
+      <Button variant="outline"
+        className={cn("h-9 w-full gap-1.5 rounded-full border-primary bg-transparent font-semibold text-brand-ink hover:bg-brand-soft hover:text-brand-ink", AREA)}
+        aria-label={`Agregar ${articulo.name}`} onClick={() => onCantidad(1)}>
+        <Plus className="h-4 w-4" aria-hidden /> Agregar
       </Button>
     );
   }
   return (
-    <Stepper valor={cantidad} min={0} max={Math.max(topeDeStock(articulo.stock), 1)}
+    <Stepper className="w-full" valor={cantidad} min={0} max={Math.max(topeDeStock(articulo.stock), 1)}
       etiqueta={`Cantidad de ${articulo.name}`} onCambio={onCantidad} />
   );
 }

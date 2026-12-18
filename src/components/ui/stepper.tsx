@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "./tooltip";
 
@@ -19,11 +19,29 @@ export function leerEntero(texto: string): number | null {
   return Number(t);
 }
 
-const BOTON =
-  "relative grid h-9 w-9 shrink-0 place-items-center rounded-full border border-input bg-background text-foreground before:absolute before:-inset-1.5 before:content-[''] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+/** Botón circular sin borde dentro de la píldora: el hover pinta un círculo, no un rectángulo. 32 px visibles, 44 de área táctil. */
+const BOTON_REDONDO =
+  "relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-transparent transition-colors before:absolute before:-inset-1.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
+
+/**
+ * 082 — Un campo de texto siempre cumple `:focus-visible`, también al hacer clic: el anillo
+ * azul aparecía al tocarlo con el ratón. Se muestra solo si lo último que hizo la persona fue
+ * teclear (Tab, flechas…); con ratón o toque basta el cursor y el número seleccionado.
+ */
+let ultimaEntrada: "teclado" | "puntero" = "teclado";
+let escuchando = false;
+function vigilarEntrada() {
+  if (escuchando || typeof document === "undefined") return;
+  escuchando = true;
+  document.addEventListener("pointerdown", () => { ultimaEntrada = "puntero"; }, true);
+  document.addEventListener("keydown", () => { ultimaEntrada = "teclado"; }, true);
+}
+
+// Desde que carga el módulo, para no perder el clic que abre el editor antes de que exista el campo.
+vigilarEntrada();
 
 const BOTON_COMPACTO =
-  "relative grid h-[30px] w-8 shrink-0 place-items-center bg-transparent text-foreground first:rounded-l-full last:rounded-r-full before:absolute before:-inset-x-1.5 before:-inset-y-2 before:content-[''] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35";
+  "relative mx-0.5 grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full bg-transparent text-foreground transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
 
 /**
  * «− N +» con tope. Los botones miden 36 px visibles con área táctil de 48 (44 con el zoom 0.93).
@@ -56,6 +74,7 @@ export function Stepper({
   const campo = useRef<HTMLInputElement>(null);
   /** Esc descarta lo escrito: el blur que le sigue no debe confirmarlo (y el cajón, que escucha Esc en `document`, no debe cerrarse). */
   const descartar = useRef(false);
+  const [anillo, setAnillo] = useState(false);
   const [borrador, setBorrador] = useState(String(valor));
   useEffect(() => setBorrador(String(valor)), [valor]);
 
@@ -84,7 +103,8 @@ export function Stepper({
         <div
           role="group"
           aria-label={`Cantidad: ${etiqueta}`}
-          className="inline-flex h-8 items-center rounded-full border border-input bg-background focus-within:border-ring"
+          data-anillo={anillo}
+          className="inline-flex h-8 items-center rounded-full border border-input bg-background data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring"
         >
           <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (
@@ -109,16 +129,16 @@ export function Stepper({
             value={borrador}
             disabled={deshabilitado}
             maxLength={4}
-            onFocus={(e) => e.currentTarget.select()}
+            onFocus={(e) => { setAnillo(ultimaEntrada === "teclado"); e.currentTarget.select(); }}
             onChange={(e) => setBorrador(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            onBlur={() => { if (descartar.current) descartar.current = false; else confirmar(); }}
+            onBlur={() => { setAnillo(false); if (descartar.current) descartar.current = false; else confirmar(); }}
             onKeyDown={(e) => {
               if (e.key === "Enter") { e.preventDefault(); confirmar(); }
               else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); descartar.current = true; setBorrador(String(valor)); e.currentTarget.blur(); }
               else if (e.key === "ArrowUp") { e.preventDefault(); aplicar(valor + 1); }
               else if (e.key === "ArrowDown") { e.preventDefault(); aplicar(valor - 1); }
             }}
-            className="h-[30px] w-9 min-w-0 rounded-none border-x border-border bg-transparent p-0 text-center text-[13.5px] font-bold tabular-nums text-foreground selection:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
+            className="h-[30px] w-9 min-w-0 rounded-none border-0 bg-transparent p-0 text-center text-[13.5px] font-bold tabular-nums text-foreground selection:bg-brand-soft outline-none focus-visible:outline-none disabled:opacity-50"
           />
           <Tooltip texto={etiquetaMas ?? `Agregar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (
@@ -139,20 +159,24 @@ export function Stepper({
     );
   }
 
+  /** Con mínimo 0, el «−» de la cantidad 1 quita el artículo del pedido: se dibuja como papelera. */
+  const quita = min === 0 && valor === 1;
+  const textoMenos = etiquetaMenos ?? (quita ? `Quitar del pedido: ${etiqueta}` : `Quitar uno: ${etiqueta}`);
+
   return (
     <div className={cn("inline-flex flex-col items-start gap-1", className)}>
-      <div className="inline-flex items-center gap-2">
-        <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
+      <div className="inline-flex h-9 w-full items-center justify-between rounded-full border border-primary bg-transparent px-0.5">
+        <Tooltip texto={textoMenos} alinear="inicio">
           {(d) => (
             <button
               type="button"
-              className={BOTON}
-              aria-label={etiquetaMenos ?? `Quitar uno: ${etiqueta}`}
+              className={cn(BOTON_REDONDO, quita ? "text-danger-text hover:bg-danger-soft" : "text-brand-ink hover:bg-brand-soft")}
+              aria-label={textoMenos}
               aria-describedby={d}
               disabled={deshabilitado || enPiso}
               onClick={() => onCambio(acotar(valor - 1, min, max))}
             >
-              <Minus className="h-4 w-4" aria-hidden />
+              {quita ? <Trash2 className="h-4 w-4" aria-hidden /> : <Minus className="h-4 w-4" aria-hidden />}
             </button>
           )}
         </Tooltip>
@@ -167,13 +191,13 @@ export function Stepper({
           onChange={(e) => setBorrador(e.target.value)}
           onBlur={confirmar}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); confirmar(); } }}
-          className="h-11 w-[52px] rounded-full border border-input bg-background text-center text-sm font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="h-8 w-12 min-w-0 rounded-full border-0 bg-transparent p-0 text-center text-sm font-bold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         />
         <Tooltip texto={etiquetaMas ?? `Agregar uno: ${etiqueta}`} alinear="inicio">
           {(d) => (
             <button
               type="button"
-              className={BOTON}
+              className={cn(BOTON_REDONDO, "text-brand-ink hover:bg-brand-soft")}
               aria-label={etiquetaMas ?? `Agregar uno: ${etiqueta}`}
               aria-describedby={d}
               disabled={deshabilitado || enTope}

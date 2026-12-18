@@ -15,7 +15,7 @@ import {
   type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon,
 } from "@/lib/pedidos-catalogo";
 import { quitarSeleccionados, restaurarQuitados, textoQuitado, type RenglonQuitado } from "@/lib/pedidos-renglones";
-import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
+import { AREA_44, SIN_ELEVACION, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
 import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 
@@ -183,10 +183,10 @@ export function PanelPedidosNuevo({
         </Tooltip>
         <h3 className="text-sm font-bold tracking-tight">Nuevo pedido</h3>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
         {mensaje && <p role="status" className="break-words text-xs text-text-2">{mensaje}</p>}
         <RenglonesPedido
-          idTitulo="nuevo-articulos" filas={filas} dinero={dinero} vista={vista} onVista={setVista}
+          idTitulo="nuevo-articulos" className="pt-2" filas={filas} dinero={dinero} vista={vista} onVista={setVista}
           seleccion={sel} onAlternar={alternar} onCantidad={cambiar} deshabilitado={guardando}
           avisos={avisos} onActualizarTodo={actualizarTodos}
           onAgregar={() => void abrirCatalogo()} agregarDeshabilitado={catalogoVacio || guardando}
@@ -200,9 +200,7 @@ export function PanelPedidosNuevo({
               ) : <p>Aún no hay artículos en el pedido.</p>}
             </div>
           )}
-        >
-          {!catalogoVacio && <div className="mt-2 text-center"><EnlaceInventario /></div>}
-        </RenglonesPedido>
+        />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
@@ -232,7 +230,7 @@ export function PanelPedidosNuevo({
             <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
             <p className="truncate text-xs text-text-3">{lineas.length === 0 ? "Sin artículos" : metaDeLineas(lineas)}</p>
           </div>
-          <Button type="submit" className="h-11 shrink-0 px-5" disabled={guardando || lineas.length === 0}>{guardando ? "Creando…" : "Crear borrador"}</Button>
+          <Button type="submit" className={cn("h-11 shrink-0 px-5", SIN_ELEVACION)} disabled={guardando || lineas.length === 0}>{guardando ? "Creando…" : "Crear borrador"}</Button>
         </div>
       </div>
       {catalogoAbierto && (

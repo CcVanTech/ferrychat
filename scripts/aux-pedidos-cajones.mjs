@@ -355,6 +355,64 @@ async function probarMovil(page, cajon, items, pie, revisar) {
   }
 }
 
+/** Chip de estado junto al folio, «Estado del pedido» dentro del scroll (sin divisor) y sin anillo al clic. */
+async function probarCabeceraYFoco(cajon, a, ok) {
+  const encabezado = cajon.getByRole("heading", { level: 3, name: /PED-/ });
+  const fila = encabezado.locator("xpath=..");
+  assert.equal(await fila.getByText("Borrador", { exact: true }).count(), 1, "El chip de estado va junto al folio");
+  assert.equal(await encabezado.getByText("Borrador", { exact: true }).count(), 0, "El chip no forma parte del título del folio");
+  const chipEstado = fila.getByText("Borrador", { exact: true });
+  assert.equal(await chipEstado.locator("svg").count(), 0, "El estado no lleva icono");
+  const [cajaFolio, cajaChip, cajaFila] = await Promise.all([encabezado, chipEstado, fila].map((l) => l.boundingBox()));
+  assert(cajaChip.x > cajaFolio.x + cajaFolio.width + 24, "El estado va al otro extremo, separado del folio");
+  assert(Math.abs((cajaChip.x + cajaChip.width) - (cajaFila.x + cajaFila.width)) <= 16, "El estado queda alineado a la derecha de la cabecera");
+  assert.notEqual(await chipEstado.evaluate((el) => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)", "El estado tiene color propio");
+  const geometria = await cajon.evaluate((raiz) => {
+    const desplazable = (el) => { for (let n = el; n; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n; return null; };
+    const estado = Array.from(raiz.querySelectorAll("section")).find((s) => s.getAttribute("aria-label") === "Estado del pedido" || s.querySelector("#ped-estado"));
+    const arts = Array.from(raiz.querySelectorAll("section")).find((s) => s.querySelector("#ped-art"));
+    const cabeza = arts.querySelector(".sticky");
+    return {
+      mismoScroll: !!estado && desplazable(estado) === desplazable(arts) && desplazable(estado) !== null,
+      divisor: estado ? getComputedStyle(estado).borderBottomWidth : "?",
+      relleno: estado ? getComputedStyle(desplazable(estado)).paddingTop : "?",
+      sticky: cabeza ? getComputedStyle(cabeza).position : "?",
+      estadoSticky: estado ? getComputedStyle(estado).position : "?",
+    };
+  });
+  assert(geometria.mismoScroll, "«Estado del pedido» debe desplazarse con el contenido");
+  assert.equal(geometria.divisor, "0px", "Sin divisor bajo «Estado del pedido»");
+  assert.equal(geometria.relleno, "0px", "El scroll no tiene relleno arriba: el encabezado fijo se pega sin hueco");
+  assert.equal(geometria.sticky, "sticky");
+  assert.notEqual(geometria.estadoSticky, "sticky");
+  // Hover: solo cambia el color; el botón no se levanta ni cambia de tamaño.
+  const pie = cajon.getByRole("region", { name: "Total y acción del pedido" });
+  for (const [nombre, control, propiedad] of [
+    ["acción primaria del pie", pie.getByRole("button").first(), "backgroundColor"],
+    ["Agregar", boton(cajon, "Buscar en catálogo"), "borderTopColor"],
+  ]) {
+    await cajon.page().mouse.move(5, 5);
+    await cajon.page().waitForTimeout(350);
+    const antes = { caja: await control.boundingBox(), color: await control.evaluate((el, p) => getComputedStyle(el)[p], propiedad) };
+    await control.hover();
+    await cajon.page().waitForTimeout(350);
+    const despues = { caja: await control.boundingBox(), color: await control.evaluate((el, p) => getComputedStyle(el)[p], propiedad) };
+    assert.deepEqual(despues.caja, antes.caja, `${nombre}: no se mueve ni cambia de tamaño al pasar el cursor`);
+    assert.notEqual(despues.color, antes.color, `${nombre}: al pasar el cursor cambia el color (${propiedad})`);
+  }
+  await cajon.page().mouse.move(5, 5);
+  await chip(cajon, a).click(); // clic con ratón: el campo recibe el foco por código
+  await foco(campo(cajon, a));
+  const anillo = await campo(cajon, a).evaluate((el) => ({
+    campo: getComputedStyle(el).boxShadow,
+    pildora: getComputedStyle(el.parentElement).boxShadow,
+  }));
+  assert(anillo.campo === "none" && anillo.pildora === "none", `Sin anillo al clic: ${JSON.stringify(anillo)}`);
+  await campo(cajon, a).press("Escape");
+  await chip(cajon, a).click();
+  ok("082 Detalle: chip de estado, estado dentro del scroll sin divisor y sin anillo al clic", true);
+}
+
 async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
   const [a, b] = items;
   const fotos = [];
@@ -373,6 +431,7 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
     await vistaActiva(cajon, "lista");
     await cantidadEnChip(cajon, a, 2);
     await cantidadEnChip(cajon, b, 2);
+    await probarCabeceraYFoco(cajon, a, ok);
     await chip(cajon, a).click();
     // Llegar al valor por la UI y verificar la respuesta y luego la persistencia real.
     const [r] = await Promise.all([

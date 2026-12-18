@@ -45,8 +45,24 @@ nombre accesible (en español).
 
 ### A. Encabezado «Artículos» y toggle de vista
 
-- A1. «Artículos» es un encabezado **fijo** (`sticky`) dentro del cuerpo con
-  scroll del cajón: al desplazar, sigue visible y contiene, de izquierda a
+- A0. **Cabecera del detalle**: el chip de estado del pedido va en la misma
+  fila que el folio pero en el **extremo derecho** (`ml-auto`), separado del
+  folio y fuera de su `h3`. Es **solo texto sobre un color propio de cada
+  estado, sin icono ni punto**, con tokens de `globals.css`: borrador neutro
+  (`subtle`/`text-2`), confirmado `info`, preparando `warning`, entregado
+  `success`, cancelado `danger` (tint + soft + text; legible en claro y
+  oscuro). «Nuevo pedido» no lleva chip (aún no hay estado). Las listas
+  siguen usando el chip con icono de siempre.
+- A0b. **Qué es fijo y qué se desplaza**: la cabecera (Volver + folio + chip)
+  queda fija arriba; «Estado del pedido» (la pista) va **dentro** del cuerpo
+  con scroll y se desplaza con el contenido. Entre «Estado del pedido» y
+  «Artículos» **no hay divisor** (ni línea ni borde): solo espacio, y poco:
+  de la pista al título ≈ 19 px (antes ≈ 39). El contenedor con scroll **no
+  tiene relleno superior** (lo pone cada bloque), para que el `sticky top-0`
+  se pegue justo bajo la cabecera fija sin hueco (medido: 0 px al desplazar;
+  antes 16 px). Igual en «Nuevo pedido» (8 px en reposo, 0 px al desplazar).
+- A1. «Artículos» es el **único bloque fijo** (`sticky`, top 0) dentro del
+  cuerpo con scroll del cajón: al desplazar, sigue visible y contiene, de izquierda a
   derecha, el título, el chip de avisos (solo si hay), el toggle de vista y el
   botón «Agregar» (abre el buscador de catálogo que ya existe).
 - A2. El toggle es un grupo (`role="group"`, nombre «Vista de la lista») con dos
@@ -213,6 +229,14 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
   su chip.
 - K2. Todos los controles tienen foco visible (anillo `ring` de los tokens) y
   nombre accesible con el nombre del artículo.
+- K2b. **Sin anillo al clic.** Con ratón o toque no aparece anillo ni borde
+  azul en el campo de cantidad (ni su píldora), en el contenedor del cajón ni
+  en el encabezado con foco programático (`tabIndex=-1`, `outline-none`); tras
+  Esc en el campo tampoco queda ninguno. Con **teclado** (Tab, flechas) el
+  campo sí muestra un único anillo en la píldora (no uno doble). Origen del
+  defecto: un `<input>` siempre cumple `:focus-visible`, así que el anillo
+  propio del campo y el borde `focus-within` de su píldora se dibujaban al
+  hacer clic; ahora el anillo depende de si la última entrada fue teclado.
 - K3. Espacio/Enter activan casilla, chip, toggle, «Quitar», «Deshacer»,
   «Actualizar». Esc en el campo numérico restaura (D2); Esc no cierra el cajón
   por estar en un campo de cantidad.
@@ -222,6 +246,16 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
 - K5. Contraste ≥ 4,5:1 del texto en ambos temas (cubierto por
   `tests/unit/contraste-temas.test.ts` si se agregan tokens; si no se agregan,
   basta usar los existentes).
+
+### I2. «Gestionar inventario»
+
+- I2a. «Gestionar inventario» ya **no** aparece suelto bajo la lista de
+  renglones en «Nuevo pedido» ni en el detalle. Vive en el menú ⋮ del panel del
+  contacto (Bandeja, con `PEDIDOS` activo), como enlace `menuitem` a
+  `/inventory`, después de «Ver todos los pedidos». En la pantalla `/orders`
+  (sin menú ⋮) no se ofrece: Inventario ya está en la navegación. El enlace
+  «Ir a Inventario» del estado de catálogo vacío se conserva (es la acción
+  principal de ese vacío).
 
 ### L. Tema y móvil
 
@@ -267,6 +301,7 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
 | Lógica pura | `src/lib/pedidos-renglones.ts` | Preferencia de vista, quitar/deshacer por índices |
 | Stepper | `src/components/ui/stepper.tsx` | Variante compacta, sin romper la firma |
 | «Nuevo pedido» | `src/components/inbox/panel-pedidos-nuevo.tsx` | Sustituye `ListaRenglones` + `AvisosCatalogo` + resumen del encabezado |
+| Menú ⋮ | `src/components/inbox/contact-panel.tsx` | Acción «Gestionar inventario» (`href=/inventory`) |
 | Detalle | `src/components/inbox/panel-pedidos-detalle.tsx` | Sustituye la lista de tarjetas y `AvisosCatalogo`; barra de selección y franja de avisos sobre su pie |
 | Avisos | `src/components/inbox/catalogo-articulos.tsx` | `AvisosCatalogo` queda; si nadie más lo usa, se retira |
 | Bandeja | `src/components/inbox/bandeja-pedido.tsx` | **No cambia** (`ListaRenglones`/`RenglonBandeja` son de la bandeja plegable) |
@@ -278,9 +313,7 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
 - **No se toca la maqueta** ni el otro prototipo
   (`docs/design/cajon-pedido-propuesta.html`): son referencia sin seguimiento.
 - **No se rediseña** la tabla de solo lectura del detalle, el catálogo («Buscar en catálogo»), el panel de la lista
-  de pedidos, la bandeja plegable ni la pestaña de Inventario. El menú ⋮ con
-  «Gestionar inventario» de la maqueta queda **fuera** de esta fase (otro
-  cambio).
+  de pedidos, la bandeja plegable ni la pestaña de Inventario.
 - **No hay selección entre pedidos ni acciones masivas** distintas de «Quitar».
 - **No se persiste la selección ni la vista en el servidor.**
 - **No hay animaciones obligatorias** ni gestos de deslizar.
@@ -349,5 +382,4 @@ romperse.
 
 ## Fuera de esta fase / pendiente
 
-- Menú ⋮ del contacto con «Gestionar inventario» (de la maqueta, nota 6).
 - Vistas Cómoda/Lista para el detalle de solo lectura (hoy conserva la tabla, J3).

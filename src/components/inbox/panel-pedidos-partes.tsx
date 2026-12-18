@@ -32,6 +32,13 @@ export type ArticuloPedidoDto = {
 export const AREA_44 = "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']";
 export const AREA_44_CUADRADO = "relative before:absolute before:-inset-1.5 before:content-['']";
 
+/**
+ * 082 — El `Button` compartido se levanta 1 px al pasar el cursor (`hover:-translate-y-px`,
+ * `ui/button.tsx` variantes default y outline). En el cajón de pedido solo debe cambiar el color:
+ * esta clase anula el desplazamiento (twMerge deja ganar a la última) sin tocar el componente.
+ */
+export const SIN_ELEVACION = "hover:translate-y-0";
+
 const ICONO_ESTADO: Record<EstadoPedido, typeof Check> = {
   borrador: FileText, confirmado: Check, preparando: Package, entregado: CheckCheck, cancelado: Ban,
 };
@@ -57,6 +64,34 @@ export function ChipEstadoPedido({ status, className }: { status: string; classN
     >
       <Icono className="h-4 w-4 shrink-0" aria-hidden />
       <span>{estado ? ETIQUETA_ESTADO[estado] : status}</span>
+    </span>
+  );
+}
+
+/**
+ * 082 — Estado del pedido en la cabecera del detalle: solo texto sobre un color propio de cada
+ * estado (sin icono ni punto), con los tokens de estado de `globals.css`; a la derecha del folio.
+ * Cada estado tiene su color: borrador neutro, confirmado info, preparando ámbar, entregado
+ * verde, cancelado rojo.
+ */
+const COLOR_ESTADO_CABECERA: Record<EstadoPedido, string> = {
+  borrador: "border-border-strong bg-subtle text-text-2",
+  confirmado: "border-info-soft bg-info-tint text-info-text",
+  preparando: "border-warning-soft bg-warning-tint text-warning-text",
+  entregado: "border-success-soft bg-success-tint text-success-text",
+  cancelado: "border-danger-soft bg-danger-tint text-danger-text",
+};
+
+export function EstadoPedidoCabecera({ status, className }: { status: string; className?: string }) {
+  const estado = esEstado(status) ? status : null;
+  return (
+    <span
+      className={cn(
+        "inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 text-[13px] font-semibold leading-none",
+        estado ? COLOR_ESTADO_CABECERA[estado] : COLOR_ESTADO_CABECERA.borrador, className
+      )}
+    >
+      {estado ? ETIQUETA_ESTADO[estado] : status}
     </span>
   );
 }

@@ -5,6 +5,7 @@ import { AlertTriangle, Check, LayoutList, List, Package, Search } from "lucide-
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Stepper } from "@/components/ui/stepper";
+import { SIN_ELEVACION } from "./panel-pedidos-partes";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import type { AvisoCambio } from "@/lib/pedidos-catalogo";
 import {
@@ -201,10 +202,12 @@ function FilaLista({ fila, dinero, marcada, abierta, onAlternar, onEditor, onCan
  * van fuera del scroll: ver `BarraSeleccion` y `FranjaAvisos`.
  */
 export function RenglonesPedido({
-  idTitulo, filas, dinero, vista, onVista, seleccion, onAlternar, onCantidad, deshabilitado,
+  idTitulo, className, filas, dinero, vista, onVista, seleccion, onAlternar, onCantidad, deshabilitado,
   avisos, onActualizarTodo, onAgregar, agregarDeshabilitado, vacio, children,
 }: {
   idTitulo: string;
+  /** Relleno de la sección (arriba, no en el contenedor con scroll: el `sticky` se pega a su borde). */
+  className?: string;
   filas: ReadonlyArray<FilaRenglon>;
   dinero: (c: number) => string;
   vista: VistaCajon;
@@ -239,7 +242,7 @@ export function RenglonesPedido({
   const cambiarVista = (v: VistaCajon) => { setEditor(null); onVista(v); };
 
   return (
-    <section aria-labelledby={idTitulo}>
+    <section aria-labelledby={idTitulo} className={className}>
       <div className="sticky top-0 z-[6] -mx-4 mb-2 border-b bg-background px-4 py-2">
         <div className="flex items-center justify-between gap-2">
           <h4 id={idTitulo} className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground"><Package aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />Artículos</h4>
@@ -278,7 +281,7 @@ export function RenglonesPedido({
               ))}
             </div>
             <Button type="button" variant="outline" size="sm" aria-label="Buscar en catálogo" disabled={agregarDeshabilitado}
-              onClick={onAgregar} className="relative h-8 shrink-0 gap-1 rounded-full px-2.5 text-[12.5px] before:absolute before:-inset-1.5 before:content-['']">
+              onClick={onAgregar} className={cn(SIN_ELEVACION, "relative h-8 shrink-0 gap-1 rounded-full px-2.5 text-[12.5px] before:absolute before:-inset-1.5 before:content-['']")}>
               <Search className="h-3.5 w-3.5" aria-hidden /> Agregar
             </Button>
           </div>
@@ -296,7 +299,7 @@ export function RenglonesPedido({
               </li>
             ))}
           </ul>
-          <Button type="button" size="sm" variant="outline" className="h-7 rounded-full px-2.5 text-[11.5px] font-bold" disabled={deshabilitado} onClick={onActualizarTodo}>
+          <Button type="button" size="sm" variant="outline" className={cn(SIN_ELEVACION, "h-7 rounded-full px-2.5 text-[11.5px] font-bold")} disabled={deshabilitado} onClick={onActualizarTodo}>
             Actualizar ({n})
           </Button>
         </div>
@@ -332,7 +335,7 @@ export function BarraSeleccion({ cantidad, onQuitar, deshabilitado, motivoBloque
       <span role="status" className="whitespace-nowrap">{textoSeleccion(cantidad)}</span>
       {motivoBloqueo && <span className="min-w-0 flex-1 text-right text-[11px] font-medium text-text-2">{motivoBloqueo}</span>}
       <Button type="button" size="sm" variant="outline" disabled={deshabilitado || !!motivoBloqueo}
-        className="h-7 shrink-0 rounded-full border-danger-soft px-2.5 text-[11.5px] font-bold text-danger-text hover:bg-danger-tint"
+        className={cn(SIN_ELEVACION, "h-7 shrink-0 rounded-full border-danger-soft px-2.5 text-[11.5px] font-bold text-danger-text hover:bg-danger-tint")}
         onClick={onQuitar}>
         Quitar
       </Button>
@@ -350,7 +353,7 @@ export function FranjaAvisos({ avisos, onActualizar, deshabilitado }: {
     <div role="status" className="-mx-4 -mt-3 mb-2.5 flex items-center justify-between gap-2 border-b border-warning-soft bg-warning-tint px-4 py-1.5 text-xs font-semibold text-warning-text">
       <span className="inline-flex min-w-0 items-center gap-1.5 truncate"><AlertTriangle className="h-[13px] w-[13px] shrink-0" aria-hidden />{texto}</span>
       <Button type="button" size="sm" variant="outline" aria-label={`Actualizar: ${texto}`} disabled={deshabilitado}
-        className="relative h-7 shrink-0 rounded-full px-2.5 text-[11.5px] font-bold before:absolute before:-inset-1.5 before:content-['']" onClick={onActualizar}>
+        className={cn(SIN_ELEVACION, "relative h-7 shrink-0 rounded-full px-2.5 text-[11.5px] font-bold before:absolute before:-inset-1.5 before:content-['']")} onClick={onActualizar}>
         Actualizar
       </Button>
     </div>
