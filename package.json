@@ -10,7 +10,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
+    "dev:webpack": "next dev",
+    "dev:lite": "next dev --disable-source-maps",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
