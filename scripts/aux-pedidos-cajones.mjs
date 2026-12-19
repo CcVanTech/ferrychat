@@ -14,6 +14,7 @@ const listaArticulos = (cajon) => articulos(cajon).getByRole("list", { name: /^A
 const fila = (cajon, a) => listaArticulos(cajon).getByRole("listitem")
   .filter({ has: cajon.page().getByText(a.name, { exact: true }) });
 const campo = (cajon, a) => articulos(cajon).getByRole("textbox", { name: new RegExp(`^Cantidad de ${escapar(a.name)}(?: en .+)?$`) });
+// Desde la fila de Lista final, el «chip» es el lápiz de cantidad (mismo nombre accesible, sin «×N»).
 const chip = (cajon, a) => boton(articulos(cajon), new RegExp(`^Cambiar cantidad de ${escapar(a.name)}:`));
 const casilla = (cajon, a, marcada = false) =>
   articulos(cajon).getByRole("button", { name: `${marcada ? "Quitar selección de" : "Seleccionar"} ${a.name}`, exact: true, pressed: marcada });
@@ -435,10 +436,9 @@ async function probarMovil(page, cajon, items, pie, revisar) {
         assert(anchoReal.scroll <= anchoReal.cliente + 1, `Desborde de ${nombre} en ${ancho}px: ${JSON.stringify(anchoReal)}`);
       }
       const alto = (await fila(cajon, a).boundingBox()).height;
-      // 085: la Lista usa la regla del catálogo: de 420 px en adelante, una línea (≈46 px); más angosto, si no cabe
-      // un nombre legible junto a ×N e importes, los importes bajan a su propia línea (≈66–84 px) en vez de cortarse.
-      const tope = ancho >= 420 ? 54 : 90;
-      assert(alto >= 39 && alto <= tope, `Fila compacta de ${alto}px en ${ancho}px (se esperan ≈46px, o con importes en su línea si ancho < 420)`);
+      // Fila de Lista del cajón (spec 082 §C): dos filas (título + total + casilla; SKU + cantidad + lápiz), ≈58 px con
+      // el título en una línea y ≈74 px con dos; nunca crece más allá de eso por importes o cantidades largas.
+      assert(alto >= 48 && alto <= 96, `Fila compacta de ${alto}px en ${ancho}px (se esperan ≈58–74 px)`);
       assert.equal(await titulo(cajon, a).getAttribute("title"), a.name);
     }
     await page.setViewportSize({ width: 375, height: 700 });

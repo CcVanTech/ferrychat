@@ -91,23 +91,55 @@ nombre accesible (en español).
 - B3. En el tope de stock el botón «+» está deshabilitado y junto al stepper
   aparece «Máx. N».
 
-### C. Vista Lista (compacta, sin imágenes)
+### C. Vista Lista (compacta, sin imágenes) — diseño final
+
+> Reemplaza al diseño anterior (casilla a la izquierda, chip «×N» y precio
+> unitario en la fila). Lo describe `FilaListaPedido`
+> (`src/components/inbox/fila-lista-pedido.tsx`); los textos salen de
+> `src/lib/pedidos-fila-lista.ts`.
 
 - C1. Los renglones forman **un solo contenedor** con borde y separadores de
-  1 px entre filas, **sin miniaturas** (no se pide ninguna imagen: ni
-  `<img>` ni petición de foto en esta vista). Cada fila tiene
-  altura ≈ 46 px a 360, 420 y 460 px de ancho de cajón; nombre y `SKU · unidad`
-  en **una sola línea** con elipsis (el nombre completo en `title`).
-- C2. Cada fila: casilla, nombre/meta, **chip «×N»** y los importes compactos
-  (misma regla de «c/u» y punto ámbar que B2).
-- C3. El chip «×N» es un botón con `aria-expanded` y nombre «Cambiar cantidad de
-  `<artículo>`: N `<unidad>`(s)». Al activarlo, **solo esa fila** abre debajo
-  un editor con el stepper (y «Máx. N» si está en tope) y el foco pasa al campo
-  numérico con su contenido seleccionado. Activarlo otra vez lo cierra y el
-  foco vuelve al chip.
-- C4. Solo hay **un editor abierto a la vez** (abrir otro cierra el anterior).
-  Cambiar de vista cierra el editor abierto.
-- C5. El chip de una fila no editable no existe (ver G).
+  1 px entre filas, **sin miniaturas** (ni `<img>` ni petición de foto).
+- C2. **Fila 1**: el título (máx. 2 líneas, nombre completo en `title`), el
+  **total** del renglón en negrita (`precio × cantidad`; sin precio, «Sin
+  precio»; el precio unitario solo vive en el `title` del total) y, a la
+  derecha, la **casilla**. Mantiene el punto ámbar «Precio por actualizar».
+  **Fila 2**: a la izquierda «`SKU` | ícono de la categoría» (SKU en mono; de la
+  familia solo el **ícono**, con tooltip —ratón o foco— y texto accesible con
+  el NOMBRE de la categoría; si el artículo no tiene categoría no se muestran
+  ni el ícono ni el separador) y a la derecha la **cantidad como texto**
+  («10 sacos») con el **lápiz** pegado.
+- C3. **Columna derecha fija de 44 px**: la casilla (fila 1) y el lápiz (fila 2)
+  quedan centrados uno bajo el otro. Dos áreas de 44×44 no caben en una fila
+  de ≈ 58 px, así que cada una mide 44 px de ancho y ≈ 29 de alto y **no se
+  solapan**. El título arranca con margen normal (sin hueco por la casilla).
+- C4. Texto de cantidad: `N <unidad>` con «s» si N ≠ 1; desde 10 000 se abrevia
+  («10 mil sacos», «1.2 M sacos») y el número exacto va en `title`. Nunca «×» ni
+  precio unitario en la fila. Con el editor abierto el texto se oculta.
+- C5. **Lápiz**: botón redondo con tooltip «Cambiar cantidad», `aria-expanded`,
+  `aria-controls` y nombre «Cambiar cantidad de `<artículo>`: N `<unidad>`(s)».
+  Al abrir el editor pasa a «✓». **Solo el lápiz** abre y cierra el editor;
+  pulsar la fila fuera de sus controles **alterna la selección** (E2).
+- C6. **Editor** (fila nueva bajo la fila 2, alto mínimo 48 px): a la izquierda
+  «`USD x` c/u · Máx. N» en **una sola línea** (sin precio, solo «Máx. N»; si no
+  cabe se corta el precio con «…», nunca «Máx. N» ni el stepper). «Máx. N» va
+  en gris y, al tope, solo pasa a ámbar y negrita **sin cambiar ancho ni
+  alto**. A la derecha, el `Stepper compacto` con su **ancho natural**
+  (≈ 122 px, prop `llenar` apagada), pegado a la derecha. Al abrir, el foco pasa al
+  campo con la cantidad seleccionada.
+- C7. **Acordeón**: solo hay un editor abierto a la vez (abrir otro cierra el
+  anterior). Cambiar de vista cierra el editor abierto.
+- C8. **Marca de «cambio sin guardar»** (solo detalle de un borrador): si la
+  cantidad de la fila difiere de la guardada en el servidor, aparece un punto
+  de color primario fuera de flujo en el margen izquierdo (`title` «Cambio sin
+  guardar») y el texto de cantidad pasa a color primario. Un artículo
+  agregado y aún sin guardar cuenta como cambio (guardado = 0). En «Nuevo
+  pedido» no hay dato guardado y no se muestra.
+- C9. Ya **no existen** el chip «×N» ni el precio unitario en la fila del cajón.
+  La Lista del diálogo «Buscar en catálogo» (`FilaCatalogo`) conserva su chip
+  «×N», pero también lleva la casilla a la **derecha**, para que las dos
+  Listas sean coherentes.
+- C10. El chip de una fila no editable no existe (ver G).
 
 ### D. Cantidad (ambas vistas)
 
@@ -145,10 +177,17 @@ nombre accesible (en español).
 ### E. Selección y «Quitar»
 
 - E1. La casilla es un botón `aria-pressed` con nombre «Seleccionar
-  `<artículo>`» / «Quitar selección de `<artículo>`». Se **ve** de 18 px y su
-  **área táctil** es ≥ 44 px (pseudo-elemento; sin agrandar la fila).
+  `<artículo>`» / «Quitar selección de `<artículo>`». Es **cuadrada con
+  esquinas redondeadas en todas las vistas** (`clasesCasilla`,
+  `src/components/ui/casilla.tsx`): 18 px y radio 5 px en filas; 22 px, radio
+  6 px y sombra suave en tarjetas; borde de 1.5 px; marcada = fondo primario
+  con ✓ (`text-primary-foreground`). El radio va siempre en px: `rounded-md` vale
+  14 px en este proyecto y la volvía un círculo. Las tablas de `/orders` y
+  `/inventory` usan la misma casilla (`CasillaSeleccion`). Su **área táctil**
+  es ≥ 44 px de ancho (pseudo-elemento); en la Lista del cajón la casilla va a
+  la **derecha** (C3).
 - E2. Tocar la tarjeta/fila **fuera de sus controles** (casilla, stepper, chip,
-  editor) también alterna la selección. Seleccionar no mueve el scroll ni el
+  editor, lápiz) también alterna la selección. Seleccionar no mueve el scroll ni el
   foco salvo el de la propia casilla pulsada.
 - E3. Un renglón seleccionado se distingue por **fondo suave** (acento al 55 %
   sobre el fondo) y la casilla marcada con ✓. **Sin franja ni barra lateral de
@@ -223,14 +262,14 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
   el último renglón de un pedido existente sigue deshabilitado/rechazado con la
   misma explicación de hoy; en «Nuevo pedido» sí se permite (queda vacío).
 - I4. Mientras `ocupado`/`guardando` los controles de renglones están
-  deshabilitados (casilla, chip, stepper, «Quitar», «Deshacer»), y «Crear
+  deshabilitados (casilla, lápiz, stepper, «Quitar», «Deshacer»), y «Crear
   borrador»/«Guardar» siguen deshabilitados como hoy.
 
 ### J. Pedidos no editables (solo lectura)
 
 - J1. Cuando `permisos.articulos` es falso (confirmado, preparando, entregado,
   cancelado, o rol sin permiso) los renglones se pintan **de solo lectura**:
-  sin casillas, sin chip ×N, sin stepper, sin «Agregar», sin barra de
+  sin casillas, sin lápiz de cantidad, sin stepper, sin «Agregar», sin barra de
   selección ni Deshacer, y sin avisos de catálogo. Se muestra el candado con el
   texto actual (`textoSoloLectura`).
 - J2. El detalle de solo lectura **no lleva** el toggle Cómoda/Lista ni el
@@ -241,9 +280,9 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
 
 ### K. Teclado y accesibilidad
 
-- K1. Orden de tabulación por fila: casilla → chip ×N (o stepper en Cómoda) →
-  siguiente fila. El editor abierto de Lista entra en el orden justo después de
-  su chip.
+- K1. Orden de tabulación por fila en Lista: casilla → (ícono de familia, si
+  hay categoría) → lápiz → siguiente fila; en Cómoda, casilla → stepper. El
+  editor abierto de Lista entra en el orden justo después de su lápiz.
 - K2. Todos los controles tienen foco visible (anillo `ring` de los tokens) y
   nombre accesible con el nombre del artículo.
 - K2b. **Sin anillo al clic.** Con ratón o toque no aparece anillo ni borde
@@ -254,7 +293,7 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
   defecto: un `<input>` siempre cumple `:focus-visible`, así que el anillo
   propio del campo y el borde `focus-within` de su píldora se dibujaban al
   hacer clic; ahora el anillo depende de si la última entrada fue teclado.
-- K3. Espacio/Enter activan casilla, chip, toggle, «Quitar», «Deshacer»,
+- K3. Espacio/Enter activan casilla, lápiz, toggle, «Quitar», «Deshacer»,
   «Actualizar». Esc en el campo numérico restaura (D2); Esc no cierra el cajón
   por estar en un campo de cantidad.
 - K4. Anuncios: el contador de selección, el aviso de Deshacer y la franja de
@@ -314,7 +353,7 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
 
 | Pieza | Archivo | Cambio |
 |---|---|---|
-| Renglones (nuevo, compartido) | `src/components/inbox/renglones-pedido.tsx` | Vistas, casilla, chip ×N, barra, encabezado fijo, avisos |
+| Renglones (nuevo, compartido) | `src/components/inbox/renglones-pedido.tsx`, `fila-lista-pedido.tsx` | Vistas, casilla, lápiz y texto de cantidad, barra, encabezado fijo, avisos |
 | Lógica pura | `src/lib/pedidos-renglones.ts` | Preferencia de vista, quitar/deshacer por índices |
 | Stepper | `src/components/ui/stepper.tsx` | Variante compacta, sin romper la firma |
 | «Nuevo pedido» | `src/components/inbox/panel-pedidos-nuevo.tsx` | Sustituye `ListaRenglones` + `AvisosCatalogo` + resumen del encabezado |
@@ -365,7 +404,7 @@ partir de los criterios A–L; la ejecución viva incluye, como mínimo:
    +/−, tope «Máx. N», Enter/Esc/↑/↓ (D2).
 2. **Alternar a Lista**: cantidades y selección idénticas (G1), sin
    `<img>`/peticiones de foto (C1), fila ≈ 46 px a 360/420/460.
-3. **Chip ×N**: abre un solo editor, foco al campo, Esc/segundo toque cierra y
+3. **Lápiz de cantidad**: abre un solo editor, foco al campo, Esc/segundo toque cierra y
    devuelve el foco (C3–C4).
 4. **Selección**: casilla y toque en fila; fondo suave **sin** franja lateral
    (E3: sin `border-left` de acento); barra «N seleccionados · Quitar» fija

@@ -140,7 +140,7 @@ produce salida 1. El resultado de J1 no sustituye ni da por pasado J3.
 
 | Criterios | Qué comprueba el recorrido |
 | --- | --- |
-| A–D, K | El valor roto de la preferencia cae a Cómoda. Se puede alternar con el pedido vacío. Se agregan seis artículos, se usa `+`/`−`, Enter/Esc/↑/↓, se prueban dígitos, campo vacío, «Máx. 4», `c/u` y el foco. En Lista, tabular recorre casilla → chip → casilla de la fila siguiente, el foco es visible, y el chip abre un solo editor con el campo seleccionado. Segundo toque o cambio de vista cierran el editor. |
+| A–D, K | El valor roto de la preferencia cae a Cómoda. Se puede alternar con el pedido vacío. Se agregan seis artículos, se usa `+`/`−`, Enter/Esc/↑/↓, se prueban dígitos, campo vacío, «Máx. 4», `c/u` y el foco. En Lista, tabular recorre casilla → lápiz → casilla de la fila siguiente (la casilla va a la derecha de la fila 1), el foco es visible, y solo el lápiz abre un solo editor con el campo seleccionado; pulsar la fila fuera de sus controles alterna la selección. Segundo toque o cambio de vista cierran el editor. |
 | C, E–G | La foto real aparece en Cómoda; en Lista no hay `<img>` y al abrir y recargar el detalle no se solicita la URL de esa foto. Vista, cantidades, orden y selección sobreviven a los cambios de vista que les corresponden. La fila seleccionada cambia de fondo sin borde lateral de acento ni alteración de tamaño; quitar uno o varios y deshacer devuelve las cantidades y posiciones, no la selección. Nuevo puede quedar vacío; en el detalle se mantiene el último artículo con explicación. |
 | H–I | En el detalle, un cambio de cantidad vive tras recargar. Se cambian realmente precio y existencias con las API de Inventario; se vence el TTL de cliente sin espera real y se abre/cierra el catálogo para detectar el cambio. Se verifican las dos líneas de aviso, el chip, la franja y el punto de precio. Un 422 simulado **solo** para el PATCH de renglones de ese pedido muestra el error sin limpiar avisos; se comprueba el bloqueo mientras está en vuelo. Reintentar desde la franja aplica ambos cambios, acota a 1 y recalcula el total a 79.00. Otro PATCH responde 409 y la vista/selección y la cantidad persistida se conservan. Un artículo agotado no puede subir de 1. En Nuevo se prueba un cambio de solo precio: el total debe seguir en 10.00 mientras está pendiente y pasar a 19.00 al aplicar. |
 | J | Confirmado, preparando, entregado y cancelado: texto de solo lectura, tabla conservada **sin** toggle de vistas (J2/J3, resueltas a favor de conservar la tabla), con cantidad e importe y sin controles de edición. El confirmado tiene foto real para comprobar que no se dibuja en Lista. |
@@ -162,6 +162,23 @@ produce salida 1. El resultado de J1 no sustituye ni da por pasado J3.
 > «¿Salir sin guardar?»; (3) Confirmar con cambios guarda y confirma en ese
 > orden y, si el guardado falla, no confirma; (4) si `updatedAt` cambió, la
 > franja añade «El pedido cambió desde entonces».
+
+> **Fila de Lista (diseño final, spec 082 §C).** Fila 1: título (≤ 2 líneas),
+> total en negrita y casilla **a la derecha**. Fila 2: «SKU | ícono de la
+> categoría» (tooltip con el nombre; sin categoría no hay ícono ni
+> separador) y la cantidad en texto («10 sacos», «10 mil sacos» desde 10 000)
+> con el **lápiz**. **Ya no hay chip «×N» ni precio unitario en la fila.**
+> Solo el lápiz (`aria-expanded`, `aria-controls`, nombre «Cambiar cantidad
+> de X: N unidades») abre el editor; pulsar la fila selecciona. El editor
+> (alto ≥ 48 px) lleva «USD x c/u · Máx. N» a la izquierda, en una línea, y el
+> stepper de ancho natural (≈ 122 px) a la derecha; «Máx. N» solo cambia de
+> color al tope, sin mover nada. Acordeón: un editor a la vez. En el detalle
+> de un borrador, una cantidad distinta de la guardada muestra el punto
+> «Cambio sin guardar» y el texto en color primario. Las casillas son
+> cuadradas en todas las vistas (18 px/radio 5 px en filas; 22 px/radio 6 px
+> en tarjetas). En el arnés, `chip()` ahora localiza el lápiz y
+> `cantidadEnChip` comprueba el nombre accesible y el texto «N piezas» de la
+> fila cerrada; la altura de la fila compacta esperada es de ≈ 48–96 px.
 
 Los localizadores usan los roles del spec y los textos actuales. Puntos de
 integración si cambia el marcado: `abrirCatalogo()` acepta un disparador
