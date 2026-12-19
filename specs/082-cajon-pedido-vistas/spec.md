@@ -109,8 +109,9 @@ nombre accesible (en español).
   el NOMBRE de la categoría; si el artículo no tiene categoría no se muestran
   ni el ícono ni el separador) y a la derecha la **cantidad como texto**
   («10 sacos») con el **lápiz** pegado.
-- C3. **Columna derecha fija de 44 px**: la casilla (fila 1) y el lápiz (fila 2)
-  quedan centrados uno bajo el otro. Dos áreas de 44×44 no caben en una fila
+- C3. **Columna derecha** pegada al padding derecho de 10 px (el mismo margen que
+  el título a la izquierda): la casilla (fila 1, alineada con el total) y el
+  lápiz (fila 2) comparten el mismo centro vertical. Dos áreas de 44×44 no caben en una fila
   de ≈ 58 px, así que cada una mide 44 px de ancho y ≈ 29 de alto y **no se
   solapan**. El título arranca con margen normal (sin hueco por la casilla).
 - C4. Texto de cantidad: `N <unidad>` con «s» si N ≠ 1; desde 10 000 se abrevia
@@ -180,7 +181,7 @@ nombre accesible (en español).
   `<artículo>`» / «Quitar selección de `<artículo>`». Es **cuadrada con
   esquinas redondeadas en todas las vistas** (`clasesCasilla`,
   `src/components/ui/casilla.tsx`): 18 px y radio 5 px en filas; 22 px, radio
-  6 px y sombra suave en tarjetas; borde de 1.5 px; marcada = fondo primario
+  6 px y sin sombra en tarjetas; borde de 1.5 px; marcada = fondo primario
   con ✓ (`text-primary-foreground`). El radio va siempre en px: `rounded-md` vale
   14 px en este proyecto y la volvía un círculo. Las tablas de `/orders` y
   `/inventory` usan la misma casilla (`CasillaSeleccion`). Su **área táctil**
