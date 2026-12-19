@@ -55,10 +55,13 @@ describe("cableado (guardarraíles de fuente)", () => {
     expect(detalle).not.toContain('aria-label="Cancelar pedido"');
     expect(detalle).toMatch(/return \(\) => registroRef\.current\?\.\(null\)/);
   });
-  it("encabezado: navegación propia, «Estado del pedido» visible y chip solo para cancelado", () => {
+  it("encabezado: navegación propia, chip de estado junto al folio y «Estado del pedido» dentro del scroll (082)", () => {
     expect(detalle).toContain("Volver a la lista");
     expect(detalle).toContain("Estado del pedido");
-    expect(detalle).not.toMatch(/\{estado && <ChipEstadoPedido/);
+    expect(detalle).toMatch(/\{estado && <StatusChip tono=\{TONO_ESTADO\[estado\]\} className="ml-auto">/); // punto + etiqueta, a la derecha
+    expect(detalle).toContain("ml-auto");
+    // «Estado del pedido» ya no vive en el bloque fijo `shrink-0` de la cabecera.
+    expect(detalle).toContain('<div className="shrink-0">{cabecera}</div>');
   });
   it("el menú ⋮ del panel es el único y agrupa el pedido con su folio", () => {
     expect(panel).toContain("Cancelar pedido…");

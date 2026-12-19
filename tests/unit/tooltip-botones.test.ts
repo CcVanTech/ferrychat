@@ -60,7 +60,7 @@ describe("botones solo con icono", () => {
     const panel = [
       "inbox/contact-panel.tsx", "inbox/menu-mas-panel.tsx", "inbox/panel-pedidos-detalle.tsx",
       "inbox/panel-pedidos-nuevo.tsx", "inbox/panel-pedidos-historial.tsx", "inbox/bandeja-pedido.tsx",
-      "inbox/catalogo-articulos.tsx", "ui/stepper.tsx", "ui/popover-filtros.tsx",
+      "inbox/catalogo-articulos.tsx", "inbox/fila-lista-pedido.tsx", "inbox/boton-actualizar-inventario.tsx", "ui/stepper.tsx", "ui/popover-filtros.tsx",
     ];
     const sin: string[] = [];
     for (const rel of panel) {

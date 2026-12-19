@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Copy, History, ListChecks, Lock, Package, Plus, RotateCcw, Store, Truck, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Check, Copy, History, ListChecks, Lock, Package, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
 import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abierto-menu";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,6 @@ import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Stepper } from "@/components/ui/stepper";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { PistaProgreso } from "@/components/ui/pista-progreso";
@@ -22,14 +21,20 @@ import {
   permisosDeEdicion, puedeCancelar, guardarLuegoAccion, copiarTexto, esGuardarYPreparar, ETIQUETA_GUARDAR_Y_PREPARAR, ETIQUETA_GUARDANDO_Y_PREPARANDO, vistaDeArticulos, seccionDireccionAbierta, textoStockInsuficiente,
   type AccionPedido, type EstadoPedido, type EventoCambio, type EventoEstado, type TipoEntrega,
 } from "@/lib/pedidos-ui";
-import { avisosDeCambio, ajustarAlStock, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
-import { AvisosCatalogo, CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
+import { avisosDeCambio, ajustarAlStock, conCantidad, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
+import { CatalogoPedido } from "./catalogo-articulos";
+import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
+import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
-  AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
+  AREA_44, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
 } from "./panel-pedidos-partes";
+import { servidorCambioDesde } from "@/lib/borrador-pedido-local";
+import { useBorradorLocal } from "./use-borrador-local";
+import { StatusChip } from "@/components/ui/status-chip";
+import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 
 type OrderDto = {
-  id: string; status: EstadoPedido; currency: string; createdAt: string;
+  id: string; status: EstadoPedido; currency: string; createdAt: string; updatedAt: string;
   subtotalMinor: number; taxMinor: number; totalMinor: number;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
 };
@@ -40,6 +45,11 @@ type LineDto = {
   imageUrl?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 };
 type DetalleDto = { order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[] };
+
+/** ¿Mismos artículos con las mismas cantidades (sin importar el orden)? */
+function igualesLineas(a: ReadonlyArray<Renglon>, b: ReadonlyArray<Renglon>): boolean {
+  return a.length === b.length && a.every((x) => b.some((y) => y.inventoryItemId === x.inventoryItemId && y.quantity === x.quantity));
+}
 
 const PASOS = [
   { id: "borrador", etiqueta: "Borrador" }, { id: "confirmado", etiqueta: "Confirmado" },
@@ -74,11 +84,36 @@ export function PanelPedidosDetalle({
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [catalogo, setCatalogo] = useState<ArticuloCatalogo[]>([]);
+  const [edicion, setEdicion] = useState<{ lineas: Renglon[]; forzar: boolean } | null>(null);
   const [selector, setSelector] = useState(false);
   const [avisos, setAvisos] = useState<AvisoCambio[]>([]);
   const [pendiente, setPendiente] = useState<"cancelado" | "borrador" | "volver_borrador" | null>(null);
-  const [quitado, setQuitado] = useState<{ clave: string; nombre: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
+  const [quitado, setQuitado] = useState<{ clave: string; texto: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
+  const [vista, setVista] = useVistaCajon();
+  /** Lo que el cajón muestra: las líneas del servidor con las ediciones locales encima. */
+  const lineasVista = useMemo<LineDto[]>(() => {
+    const base = detalle?.lines ?? [];
+    if (!edicion) return base;
+    const porId = new Map(base.map((l) => [l.inventoryItemId, l]));
+    const salida: LineDto[] = [];
+    for (const r of edicion.lineas) {
+      const l = porId.get(r.inventoryItemId);
+      const a = catalogo.find((x) => x.id === r.inventoryItemId);
+      if (l) {
+        salida.push({ ...l, quantity: r.quantity, ...(edicion.forzar && a && a.priceMinor != null ? { unitPriceMinor: a.priceMinor } : {}) });
+      } else if (a) {
+        salida.push({
+          id: `local:${a.id}`, inventoryItemId: a.id, sku: a.sku, name: a.name, unit: a.unit, quantity: r.quantity,
+          unitPriceMinor: (a.priceMinor ?? null) as number, taxRateBps: (a as { taxRateBps?: number | null }).taxRateBps ?? null,
+          lineSubtotalMinor: 0, lineTaxMinor: 0, imageUrl: a.imageUrl, icon: a.icon, imageFit: a.imageFit, imageBg: a.imageBg,
+        });
+      } // un artículo que ya no existe en el catálogo se descarta de la copia
+    }
+    return salida;
+  }, [detalle, edicion, catalogo]);
+  const lineasEfectivas: Renglon[] = lineasVista.map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
+  const { sel, alternar, limpiar } = useSeleccionRenglones(lineasVista.map((l) => l.inventoryItemId));
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
@@ -90,6 +125,15 @@ export function PanelPedidosDetalle({
   const [folioCopiado, setFolioCopiado] = useState(false);
   /** Cerrojo síncrono: `ocupado` es estado y no frena un segundo clic en el mismo tick. */
   const enVuelo = useRef(false);
+  /**
+   * Ediciones locales del borrador: nada viaja al servidor hasta «Guardar cambios».
+   * `lineas` reemplaza a las del servidor; `forzar` (tras «Actualizar» un aviso) las
+   * reenvía aunque las cantidades no cambien, para que el servidor releva el precio.
+   */
+  /** true desde la primera edición hasta guardar o descartar: mientras tanto el servidor no pisa los campos. */
+  const sucio = useRef(false);
+  const [salirPendiente, setSalirPendiente] = useState(false);
+  const borradorLocal = useBorradorLocal(id);
   const temporizadorCopia = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (temporizadorCopia.current) clearTimeout(temporizadorCopia.current); }, []);
   /** Número de la última lectura aplicada: una respuesta vieja nunca pisa a una más nueva. */
@@ -132,12 +176,15 @@ export function PanelPedidosDetalle({
     if (estadoLista && estadoAplicado.current !== null && estadoLista !== estadoAplicado.current) void cargar();
   }, [estadoLista, cargar]);
   useEffect(() => { encabezadoRef.current?.focus(); }, [id]);
+  // Los campos de entrega siguen al servidor solo mientras la persona no haya editado nada:
+  // una recarga ajena no debe pisar lo que está escribiendo (ni dejar cantidades y campos desparejos).
+  const pedidoDetalle = detalle?.order;
   useEffect(() => {
-    if (!detalle) return;
-    setDireccion(detalle.order.deliveryAddress ?? "");
-    setNota(detalle.order.note ?? "");
+    if (!pedidoDetalle || sucio.current) return;
+    setDireccion(pedidoDetalle.deliveryAddress ?? "");
+    setNota(pedidoDetalle.note ?? "");
     setTipoLocal(null);
-  }, [detalle]);
+  }, [pedidoDetalle]);
 
   const estado = detalle?.order.status;
   const esBorrador = estado === "borrador";
@@ -151,7 +198,7 @@ export function PanelPedidosDetalle({
   /** Lo que los renglones muestran hoy: el precio guardado y el stock que se vio la última vez. */
   function loMostrado(): Map<string, Mostrado> {
     const m = new Map<string, Mostrado>();
-    for (const l of detalle?.lines ?? []) {
+    for (const l of lineasVista) {
       m.set(l.inventoryItemId, { name: l.name, priceMinor: l.unitPriceMinor, stock: catalogo.find((a) => a.id === l.inventoryItemId)?.stock });
     }
     return m;
@@ -178,23 +225,139 @@ export function PanelPedidosDetalle({
     setSelector(true);
   }
 
-  /** «Actualizar»: se reenvían los renglones (el servidor recalcula el precio) acotados al stock actual. */
-  async function actualizarAviso(aviso: AvisoCambio) {
-    const ok = await editar({ lines: ajustarAlStock(lineasActuales(), catalogo) });
-    if (ok) setAvisos((prev) => prev.filter((a) => a.clave !== aviso.clave));
+  /** «Actualizar» un aviso: las líneas locales se acotan al stock actual y se marcan para que el servidor relea el precio al guardar. */
+  function actualizarAviso(aviso: AvisoCambio) {
+    fijarLineas(ajustarAlStock(lineasEfectivas, catalogo), true);
+    setAvisos((prev) => prev.filter((a) => a.clave !== aviso.clave));
+  }
+
+  /** «Actualizar inventario»: invalida la caché, relee el catálogo y deja que `avisos` diga qué cambió. Lanza si falla. */
+  async function recargarInventario() {
+    cacheCatalogoPedidos.invalidar();
+    const nuevos = await cargarCatalogo();
+    if (!nuevos) throw new Error("catalogo");
+    setAvisos(avisosDeCambio(loMostrado(), nuevos, (c) => formatMoneyCents(c, detalle?.order.currency ?? "") ?? ""));
+    setCatalogo(nuevos);
+  }
+
+  /** «Actualizar» del encabezado y del pie: aplica todos los avisos a la copia local de una vez. */
+  function actualizarTodos() {
+    fijarLineas(ajustarAlStock(lineasEfectivas, catalogo), true);
+    setAvisos([]);
   }
 
   const permisos = estado ? permisosDeEdicion(estado) : null;
-  const tipo: TipoEntrega = tipoLocal ?? detalle?.order.deliveryType ?? "retiro";
   const ahora = new Date();
 
   const totales = detalle
-    ? totalesDePedido({ estado: detalle.order.status, lineas: detalle.lines, snapshot: detalle.order })
+    ? totalesDePedido({ estado: detalle.order.status, lineas: lineasVista, snapshot: detalle.order })
     : null;
   const dinero = (c: number) => (detalle ? formatMoneyCents(c, detalle.order.currency) : null);
 
-  /** PATCH /api/orders/[id]; devuelve true si se aplicó. */
-  async function editar(body: Record<string, unknown>, opc: { intermedio?: boolean; enCampos?: boolean } = {}): Promise<boolean> {
+  /** Marca la primera edición y guarda las líneas locales. `forzar` reenvía aunque las cantidades no cambien. */
+  function fijarLineas(nuevas: Renglon[], forzar = false) {
+    sucio.current = true;
+    setEdicion((prev) => ({ lineas: nuevas, forzar: forzar || (prev?.forzar ?? false) }));
+  }
+
+  /** Cantidad al instante y sin red: el total y los subtotales se recalculan solos. */
+  const cambiarCantidad = (itemId: string, cantidad: number) => {
+    const nuevas = conCantidad(lineasEfectivas, itemId, cantidad);
+    if (nuevas.length > 0) fijarLineas(nuevas);
+  };
+
+  /** Quita lo seleccionado de la copia local; «Deshacer» devuelve las líneas previas. Sin PATCH. */
+  function quitarSeleccion() {
+    const previas = lineasEfectivas;
+    const idsQuitar = new Set(sel);
+    const nombres = lineasVista.filter((l) => idsQuitar.has(l.inventoryItemId)).map((l) => l.name);
+    const restantes = previas.filter((l) => !idsQuitar.has(l.inventoryItemId));
+    if (nombres.length === 0 || restantes.length === 0) return;
+    fijarLineas(restantes);
+    limpiar();
+    setAvisos((prev) => prev.filter((a) => restantes.some((r) => r.inventoryItemId === a.itemId)));
+    setQuitado({ clave: `${[...idsQuitar].join(",")}:${Date.now()}`, texto: textoQuitado(nombres), lineas: previas });
+  }
+
+  function deshacerQuitar() {
+    if (!quitado) return;
+    const { lineas } = quitado;
+    setQuitado(null);
+    fijarLineas(lineas);
+  }
+
+  /** «Listo» del catálogo: el resultado reemplaza las líneas locales (si cambió algo). */
+  function confirmarCatalogo(nuevas: Renglon[]) {
+    setSelector(false);
+    if (nuevas.length > 0 && !igualesLineas(nuevas, lineasEfectivas)) fijarLineas(nuevas);
+  }
+
+  function cambiarTipo(t: TipoEntrega) {
+    sucio.current = true;
+    setTipoLocal(t);
+    // Domicilio sin dirección no se puede guardar: queda pendiente hasta escribirla.
+    if (t === "domicilio") setTimeout(() => document.getElementById(`ped-dir-${id}`)?.focus(), 0);
+  }
+
+  const lineasDelServidor: Renglon[] = (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
+  const lineasCambio = !!edicion && (edicion.forzar || !igualesLineas(lineasEfectivas, lineasDelServidor));
+  const tipo: TipoEntrega = tipoLocal ?? detalle?.order.deliveryType ?? "retiro";
+  const direccionCambio = (detalle?.order.deliveryAddress ?? "") !== direccion.trim() && tipo === "domicilio";
+  const notaCambio = (detalle?.order.note ?? "") !== nota.trim();
+  const tipoCambio = tipoLocal !== null && tipoLocal !== detalle?.order.deliveryType;
+  const camposCambio = direccionCambio || notaCambio || tipoCambio;
+  const hayCambios = lineasCambio || camposCambio;
+  const direccionOk = direccionValida(tipo, direccion);
+  const puedeGuardar = hayCambios && direccionOk && !ocupado;
+
+  // Copia local: se escribe (con debounce) mientras haya cambios y se borra al volver a coincidir con el servidor.
+  const huboCambios = useRef(false);
+  const datosLocales = {
+    actualizadoServidor: detalle?.order.updatedAt ?? "", lineas: lineasEfectivas, deliveryType: tipo, direccion, nota,
+  };
+  const claveLocal = JSON.stringify(datosLocales);
+  const { programar: programarLocal, borrar: borrarLocal, olvidarHallada } = borradorLocal;
+  useEffect(() => {
+    if (!detalle) return;
+    if (hayCambios) { huboCambios.current = true; olvidarHallada(); programarLocal(JSON.parse(claveLocal)); }
+    else if (huboCambios.current) { huboCambios.current = false; borrarLocal(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hayCambios, claveLocal]);
+
+  // Cerrar la pestaña con cambios sin guardar pide confirmación (la copia local ya queda escrita al ocultarse).
+  useEffect(() => {
+    if (!hayCambios) return;
+    const aviso = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", aviso);
+    return () => window.removeEventListener("beforeunload", aviso);
+  }, [hayCambios]);
+
+  function cuerpoGuardado(): Record<string, unknown> {
+    const body: Record<string, unknown> = {};
+    if (lineasCambio) body.lines = lineasEfectivas;
+    if (tipoCambio) body.deliveryType = tipoLocal;
+    if (direccionCambio) body.deliveryAddress = direccion.trim() || null;
+    if (notaCambio) body.note = nota.trim() || null;
+    return body;
+  }
+
+  /** Descarta lo editado y la copia local (guardado con éxito o «Descartar»). */
+  function limpiarLocal() {
+    sucio.current = false;
+    setEdicion(null);
+    setTipoLocal(null);
+    setErrorEdicion("");
+    borrarLocal();
+  }
+
+  /**
+   * Un solo PATCH con todo lo editado. Si el servidor rechaza, se muestra el
+   * error y los cambios locales se conservan. `intermedio`: la lista se relee
+   * tras la acción siguiente, no entre las dos.
+   */
+  async function guardarTodo(opc: { intermedio?: boolean } = {}): Promise<boolean> {
+    const body = cuerpoGuardado();
+    if (Object.keys(body).length === 0) return true;
     setOcupado(true); setError(""); setErrorEdicion("");
     const r = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -203,80 +366,28 @@ export function PanelPedidosDetalle({
     if (!r?.ok) {
       const { code } = await leerError(r);
       const texto = (code && MENSAJE_PATCH[code]) || "No se pudo guardar el cambio. Vuelve a intentar.";
-      if (opc.enCampos) setErrorEdicion(texto); else setError(texto);
+      if (lineasCambio) setError(texto); else setErrorEdicion(texto);
       return false;
     }
-    // Intermedio (guardar y luego preparar): la lista se relee tras la transición, no entre las dos.
+    limpiarLocal();
     await aplicarRespuesta(r, !opc.intermedio);
     return true;
   }
 
-  const lineasActuales = () => (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
-
-  const cambiarCantidad = (lineId: string, cantidad: number) =>
-    void editar({ lines: (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.id === lineId ? cantidad : l.quantity })) });
-
-  async function quitar(linea: LineDto) {
-    const previas = lineasActuales();
-    const ok = await editar({ lines: previas.filter((l) => l.inventoryItemId !== linea.inventoryItemId) });
-    if (ok) setQuitado({ clave: `${linea.id}:${Date.now()}`, nombre: linea.name, lineas: previas });
-  }
-
-  async function deshacerQuitar() {
-    if (!quitado) return;
-    const { lineas } = quitado;
-    setQuitado(null);
-    await editar({ lines: lineas });
-  }
-
-  /** «Listo» del catálogo: el resultado reemplaza los renglones (si cambió algo). */
-  function confirmarCatalogo(nuevas: Renglon[]) {
-    setSelector(false);
-    const actuales = lineasActuales();
-    const igual = nuevas.length === actuales.length
-      && nuevas.every((n) => actuales.some((a) => a.inventoryItemId === n.inventoryItemId && a.quantity === n.quantity));
-    if (!igual && nuevas.length > 0) void editar({ lines: nuevas });
-  }
-
-  async function cambiarTipo(t: TipoEntrega) {
-    if (t === "retiro") {
-      setTipoLocal(null);
-      await editar({ deliveryType: "retiro" });
-      return;
-    }
-    // Domicilio sin dirección no se puede guardar: queda pendiente hasta escribirla.
-    setTipoLocal("domicilio");
-    setTimeout(() => document.getElementById(`ped-dir-${id}`)?.focus(), 0);
-  }
-
-  const direccionCambio = (detalle?.order.deliveryAddress ?? "") !== direccion.trim() && tipo === "domicilio";
-  const notaCambio = (detalle?.order.note ?? "") !== nota.trim();
-  const tipoCambio = tipoLocal !== null && tipoLocal !== detalle?.order.deliveryType;
-  const hayCambios = direccionCambio || notaCambio || tipoCambio;
-  const puedeGuardar = hayCambios && direccionValida(tipo, direccion) && !ocupado;
-
-  function cuerpoDireccionNota(): Record<string, unknown> {
-    const body: Record<string, unknown> = {};
-    if (tipoCambio) body.deliveryType = tipoLocal;
-    if (direccionCambio) body.deliveryAddress = direccion.trim() || null;
-    if (notaCambio) body.note = nota.trim() || null;
-    return body;
-  }
-
-  async function guardarDireccionNota() {
+  async function guardarCambios() {
     if (enVuelo.current) return;
     enVuelo.current = true;
-    try { await editar(cuerpoDireccionNota(), { enCampos: true }); } finally { enVuelo.current = false; }
+    try { await guardarTodo(); } finally { enVuelo.current = false; }
   }
 
-  /** Guarda dirección/nota y, solo si se guardó, pasa a «preparando». Los campos no se tocan si falla. */
+  /** Guarda lo editado y, solo si se guardó, pasa a «preparando». Los campos no se tocan si falla. */
   async function guardarYPreparar() {
     if (enVuelo.current) return;
     enVuelo.current = true;
     setGuardandoYPreparando(true);
     try {
       const ok = await guardarLuegoAccion(
-        () => editar(cuerpoDireccionNota(), { intermedio: true, enCampos: true }),
+        () => guardarTodo({ intermedio: true }),
         () => transicionar("preparando"),
       );
       if (!ok) {
@@ -284,6 +395,39 @@ export function PanelPedidosDetalle({
         el?.focus();
       }
     } finally { enVuelo.current = false; setGuardandoYPreparando(false); }
+  }
+
+  /** «Volver a la lista»: con cambios sin guardar pregunta primero. */
+  function volver() {
+    if (hayCambios) setSalirPendiente(true); else onVolver();
+  }
+
+  async function guardarYSalir() {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    try {
+      if (!(await guardarTodo())) { setSalirPendiente(false); return; }
+      setSalirPendiente(false);
+      onVolver();
+    } finally { enVuelo.current = false; }
+  }
+
+  /** «Recuperar»: aplica la copia de otra sesión. Si el servidor cambió, se recalculan los avisos de stock y precio. */
+  function recuperar() {
+    const b = borradorLocal.hallada;
+    if (!b) return;
+    sucio.current = true;
+    if (permisos?.articulos) setEdicion({ lineas: b.lineas, forzar: false });
+    if (permisos?.tipo) setTipoLocal(b.deliveryType);
+    setDireccion(b.direccion);
+    setNota(b.nota);
+    olvidarHallada();
+    if (detalle && servidorCambioDesde(b, detalle.order.updatedAt)) void recargarInventario().catch(() => {});
+  }
+
+  function descartarHallada() {
+    borrarLocal();
+    olvidarHallada();
   }
 
   async function copiarFolio() {
@@ -299,7 +443,11 @@ export function PanelPedidosDetalle({
     if (accion === "volver_borrador") { setPendiente("volver_borrador"); return; }
     if (enVuelo.current) return;
     enVuelo.current = true;
-    try { await transicionar(accion); } finally { enVuelo.current = false; }
+    try {
+      // Confirmar (o avanzar) guarda primero lo editado, en un solo PATCH; si falla, la acción no corre.
+      if (hayCambios && !(await guardarTodo({ intermedio: true }))) return;
+      await transicionar(accion);
+    } finally { enVuelo.current = false; }
   }
 
   async function transicionar(accion: AccionPedido) {
@@ -395,14 +543,15 @@ export function PanelPedidosDetalle({
     <div className="border-b px-2 pb-2 pt-1">
       <button
         type="button"
-        onClick={onVolver}
+        onClick={volver}
         aria-label={origen === "historial" ? "Volver al historial de pedidos" : "Volver a la lista de pedidos"}
         className={cn(AREA_44, "inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-[13px] font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
       >
         <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
         {origen === "historial" ? "Volver al historial" : "Volver a la lista"}
       </button>
-      <h3 ref={encabezadoRef} tabIndex={-1} className="px-2 font-mono text-base font-semibold tracking-tight text-foreground focus:outline-none">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2">
+      <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-0 font-mono text-base font-semibold tracking-tight text-foreground outline-none focus:outline-none focus-visible:outline-none">
         <button
           type="button"
           onClick={() => void copiarFolio()}
@@ -415,6 +564,8 @@ export function PanelPedidosDetalle({
         </button>
         <span role="status" className="sr-only">{folioCopiado ? "Folio copiado" : ""}</span>
       </h3>
+      {estado && <StatusChip tono={TONO_ESTADO[estado]} className="ml-auto">{ETIQUETA_ESTADO[estado]}</StatusChip>}
+      </div>
     </div>
   );
 
@@ -427,6 +578,19 @@ export function PanelPedidosDetalle({
     );
   }
 
+  const filas: FilaRenglon[] = lineasVista.map((l) => {
+    const stock = stockDe(l.inventoryItemId);
+    const a = catalogo.find((x) => x.id === l.inventoryItemId);
+    return {
+      id: l.inventoryItemId, nombre: l.name, sku: l.sku, unidad: l.unit, cantidad: l.quantity,
+      max: stock !== undefined ? Math.max(stock, 1) : undefined, stock, precioMinor: l.unitPriceMinor,
+      imagenUrl: l.imageUrl, icono: l.icon, imageFit: l.imageFit, imageBg: l.imageBg, iconoCategoria: a?.category?.icon ?? null, nombreCategoria: a?.category?.name ?? null,
+      // Lo guardado: la cantidad del servidor para esa línea; 0 si es un artículo agregado y aún sin guardar.
+      cantidadGuardada: esBorrador ? (detalle.lines.find((x) => x.inventoryItemId === l.inventoryItemId)?.quantity ?? 0) : undefined,
+      precioPendiente: avisos.some((v) => v.itemId === l.inventoryItemId && v.tipo === "precio"),
+    };
+  });
+  const seleccionaTodo = sel.size > 0 && sel.size >= lineasVista.length;
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
@@ -441,29 +605,48 @@ export function PanelPedidosDetalle({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Cabecera y pista quedan fijas arriba, el medio se desplaza y el pie
           (Total + acción) queda fijo abajo, como en la maqueta. */}
-      <div className="shrink-0">
-        {cabecera}
-        <section aria-labelledby="ped-estado" className="border-b px-4 pb-6 pt-4">
+      <div className="shrink-0">{cabecera}</div>
+      {/* Sin relleno arriba en el scroll: el encabezado `sticky` de «Artículos» se pega a la cabecera
+          fija (top 0 es el borde del contenedor, no su contenido). El aire de arriba lo da la pista.
+          Pista → «Artículos»: 16 px − 12 px (margen negativo) = 4 px de caja, ≈19 px hasta el título. */}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+        <section aria-labelledby="ped-estado" className="-mb-3 pt-3">
           <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
           {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
           {estado === "cancelado"
             ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
             : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
-      </div>
-      {/* Maqueta: ≈24 px bajo la pista + ≈32 px antes de «Artículos» (≈60 visuales). */}
-      <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", "pt-4")}>
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
+        {borradorLocal.hallada && !hayCambios && (permisos.articulos || permisos.direccionNota) && (
+          <div role="status" className="flex flex-col gap-2 rounded-xl border border-warning-soft bg-warning-tint px-3 py-2 text-[13px] text-warning-text">
+            <p>
+              Hay cambios sin guardar de esta sesión.
+              {servidorCambioDesde(borradorLocal.hallada, detalle.order.updatedAt) && " El pedido cambió desde entonces."}
+            </p>
+            <div className="flex gap-2">
+              <Button size="sm" className="h-8 rounded-full px-3" disabled={permisos.articulos && catalogo.length === 0} onClick={recuperar}>Recuperar</Button>
+              <Button size="sm" variant="outline" className="h-8 rounded-full px-3" onClick={descartarHallada}>Descartar</Button>
+            </div>
+          </div>
+        )}
 
+        {vistaDeArticulos(estado) === "tarjetas" ? (
+          <RenglonesPedido
+            idTitulo="ped-art" filas={filas} dinero={(c) => dinero(c) ?? ""} vista={vista} onVista={setVista}
+            seleccion={sel} onAlternar={alternar} onCantidad={cambiarCantidad} deshabilitado={deshabilitado}
+            avisos={avisos} onActualizarTodo={actualizarTodos}
+            onAgregar={() => void abrirCatalogo()} agregarDeshabilitado={deshabilitado}
+            onRecargar={esBorrador ? recargarInventario : undefined}
+            vacio={<p className="text-sm text-text-3">Sin artículos en el pedido.</p>}
+          />
+        ) : (
         <section aria-labelledby="ped-art">
           <div className="flex items-center justify-between">
             <EncabezadoSeccion id="ped-art" icono={<Package className="h-4 w-4" />}>Artículos</EncabezadoSeccion>
-            {!permisos.articulos && (
-              <span className="inline-flex items-center gap-1 text-xs text-text-3"><Lock className="h-3 w-3" aria-hidden /> Solo lectura</span>
-            )}
+            <span className="inline-flex items-center gap-1 text-xs text-text-3"><Lock className="h-3 w-3" aria-hidden /> Solo lectura</span>
           </div>
-          {vistaDeArticulos(estado) === "tabla" && (
-            <div className="mt-2 overflow-hidden rounded-2xl border bg-card">
+          <div className="mt-2 overflow-hidden rounded-2xl border bg-card">
               <table className="w-full table-fixed border-collapse text-left">
                 <caption className="sr-only">Artículos del pedido</caption>
                 <colgroup><col /><col className="w-12" /><col className="w-[5.5rem]" /></colgroup>
@@ -475,7 +658,7 @@ export function PanelPedidosDetalle({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {detalle.lines.map((l) => {
+                  {lineasVista.map((l) => {
                     const total = totalDeLinea(l, estado);
                     return (
                       <tr key={l.id}>
@@ -501,72 +684,10 @@ export function PanelPedidosDetalle({
                   })}
                 </tbody>
               </table>
-            </div>
-          )}
-          {vistaDeArticulos(estado) === "tarjetas" && (
-          <ul className="mt-2 divide-y rounded-2xl border bg-card">
-            {detalle.lines.map((l) => {
-              const total = totalDeLinea(l, estado);
-              return (
-                <li key={l.id} className="space-y-2 p-3">
-                  <div className="flex items-start gap-3">
-                    <MiniaturaArticulo
-                      nombre={l.name}
-                      imagenUrl={l.imageUrl}
-                      apariencia={{ icon: l.icon ?? null, imageFit: l.imageFit ?? null, imageBg: l.imageBg ?? null }}
-                      tamano="xs"
-                      className="rounded-[10px]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-medium">{l.name}</p>
-                      <p className="mt-0.5 text-xs text-text-3">
-                        <span className="font-mono">{l.sku}</span> · {formatMoneyCents(l.unitPriceMinor, detalle.order.currency)} / {l.unit}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums">{total === null ? "Sin precio" : dinero(total)}</span>
-                  </div>
-                  {permisos.articulos ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <Stepper
-                        valor={l.quantity} min={1} max={stockDe(l.inventoryItemId) !== undefined ? Math.max(stockDe(l.inventoryItemId)!, 1) : undefined}
-                        etiqueta={`Cantidad de ${l.name}`} deshabilitado={deshabilitado}
-                        onCambio={(n) => cambiarCantidad(l.id, n)}
-                      />
-                      <Tooltip texto={`Quitar ${l.name}`}>
-                        {(d) => (
-                          <button
-                            type="button"
-                            aria-label={detalle.lines.length === 1 ? `Quitar ${l.name} (el pedido necesita al menos un artículo)` : `Quitar ${l.name}`}
-                            aria-describedby={d}
-                            disabled={deshabilitado || detalle.lines.length === 1}
-                            onClick={() => void quitar(l)}
-                            className={cn(AREA_44_CUADRADO, "grid h-9 w-9 place-items-center rounded-full border border-input text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40")}
-                          >
-                            <X className="h-4 w-4" aria-hidden />
-                          </button>
-                        )}
-                      </Tooltip>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-text-2">{l.quantity} {l.unit}</p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          )}
-          {permisos.articulos ? (
-            <>
-              <AvisosCatalogo avisos={avisos} onActualizar={(a) => void actualizarAviso(a)} className="mt-2" />
-              <Button variant="outline" className="mt-2 h-11 w-full" disabled={deshabilitado} onClick={() => void abrirCatalogo()}>
-                <Plus className="h-4 w-4" aria-hidden /> Buscar en catálogo
-              </Button>
-              <div className="text-center"><EnlaceInventario /></div>
-            </>
-          ) : (
-            <p className="mt-2 flex items-start gap-1.5 text-xs text-text-3"><Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />{textoSoloLectura(estado)}</p>
-          )}
+          </div>
+          <p className="mt-2 flex items-start gap-1.5 text-xs text-text-3"><Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />{textoSoloLectura(estado)}</p>
         </section>
+        )}
 
         {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
         <SeccionPlegable
@@ -584,7 +705,7 @@ export function PanelPedidosDetalle({
         >
           <div className="space-y-3 px-1 pb-2 pt-2">
             {permisos.tipo && (
-              <ControlTipoEntrega valor={tipo} onCambio={(t) => void cambiarTipo(t)} deshabilitado={deshabilitado} />
+              <ControlTipoEntrega valor={tipo} onCambio={cambiarTipo} deshabilitado={deshabilitado} />
             )}
             {lecturaDireccion ? (
               <>
@@ -610,9 +731,6 @@ export function PanelPedidosDetalle({
                   <p className="text-xs text-text-3">Se registra el cambio en la conversación.</p>
                 )}
                 {errorEdicion && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>}
-                <Button variant={esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? "outline" : "default"} className="h-11" disabled={!puedeGuardar || guardandoYPreparando} onClick={() => void guardarDireccionNota()}>
-                  {ocupado && accionEnCurso === null ? "Guardando…" : "Guardar cambios"}
-                </Button>
               </>
             )}
           </div>
@@ -637,17 +755,33 @@ export function PanelPedidosDetalle({
         </SeccionPlegable>
       </div>
 
+      {permisos.articulos && (
+        <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} deshabilitado={deshabilitado}
+          motivoBloqueo={seleccionaTodo ? "El pedido necesita al menos un artículo" : undefined} />
+      )}
       <div
         role="region"
         aria-label="Total y acción del pedido"
         className="shrink-0 border-t bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-2px_12px_color-mix(in_srgb,var(--text)_8%,transparent)]"
       >
+        {hayCambios && (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs font-semibold text-warning-text">
+              <span aria-hidden className="h-2 w-2 rounded-full bg-warning-text" />Cambios sin guardar
+            </span>
+            <Button variant={esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? "outline" : "secondary"} className="h-9 rounded-full px-4"
+              disabled={!puedeGuardar || guardandoYPreparando} onClick={() => void guardarCambios()}>
+              {ocupado && accionEnCurso === null ? "Guardando…" : "Guardar cambios"}
+            </Button>
+          </div>
+        )}
+        {permisos.articulos && <FranjaAvisos avisos={avisos} onActualizar={actualizarTodos} deshabilitado={deshabilitado} />}
         {totales.faltaPrecio && <p className="mb-1 text-xs text-warning-text">Algún artículo no tiene precio: el total no está completo.</p>}
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-text-3">{totales.estimado ? "Total estimado" : "Total"}</p>
             <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
-            <p className="truncate text-xs text-text-3">{metaDeLineas(detalle.lines)}</p>
+            <p className="truncate text-xs text-text-3">{metaDeLineas(lineasVista)}</p>
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
             {esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
@@ -655,7 +789,7 @@ export function PanelPedidosDetalle({
                 {guardandoYPreparando ? ETIQUETA_GUARDANDO_Y_PREPARANDO : ETIQUETA_GUARDAR_Y_PREPARAR}
               </Button>
             ) : (
-              <Button className="h-11 px-5" disabled={deshabilitado} onClick={() => void ejecutar(acciones.primaria)}>
+              <Button className="h-11 px-5" disabled={deshabilitado || (hayCambios && !direccionOk)} onClick={() => void ejecutar(acciones.primaria)}>
                 {acciones.primaria === "reabrir" && <RotateCcw className="h-4 w-4" aria-hidden />}
                 {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
               </Button>
@@ -680,10 +814,17 @@ export function PanelPedidosDetalle({
         </div>
       </div>
 
+      {salirPendiente && (
+        <ConfirmDialog titulo="¿Salir sin guardar?" etiquetaConfirmar="Guardar ahora" etiquetaOcupado="Guardando…" ocupado={ocupado}
+          onCancelar={() => setSalirPendiente(false)} onConfirmar={() => void guardarYSalir()}
+          etiquetaSecundaria="Salir" onSecundaria={() => { setSalirPendiente(false); onVolver(); }}>
+          <p>Tus cambios quedan guardados en este equipo y podrás recuperarlos.</p>
+        </ConfirmDialog>
+      )}
       {selector && (
-        <CatalogoPedido items={catalogo} renglones={lineasActuales()} avisos={avisos}
-          dinero={(c) => dinero(c) ?? ""} onActualizar={(a) => void actualizarAviso(a)}
-          onCancelar={() => setSelector(false)} onConfirmar={confirmarCatalogo} />
+        <CatalogoPedido items={catalogo} renglones={lineasEfectivas} avisos={avisos}
+          dinero={(c) => dinero(c) ?? ""} onActualizar={actualizarAviso}
+          onCancelar={() => setSelector(false)} onConfirmar={confirmarCatalogo} onRecargar={recargarInventario} />
       )}
       {pendiente === "cancelado" && (
         <ConfirmDialog titulo="¿Cancelar el pedido?" etiquetaConfirmar="Cancelar pedido" destructivo ocupado={ocupado} etiquetaOcupado={ETIQUETA_ACCION_EN_CURSO.cancelar}
@@ -705,8 +846,8 @@ export function PanelPedidosDetalle({
         </ConfirmDialog>
       )}
       {quitado && (
-        <AvisoDeshacer clave={quitado.clave} mensaje={`Quitado: ${quitado.nombre}`} ocupado={ocupado}
-          onDeshacer={() => void deshacerQuitar()} onCerrar={() => setQuitado(null)} />
+        <AvisoDeshacer clave={quitado.clave} mensaje={quitado.texto} ocupado={ocupado}
+          onDeshacer={deshacerQuitar} onCerrar={() => setQuitado(null)} />
       )}
       {cancelado && (
         <AvisoDeshacer clave={cancelado} mensaje={`Pedido ${folio} cancelado.`} ocupado={ocupado}

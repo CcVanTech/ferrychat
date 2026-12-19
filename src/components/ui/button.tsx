@@ -3,7 +3,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * Botones en píldora, como los `.btn` de vocerocrm.com: semibold, apretados y
- * con un leve levantamiento al pasar el cursor. El principal lleva el acento
+ * sin desplazamiento: al pasar el cursor cambia el tono y al presionar se
+ * pronuncia (nada de `transform`). El principal lleva el acento
  * white-label; el `outline` es el fantasma de la landing (borde fino que se
  * oscurece al pasar).
  *
@@ -18,13 +19,13 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-sm hover:-translate-y-px hover:bg-brand-hover active:translate-y-0",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-accent",
+          "bg-primary text-primary-foreground shadow-sm hover:bg-brand-hover active:bg-[color-mix(in_srgb,var(--accent-hover)_80%,black)]",
+        secondary: "bg-secondary text-secondary-foreground hover:bg-accent active:bg-[color-mix(in_srgb,var(--bg-hover)_82%,var(--text))]",
         outline:
-          "border border-border-strong bg-transparent text-foreground hover:-translate-y-px hover:border-foreground active:translate-y-0",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+          "border border-border-strong bg-transparent text-foreground hover:border-foreground hover:bg-accent active:bg-[color-mix(in_srgb,var(--bg-hover)_82%,var(--text))]",
+        ghost: "hover:bg-accent hover:text-accent-foreground active:bg-[color-mix(in_srgb,var(--bg-hover)_82%,var(--text))]",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:opacity-90",
+          "bg-destructive text-destructive-foreground shadow-sm hover:opacity-90 active:opacity-75",
       },
       size: {
         default: "h-9 px-4 py-2",

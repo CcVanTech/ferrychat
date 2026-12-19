@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronRight, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { clasesCasilla } from "@/components/ui/casilla";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
@@ -278,12 +279,9 @@ export function SelectorArticulo({
                   {multiple && (
                     <span
                       aria-hidden
-                      className={cn(
-                        "grid h-4 w-4 shrink-0 place-items-center rounded border",
-                        marcado ? "border-brand bg-brand text-brand-fg" : "border-border-strong bg-background"
-                      )}
+                      className={clasesCasilla(marcado)}
                     >
-                      {marcado && <Check className="h-3 w-3" strokeWidth={3} />}
+                      {marcado && <Check className="h-3 w-3" strokeWidth={3.2} />}
                     </span>
                   )}
                   <MiniaturaArticulo nombre={item.name} imagenUrl={item.imageUrl} icono={item.category?.icon} apariencia={item} tamano="xs" />
