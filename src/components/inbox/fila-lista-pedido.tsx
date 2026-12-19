@@ -56,7 +56,7 @@ export function FilaListaPedido({ fila, dinero, marcada, abierta, onAlternar, on
   return (
     <li data-fila={fila.id}
       onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input, [data-editor], [role='img']")) onAlternar(); }}
-      className={cn("relative flex cursor-pointer flex-col rounded-lg pb-2.5 pl-2.5 pr-2.5 pt-1.5", marcada && FONDO_MARCADA)}>
+      className={cn("relative flex cursor-pointer flex-col rounded-[6px] pb-2.5 pl-2.5 pr-2.5 pt-1.5", marcada && FONDO_MARCADA)}>
       {cambio && (
         <span role="img" aria-label="Cambio sin guardar" title="Cambio sin guardar"
           className="absolute left-1 top-3 h-1.5 w-1.5 rounded-full bg-primary" />
