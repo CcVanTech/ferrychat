@@ -56,7 +56,7 @@ export function FilaListaPedido({ fila, dinero, marcada, abierta, onAlternar, on
   return (
     <li data-fila={fila.id}
       onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input, [data-editor], [role='img']")) onAlternar(); }}
-      className={cn("relative flex cursor-pointer flex-col rounded-lg pb-2.5 pl-2.5 pr-1 pt-1.5", marcada && FONDO_MARCADA)}>
+      className={cn("relative flex cursor-pointer flex-col rounded-lg pb-2.5 pl-2.5 pr-2.5 pt-1.5", marcada && FONDO_MARCADA)}>
       {cambio && (
         <span role="img" aria-label="Cambio sin guardar" title="Cambio sin guardar"
           className="absolute left-1 top-3 h-1.5 w-1.5 rounded-full bg-primary" />
@@ -74,9 +74,10 @@ export function FilaListaPedido({ fila, dinero, marcada, abierta, onAlternar, on
               className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-warning-text align-middle" />
           )}
         </span>
-        {/* Columna derecha fija de 44 px: la casilla (fila 1) y el lápiz (fila 2) quedan centrados uno bajo el otro.
-            Dos áreas de 44×44 no caben en una fila de ~58 px: cada una mide 44 de ancho y ~29 de alto, sin solaparse. */}
-        <div className="mt-px grid w-11 shrink-0 place-items-center">
+        {/* Columna derecha (eje de 18 px, pegada al padding derecho de 10 px, como el título a la izquierda): la casilla
+            (fila 1) y el lápiz (fila 2) comparten centro. Dos áreas de 44×44 no caben en una fila de ~58 px: cada una
+            mide 44 de ancho y ~29 de alto, sin solaparse (el área de la casilla sobresale ~3 px del borde, invisible). */}
+        <div className="-mt-px grid w-[18px] shrink-0 place-items-center">
           <CasillaCatalogo etiqueta={`${marcada ? "Quitar selección de" : "Seleccionar"} ${fila.nombre}`}
             titulo="Seleccionar para quitar" marcada={marcada} deshabilitada={deshabilitado} onAlternar={onAlternar}
             className="before:-inset-x-[13px] before:-bottom-[5px] before:-top-[7px]" />
@@ -95,14 +96,15 @@ export function FilaListaPedido({ fila, dinero, marcada, abierta, onAlternar, on
         </div>
         <div className="mt-2.5 flex max-w-[58%] items-center justify-end">
           {!abierta && (
-            <span title={exacto} className={cn("min-w-0 pr-0.5 text-right text-[11.5px] leading-tight [overflow-wrap:anywhere]",
+            <span title={exacto} className={cn("min-w-0 pr-2 text-right text-[11.5px] leading-tight [overflow-wrap:anywhere]",
               cambio ? "font-semibold text-brand-ink" : "text-text-3")}>
               {corto}
             </span>
           )}
           <Tooltip texto="Cambiar cantidad">
             {(d) => (
-              <div className="grid w-11 shrink-0 place-items-center">
+              // Caja de 28 px con 5 px de sobresalida a la derecha: su centro coincide con el de la casilla de 18 px.
+              <div className="-mr-[5px] grid w-7 shrink-0 place-items-center">
               <button type="button" aria-expanded={abierta} aria-controls={idEditor} aria-describedby={d}
                 aria-label={etiquetaLapiz(fila.nombre, fila.cantidad, fila.unidad)} disabled={deshabilitado} onClick={onEditor}
                 className="relative grid h-[13px] w-7 shrink-0 place-items-center text-brand-ink before:absolute before:left-1/2 before:top-1/2 before:-ml-[15px] before:-mt-[15px] before:h-[30px] before:w-[30px] before:rounded-full before:transition-colors before:content-[''] hover:before:bg-brand-soft after:absolute after:-bottom-2.5 after:-top-[5px] after:left-1/2 after:-ml-[22px] after:w-11 after:content-[''] focus-visible:rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:hover:before:bg-transparent">
