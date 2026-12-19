@@ -204,8 +204,9 @@ async function probarPiezasCompartidas(page, cajon, a) {
           const nombre = await titulo(cajon, a).boundingBox();
           const pseudo = await control.evaluate((el) => Math.abs(parseFloat(getComputedStyle(el, "::before").left)));
           assert.equal(cas.width, 18);
-          assert(cas.width + 2 * pseudo >= 44 && cas.x >= caja.x && cas.x + cas.width <= nombre.x,
-            "Casilla a la izquierda dentro de la fila, con área táctil de 44 px");
+          // Spec 082 §C3: en la Lista del cajón la casilla va en la columna derecha de 44 px, tras el título.
+          assert(cas.width + 2 * pseudo >= 44 && cas.x >= nombre.x + nombre.width && cas.x + cas.width <= caja.x + caja.width,
+            "Casilla a la derecha dentro de la fila, con área táctil de 44 px");
         }
         if (carpeta) await articulo.scrollIntoViewIfNeeded();
         await capturar(cajon, `cajon-${nombre}`, ancho);
@@ -724,7 +725,8 @@ async function probarDetalle({ page, base, api, detalle, id, items, ok, run }) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await vistaActiva(cajon, "lista");
   await chip(cajon, a).click();
-  await fila(cajon, a).getByText(/Máx\. 1|Agotado/i).waitFor();
+  // «Máx. N» lleva una copia aria-hidden invisible que reserva el ancho (fila-lista-pedido.tsx): se cuenta solo la visible.
+  await fila(cajon, a).getByText(/Máx\. 1|Agotado/i).filter({ visible: true }).waitFor();
   assert(await boton(fila(cajon, a), /^Agregar uno/).isDisabled());
   await chip(cajon, a).click();
   await sinSeleccion(cajon);

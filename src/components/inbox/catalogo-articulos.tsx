@@ -14,6 +14,9 @@ import {
   categoriasDe, columnasRejilla, conCantidad, controlDeArticulo, filtrarCatalogo, modoCatalogo, topeDeStock,
   type ArticuloCatalogo, type AvisoCambio, type Renglon,
 } from "@/lib/pedidos-catalogo";
+import {
+  almacenLocal, guardarVistaCatalogo, leerVistaCatalogo, type VistaCatalogo,
+} from "@/lib/pedidos-catalogo-vista";
 import { BandejaPedido } from "./bandeja-pedido";
 import { BotonActualizarInventario } from "./boton-actualizar-inventario";
 import { MenuMasPanel } from "./menu-mas-panel";
@@ -133,7 +136,13 @@ export function CatalogoPedido({
   const [renglones, setRenglones] = useState<Renglon[]>(() => [...iniciales]);
   const [busqueda, setBusqueda] = useState("");
   const [categoria, setCategoria] = useState<string | null>(null);
-  const [vista, setVista] = useState<"rejilla" | "lista">("rejilla");
+  // 083 §G: abre en Lista y recuerda la vista elegida (clave propia, distinta de la del cajón).
+  const [vista, setVista] = useState<VistaCatalogo>("lista");
+  useEffect(() => { setVista(leerVistaCatalogo(almacenLocal())); }, []);
+  const elegirVista = (v: VistaCatalogo) => {
+    setVista(v);
+    guardarVistaCatalogo(almacenLocal(), v);
+  };
   const [quitado, setQuitado] = useState<{ clave: string; nombre: string; itemId: string; cantidad: number } | null>(null);
   const [editor, setEditor] = useState<string | null>(null);
   const [refRejilla, ancho] = useAncho<HTMLDivElement>();
@@ -199,7 +208,7 @@ export function CatalogoPedido({
                 {([["rejilla", LayoutGrid, "Ver en rejilla"], ["lista", List, "Ver en lista"]] as const).map(([v, Icono, nombre]) => (
                   <Tooltip key={v} texto={nombre}>
                     {(d) => (
-                      <button type="button" aria-pressed={vista === v} aria-label={nombre} aria-describedby={d} onClick={() => setVista(v)}
+                      <button type="button" aria-pressed={vista === v} aria-label={nombre} aria-describedby={d} onClick={() => elegirVista(v)}
                         className={cn("relative grid h-8 w-8 place-items-center rounded-full before:absolute before:-inset-1.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           vista === v ? "bg-brand-tint text-brand-ink" : "text-text-3 hover:bg-accent")}>
                         <Icono className="h-4 w-4" aria-hidden />

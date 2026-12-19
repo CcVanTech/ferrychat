@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Aprobada, **sin implementar**. El diseño aprobado es la maqueta
+**Status**: Implementada (2026-12-18). El diseño aprobado es la maqueta
 `docs/design/cajon-pedido-final.html` (hoy sin seguimiento en git; **no se
 modifica**: es la referencia de pixeles y de interacción). Este spec fija lo
 observable; la maqueta manda en lo visual.

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Aprobada; implementada junto con este spec.
+**Status**: Implementada (2026-12-18).
 
 **Carril**: ligero (Principio VI). Sin migración, sin API nueva, sin cambio de
 contrato y sin reglas de negocio nuevas (el tope por stock, el «Deshacer» y la
