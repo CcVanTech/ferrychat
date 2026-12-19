@@ -2,16 +2,14 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, LayoutGrid, List, Package, Search, X } from "lucide-react";
+import { LayoutGrid, List, Package, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
-import { Stepper } from "@/components/ui/stepper";
 import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
-import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import {
   categoriasDe, columnasRejilla, conCantidad, controlDeArticulo, filtrarCatalogo, modoCatalogo, topeDeStock,
   type ArticuloCatalogo, type AvisoCambio, type Renglon,
@@ -19,6 +17,7 @@ import {
 import { BandejaPedido } from "./bandeja-pedido";
 import { BotonActualizarInventario } from "./boton-actualizar-inventario";
 import { MenuMasPanel } from "./menu-mas-panel";
+import { FilaCatalogo, TarjetaCatalogo, type ArticuloVista } from "./catalogo-tarjeta";
 
 const AREA = "relative before:absolute before:-inset-1 before:content-['']";
 
@@ -55,163 +54,32 @@ export function AvisosCatalogo({ avisos, onActualizar, className }: {
 const precioDe = (a: ArticuloCatalogo, dinero: (c: number) => string) =>
   a.priceMinor !== null && a.priceMinor !== undefined ? dinero(a.priceMinor) : "Sin precio";
 
-/** Casilla de agregar/quitar: 18 px visibles, 44 táctiles. El nombre es «Agregar X»; `aria-pressed` dice si está en el pedido. */
-function CasillaCatalogo({ articulo, enPedido, deshabilitada, onAlternar, sobreFoto, ref }: {
-  articulo: ArticuloCatalogo; enPedido: boolean; deshabilitada: boolean; onAlternar: () => void;
-  /** En la esquina de la foto: 22 px con fondo sólido que contrasta con la imagen y área táctil de 44. */
-  sobreFoto?: boolean; ref?: React.Ref<HTMLButtonElement>;
-}) {
-  return (
-    <button ref={ref} type="button" aria-pressed={enPedido} aria-label={`Agregar ${articulo.name}`} title="Agregar al pedido"
-      disabled={deshabilitada} onClick={onAlternar}
-      className={cn(
-        "relative grid shrink-0 place-items-center border-[1.5px] before:absolute before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50",
-        sobreFoto ? "h-[22px] w-[22px] rounded-md shadow-sm before:-inset-[13px]" : "h-[18px] w-[18px] rounded-[5px] before:-inset-[13px]",
-        enPedido ? "border-primary bg-primary text-primary-foreground" : cn("border-border-strong bg-background text-transparent", !sobreFoto && "hover:bg-accent"),
-      )}>
-      {enPedido && <Check className="h-3 w-3" strokeWidth={3.2} aria-hidden />}
-    </button>
-  );
-}
-
-/** Chip ×N (abre el stepper en la fila) o, sin stock y fuera del pedido, el texto «Sin stock». Nunca se corta. */
-function ChipCatalogo({ articulo, cantidad, abierta, onEditor }: {
-  articulo: ArticuloCatalogo; cantidad: number; abierta: boolean; onEditor: () => void;
-}) {
-  if (cantidad <= 0) {
-    return controlDeArticulo(articulo.stock, cantidad) === "sin_stock"
-      ? <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-text-2">Sin stock</span>
-      : null;
-  }
-  const uds = `${cantidad} ${articulo.unit}${cantidad === 1 ? "" : "s"}`;
-  return (
-    <button type="button" aria-expanded={abierta} aria-label={`Cambiar cantidad de ${articulo.name}: ${uds}`} title="Cambiar cantidad"
-      onClick={onEditor}
-      className={cn(
-        "relative inline-flex h-[30px] min-w-[44px] shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-2 text-xs font-bold tabular-nums before:absolute before:-inset-[7px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        abierta ? "border-ring bg-brand-tint text-brand-ink" : "border-border-strong bg-background hover:bg-accent",
-      )}>
-      ×{cantidad}
-    </button>
-  );
-}
-
-/** `SKU · unidad · Stock N`: el SKU se corta antes que nada. */
-function MetaCatalogo({ articulo }: { articulo: ArticuloCatalogo }) {
-  return (
-    <p className="flex min-w-0 text-[11px] leading-tight text-text-3">
-      <span className="min-w-0 truncate font-mono">{articulo.sku}</span>
-      <span className="shrink-0 whitespace-pre"> · {articulo.unit} · Stock {articulo.stock}</span>
-    </p>
-  );
-}
-
-/** Stepper compacto del editor de la fila; al abrirse, el foco pasa a su campo (con la cantidad seleccionada). */
-function EditorCantidad({ articulo, cantidad, onCantidad, className }: {
-  articulo: ArticuloCatalogo; cantidad: number; onCantidad: (n: number) => void; className?: string;
-}) {
-  const raiz = useRef<HTMLDivElement>(null);
-  useEffect(() => { raiz.current?.querySelector("input")?.focus(); }, []);
-  return (
-    <div ref={raiz} className={className}>
-      <Stepper compacto valor={cantidad} min={0} max={Math.max(topeDeStock(articulo.stock), 1)}
-        etiqueta={`Cantidad de ${articulo.name}`} onCambio={onCantidad} />
-    </div>
-  );
-}
+/** Adapta un artículo del catálogo a lo que piden las piezas compartidas (`catalogo-tarjeta.tsx`). */
+const vistaDe = (a: ArticuloCatalogo): ArticuloVista => ({
+  nombre: a.name, sku: a.sku, unidad: a.unit, stock: a.stock, imagenUrl: a.imageUrl,
+  iconoCategoria: a.category?.icon, icono: a.icon, imageFit: a.imageFit, imageBg: a.imageBg,
+});
 
 /**
- * 084 — Vista Tarjetas: una tarjeta por artículo (borde de 2 px que marca lo elegido), con la FOTO
- * arriba, casilla, nombre y `SKU · unidad · Stock`, chip ×N (stepper en la misma tarjeta) y precio.
- * El nombre se corta en una línea; el chip y el precio no, y si no caben juntos el precio baja.
+ * Una pieza del catálogo: tarjeta (con foto, borde de 2 px) o fila de Lista. Aquí la casilla agrega/quita
+ * (nombre «Agregar X»), tocar una tarjeta fuera del pedido agrega 1 y el stepper llega a 0 para quitar.
  */
-function TarjetaCatalogo({ articulo, cantidad, dinero, onCantidad }: {
+function ArticuloDelCatalogo({ articulo, cantidad, dinero, onCantidad, abierta, onEditor, tarjeta }: {
   articulo: ArticuloCatalogo; cantidad: number; dinero: (c: number) => string; onCantidad: (n: number) => void;
+  abierta: boolean; onEditor: () => void; tarjeta: boolean;
 }) {
-  const control = controlDeArticulo(articulo.stock, cantidad);
   const enPedido = cantidad > 0;
-  const raiz = useRef<HTMLLIElement>(null);
-  const casilla = useRef<HTMLButtonElement>(null);
-  const estabaEnPedido = useRef(enPedido);
-  // Al quitar (con «−» hasta 0) el stepper desaparece: el foco vuelve a la casilla de la tarjeta, no se pierde.
-  useEffect(() => {
-    if (estabaEnPedido.current && !enPedido) {
-      const activo = document.activeElement;
-      if (!activo || activo === document.body || raiz.current?.contains(activo)) casilla.current?.focus();
-    }
-    estabaEnPedido.current = enPedido;
-  }, [enPedido]);
-  return (
-    <li ref={raiz}
-      // Tocar la tarjeta agrega 1 (quitar es con la casilla o con «−»; ya en el pedido, el toque no hace nada).
-      onClick={(e) => { if (!enPedido && control !== "sin_stock" && !(e.target as HTMLElement).closest("button, input")) onCantidad(1); }}
-      className={cn(
-        "relative flex min-w-0 flex-col gap-1.5 rounded-[14px] border-2 p-2",
-        enPedido ? "border-primary bg-brand-tint" : "cursor-pointer border-input bg-card",
-        control === "sin_stock" && !enPedido && "cursor-default opacity-80",
-      )}>
-      <div className="max-h-[120px] overflow-hidden rounded-[12px]">
-        <MiniaturaArticulo nombre={articulo.name} imagenUrl={articulo.imageUrl} icono={articulo.category?.icon}
-          apariencia={articulo} tamano="lg" className="rounded-[12px] border" />
-      </div>
-      {/* Esquina superior derecha de la tarjeta, sobre la foto. */}
-      <div className="absolute right-3.5 top-3.5 z-10">
-        <CasillaCatalogo ref={casilla} sobreFoto articulo={articulo} enPedido={enPedido} deshabilitada={control === "sin_stock"}
-          onAlternar={() => onCantidad(enPedido ? 0 : 1)} />
-      </div>
-      <div className="min-w-0">
-        <p className="truncate text-[13px] font-semibold leading-tight" title={articulo.name}>
-          {enPedido && <span className="sr-only">En el pedido: </span>}
-          {articulo.name}
-        </p>
-        <MetaCatalogo articulo={articulo} />
-      </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        {control === "sin_stock" && !enPedido && (
-          <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-text-2">Sin stock</span>
-        )}
-        <span className="ml-auto shrink-0 whitespace-nowrap text-[13px] font-bold tabular-nums">{precioDe(articulo, dinero)}</span>
-      </div>
-      {enPedido && (
-        <Stepper compacto className="w-full" valor={cantidad} min={0} max={Math.max(topeDeStock(articulo.stock), 1)}
-          etiqueta={`Cantidad de ${articulo.name}`} onCambio={onCantidad} />
-      )}
-    </li>
-  );
-}
-
-/**
- * 084 — Vista Lista: fila compacta, SIN foto y sin stepper grande: casilla (agrega o quita), nombre y
- * `SKU · unidad · Stock` debajo, chip ×N (abre el stepper en la fila) y precio. El nombre y el SKU
- * se cortan; el chip y el precio nunca. Si no cabe un nombre legible junto a ×N y precio, el
- * precio baja a su propia línea (la fila envuelve). Las filas viven en un solo contenedor con separadores.
- */
-function FilaCatalogo({ articulo, cantidad, dinero, onCantidad, abierta, onEditor }: {
-  articulo: ArticuloCatalogo; cantidad: number; dinero: (c: number) => string; onCantidad: (n: number) => void;
-  abierta: boolean; onEditor: () => void;
-}) {
-  const control = controlDeArticulo(articulo.stock, cantidad);
-  const enPedido = cantidad > 0;
-  return (
-    <li className={cn(enPedido && "bg-[color-mix(in_srgb,var(--accent-tint)_55%,var(--bg))]")}>
-      <div className="flex min-h-[44px] flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5">
-        <CasillaCatalogo articulo={articulo} enPedido={enPedido} deshabilitada={control === "sin_stock"}
-          onAlternar={() => onCantidad(enPedido ? 0 : 1)} />
-        <div className="min-w-[11rem] flex-1 basis-[11rem]">
-          <p className="truncate text-[13px] font-semibold leading-tight" title={articulo.name}>
-            {enPedido && <span className="sr-only">En el pedido: </span>}
-            {articulo.name}
-          </p>
-          <MetaCatalogo articulo={articulo} />
-        </div>
-        <ChipCatalogo articulo={articulo} cantidad={cantidad} abierta={abierta} onEditor={onEditor} />
-        <span className="ml-auto shrink-0 whitespace-nowrap text-[13px] font-bold tabular-nums">{precioDe(articulo, dinero)}</span>
-      </div>
-      {abierta && enPedido && (
-        <EditorCantidad articulo={articulo} cantidad={cantidad} onCantidad={onCantidad} className="flex justify-end pb-2 pr-2.5" />
-      )}
-    </li>
-  );
+  const sinStock = controlDeArticulo(articulo.stock, cantidad) === "sin_stock";
+  const comunes = {
+    articulo: vistaDe(articulo), cantidad, sinStock,
+    precio: <span className="whitespace-nowrap text-[13px] font-bold tabular-nums">{precioDe(articulo, dinero)}</span>,
+    casilla: { etiqueta: `Agregar ${articulo.name}`, marcada: enPedido, onAlternar: () => onCantidad(enPedido ? 0 : 1) },
+    cantidadProps: { min: 0, max: Math.max(topeDeStock(articulo.stock), 1), onCantidad },
+    prefijoSr: enPedido ? "En el pedido: " : undefined,
+  };
+  return tarjeta
+    ? <TarjetaCatalogo {...comunes} conStepper={enPedido} estiloMarcada="borde" onTocar={enPedido ? undefined : () => onCantidad(1)} />
+    : <FilaCatalogo {...comunes} abierta={abierta} onEditor={onEditor} />;
 }
 
 /** Ancho real del elemento, para decidir 2 o 3 columnas sin desbordar. */
@@ -368,13 +236,11 @@ export function CatalogoPedido({
               <ul aria-label="Artículos del catálogo"
                 className={vista === "lista" ? "divide-y overflow-hidden rounded-xl border bg-card" : "grid gap-2"}
                 style={vista === "rejilla" ? { gridTemplateColumns: `repeat(${columnas}, minmax(0, 1fr))` } : undefined}>
-                {visibles.map((a) => {
-                  const props = {
-                    articulo: a, cantidad: cantidadDe(a.id), dinero, abierta: editor === a.id,
-                    onEditor: () => setEditor(editor === a.id ? null : a.id), onCantidad: (n: number) => cambiar(a.id, n),
-                  };
-                  return vista === "rejilla" ? <TarjetaCatalogo key={a.id} {...props} /> : <FilaCatalogo key={a.id} {...props} />;
-                })}
+                {visibles.map((a) => (
+                  <ArticuloDelCatalogo key={a.id} articulo={a} cantidad={cantidadDe(a.id)} dinero={dinero} tarjeta={vista === "rejilla"}
+                    abierta={editor === a.id} onEditor={() => setEditor(editor === a.id ? null : a.id)}
+                    onCantidad={(n) => cambiar(a.id, n)} />
+                ))}
               </ul>
             )}
           </div>

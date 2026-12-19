@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, Check, LayoutList, List, Package, Search } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AlertTriangle, LayoutList, List, Package, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Stepper } from "@/components/ui/stepper";
-import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import type { AvisoCambio } from "@/lib/pedidos-catalogo";
 import { BotonActualizarInventario } from "./boton-actualizar-inventario";
+import { FilaCatalogo, TarjetaCatalogo, type ArticuloVista } from "./catalogo-tarjeta";
 import {
   alternarSeleccion, guardarVistaCajon, leerVistaCajon, seleccionVigente, textoFranjaAvisos, textoSeleccion,
   type VistaCajon,
@@ -15,7 +14,7 @@ import {
 
 /**
  * 082 — Renglones del cajón de pedido («Nuevo pedido» y detalle de un borrador):
- * vistas Cómoda (con miniatura) y Lista (compacta, sin imágenes), selección
+ * vistas Tarjetas («Cómoda», con foto) y Lista (compacta, sin imágenes), selección
  * múltiple, chip ×N y avisos de cambios. Los dos paneles le pasan filas ya
  * resueltas y callbacks; aquí no hay red ni reglas de negocio.
  */
@@ -29,6 +28,8 @@ export type FilaRenglon = {
   cantidad: number;
   /** Tope de cantidad (stock); ausente = sin tope conocido. */
   max?: number;
+  /** Existencias, si se conocen: se muestran como «Stock N» junto al SKU. */
+  stock?: number;
   /** Precio unitario en centavos; `null` = sin precio. */
   precioMinor: number | null;
   imagenUrl?: string | null;
@@ -65,28 +66,6 @@ export function useSeleccionRenglones(ids: ReadonlyArray<string>) {
 
 const money = (dinero: (c: number) => string, c: number) => dinero(c);
 
-function Casilla({ fila, marcada, onAlternar, deshabilitada, className }: {
-  fila: FilaRenglon; marcada: boolean; onAlternar: () => void; deshabilitada?: boolean; className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={marcada}
-      aria-label={`${marcada ? "Quitar selección de" : "Seleccionar"} ${fila.nombre}`}
-      title="Seleccionar para quitar"
-      disabled={deshabilitada}
-      onClick={onAlternar}
-      className={cn(
-        "relative grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border-[1.5px] before:absolute before:-inset-[13px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50",
-        marcada ? "border-primary bg-primary text-primary-foreground" : "border-border-strong bg-background text-transparent hover:bg-accent",
-        className,
-      )}
-    >
-      {marcada && <Check className="h-3 w-3" strokeWidth={3.2} aria-hidden />}
-    </button>
-  );
-}
-
 function Importes({ fila, dinero, compacto }: { fila: FilaRenglon; dinero: (c: number) => string; compacto?: boolean }) {
   const total = fila.precioMinor === null ? null : fila.precioMinor * fila.cantidad;
   return (
@@ -105,95 +84,39 @@ function Importes({ fila, dinero, compacto }: { fila: FilaRenglon; dinero: (c: n
   );
 }
 
-const FONDO_SELECCION = "bg-[color-mix(in_srgb,var(--accent-tint)_55%,var(--bg))]";
-
-function StepperFila({ fila, onCantidad, deshabilitado }: { fila: FilaRenglon; onCantidad: (n: number) => void; deshabilitado?: boolean }) {
-  return (
-    <Stepper compacto valor={fila.cantidad} min={1} max={fila.max} etiqueta={`Cantidad de ${fila.nombre}`}
-      deshabilitado={deshabilitado} onCambio={onCantidad} />
-  );
-}
-
 function Tope({ fila }: { fila: FilaRenglon }) {
   if (fila.max === undefined || fila.cantidad < fila.max) return null;
   return <span className="whitespace-nowrap text-[11px] font-semibold text-warning-text">Máx. {fila.max}</span>;
 }
 
-function FilaComoda({ fila, dinero, marcada, onAlternar, onCantidad, deshabilitado }: {
-  fila: FilaRenglon; dinero: (c: number) => string; marcada: boolean; onAlternar: () => void;
-  onCantidad: (n: number) => void; deshabilitado?: boolean;
-}) {
-  return (
-    <li
-      data-fila={fila.id}
-      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input, [role='group']")) onAlternar(); }}
-      className={cn("flex cursor-pointer flex-col gap-2 rounded-2xl border p-3", marcada ? FONDO_SELECCION : "bg-card")}
-    >
-      <div className="flex items-start gap-2.5">
-        <MiniaturaArticulo nombre={fila.nombre} imagenUrl={fila.imagenUrl} icono={fila.iconoCategoria}
-          apariencia={{ icon: fila.icono ?? null, imageFit: fila.imageFit ?? null, imageBg: fila.imageBg ?? null }}
-          tamano="xs" className="shrink-0 rounded-[10px]" />
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 break-words text-sm font-semibold leading-snug">{fila.nombre}</p>
-          <p className="mt-0.5 truncate text-xs text-text-3"><span className="font-mono text-[11px]">{fila.sku}</span> · {fila.unidad}</p>
-        </div>
-        <Casilla fila={fila} marcada={marcada} onAlternar={onAlternar} deshabilitada={deshabilitado} className="mt-2.5" />
-      </div>
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <StepperFila fila={fila} onCantidad={onCantidad} deshabilitado={deshabilitado} />
-          <Tope fila={fila} />
-        </div>
-        <Importes fila={fila} dinero={dinero} />
-      </div>
-    </li>
-  );
-}
+/** Adapta un renglón del cajón a lo que piden las piezas compartidas (`catalogo-tarjeta.tsx`). */
+const vistaDeFila = (f: FilaRenglon): ArticuloVista => ({
+  nombre: f.nombre, sku: f.sku, unidad: f.unidad, stock: f.stock, imagenUrl: f.imagenUrl,
+  iconoCategoria: f.iconoCategoria, icono: f.icono, imageFit: f.imageFit, imageBg: f.imageBg,
+});
 
-function FilaLista({ fila, dinero, marcada, abierta, onAlternar, onEditor, onCantidad, deshabilitado }: {
+/**
+ * Un renglón del cajón con las mismas piezas que el catálogo: tarjeta (foto arriba, casilla en la
+ * esquina, stepper a la izquierda) o fila de Lista. Aquí la casilla SELECCIONA para quitar, el
+ * mínimo del stepper es 1, tocar el cuerpo alterna la selección y se conservan «Máx. N» y los
+ * importes (c/u, total y punto de precio por actualizar).
+ */
+function RenglonDelCajon({ fila, dinero, marcada, abierta, onAlternar, onEditor, onCantidad, deshabilitado, tarjeta }: {
   fila: FilaRenglon; dinero: (c: number) => string; marcada: boolean; abierta: boolean; onAlternar: () => void;
-  onEditor: () => void; onCantidad: (n: number) => void; deshabilitado?: boolean;
+  onEditor: () => void; onCantidad: (n: number) => void; deshabilitado?: boolean; tarjeta: boolean;
 }) {
-  const uds = `${fila.cantidad} ${fila.unidad}${fila.cantidad === 1 ? "" : "s"}`;
-  return (
-    <li
-      data-fila={fila.id}
-      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input, [data-editor]")) onAlternar(); }}
-      className={cn("cursor-pointer", marcada && FONDO_SELECCION)}
-    >
-      <div className="flex min-h-[44px] items-center gap-2 px-2.5 py-1.5">
-        <Casilla fila={fila} marcada={marcada} onAlternar={onAlternar} deshabilitada={deshabilitado} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold leading-tight" title={fila.nombre}>{fila.nombre}</p>
-          <p className="mt-px truncate text-[11px] text-text-3"><span className="font-mono">{fila.sku}</span> · {fila.unidad}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            data-editar-cantidad
-            aria-expanded={abierta}
-            aria-label={`Cambiar cantidad de ${fila.nombre}: ${uds}`}
-            title="Cambiar cantidad"
-            disabled={deshabilitado}
-            onClick={onEditor}
-            className={cn(
-              "relative inline-flex h-[30px] min-w-[44px] items-center justify-center whitespace-nowrap rounded-full border px-2 text-xs font-bold tabular-nums before:absolute before:-inset-[7px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-              abierta ? "border-ring bg-brand-tint text-brand-ink" : "border-border-strong bg-background hover:bg-accent",
-            )}
-          >
-            ×{fila.cantidad}
-          </button>
-          <Importes fila={fila} dinero={dinero} compacto />
-        </div>
-      </div>
-      {abierta && (
-        <div data-editor className="flex items-center justify-between gap-2 pb-2 pl-9 pr-2.5">
-          {fila.max !== undefined && fila.cantidad >= fila.max ? <Tope fila={fila} /> : <span />}
-          <StepperFila fila={fila} onCantidad={onCantidad} deshabilitado={deshabilitado} />
-        </div>
-      )}
-    </li>
-  );
+  const comunes = {
+    articulo: vistaDeFila(fila), cantidad: fila.cantidad, deshabilitado, idFila: fila.id,
+    precio: <Importes fila={fila} dinero={dinero} compacto={!tarjeta} />,
+    casilla: {
+      etiqueta: `${marcada ? "Quitar selección de" : "Seleccionar"} ${fila.nombre}`, titulo: "Seleccionar para quitar", marcada, onAlternar,
+    },
+    cantidadProps: { min: 1, max: fila.max, deshabilitado, onCantidad },
+    onTocar: onAlternar, tope: <Tope fila={fila} />,
+  };
+  return tarjeta
+    ? <TarjetaCatalogo {...comunes} conStepper estiloMarcada="fondo" />
+    : <FilaCatalogo {...comunes} abierta={abierta} onEditor={onEditor} />;
 }
 
 /**
@@ -228,18 +151,11 @@ export function RenglonesPedido({
 }) {
   const [editor, setEditor] = useState<string | null>(null);
   const [detalleAbierto, setDetalleAbierto] = useState(false);
-  const lista = useRef<HTMLUListElement>(null);
   const editorEfectivo = editor && filas.some((f) => f.id === editor) ? editor : null;
   const n = avisos.length;
   const verDetalle = detalleAbierto && n > 0;
 
-  // Al abrir el editor de una fila, el foco pasa a su campo (con el valor seleccionado).
-  useEffect(() => {
-    if (!editorEfectivo) return;
-    const fila = Array.from(lista.current?.querySelectorAll<HTMLElement>("[data-fila]") ?? []).find((el) => el.dataset.fila === editorEfectivo);
-    fila?.querySelector<HTMLInputElement>("[data-editor] input")?.focus();
-  }, [editorEfectivo]);
-
+  // Al abrir el editor de una fila, `EditorCantidad` (catalogo-tarjeta.tsx) enfoca su campo.
   const enLista = vista === "lista";
   const cambiarVista = (v: VistaCajon) => { setEditor(null); onVista(v); };
 
@@ -309,15 +225,13 @@ export function RenglonesPedido({
       )}
 
       {filas.length === 0 ? vacio : (
-        <ul ref={lista} aria-label="Artículos en el pedido"
+        <ul aria-label="Artículos en el pedido"
           className={enLista ? "divide-y overflow-hidden rounded-xl border bg-card" : "space-y-2"}>
-          {filas.map((f) => enLista ? (
-            <FilaLista key={f.id} fila={f} dinero={dinero} marcada={seleccion.has(f.id)} abierta={editorEfectivo === f.id}
-              onAlternar={() => onAlternar(f.id)} onEditor={() => setEditor(editorEfectivo === f.id ? null : f.id)}
+          {filas.map((f) => (
+            <RenglonDelCajon key={f.id} fila={f} dinero={dinero} tarjeta={!enLista} marcada={seleccion.has(f.id)}
+              abierta={editorEfectivo === f.id} onAlternar={() => onAlternar(f.id)}
+              onEditor={() => setEditor(editorEfectivo === f.id ? null : f.id)}
               onCantidad={(c) => onCantidad(f.id, c)} deshabilitado={deshabilitado} />
-          ) : (
-            <FilaComoda key={f.id} fila={f} dinero={dinero} marcada={seleccion.has(f.id)}
-              onAlternar={() => onAlternar(f.id)} onCantidad={(c) => onCantidad(f.id, c)} deshabilitado={deshabilitado} />
           ))}
         </ul>
       )}

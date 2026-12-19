@@ -123,6 +123,93 @@ async function probarCantidadComoda(cajon, a, ok) {
   await cantidadEnCampo(input, 2);
 }
 
+/** 085 — Geometría real de las piezas compartidas; capturas opcionales en ambos temas. */
+async function probarTarjetaCompartida(articulo, control, a, ancho) {
+  const foto = await articulo.locator("img").boundingBox();
+  const cas = await control.boundingBox();
+  const stepper = await articulo.getByRole("group", { name: /^Cantidad:/ }).boundingBox();
+  const texto = await articulo.locator("p[title]").evaluate((el) => ({
+    nombre: el.title, alto: el.clientHeight, altoLinea: parseFloat(getComputedStyle(el).lineHeight),
+    overflow: getComputedStyle(el).textOverflow, izquierda: el.getBoundingClientRect().left,
+    ancho: el.clientWidth,
+  }));
+  assert.equal(texto.nombre, a.name);
+  assert.equal(texto.overflow, "clip", "El nombre en Tarjetas no lleva elipsis");
+  if (ancho === 375) assert(texto.alto > texto.altoLinea, "El nombre largo ocupa varias líneas");
+  assert.equal(cas.width, 22);
+  assert(cas.y >= foto.y && cas.y + cas.height <= foto.y + foto.height &&
+    cas.x > foto.x + foto.width / 2 && cas.x + cas.width <= foto.x + foto.width,
+  "Casilla arriba a la derecha, sobre la foto");
+  assert(Math.abs(stepper.x - texto.izquierda) <= 2 && stepper.width < texto.ancho,
+    `Stepper compacto alineado a la izquierda: ${JSON.stringify({ stepper, texto })}`);
+  assert(await articulo.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "Tarjeta sin desborde");
+}
+
+async function probarPiezasCompartidas(page, cajon, a) {
+  const carpeta = process.env.E2E_PEDIDOS_CAPTURAS;
+  if (carpeta) await mkdir(carpeta, { recursive: true });
+  const html = page.locator("html");
+  const temaAnterior = await html.getAttribute("data-theme");
+  const presetAnterior = await html.getAttribute("data-tema");
+  const aplicarTema = ([tema, preset]) => html.evaluate((el, [t, p]) => {
+    if (t === null) delete el.dataset.theme; else el.dataset.theme = t;
+    if (p === null) delete el.dataset.tema; else el.dataset.tema = p;
+  }, [tema, preset]);
+  const capturar = async (dialogo, nombre, ancho) => {
+    if (!carpeta) return;
+    for (const tema of ["light", "dark"]) {
+      await aplicarTema([tema, tema === "dark" ? "noche" : "menta"]);
+      await dialogo.screenshot({ animations: "disabled", path: join(carpeta, `085-${nombre}-${ancho}-${tema}.png`) });
+    }
+    await aplicarTema([temaAnterior, presetAnterior]);
+  };
+  const { width, height } = page.viewportSize();
+  try {
+    for (const ancho of [375, 1440]) {
+      await page.setViewportSize({ width: ancho, height: 900 });
+      const catalogo = await abrirCatalogo(page, cajon);
+      try {
+        await boton(catalogo, "Ver en rejilla").click();
+        await catalogo.getByRole("searchbox", { name: "Buscar artículo" }).fill(a.sku);
+        const tarjeta = catalogo.getByRole("list", { name: "Artículos del catálogo" }).getByRole("listitem")
+          .filter({ has: boton(page, `Agregar ${a.name}`) });
+        const agregarA = boton(tarjeta, `Agregar ${a.name}`);
+        await tarjeta.locator("img").waitFor();
+        assert.equal(await agregarA.getAttribute("aria-pressed"), "true");
+        await probarTarjetaCompartida(tarjeta, agregarA, a, ancho);
+        assert(await catalogo.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "Catálogo sin desborde");
+        await capturar(catalogo, "catalogo-tarjetas", ancho);
+      } finally {
+        await boton(catalogo, "Cerrar catálogo").click();
+        await catalogo.waitFor({ state: "hidden" });
+      }
+      for (const [vista, nombre] of [["comoda", "tarjetas"], ["lista", "lista"]]) {
+        await vistas(cajon)[vista].click();
+        await vistaActiva(cajon, vista);
+        const articulo = fila(cajon, a);
+        const control = casilla(cajon, a);
+        await articulo.getByText(`Stock ${a.stock}`, { exact: false }).waitFor();
+        if (vista === "comoda") {
+          await probarTarjetaCompartida(articulo, control, a, ancho);
+        } else {
+          const [caja, cas] = await Promise.all([articulo.boundingBox(), control.boundingBox()]);
+          const nombre = await titulo(cajon, a).boundingBox();
+          const pseudo = await control.evaluate((el) => Math.abs(parseFloat(getComputedStyle(el, "::before").left)));
+          assert.equal(cas.width, 18);
+          assert(cas.width + 2 * pseudo >= 44 && cas.x >= caja.x && cas.x + cas.width <= nombre.x,
+            "Casilla a la izquierda dentro de la fila, con área táctil de 44 px");
+        }
+        if (carpeta) await articulo.scrollIntoViewIfNeeded();
+        await capturar(cajon, `cajon-${nombre}`, ancho);
+      }
+    }
+  } finally {
+    await aplicarTema([temaAnterior, presetAnterior]);
+    await page.setViewportSize({ width, height });
+    await vistas(cajon).comoda.click();
+  }
+}
+
 async function probarEditorLista(page, cajon, a, b) {
   const control = casilla(cajon, a, true);
   await control.focus();
@@ -204,6 +291,7 @@ async function probarNuevo({ page, base, contacto, items, ok }) {
   const imagen = fila(cajon, a).locator("img");
   await imagen.waitFor();
   assert.equal(await imagen.getAttribute("src"), a.imageUrl);
+  await probarPiezasCompartidas(page, cajon, a);
   await probarCantidadComoda(cajon, a, ok);
   await campo(cajon, b).fill("2");
   await campo(cajon, b).press("Enter");
@@ -340,7 +428,10 @@ async function probarMovil(page, cajon, items, pie, revisar) {
         assert(anchoReal.scroll <= anchoReal.cliente + 1, `Desborde de ${nombre} en ${ancho}px: ${JSON.stringify(anchoReal)}`);
       }
       const alto = (await fila(cajon, a).boundingBox()).height;
-      assert(alto >= 39 && alto <= 54, `Fila compacta de ${alto}px en ${ancho}px (se esperan ≈46px)`);
+      // 085: la Lista usa la regla del catálogo: de 420 px en adelante, una línea (≈46 px); más angosto, si no cabe
+      // un nombre legible junto a ×N e importes, los importes bajan a su propia línea (≈66–84 px) en vez de cortarse.
+      const tope = ancho >= 420 ? 54 : 90;
+      assert(alto >= 39 && alto <= tope, `Fila compacta de ${alto}px en ${ancho}px (se esperan ≈46px, o con importes en su línea si ancho < 420)`);
       assert.equal(await titulo(cajon, a).getAttribute("title"), a.name);
     }
     await page.setViewportSize({ width: 375, height: 700 });
@@ -707,13 +798,14 @@ export async function recorridoCajones({ page, base, run, api, detalle, ok, cont
   for (let n = 1; n <= 6; n++) {
     const sku = `PED-082-${run}-${n}`;
     const name = `Artículo ${run} ${n} — Accesorio de ferretería para taller de mantenimiento`;
+    const stock = 4;
     const alta = await api("/api/inventory", { method: "POST", body: JSON.stringify({
-      sku, name, unit: "pieza", priceMinor: 1000, taxRateBps: null, stock: 4, minimumStock: 0,
+      sku, name, unit: "pieza", priceMinor: 1000, taxRateBps: null, stock, minimumStock: 0,
     }) });
     assert.equal(alta.res.status, 201, alta.texto);
     const id = alta.json?.item?.id;
     assert(id, `Falta el ID del artículo de prueba ${sku}`);
-    items.push({ id, sku, name });
+    items.push({ id, sku, name, stock });
   }
   const [a] = items;
   a.imageUrl = await subirFoto(api, a.id);

@@ -172,7 +172,7 @@ export function PanelPedidosNuevo({
     const a = inventario.find((x) => x.id === l.inventoryItemId);
     return {
       id: l.inventoryItemId, nombre: a?.name ?? "Artículo", sku: a?.sku ?? "", unidad: a?.unit ?? "",
-      cantidad: l.quantity, max: a ? Math.max(topeDeStock(a.stock), 1) : undefined, precioMinor: a ? precioVisto(a) : null,
+      cantidad: l.quantity, max: a ? Math.max(topeDeStock(a.stock), 1) : undefined, stock: a?.stock, precioMinor: a ? precioVisto(a) : null,
       imagenUrl: a?.imageUrl, icono: a?.icon, imageFit: a?.imageFit, imageBg: a?.imageBg, iconoCategoria: a?.category?.icon ?? null,
       precioPendiente: avisos.some((v) => v.itemId === l.inventoryItemId && v.tipo === "precio"),
     };

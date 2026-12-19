@@ -32,8 +32,8 @@ Solo presentación e interacción local.
    casilla, nombre, SKU · unidad debajo, chip ×N que abre el stepper compacto
    en la misma fila, precio a la derecha, todo en un solo contenedor con
    separadores. **Tarjetas** conserva la **foto** grande arriba y el borde de
-   selección de 2 px de siempre, y suma casilla, chip ×N y la misma regla de
-   nombre y precio (corrección del usuario: la foto se revierte en Tarjetas).
+   selección de 2 px de siempre, con casilla sobre la foto, nombre completo
+   en varias líneas y stepper compacto a la izquierda.
 5. «Gestionar inventario» pasa al menú ⋮ del diálogo.
 
 ## Criterios de aceptación
@@ -52,9 +52,9 @@ nombre accesible (en español).
 
 ### B. Contenido común de Tarjetas y Lista
 
-- B1. Ambas vistas muestran, por artículo: **casilla** (18 px visibles, 44
-  táctiles), **nombre** (arriba), `SKU · unidad · Stock N` (debajo), **chip ×N**
-  (solo si está en el pedido) y **precio**. La **Lista no lleva foto**; las
+- B1. Ambas vistas muestran, por artículo: **casilla**, **nombre** (arriba),
+  `SKU · unidad · Stock N` (debajo), **precio** y un control de cantidad si está
+  en el pedido (chip ×N en Lista, stepper en Tarjetas). La **Lista no lleva foto**; las
   **Tarjetas sí** (ver C).
 - B2. **La casilla agrega o quita del pedido.** Su nombre accesible es
   «Agregar `<artículo>`» (constante) con `aria-pressed`: desmarcada → pulsarla
@@ -65,7 +65,7 @@ nombre accesible (en español).
   franja ni borde lateral de acento); en Tarjetas con el borde de **2 px**
   `border-primary` y fondo `brand-tint`, como siempre.
 - B4. En **Lista**, el chip «×N» es un botón con `aria-expanded` y nombre «Cambiar cantidad de
-  `<artículo>`: N `<unidad>`(s)». Al activarlo, **en la misma fila/tarjeta**
+  `<artículo>`: N `<unidad>`(s)». Al activarlo, **en la misma fila**
   (debajo) abre el stepper compacto (el de 082), con el campo seleccionado y
   enfocado; activarlo de nuevo lo cierra y devuelve el foco al chip. Solo un
   editor abierto a la vez; quitar el artículo lo cierra. El stepper es
@@ -82,12 +82,11 @@ nombre accesible (en español).
   redondeada (`rounded-[14px]`, borde de 2 px) por artículo con separación
   (`gap-2`). De arriba abajo: **foto** (`MiniaturaArticulo` `tamano="lg"`,
   `max-h-[120px]`, redondeada; con la cadena foto → ícono de categoría →
-  monograma de la 081), fila de casilla + nombre + `SKU · unidad · Stock`, y
-  fila de chip ×N + precio.
+  monograma de la 081), nombre + `SKU · unidad · Stock`, y stepper + precio.
 - C2. **Lista**: un solo contenedor redondeado con borde y **separadores de 1 px**
   entre filas (sin tarjetas individuales), una columna, **sin foto**.
 
-### C2. Tarjetas: casilla en la esquina y stepper a todo el ancho
+### C2. Tarjetas: casilla en la esquina y stepper a la izquierda
 
 - C2a. En **Tarjetas** la casilla va en la **esquina superior derecha de la
   tarjeta, sobre la foto** (≈ 16 px del borde derecho y del superior), de 22 px
@@ -97,19 +96,16 @@ nombre accesible (en español).
   la casilla sigue a la izquierda de la fila (18 px).
 - C2b. **Tocar la tarjeta** (fuera de sus controles) o su casilla **agrega 1**.
   Mientras el artículo está en el pedido, en la tarjeta **no hay chip ×N**: el
-  **stepper compacto ocupa todo el ancho** de la tarjeta (`className="w-full"`),
-  con «−» a la izquierda, «+» a la derecha y el valor centrado (ancho = interior
-  de la tarjeta, ± 2 px). Fuera del pedido, la tarjeta solo ofrece el estado de
+  **stepper compacto se alinea a la izquierda** debajo del nombre y los datos,
+  sin ocupar todo el ancho. Fuera del pedido, la tarjeta solo ofrece el estado de
   agregar (casilla y, si no hay stock, «Sin stock»).
 - C2c. Quitar —con la casilla o con «−» hasta 0— devuelve la tarjeta al estado de
   agregar (con el «Deshacer» de siempre) y **el foco vuelve a la casilla** de esa
   tarjeta (no se pierde). Estando ya en el pedido, tocar el cuerpo de la tarjeta
   **no** quita. Sin stock: ni el toque ni la casilla agregan.
-- C2d. El stepper compacto soporta `className="w-full"` (grupo a todo el ancho,
-  campo flexible entre «−» y «+»); sin esa clase conserva su tamaño de siempre.
-- C2e. La regla de nombre/precio/×N (E) sigue valiendo: el nombre una línea con
-  «…», el precio nunca se corta y baja de línea si hace falta. La **Lista** (chip
-  ×N que abre el stepper en la fila) no cambia.
+- C2d. El nombre y el SKU pueden ocupar varias líneas, sin elipsis. El precio
+  queda a la derecha y baja de línea si no cabe junto al stepper.
+- C2e. La **Lista** (nombre con «…» y chip ×N que abre el stepper) no cambia.
 
 ### D. Título y subtítulo juntos
 
@@ -118,14 +114,13 @@ nombre accesible (en español).
 
 ### E. Nombre, precio y ×N (regla aprobada)
 
-- E0. La regla vale en ambas vistas (en Tarjetas el ancho es menor: el precio baja
-  a su línea antes).
-- E1. El **nombre** se corta con «…» en **una línea**; su texto completo está en
-  `title` y forma parte del nombre accesible de la casilla y del chip.
+- E0. En **Tarjetas**, el nombre completo y el SKU se ajustan al ancho disponible
+  sin elipsis, incluso si hay una palabra larga.
+- E1. En **Lista**, el **nombre** se corta con «…» en **una línea**; su texto
+  completo está en `title` y forma parte del nombre accesible de la casilla y del chip.
 - E2. El **precio** y el chip **×N nunca se cortan** (`shrink-0`, cifras
-  tabulares, `whitespace-nowrap`). El **SKU** se corta (con «…») antes que el
-  nombre.
-- E3. Si no caben nombre legible (≥ 11 rem) + ×N + precio en una línea, **el
+  tabulares, `whitespace-nowrap`). En Lista el **SKU** se corta antes que el nombre.
+- E3. En Lista, si no caben nombre legible (≥ 11 rem) + ×N + precio en una línea, **el
   precio baja a su propia línea** bajo el bloque de texto (alineado a la derecha)
   y la fila crece; el chip se queda arriba.
 - E4. Probado con un precio grande (USD 78,450.00) y un nombre largo a 375 px y a
