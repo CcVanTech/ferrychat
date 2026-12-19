@@ -122,10 +122,8 @@ export function FilaListaPedido({ fila, dinero, marcada, abierta, onAlternar, on
           cantidad={fila.cantidad}
           cantidadProps={{ min: 1, max: fila.max, deshabilitado, onCantidad }}
           className="min-h-12 gap-x-2.5 pr-1.5 pt-3"
-          // El stepper conserva su ancho natural y va a la derecha: cualquier `.w-full` de un ancestro (el cajón)
-          // activa `[.w-full_&]:w-auto flex-1` en su campo y lo estiraba hasta ~245 px.
+          // La pista izquierda ocupa lo que sobra (y cede el precio con «…»); el stepper conserva su ancho natural.
           claseTope="min-w-0 flex-1"
-          claseStepper="shrink-0 [&_input[type=text]]:!w-14 [&_input[type=text]]:!flex-none"
           tope={(
             // Una sola línea: si no cabe, cede el precio (se corta con «…»); «Máx. N» y el stepper nunca.
             <span className="flex min-w-0 items-baseline text-xs leading-tight text-text-3 tabular-nums">

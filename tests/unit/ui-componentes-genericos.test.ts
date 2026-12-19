@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -123,5 +125,46 @@ describe("Movidos a ui/", () => {
     expect(ViejoDialogo).toBe(ConfirmDialog);
     expect(ViejoAviso).toBe(AvisoDeshacer);
     expect(DURACION_DESHACER_MS).toBe(10_000);
+  });
+});
+
+describe("Stepper compacto: ancho explícito (prop `llenar`)", () => {
+  const stepper = readFileSync(join(process.cwd(), "src/components/ui/stepper.tsx"), "utf8");
+  const compacto = stepper;
+
+  it("sin `llenar` el campo es fijo (w-14 flex-none) y con `llenar` crece (w-auto flex-1)", () => {
+    expect(compacto).toMatch(/llenar \? "w-auto flex-1" : "w-14 flex-none"/);
+    expect(compacto).toMatch(/llenar \? "w-full" : "shrink-0"/);
+    expect(stepper).toMatch(/llenar = false/);
+  });
+
+  it("render: sin `llenar` el campo no lleva clases de crecimiento; con `llenar` sí", () => {
+    const html = (llenar?: boolean) => renderToStaticMarkup(createElement(Stepper, { compacto: true, llenar, valor: 3, etiqueta: "a", onCambio: () => {} }));
+    const sin = html();
+    expect(sin).toContain("w-14 flex-none");
+    expect(sin).not.toContain("flex-1");
+    expect(sin).not.toMatch(/w-full/);
+    const con = html(true);
+    expect(con).toContain("w-auto flex-1");
+    expect(con).toContain("w-full");
+    expect(con).not.toContain("w-14");
+  });
+
+  it("el campo no depende de ningún ancestro `w-full`", () => {
+    expect(compacto).not.toContain("[.w-full_&]");
+    expect(compacto).not.toContain("[.w-full>&]");
+  });
+
+  it("ningún archivo de src/ usa selectores por ancestro `.w-full`", () => {
+    const hallados: string[] = [];
+    const recorrer = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const ruta = join(dir, e.name);
+        if (e.isDirectory()) recorrer(ruta);
+        else if (/\.(tsx?|css)$/.test(e.name) && /\[\.w-full[_>]/.test(readFileSync(ruta, "utf8"))) hallados.push(ruta);
+      }
+    };
+    recorrer(join(process.cwd(), "src"));
+    expect(hallados).toEqual([]);
   });
 });

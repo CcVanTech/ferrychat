@@ -49,7 +49,7 @@ const BOTON_COMPACTO =
  * se acota a [min, max]. Lo escrito inválido vuelve al valor anterior.
  */
 export function Stepper({
-  valor, onCambio, min = 0, max, etiqueta, etiquetaMenos, etiquetaMas, mostrarMax = true, deshabilitado, className, compacto = false,
+  valor, onCambio, min = 0, max, etiqueta, etiquetaMenos, etiquetaMas, mostrarMax = true, deshabilitado, className, compacto = false, llenar = false,
 }: {
   valor: number;
   onCambio: (n: number) => void;
@@ -69,6 +69,12 @@ export function Stepper({
    * dígitos (4 como máximo), ↑/↓ suben y bajan, Esc restaura y suelta el foco.
    */
   compacto?: boolean;
+  /**
+   * Solo con `compacto`. Por defecto la píldora tiene su ancho natural (campo fijo de 56 px). Con `llenar`
+   * ocupa todo el ancho de su contenedor y el campo crece entre «−» y «+». Es explícito: no depende de
+   * que algún ancestro lleve la clase `w-full`.
+   */
+  llenar?: boolean;
 }) {
   const idPista = useId();
   const campo = useRef<HTMLInputElement>(null);
@@ -99,12 +105,12 @@ export function Stepper({
       if (final <= min || (max !== undefined && final >= max)) requestAnimationFrame(() => campo.current?.focus());
     };
     return (
-      <div className={cn("inline-flex items-center", className)}>
+      <div className={cn("inline-flex items-center", llenar ? "w-full" : "shrink-0", className)}>
         <div
           role="group"
           aria-label={`Cantidad: ${etiqueta}`}
           data-anillo={anillo}
-          className="inline-flex h-9 items-center rounded-full border border-input bg-background [.w-full>&]:w-full data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring"
+          className={cn("inline-flex h-9 items-center rounded-full border border-input bg-background data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring", llenar && "w-full")}
         >
           <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (
@@ -138,7 +144,8 @@ export function Stepper({
               else if (e.key === "ArrowUp") { e.preventDefault(); aplicar(valor + 1); }
               else if (e.key === "ArrowDown") { e.preventDefault(); aplicar(valor - 1); }
             }}
-            className="h-[34px] w-14 min-w-0 [.w-full_&]:w-auto [.w-full_&]:flex-1 rounded-none border-0 bg-transparent p-0 text-center text-[15px] font-bold tabular-nums text-foreground selection:bg-brand-soft outline-none focus-visible:outline-none disabled:opacity-50"
+            className={cn("h-[34px] min-w-0 rounded-none border-0 bg-transparent p-0 text-center text-[15px] font-bold tabular-nums text-foreground selection:bg-brand-soft outline-none focus-visible:outline-none disabled:opacity-50",
+              llenar ? "w-auto flex-1" : "w-14 flex-none")}
           />
           <Tooltip texto={etiquetaMas ?? `Agregar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (

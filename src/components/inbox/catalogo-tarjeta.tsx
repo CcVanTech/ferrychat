@@ -103,10 +103,8 @@ export function MetaCatalogo({ articulo, envolver }: { articulo: ArticuloVista; 
 }
 
 /** Stepper compacto del editor de la fila (Lista); al abrirse, el foco pasa a su campo (con la cantidad seleccionada). */
-export function EditorCantidad({ articulo, cantidad, cantidadProps, tope, className, id, claseStepper, claseTope }: {
+export function EditorCantidad({ articulo, cantidad, cantidadProps, tope, className, id, claseTope }: {
   articulo: ArticuloVista; cantidad: number; cantidadProps: CantidadProps; className?: string;
-  /** Clases extra del stepper (la fila del cajón fija su ancho natural). Sin ellas, el editor del catálogo queda igual que siempre. */
-  claseStepper?: string;
   /** Clases del contenedor de la pista izquierda (sin ellas queda sin clases, como en el catálogo). */
   claseTope?: string;
   /** Para `aria-controls` del botón que lo abre. */
@@ -119,7 +117,7 @@ export function EditorCantidad({ articulo, cantidad, cantidadProps, tope, classN
   return (
     <div ref={raiz} id={id} data-editor className={cn("flex items-center justify-between gap-2", className)}>
       <span className={claseTope}>{tope}</span>
-      <Stepper compacto className={claseStepper} valor={cantidad} min={cantidadProps.min} max={cantidadProps.max}
+      <Stepper compacto valor={cantidad} min={cantidadProps.min} max={cantidadProps.max}
         etiqueta={`Cantidad de ${articulo.nombre}`} deshabilitado={cantidadProps.deshabilitado} onCambio={cantidadProps.onCantidad} />
     </div>
   );
@@ -208,7 +206,7 @@ export function TarjetaCatalogo({
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5">
         {conStepper && (
-          <Stepper compacto className="shrink-0 [&_input[type=text]]:w-14 [&_input[type=text]]:flex-none"
+          <Stepper compacto
             valor={cantidad} min={cantidadProps.min} max={cantidadProps.max}
             etiqueta={`Cantidad de ${articulo.nombre}`} deshabilitado={cantidadProps.deshabilitado} onCambio={cantidadProps.onCantidad} />
         )}
