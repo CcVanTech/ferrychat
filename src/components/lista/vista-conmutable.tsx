@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CasillaSeleccion } from "@/components/ui/casilla";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
 import { cortarPagina } from "@/lib/paginacion-local";
@@ -342,10 +343,8 @@ export function VistaConmutable<T>({
                       {seleccion && (
                         <td className="w-10 px-2 py-1 align-middle" onClick={(e) => e.stopPropagation()}>
                           <label className="grid h-9 w-9 cursor-pointer place-items-center md:h-8 md:w-8">
-                            <input
-                              type="checkbox"
-                              className="h-4 w-4 accent-primary"
-                              aria-label={seleccion.etiqueta(item)}
+                            <CasillaSeleccion
+                              etiqueta={seleccion.etiqueta(item)}
                               checked={seleccion.ids.has(id)}
                               onChange={() => seleccion.onAlternar(id)}
                             />
@@ -409,10 +408,8 @@ export function VistaConmutable<T>({
                       <li key={id} className="relative min-w-0">
                         {seleccion && (
                           <label className="absolute left-1.5 top-1.5 z-[1] grid h-9 w-9 cursor-pointer place-items-center rounded-md bg-card md:h-8 md:w-8">
-                            <input
-                              type="checkbox"
-                              className="h-4 w-4 accent-primary"
-                              aria-label={seleccion.etiqueta(item)}
+                            <CasillaSeleccion
+                              etiqueta={seleccion.etiqueta(item)}
                               checked={seleccion.ids.has(id)}
                               onChange={() => seleccion.onAlternar(id)}
                             />
@@ -515,12 +512,10 @@ function CasillaMaestra({
   const todas = total > 0 && marcadas === total;
   return (
     <label className="grid h-9 w-9 cursor-pointer place-items-center md:h-8 md:w-8">
-      <input
-        type="checkbox"
-        className="h-4 w-4 accent-primary"
-        aria-label="Seleccionar todos los visibles"
+      <CasillaSeleccion
+        etiqueta="Seleccionar todos los visibles"
         checked={todas}
-        ref={(el) => { if (el) el.indeterminate = marcadas > 0 && !todas; }}
+        indeterminada={marcadas > 0 && !todas}
         onChange={() => onCambio(!todas)}
       />
     </label>
