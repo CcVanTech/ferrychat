@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { StatusChip } from "@/components/ui/status-chip";
+import { Chip } from "@/components/ui/chip";
 import { Select } from "@/components/ui/select";
 import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
@@ -588,11 +588,11 @@ export function ConversationList({
                       </span>
                       <span className="mt-1.5 flex items-center gap-1.5">
                         {c.stageName && (
-                          <StatusChip
+                          <Chip
                             puntoColor={STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK}
                           >
                             {c.stageName}
-                          </StatusChip>
+                          </Chip>
                         )}
                         {porVencer(c) && (
                           // 052 — Pasada la ventana, solo con plantilla: se avisa antes.

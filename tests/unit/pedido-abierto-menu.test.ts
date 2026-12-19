@@ -58,7 +58,7 @@ describe("cableado (guardarraíles de fuente)", () => {
   it("encabezado: navegación propia, chip de estado junto al folio y «Estado del pedido» dentro del scroll (082)", () => {
     expect(detalle).toContain("Volver a la lista");
     expect(detalle).toContain("Estado del pedido");
-    expect(detalle).toMatch(/\{estado && <StatusChip tono=\{TONO_ESTADO\[estado\]\} className="ml-auto">/); // punto + etiqueta, a la derecha
+    expect(detalle).toMatch(/\{estado && <Chip tono=\{TONO_ESTADO\[estado\]\} className="ml-auto">/); // punto + etiqueta, a la derecha
     expect(detalle).toContain("ml-auto");
     // «Estado del pedido» ya no vive en el bloque fijo `shrink-0` de la cabecera.
     expect(detalle).toContain('<div className="shrink-0">{cabecera}</div>');

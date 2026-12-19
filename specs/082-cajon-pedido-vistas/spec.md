@@ -48,7 +48,7 @@ nombre accesible (en español).
 - A0. **Cabecera del detalle**: el chip de estado del pedido va en la misma
   fila que el folio pero en el **extremo derecho** (`ml-auto`), separado del
   folio y fuera de su `h3`. Es **el mismo chip de las listas de pedidos**
-  (`StatusChip`: punto de color + etiqueta, sin icono; mismos tonos que
+  (`Chip`: punto de color + etiqueta, sin icono; mismos tonos que
   `TONO_ESTADO` de `pedidos-ui`): no hay colores ni tratamiento propios de la
   cabecera. «Nuevo pedido» no lleva chip (aún no hay estado). El chip con
   icono de `ChipEstadoPedido` queda para las listas del panel y el cancelado.

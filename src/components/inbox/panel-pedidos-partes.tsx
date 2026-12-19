@@ -1,7 +1,8 @@
 "use client";
 
-import { Ban, Check, CheckCheck, FileText, Package, Store, Truck } from "lucide-react";
+import { Ban, Check, CheckCheck, FileText, Package, Store, Truck, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/utils";
 import {
   ETIQUETA_ESTADO, ETIQUETA_TIPO, ETIQUETA_TIPO_CORTA, TONO_ESTADO, esEstado, minipista,
@@ -36,29 +37,16 @@ const ICONO_ESTADO: Record<EstadoPedido, typeof Check> = {
   borrador: FileText, confirmado: Check, preparando: Package, entregado: CheckCheck, cancelado: Ban,
 };
 
-const TONO_CHIP: Record<TonoEstado, string> = {
-  neutral: "border-border-strong text-text-2",
-  success: "border-success-soft text-success-text",
-  warning: "border-warning-soft text-warning-text",
-  danger: "border-danger-soft text-danger-text",
-  info: "border-info-soft text-info-text",
-};
+/** Estado → tono + icono + etiqueta, en un solo lugar (un estado desconocido sale neutro, con FileText y su texto). */
+export function marcaEstadoPedido(status: string): { tono: TonoEstado; icono: LucideIcon; etiqueta: string } {
+  if (!esEstado(status)) return { tono: "neutral", icono: FileText, etiqueta: status };
+  return { tono: TONO_ESTADO[status], icono: ICONO_ESTADO[status], etiqueta: ETIQUETA_ESTADO[status] };
+}
 
-/** Estado = icono (16 px) + texto (13 px, 600) + tono; nunca solo color. Nunca se corta: si falta ancho, encoge el folio de al lado. */
+/** Estado = icono (16 px) + texto (13 px, 600) + tono; nunca solo color. Envoltorio de `Chip marca="icono"`. */
 export function ChipEstadoPedido({ status, className }: { status: string; className?: string }) {
-  const estado = esEstado(status) ? status : null;
-  const Icono = estado ? ICONO_ESTADO[estado] : FileText;
-  return (
-    <span
-      className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border bg-chip px-2.5 text-[13px] font-semibold leading-none",
-        TONO_CHIP[estado ? TONO_ESTADO[estado] : "neutral"], className
-      )}
-    >
-      <Icono className="h-4 w-4 shrink-0" aria-hidden />
-      <span>{estado ? ETIQUETA_ESTADO[estado] : status}</span>
-    </span>
-  );
+  const { tono, icono, etiqueta } = marcaEstadoPedido(status);
+  return <Chip tono={tono} marca="icono" icono={icono} className={className}>{etiqueta}</Chip>;
 }
 
 export function IconoTipo({ tipo, className }: { tipo: TipoEntrega; className?: string }) {

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ClipboardList, Plus, Search } from "lucide-react";
-import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
+import { Chip } from "@/components/ui/chip";
+import { TONO_ESTADO, esEstado } from "@/lib/pedidos-ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
@@ -40,20 +41,11 @@ const FILTROS = [
   ...ESTADOS.map((valor) => ({ valor, etiqueta: STATUS_LABEL[valor]! })),
 ];
 
-/** Confirmado y Entregado comparten el verde: el texto los distingue. */
-const TONO_ESTADO: Record<string, TonoStatus> = {
-  borrador: "neutral",
-  confirmado: "success",
-  preparando: "warning",
-  entregado: "success",
-  cancelado: "danger",
-};
-
 function BadgeEstado({ status }: { status: string }) {
   return (
-    <StatusChip tono={TONO_ESTADO[status] ?? "neutral"}>
+    <Chip tono={esEstado(status) ? TONO_ESTADO[status] : "neutral"}>
       {STATUS_LABEL[status] ?? status}
-    </StatusChip>
+    </Chip>
   );
 }
 

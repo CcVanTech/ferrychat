@@ -30,7 +30,7 @@ import {
 } from "./panel-pedidos-partes";
 import { servidorCambioDesde } from "@/lib/borrador-pedido-local";
 import { useBorradorLocal } from "./use-borrador-local";
-import { StatusChip } from "@/components/ui/status-chip";
+import { Chip } from "@/components/ui/chip";
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 
 type OrderDto = {
@@ -564,7 +564,7 @@ export function PanelPedidosDetalle({
         </button>
         <span role="status" className="sr-only">{folioCopiado ? "Folio copiado" : ""}</span>
       </h3>
-      {estado && <StatusChip tono={TONO_ESTADO[estado]} className="ml-auto">{ETIQUETA_ESTADO[estado]}</StatusChip>}
+      {estado && <Chip tono={TONO_ESTADO[estado]} className="ml-auto">{ETIQUETA_ESTADO[estado]}</Chip>}
       </div>
     </div>
   );

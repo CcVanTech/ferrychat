@@ -22,7 +22,7 @@ Decisiones pequeñas y repetibles para listados. Punto de entrada para Pedidos e
 
 ## Chips de estado
 
-- `StatusChip` (`src/components/ui/status-chip.tsx`): el aspecto del chip de etapa de la Bandeja (punto de 7px + texto), con tonos `neutral | success | warning | danger | info`. `puntoColor` pinta un color dinámico (etapa del pipeline) sin cambiar el resto.
+- `Chip` (`src/components/ui/chip.tsx`): el aspecto del chip de etapa de la Bandeja (punto de 7px + texto), con tonos `neutral | success | warning | danger | info`. `marca` elige punto (por defecto), `icono` (con la prop `icono`, 24 px de alto) o `ninguna`. `puntoColor` pinta un color dinámico (etapa del pipeline) sin cambiar el resto. El estado del pedido se resuelve en `marcaEstadoPedido` y `ChipEstadoPedido` lo envuelve.
 - Mapping actual: Pedidos — borrador neutral, confirmado y entregado `success`, preparando `warning`, cancelado `danger`. Inventario — Disponible `info`, Stock bajo `warning`, Agotado `danger`.
 - No se migran todavía los `Badge` de Ajustes, Laboratorio o Equipo: el primitivo nuevo queda listo para después.
 

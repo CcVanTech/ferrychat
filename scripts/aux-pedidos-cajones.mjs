@@ -475,7 +475,7 @@ async function probarCabeceraYFoco(cajon, a, ok) {
   const fila = encabezado.locator("xpath=..");
   assert.equal(await fila.getByText("Borrador", { exact: true }).count(), 1, "El chip de estado va junto al folio");
   assert.equal(await encabezado.getByText("Borrador", { exact: true }).count(), 0, "El chip no forma parte del título del folio");
-  // Mismo chip que las listas: punto de color + etiqueta (StatusChip), sin icono.
+  // Mismo chip que las listas: punto de color + etiqueta (Chip), sin icono.
   const chipEstado = fila.getByText("Borrador", { exact: true });
   assert.equal(await chipEstado.locator("svg").count(), 0, "El estado no lleva icono, sino punto");
   const punto = await chipEstado.evaluate((el) => {
