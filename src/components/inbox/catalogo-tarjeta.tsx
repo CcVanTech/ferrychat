@@ -185,7 +185,8 @@ export function TarjetaCatalogo({
     <li ref={raiz} data-fila={idFila}
       onClick={(e) => { if (clicable && !(e.target as HTMLElement).closest("button, input, [role='group']")) onTocar(); }}
       className={cn(
-        "relative flex min-w-0 flex-col gap-1.5 rounded-[14px] border-2 p-2",
+        // Radios en px (el tema redefine rounded-md/lg/xl): tarjeta 20; la miniatura (10) es concéntrica: 20 − 2 de borde − 8 de padding.
+        "relative flex min-w-0 flex-col gap-1.5 rounded-[20px] border-2 p-2",
         casilla.marcada
           ? (estiloMarcada === "borde" ? "border-primary bg-brand-tint" : cn("border-input", FONDO_MARCADA))
           : "border-input bg-card",
@@ -195,7 +196,7 @@ export function TarjetaCatalogo({
       <div className="flex min-w-0 items-start gap-2">
         <MiniaturaArticulo nombre={articulo.nombre} imagenUrl={articulo.imagenUrl} icono={articulo.iconoCategoria}
           apariencia={{ icon: articulo.icono ?? null, imageFit: articulo.imageFit ?? null, imageBg: articulo.imageBg ?? null }}
-          tamano="sm" />
+          tamano="sm" className="rounded-[10px]" />
         <div className="min-w-0 flex-1">
           {/* Solo las primeras líneas rodean la casilla; el resto ocupa todo el ancho del texto. */}
           <div className="relative z-10 float-right mb-1 ml-1 mr-1.5 mt-1">

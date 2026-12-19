@@ -41,7 +41,7 @@ function vigilarEntrada() {
 vigilarEntrada();
 
 const BOTON_COMPACTO =
-  "relative mx-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-transparent text-foreground transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
+  "relative mx-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-[50%] bg-transparent text-foreground transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
 
 /**
  * «− N +» con tope. Los botones miden 36 px visibles con área táctil de 48 (44 con el zoom 0.93).
@@ -110,7 +110,7 @@ export function Stepper({
           role="group"
           aria-label={`Cantidad: ${etiqueta}`}
           data-anillo={anillo}
-          className={cn("inline-flex h-9 items-center rounded-full border border-input bg-background data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring", llenar && "w-full")}
+          className={cn("inline-flex h-9 items-center rounded-[18px] border border-input bg-background data-[anillo=true]:border-ring data-[anillo=true]:ring-2 data-[anillo=true]:ring-ring", llenar && "w-full")}
         >
           <Tooltip texto={etiquetaMenos ?? `Quitar uno: ${etiqueta}`} alinear="inicio">
             {(d) => (

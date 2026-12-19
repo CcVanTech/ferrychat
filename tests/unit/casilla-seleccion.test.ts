@@ -13,7 +13,7 @@ describe("casilla de selección estándar", () => {
     expect(fila).toContain("rounded-[5px]");
     expect(tarjeta).toContain("h-[22px]");
     expect(tarjeta).toContain("rounded-[6px]");
-    expect(tarjeta).toContain("shadow-sm");
+    expect(tarjeta).not.toContain("shadow"); // sin sombra
     for (const c of [fila, tarjeta, clasesCasilla(true), clasesCasilla(true, true)]) {
       expect(c).not.toContain("rounded-full");
       expect(c).toContain("border-[1.5px]");

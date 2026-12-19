@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * Casilla de selección ÚNICA del flujo de pedidos, inventario y catálogo: cuadrada con esquinas
- * redondeadas, borde de 1.5 px, y marcada = fondo primario con ✓. 18 px en filas y 22 px con
- * sombra suave en tarjetas. `clasesCasilla` es la fuente de verdad del aspecto; la usan el botón
+ * redondeadas, borde de 1.5 px, y marcada = fondo primario con ✓. 18 px en filas y 22 px en
+ * tarjetas (sin sombra). `clasesCasilla` es la fuente de verdad del aspecto; la usan el botón
  * `CasillaCatalogo` (catálogo y cajón) y `CasillaSeleccion` (tablas y tarjetas de las listas).
  */
 export function clasesCasilla(marcada: boolean, enTarjeta = false): string {
@@ -15,7 +15,7 @@ export function clasesCasilla(marcada: boolean, enTarjeta = false): string {
     "grid shrink-0 place-items-center border-[1.5px]",
     // Radio en px, nunca `rounded-md`: en este proyecto `md` = var(--radius) = 14 px y en una caja de
     // 22 px el radio se acota al 50 %, o sea un círculo.
-    enTarjeta ? "h-[22px] w-[22px] rounded-[6px] shadow-sm" : "h-[18px] w-[18px] rounded-[5px]",
+    enTarjeta ? "h-[22px] w-[22px] rounded-[6px]" : "h-[18px] w-[18px] rounded-[5px]",
     marcada
       ? "border-primary bg-primary text-primary-foreground"
       : cn("border-border-strong bg-background text-transparent", !enTarjeta && "hover:bg-accent"),
