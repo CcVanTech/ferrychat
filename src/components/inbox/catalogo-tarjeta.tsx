@@ -4,11 +4,12 @@ import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Stepper } from "@/components/ui/stepper";
+import { clasesCasilla } from "@/components/ui/casilla";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 
 /**
  * 084/085 — Piezas compartidas por «Buscar en catálogo» y los «Artículos» del cajón de pedido:
- * la tarjeta (foto arriba, casilla en la esquina, nombre, `SKU · unidad · Stock`, stepper a la
+ * la tarjeta (miniatura a la izquierda, casilla en la esquina, nombre, `SKU · unidad · Stock`, stepper a la
  * izquierda y precio a la derecha) y la fila compacta de Lista (casilla, nombre, SKU, chip ×N que abre el stepper en la
  * fila, precio). Aquí solo hay presentación: lo que cambia entre el catálogo (agregar/quitar) y el
  * cajón (seleccionar para quitar, mínimo 1, «Máx. N», total por renglón) entra por props.
@@ -50,17 +51,17 @@ export type CantidadProps = {
   onCantidad: (n: number) => void;
 };
 
-/** Casilla: 18 px visibles y 44 táctiles; `sobreFoto`, 22 px con fondo sólido que contrasta con la imagen. */
-export function CasillaCatalogo({ etiqueta, titulo = "Agregar al pedido", marcada, deshabilitada, onAlternar, sobreFoto, ref }: CasillaProps & {
-  deshabilitada?: boolean; sobreFoto?: boolean; ref?: Ref<HTMLButtonElement>;
+/** Casilla: 18 px visibles y 44 táctiles; en Tarjetas, 22 px con sombra suave. */
+export function CasillaCatalogo({ etiqueta, titulo = "Agregar al pedido", marcada, deshabilitada, onAlternar, enTarjeta, ref, className }: CasillaProps & {
+  deshabilitada?: boolean; enTarjeta?: boolean; ref?: Ref<HTMLButtonElement>; className?: string;
 }) {
   return (
     <button ref={ref} type="button" aria-pressed={marcada} aria-label={etiqueta} title={titulo}
       disabled={deshabilitada} onClick={onAlternar}
       className={cn(
-        "relative grid shrink-0 place-items-center border-[1.5px] before:absolute before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50",
-        sobreFoto ? "h-[22px] w-[22px] rounded-md shadow-sm before:-inset-[13px]" : "h-[18px] w-[18px] rounded-[5px] before:-inset-[13px]",
-        marcada ? "border-primary bg-primary text-primary-foreground" : cn("border-border-strong bg-background text-transparent", !sobreFoto && "hover:bg-accent"),
+        "relative before:absolute before:-inset-[13px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50",
+        clasesCasilla(marcada, enTarjeta),
+        className,
       )}>
       {marcada && <Check className="h-3 w-3" strokeWidth={3.2} aria-hidden />}
     </button>
@@ -102,17 +103,23 @@ export function MetaCatalogo({ articulo, envolver }: { articulo: ArticuloVista; 
 }
 
 /** Stepper compacto del editor de la fila (Lista); al abrirse, el foco pasa a su campo (con la cantidad seleccionada). */
-export function EditorCantidad({ articulo, cantidad, cantidadProps, tope, className }: {
+export function EditorCantidad({ articulo, cantidad, cantidadProps, tope, className, id, claseStepper, claseTope }: {
   articulo: ArticuloVista; cantidad: number; cantidadProps: CantidadProps; className?: string;
+  /** Clases extra del stepper (la fila del cajón fija su ancho natural). Sin ellas, el editor del catálogo queda igual que siempre. */
+  claseStepper?: string;
+  /** Clases del contenedor de la pista izquierda (sin ellas queda sin clases, como en el catálogo). */
+  claseTope?: string;
+  /** Para `aria-controls` del botón que lo abre. */
+  id?: string;
   /** Pista a la izquierda del stepper (p. ej. «Máx. N» del cajón). */
   tope?: ReactNode;
 }) {
   const raiz = useRef<HTMLDivElement>(null);
   useEffect(() => { raiz.current?.querySelector("input")?.focus(); }, []);
   return (
-    <div ref={raiz} data-editor className={cn("flex items-center justify-between gap-2", className)}>
-      <span>{tope}</span>
-      <Stepper compacto valor={cantidad} min={cantidadProps.min} max={cantidadProps.max}
+    <div ref={raiz} id={id} data-editor className={cn("flex items-center justify-between gap-2", className)}>
+      <span className={claseTope}>{tope}</span>
+      <Stepper compacto className={claseStepper} valor={cantidad} min={cantidadProps.min} max={cantidadProps.max}
         etiqueta={`Cantidad de ${articulo.nombre}`} deshabilitado={cantidadProps.deshabilitado} onCambio={cantidadProps.onCantidad} />
     </div>
   );
@@ -156,8 +163,8 @@ type PiezaProps = {
 };
 
 /**
- * Vista Tarjetas: una tarjeta por artículo con la FOTO arriba, la casilla en la esquina superior
- * derecha (sobre la foto), nombre y meta, stepper compacto a la izquierda y precio a la derecha.
+ * Vista Tarjetas: miniatura junto al nombre y la meta, casilla en la esquina superior derecha,
+ * stepper compacto a la izquierda y precio a la derecha.
  * `estiloMarcada`: «borde» (catálogo: 2 px de acento) o «fondo» (cajón: fondo suave, sin borde de acento).
  */
 export function TarjetaCatalogo({
@@ -187,17 +194,17 @@ export function TarjetaCatalogo({
         clicable && "cursor-pointer",
         sinStock && "opacity-80",
       )}>
-      <div className="max-h-[120px] overflow-hidden rounded-[12px]">
+      <div className="flex min-w-0 items-start gap-2">
         <MiniaturaArticulo nombre={articulo.nombre} imagenUrl={articulo.imagenUrl} icono={articulo.iconoCategoria}
           apariencia={{ icon: articulo.icono ?? null, imageFit: articulo.imageFit ?? null, imageBg: articulo.imageBg ?? null }}
-          tamano="lg" className="rounded-[12px] border" />
-      </div>
-      {/* Esquina superior derecha de la tarjeta, sobre la foto. */}
-      <div className="absolute right-3.5 top-3.5 z-10">
-        <CasillaCatalogo ref={casillaRef} sobreFoto {...casilla} deshabilitada={sinStock || deshabilitado} />
-      </div>
-      <div className="min-w-0">
-        <TextoArticulo articulo={articulo} prefijoSr={prefijoSr} envolver />
+          tamano="sm" />
+        <div className="min-w-0 flex-1">
+          {/* Solo las primeras líneas rodean la casilla; el resto ocupa todo el ancho del texto. */}
+          <div className="relative z-10 float-right mb-1 ml-1 mr-1.5 mt-1">
+            <CasillaCatalogo ref={casillaRef} enTarjeta {...casilla} deshabilitada={sinStock || deshabilitado} />
+          </div>
+          <TextoArticulo articulo={articulo} prefijoSr={prefijoSr} envolver />
+        </div>
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5">
         {conStepper && (
@@ -214,8 +221,8 @@ export function TarjetaCatalogo({
 }
 
 /**
- * Vista Lista: fila compacta SIN foto: casilla, nombre y meta, chip ×N (abre el stepper en la fila) y
- * precio. Las filas viven en un solo contenedor con separadores (lo pone quien las lista).
+ * Vista Lista: fila compacta SIN foto: nombre y meta, chip ×N (abre el stepper en la fila), precio y,
+ * al final (a la derecha, como en la Lista del cajón), la casilla. Las filas viven en un solo contenedor con separadores (lo pone quien las lista).
  */
 export function FilaCatalogo({
   articulo, cantidad, precio, casilla, cantidadProps, sinStock, deshabilitado, prefijoSr, onTocar, tope, idFila,
@@ -228,15 +235,15 @@ export function FilaCatalogo({
       onClick={(e) => { if (clicable && !(e.target as HTMLElement).closest("button, input, [data-editor]")) onTocar(); }}
       className={cn(clicable && "cursor-pointer", casilla.marcada && FONDO_MARCADA)}>
       <div className="flex min-h-[44px] flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5">
-        <CasillaCatalogo {...casilla} deshabilitada={sinStock || deshabilitado} />
         <div className="min-w-[11rem] flex-1 basis-[11rem]">
           <TextoArticulo articulo={articulo} prefijoSr={prefijoSr} />
         </div>
         <ChipCatalogo articulo={articulo} cantidad={cantidad} abierta={abierta} onEditor={onEditor} deshabilitado={deshabilitado} sinStock={sinStock} />
         <div className="ml-auto shrink-0">{precio}</div>
+        <CasillaCatalogo {...casilla} deshabilitada={sinStock || deshabilitado} />
       </div>
       {abierta && enPedido && (
-        <EditorCantidad articulo={articulo} cantidad={cantidad} cantidadProps={cantidadProps} tope={tope} className="pb-2 pl-9 pr-2.5" />
+        <EditorCantidad articulo={articulo} cantidad={cantidad} cantidadProps={cantidadProps} tope={tope} className="pb-2 pl-2.5 pr-2.5" />
       )}
     </li>
   );

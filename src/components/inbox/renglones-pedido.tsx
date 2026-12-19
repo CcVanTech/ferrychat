@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { AvisoCambio } from "@/lib/pedidos-catalogo";
 import { BotonActualizarInventario } from "./boton-actualizar-inventario";
-import { FilaCatalogo, TarjetaCatalogo, type ArticuloVista } from "./catalogo-tarjeta";
+import { TarjetaCatalogo, type ArticuloVista } from "./catalogo-tarjeta";
+import { FilaListaPedido } from "./fila-lista-pedido";
 import {
   alternarSeleccion, guardarVistaCajon, leerVistaCajon, seleccionVigente, textoFranjaAvisos, textoSeleccion,
   type VistaCajon,
@@ -37,6 +38,10 @@ export type FilaRenglon = {
   imageFit?: string | null;
   imageBg?: string | null;
   iconoCategoria?: string | null;
+  /** Nombre de la categoría (tooltip del ícono de familia en la vista Lista); ausente = sin categoría. */
+  nombreCategoria?: string | null;
+  /** Cantidad ya guardada en el servidor, si se conoce de forma fiable (0 = artículo aún no guardado): activa la marca «cambio sin guardar». */
+  cantidadGuardada?: number;
   /** Hay un cambio de precio por aplicar (punto ámbar). */
   precioPendiente?: boolean;
 };
@@ -116,7 +121,8 @@ function RenglonDelCajon({ fila, dinero, marcada, abierta, onAlternar, onEditor,
   };
   return tarjeta
     ? <TarjetaCatalogo {...comunes} conStepper estiloMarcada="fondo" />
-    : <FilaCatalogo {...comunes} abierta={abierta} onEditor={onEditor} />;
+    : <FilaListaPedido fila={fila} dinero={dinero} marcada={marcada} abierta={abierta} onAlternar={onAlternar}
+        onEditor={onEditor} onCantidad={onCantidad} deshabilitado={deshabilitado} />;
 }
 
 /**

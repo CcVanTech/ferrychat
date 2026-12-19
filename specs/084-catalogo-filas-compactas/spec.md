@@ -31,9 +31,9 @@ Solo presentación e interacción local.
 4. **Lista** = fila compacta como la Lista del cajón (082), **sin foto**:
    casilla, nombre, SKU · unidad debajo, chip ×N que abre el stepper compacto
    en la misma fila, precio a la derecha, todo en un solo contenedor con
-   separadores. **Tarjetas** conserva la **foto** grande arriba y el borde de
-   selección de 2 px de siempre, con casilla sobre la foto, nombre completo
-   en varias líneas y stepper compacto a la izquierda.
+   separadores. **Tarjetas** usa una miniatura de **56 px** a la izquierda del
+   nombre completo, conserva el borde de selección de 2 px y la casilla arriba
+   a la derecha, y alinea el stepper compacto a la izquierda.
 5. «Gestionar inventario» pasa al menú ⋮ del diálogo.
 
 ## Criterios de aceptación
@@ -80,18 +80,17 @@ nombre accesible (en español).
 
 - C1. **Tarjetas**: rejilla de 2–3 columnas (`columnasRejilla`), una tarjeta
   redondeada (`rounded-[14px]`, borde de 2 px) por artículo con separación
-  (`gap-2`). De arriba abajo: **foto** (`MiniaturaArticulo` `tamano="lg"`,
-  `max-h-[120px]`, redondeada; con la cadena foto → ícono de categoría →
-  monograma de la 081), nombre + `SKU · unidad · Stock`, y stepper + precio.
+  (`gap-2`). Una fila superior con **miniatura** de 56 × 56 px
+  (`MiniaturaArticulo` `tamano="sm"`; foto → ícono → monograma) a la izquierda
+  del nombre y `SKU · unidad · Stock`. Debajo, stepper + precio.
 - C2. **Lista**: un solo contenedor redondeado con borde y **separadores de 1 px**
   entre filas (sin tarjetas individuales), una columna, **sin foto**.
 
 ### C2. Tarjetas: casilla en la esquina y stepper a la izquierda
 
 - C2a. En **Tarjetas** la casilla va en la **esquina superior derecha de la
-  tarjeta, sobre la foto** (≈ 16 px del borde derecho y del superior), de 22 px
-  visibles con **fondo sólido** (`bg-background`, borde y sombra leve) que
-  contrasta con cualquier imagen y **área táctil ≥ 44 px**. Marcada, pasa a
+  tarjeta**, separada de la miniatura, de 22 px visibles con **fondo sólido**
+  (`bg-background`, borde y sombra leve) y **área táctil ≥ 44 px**. Marcada, pasa a
   `primary`. Mismo nombre accesible («Agregar X», `aria-pressed`). En **Lista**
   la casilla sigue a la izquierda de la fila (18 px).
 - C2b. **Tocar la tarjeta** (fuera de sus controles) o su casilla **agrega 1**.
@@ -151,9 +150,8 @@ nombre accesible (en español).
 - **D2 — El stepper grande deja de usarse en el catálogo.** Sigue existiendo
   `Stepper` (y su pista «Máx. N», para quien la pida) porque otros lugares lo
   usan; aquí solo se emplea la variante compacta.
-- **D3 — Foto solo en Tarjetas (corrección).** La primera versión quitó la foto
-  de las dos vistas; el usuario pidió **restaurarla en Tarjetas** (con el borde de
-  2 px) y mantener la **Lista compacta sin foto**, como la fila de Lista.
+- **D3 — Miniatura solo en Tarjetas (corrección).** Se muestra a 56 px junto al
+  nombre, no como foto de ancho completo. La **Lista sigue sin foto**.
 
 ## Qué NO se hace
 

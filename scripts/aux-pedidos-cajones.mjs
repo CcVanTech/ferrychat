@@ -52,7 +52,11 @@ async function cantidadEnCampo(campo, cantidad) {
 async function cantidadEnChip(cajon, a, n) {
   const control = chip(cajon, a);
   await control.and(boton(cajon, `Cambiar cantidad de ${a.name}: ${n} pieza${n === 1 ? "" : "s"}`)).waitFor();
-  assert.equal((await control.textContent()).trim(), `×${n}`);
+  // Vista Lista: la cantidad es texto simple («3 piezas») junto al lápiz; con el editor abierto el texto se oculta.
+  if ((await control.getAttribute("aria-expanded")) !== "true") {
+    const texto = await fila(cajon, a).textContent();
+    assert(texto.includes(`${n} pieza${n === 1 ? "" : "s"}`), `La fila debe decir «${n} pieza(s)»: ${texto}`);
+  }
 }
 
 async function ordenVisible(cajon, esperado) {
@@ -125,22 +129,25 @@ async function probarCantidadComoda(cajon, a, ok) {
 
 /** 085 — Geometría real de las piezas compartidas; capturas opcionales en ambos temas. */
 async function probarTarjetaCompartida(articulo, control, a, ancho) {
-  const foto = await articulo.locator("img").boundingBox();
+  const miniatura = await articulo.locator("img").locator("xpath=..").boundingBox();
+  const caja = await articulo.boundingBox();
   const cas = await control.boundingBox();
   const stepper = await articulo.getByRole("group", { name: /^Cantidad:/ }).boundingBox();
   const texto = await articulo.locator("p[title]").evaluate((el) => ({
     nombre: el.title, alto: el.clientHeight, altoLinea: parseFloat(getComputedStyle(el).lineHeight),
     overflow: getComputedStyle(el).textOverflow, izquierda: el.getBoundingClientRect().left,
-    ancho: el.clientWidth,
+    arriba: el.getBoundingClientRect().top, ancho: el.clientWidth,
   }));
   assert.equal(texto.nombre, a.name);
   assert.equal(texto.overflow, "clip", "El nombre en Tarjetas no lleva elipsis");
-  if (ancho === 375) assert(texto.alto > texto.altoLinea, "El nombre largo ocupa varias líneas");
+  assert(texto.alto > texto.altoLinea, `El nombre largo ocupa varias líneas a ${ancho}px`);
+  assert.deepEqual([miniatura.width, miniatura.height], [56, 56], "Miniatura de 56 × 56 px");
+  assert(Math.abs(miniatura.y - texto.arriba) <= 2 && miniatura.x + miniatura.width <= texto.izquierda,
+    "Miniatura a la izquierda del nombre en la misma fila");
   assert.equal(cas.width, 22);
-  assert(cas.y >= foto.y && cas.y + cas.height <= foto.y + foto.height &&
-    cas.x > foto.x + foto.width / 2 && cas.x + cas.width <= foto.x + foto.width,
-  "Casilla arriba a la derecha, sobre la foto");
-  assert(Math.abs(stepper.x - texto.izquierda) <= 2 && stepper.width < texto.ancho,
+  assert(cas.y >= miniatura.y && cas.y - miniatura.y <= 6 && Math.abs(caja.x + caja.width - cas.x - cas.width - 16) <= 2,
+    "Casilla arriba a la derecha de la tarjeta");
+  assert(Math.abs(stepper.x - miniatura.x) <= 2 && stepper.width < caja.width && stepper.y >= miniatura.y + miniatura.height,
     `Stepper compacto alineado a la izquierda: ${JSON.stringify({ stepper, texto })}`);
   assert(await articulo.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "Tarjeta sin desborde");
 }
@@ -188,8 +195,8 @@ async function probarPiezasCompartidas(page, cajon, a) {
         await vistaActiva(cajon, vista);
         const articulo = fila(cajon, a);
         const control = casilla(cajon, a);
-        await articulo.getByText(`Stock ${a.stock}`, { exact: false }).waitFor();
         if (vista === "comoda") {
+          await articulo.getByText(`Stock ${a.stock}`, { exact: false }).waitFor();
           await probarTarjetaCompartida(articulo, control, a, ancho);
         } else {
           const [caja, cas] = await Promise.all([articulo.boundingBox(), control.boundingBox()]);

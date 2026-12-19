@@ -26,8 +26,8 @@ diseños para lo mismo y cada ajuste visual hay que hacerlo dos veces.
    `TarjetaCatalogo`, `FilaCatalogo`, `ChipCatalogo`, `MetaCatalogo` y
    `EditorCantidad`. Lo que difiere (agregar vs seleccionar, mínimo 0 vs 1, «Máx. N»,
    importes) entra **por props**, no por ramas duplicadas.
-2. **Tarjetas** (la vista «Cómoda» del cajón): foto grande arriba, casilla en la
-   esquina superior derecha sobre la foto, nombre, `SKU · unidad · Stock N`,
+2. **Tarjetas** (la vista «Cómoda» del cajón): miniatura de 56 px a la izquierda
+   del nombre y `SKU · unidad · Stock N`, casilla arriba a la derecha,
    stepper a la izquierda e importes a la derecha.
 3. **Lista**: fila compacta idéntica a la del catálogo, con la casilla **a la
    izquierda** dentro de la fila.
@@ -36,13 +36,13 @@ diseños para lo mismo y cada ajuste visual hay que hacerlo dos veces.
 
 ### A. Tarjetas del cajón
 
-- A1. De arriba abajo: **foto** (`MiniaturaArticulo` `tamano="lg"`,
-  `max-h-[120px]`, redondeada; foto → ícono de categoría → monograma), nombre
-  y `SKU · unidad · Stock N` con ajuste en varias líneas, sin cortar el nombre.
+- A1. Fila superior con **miniatura** de 56 × 56 px (`MiniaturaArticulo`
+  `tamano="sm"`, redondeada; foto → ícono → monograma) a la izquierda del
+  nombre y `SKU · unidad · Stock N`. El nombre se ajusta en varias líneas.
   Debajo, **stepper compacto alineado a la izquierda**, sin ocupar todo el ancho,
   e importes a la derecha. Siempre hay stepper: todo renglón del cajón está en el pedido.
-- A2. La **casilla** va en la **esquina superior derecha de la tarjeta, sobre la
-  foto** (22 px, fondo sólido que contrasta, sombra leve, área táctil ≥ 44 px).
+- A2. La **casilla** va en la **esquina superior derecha de la tarjeta** (22 px,
+  fondo sólido, sombra leve, área táctil ≥ 44 px).
   Es la casilla de **selección** del cajón: nombre «Seleccionar X» /
   «Quitar selección de X» y `aria-pressed`, como en la 082.
 - A3. **Tocar el cuerpo** de la tarjeta (fuera de casilla y stepper) alterna la
@@ -111,8 +111,9 @@ diseños para lo mismo y cada ajuste visual hay que hacerlo dos veces.
 ## Plan de self-test vivo (Principio IX)
 
 Playwright contra la app aislada (BD propia, mocks): Tarjetas del catálogo y
-del cajón, y Lista del cajón, claro y oscuro, 375 y 1440 px; en Tarjetas, nombre
-largo completo sin desborde y stepper a la izquierda. Selección (casilla y toque),
+del cajón, y Lista del cajón, claro y oscuro, 375 y 1440 px; en Tarjetas,
+miniatura de 56 px, nombre largo completo sin desborde y stepper a la izquierda.
+Selección (casilla y toque),
 quitar y deshacer, avisos y «Actualizar», casilla de la Lista a la izquierda;
 `node scripts/run-e2e.mjs pedidos --solo-cajones`
 (24 comprobaciones).

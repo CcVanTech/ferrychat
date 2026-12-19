@@ -584,7 +584,9 @@ export function PanelPedidosDetalle({
     return {
       id: l.inventoryItemId, nombre: l.name, sku: l.sku, unidad: l.unit, cantidad: l.quantity,
       max: stock !== undefined ? Math.max(stock, 1) : undefined, stock, precioMinor: l.unitPriceMinor,
-      imagenUrl: l.imageUrl, icono: l.icon, imageFit: l.imageFit, imageBg: l.imageBg, iconoCategoria: a?.category?.icon ?? null,
+      imagenUrl: l.imageUrl, icono: l.icon, imageFit: l.imageFit, imageBg: l.imageBg, iconoCategoria: a?.category?.icon ?? null, nombreCategoria: a?.category?.name ?? null,
+      // Lo guardado: la cantidad del servidor para esa línea; 0 si es un artículo agregado y aún sin guardar.
+      cantidadGuardada: esBorrador ? (detalle.lines.find((x) => x.inventoryItemId === l.inventoryItemId)?.quantity ?? 0) : undefined,
       precioPendiente: avisos.some((v) => v.itemId === l.inventoryItemId && v.tipo === "precio"),
     };
   });
