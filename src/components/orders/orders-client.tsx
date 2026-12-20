@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ClipboardList, Plus, Search } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
-import { TONO_ESTADO, esEstado } from "@/lib/pedidos-ui";
+import { TONO_ESTADO, esEstado, folioPedido } from "@/lib/pedidos-ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ import { NuevoPedidoGlobal } from "./nuevo-pedido-global";
 import { repetirPedido } from "./repetir-pedido";
 import { ChipCobro } from "./cobro-pedido";
 import { CasillaSeleccion } from "@/components/ui/casilla";
-import type { ResumenDeCobro } from "@/lib/cobro";
+import { pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
 
 type Order = {
   id: string; contactId: string; contactName: string; status: string;
@@ -57,10 +57,16 @@ const textoTotal = (order: Order) =>
   order.status === "borrador" ? "Por confirmar" : formatMoneyCents(order.totalMinor, order.currency);
 
 function PagoEnLista({ order }: { order: Order }) {
+  const pago = pagoEnLista(order.status, order.cobro);
+  // Borrador (o cancelado sin abonos): no hay nada que cobrar ni que conciliar.
+  if (!pago) return null;
+  if (pago.tipo === "cancelado") {
+    return <span className="text-xs tabular-nums text-text-2">Cancelado · {formatMoneyCents(pago.pagadoMinor, order.currency)} registrados</span>;
+  }
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <ChipCobro estado={order.cobro.estado} />
-      <span className="text-xs tabular-nums text-text-2">Saldo {formatMoneyCents(order.cobro.saldoMinor, order.currency)}</span>
+      <ChipCobro estado={pago.cobro.estado} />
+      <span className="text-xs tabular-nums text-text-2">Saldo {formatMoneyCents(pago.cobro.saldoMinor, order.currency)}</span>
     </span>
   );
 }
@@ -142,7 +148,7 @@ export function OrdersClient() {
 
   async function alCrear(id: string) {
     setNuevoAbierto(false);
-    setFeedback(`Borrador creado: ${id}`);
+    setFeedback(`Borrador creado: ${folioPedido(id)}`);
     await loadOrders();
     // El nuevo borrador se abre en el mismo cajón de detalle (con su enlace #pedido=…).
     abrir(id, retornoNuevo.current);
@@ -156,7 +162,7 @@ export function OrdersClient() {
   const visibles = useMemo(() => {
     const porTextoYEstado = filtrarListado(orders, {
       texto, filtro,
-      textosDe: (o) => [o.id, o.contactName],
+      textosDe: (o) => [o.id, folioPedido(o.id), o.contactName],
       filtroDe: (o) => o.status,
     });
     const rango = rangoDeFiltro(fecha.tipo, {
@@ -167,7 +173,7 @@ export function OrdersClient() {
 
   const ahora = new Date();
   const columnas: ColumnaVista<Order>[] = [
-    { id: "id", titulo: "Pedido", orden: (a, b) => compararTexto(a.id, b.id), celda: (o) => <span className="font-mono text-xs">{o.id}</span> },
+    { id: "id", titulo: "Pedido", orden: (a, b) => compararTexto(a.id, b.id), celda: (o) => <span className="font-mono text-xs">{folioPedido(o.id)}</span> },
     { id: "cliente", titulo: "Cliente", orden: (a, b) => compararTexto(a.contactName, b.contactName), celda: (o) => <span className="text-text-2">{o.contactName}</span> },
     {
       id: "fecha", titulo: "Fecha y hora", orden: (a, b) => compararInstante(a.createdAt, b.createdAt),
@@ -246,7 +252,7 @@ export function OrdersClient() {
             <>
               <time dateTime={o.createdAt} className="w-[50px] flex-none font-mono text-[13px] tabular-nums text-text-3">{horaDePedido(o.createdAt)}</time>
               <span className="flex min-w-0 flex-[1_1_180px] flex-col">
-                <strong className="truncate font-mono text-xs font-semibold text-foreground">{o.id}</strong>
+                <strong className="truncate font-mono text-xs font-semibold text-foreground">{folioPedido(o.id)}</strong>
                 <span className="truncate text-sm text-text-2">{o.contactName}</span>
                 <PagoEnLista order={o} />
               </span>
