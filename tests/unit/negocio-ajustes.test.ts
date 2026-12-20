@@ -15,7 +15,8 @@ describe("ajustes del negocio", () => {
     expect(d.payments.methods.map((m) => m.key)).toEqual(["efectivo", "transferencia", "tarjeta", "otro"]);
     expect(d.payments.transfer.bank).toBe("");
     expect(d.company).toEqual({ tradeName: "", address: "", senderPhone: "" });
-    expect(d.printing).toEqual({ labelFormat: "etiqueta", labelSize: "10x15" });
+    // 092: la densidad por defecto es aditiva en el jsonb (sin migración).
+    expect(d.printing).toEqual({ labelFormat: "etiqueta", labelSize: "10x15", labelsPerSheet: 8 });
   });
   it("no define RUC ni días de recordatorio", () => {
     const todo = JSON.stringify(ajustesPorDefecto()).toLowerCase();
