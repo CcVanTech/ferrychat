@@ -1911,7 +1911,7 @@ export const orderChangeEvent = pgTable(
     id: text("id").primaryKey(),
     organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
     orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas"] }).notNull(),
+    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas", "abono_registrado", "abono_anulado"] }).notNull(),
     actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },
@@ -1922,6 +1922,12 @@ export const orderChangeEvent = pgTable(
  * 086 — Abonos de un pedido. El estado de pago y el saldo NO se guardan: se
  * derivan de los abonos no anulados (`resumenDeCobro`, src/lib/cobro.ts).
  * Un abono no se borra: se anula (con quién y por qué).
+ *
+ * INVARIANTE (no lo fuerza la base): la suma de abonos activos de un pedido no
+ * supera su total. Lo sostiene el bloqueo `FOR NO KEY UPDATE` del pedido que
+ * toman `registrarAbono` y `anularAbono` (src/server/orders/pagos.ts) antes de
+ * leer lo abonado. Solo esa puerta escribe esta tabla; la prueba
+ * `tests/unit/abonos-guard.test.ts` escanea `src/` y falla si otra lo hace.
  */
 export const orderPayment = pgTable(
   "order_payment",

@@ -24,6 +24,7 @@ import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/na
 import { signOut } from "@/lib/auth/client";
 import { vaciarCachesCliente } from "@/lib/cache-cliente";
 import { useEvents } from "@/components/use-events";
+import { CAMBIO_DE_COBRO } from "@/lib/cobro";
 import {
   debeSonar,
   guardarSonido,
@@ -112,6 +113,30 @@ export function AppNav({
   // 045 — Chats con algo sin leer: es lo que WhatsApp cuenta en la pestaña.
   const [chats, setChats] = useState(0);
   const [sonido, setSonido] = useState(true);
+  const [saldos, setSaldos] = useState(0);
+
+  useEffect(() => {
+    if (!pedidos) return;
+    let vigente = true;
+    let turno = 0;
+    const contar = async () => {
+      if (document.visibilityState === "hidden") return;
+      const actual = ++turno;
+      const r = await fetch("/api/orders/pending-balances?countOnly=1").catch(() => null);
+      const datos = r?.ok ? await r.json().catch(() => null) : null;
+      if (vigente && actual === turno && typeof datos?.count === "number") setSaldos(datos.count);
+    };
+    void contar();
+    const t = setInterval(() => void contar(), RESPALDO_MS);
+    window.addEventListener(CAMBIO_DE_COBRO, contar);
+    document.addEventListener("visibilitychange", contar);
+    return () => {
+      vigente = false;
+      clearInterval(t);
+      window.removeEventListener(CAMBIO_DE_COBRO, contar);
+      document.removeEventListener("visibilitychange", contar);
+    };
+  }, [pedidos]);
 
   const contar = useCallback((lista: ConversacionDeLista[]) => {
     setUnread(lista.reduce((a, c) => a + c.unreadCount, 0));
@@ -217,6 +242,7 @@ export function AppNav({
 
   function renderItem(item: NavItem) {
     const active = isNavActive(pathname, item.href);
+    const contador = item.badge === "saldos" ? saldos : item.badge ? unread : 0;
     return (
       <Link
         key={item.href}
@@ -230,9 +256,9 @@ export function AppNav({
           aria-hidden
         />
         <span className="flex-1">{item.label}</span>
-        {item.badge && unread > 0 && (
-          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg">
-            {unread}
+        {contador > 0 && (
+          <span aria-label={item.badge === "saldos" ? `${contador} pedidos con saldo pendiente` : undefined} className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg">
+            {contador}
           </span>
         )}
       </Link>
@@ -389,6 +415,7 @@ export function AppNav({
       groups={groups}
       pathname={pathname}
       unread={unread}
+      saldos={saldos}
       userName={userName}
       role={role}
       apariencia={apariencia}
@@ -433,6 +460,7 @@ function Riel({
   groups,
   pathname,
   unread,
+  saldos,
   userName,
   role,
   apariencia,
@@ -448,6 +476,7 @@ function Riel({
   groups: ReturnType<typeof appNavGroups>;
   pathname: string;
   unread: number;
+  saldos: number;
   userName: string;
   role: string;
   apariencia: Apariencia;
@@ -479,11 +508,12 @@ function Riel({
 
   const boton = (item: NavItem) => {
     const active = isNavActive(pathname, item.href);
+    const contador = item.badge === "saldos" ? saldos : item.badge ? unread : 0;
     return (
       <Tip key={item.href} texto={item.label}>
       <Link
         href={item.href}
-        aria-label={item.label}
+        aria-label={item.badge === "saldos" && contador > 0 ? `${item.label}, ${contador} con saldo pendiente` : item.label}
         aria-current={active ? "page" : undefined}
         className={cn(
           "relative flex h-11 items-center rounded-full border transition-colors",
@@ -495,9 +525,9 @@ function Riel({
         )}
       >
         <item.icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden />
-        {item.badge && unread > 0 && (
+        {contador > 0 && (
           <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg">
-            {unread > 99 ? "99+" : unread}
+            {contador > 99 ? "99+" : contador}
           </span>
         )}
       </Link>

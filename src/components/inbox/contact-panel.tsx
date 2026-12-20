@@ -51,6 +51,7 @@ import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { resumenNotas } from "@/lib/resumen-panel";
 import { PanelPedidos } from "./panel-pedidos";
 import { PedidosActuales } from "./pedidos-actuales";
+import type { SaldoPendienteDto } from "@/components/orders/alerta-saldos";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
 import { alcanceMenu, registroVigente, type RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
 import { RUTA_TODOS_LOS_PEDIDOS, hayBorrador, leerPestana, pedidosActuales, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
@@ -118,11 +119,11 @@ export function ContactPanel({
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
   // Los pedidos se guardan con el contacto al que pertenecen: al cambiar de
   // contacto no se asoman los del anterior mientras llegan los nuevos.
-  const [ordersState, setOrdersState] = useState<{ contactId: string; list: PedidoPanelDto[]; currency: string | null } | null>(null);
+  const [ordersState, setOrdersState] = useState<{ contactId: string; list: PedidoPanelDto[]; currency: string | null; saldos: SaldoPendienteDto[] } | null>(null);
   const [pestana, setPestana] = useState<PestanaPanel>("detalles");
 const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>(null);
   // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
-  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null>(null);
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null>(null);
 
   // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
   useEffect(() => {
@@ -136,11 +137,12 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   const contactId = conversation.contact.id;
   const orders = ordersState?.contactId === contactId ? ordersState.list : [];
   const moneda = ordersState?.contactId === contactId ? ordersState.currency : null;
+  const saldos = ordersState?.contactId === contactId ? ordersState.saldos : [];
 
   /** Cambia a la pestaña Pedidos y pide abrir un pedido (o la lista con `null`). */
-  function abrirPedidos(id: string | null, historial = false, nuevo = false) {
+  function abrirPedidos(id: string | null, historial = false, nuevo = false, cobro = false) {
     elegirPestana("pedidos");
-    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, historial, nuevo }));
+    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, historial, nuevo, cobro }));
   }
   const ordersCargados = ordersState?.contactId === contactId;
 
@@ -153,11 +155,16 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     const numero = ++secPedidos.current.pedida;
     const cache = cachePedidosDe(contactId);
     if (fresco) cache.invalidar();
-    const data = await cache.obtener();
+    const [data, saldos] = await Promise.all([
+      cache.obtener(),
+      fetch(`/api/orders/pending-balances?contactId=${encodeURIComponent(contactId)}`)
+        .then(async (r) => r.ok ? (await r.json() as { orders: SaldoPendienteDto[] }).orders : [])
+        .catch(() => []),
+    ]);
     if (!data || numero < secPedidos.current.aplicada) return;
     secPedidos.current.aplicada = numero;
     ultimaCargaPedidos.current = Date.now();
-    setOrdersState({ contactId, list: data.orders, currency: data.currency ?? null });
+    setOrdersState({ contactId, list: data.orders, currency: data.currency ?? null, saldos });
   }, [contactId, pedidos]);
 
   // Hasta donde se sabe, contesta: el CRM le despacha (agente conectado e
@@ -492,6 +499,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
         {/* 080 — Pedidos en curso y resumen, entre la IA y la etapa. */}
         {pedidos && (
           <PedidosActuales
+            saldos={conversation.isTest ? [] : saldos}
+            onCobro={(id) => abrirPedidos(id, false, false, true)}
             pedidos={orders}
             cargado={ordersCargados}
             onAbrir={(id) => abrirPedidos(id)}
@@ -698,6 +707,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   contactId={contactId}
                   conversationId={conversation.id}
                   pedidos={orders}
+                  saldos={conversation.isTest ? [] : saldos}
                   cargado={ordersCargados}
                   onRecargar={() => loadOrders(true)}
                   moneda={moneda}

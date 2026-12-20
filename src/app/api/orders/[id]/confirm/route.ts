@@ -18,6 +18,6 @@ export const POST = withAuth(async (session, _request: Request, context: Context
     );
   }
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.
-  const detalle = await detalleDePedido(session.organizationId, result.orderId);
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role);
   return Response.json({ orderId: result.orderId, changed: result.changed, ...(detalle ? { detalle } : {}) });
 });

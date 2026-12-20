@@ -13,13 +13,15 @@ import { PanelPedidosHistorial, TAMANO_PAGINA_HISTORIAL } from "./panel-pedidos-
 import { PanelPedidosNuevo } from "./panel-pedidos-nuevo";
 import { repetirPedido } from "@/components/orders/repetir-pedido";
 import type { RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
-import type { ArticuloPedidoDto, PedidoPanelDto } from "./panel-pedidos-partes";
+import { leerError, type ArticuloPedidoDto, type PedidoPanelDto } from "./panel-pedidos-partes";
+import { AlertaSaldos, type SaldoPendienteDto } from "@/components/orders/alerta-saldos";
+import { MENSAJE_ABONOS_ACTIVOS } from "@/lib/cobro";
 
 const CLAVE_FILTROS = "panel-pedidos-filtros";
 
 type Vista =
   | { tipo: "lista" }
-  | { tipo: "detalle"; id: string; origen: "lista" | "historial" }
+  | { tipo: "detalle"; id: string; origen: "lista" | "historial"; cobro?: boolean }
   | { tipo: "historial" }
   | { tipo: "nuevo" };
 
@@ -29,7 +31,7 @@ type Vista =
  * panel (así comparte la relectura por eventos); aquí se pide recargarla.
  */
 export function PanelPedidos({
-  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto,
+  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto, saldos = [],
 }: {
   contactId: string;
   /**
@@ -42,7 +44,8 @@ export function PanelPedidos({
   /** false en una conversación de prueba: no se ofrece «Nuevo pedido». */
   puedeCrear?: boolean;
   /** Pide abrir un pedido (`id`) o la lista (`id: null`); `n` crece con cada petición. */
-  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null;
+  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null;
+  saldos?: SaldoPendienteDto[];
   /** Registro del pedido abierto para el menú ⋮ del panel (null al cerrarse o dejar de ser cancelable). */
   onPedidoAbierto?: (r: RegistroPedidoAbierto | null) => void;
   pedidos: PedidoPanelDto[];
@@ -71,12 +74,14 @@ export function PanelPedidos({
   }
 
   // Con exactamente 1 pedido en curso, la pestaña abre directo su detalle. Se
-  // reevalúa cuando cambian los datos, salvo que la persona ya navegó a mano.
+  // reevalúa cuando cambian los datos, salvo que la persona ya navegó a mano
+  // o haya folios con saldo pendiente (incluidos entregados): entonces se queda en
+  // la lista, donde la alerta deja elegir cuál cobrar.
   useEffect(() => {
-    if (!cargado) return;
+    if (!cargado || saldos.length > 0) return;
     const unico = idAperturaDirecta(pedidos, navegado.current);
     if (unico) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: unico, origen: "lista" } : v));
-  }, [cargado, pedidos]);
+  }, [cargado, pedidos, saldos.length]);
 
   // Petición desde «Pedidos actuales» de Detalles: abrir un pedido (o la lista).
   useEffect(() => {
@@ -87,7 +92,7 @@ export function PanelPedidos({
     setVista(
       solicitud.nuevo && puedeCrear ? { tipo: "nuevo" }
       : solicitud.historial ? { tipo: "historial" }
-      : solicitud.id ? { tipo: "detalle", id: solicitud.id, origen: "lista" }
+      : solicitud.id ? { tipo: "detalle", id: solicitud.id, origen: "lista", cobro: solicitud.cobro }
       : { tipo: "lista" }
     );
   }, [solicitud, puedeCrear]);
@@ -127,7 +132,11 @@ export function PanelPedidos({
     const r = await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "borrador" }),
     }).catch(() => null);
-    if (!r?.ok) { setAviso("No se pudo reabrir el pedido. Revisa su estado y vuelve a intentar."); return false; }
+    if (!r?.ok) {
+      const { code } = await leerError(r);
+      setAviso(code === "abonos_activos" ? MENSAJE_ABONOS_ACTIVOS : "No se pudo reabrir el pedido. Revisa su estado y vuelve a intentar.");
+      return false;
+    }
     setAviso("Pedido reabierto como borrador.");
     await onRecargar();
     ir({ tipo: "detalle", id, origen: "lista" });
@@ -154,7 +163,8 @@ export function PanelPedidos({
     <div className="flex h-full min-h-0 flex-col">
       {aviso && <p role="status" className="shrink-0 border-b bg-subtle px-4 py-2 text-xs text-text-2">{aviso}</p>}
       {(vista.tipo === "lista" || vista.tipo === "historial") && <div className={claseScroll}>
-      {vista.tipo === "lista" && (
+      {vista.tipo === "lista" && <>
+        <div className="px-4"><AlertaSaldos saldos={saldos} onCobro={(id) => ir({ tipo: "detalle", id, origen: "lista", cobro: true })} /></div>
         <PanelPedidosLista
           pedidos={pedidos} cargado={cargado} filtros={filtros} onFiltros={cambiarFiltros}
           puedeCrear={puedeCrear}
@@ -162,7 +172,7 @@ export function PanelPedidos({
           onNuevo={() => { setAviso(""); ir({ tipo: "nuevo" }); }}
           onHistorial={() => ir({ tipo: "historial" })}
         />
-      )}
+      </>}
       {vista.tipo === "historial" && (
         <PanelPedidosHistorial
           pedidos={pedidos} filtro={histFiltro} onFiltro={(f) => { setHistFiltro(f); setHistVisibles(TAMANO_PAGINA_HISTORIAL); }}
@@ -197,8 +207,9 @@ export function PanelPedidos({
       )}
       {vista.tipo === "detalle" && (
         <PanelPedidosDetalle
-          key={vista.id}
+          key={`${vista.id}:${vista.cobro ? "cobro" : "pedido"}`}
           id={vista.id}
+          pestanaInicial={vista.cobro ? "cobro" : "pedido"}
           estadoLista={pedidos.find((p) => p.id === vista.id)?.status}
           origen={vista.origen}
           // Volver limpia el origen: «← Pedidos» nunca regresa a un historial ya cerrado.

@@ -9,6 +9,8 @@ import { resumenDeLineas } from "@/server/orders/detalle";
 import { getBranding } from "@/server/branding";
 import { fechaEntregaSchema } from "@/server/orders/entrega";
 import { respuestaDeErrorDePedido } from "@/server/orders/errores";
+import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
+import { resumenDeCobro } from "@/lib/cobro";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,7 @@ const listaSchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(200),
   cursor: z.string().min(1).optional(),
   before: z.string().min(1).optional(),
+  conSaldo: z.enum(["true", "false", "1", "0"]).optional(),
 }).strict();
 
 export const GET = withAuth(async (session, request: Request) => {
@@ -38,7 +41,7 @@ export const GET = withAuth(async (session, request: Request) => {
   const params = Object.fromEntries(new URL(request.url).searchParams);
   const parsed = listaSchema.safeParse(params);
   if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de pedidos inválidos");
-  const { contactId, limit } = parsed.data;
+  const { contactId, limit, conSaldo } = parsed.data;
   let cursor: { createdAt: string; id: string } | undefined;
   const token = parsed.data.cursor ?? parsed.data.before;
   if (token) {
@@ -56,6 +59,7 @@ export const GET = withAuth(async (session, request: Request) => {
   const orders = await getDb().select({
     order: schema.customerOrder,
     contactName: schema.contact.name,
+    pagadoMinor: sumaDeAbonos(session.organizationId, schema.customerOrder.id),
     cursorFecha: sql<string>`to_char(${schema.customerOrder.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
   }).from(schema.customerOrder)
     .innerJoin(schema.contact, and(
@@ -64,6 +68,7 @@ export const GET = withAuth(async (session, request: Request) => {
     ))
     .where(scoped(schema.customerOrder.organizationId, session.organizationId,
       contactId ? eq(schema.customerOrder.contactId, contactId) : undefined,
+      conSaldo === "true" || conSaldo === "1" ? pedidoConSaldo(session.organizationId) : undefined,
       cursor ? or(sql`${schema.customerOrder.createdAt} < ${cursor.createdAt}::timestamp`,
         and(sql`${schema.customerOrder.createdAt} = ${cursor.createdAt}::timestamp`, lt(schema.customerOrder.id, cursor.id))) : undefined))
     .orderBy(desc(schema.customerOrder.createdAt), desc(schema.customerOrder.id)).limit(limit + 1);
@@ -79,8 +84,9 @@ export const GET = withAuth(async (session, request: Request) => {
   return Response.json({
     currency,
     nextCursor,
-    orders: orders.map(({ order, contactName }) => ({
+    orders: orders.map(({ order, contactName, pagadoMinor }) => ({
       ...order, contactName,
+      cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),
       lines: resumen.get(order.id)?.lines ?? [],
       lineCount: resumen.get(order.id)?.lineCount ?? 0,
     })),
@@ -92,7 +98,7 @@ export const POST = withAuth(async (session, request: Request) => {
   const parsed = await parseBody(request, draftSchema);
   if (!parsed.ok) return parsed.response;
   const { currency } = await getBranding(session.organizationId);
-  let order: { id: string } | null;
+  let order: Awaited<ReturnType<typeof createDraftOrder>>;
   try {
     order = await createDraftOrder({
       ...parsed.data,
@@ -105,5 +111,5 @@ export const POST = withAuth(async (session, request: Request) => {
     return apiError(tipado.status, tipado.code, tipado.message);
   }
   if (!order) return apiError(422, "invalid_order", "Contacto, conversación o artículos inválidos");
-  return Response.json({ order }, { status: 201 });
+  return Response.json({ order: { ...order, cobro: resumenDeCobro(0, []) } }, { status: 201 });
 });

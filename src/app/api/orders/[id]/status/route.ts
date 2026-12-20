@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
 import { cancelOrder, pasarABorrador, transitionOrder } from "@/server/orders/service";
+import { MENSAJE_ABONOS_ACTIVOS } from "@/lib/cobro";
 
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
@@ -25,8 +26,15 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   const result = to === "cancelado" ? await cancelOrder(base)
     : to === "borrador" ? await pasarABorrador({ ...base, desde: parsed.data.desde })
       : await transitionOrder({ ...base, to });
+  // PROVISIONAL PROV-01
+  if (!result.ok && result.reason === "abonos_activos") {
+    return apiError(409, result.reason, MENSAJE_ABONOS_ACTIVOS);
+  }
   if (!result.ok) return apiError(result.reason === "not_found" ? 404 : 409, result.reason, "Transición de pedido inválida");
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.
-  const detalle = await detalleDePedido(session.organizationId, result.orderId);
-  return Response.json({ orderId: result.orderId, changed: result.changed, ...(detalle ? { detalle } : {}) });
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role);
+  return Response.json({
+    orderId: result.orderId, changed: result.changed, abonadoAlCancelarMinor: result.abonadoAlCancelarMinor,
+    ...(detalle ? { detalle } : {}),
+  });
 });

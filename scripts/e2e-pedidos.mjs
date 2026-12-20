@@ -188,10 +188,16 @@ async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
   // 087 — Un cliente sin direcciones guardadas abre «Nueva dirección» solo: la calle y número es el campo.
   await formulario.getByRole("textbox", { name: "Calle y número" }).fill(direccion);
   await cerrarAvisoEsperando(page);
+  const crear = formulario.getByRole("button", { name: "Crear borrador", exact: true });
   const [respuesta] = await Promise.all([
     page.waitForResponse((r) => r.url() === `${BASE}/api/orders` && r.request().method() === "POST"),
-    formulario.getByRole("button", { name: "Crear borrador", exact: true }).click(),
-  ]);
+    crear.press("Enter"),
+  ]).catch(async (error) => {
+    const invalidos = await formulario.locator(":invalid").evaluateAll((nodos) => nodos
+      .map((n) => ({ campo: n.id || n.name, mensaje: n.validationMessage })).filter((n) => n.mensaje));
+    const aviso = (await formulario.getByRole("status").allTextContents()).filter(Boolean);
+    throw new Error(`No salió la creación: ${JSON.stringify({ invalidos, aviso })}`, { cause: error });
+  });
   const pedido = (await respuesta.json()).order;
   if (respuesta.status() !== 201 || !pedido?.id?.startsWith("ord_")) {
     throw new Error(`Crear borrador por catálogo: HTTP ${respuesta.status()}, ${await respuesta.text()}`);
@@ -271,6 +277,7 @@ async function recorridoPedidoManual(page, nombreArticulo) {
   await page.getByText("Pedido confirmado y stock descontado.").waitFor();
   const antes = (await detalle(id))?.order;
   if (antes?.status !== "confirmado") throw new Error("El pedido manual no quedó confirmado.");
+  await cajon.getByRole("tab", { name: "Entrega", exact: true }).click();
   // 087 — Escribir otra dirección: «+ Nueva dirección» (sin guardarla, va solo a este pedido).
   await cajon.getByRole("button", { name: "Nueva dirección", exact: true }).click();
   const direccion = cajon.getByRole("textbox", { name: "Calle y número", exact: true });
@@ -616,7 +623,7 @@ async function recorridoListadoPedidos(page, orderId) {
   await botonTabla.click();
   ok("UI: Tabla queda aria-pressed", (await botonTabla.getAttribute("aria-pressed")) === "true");
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
-  ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
+  ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Pago y saldo", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("table").waitFor({ timeout: 20000 });
   ok("UI: la vista Tabla persiste tras recargar", true);
@@ -698,7 +705,7 @@ async function recorridoListadoInventario(page, nombre) {
   await page.getByRole("button", { name: "Tabla", exact: true }).click();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Inventario",
-    ["Vista previa", "SKU", "Producto", "Categoría", "Existencia", "Mínimo", "Estado", "Precio", "Actualizado"].every((c, i) => cabeceras[i] === c),
+    ["Vista previa", "SKU", "Producto", "Categoría", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),
     cabeceras.join(","));
   await page.getByRole("button", { name: "Lista", exact: true }).click();
 
