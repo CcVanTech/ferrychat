@@ -161,10 +161,59 @@ it("filtra saldos y aísla listado, ajustes y operaciones por organización", as
   await error(await anularPago(id, payment.id), 404, "not_found");
   await error(await detalle(req(`orders/${id}`), params(id)), 404, "not_found");
   expect((await (await listar(req("orders?conSaldo=1"))).json()).orders).toEqual([]);
-  expect(await (await saldos(req(`orders/pending-balances?contactId=${contactId}`))).json()).toEqual({ count: 0, orders: [] });
+  expect(await (await saldos(req(`orders/pending-balances?contactId=${contactId}`))).json()).toEqual({ count: 0, orders: [], hasMore: false });
   sesion("owner");
   expect((await leer(id)).order.cobro.saldoMinor).toBe(750);
   expect((await leer(sinConfirmar)).payments).toEqual([]);
+});
+
+it("rechaza reutilizar una clave con otro importe, método o referencia y no cambia nada", async () => {
+  const id = await pedido();
+  const primero = await registrar(id, 400, "clave-fija", { reference: "  R-1 " });
+  expect(primero.status).toBe(201);
+  const { payment } = await primero.json();
+  const repetido = await registrar(id, 400, "clave-fija", { reference: "R-1" });
+  expect(repetido.status).toBe(200);
+  expect((await repetido.json()).payment.id).toBe(payment.id);
+  await error(await registrar(id, 500, "clave-fija", { reference: "R-1" }), 409, "clave_reutilizada");
+  await error(await registrar(id, 400, "clave-fija", { reference: "R-1", method: "tarjeta" }), 409, "clave_reutilizada");
+  await error(await registrar(id, 400, "clave-fija", { reference: "otra" }), 409, "clave_reutilizada");
+  await error(await registrar(id, 400, "clave-fija", { reference: undefined }), 409, "clave_reutilizada");
+  const resultado = await leer(id);
+  expect(resultado.payments).toHaveLength(1);
+  expect(resultado.payments[0]).toMatchObject({ id: payment.id, amountMinor: 400, method: "efectivo", reference: "R-1" });
+  expect(resultado.order.cobro).toEqual({ estado: "abonado", pagadoMinor: 400, saldoMinor: 600 });
+});
+
+it("con la misma clave y otro importe en paralelo gana uno y el otro recibe 409", async () => {
+  const id = await pedido();
+  const r = await Promise.all([registrar(id, 300, "carrera"), registrar(id, 700, "carrera")]);
+  expect(r.map((x) => x.status).sort()).toEqual([201, 409]);
+  await error(r.find((x) => !x.ok)!, 409, "clave_reutilizada");
+  expect((await leer(id)).payments).toHaveLength(1);
+});
+
+it("valida la fecha del abono: ni futura ni anterior a la creación del pedido", async () => {
+  const id = await pedido();
+  const dia = 86_400_000;
+  await error(await registrar(id, 100, undefined, { paidAt: new Date(Date.now() + dia).toISOString() }), 422, "invalid_body");
+  await error(await registrar(id, 100, undefined, { paidAt: "2099-01-01T00:00:00Z" }), 422, "invalid_body");
+  await error(await registrar(id, 100, undefined, { paidAt: new Date(Date.now() - 365 * dia).toISOString() }), 422, "fecha_invalida");
+  expect((await registrar(id, 100, undefined, { paidAt: new Date(Date.now() + 60_000).toISOString() })).status).toBe(201);
+  expect((await registrar(id, 100, undefined, { paidAt: new Date().toISOString() })).status).toBe(201);
+  expect((await leer(id)).payments).toHaveLength(2);
+});
+
+it("lista de saldos con tope y una fila de ajustes inválida no rompe el detalle", async () => {
+  const id = await pedido();
+  await db().insert(schema.businessSetting).values({
+    organizationId, payments: { methods: [{ key: "x", label: "A", active: true }, { key: "x", label: "B", active: true }] },
+  });
+  const r = await detalle(req(`orders/${id}`), params(id));
+  expect(r.status).toBe(200);
+  expect((await r.json()).paymentMethods.map((m: { key: string }) => m.key)).toEqual(["efectivo", "transferencia", "tarjeta", "otro"]);
+  const todos = await (await saldos(req("orders/pending-balances"))).json();
+  expect(todos).toMatchObject({ count: 1, hasMore: false });
 });
 
 it("serializa volver a borrador contra registrar un abono", async () => {

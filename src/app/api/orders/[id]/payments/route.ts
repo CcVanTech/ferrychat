@@ -27,6 +27,8 @@ export const POST = withAuth(async (session, request: Request, context: { params
       case "estado_sin_cobro": return apiError(409, result.reason, "No se admiten abonos en pedidos borrador o cancelados.");
       case "metodo_inactivo": return apiError(422, result.reason, "La forma de pago no está activa.");
       case "supera_saldo": return apiError(409, result.reason, "El importe supera el saldo pendiente.");
+      case "clave_reutilizada": return apiError(409, result.reason, "Esa clave de idempotencia ya se usó con otro importe, forma de pago o referencia.");
+      case "fecha_invalida": return apiError(422, result.reason, "La fecha del abono no puede ser anterior a la creación del pedido.");
     }
   }
   const detalle = await detalleDePedido(session.organizationId, id, session.role);

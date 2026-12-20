@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { admiteCobro, ESTADOS_CON_COBRO, puedeAnularAbono, resumenDeCobro, type AbonoDto, type registrarAbonoSchema } from "@/lib/cobro";
+import { admiteCobro, ESTADOS_CON_COBRO, TOLERANCIA_RELOJ_MS, puedeAnularAbono, resumenDeCobro, type AbonoDto, type registrarAbonoSchema } from "@/lib/cobro";
 import { pagosSchema, type AjustesDePagos } from "@/lib/negocio-ajustes";
 import { folioPedido } from "@/lib/eventos-hilo";
 
@@ -23,7 +23,9 @@ function abonoDto(row: FilaAbono): AbonoDto {
 export async function leerAjustesDePagos(organizationId: string, db: Lector = getDb()) {
   const [fila] = await db.select({ payments: ajustes.payments }).from(ajustes)
     .where(scoped(ajustes.organizationId, organizationId));
-  return pagosSchema.parse(fila?.payments ?? {});
+  // Una fila antigua o dañada no debe dar 500 en cada detalle de pedido: vuelve al valor por defecto.
+  const leido = pagosSchema.safeParse(fila?.payments ?? {});
+  return leido.success ? leido.data : pagosSchema.parse({});
 }
 
 export async function guardarAjustesDePagos(organizationId: string, payments: AjustesDePagos) {
@@ -46,6 +48,9 @@ export function pedidoConSaldo(organizationId: string) {
     sql`${pedido.totalMinor} > ${sumaDeAbonos(organizationId, pedido.id)}`);
 }
 
+/** Tope de la lista de saldos: más allá se avisa con `hasMore` en vez de crecer sin límite. */
+export const TOPE_SALDOS_PENDIENTES = 200;
+
 export async function saldosPendientes(organizationId: string, contactId?: string, soloConteo = false) {
   const filtro = scoped(pedido.organizationId, organizationId, pedidoConSaldo(organizationId),
     contactId ? eq(pedido.contactId, contactId) : undefined);
@@ -57,11 +62,12 @@ export async function saldosPendientes(organizationId: string, contactId?: strin
     id: pedido.id, contactId: pedido.contactId, contactName: contact.name,
     totalMinor: pedido.totalMinor, currency: pedido.currency, pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
   }).from(pedido).innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
-    .where(filtro).orderBy(desc(pedido.createdAt), desc(pedido.id));
-  const orders = filas.map(({ totalMinor, pagadoMinor, ...fila }) => ({
+    .where(filtro).orderBy(desc(pedido.createdAt), desc(pedido.id)).limit(TOPE_SALDOS_PENDIENTES + 1);
+  const hasMore = filas.length > TOPE_SALDOS_PENDIENTES;
+  const orders = filas.slice(0, TOPE_SALDOS_PENDIENTES).map(({ totalMinor, pagadoMinor, ...fila }) => ({
     ...fila, folio: folioPedido(fila.id), saldoMinor: resumenDeCobro(totalMinor, [{ amountMinor: pagadoMinor }]).saldoMinor,
   }));
-  return { count: orders.length, orders };
+  return { count: orders.length, orders, hasMore };
 }
 
 export async function abonosDelPedido(organizationId: string, orderId: string, db: Lector = getDb()) {
@@ -77,7 +83,7 @@ export async function totalAbonado(tx: Transaccion, organizationId: string, orde
 }
 
 function bloquearPedido(tx: Transaccion, { organizationId, orderId }: Accion) {
-  return tx.select({ status: pedido.status, totalMinor: pedido.totalMinor }).from(pedido)
+  return tx.select({ status: pedido.status, totalMinor: pedido.totalMinor, createdAt: pedido.createdAt }).from(pedido)
     .where(scoped(pedido.organizationId, organizationId, eq(pedido.id, orderId))).for("no key update");
 }
 
@@ -94,15 +100,24 @@ export async function registrarAbono(input: Accion & z.output<typeof registrarAb
   return getDb().transaction(async (tx) => {
     const [actual] = await bloquearPedido(tx, input);
     if (!actual) return { ok: false, reason: "not_found" } as const;
-    // La repetición devuelve el original aun si cambió el estado, el método o se anuló.
+    // La repetición devuelve el original aun si cambió el estado, el método o se anuló;
+    // pero solo si pide lo mismo: otra cifra con la misma clave es un descuido del cliente.
     if (idempotencyKey) {
       const [previo] = await tx.select().from(pago).where(scoped(pago.organizationId, organizationId,
         eq(pago.orderId, orderId), eq(pago.idempotencyKey, idempotencyKey)));
-      if (previo) return { ok: true, payment: abonoDto(previo), created: false } as const;
+      if (previo) {
+        const mismoPedido = previo.amountMinor === amountMinor && previo.method === method
+          && (previo.reference ?? null) === ((reference ?? "") || null);
+        return mismoPedido
+          ? { ok: true, payment: abonoDto(previo), created: false } as const
+          : { ok: false, reason: "clave_reutilizada" } as const;
+      }
     }
     if (!admiteCobro(actual.status)) return { ok: false, reason: "estado_sin_cobro" } as const;
     const { methods } = await leerAjustesDePagos(organizationId, tx);
     if (!methods.some((m) => m.key === method && m.active)) return { ok: false, reason: "metodo_inactivo" } as const;
+    // Con la misma tolerancia que la fecha futura: el reloj de la base y el de la app no coinciden al milisegundo.
+    if (paidAt && paidAt.getTime() < actual.createdAt.getTime() - TOLERANCIA_RELOJ_MS) return { ok: false, reason: "fecha_invalida" } as const;
     const pagado = await totalAbonado(tx, organizationId, orderId);
     const { saldoMinor } = resumenDeCobro(actual.totalMinor, [{ amountMinor: pagado }]);
     if (amountMinor > saldoMinor) return { ok: false, reason: "supera_saldo" } as const;
