@@ -33,6 +33,7 @@ export default async function SettingsLayout({
           tiktok={isChannelEnabled("tiktok")}
           api={api}
           pagos={pedidosEnabled() && configura}
+          envios={pedidosEnabled() && configura}
         />
         <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
       </div>
