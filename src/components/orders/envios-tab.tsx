@@ -121,8 +121,8 @@ export function EnviosTab({ onAbrir, version }: {
   if (!cargado && !error) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
 
   return (
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
-      <p className="text-sm text-text-2">
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
+      <p className="pt-4 text-sm text-text-2 sm:pt-6">
         Pedidos a domicilio confirmados o en preparación, por día de despacho. Sin día de despacho se usa la fecha de entrega del pedido.
       </p>
       {envios.length > 0 && (
