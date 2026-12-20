@@ -19,6 +19,7 @@ import { DEFAULT_CURRENCY, formatMoneyCents, isCurrency, sumable } from "@/lib/m
 import {
   FILTROS_VACIOS,
   cumpleFiltros,
+  hayFiltros,
   type FiltrosPipeline,
   type OrigenValue,
 } from "@/lib/pipeline-filtros";
@@ -194,6 +195,7 @@ export function PipelineClient() {
   const leadsVisibles = leads.filter((l) =>
     cumpleFiltros({ priority: l.priority, origin: l.contact.origin }, filtros)
   );
+  const filtrosActivos = hayFiltros(filtros);
 
   return (
     <div className="flex h-full flex-col">
@@ -228,6 +230,8 @@ export function PipelineClient() {
                 stage={stage}
                 tono={tonoDeEtapa(stage, stage.position)}
                 currency={currency}
+                filtrosActivos={filtrosActivos}
+                totalLeads={leads.filter((l) => l.stageId === stage.id).length}
                 onEditAmount={setEditandoMonto}
                 onOpen={(l) => setAbiertoId(l.id)}
                 leads={leadsVisibles
@@ -351,6 +355,8 @@ function StageColumn({
   stage,
   tono,
   leads,
+  totalLeads,
+  filtrosActivos,
   currency,
   onEditAmount,
   onOpen,
@@ -358,6 +364,9 @@ function StageColumn({
   stage: StageDto;
   tono: TonoEtapa;
   leads: BoardLead[];
+  /** Tratos de la etapa SIN filtrar (para «mostrados de total»). */
+  totalLeads: number;
+  filtrosActivos: boolean;
   currency: string;
   onEditAmount: (lead: BoardLead) => void;
   onOpen: (lead: BoardLead) => void;
@@ -382,8 +391,10 @@ function StageColumn({
           )}
           {stage.name}
         </span>
+        {/* Con filtros, «mostrados de total»: sin esto el contador diría 0 y
+            escondería que la etapa sí tiene tratos, solo que filtrados. */}
         <span className="rounded-full border border-border-strong bg-background px-2 py-0.5 font-mono text-[11px] text-text-3">
-          {leads.length}
+          {filtrosActivos ? `${leads.length} de ${totalLeads}` : leads.length}
         </span>
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-2">
@@ -397,19 +408,41 @@ function StageColumn({
           />
         ))}
       </div>
-      <StageFooter leads={leads} currency={currency} />
+      <StageFooter
+        leads={leads}
+        currency={currency}
+        totalLeads={totalLeads}
+        filtrosActivos={filtrosActivos}
+      />
     </div>
   );
 }
 
 /** Cuánto dinero hay en esta etapa, y qué quedó fuera de la cuenta. */
-function StageFooter({ leads, currency }: { leads: BoardLead[]; currency: string }) {
+function StageFooter({
+  leads,
+  currency,
+  totalLeads,
+  filtrosActivos,
+}: {
+  leads: BoardLead[];
+  currency: string;
+  totalLeads: number;
+  filtrosActivos: boolean;
+}) {
   const { totalCents, sinMonto, otraMoneda } = totalesDeEtapa(leads, currency);
   const conMonto = leads.length - sinMonto - otraMoneda;
+  const ocultos = totalLeads - leads.length;
 
   return (
     <div className="border-t px-3 py-2 text-[11px]">
-      {conMonto === 0 ? (
+      {filtrosActivos && leads.length === 0 ? (
+        // Una columna vacía por el FILTRO no es «sin montos»: es que nada
+        // coincide, y conviene decir cuántos tratos esconde el filtro.
+        <p className="text-muted-foreground">
+          Sin coincidencias · {ocultos} {ocultos === 1 ? "oculto" : "ocultos"} por el filtro
+        </p>
+      ) : conMonto === 0 ? (
         // Un "$0.00" aquí se lee como un error del sistema, no como un dato.
         <p className="text-muted-foreground">Sin montos capturados</p>
       ) : (
@@ -421,6 +454,11 @@ function StageFooter({ leads, currency }: { leads: BoardLead[]; currency: string
             {formatMoneyCents(totalCents, currency)}
           </span>
         </div>
+      )}
+      {filtrosActivos && ocultos > 0 && leads.length > 0 && (
+        <p className="mt-0.5 text-muted-foreground">
+          {ocultos} {ocultos === 1 ? "oculto" : "ocultos"} por el filtro
+        </p>
       )}
       {otraMoneda > 0 && (
         // Descartarlos en silencio haría que el total mintiera sin que nadie

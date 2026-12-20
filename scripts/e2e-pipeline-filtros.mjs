@@ -126,6 +126,30 @@ const etapaAjena = await api("/api/pipeline/leads", {
   body: JSON.stringify({ contactId: contacto.id, stageId: "stage_no-existe" }),
 });
 ok("etapa inexistente → 422 invalid_stage", etapaAjena.res.status === 422, JSON.stringify(etapaAjena.json));
+
+// P1 — un trato no nace ganado ni perdido: el servidor lo rechaza antes de
+// escribir (aunque el contacto ya tenga trato, la etapa se valida primero).
+const etGanada = et.find((s) => s.kind === "won");
+if (etGanada) {
+  const etapaGanada = await api("/api/pipeline/leads", {
+    method: "POST",
+    body: JSON.stringify({ contactId: contacto.id, stageId: etGanada.id }),
+  });
+  ok("etapa ganada → 422 invalid_stage", etapaGanada.res.status === 422, JSON.stringify(etapaGanada.json));
+} else {
+  ok("hay una etapa ganada de referencia", false);
+}
+const etPerdida = et.find((s) => s.kind === "lost");
+if (etPerdida) {
+  const etapaPerdida = await api("/api/pipeline/leads", {
+    method: "POST",
+    body: JSON.stringify({ contactId: contacto.id, stageId: etPerdida.id }),
+  });
+  ok("etapa perdida → 422 invalid_stage", etapaPerdida.res.status === 422, JSON.stringify(etapaPerdida.json));
+} else {
+  ok("hay una etapa perdida de referencia", false);
+}
+
 const contactoAjeno = await api("/api/pipeline/leads", {
   method: "POST",
   body: JSON.stringify({ contactId: "ct_no-existe", stageId: etapaInicial.id }),
