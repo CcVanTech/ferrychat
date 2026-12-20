@@ -35,7 +35,8 @@ const agregar = (cajon) => boton(cajon, /^(?:Agregar(?: artículos)?|Buscar en c
 export async function cerrarAvisoEsperando(page) {
   const aviso = page.getByRole("alertdialog");
   if (await aviso.isVisible().catch(() => false)) {
-    await aviso.getByRole("button", { name: "Cerrar el aviso" }).click();
+    // `click()` del DOM y no del puntero: dentro de un modal el aviso queda bajo la capa y el puntero no lo alcanza.
+    await aviso.getByRole("button", { name: "Cerrar el aviso" }).evaluate((b) => b.click());
     await aviso.waitFor({ state: "hidden" }).catch(() => {});
   }
 }
