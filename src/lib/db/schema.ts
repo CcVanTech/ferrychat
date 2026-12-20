@@ -1911,7 +1911,7 @@ export const orderChangeEvent = pgTable(
     id: text("id").primaryKey(),
     organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
     orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas"] }).notNull(),
+    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas", "abono_registrado", "abono_anulado"] }).notNull(),
     actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },

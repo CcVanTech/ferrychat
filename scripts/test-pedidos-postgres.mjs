@@ -50,6 +50,7 @@ const SUITES = {
   reposicion: "Inventario 088: descripción, fecha, llegada atómica y aislamiento",
   entrega: "Entrega y direcciones (087): una sola principal, aislamiento, copia de texto en el pedido y fecha",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
+  cobro: "Cobro: abonos, idempotencia, saldos, permisos y concurrencia",
 };
 
 const argv = process.argv.slice(2);
@@ -1593,18 +1594,24 @@ async function suiteEntrega() {
 // ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
-function suitePanel() {
+function suiteVitest(filtro, etiqueta) {
   const resultado = spawnSync(process.execPath, [
-    "node_modules/vitest/vitest.mjs", "run", "--config", "tests/postgres/vitest.config.ts",
+    "node_modules/vitest/vitest.mjs", "run", "--config", "tests/postgres/vitest.config.ts", ...filtro,
   ], {
     env: { ...process.env, ORDERS_TEST_DATABASE_URL: dbUrl, PEDIDOS: "on" },
     stdio: "inherit",
   });
   if (resultado.error) throw resultado.error;
-  assert.equal(resultado.status, 0, `Vitest del panel: salida ${resultado.status}, señal ${resultado.signal}`);
+  assert.equal(resultado.status, 0, `Vitest de ${etiqueta}: salida ${resultado.status}, señal ${resultado.signal}`);
 }
 
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, reposicion: suiteReposicion, entrega: suiteEntrega, panel: suitePanel };
+const ejecutar = {
+  orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias,
+  imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema,
+  reposicion: suiteReposicion, entrega: suiteEntrega,
+  panel: () => suiteVitest(["--exclude", "tests/postgres/cobro.test.ts"], "panel"),
+  cobro: () => suiteVitest(["tests/postgres/cobro.test.ts"], "cobro"),
+};
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

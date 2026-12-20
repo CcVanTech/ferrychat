@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const GET = withAuth(async (session, _request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const { id } = await context.params;
-  const detalle = await detalleDePedido(session.organizationId, id);
+  const detalle = await detalleDePedido(session.organizationId, id, session.role);
   if (!detalle) return apiError(404, "not_found", "Pedido no encontrado");
   return Response.json(detalle);
 });
@@ -34,7 +34,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
       case "invalid_lines": return apiError(422, "invalid_lines", "Artículos inválidos o repetidos");
     }
   }
-  const detalle = await detalleDePedido(session.organizationId, result.orderId);
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role);
   if (!detalle) return apiError(404, "not_found", "Pedido no encontrado");
   return Response.json(detalle);
 });

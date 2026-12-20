@@ -28,8 +28,12 @@ export const pagosSchema = z.object({
   methods: z.array(formaDePagoSchema).max(20).default([
     { key: "efectivo", label: "Efectivo", active: true },
     { key: "transferencia", label: "Transferencia", active: true },
+    { key: "tarjeta", label: "Tarjeta", active: true },
+    { key: "otro", label: "Otro", active: true },
   ]),
   transfer: transferenciaSchema.default(() => transferenciaSchema.parse({})),
+}).refine(({ methods }) => new Set(methods.map((m) => m.key)).size === methods.length, {
+  path: ["methods"], message: "Las claves de las formas de pago no pueden repetirse.",
 });
 
 export const empresaSchema = z.object({

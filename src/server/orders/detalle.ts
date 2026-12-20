@@ -1,46 +1,56 @@
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
 import { normalizeOrderId } from "@/lib/pedidos";
+import { puedeAnularAbono, resumenDeCobro } from "@/lib/cobro";
+import { abonosDelPedido, leerAjustesDePagos } from "./pagos";
 
 /**
  * DTO de detalle de un pedido (GET y PATCH comparten forma). El ID se busca
  * exacto y, si no aparece, sin distinguir mayúsculas contra la forma normalizada.
  */
-export async function detalleDePedido(organizationId: string, id: string) {
-  const buscar = (condicion: SQL) =>
-    getDb().select({
-      order: schema.customerOrder, contactName: schema.contact.name,
-    }).from(schema.customerOrder).innerJoin(schema.contact, and(
-      eq(schema.customerOrder.contactId, schema.contact.id),
-      eq(schema.customerOrder.organizationId, schema.contact.organizationId)
-    )).where(scoped(schema.customerOrder.organizationId, organizationId, condicion)).limit(1);
-  let [record] = await buscar(eq(schema.customerOrder.id, id));
-  if (!record && id !== id.toLowerCase()) {
-    [record] = await buscar(sql`lower(${schema.customerOrder.id}) = ${normalizeOrderId(id)}`);
-  }
-  if (!record) return null;
-  const orderId = record.order.id;
-  const [lines, history, changes] = await Promise.all([
-    getDb().select().from(schema.customerOrderLine).where(scoped(
-      schema.customerOrderLine.organizationId, organizationId,
-      eq(schema.customerOrderLine.orderId, orderId)
-    )),
-    getDb().select().from(schema.orderStatusEvent).where(scoped(
-      schema.orderStatusEvent.organizationId, organizationId,
-      eq(schema.orderStatusEvent.orderId, orderId)
-    )).orderBy(asc(schema.orderStatusEvent.occurredAt)),
-    getDb().select({
-      id: schema.orderChangeEvent.id, kind: schema.orderChangeEvent.kind,
-      actorUserId: schema.orderChangeEvent.actorUserId, occurredAt: schema.orderChangeEvent.occurredAt,
-    }).from(schema.orderChangeEvent).where(scoped(
-      schema.orderChangeEvent.organizationId, organizationId,
-      eq(schema.orderChangeEvent.orderId, orderId)
-    )).orderBy(asc(schema.orderChangeEvent.occurredAt)),
-  ]);
-  const conImagen = await conApariencia(organizationId, lines);
-  return { order: { ...record.order, contactName: record.contactName }, lines: conImagen, history, changes };
+export async function detalleDePedido(organizationId: string, id: string, role?: string) {
+  // El total, los abonos y su historial deben pertenecer al mismo corte.
+  const detalle = await getDb().transaction(async (tx) => {
+    const buscar = (condicion: SQL) =>
+      tx.select({
+        order: schema.customerOrder, contactName: schema.contact.name,
+      }).from(schema.customerOrder).innerJoin(schema.contact, scoped(
+        schema.contact.organizationId, organizationId, eq(schema.customerOrder.contactId, schema.contact.id)
+      )).where(scoped(schema.customerOrder.organizationId, organizationId, condicion)).limit(1);
+    let [record] = await buscar(eq(schema.customerOrder.id, id));
+    if (!record && id !== id.toLowerCase()) {
+      [record] = await buscar(sql`lower(${schema.customerOrder.id}) = ${normalizeOrderId(id)}`);
+    }
+    if (!record) return null;
+    const orderId = record.order.id;
+    const [lines, history, changes, payments, ajustes] = await Promise.all([
+      tx.select().from(schema.customerOrderLine).where(scoped(
+        schema.customerOrderLine.organizationId, organizationId,
+        eq(schema.customerOrderLine.orderId, orderId)
+      )),
+      tx.select().from(schema.orderStatusEvent).where(scoped(
+        schema.orderStatusEvent.organizationId, organizationId,
+        eq(schema.orderStatusEvent.orderId, orderId)
+      )).orderBy(asc(schema.orderStatusEvent.occurredAt)),
+      tx.select({
+        id: schema.orderChangeEvent.id, kind: schema.orderChangeEvent.kind,
+        actorUserId: schema.orderChangeEvent.actorUserId, occurredAt: schema.orderChangeEvent.occurredAt,
+      }).from(schema.orderChangeEvent).where(scoped(
+        schema.orderChangeEvent.organizationId, organizationId,
+        eq(schema.orderChangeEvent.orderId, orderId)
+      )).orderBy(asc(schema.orderChangeEvent.occurredAt)),
+      abonosDelPedido(organizationId, orderId, tx),
+      leerAjustesDePagos(organizationId, tx),
+    ]);
+    return {
+      order: { ...record.order, contactName: record.contactName, cobro: resumenDeCobro(record.order.totalMinor, payments) },
+      lines, history, changes, payments, paymentMethods: ajustes.methods, puedeAnular: puedeAnularAbono(role),
+    };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  if (!detalle) return null;
+  return { ...detalle, lines: await conApariencia(organizationId, detalle.lines) };
 }
 
 /**

@@ -11,6 +11,7 @@ import { aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { claveSku } from "@/lib/inventario-csv";
 import { DireccionGuardadaInvalidaError, DireccionRequeridaError, PedidoEnPruebaError } from "@/server/orders/errores";
 import { direccionParaCopiar } from "@/server/orders/entrega";
+import { totalAbonado } from "@/server/orders/pagos";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -19,10 +20,10 @@ type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]
 export type ArticuloSinStock = { sku: string; name: string; disponible: number; pedido: number };
 
 export type OrderResult =
-  | { ok: true; orderId: string; changed: boolean }
+  | { ok: true; orderId: string; changed: boolean; abonadoAlCancelarMinor?: number }
   | {
       ok: false;
-      reason: "not_found" | "invalid_state" | "insufficient_stock" | "empty_order";
+      reason: "not_found" | "invalid_state" | "insufficient_stock" | "empty_order" | "abonos_activos";
       /** Solo con `insufficient_stock`. */
       item?: ArticuloSinStock;
     };
@@ -402,10 +403,14 @@ async function revertirPedido(
       const pedido = scoped(schema.customerOrder.organizationId, organizationId, eq(schema.customerOrder.id, orderId));
       const [order] = await tx.select().from(schema.customerOrder).where(pedido).for("update");
       if (!order) return { ok: false, reason: "not_found" };
-      if (destino === "cancelado" && order.status === destino) return { ok: true, orderId, changed: false };
+      // PROVISIONAL PROV-01: la suma se lee con el mismo bloqueo que toman los abonos.
+      const abonado = await totalAbonado(tx, organizationId, orderId);
+      const aviso = destino === "cancelado" ? { abonadoAlCancelarMinor: abonado } : {};
+      if (destino === "cancelado" && order.status === destino) return { ok: true, orderId, changed: false, ...aviso };
       if ((desde && order.status !== desde) || !puedeTransicionar(order.status, destino)) {
         return { ok: false, reason: "invalid_state" };
       }
+      if (destino === "borrador" && abonado > 0) return { ok: false, reason: "abonos_activos" };
       if (destino === "borrador" && order.conversationId) {
         const [prueba] = await tx.select({ id: schema.conversation.id }).from(schema.conversation).where(scoped(
           schema.conversation.organizationId, organizationId,
@@ -430,7 +435,7 @@ async function revertirPedido(
         id: newId("orderStatusEvent"), organizationId, orderId, actorUserId,
         fromStatus: order.status, toStatus: destino, occurredAt: sql`clock_timestamp()`,
       });
-      return { ok: true, orderId, changed: true };
+      return { ok: true, orderId, changed: true, ...aviso };
     });
   } catch (error) {
     if (error instanceof OrderAbort) return error.result;

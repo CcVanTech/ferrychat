@@ -1,0 +1,135 @@
+import { and, desc, eq, inArray, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import type { z } from "zod";
+import { getDb, schema } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
+import { admiteCobro, ESTADOS_CON_COBRO, puedeAnularAbono, resumenDeCobro, type AbonoDto, type registrarAbonoSchema } from "@/lib/cobro";
+import { pagosSchema, type AjustesDePagos } from "@/lib/negocio-ajustes";
+import { folioPedido } from "@/lib/eventos-hilo";
+
+const { customerOrder: pedido, orderPayment: pago, businessSetting: ajustes, contact } = schema;
+type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+type Lector = ReturnType<typeof getDb> | Transaccion;
+type Accion = { organizationId: string; orderId: string; actorUserId: string };
+type FilaAbono = typeof pago.$inferSelect;
+
+function abonoDto(row: FilaAbono): AbonoDto {
+  return {
+    id: row.id, amountMinor: row.amountMinor, method: row.method, reference: row.reference,
+    paidAt: row.paidAt.toISOString(), voidedAt: row.voidedAt?.toISOString() ?? null, voidReason: row.voidReason,
+  };
+}
+
+export async function leerAjustesDePagos(organizationId: string, db: Lector = getDb()) {
+  const [fila] = await db.select({ payments: ajustes.payments }).from(ajustes)
+    .where(scoped(ajustes.organizationId, organizationId));
+  return pagosSchema.parse(fila?.payments ?? {});
+}
+
+export async function guardarAjustesDePagos(organizationId: string, payments: AjustesDePagos) {
+  await getDb().insert(ajustes).values({ organizationId, payments }).onConflictDoUpdate({
+    target: ajustes.organizationId, set: { payments, updatedAt: new Date() },
+    setWhere: scoped(ajustes.organizationId, organizationId),
+  });
+  return payments;
+}
+
+/** Suma exacta en Postgres; el total del pedido está acotado a enteros seguros. */
+export function sumaDeAbonos(organizationId: string, orderId: SQLWrapper) {
+  return sql<number>`(select coalesce(sum(${pago.amountMinor}), 0) from ${pago} where ${
+    scoped(pago.organizationId, organizationId, sql`${pago.orderId} = ${orderId}`, isNull(pago.voidedAt))
+  })`.mapWith(Number);
+}
+
+export function pedidoConSaldo(organizationId: string) {
+  return and(inArray(pedido.status, [...ESTADOS_CON_COBRO]),
+    sql`${pedido.totalMinor} > ${sumaDeAbonos(organizationId, pedido.id)}`);
+}
+
+export async function saldosPendientes(organizationId: string, contactId?: string, soloConteo = false) {
+  const filtro = scoped(pedido.organizationId, organizationId, pedidoConSaldo(organizationId),
+    contactId ? eq(pedido.contactId, contactId) : undefined);
+  if (soloConteo) {
+    const [fila] = await getDb().select({ count: sql`count(*)`.mapWith(Number) }).from(pedido).where(filtro);
+    return { count: fila?.count ?? 0, orders: [] };
+  }
+  const filas = await getDb().select({
+    id: pedido.id, contactId: pedido.contactId, contactName: contact.name,
+    totalMinor: pedido.totalMinor, currency: pedido.currency, pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
+  }).from(pedido).innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
+    .where(filtro).orderBy(desc(pedido.createdAt), desc(pedido.id));
+  const orders = filas.map(({ totalMinor, pagadoMinor, ...fila }) => ({
+    ...fila, folio: folioPedido(fila.id), saldoMinor: resumenDeCobro(totalMinor, [{ amountMinor: pagadoMinor }]).saldoMinor,
+  }));
+  return { count: orders.length, orders };
+}
+
+export async function abonosDelPedido(organizationId: string, orderId: string, db: Lector = getDb()) {
+  const filas = await db.select().from(pago).where(scoped(pago.organizationId, organizationId, eq(pago.orderId, orderId)))
+    .orderBy(desc(pago.paidAt), desc(pago.id));
+  return filas.map(abonoDto);
+}
+
+export async function totalAbonado(tx: Transaccion, organizationId: string, orderId: string) {
+  const [fila] = await tx.select({ total: sql`coalesce(sum(${pago.amountMinor}), 0)`.mapWith(Number) })
+    .from(pago).where(scoped(pago.organizationId, organizationId, eq(pago.orderId, orderId), isNull(pago.voidedAt)));
+  return fila?.total ?? 0;
+}
+
+function bloquearPedido(tx: Transaccion, { organizationId, orderId }: Accion) {
+  return tx.select({ status: pedido.status, totalMinor: pedido.totalMinor }).from(pedido)
+    .where(scoped(pedido.organizationId, organizationId, eq(pedido.id, orderId))).for("no key update");
+}
+
+async function registrarEvento(tx: Transaccion, input: Accion, kind: "abono_registrado" | "abono_anulado") {
+  await tx.insert(schema.orderChangeEvent).values({
+    id: newId("orderChangeEvent"), organizationId: input.organizationId, orderId: input.orderId,
+    actorUserId: input.actorUserId, kind, occurredAt: sql`clock_timestamp()`,
+  });
+}
+
+export async function registrarAbono(input: Accion & z.output<typeof registrarAbonoSchema>) {
+  const { organizationId, orderId, idempotencyKey, amountMinor, method, reference, paidAt, actorUserId } = input;
+  return getDb().transaction(async (tx) => {
+    const [actual] = await bloquearPedido(tx, input);
+    if (!actual) return { ok: false, reason: "not_found" } as const;
+    // La repetición devuelve el original aun si cambió el estado, el método o se anuló.
+    if (idempotencyKey) {
+      const [previo] = await tx.select().from(pago).where(scoped(pago.organizationId, organizationId,
+        eq(pago.orderId, orderId), eq(pago.idempotencyKey, idempotencyKey)));
+      if (previo) return { ok: true, payment: abonoDto(previo), created: false } as const;
+    }
+    if (!admiteCobro(actual.status)) return { ok: false, reason: "estado_sin_cobro" } as const;
+    const { methods } = await leerAjustesDePagos(organizationId, tx);
+    if (!methods.some((m) => m.key === method && m.active)) return { ok: false, reason: "metodo_inactivo" } as const;
+    const pagado = await totalAbonado(tx, organizationId, orderId);
+    const { saldoMinor } = resumenDeCobro(actual.totalMinor, [{ amountMinor: pagado }]);
+    if (amountMinor > saldoMinor) return { ok: false, reason: "supera_saldo" } as const;
+    const [nuevo] = await tx.insert(pago).values({
+      id: newId("orderPayment"), organizationId, orderId, amountMinor, method, reference: reference || null,
+      idempotencyKey, paidAt: paidAt ?? new Date(), createdByUserId: actorUserId,
+    }).returning();
+    if (!nuevo) throw new Error("No se insertó el abono");
+    await registrarEvento(tx, input, "abono_registrado");
+    return { ok: true, payment: abonoDto(nuevo), created: true } as const;
+  });
+}
+
+export async function anularAbono(input: Accion & { paymentId: string; reason: string; role: string }) {
+  // PROVISIONAL PROV-02
+  if (!puedeAnularAbono(input.role)) return { ok: false, reason: "forbidden" } as const;
+  const { organizationId, orderId, paymentId, reason, actorUserId } = input;
+  return getDb().transaction(async (tx) => {
+    if (!(await bloquearPedido(tx, input)).length) return { ok: false, reason: "not_found" } as const;
+    const filtro = scoped(pago.organizationId, organizationId, eq(pago.orderId, orderId), eq(pago.id, paymentId));
+    const [actual] = await tx.select({ voidedAt: pago.voidedAt }).from(pago).where(filtro);
+    if (!actual) return { ok: false, reason: "not_found" } as const;
+    if (actual.voidedAt) return { ok: false, reason: "abono_anulado" } as const;
+    const [anulado] = await tx.update(pago).set({
+      voidedAt: sql`clock_timestamp()`, voidedByUserId: actorUserId, voidReason: reason,
+    }).where(and(filtro, isNull(pago.voidedAt))).returning();
+    if (!anulado) return { ok: false, reason: "abono_anulado" } as const;
+    await registrarEvento(tx, input, "abono_anulado");
+    return { ok: true, payment: abonoDto(anulado) } as const;
+  });
+}

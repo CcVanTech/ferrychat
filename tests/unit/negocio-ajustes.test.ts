@@ -12,7 +12,7 @@ import {
 describe("ajustes del negocio", () => {
   it("un objeto vacío es válido y trae los valores por defecto", () => {
     const d = ajustesPorDefecto();
-    expect(d.payments.methods.map((m) => m.key)).toEqual(["efectivo", "transferencia"]);
+    expect(d.payments.methods.map((m) => m.key)).toEqual(["efectivo", "transferencia", "tarjeta", "otro"]);
     expect(d.payments.transfer.bank).toBe("");
     expect(d.company).toEqual({ tradeName: "", address: "", senderPhone: "" });
     expect(d.printing).toEqual({ labelFormat: "etiqueta", labelSize: "10x15" });
