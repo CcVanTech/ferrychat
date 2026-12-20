@@ -225,6 +225,13 @@ try {
           await capturar(archivo, tema, ancho, panel);
         }
 
+        // Cobro de un borrador: causa en texto y «Confirmar pedido» en el pie.
+        await page.goto(`${base}/orders?pedido=${encodeURIComponent(borrador)}`);
+        await tab("Cobro").click();
+        const panelBorrador = cajon.getByRole("tabpanel", { name: "Cobro", exact: true });
+        await panelBorrador.getByText("Confirma el pedido para registrar abonos.").waitFor();
+        await capturar("cobro-borrador", tema, ancho, panelBorrador);
+
         await page.goto(`${base}/orders`);
         await cerrarAvisoEsperando(page);
         const [r] = await Promise.all([
