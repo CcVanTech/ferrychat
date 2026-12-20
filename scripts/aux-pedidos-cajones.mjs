@@ -392,7 +392,10 @@ async function probarAvisoNuevo({ page, base, contacto, api, articulo }) {
 async function abrirDetalle(page, base, id) {
   await page.goto(`${base}/orders?pedido=${encodeURIComponent(id)}`, { waitUntil: "domcontentloaded" });
   const cajon = page.getByRole("dialog", { name: "Pedido", exact: true });
-  await articulos(cajon).waitFor();
+  const pestaña = cajon.getByRole("tab", { name: "Pedido", exact: true });
+  await pestaña.waitFor({ timeout: 20_000 });
+  if ((await pestaña.getAttribute("aria-selected")) !== "true") await pestaña.click();
+  await articulos(cajon.getByRole("tabpanel", { name: "Pedido", exact: true })).waitFor({ timeout: 20_000 });
   return cajon;
 }
 

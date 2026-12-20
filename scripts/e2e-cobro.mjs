@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
 
 const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const email = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
@@ -41,14 +42,14 @@ try {
     if (!chat) await new Promise((r) => setTimeout(r, 300));
   }
   assert.ok(chat, "la conversación simulada debe aparecer");
-  async function crearPedido() {
+  async function crearPedido(entrega = {}) {
     const { order } = await respuesta("POST", "/api/orders", {
-      contactId: chat.contact.id, conversationId: chat.id, lines: [{ inventoryItemId: item.id, quantity: 1 }],
+      contactId: chat.contact.id, conversationId: chat.id, lines: [{ inventoryItemId: item.id, quantity: 1 }], ...entrega,
     }, 201);
     await respuesta("POST", `/api/orders/${order.id}/confirm`, undefined, 200);
     return order.id;
   }
-  const id = await crearPedido();
+  const id = await crearPedido({ deliveryType: "domicilio", deliveryAddress: "Av. 9 de Octubre 123 · Guayaquil" });
   const segundo = await crearPedido();
   const folio = (x) => `PED-${x.slice(x.indexOf("_") + 1).toUpperCase()}`;
   const url = `${base}/orders?pedido=${encodeURIComponent(id)}`;
@@ -70,6 +71,7 @@ try {
   const boton = cajon.getByRole("region", { name: "Total y acción del pedido" }).getByRole("button", { name: "Registrar abono" });
   const formulario = page.getByRole("dialog", { name: "Registrar abono", exact: true });
   const importe = formulario.getByRole("textbox", { name: /Importe/ });
+  await cerrarAvisoEsperando(page);
   await boton.click();
   await importe.waitFor();
   assert.ok(await importe.evaluate((el) => el === document.activeElement));
@@ -138,24 +140,64 @@ try {
 
   if (capturas) {
     await mkdir(capturas, { recursive: true });
+    async function capturar(nombreVista, tema, ancho, alcance) {
+      await alcance.waitFor();
+      await cerrarAvisoEsperando(page);
+      assert.equal(await page.locator("html").getAttribute("data-theme"), tema);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+        `${nombreVista}, ${tema} ${ancho}: el documento se sale del ancho de la pantalla`);
+      assert.ok(await alcance.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        `${nombreVista}, ${tema} ${ancho}: desborde horizontal`);
+      await page.screenshot({
+        path: join(capturas, `${nombreVista}-${tema}-${ancho}.png`), animations: "disabled",
+        style: "nextjs-portal { display: none !important; }", // La evidencia no incluye el inspector de desarrollo.
+      });
+    }
     for (const tema of ["light", "dark"]) {
       await ctx.addCookies([{ name: "ferrychat-theme", value: tema, url: base }]);
       for (const ancho of [1440, 390]) {
         await page.setViewportSize({ width: ancho, height: ancho === 390 ? 844 : 900 });
         await page.goto(url);
-        await tab("Cobro").click();
-        await cajon.getByText("Abonado", { exact: true }).waitFor();
-        await page.screenshot({ path: join(capturas, `cobro-${tema}-${ancho}.png`), animations: "disabled" });
-        assert.ok(await cajon.getByRole("tabpanel", { name: "Cobro" }).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "Cobro sin desborde horizontal");
+        for (const [nombrePestana, archivo] of [["Pedido", "pedido"], ["Entrega", "entrega"], ["Cobro", "cobro"]]) {
+          await tab(nombrePestana).click();
+          const panel = cajon.getByRole("tabpanel", { name: nombrePestana, exact: true });
+          if (archivo === "entrega") await panel.getByText(/Av\. 9 de Octubre 123/).waitFor();
+          if (archivo === "cobro") await panel.getByText("Abonado", { exact: true }).waitFor();
+          const pie = cajon.getByRole("region", { name: "Total y acción del pedido" });
+          await pie.waitFor();
+          assert.ok(await pie.evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight + 1),
+            `${archivo}, ${tema} ${ancho}: el pie queda fuera de la pantalla`);
+          await capturar(archivo, tema, ancho, panel);
+        }
+
+        await page.goto(`${base}/orders`);
+        await cerrarAvisoEsperando(page);
+        const [r] = await Promise.all([
+          page.waitForResponse((res) => res.url().includes("/api/orders?conSaldo=true")),
+          page.getByRole("checkbox", { name: "Con saldo" }).check(),
+        ]);
+        assert.ok(r.ok());
+        await page.getByText(segundo, { exact: true }).waitFor();
+        await capturar("pedidos-con-saldo", tema, ancho, page.locator("body"));
+
+        await page.goto(`${base}/inbox?conversation=${encodeURIComponent(chat.id)}`);
+        const detalles = page.getByRole("tab", { name: "Detalles", exact: true });
+        await Promise.race([mostrar.waitFor(), detalles.waitFor()]);
+        if (await mostrar.isVisible()) await mostrar.click();
+        await detalles.click();
+        await alerta.getByText("2 pedidos con saldo pendiente").waitFor();
+        await alerta.scrollIntoViewIfNeeded();
+        await capturar("alerta-saldo", tema, ancho, alerta);
+
         await page.goto(`${base}/settings/payments`);
         await page.getByRole("heading", { name: "Pagos", exact: true }).waitFor();
-        await page.screenshot({ path: join(capturas, `ajustes-pagos-${tema}-${ancho}.png`), animations: "disabled" });
-        assert.ok(await page.getByRole("group", { name: "Datos de transferencia" }).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "Ajustes sin desborde horizontal");
+        await capturar("ajustes-pagos", tema, ancho, page.getByRole("group", { name: "Datos de transferencia" }));
       }
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(url);
+  await cerrarAvisoEsperando(page);
   await cajon.getByRole("button", { name: "Más acciones" }).click();
   await cajon.getByRole("menuitem", { name: "Cancelar pedido…" }).click();
   const cancelar = page.getByRole("dialog", { name: "¿Cancelar el pedido?" });
