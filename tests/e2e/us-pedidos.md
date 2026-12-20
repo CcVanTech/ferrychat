@@ -293,3 +293,21 @@ BASE_URL=http://127.0.0.1:3400 pnpm e2e pedidos
 
 Al terminar: detén la app, ejecuta `docker rm -f ferrychat-pedidos-pg` y
 elimina el directorio temporal de medios creado para esta corrida.
+
+## D14 — Abonos, saldos y pestañas del pedido
+
+Con `PEDIDOS=on`, el mock de WhatsApp de la precondición y una sesión dueña,
+ejecutar `BASE_URL=http://localhost:3108 pnpm e2e cobro`. El arnés crea los
+pedidos confirmados y el chat de prueba.
+
+- Desde Pedido, pulsar → para llegar a Entrega y → para llegar a Cobro.
+  Comprobar foco y selección de pestaña, folio persistente y pie con
+  «Registrar abono». Abrir el formulario: foco en importe, valor inicial
+  igual al saldo y primera forma activa seleccionada.
+- Sobrepasar el saldo: se muestra error y no queda ningún abono. Registrar
+  un abono parcial; ver Abonado, el saldo y su referencia; completar y ver
+  Pagado. Anular con motivo: recuperar saldo y ver el abono tachado.
+- Con abonos activos, volver a borrador falla; cancelar advierte el importe
+  registrado, no devuelve dinero y conserva lo abonado.
+- Ver «Con saldo» en Pedidos. Desde el contacto en Bandeja, elegir el folio
+  específico si hay varios pendientes; la alerta abre ese pedido en Cobro.

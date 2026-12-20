@@ -237,6 +237,9 @@ async function humoUi({ contactId, itemName, itemSku }) {
       respuesta.status() === 201 && det?.deliveryAddress === `Solo este pedido ${RUN}` && det.deliveryAddressId === null
       && !((await api(`/api/contacts/${contactId}/addresses`)).json?.addresses ?? []).some((d) => d.street.includes("Solo este pedido")));
     ok("UI: «Mañana» guarda la fecha de mañana del navegador", det?.deliveryDate === fechaLocal(1), det?.deliveryDate);
+    await page.getByRole("tab", { name: "Entrega", exact: true }).click();
+    await page.getByRole("tabpanel", { name: "Entrega", exact: true }).getByRole("radio", { name: "Mañana", checked: true }).waitFor();
+    ok("UI: el detalle conserva la fecha en la pestaña Entrega", true);
   } catch (error) {
     ok("UI: el recorrido de entrega se completa", false, error instanceof Error ? error.message : error);
   } finally {
