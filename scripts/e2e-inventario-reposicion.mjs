@@ -128,7 +128,7 @@ try {
   await fechaFicha.waitFor();
   assert.equal(await fechaFicha.textContent(), "02/03");
   await ficha.getByRole("tab", { name: "Historial" }).click();
-  await ficha.getByText("Llegada por reposición (2028-03-02)", { exact: true }).waitFor();
+  await ficha.getByRole("cell", { name: "Llegada por reposición (2028-03-02)", exact: true }).waitFor();
   console.log("✓ Llegada: cantidad inválida rechazada; después, stock +2, un movimiento y fecha visible en ficha");
 } finally {
   await browser.close();
