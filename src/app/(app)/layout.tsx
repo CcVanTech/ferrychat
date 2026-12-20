@@ -13,6 +13,8 @@ import { enabledChannels } from "@/server/channels/enabled";
 import { navKicker } from "@/lib/channels";
 import { avisoIaDe } from "@/server/ai/aviso";
 import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
+import { AvisoModoPrueba } from "@/components/avisos/modo-prueba";
+import { isMockEnabled } from "@/lib/env";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
 
 export default async function AppLayout({
@@ -49,7 +51,13 @@ export default async function AppLayout({
       agenda={agendaEnabled()}
       pedidos={pedidosEnabled()}
       kicker={navKicker([...enabledChannels()])}
-      aviso={<AvisoIaBanner aviso={aviso} />}
+      aviso={(
+        <>
+          {/* 087 — Solo con los mocks activos (WA_MOCK_ENABLED, fuera de producción). */}
+          <AvisoModoPrueba activo={isMockEnabled()} />
+          <AvisoIaBanner aviso={aviso} />
+        </>
+      )}
       esperando={{ userId: session.userId, ...avisoEsperando }}
     >
       {/* 073 — La sesión la renueva el navegador: ver `leerSesion`. */}

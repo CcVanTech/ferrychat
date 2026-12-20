@@ -11,6 +11,7 @@ import {
 } from "@/server/contacts";
 import { upsertFicha } from "@/server/bot/ficha";
 import { pauseConversations } from "@/server/contacts-import";
+import { ORIGENES_CONTACTO } from "@/lib/origen-contacto";
 import { cuentaComoAnuncio } from "@/lib/anuncios";
 import {
   anuncioDelContacto,
@@ -54,6 +55,8 @@ const patchSchema = z.object({
   /** 027 — El agente no le responde a esta persona; se lleva a su conversación. */
   aiPaused: z.boolean().optional(),
   archived: z.boolean().optional(),
+  /** 087 — De dónde llegó el cliente (PROV-04); null lo deja sin dato. */
+  origin: z.enum(ORIGENES_CONTACTO).nullable().optional(),
   /**
    * Parche de la ficha: solo las claves que cambian. `null` borra una clave.
    * No es un reemplazo — el agente sigue escribiendo mientras el dueño
@@ -91,6 +94,7 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
     set.archivedAt = body.data.archived ? new Date() : null;
   }
   if (body.data.aiPaused !== undefined) set.aiPaused = body.data.aiPaused;
+  if (body.data.origin !== undefined) set.origin = body.data.origin;
 
   const db = getDb();
   const updated = await db

@@ -1509,6 +1509,15 @@ async function suiteEntrega() {
     await direcciones.crearDireccion(org1, c1b, { street: "Cascada 1" });
     await db.delete(schema.contact).where(eq(schema.contact.id, c1b));
     assert.equal((await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.contactId, c1b))).length, 0);
+    // Origen del contacto: el prellenado solo escribe donde falta y nunca pisa uno fijado a mano.
+    const { prellenarOrigen } = await import("@/server/contacts-origin");
+    const origenDe = async (id) => (await db.select().from(schema.contact).where(eq(schema.contact.id, id)))[0].origin;
+    await prellenarOrigen(org1, c1, "tiktok");
+    assert.equal(await origenDe(c1), "tiktok");
+    await prellenarOrigen(org1, c1, "whatsapp");
+    assert.equal(await origenDe(c1), "tiktok", "no pisa un origen ya fijado");
+    await prellenarOrigen(org2, c1, "facebook"); // otra organización: no toca nada
+    assert.equal(await origenDe(c1), "tiktok");
     console.log("  entrega: ok");
   } finally {
     await db.delete(schema.customerOrder).where(inArray(schema.customerOrder.organizationId, [org1, org2])).catch(() => {});
