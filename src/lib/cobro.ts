@@ -21,6 +21,8 @@ export function puedeAnularAbono(rol: string | null | undefined): boolean {
 }
 
 export const claveDeAbonoSchema = z.string().trim().min(1).max(200);
+export const pedidoDeCobroSchema = z.object({ id: z.string().min(1).max(100) });
+export const abonoDePedidoSchema = pedidoDeCobroSchema.extend({ paymentId: z.string().min(1).max(100) });
 export const registrarAbonoSchema = z.strictObject({
   amountMinor: z.number().int("El importe debe ser un entero en unidades menores.")
     .positive("El importe debe ser positivo.").max(Number.MAX_SAFE_INTEGER),

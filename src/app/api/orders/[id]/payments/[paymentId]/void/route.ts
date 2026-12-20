@@ -1,5 +1,5 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { anularAbonoSchema, puedeAnularAbono } from "@/lib/cobro";
+import { abonoDePedidoSchema, anularAbonoSchema, puedeAnularAbono } from "@/lib/cobro";
 import { detalleDePedido } from "@/server/orders/detalle";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { anularAbono } from "@/server/orders/pagos";
@@ -10,9 +10,11 @@ export const POST = withAuth(async (session, request: Request, context: { params
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   // PROVISIONAL PROV-02
   if (!puedeAnularAbono(session.role)) return apiError(403, "forbidden", "Solo el dueño o un administrador puede anular abonos.");
+  const ruta = abonoDePedidoSchema.safeParse(await context.params);
+  if (!ruta.success) return apiError(422, "invalid_path", "Identificador de pedido o abono inválido.");
   const parsed = await parseBody(request, anularAbonoSchema);
   if (!parsed.ok) return parsed.response;
-  const { id, paymentId } = await context.params;
+  const { id, paymentId } = ruta.data;
   const result = await anularAbono({
     organizationId: session.organizationId, actorUserId: session.userId, role: session.role,
     orderId: id, paymentId, reason: parsed.data.reason,

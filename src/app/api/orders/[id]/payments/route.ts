@@ -1,5 +1,5 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { claveDeAbonoSchema, registrarAbonoSchema } from "@/lib/cobro";
+import { claveDeAbonoSchema, pedidoDeCobroSchema, registrarAbonoSchema } from "@/lib/cobro";
 import { detalleDePedido } from "@/server/orders/detalle";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { registrarAbono } from "@/server/orders/pagos";
@@ -8,13 +8,15 @@ export const dynamic = "force-dynamic";
 
 export const POST = withAuth(async (session, request: Request, context: { params: Promise<{ id: string }> }) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  const ruta = pedidoDeCobroSchema.safeParse(await context.params);
+  if (!ruta.success) return apiError(422, "invalid_path", "Identificador de pedido inválido.");
   const parsed = await parseBody(request, registrarAbonoSchema);
   if (!parsed.ok) return parsed.response;
   const clave = claveDeAbonoSchema.optional().safeParse(request.headers.get("Idempotency-Key") ?? undefined);
   if (!clave.success || (clave.data && parsed.data.idempotencyKey && clave.data !== parsed.data.idempotencyKey)) {
     return apiError(422, "clave_invalida", "Usa una clave de idempotencia válida y sin discrepancias.");
   }
-  const { id } = await context.params;
+  const { id } = ruta.data;
   const result = await registrarAbono({
     ...parsed.data, idempotencyKey: clave.data ?? parsed.data.idempotencyKey,
     organizationId: session.organizationId, actorUserId: session.userId, orderId: id,
