@@ -10,11 +10,19 @@ import { createLeadForContact } from "@/server/inbox/lead-activity";
  * Reutiliza `createLeadForContact` —la ÚNICA forma de que nazca un lead: el
  * cálculo de la posición, el `onConflictDoNothing` sobre `lead_contact_uq` y el
  * evento de nacimiento en la bitácora— y añade lo que aquella, por servir al
- * webhook, no verifica: que el contacto y la etapa elegidos sean de ESTA
- * organización. Sin esa comprobación, un `contactId` o `stageId` de otro
- * negocio pasaría la FK (los ids son globales) y crearíamos un trato apuntando
- * a datos ajenos. El `stage_id` nunca se escribe aquí: nace dentro de
- * `createLeadForContact`, por la puerta de la bitácora.
+ * webhook, no verifica:
+ *
+ * - que el contacto y la etapa elegidos sean de ESTA organización (sin eso, un
+ *   `contactId` o `stageId` de otro negocio pasaría la FK y crearíamos un trato
+ *   apuntando a datos ajenos);
+ * - que la etapa sea ABIERTA (un trato no puede nacer ganado ni perdido: perdido
+ *   violaría `lse_loss_reason_ck` de la bitácora y dejaría un lead huérfano).
+ *
+ * El monto viaja en el MISMO INSERT que el alta (`createLeadForContact` lo
+ * incluye): una sola escritura atómica, sin un UPDATE posterior que pueda fallar
+ * a medias y dejar un trato sin monto con reintento en 409. El `stage_id` nunca
+ * se escribe aquí: nace dentro de `createLeadForContact`, por la puerta de la
+ * bitácora.
  */
 
 export type CrearTratoInput = {
@@ -38,7 +46,11 @@ export type CrearTratoResult =
     }
   | {
       ok: false;
-      reason: "contact_not_found" | "stage_not_found" | "lead_exists";
+      reason:
+        | "contact_not_found"
+        | "stage_not_found"
+        | "stage_not_open"
+        | "lead_exists";
     };
 
 export async function crearTrato(input: CrearTratoInput): Promise<CrearTratoResult> {
@@ -57,8 +69,10 @@ export async function crearTrato(input: CrearTratoInput): Promise<CrearTratoResu
     .limit(1);
   if (!contacto[0]) return { ok: false, reason: "contact_not_found" };
 
+  // Se pide también el `kind`: la etapa tiene que ser de la organización Y
+  // abierta, y se valida ANTES de escribir nada para no dejar un lead huérfano.
   const etapa = await db
-    .select({ id: schema.pipelineStage.id })
+    .select({ id: schema.pipelineStage.id, kind: schema.pipelineStage.kind })
     .from(schema.pipelineStage)
     .where(
       scoped(
@@ -69,6 +83,16 @@ export async function crearTrato(input: CrearTratoInput): Promise<CrearTratoResu
     )
     .limit(1);
   if (!etapa[0]) return { ok: false, reason: "stage_not_found" };
+  if (etapa[0].kind !== "open") return { ok: false, reason: "stage_not_open" };
+
+  // La moneda se resuelve ANTES del alta: si `getBranding` falla, no hay trato
+  // creado (nada a medias). Luego el monto nace dentro del mismo INSERT.
+  let amountCents: number | null = null;
+  let currency: string | null = null;
+  if (input.amountCents != null) {
+    amountCents = input.amountCents;
+    currency = (await getBranding(input.organizationId)).currency;
+  }
 
   const creado = await createLeadForContact({
     organizationId: input.organizationId,
@@ -76,36 +100,13 @@ export async function crearTrato(input: CrearTratoInput): Promise<CrearTratoResu
     stageId: input.stageId,
     source: "dueno",
     actorUserId: input.actorUserId ?? null,
+    amountCents,
+    currency,
   });
   if (!creado) return { ok: false, reason: "lead_exists" };
-
-  // El monto viaja DESPUÉS de nacer: `createLeadForContact` no lo conoce. La
-  // escritura va en su propia función para no meter el `stageId` del retorno
-  // junto a un `update(schema.lead)` (el guardarraíl escanea ese patrón).
-  let amountCents: number | null = null;
-  let currency: string | null = null;
-  if (input.amountCents != null) {
-    amountCents = input.amountCents;
-    currency = (await getBranding(input.organizationId)).currency;
-    await anotarMonto(input.organizationId, creado.id, amountCents, currency);
-  }
 
   return {
     ok: true,
     lead: { id: creado.id, stageId: creado.stageId, amountCents, currency },
   };
-}
-
-/** Escribe el monto de un trato recién nacido. No toca `stage_id`. */
-async function anotarMonto(
-  organizationId: string,
-  leadId: string,
-  amountCents: number,
-  currency: string
-): Promise<void> {
-  const db = getDb();
-  await db
-    .update(schema.lead)
-    .set({ amountCents, currency, updatedAt: new Date() })
-    .where(scoped(schema.lead.organizationId, organizationId, eq(schema.lead.id, leadId)));
 }

@@ -19,7 +19,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema.ts";
 import { newId } from "../src/lib/db/ids.ts";
 
@@ -77,10 +77,12 @@ async function suite() {
   const otherContactId = newId("contact");
   const stageId = newId("stage");
   const otherStageId = newId("stage");
+  const wonStageId = newId("stage");
+  const lostStageId = newId("stage");
 
   const orgs = [org1, org2];
   const contactIds = [contactId, otherContactId];
-  const stageIds = [stageId, otherStageId];
+  const stageIds = [stageId, otherStageId, wonStageId, lostStageId];
 
   try {
     await db.insert(schema.organization).values([
@@ -95,6 +97,8 @@ async function suite() {
     await db.insert(schema.pipelineStage).values([
       { id: stageId, organizationId: org1, name: "Nuevo", position: 0, kind: "open" },
       { id: otherStageId, organizationId: org2, name: "Ajeno", position: 0, kind: "open" },
+      { id: wonStageId, organizationId: org1, name: "Ganado", position: 1, kind: "won" },
+      { id: lostStageId, organizationId: org1, name: "Perdido", position: 2, kind: "lost" },
     ]);
 
     console.log("\n== Crear un trato válido ==");
@@ -159,6 +163,27 @@ async function suite() {
     const leadsOrg2 = await db.select().from(schema.lead).where(eq(schema.lead.organizationId, org2));
     ok("la organización 2 no recibió tratos", leadsOrg2.length === 0);
 
+    console.log("\n== Etapa abierta obligatoria (P1) ==");
+    // Un trato no puede nacer ganado ni perdido: perdido violaría el CHECK de la
+    // bitácora y ganado nacería sin sentido. Se rechaza ANTES de escribir nada.
+    const antesEtapa = (await db.select().from(schema.lead).where(eq(schema.lead.organizationId, org1))).length;
+    const eventosAntes = (await db.select().from(schema.leadStageEvent).where(eq(schema.leadStageEvent.organizationId, org1))).length;
+
+    const enGanada = await crearTrato({ organizationId: org1, contactId, stageId: wonStageId });
+    ok("etapa ganada → stage_not_open", enGanada.ok === false && enGanada.reason === "stage_not_open", JSON.stringify(enGanada));
+
+    const enPerdida = await crearTrato({ organizationId: org1, contactId, stageId: lostStageId });
+    ok("etapa perdida → stage_not_open", enPerdida.ok === false && enPerdida.reason === "stage_not_open", JSON.stringify(enPerdida));
+
+    ok(
+      "rechazar ganada/perdida no deja trato creado",
+      (await db.select().from(schema.lead).where(eq(schema.lead.organizationId, org1))).length === antesEtapa
+    );
+    ok(
+      "ni evento de bitácora huérfano",
+      (await db.select().from(schema.leadStageEvent).where(eq(schema.leadStageEvent.organizationId, org1))).length === eventosAntes
+    );
+
     console.log("\n== Camino infeliz del servicio ==");
     const inexistente = await crearTrato({ organizationId: org1, contactId: "ct_no-existe", stageId });
     ok("contacto inexistente → contact_not_found", inexistente.ok === false && inexistente.reason === "contact_not_found");
@@ -175,6 +200,41 @@ async function suite() {
     ok(
       "sin monto, amountCents queda null (no cero)",
       creadoSinMonto.ok && creadoSinMonto.lead.amountCents === null && creadoSinMonto.lead.currency === null
+    );
+
+    console.log("\n== Alta + monto atómicos (P2) ==");
+    const contactAtomico = newId("contact");
+    await db.insert(schema.contact).values({
+      id: contactAtomico, organizationId: org1, waIdentity: `${org1}-atomico`, name: "Atómico QA",
+    });
+    // Una traba en `amount_cents` simula el fallo a mitad del alta: el monto va en
+    // el MISMO INSERT, así que un fallo ahí revienta TODO sin dejar trato ni evento.
+    await db.execute(sql`ALTER TABLE lead ADD CONSTRAINT qa_no_amount CHECK (amount_cents IS NULL OR amount_cents <> 424242)`);
+    const leadsAntes = (await db.select().from(schema.lead).where(eq(schema.lead.organizationId, org1))).length;
+    const eventosAntesAtomicos = (await db.select().from(schema.leadStageEvent).where(eq(schema.leadStageEvent.organizationId, org1))).length;
+    let rechazo = false;
+    try {
+      await crearTrato({ organizationId: org1, contactId: contactAtomico, stageId, amountCents: 424242 });
+    } catch {
+      rechazo = true;
+    } finally {
+      await db.execute(sql`ALTER TABLE lead DROP CONSTRAINT qa_no_amount`);
+    }
+    ok("un fallo al insertar el monto revienta (no devuelve ok)", rechazo);
+    ok(
+      "el fallo no deja trato creado",
+      (await db.select().from(schema.lead).where(eq(schema.lead.organizationId, org1))).length === leadsAntes
+    );
+    ok(
+      "ni evento de bitácora huérfano",
+      (await db.select().from(schema.leadStageEvent).where(eq(schema.leadStageEvent.organizationId, org1))).length === eventosAntesAtomicos
+    );
+
+    const reintento = await crearTrato({ organizationId: org1, contactId: contactAtomico, stageId, amountCents: 424242 });
+    ok(
+      "tras quitar la traba, el reintento funciona y guarda el monto",
+      reintento.ok === true && reintento.lead.amountCents === 424242,
+      JSON.stringify(reintento)
     );
   } finally {
     await db.delete(schema.leadStageEvent).where(inArray(schema.leadStageEvent.organizationId, orgs)).catch(() => {});

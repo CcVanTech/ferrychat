@@ -29,6 +29,9 @@ export const POST = conSesion(async (session, req: Request) => {
     if (res.reason === "stage_not_found") {
       return apiError(422, "invalid_stage", "Etapa inexistente");
     }
+    if (res.reason === "stage_not_open") {
+      return apiError(422, "invalid_stage", "El trato solo puede crearse en una etapa abierta");
+    }
     return apiError(409, "lead_exists", "Este contacto ya tiene un trato en el Pipeline");
   }
 
