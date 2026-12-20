@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { registrarErrorSeguro, respuestaInterna } from "@/lib/log-seguro";
 import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/auth/session";
 
 /** Respuesta de error estándar de la API interna (contrato api.md). */
@@ -35,8 +36,9 @@ export function withAuth<Args extends unknown[]>(
     try {
       return await handler(session, ...args);
     } catch (err) {
-      console.error("[api] error no controlado:", err);
-      return apiError(500, "internal", "Error interno");
+      // Sin mensaje ni parámetros: pueden traer datos personales (087).
+      const id = registrarErrorSeguro("[api] error no controlado", err);
+      return respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
     }
   };
 }

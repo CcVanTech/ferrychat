@@ -250,7 +250,15 @@ catálogo del cajón. Spec: [087](../../specs/087-entrega-y-direcciones/spec.md)
    fecha de mañana del navegador; «+ Nueva dirección» sin marcar «Guardar para
    próximos pedidos» deja la dirección solo en el pedido.
 
-Lógica pura en `tests/unit/pedidos-entrega.test.ts`,
+7. **Revisión (P1-02, P1-04, P2-06…)**: reintentar el alta con los mismos datos
+   normalizados devuelve la existente (200, `created: false`); ids de ruta inválidos,
+   422; tras editar la dirección guardada, el pedido reabierto sigue con la original y el
+   detalle la marca como «Dirección del pedido» (la viva sale aparte y sin marcar); elegir
+   de nuevo el mismo id aplica el texto actual; flechas entre Hoy/Mañana y
+   Retiro/Domicilio; foco en «Calle y número» y de vuelta al cancelar. Los avisos
+   flotantes de «clientes esperando» se cierran antes de pulsar (`cerrarAvisoEsperando`).
+
+Lógica pura en `tests/unit/pedidos-entrega.test.ts`, `log-seguro.test.ts`,
 `contacto-direcciones-schema.test.ts`, `origen-contacto.test.ts` y
 `borrador-pedido-local.test.ts`; Postgres: `pnpm test:pedidos:postgres --suite=entrega`.
 

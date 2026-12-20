@@ -12,7 +12,7 @@
  * llega a WhatsApp real (el wa-mock intercepta la Graph API).
  */
 import { chromium } from "playwright";
-import { abrirCatalogo } from "./aux-pedidos-cajones.mjs";
+import { abrirCatalogo, cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
@@ -80,6 +80,9 @@ async function entrar() {
   return r;
 }
 
+let vivaId = null;
+let pedidoCopiaId = null;
+
 async function main() {
   console.log(`\n== E2E entrega (087) contra ${BASE} ==`);
   const sesion = await entrar();
@@ -132,6 +135,14 @@ async function main() {
   const lista = (await api(base)).json?.addresses ?? [];
   ok("marcar otra principal deja una sola", marcada.status === 200 && lista.filter((d) => d.isPrimary).length === 1 && lista[0].id === a2.json.address.id);
   ok("un contacto inexistente: 404", (await api("/api/contacts/ct_no_existe/addresses")).status === 404);
+  const repetida = await post(base, { label: "Otro alias", street: `  av. 9 DE octubre ${RUN} `, sector: "centro", city: "GUAYAQUIL", reference: "portón  azul" });
+  ok("reintentar el alta con los mismos datos devuelve la existente (200), no una copia",
+    repetida.status === 200 && repetida.json?.address?.id === a1.json.address.id && repetida.json?.created === false
+    && ((await api(base)).json?.addresses ?? []).length === 2, repetida.texto);
+  ok("identificadores inválidos en la ruta: 422 estable",
+    (await api("/api/contacts/mal%20id/addresses")).status === 422
+    && (await patch(`${base}/mal%20id`, { street: "x" })).status === 422
+    && (await api(`${base}/mal%20id`, { method: "DELETE" })).status === 422);
 
   console.log("\n== Pedido con entrega ==");
   const manana = fechaLocal(1);
@@ -152,6 +163,15 @@ async function main() {
   det = (await api(`/api/orders/${pedidoId}`)).json;
   ok("eliminarla tampoco: el pedido conserva su copia (y suelta el vínculo)", det?.order?.deliveryAddress === textoEsperado && det.order.deliveryAddressId === null);
   ok("eliminar una dirección que no es la principal no cambia la principal", ((await api(base)).json?.addresses ?? []).filter((d) => d.isPrimary).length === 1);
+
+  // P1-02: el detalle muestra la copia del pedido, no la dirección viva del cliente.
+  const viva = await post(base, { label: "Viva", street: `Calle original ${RUN}`, sector: "Sur" });
+  const copiaPedido = await post("/api/orders", { contactId, deliveryType: "domicilio", deliveryAddressId: viva.json.address.id, lines: lineas });
+  await patch(`${base}/${viva.json.address.id}`, { street: `Calle renovada ${RUN}` });
+  const reabierto = (await api(`/api/orders/${copiaPedido.json.order.id}`)).json?.order;
+  ok("tras editar la dirección guardada, el pedido reabierto sigue con la dirección original",
+    reabierto?.deliveryAddress === `Calle original ${RUN}\nSur`, reabierto?.deliveryAddress);
+  vivaId = viva.json.address.id; pedidoCopiaId = copiaPedido.json.order.id;
 
   console.log("\n== Camino infeliz ==");
   const sinDireccion = await post("/api/orders", { contactId, deliveryType: "domicilio", lines: lineas });
@@ -186,11 +206,11 @@ async function main() {
   console.log("\n== Aislamiento ==");
   ok("sin sesión no se leen direcciones (401)", (await fetch(`${BASE}${base}`)).status === 401);
 
-  if (!SIN_UI && !process.argv.includes("--sin-ui")) await humoUi({ contactId, itemName: `Artículo entrega ${RUN}`, itemSku: `ENT-${RUN}`, direccionesPrevias: (await api(base)).json?.addresses ?? [] });
+  if (!SIN_UI && !process.argv.includes("--sin-ui")) await humoUi({ vivaId, pedidoCopiaId, contactId, itemName: `Artículo entrega ${RUN}`, itemSku: `ENT-${RUN}`, direccionesPrevias: (await api(base)).json?.addresses ?? [] });
 }
 
 /** Smoke de navegador: «Modo de prueba», fecha Hoy/Mañana y el flujo de dirección en «Nuevo pedido». */
-async function humoUi({ contactId, itemName, itemSku }) {
+async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId }) {
   console.log("\n== Smoke de UI ==");
   let browser;
   try {
@@ -223,10 +243,29 @@ async function humoUi({ contactId, itemName, itemSku }) {
     const principalMarcada = await nuevo.getByRole("radio", { checked: true }).filter({ hasText: "Principal" })
       .waitFor({ timeout: 8000 }).then(() => true, () => false);
     ok("UI: la dirección principal del cliente viene preseleccionada", principalMarcada);
+    // Teclado: Hoy/Mañana/Otra y Retiro/Domicilio son radios con foco itinerante (flechas).
+    await nuevo.getByRole("radio", { name: "Hoy" }).focus();
+    await page.keyboard.press("ArrowRight");
+    const mananaTeclado = nuevo.getByRole("radio", { name: "Mañana" });
+    ok("UI: la flecha derecha pasa de Hoy a Mañana, lo marca y deja el foco ahí",
+      (await mananaTeclado.getAttribute("aria-checked")) === "true" && (await mananaTeclado.evaluate((el) => el === document.activeElement)));
+    await nuevo.getByRole("radio", { name: "Entrega a domicilio" }).focus();
+    await page.keyboard.press("ArrowLeft");
+    ok("UI: la flecha izquierda pasa de A domicilio a Retiro",
+      (await nuevo.getByRole("radio", { name: "Retiro en tienda" }).getAttribute("aria-checked")) === "true");
+    await page.keyboard.press("ArrowRight");
     await nuevo.getByRole("radio", { name: "Mañana" }).click();
-    await nuevo.getByRole("button", { name: "Nueva dirección", exact: true }).click();
+    // Foco: «Nueva dirección» lleva a «Calle y número»; Cancelar devuelve el foco al botón que la abrió.
+    const botonNueva = nuevo.getByRole("button", { name: "Nueva dirección", exact: true });
+    await botonNueva.click();
     const calle = nuevo.getByRole("textbox", { name: "Calle y número" });
+    ok("UI: al abrir «Nueva dirección» el foco pasa a «Calle y número»", await calle.evaluate((el) => el === document.activeElement));
+    await nuevo.getByRole("button", { name: "Cancelar", exact: true }).click();
+    ok("UI: al cancelar, el foco vuelve a «Nueva dirección»",
+      await nuevo.getByRole("button", { name: "Nueva dirección", exact: true }).evaluate((el) => el === document.activeElement));
+    await nuevo.getByRole("button", { name: "Nueva dirección", exact: true }).click();
     await calle.fill(`Solo este pedido ${RUN}`);
+    await cerrarAvisoEsperando(page);
     const [respuesta] = await Promise.all([
       page.waitForResponse((r) => r.url() === `${BASE}/api/orders` && r.request().method() === "POST"),
       nuevo.getByRole("button", { name: "Crear borrador", exact: true }).click(),
@@ -240,6 +279,30 @@ async function humoUi({ contactId, itemName, itemSku }) {
     await page.getByRole("tab", { name: "Entrega", exact: true }).click();
     await page.getByRole("tabpanel", { name: "Entrega", exact: true }).getByRole("radio", { name: "Mañana", checked: true }).waitFor();
     ok("UI: el detalle conserva la fecha en la pestaña Entrega", true);
+
+    // P1-02 en el navegador: el detalle muestra la copia del pedido, aparte de la lista viva.
+    await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+    await page.getByText(pedidoCopiaId, { exact: true }).first().click(); // la fila de la lista muestra el id
+    await page.getByRole("tab", { name: "Entrega", exact: true }).click();
+    const copiaMarcada = page.getByRole("radio", { name: /Dirección del pedido/, checked: true });
+    await copiaMarcada.waitFor({ timeout: 15000 });
+    ok("UI: reabrir el pedido marca «Dirección del pedido» con el texto original (no el de la lista viva)",
+      (await copiaMarcada.innerText()).includes(`Calle original ${RUN}`) && !(await copiaMarcada.innerText()).includes("renovada"));
+    const vivaSinMarcar = page.getByRole("radio", { name: new RegExp(`Viva.*Calle renovada ${RUN}`), checked: false });
+    await vivaSinMarcar.first().waitFor({ timeout: 8000 }).catch(() => {}); // la lista del cliente carga aparte
+    ok("UI: la dirección viva (ya editada) aparece aparte y sin marcar", (await vivaSinMarcar.count()) === 1,
+      (await page.getByRole("radio").evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-checked")}:${e.textContent}`))).join(" | "));
+    ok("UI: reabrir no genera «Cambios sin guardar»", (await page.getByText("Cambios sin guardar").count()) === 0);
+    // Volver a elegir el MISMO id aplica el texto actual de esa dirección (cambio explícito).
+    await page.getByRole("radio", { name: new RegExp(`Viva.*Calle renovada ${RUN}`) }).click();
+    await cerrarAvisoEsperando(page);
+    await page.getByRole("button", { name: "Guardar cambios", exact: true }).click();
+    const aplicado = await hasta(async () => {
+      const o = (await api(`/api/orders/${pedidoCopiaId}`)).json?.order;
+      return o?.deliveryAddress?.includes("renovada") ? o : null;
+    }, 10000);
+    ok("UI: elegir de nuevo el mismo id con otro texto cambia el pedido y conserva el vínculo",
+      !!aplicado && aplicado.deliveryAddressId === vivaId, JSON.stringify(aplicado));
   } catch (error) {
     ok("UI: el recorrido de entrega se completa", false, error instanceof Error ? error.message : error);
   } finally {

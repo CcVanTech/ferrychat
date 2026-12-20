@@ -52,6 +52,13 @@ export async function createLeadForContact(input: {
   /** Quién dio de alta: el webhook es `sistema`, la captura manual `dueno`. */
   source?: StageChangeSource;
   actorUserId?: string | null;
+  /**
+   * 089 — Monto que nace CON el lead, en el MISMO INSERT (atómico). Opcional y
+   * aditivo: el webhook y el alta manual de Contactos no lo pasan y siguen
+   * creando el lead sin monto, exactamente como antes.
+   */
+  amountCents?: number | null;
+  currency?: string | null;
 }): Promise<{ id: string; stageId: string } | null> {
   const db = getDb();
 
@@ -91,6 +98,11 @@ export async function createLeadForContact(input: {
       stageId,
       position: (maxPos[0]?.max ?? -1) + 1,
       lastActivityAt: input.at ?? null,
+      // 089 — el monto viaja en el MISMO INSERT que el alta: una sola escritura
+      // atómica. Sin monto, las columnas quedan NULL como siempre.
+      ...(input.amountCents != null
+        ? { amountCents: input.amountCents, currency: input.currency ?? null }
+        : {}),
     })
     .onConflictDoNothing({ target: [schema.lead.contactId] })
     .returning({ id: schema.lead.id, stageId: schema.lead.stageId });

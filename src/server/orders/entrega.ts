@@ -23,6 +23,12 @@ export async function direccionParaCopiar(
   const [fila] = await tx.select().from(schema.contactAddress).where(scoped(
     schema.contactAddress.organizationId, organizationId,
     and(eq(schema.contactAddress.id, addressId), eq(schema.contactAddress.contactId, contactId))
-  )).limit(1);
+  )).limit(1).for("key share"); // un borrado simultáneo espera a este pedido (o este no la encuentra)
   return fila ? { id: fila.id, texto: textoDeDireccion(fila) } : null;
+}
+
+/** 23503 sobre `delivery_address_id`: la dirección se borró entre la lectura y la escritura. */
+export function esDireccionBorrada(error: unknown): boolean {
+  const causa = (error as { cause?: { code?: string; constraint_name?: string } })?.cause ?? (error as { code?: string; constraint_name?: string });
+  return causa?.code === "23503" && /delivery_address/.test(causa.constraint_name ?? "");
 }
