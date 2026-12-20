@@ -282,7 +282,7 @@ async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId }) {
 
     // P1-02 en el navegador: el detalle muestra la copia del pedido, aparte de la lista viva.
     await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
-    await page.getByText(pedidoCopiaId, { exact: true }).first().click(); // la fila de la lista muestra el id
+    await page.getByText(`PED-${pedidoCopiaId.slice(pedidoCopiaId.indexOf("_") + 1).toUpperCase()}`, { exact: true }).first().click(); // la fila de la lista muestra el folio PED-…
     await page.getByRole("tab", { name: "Entrega", exact: true }).click();
     const copiaMarcada = page.getByRole("radio", { name: /Dirección del pedido/, checked: true });
     await copiaMarcada.waitFor({ timeout: 15000 });
