@@ -49,6 +49,7 @@ const SUITES = {
   esquema: "Esquema 086 (tanda 1 del #14): direcciones, abonos, ajustes, CHECK, unicidad, cascadas y aislamiento",
   reposicion: "Inventario 088: descripción, fecha, llegada atómica y aislamiento",
   entrega: "Entrega y direcciones (087): una sola principal, aislamiento, copia de texto en el pedido y fecha",
+  "contactos-directorio": "Directorio de contactos (091): ciudad, origen, pedidos, aislamiento, sin teléfono y sin N+1",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
 };
 
@@ -1593,6 +1594,92 @@ async function suiteEntrega() {
 // ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────
+// contactos-directorio (091)
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteContactosDirectorio() {
+  const { listarDirectorio } = await import("@/server/contactos-directorio");
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const orgs = [org1, org2];
+  const cCon = newId("contact");
+  const cSinTel = newId("contact");
+  const cSinDir = newId("contact");
+  const cOtroOrg = newId("contact");
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Directorio QA", slug: `${org1}-qa` },
+      { id: org2, name: "Directorio QA otra", slug: `${org2}-qa` },
+    ]);
+    await db.insert(schema.contact).values([
+      { id: cCon, organizationId: org1, waIdentity: `52${Date.now()}1`, name: "Con todo", phone: `52${Date.now()}1`, origin: "instagram" },
+      { id: cSinTel, organizationId: org1, waIdentity: `ig:${org1}-a`, name: "Sin teléfono" },
+      { id: cSinDir, organizationId: org1, waIdentity: `52${Date.now()}3`, name: "Sin dirección", phone: `52${Date.now()}3` },
+      { id: cOtroOrg, organizationId: org2, waIdentity: `52${Date.now()}4`, name: "Otra org", phone: `52${Date.now()}4` },
+    ]);
+
+    // Direcciones de cCon: una principal (Guayaquil) y una no principal (Quito).
+    await db.insert(schema.contactAddress).values([
+      { id: newId("contactAddress"), organizationId: org1, contactId: cCon, street: "Av 1", city: "Guayaquil", isPrimary: true },
+      { id: newId("contactAddress"), organizationId: org1, contactId: cCon, street: "Av 2", city: "Quito", isPrimary: false },
+    ]);
+
+    // Pedidos de cCon: borrador y cancelado NO cuentan; confirmado y entregado sí.
+    await db.insert(schema.customerOrder).values([
+      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "borrador" },
+      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "cancelado" },
+      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "confirmado" },
+      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "entregado" },
+    ]);
+    // Un pedido de otra organización no debe contaminar el conteo de cCon.
+    await db.insert(schema.customerOrder).values([
+      { id: newId("order"), organizationId: org2, contactId: cOtroOrg, currency: "USD", status: "confirmado" },
+    ]);
+
+    const res = await listarDirectorio(org1, {}, db);
+    const porId = new Map(res.contacts.map((c) => [c.id, c]));
+
+    assert.equal(res.contacts.length, 3, "solo los contactos de la organización");
+    assert.equal(porId.get(cCon).ciudad, "Guayaquil", "ciudad = la de la dirección principal (no la segunda)");
+    assert.equal(porId.get(cCon).pedidos, 2, "borrador y cancelado no cuentan; confirmado y entregado sí");
+    assert.equal(porId.get(cCon).origin, "instagram", "el origen viaja en el DTO");
+    assert.equal(porId.get(cSinTel).phone, null);
+    assert.ok(porId.has(cSinTel), "un contacto sin teléfono sigue en el directorio");
+    assert.equal(porId.get(cSinTel).ciudad, null, "sin dirección principal → ciudad vacía");
+    assert.equal(porId.get(cSinTel).pedidos, 0);
+    assert.equal(porId.get(cSinDir).ciudad, null);
+    assert.equal(porId.get(cSinDir).pedidos, 0);
+    assert.ok(!porId.has(cOtroOrg), "aislamiento por organización");
+
+    // Sin N+1: el número de consultas no crece con el número de contactos.
+    // La primera llamada calienta la conexión (SET timezone); se mide ya tibia.
+    let consultas = 0;
+    const pgContador = postgres(dbUrl, { max: 2, connection: { TimeZone: "UTC" }, debug: () => { consultas++; } });
+    const dbContador = drizzle(pgContador, { schema });
+    await listarDirectorio(org1, {}, dbContador);
+    consultas = 0;
+    await listarDirectorio(org1, {}, dbContador);
+    const primera = consultas;
+    assert.ok(primera > 0, "el contador captura las consultas");
+    consultas = 0;
+    const extra = Array.from({ length: 5 }, (_, i) => ({
+      id: newId("contact"), organizationId: org1, waIdentity: `52${Date.now()}${i}`, name: `Extra ${i}`,
+    }));
+    await db.insert(schema.contact).values(extra);
+    await listarDirectorio(org1, {}, dbContador);
+    assert.equal(consultas, primera, `mismo número de consultas con más contactos (${primera}, sin N+1)`);
+    await pgContador.end();
+    console.log("  contactos-directorio: ok");
+  } finally {
+    await db.delete(schema.customerOrder).where(inArray(schema.customerOrder.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.contactAddress).where(inArray(schema.contactAddress.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.contact).where(inArray(schema.contact.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs)).catch(() => {});
+  }
+}
+
+
 function suitePanel() {
   const resultado = spawnSync(process.execPath, [
     "node_modules/vitest/vitest.mjs", "run", "--config", "tests/postgres/vitest.config.ts",
@@ -1604,7 +1691,7 @@ function suitePanel() {
   assert.equal(resultado.status, 0, `Vitest del panel: salida ${resultado.status}, señal ${resultado.signal}`);
 }
 
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, reposicion: suiteReposicion, entrega: suiteEntrega, panel: suitePanel };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, reposicion: suiteReposicion, entrega: suiteEntrega, "contactos-directorio": suiteContactosDirectorio, panel: suitePanel };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;
