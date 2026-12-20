@@ -172,7 +172,7 @@ nombre accesible (en español).
 
 - No crear tabla, columna, endpoint ni campo en el DTO del pedido.
 - No sincronizar fijados entre dispositivos o personas.
-- No tocar la maqueta `docs/design/cajon-pedido-final.html`.
+- No tocar la maqueta «cajon-pedido-final» (HTML no versionado).
 - No cambiar el toggle de vista del cajón (082) ni su clave.
 
 ## Constitution Check

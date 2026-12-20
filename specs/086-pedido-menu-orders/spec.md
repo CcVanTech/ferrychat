@@ -9,7 +9,7 @@
 **Carril**: ligero (Principio VI). Sin migración, sin API nueva, sin cambio de
 contrato y sin reglas de negocio nuevas: «Copiar folio», «Repetir pedido» y
 «Cancelar pedido…» son las acciones que el detalle ya tiene. Todo vive tras
-`PEDIDOS=on`. Maqueta: `docs/design/panel-pedido-bandeja.html` («Propuesta»).
+`PEDIDOS=on`. Maqueta: «panel-pedido-bandeja» (HTML no versionado) («Propuesta»).
 
 ## Problema
 

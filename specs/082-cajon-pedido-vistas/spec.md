@@ -5,7 +5,7 @@
 **Created**: 2026-12-17
 
 **Status**: Implementada (2026-12-18). El diseño aprobado es la maqueta
-`docs/design/cajon-pedido-final.html` (hoy sin seguimiento en git; **no se
+«cajon-pedido-final» (HTML no versionado; **no se
 modifica**: es la referencia de pixeles y de interacción). Este spec fija lo
 observable; la maqueta manda en lo visual.
 
@@ -368,7 +368,7 @@ Los avisos salen de la lógica actual (`avisosDeCambio`, `AvisoCambio` en
 - **No hay API, BD, migración ni reglas de negocio nuevas** (stock, estados,
   permisos, precios, totales): es presentación e interacción.
 - **No se toca la maqueta** ni el otro prototipo
-  (`docs/design/cajon-pedido-propuesta.html`): son referencia sin seguimiento.
+  (la maqueta «cajon-pedido-propuesta», HTML no versionado): son referencia sin seguimiento.
 - **No se rediseña** la tabla de solo lectura del detalle, el catálogo («Buscar en catálogo»), el panel de la lista
   de pedidos, la bandeja plegable ni la pestaña de Inventario.
 - **No hay selección entre pedidos ni acciones masivas** distintas de «Quitar».
