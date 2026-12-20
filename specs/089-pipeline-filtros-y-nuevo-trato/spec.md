@@ -37,8 +37,15 @@ contrato público (la API interna `/api/pipeline/*` la consume solo la UI).
 - **Un trato por contacto**: un contacto que ya tiene trato sale deshabilitado en el
   buscador; el servidor lo respalda con 409 `lead_exists`.
 - **Etapa inicial solo abierta**: un trato no puede nacer perdido (el CHECK de la
-  bitácora exige motivo en `lost`), y nacer ganado no tiene sentido. El selector
-  ofrece solo etapas abiertas.
+  bitácora exige motivo en `lost`) ni ganado (no tiene sentido). El selector
+  ofrece solo etapas abiertas **y el servidor lo valida de nuevo** (`crearTrato`
+  rechaza `won`/`lost` con `stage_not_open` → 422 `invalid_stage`) ANTES de
+  escribir nada: sin validar en el servidor, una etapa perdida daría 500 y dejaría
+  un trato huérfano sin evento de bitácora.
+- **Alta + monto atómicos**: el monto viaja en el MISMO `INSERT` que el alta
+  (`createLeadForContact` lo admite con un parámetro opcional aditivo), no en un
+  `UPDATE` posterior. Un fallo a mitad no deja un trato sin monto (con reintento en
+  409); revienta entero sin dejar trato ni evento.
 - **Sin migración**: `contact.origin` ya existe (086). No se agregan columnas.
 - Fuera de alcance: filtros «pago» y «Con saldo» (dependen de `order_payment`, que
   llena T2), códigos de descuento y Resultados nuevos.
@@ -64,9 +71,19 @@ contrato público (la API interna `/api/pipeline/*` la consume solo la UI).
   posición, desenlaces no repiten tonos de abiertas.
 - `scripts/test-pipeline-postgres.mjs`: aislamiento por organización, contacto/etapa
   de otro negocio no crean trato, un trato por contacto, nacimiento en la bitácora,
-  monto opcional sin tocar `stage_id`.
-- `tests/e2e/us-pipeline-filtros-nuevo-trato.md` + `scripts/e2e-pipeline-filtros.mjs`.
+  monto opcional sin tocar `stage_id`, etapas ganada/perdida rechazadas sin dejar
+  fila huérfana, y atomicidad de alta + monto (un fallo en el INSERT no deja trato;
+  el reintento funciona).
+- `tests/e2e/us-pipeline-filtros-nuevo-trato.md` + `scripts/e2e-pipeline-filtros.mjs`
+  (incluye etapas ganada/perdida → 422).
 
 ## Sugerencia para T0.1
 
 Ninguna.
+
+## Pendientes conocidos
+
+- H4 — la demo no siembra `contact.origin`; con ella el filtro por origen solo demuestra «Sin origen» (fuera de T5 si hay tarea de seed).
+- H5 — el buscador del diálogo recorta a 30 resultados sin aviso de «hay más» (el servidor limita a 200).
+- H6 — los totales viven dentro de `totalesDeEtapa` (componente) y no se prueban con filtros; extraer a `lib/` y probarlo.
+- H7 — el documento de autoevaluación en `docs/evaluacion/revision-tanda-1/t5.md` se versiona en la rama; confirmar si se quiere.
