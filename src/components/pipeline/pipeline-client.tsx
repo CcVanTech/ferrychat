@@ -13,9 +13,17 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { MessageSquareText, Settings2, Trophy, XCircle } from "lucide-react";
+import { MessageSquareText, Plus, Settings2, Trophy, XCircle } from "lucide-react";
 import type { LossReason, PriorityValue, StageDto } from "@/lib/types";
 import { DEFAULT_CURRENCY, formatMoneyCents, isCurrency, sumable } from "@/lib/money";
+import {
+  FILTROS_VACIOS,
+  cumpleFiltros,
+  hayFiltros,
+  type FiltrosPipeline,
+  type OrigenValue,
+} from "@/lib/pipeline-filtros";
+import { tonoDeEtapa, type TonoEtapa } from "@/lib/pipeline-colores";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
@@ -25,13 +33,21 @@ import { LossReasonDialog } from "./loss-reason-dialog";
 import { AmountDialog } from "./amount-dialog";
 import { PriorityBadge } from "./priority-picker";
 import { LeadDrawer } from "./lead-drawer";
+import { FiltrosPipeline as BarraFiltrosPipeline } from "./filtros-pipeline";
+import { NuevoTratoDialog } from "./nuevo-trato-dialog";
 
 export type BoardLead = {
   id: string;
   stageId: string;
   position: number;
   lastActivityAt: string | null;
-  contact: { id: string; name: string; phone: string | null };
+  contact: {
+    id: string;
+    name: string;
+    phone: string | null;
+    /** 086 — origen del cliente, para el filtro del tablero. */
+    origin: OrigenValue | null;
+  };
   conversationId: string | null;
   amountCents: number | null;
   currency: string | null;
@@ -59,6 +75,10 @@ export function PipelineClient() {
    */
   const [abiertoId, setAbiertoId] = useState<string | null>(null);
   const abierto = leads.find((l) => l.id === abiertoId) ?? null;
+  /** Filtros del tablero (prioridad y origen), aplicados SOLO a la vista. */
+  const [filtros, setFiltros] = useState<FiltrosPipeline>(FILTROS_VACIOS);
+  /** Diálogo «Nuevo trato». */
+  const [creando, setCreando] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -170,14 +190,30 @@ export function PipelineClient() {
     void moverLead(leadId, stageId);
   }
 
+  // Los filtros se aplican SOLO a la vista: el total y el conteo de cada
+  // columna salen de estos leads ya filtrados, para que el resumen no mienta.
+  const leadsVisibles = leads.filter((l) =>
+    cumpleFiltros({ priority: l.priority, origin: l.contact.origin }, filtros)
+  );
+  const filtrosActivos = hayFiltros(filtros);
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6 sm:py-4">
         <h2 className="text-[17px] font-bold tracking-tight">Pipeline</h2>
-        <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
-          <Settings2 className="h-4 w-4" /> Gestionar etapas
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => setCreando(true)}>
+            <Plus className="h-4 w-4" /> Nuevo trato
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
+            <Settings2 className="h-4 w-4" /> Gestionar etapas
+          </Button>
+        </div>
       </header>
+
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 sm:px-6">
+        <BarraFiltrosPipeline filtros={filtros} onCambio={setFiltros} />
+      </div>
 
       {/* El tablero se arrastra en horizontal; en el teléfono cada columna
           se detiene en su sitio (snap) para no quedar a medio camino. */}
@@ -192,10 +228,13 @@ export function PipelineClient() {
               <StageColumn
                 key={stage.id}
                 stage={stage}
+                tono={tonoDeEtapa(stage, stage.position)}
                 currency={currency}
+                filtrosActivos={filtrosActivos}
+                totalLeads={leads.filter((l) => l.stageId === stage.id).length}
                 onEditAmount={setEditandoMonto}
                 onOpen={(l) => setAbiertoId(l.id)}
-                leads={leads
+                leads={leadsVisibles
                   .filter((l) => l.stageId === stage.id)
                   .sort((a, b) => a.position - b.position)}
               />
@@ -214,6 +253,18 @@ export function PipelineClient() {
           stages={stages}
           onClose={() => setManaging(false)}
           onChanged={() => void refetch()}
+        />
+      )}
+
+      {creando && (
+        <NuevoTratoDialog
+          stages={stages}
+          currency={currency}
+          onCerrar={() => setCreando(false)}
+          onCreado={() => {
+            setCreando(false);
+            void refetch();
+          }}
         />
       )}
 
@@ -289,15 +340,33 @@ function totalesDeEtapa(leads: BoardLead[], businessCurrency: string) {
   return { totalCents, sinMonto, otraMoneda };
 }
 
+/**
+ * Tono → franja de color de la columna. Traduce el significado (lib) a tokens
+ * de tema; nada de hex suelto. `brand` es el acento white-label del negocio.
+ */
+const TONO_STRIP: Record<TonoEtapa, string> = {
+  brand: "bg-brand",
+  warning: "bg-warning",
+  success: "bg-success",
+  danger: "bg-danger",
+};
+
 function StageColumn({
   stage,
+  tono,
   leads,
+  totalLeads,
+  filtrosActivos,
   currency,
   onEditAmount,
   onOpen,
 }: {
   stage: StageDto;
+  tono: TonoEtapa;
   leads: BoardLead[];
+  /** Tratos de la etapa SIN filtrar (para «mostrados de total»). */
+  totalLeads: number;
+  filtrosActivos: boolean;
   currency: string;
   onEditAmount: (lead: BoardLead) => void;
   onOpen: (lead: BoardLead) => void;
@@ -307,10 +376,13 @@ function StageColumn({
     <div
       ref={setNodeRef}
       className={cn(
-        "flex h-full w-64 shrink-0 snap-start flex-col rounded-lg border border-border-strong bg-subtle transition-[box-shadow,border-color]",
+        "flex h-full w-64 shrink-0 snap-start flex-col overflow-hidden rounded-lg border border-border-strong bg-subtle transition-[box-shadow,border-color]",
         isOver && "border-brand ring-[3px] ring-brand-soft"
       )}
     >
+      {/* 089 — la franja da el color de la columna: deriva del tipo de etapa y
+          de su posición, sin columna nueva en la base. */}
+      <div aria-hidden className={cn("h-1 shrink-0", TONO_STRIP[tono])} />
       <div className="flex items-center justify-between px-3 py-2.5">
         <span className="flex items-center gap-1.5 text-[13.5px] font-bold tracking-tight">
           {stage.kind === "won" && <Trophy className="h-3.5 w-3.5 text-primary" />}
@@ -319,8 +391,10 @@ function StageColumn({
           )}
           {stage.name}
         </span>
+        {/* Con filtros, «mostrados de total»: sin esto el contador diría 0 y
+            escondería que la etapa sí tiene tratos, solo que filtrados. */}
         <span className="rounded-full border border-border-strong bg-background px-2 py-0.5 font-mono text-[11px] text-text-3">
-          {leads.length}
+          {filtrosActivos ? `${leads.length} de ${totalLeads}` : leads.length}
         </span>
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-2">
@@ -334,19 +408,41 @@ function StageColumn({
           />
         ))}
       </div>
-      <StageFooter leads={leads} currency={currency} />
+      <StageFooter
+        leads={leads}
+        currency={currency}
+        totalLeads={totalLeads}
+        filtrosActivos={filtrosActivos}
+      />
     </div>
   );
 }
 
 /** Cuánto dinero hay en esta etapa, y qué quedó fuera de la cuenta. */
-function StageFooter({ leads, currency }: { leads: BoardLead[]; currency: string }) {
+function StageFooter({
+  leads,
+  currency,
+  totalLeads,
+  filtrosActivos,
+}: {
+  leads: BoardLead[];
+  currency: string;
+  totalLeads: number;
+  filtrosActivos: boolean;
+}) {
   const { totalCents, sinMonto, otraMoneda } = totalesDeEtapa(leads, currency);
   const conMonto = leads.length - sinMonto - otraMoneda;
+  const ocultos = totalLeads - leads.length;
 
   return (
     <div className="border-t px-3 py-2 text-[11px]">
-      {conMonto === 0 ? (
+      {filtrosActivos && leads.length === 0 ? (
+        // Una columna vacía por el FILTRO no es «sin montos»: es que nada
+        // coincide, y conviene decir cuántos tratos esconde el filtro.
+        <p className="text-muted-foreground">
+          Sin coincidencias · {ocultos} {ocultos === 1 ? "oculto" : "ocultos"} por el filtro
+        </p>
+      ) : conMonto === 0 ? (
         // Un "$0.00" aquí se lee como un error del sistema, no como un dato.
         <p className="text-muted-foreground">Sin montos capturados</p>
       ) : (
@@ -358,6 +454,11 @@ function StageFooter({ leads, currency }: { leads: BoardLead[]; currency: string
             {formatMoneyCents(totalCents, currency)}
           </span>
         </div>
+      )}
+      {filtrosActivos && ocultos > 0 && leads.length > 0 && (
+        <p className="mt-0.5 text-muted-foreground">
+          {ocultos} {ocultos === 1 ? "oculto" : "ocultos"} por el filtro
+        </p>
       )}
       {otraMoneda > 0 && (
         // Descartarlos en silencio haría que el total mintiera sin que nadie
