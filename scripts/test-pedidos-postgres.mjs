@@ -44,6 +44,7 @@ const SUITES = {
   imagenes: "Fotos de artículo (081): subir, reemplazar, quitar, borrar artículo y barrida de eliminar.ts",
   apariencia: "Apariencia de artículo (081 F3b): ícono, ajuste y fondo — defaults, validación y aislamiento",
   renombrar: "Renombrar artículo (081 F3c): nombre y SKU únicos por organización, snapshots de pedidos y movimientos",
+  esquema: "Esquema 086 (tanda 1 del #14): direcciones, abonos, ajustes, CHECK, unicidad, cascadas y aislamiento",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
 };
 
@@ -1237,6 +1238,136 @@ async function suiteRenombrar() {
   }
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────
+// esquema (086)
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteEsquema() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const orgs = [org1, org2];
+  const actor = `u_${newId("member")}`;
+  const hace = (fn, patron) => assert.rejects(fn, (e) => {
+    const texto = `${e?.message ?? ""} ${e?.cause?.message ?? ""} ${e?.code ?? ""} ${e?.cause?.code ?? ""}`;
+    return patron.test(texto);
+  });
+  const dir = (organizationId, contactId, extra = {}) => ({
+    id: newId("contactAddress"), organizationId, contactId, street: "Av. Principal 123", ...extra,
+  });
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Esquema 086", slug: `${org1}-qa` },
+      { id: org2, name: "Esquema 086 otra", slug: `${org2}-qa` },
+    ]);
+    await db.insert(schema.user).values({ id: actor, name: "QA", email: `${org1}@esquema.invalid` });
+    const c1 = newId("contact");
+    const c2 = newId("contact");
+    const c3 = newId("contact");
+    await db.insert(schema.contact).values([
+      { id: c1, organizationId: org1, waIdentity: `52${Date.now()}1`, name: "Cliente 1" },
+      { id: c2, organizationId: org2, waIdentity: `52${Date.now()}2`, name: "Cliente 2" },
+      { id: c3, organizationId: org1, waIdentity: `52${Date.now()}3`, name: "Cliente 3" },
+    ]);
+
+    // origin: nulo por defecto, valores válidos, CHECK
+    const [antes] = await db.select().from(schema.contact).where(eq(schema.contact.id, c1));
+    assert.equal(antes.origin, null);
+    await db.update(schema.contact).set({ origin: "instagram" }).where(eq(schema.contact.id, c1));
+    await hace(() => pg`UPDATE contact SET origin = 'myspace' WHERE id = ${c1}`, /contact_origin_check|check/i);
+
+    // direcciones: una sola principal por contacto; varias no principales
+    const principal = dir(org1, c1, { isPrimary: true });
+    await db.insert(schema.contactAddress).values(principal);
+    await hace(() => db.insert(schema.contactAddress).values(dir(org1, c1, { isPrimary: true })), /contact_address_one_primary_uq|unique|duplicate/i);
+    await db.insert(schema.contactAddress).values([dir(org1, c1), dir(org1, c1)]);
+    await db.insert(schema.contactAddress).values(dir(org1, c3, { isPrimary: true })); // otro contacto sí
+    await hace(() => pg`INSERT INTO contact_address (id, organization_id, contact_id) VALUES (${newId("contactAddress")}, ${org1}, ${c1})`, /street|not-null|null value/i);
+
+    // aislamiento: cada organización ve solo lo suyo
+    await db.insert(schema.contactAddress).values(dir(org2, c2, { isPrimary: true }));
+    const deOrg1 = await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.organizationId, org1));
+    const deOrg2 = await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.organizationId, org2));
+    assert.equal(deOrg1.length, 4);
+    assert.equal(deOrg2.length, 1);
+    assert.ok(deOrg1.every((d) => [c1, c3].includes(d.contactId)));
+
+    // pedido con campos nuevos
+    const [pedido] = await db.insert(schema.customerOrder).values({
+      id: newId("order"), organizationId: org1, contactId: c1, currency: "USD",
+      totalMinor: 10000, deliveryDate: "2026-12-24", shipDate: "2026-12-23", deliveryAddressId: principal.id,
+    }).returning();
+    assert.equal(pedido.shipmentState, "pendiente");
+    assert.equal(pedido.status, "borrador");
+    assert.equal(pedido.shipDate, "2026-12-23");
+    await hace(() => pg`UPDATE customer_order SET shipment_state = 'volando' WHERE id = ${pedido.id}`, /shipment_state_check|check/i);
+    await db.update(schema.customerOrder).set({ shipmentState: "en_camino" }).where(eq(schema.customerOrder.id, pedido.id));
+
+    // abonos: CHECK de importe, idempotencia parcial, anulación
+    const abono = (extra = {}) => ({
+      id: newId("orderPayment"), organizationId: org1, orderId: pedido.id, amountMinor: 2500,
+      method: "efectivo", paidAt: new Date(), createdByUserId: actor, ...extra,
+    });
+    await db.insert(schema.orderPayment).values(abono());
+    await hace(() => db.insert(schema.orderPayment).values(abono({ amountMinor: 0 })), /order_payment_amount_positive|check/i);
+    await hace(() => db.insert(schema.orderPayment).values(abono({ amountMinor: -5 })), /order_payment_amount_positive|check/i);
+    await db.insert(schema.orderPayment).values(abono({ idempotencyKey: "k1" }));
+    await hace(() => db.insert(schema.orderPayment).values(abono({ idempotencyKey: "k1" })), /order_payment_order_idempotency_uq|unique|duplicate/i);
+    await db.insert(schema.orderPayment).values([abono(), abono()]); // sin llave: no choca
+    const [otroPedido] = await db.insert(schema.customerOrder).values({
+      id: newId("order"), organizationId: org1, contactId: c1, currency: "USD",
+    }).returning();
+    await db.insert(schema.orderPayment).values(abono({ orderId: otroPedido.id, idempotencyKey: "k1" })); // la llave es por pedido
+    const [anulado] = await db.insert(schema.orderPayment).values(abono({ voidedAt: new Date(), voidedByUserId: actor, voidReason: "error" })).returning();
+    assert.equal(anulado.voidReason, "error");
+
+    // ajustes del negocio: una fila por organización, defaults vacíos
+    await db.insert(schema.businessSetting).values({ organizationId: org1 });
+    const [aj] = await db.select().from(schema.businessSetting).where(eq(schema.businessSetting.organizationId, org1));
+    assert.deepEqual(aj.payments, {});
+    await hace(() => db.insert(schema.businessSetting).values({ organizationId: org1 }), /unique|duplicate|pkey/i);
+    await db.insert(schema.businessSetting).values({ organizationId: org2, company: { tradeName: "Otra" } });
+    const [aj2] = await db.select().from(schema.businessSetting).where(eq(schema.businessSetting.organizationId, org2));
+    assert.deepEqual(aj2.company, { tradeName: "Otra" });
+    assert.deepEqual(aj.company, {});
+
+    // artículo: campos nuevos nulos por defecto
+    const [art] = await db.insert(schema.inventoryItem).values({
+      id: newId("inventoryItem"), organizationId: org1, sku: `E086-${Date.now()}`, name: "Art", unit: "pieza", priceMinor: 100,
+    }).returning();
+    assert.equal(art.description, null);
+    assert.equal(art.restockDate, null);
+
+    // borrar una dirección deja el pedido sin dirección guardada (set null)
+    await db.delete(schema.contactAddress).where(eq(schema.contactAddress.id, principal.id));
+    const [trasBorrar] = await db.select().from(schema.customerOrder).where(eq(schema.customerOrder.id, pedido.id));
+    assert.equal(trasBorrar.deliveryAddressId, null);
+
+    // cascada: el contacto se lleva sus direcciones (cliente sin pedidos, vía eliminar.ts)
+    const [conv] = await db.insert(schema.conversation).values({
+      id: newId("conversation"), organizationId: org1, contactId: c3,
+    }).returning();
+    assert.ok(conv);
+    const elim = await eliminarConversacion(org1, conv.id, "contacto");
+    assert.equal(elim.ok, true);
+    const restantes = await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.contactId, c3));
+    assert.equal(restantes.length, 0, "borrar el contacto borra sus direcciones");
+    const sigue = await db.select().from(schema.contact).where(eq(schema.contact.id, c3));
+    assert.equal(sigue.length, 0);
+
+    // cascada de organización
+    await db.delete(schema.customerOrder).where(inArray(schema.customerOrder.organizationId, orgs));
+    await db.delete(schema.organization).where(eq(schema.organization.id, org2));
+    assert.equal((await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.organizationId, org2))).length, 0);
+    assert.equal((await db.select().from(schema.businessSetting).where(eq(schema.businessSetting.organizationId, org2))).length, 0);
+    console.log("  esquema: ok");
+  } finally {
+    await db.delete(schema.customerOrder).where(inArray(schema.customerOrder.organizationId, orgs)).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs)).catch(() => {});
+    await db.delete(schema.user).where(eq(schema.user.id, actor)).catch(() => {});
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
@@ -1251,7 +1382,7 @@ function suitePanel() {
   assert.equal(resultado.status, 0, `Vitest del panel: salida ${resultado.status}, señal ${resultado.signal}`);
 }
 
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, panel: suitePanel };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, panel: suitePanel };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

@@ -70,6 +70,9 @@ const prefixes = {
   orderChangeEvent: "ochg",
   // 076 — la IA volvió sola a una conversación en pausa
   iaVuelta: "iav",
+  // 086 — direcciones de contacto y abonos de pedido
+  contactAddress: "cad",
+  orderPayment: "pay",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

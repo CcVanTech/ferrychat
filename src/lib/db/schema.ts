@@ -1,6 +1,7 @@
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -141,6 +142,8 @@ export const contact = pgTable(
      * cerebros externos que dependen de el.
      */
     waIdentity: text("wa_identity").notNull(),
+    /** 086 — de dónde llegó el cliente (lo captura una persona; NULL = sin dato). CHECK abajo. */
+    origin: text("origin"),
     /** Teléfono como ATRIBUTO opcional (003): falta en contactos BSUID. */
     phone: text("phone"),
     /** Business-Scoped User ID si se conoce (003). */
@@ -203,6 +206,39 @@ export const contact = pgTable(
     ),
     index("contact_org_wa_user_id_idx").on(t.organizationId, t.waUserId),
     index("contact_org_name_idx").on(t.organizationId, t.name),
+    check(
+      "contact_origin_check",
+      sql`${t.origin} IS NULL OR ${t.origin} IN ('instagram', 'facebook', 'tiktok', 'whatsapp', 'otro')`
+    ),
+  ]
+);
+
+/**
+ * 086 — Direcciones de entrega de un contacto (varias; una sola principal).
+ * Solo `street` es obligatoria: el resto se completa si el cliente lo da.
+ */
+export const contactAddress = pgTable(
+  "contact_address",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => contact.id, { onDelete: "cascade" }),
+    label: text("label"),
+    street: text("street").notNull(),
+    city: text("city"),
+    sector: text("sector"),
+    reference: text("reference"),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("contact_address_org_contact_idx").on(t.organizationId, t.contactId),
+    uniqueIndex("contact_address_one_primary_uq").on(t.contactId).where(sql`${t.isPrimary}`),
   ]
 );
 
@@ -1728,6 +1764,10 @@ export const inventoryItem = pgTable(
     icon: text("icon"),
     imageFit: text("image_fit").notNull().default("cover"),
     imageBg: text("image_bg").notNull().default("auto"),
+    /** 086 — descripción libre del artículo. NULL = sin descripción. */
+    description: text("description"),
+    /** 086 — fecha prevista de reposición. NULL = sin fecha. */
+    restockDate: date("restock_date", { mode: "string" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -1777,10 +1817,20 @@ export const customerOrder = pgTable(
     taxMinor: bigint("tax_minor", { mode: "number" }).notNull().default(0),
     totalMinor: bigint("total_minor", { mode: "number" }).notNull().default(0),
     confirmedAt: timestamp("confirmed_at"),
+    /** 086 — fecha de entrega pactada con el cliente. NULL = sin fecha. */
+    deliveryDate: date("delivery_date", { mode: "string" }),
+    /** 086 — dirección guardada elegida; `delivery_address` (texto) sigue siendo el valor que se imprime. */
+    deliveryAddressId: text("delivery_address_id").references(() => contactAddress.id, { onDelete: "set null" }),
+    /** 086 — fecha de envío (agenda de despacho). NULL = sin programar. */
+    shipDate: date("ship_date", { mode: "string" }),
+    /** 086 — estado de envío, aparte del `status` del pedido. */
+    shipmentState: text("shipment_state", { enum: ["pendiente", "en_camino"] }).notNull().default("pendiente"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    index("customer_order_org_ship_date_idx").on(t.organizationId, t.shipDate),
+    check("customer_order_shipment_state_check", sql`${t.shipmentState} IN ('pendiente', 'en_camino')`),
     index("customer_order_org_status_idx").on(t.organizationId, t.status),
     index("customer_order_org_conversation_idx").on(t.organizationId, t.conversationId),
     index("customer_order_org_contact_created_idx").on(t.organizationId, t.contactId, t.createdAt.desc(), t.id.desc()),
@@ -1867,3 +1917,49 @@ export const orderChangeEvent = pgTable(
   },
   (t) => [index("order_change_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
 );
+
+/**
+ * 086 — Abonos de un pedido. El estado de pago y el saldo NO se guardan: se
+ * derivan de los abonos no anulados (`resumenDeCobro`, src/lib/cobro.ts).
+ * Un abono no se borra: se anula (con quién y por qué).
+ */
+export const orderPayment = pgTable(
+  "order_payment",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /** Clave de una forma de pago de Ajustes (`business_setting.payments`); se valida en el servicio. */
+    method: text("method").notNull(),
+    reference: text("reference"),
+    paidAt: timestamp("paid_at").notNull(),
+    createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    voidedAt: timestamp("voided_at"),
+    voidedByUserId: text("voided_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    voidReason: text("void_reason"),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("order_payment_org_order_idx").on(t.organizationId, t.orderId),
+    uniqueIndex("order_payment_order_idempotency_uq")
+      .on(t.orderId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    check("order_payment_amount_positive", sql`${t.amountMinor} > 0`),
+  ]
+);
+
+/**
+ * 086 — Ajustes del negocio: una fila por organización. Las formas de los tres
+ * jsonb viven en `src/lib/negocio-ajustes.ts` (Zod).
+ */
+export const businessSetting = pgTable("business_setting", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  payments: jsonb("payments").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  company: jsonb("company").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  printing: jsonb("printing").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
