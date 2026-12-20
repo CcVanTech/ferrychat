@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 const FOCALIZABLES = "button:not([disabled])";
 
 export function ConfirmDialog({
-  titulo, children, etiquetaConfirmar, etiquetaOcupado = "Un momento…", destructivo = false, ocupado = false, onCancelar, onConfirmar,
+  titulo, children, etiquetaConfirmar, etiquetaOcupado = "Un momento…", destructivo = false, ocupado = false, onCancelar, onConfirmar, etiquetaSecundaria, onSecundaria,
 }: {
   /** Texto del botón mientras la petición está en vuelo («Cancelando…»). */
   etiquetaOcupado?: string;
@@ -24,6 +24,9 @@ export function ConfirmDialog({
   ocupado?: boolean;
   onCancelar: () => void;
   onConfirmar: () => void;
+  /** Tercera salida opcional (p. ej. «Salir»), entre «Volver» y la confirmación. Esc y «Volver» siguen cancelando. */
+  etiquetaSecundaria?: string;
+  onSecundaria?: () => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const alCancelar = useRef(onCancelar);
@@ -80,6 +83,7 @@ export function ConfirmDialog({
         <div className="text-[13px] leading-relaxed text-text-2">{children}</div>
         <div className="mt-4 flex justify-end gap-2">
           <Button data-inicial variant="ghost" disabled={ocupado} onClick={onCancelar}>Volver</Button>
+          {etiquetaSecundaria && onSecundaria && <Button variant="outline" disabled={ocupado} onClick={onSecundaria}>{etiquetaSecundaria}</Button>}
           <Button variant={destructivo ? "destructive" : "default"} disabled={ocupado} onClick={onConfirmar}>
             {ocupado ? etiquetaOcupado : etiquetaConfirmar}
           </Button>

@@ -16,7 +16,10 @@ import {
   type EstadoPedido, type FiltroHistorial,
 } from "@/lib/pedidos-ui";
 import { GrupoChipsFiltro } from "@/components/ui/chip-filtro";
-import { AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, EtiquetaTipo, type PedidoPanelDto } from "./panel-pedidos-partes";
+import { ordenarConFijados } from "@/lib/pedidos-fijados";
+import { BotonFijarPedido } from "./fila-pedido-compacta";
+import { usePedidosFijados } from "./use-pedidos-fijados";
+import { AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, type PedidoPanelDto } from "./panel-pedidos-partes";
 
 export const TAMANO_PAGINA_HISTORIAL = 10;
 
@@ -72,7 +75,8 @@ export function PanelPedidosHistorial({
   const ahora = new Date();
   const anteriores = pedidosAnteriores(pedidos);
   const conteos = conteosHistorial(anteriores);
-  const { visibles: filas, total, hayMas } = paginar(filtrarHistorial(anteriores, filtro), visibles);
+  const { fijados, alternar } = usePedidosFijados();
+  const { visibles: filas, total, hayMas } = paginar(ordenarConFijados(filtrarHistorial(anteriores, filtro), fijados), visibles);
 
   return (
     <div>
@@ -110,15 +114,17 @@ export function PanelPedidosHistorial({
         return (
           <FilaExpandible
             key={p.id}
-            miniatura={<Miniatura pedido={p} />}
-            linea1={<><span className="min-w-0 truncate font-mono text-sm font-semibold text-foreground">{folioPedido(p.id)}</span><ChipEstadoPedido status={p.status} /></>}
+            linea1={<><span className="shrink-0 font-mono text-[13px] font-semibold text-foreground">{folioPedido(p.id)}</span><ChipEstadoPedido status={p.status} className="px-1.5 text-xs" /></>}
             derecha={totalTxt}
-            linea2={<span className="inline-flex max-w-full items-center gap-2"><EtiquetaTipo tipo={tipo} /><span className="truncate text-text-2">{textoLinea2(p, ahora, false)}</span></span>}
+            linea2={textoLinea2(p, ahora, true)}
+            accion={<BotonFijarPedido fijado={fijados.includes(p.id)} onAlternar={() => alternar(p.id)} />}
             abierto={abiertos.has(p.id)}
             onAlternar={() => onAlternar(p.id)}
             etiqueta={`${folioPedido(p.id)}, ${ETIQUETA_TIPO[tipo]}, ${ETIQUETA_ESTADO[p.status as EstadoPedido] ?? p.status}, ${totalTxt}. ${abiertos.has(p.id) ? "Ocultar" : "Mostrar"} detalle`}
           >
-            <ul aria-label={`Artículos de ${folioPedido(p.id)}`} className="mb-3 space-y-1 text-[13px] text-text-2">
+            <div className="mb-3 flex items-start gap-3">
+            <Miniatura pedido={p} />
+            <ul aria-label={`Artículos de ${folioPedido(p.id)}`} className="min-w-0 flex-1 space-y-1 text-[13px] text-text-2">
               {(p.lines ?? []).map((l) => (
                 <li key={l.inventoryItemId} className="flex justify-between gap-2">
                   <span className="truncate">{l.name}</span>
@@ -129,6 +135,7 @@ export function PanelPedidosHistorial({
                 <li className="text-text-3">+{(p.lineCount ?? 0) - (p.lines?.length ?? 0)} más</li>
               )}
             </ul>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" className={cn(AREA_44, "h-9 px-4 text-[13px]")} onClick={() => onVer(p.id)}>Ver pedido</Button>
               <Button variant="ghost" className={cn(AREA_44, "h-9 px-3 text-[13px]")} disabled={ocupado} onClick={() => onRepetir(p.id)}>

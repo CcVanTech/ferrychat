@@ -12,7 +12,7 @@ import { ChevronDown, ChevronUp, FolderOpen, GripVertical, MoreHorizontal, Penci
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { StatusChip } from "@/components/ui/status-chip";
+import { Chip } from "@/components/ui/chip";
 import { ITEM_MENU, MenuFlotante, SeparadorMenu } from "@/components/inventory/menu-flotante";
 import { MosaicoCategoria } from "@/components/inventory/selector-icono";
 import { DialogoCategoria, DialogoEliminarCategoria } from "@/components/inventory/dialogos-categoria";
@@ -94,7 +94,7 @@ function ContenidoFila({
         <strong className="truncate text-sm font-semibold text-foreground">{categoria.name}</strong>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-3">
           <span className="tabular-nums">{textoArticulos(categoria.itemCount)}</span>
-          {!categoria.active && <StatusChip tono="neutral">Inactiva</StatusChip>}
+          {!categoria.active && <Chip tono="neutral">Inactiva</Chip>}
         </span>
       </span>
       {acciones && (

@@ -56,7 +56,6 @@ export function RenglonBandeja({
   const nombre = articulo?.name ?? "Artículo";
   const tope = articulo ? Math.max(topeDeStock(articulo.stock), 1) : undefined;
   const precio = articulo?.priceMinor;
-  const enTope = tope !== undefined && renglon.quantity >= tope;
   return (
     <li className="space-y-1 border-t py-2 first:border-t-0">
       <div className="flex items-start justify-between gap-2">
@@ -81,7 +80,6 @@ export function RenglonBandeja({
           ) : <span>Sin precio</span>}
         </div>
       </div>
-      {enTope && tope !== undefined && <p className="text-xs text-text-2">Máx. {tope}</p>}
     </li>
   );
 }

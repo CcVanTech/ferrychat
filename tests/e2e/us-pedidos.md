@@ -1,7 +1,8 @@
-# E2E — Inventario y pedidos manuales (080)
+# E2E — Inventario, pedidos manuales y vistas del cajón (080/082)
 
-Arnés: [`scripts/e2e-pedidos.mjs`](../../scripts/e2e-pedidos.mjs). Spec:
-[`specs/080-pedidos-inventario/spec.md`](../../specs/080-pedidos-inventario/spec.md).
+Arnés: [`scripts/e2e-pedidos.mjs`](../../scripts/e2e-pedidos.mjs). Specs:
+[080 — Inventario y pedidos](../../specs/080-pedidos-inventario/spec.md) y
+[082 — Vistas del cajón](../../specs/082-cajon-pedido-vistas/spec.md).
 
 Precondición: app viva sobre una base migrada, con `PEDIDOS=on`,
 `WA_MOCK_ENABLED=true` y `META_GRAPH_BASE_URL` apuntando al wa-mock de la
@@ -20,8 +21,9 @@ node scripts/e2e-pedidos.mjs
 ```
 
 `BASE_URL` también acepta el nombre histórico `APP_BASE_URL`; las credenciales
-salen de `E2E_EMAIL` / `E2E_PASSWORD`. Todo lo que crea lleva un sufijo por
-corrida, así que se puede repetir sobre la misma base. Con `pnpm e2e pedidos --sin-ui` (o `E2E_SIN_UI=1`) se
+salen de `E2E_EMAIL` / `E2E_PASSWORD`. Ejecuta **solo sobre una instancia
+aislada y desechable**: el arnés cambia las conexiones de WhatsApp/Instagram
+y crea datos con un sufijo por corrida. Con `pnpm e2e pedidos --sin-ui` (o `E2E_SIN_UI=1`) se
 salta el smoke de navegador (CI sin Chromium). Sale con código 1 si algún check
 falla.
 
@@ -118,23 +120,126 @@ falla.
 
 El flujo de dominio de D1–D5 no depende del navegador.
 
+## D11 — Vistas del cajón, selección y avisos (082)
+
+El smoke anterior abre el cajón real en **Bandeja**. Este recorrido abre los
+mismos componentes en **Pedidos**, en un contexto Chromium nuevo con la sesión
+de la prueba. Siembra seis artículos identificables por SKU, con precio 10.00,
+stock 4, nombres largos y una foto PNG real. No depende de los nombres ni del
+precio de ningún artículo de la demo.
+
+Para verificar 082 sin pasar primero por los recorridos históricos de
+Inventario/Pedidos, usa `BASE_URL=http://127.0.0.1:3400 pnpm e2e pedidos --solo-cajones`
+en la misma instancia aislada. Este filtro prepara sus propios pedidos de solo
+lectura y no necesita Instagram; sí requiere Chromium, WhatsApp mock y
+`PEDIDOS=on`. No se puede combinar con `--sin-ui`. `pnpm e2e pedidos` sigue
+ejecutando la suite normal con sus comprobaciones históricas intactas.
+Si falla «Nuevo pedido», se reporta el fallo y se usa un borrador de API
+solo para poder comprobar el detalle. El fallo original sigue contando y
+produce salida 1. El resultado de J1 no sustituye ni da por pasado J3.
+
+| Criterios | Qué comprueba el recorrido |
+| --- | --- |
+| A–D, K | El valor roto de la preferencia cae a Cómoda. Se puede alternar con el pedido vacío. Se agregan seis artículos, se usa `+`/`−`, Enter/Esc/↑/↓, se prueban dígitos, campo vacío, «Máx. 4», `c/u` y el foco. En Lista, tabular recorre casilla → lápiz → casilla de la fila siguiente (la casilla va a la derecha de la fila 1), el foco es visible, y solo el lápiz abre un solo editor con el campo seleccionado; pulsar la fila fuera de sus controles alterna la selección. Segundo toque o cambio de vista cierran el editor. |
+| C, E–G | La foto real aparece en Cómoda; en Lista no hay `<img>` y al abrir y recargar el detalle no se solicita la URL de esa foto. Vista, cantidades, orden y selección sobreviven a los cambios de vista que les corresponden. La fila seleccionada cambia de fondo sin borde lateral de acento ni alteración de tamaño; quitar uno o varios y deshacer devuelve las cantidades y posiciones, no la selección. Nuevo puede quedar vacío; en el detalle se mantiene el último artículo con explicación. |
+| H–I | En el detalle, un cambio de cantidad vive tras recargar. Se cambian realmente precio y existencias con las API de Inventario; se vence el TTL de cliente sin espera real y se abre/cierra el catálogo para detectar el cambio. Se verifican las dos líneas de aviso, el chip, la franja y el punto de precio. Un 422 simulado **solo** para el PATCH de renglones de ese pedido muestra el error sin limpiar avisos; se comprueba el bloqueo mientras está en vuelo. Reintentar desde la franja aplica ambos cambios, acota a 1 y recalcula el total a 79.00. Otro PATCH responde 409 y la vista/selección y la cantidad persistida se conservan. Un artículo agotado no puede subir de 1. En Nuevo se prueba un cambio de solo precio: el total debe seguir en 10.00 mientras está pendiente y pasar a 19.00 al aplicar. |
+| J | Confirmado, preparando, entregado y cancelado: texto de solo lectura, tabla conservada **sin** toggle de vistas (J2/J3, resueltas a favor de conservar la tabla), con cantidad e importe y sin controles de edición. El confirmado tiene foto real para comprobar que no se dibuja en Lista. |
+| A0, K2b | En el detalle, el chip de estado («Borrador») está junto al folio y fuera de su título; «Estado del pedido» comparte el contenedor con scroll de «Artículos» (no es fijo, sin borde inferior) y solo «Artículos» es `sticky`. Al abrir el editor de cantidad con clic, el campo y su píldora no tienen `box-shadow` (sin anillo); tras Esc sigue sin anillo. |
+| L | Con selección y avisos simultáneos se mide la fila compacta y el desborde en viewports de 360, 375, 420 y 460 px. En 375 px, la última casilla resulta tocable por encima de la barra y la franja; la barra no se desplaza con el cuerpo. Se aplica `data-theme` claro/oscuro a la UI real. Opcional: `E2E_PEDIDOS_CAPTURAS=/ruta/temporal` escribe dos PNG en 375 px. |
+
+> **Edición local del borrador (enmienda a H–I).** En el detalle de un
+> borrador un cambio de cantidad, «Quitar»/«Deshacer» y el resultado de «Listo»
+> **no hacen `PATCH`**: cambian la copia local, recalculan el total al instante
+> y activan «Cambios sin guardar» + «Guardar cambios». Un solo `PATCH` sale al
+> guardar, confirmar o «Guardar y preparar»; si el servidor lo rechaza (422/409)
+> se muestra el error y se conservan los cambios locales. Pendiente de adaptar
+> en `scripts/aux-pedidos-cajones.mjs` (ya adaptado): sin guardar no hay
+> `PATCH` y, tras recargar, la franja «Hay cambios sin guardar de esta
+> sesión» con «Recuperar» restaura la cantidad; «Guardar cambios» persiste y
+> borra la copia; «Actualizar» es local; el 422/409 simulado ocurre **al
+> guardar** y conserva los cambios locales; quitar es local hasta guardar.
+> Casos nuevos aún sin cubrir en el arnés: (1) «Descartar» de la franja; (2) «Volver a la lista» con cambios abre
+> «¿Salir sin guardar?»; (3) Confirmar con cambios guarda y confirma en ese
+> orden y, si el guardado falla, no confirma; (4) si `updatedAt` cambió, la
+> franja añade «El pedido cambió desde entonces».
+
+> **Fila de Lista (diseño final, spec 082 §C).** Fila 1: título (≤ 2 líneas),
+> total en negrita y casilla **a la derecha**. Fila 2: «SKU | ícono de la
+> categoría» (tooltip con el nombre; sin categoría no hay ícono ni
+> separador) y la cantidad en texto («10 sacos», «10 mil sacos» desde 10 000)
+> con el **lápiz**. **Ya no hay chip «×N» ni precio unitario en la fila.**
+> Solo el lápiz (`aria-expanded`, `aria-controls`, nombre «Cambiar cantidad
+> de X: N unidades») abre el editor; pulsar la fila selecciona. El editor
+> (alto ≥ 48 px) lleva «USD x c/u · Máx. N» a la izquierda, en una línea, y el
+> stepper de ancho natural (≈ 122 px) a la derecha; «Máx. N» solo cambia de
+> color al tope, sin mover nada. Acordeón: un editor a la vez. En el detalle
+> de un borrador, una cantidad distinta de la guardada muestra el punto
+> «Cambio sin guardar» y el texto en color primario. Las casillas son
+> cuadradas en todas las vistas (18 px/radio 5 px en filas; 22 px/radio 6 px
+> en tarjetas). En el arnés, `chip()` ahora localiza el lápiz y
+> `cantidadEnChip` comprueba el nombre accesible y el texto «N piezas» de la
+> fila cerrada; la altura de la fila compacta esperada es de ≈ 48–96 px.
+
+Los localizadores usan los roles del spec y los textos actuales. Puntos de
+integración si cambia el marcado: `abrirCatalogo()` acepta un disparador
+«Agregar»/«Buscar en catálogo», pero el diálogo de búsqueda se sigue llamando
+«Buscar en catálogo»; se espera la región «Artículos» y lista semántica
+«Artículos del/en el pedido», campo de texto «Cantidad de …», y pie con
+«Total estimado». Deshacer se busca a nivel de página por si el aviso usa
+portal. Si se cambia la semántica de un control, comprueba primero el contrato
+del 082 antes de relajar el selector.
+
+Pendiente de revisión complementaria: contraste/legibilidad de las capturas,
+safe area real en dispositivo con recorte, tamaños táctiles, continuidad
+aproximada del scroll al alternar y ausencia de anuncios duplicados con lector
+de pantalla. Este recorrido no simula permisos de otro rol, indisponibilidad
+de `localStorage` ni cada ruta de error de red/validación; el 422 y el 409
+son respuestas sintéticas del navegador, no fallos reales del servidor.
+
+## D12 — Fila compacta y pedidos fijados del panel (083, criterios A–F y H)
+
+Manual con Playwright (el arnés `scripts/e2e-pedidos.mjs` solo abre filas por su
+nombre accesible, `…Abrir el pedido`, que se conserva). Contacto con ≥ 4 pedidos
+en estados distintos y un total de seis cifras con símbolo.
+
+1. **Fila (A, B)**: a 1440 y 375 px, folio, chip y total comparten línea; la
+   segunda línea es gris y más pequeña; sin desbordes en fila ni panel, tampoco
+   en «Pedidos actuales» (Detalles) ni en el historial; altura ≥ 44 px.
+   Tabulación: abrir pedido → fijar → siguiente fila.
+2. **Fijar (C, E)**: fijar el 3.º y luego el 1.º los deja arriba en ese orden, el
+   resto intacto; «Fijar pedido» ↔ «Quitar fijado» con `aria-pressed` y `title`;
+   fijar no abre el pedido y el foco se queda en el botón; quitar devuelve el
+   lugar. Fijar en «Pedidos actuales» se ve en la lista y viceversa.
+3. **Persistencia (F)**: recargar conserva el orden; `ferrychat.pedidos.fijados`
+   con `{`, con ids inexistentes o con elementos no cadena no da errores y la
+   lista queda normal; con `Storage.prototype.setItem` lanzando, fijar funciona
+   en la pestaña.
+4. **Filtro (E5)**: un fijado excluido por el filtro no aparece; al quitar el
+   filtro reaparece fijado.
+5. **Tema y móvil (H)**: claro y oscuro a 1440 y 375 px sin desbordes.
+
+Lógica pura en `tests/unit/pedidos-fijados.test.ts`.
+
 ## Cómo levantar una instancia aislada
 
 Para no tocar la instancia del dueño (3300/55432), usa puertos libres y una
-base temporal. Ejecuta la receta desde una copia del código sin el `.env`
-de otra instancia, con las dependencias instaladas:
+base temporal. Ejecuta desde una copia del código sin archivos `.env*` de
+otra instancia (se conserva `.env.example`), con las dependencias instaladas.
+Para el smoke necesitas Chromium (`pnpm exec playwright install chromium`)
+o Chrome del sistema. El disco de medios también debe ser aislado y escribible:
 
 ```bash
 docker run -d --rm --name ferrychat-pedidos-pg \
   -e POSTGRES_PASSWORD=pedidos -p 127.0.0.1:55433:5432 postgres:16-alpine
 
-DATABASE_URL='postgresql://postgres:pedidos@127.0.0.1:55433/postgres?options=-c%20timezone%3DUTC' \
-  pnpm db:migrate
+export DATABASE_URL='postgresql://postgres:pedidos@127.0.0.1:55433/postgres?options=-c%20timezone%3DUTC'
+pnpm db:migrate
 
 export META_WEBHOOK_VERIFY_TOKEN='e2e-pedidos' META_APP_SECRET='e2e-pedidos-meta-secret'
 export IG_GRAPH_BASE_URL=http://127.0.0.1:3400/api/dev/wa-mock/graph
+export MEDIA_DIR="$(mktemp -d)"
 
-APP_BASE_URL=http://127.0.0.1:3400 DATABASE_URL='…' \
+APP_BASE_URL=http://127.0.0.1:3400 \
 BETTER_AUTH_SECRET='e2e-pedidos-secret-123456' \
 ENCRYPTION_KEY="$(openssl rand -base64 32)" \
 META_GRAPH_API_VERSION=v25.0 \
@@ -143,8 +248,14 @@ OPENROUTER_BASE_URL=http://127.0.0.1:3400/api/dev/ai-mock \
 PEDIDOS=on CHANNELS=whatsapp,instagram \
   pnpm dev --turbo -H 127.0.0.1 -p 3400
 
-# Con las mismas variables exportadas en la terminal del arnés:
+# En otra terminal, exporta DATABASE_URL, META_WEBHOOK_VERIFY_TOKEN,
+# META_APP_SECRET e IG_GRAPH_BASE_URL con los mismos valores.
+# Primero crea una cuenta dueña en http://127.0.0.1:3400/register y usa sus datos:
+export E2E_EMAIL='duena@negocio.test' E2E_PASSWORD='contraseña-local-de-prueba'
+# Solo sobre la base temporal: --reset elimina todos los datos de dominio.
+pnpm seed --cliente ferreteria --reset
 BASE_URL=http://127.0.0.1:3400 pnpm e2e pedidos
 ```
 
-Al terminar: `docker rm -f ferrychat-pedidos-pg` y detén el proceso de la app.
+Al terminar: detén la app, ejecuta `docker rm -f ferrychat-pedidos-pg` y
+elimina el directorio temporal de medios creado para esta corrida.

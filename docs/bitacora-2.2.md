@@ -202,7 +202,7 @@ Lo que el arnés no cubre, dicho en el guion:
 
 ### Antes y después
 
-En `docs/bitacora-2.2/`:
+En `docs/evidencia/` (capturas no versionadas):
 
 - `047-antes-ajustes-whatsapp-{light,dark}.png`: la rama 046 corriendo en un
   worktree contra la misma base. La página termina en «Webhook de WhatsApp».
@@ -295,7 +295,7 @@ script, así que el arnés simula `beforeinstallprompt`.
 
 ### Antes y después
 
-En `docs/bitacora-2.2/`:
+En `docs/evidencia/` (capturas no versionadas):
 
 - **Sin conexión, antes y después**
   (`048-{antes,despues}-sin-conexion-{light,dark}.png`, 390×760).
@@ -414,7 +414,7 @@ código. Trabajo de 11:55:12 a 12:16.
 
 ### Antes y después
 
-En `docs/bitacora-2.2/`:
+En `docs/evidencia/` (capturas no versionadas):
 
 - `049-{antes,despues}-compositor-barra-{light,dark}.png`: el compositor con
   `/` escrito. Antes no pasaba nada (`main` corriendo en un worktree contra la
@@ -484,7 +484,7 @@ antes del código. Trabajo de 12:14:37 a ~12:35.
 
 ### Antes y después
 
-En `docs/bitacora-2.2/`:
+En `docs/evidencia/` (capturas no versionadas):
 
 - `050-{antes,despues}-hilo-{light,dark}.png`: la misma conversación. Antes,
   sin pestañas ni forma de anotar; después, la nota en el hilo y la pestaña
@@ -617,7 +617,7 @@ gates, los arneses y el self-test quedaron en verde a las 13:26.
   build: verdes.
 - Self-test general en base limpia: **280/280**.
 
-**Capturas** (`docs/bitacora-2.2/`):
+**Capturas** (`docs/evidencia/` (capturas no versionadas)):
 
 - Antes, con el código de `main`: `052b-antes-{escritorio,390}-{light,dark}.png`.
 - Después, con el menú abierto y «Por vencer» marcado:
@@ -680,7 +680,7 @@ el self-test quedaron en verde a las 15:00.
   verdes.
 - Self-test general en base limpia: **280/280**.
 
-**Capturas** (`docs/bitacora-2.2/`):
+**Capturas** (`docs/evidencia/` (capturas no versionadas)):
 
 - `059-antes-hilo-{escritorio,390}-{light,dark}.png`: la flecha junto a cada
   burbuja en el celular.
@@ -764,7 +764,7 @@ y el self-test quedaron en verde a las 17:22.
   verdes.
 - Self-test general en base limpia: **280/280**.
 
-**Capturas** (`docs/bitacora-2.2/`):
+**Capturas** (`docs/evidencia/` (capturas no versionadas)):
 
 - `056-antes-…` y `056-despues-…`, en claro y oscuro: `menu` (la fila
   «Activar avisos») y `sin-red` (antes no se decía nada).
@@ -819,7 +819,7 @@ capturas quedaron en verde a las 18:22, y los gates a las 18:26.
   verdes.
 - Self-test general en base limpia: **280/280**.
 
-**Capturas** (`docs/bitacora-2.2/`):
+**Capturas** (`docs/evidencia/` (capturas no versionadas)):
 
 - `054-antes-hilo-…` y `054-despues-hilo-…`, en claro y oscuro.
 - `054-eventos-…` y `054-eventos-390-…`.
@@ -869,7 +869,7 @@ el fallo de la 049 (abajo).
   verdes.
 - Self-test general en base limpia: **280/280**, a las 18:52.
 
-**Capturas** (`docs/bitacora-2.2/`):
+**Capturas** (`docs/evidencia/` (capturas no versionadas)):
 
 - `055-barra-…`, `055-ayuda-…` y `055-barra-390-…`, en claro y oscuro.
 - No hay «antes»: sin la 055, Ctrl+K y «?» no hacen nada en pantalla.
@@ -937,7 +937,7 @@ self-test general quedó 280/280 a las 00:46.
   también pasó el del cerebro, que fallaba antes.
 - Self-test general en base limpia: **280/280**.
 
-**Capturas**: `docs/061/antes-…` (2.4.0) y `docs/061/despues-…`, en claro y
+**Capturas**: capturas «antes» (2.4.0) y «despues» (no versionadas), en claro y
 oscuro, a 1440 y a 390.
 
 **Lo que salió mal**:
@@ -998,7 +998,7 @@ tamaños», en Ajustes, con un tema del negocio que cada quien pueda cambiar.
 
 **Tiempos reales**: self-test 280/280 a las 01:16 (24 oct).
 
-**Capturas** (`docs/062/`): la Bandeja con cada uno de los 8 temas
+**Capturas** (no versionadas): la Bandeja con cada uno de los 8 temas
 (`tema-…`), Papel, el tema propio, Inter grande compacta y 390 px.
 
 ## 2026-10-24 — 062, enmienda: la apariencia se guarda sola

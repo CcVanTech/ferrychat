@@ -1,5 +1,5 @@
 /**
- * Self-test E2E — 080: inventario y pedidos manuales.
+ * Self-test E2E — 080/082: inventario, pedidos manuales y vistas del cajón.
  * Guion y criterios de aceptación: tests/e2e/us-pedidos.md.
  *
  * Contra una instancia viva con `PEDIDOS=on`, `WA_MOCK_ENABLED=true` y
@@ -19,6 +19,8 @@
  *   8. Smoke de UI (Playwright): catálogo de la Bandeja, pedido manual para
  *      un contacto de Instagram sin teléfono y fallo/reintento de guardado.
  *      Para sembrar ese contacto, sigue la receta de Instagram simulado del guion.
+ *   9. Cajones 082: cantidades, selección, quitar/deshacer, avisos, móvil
+ *      y solo lectura.
  *
  * Uso:
  *   BASE_URL=http://localhost:3000 \
@@ -27,6 +29,8 @@
  *
  * `BASE_URL` también acepta el nombre histórico `APP_BASE_URL`. Para saltar el
  * smoke de UI (por ejemplo en un CI sin navegador): `E2E_SIN_UI=1`.
+ * `pnpm e2e pedidos --solo-cajones` ejecuta únicamente la cobertura UI 082
+ * con sus propias órdenes de prueba, sin el recorrido legado de Inventario.
  *
  * Sale con código 1 si algún check falla. No toca datos reales: todo lo que
  * crea lleva el sufijo de la corrida, y el guion no envía nada a WhatsApp real
@@ -34,6 +38,7 @@
  */
 import { createHmac } from "node:crypto";
 import { chromium } from "playwright";
+import { abrirCatalogo, recorridoCajones } from "./aux-pedidos-cajones.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -43,6 +48,7 @@ const BASE = (
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
 const PASSWORD = process.env.E2E_PASSWORD ?? "password-e2e-pedidos";
 const SIN_UI = /^(1|true|si|sí|yes)$/i.test((process.env.E2E_SIN_UI ?? "").trim());
+const SOLO_CAJONES = process.argv.slice(2).includes("--solo-cajones");
 
 const RUN = Date.now().toString(36).toUpperCase();
 const PN = `PN-PED-${RUN}`;
@@ -174,8 +180,7 @@ async function abrirNavegador() {
 }
 
 async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
-  await formulario.getByRole("button", { name: "Buscar en catálogo", exact: true }).click();
-  const catalogo = page.getByRole("dialog", { name: "Buscar en catálogo" });
+  const catalogo = await abrirCatalogo(page, formulario);
   await catalogo.getByRole("searchbox", { name: "Buscar artículo" }).fill(UI_SKU);
   await catalogo.getByRole("button", { name: `Agregar ${nombre}`, exact: true }).click();
   await catalogo.getByRole("button", { name: "Listo", exact: true }).click();
@@ -314,12 +319,12 @@ async function recorridoPedidoManual(page, nombreArticulo) {
   const preparado = (await detalle(id))?.order;
   ok("UI: el reintento guarda los mismos datos y prepara el pedido",
     preparado?.status === "preparando" && preparado.deliveryAddress === direccionNueva && preparado.note === notaNueva);
+  return id;
 }
 
-async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoId, deshacerId }) {
-  console.log("\n== Smoke de UI: el panel Pedidos crea un borrador y el detalle lo confirma ==");
-  browser = await abrirNavegador();
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+async function iniciarContextoUi(opciones = {}) {
+  browser ??= await abrirNavegador();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opciones });
   const req = ctx.request;
 
   let auth = await req.post(`${BASE}/api/auth/sign-in/email`, {
@@ -332,8 +337,14 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
       data: { email: EMAIL, password: PASSWORD, name: "Dueña Pedidos" },
     });
   }
-  if (!ok("UI: sesión iniciada", auth.ok(), `status=${auth.status()}`)) return;
+  if (!ok("UI: sesión iniciada", auth.ok(), `status=${auth.status()}`)) return null;
+  return ctx;
+}
 
+async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoId, deshacerId, contactId }) {
+  console.log("\n== Smoke de UI: el panel Pedidos crea un borrador y el detalle lo confirma ==");
+  const ctx = await iniciarContextoUi();
+  if (!ctx) return;
   const page = await ctx.newPage();
   const erroresDePagina = [];
   page.on("pageerror", (error) => erroresDePagina.push(String(error)));
@@ -409,8 +420,22 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
     (await page.locator(`button[data-detalle-id="${uiItemId}"]`).getByText("Stock bajo", { exact: true }).count()) > 0
   );
   await recorridoListadoInventario(page, uiItemName);
-  await recorridoPedidoManual(page, uiItemName);
+  const preparandoId = await recorridoPedidoManual(page, uiItemName);
   await recorridoMovimientos(page);
+  const ctxCajones = await browser.newContext({
+    viewport: { width: 1440, height: 900 }, storageState: await ctx.storageState(),
+    serviceWorkers: "block",
+  });
+  try {
+    const paginaCajones = await ctxCajones.newPage();
+    paginaCajones.on("pageerror", (error) => erroresDePagina.push(String(error)));
+    await recorridoCajones({
+      page: paginaCajones, base: BASE, run: RUN, api, detalle, ok, contacto: CONTACT_NAME, contactId,
+      soloLectura: { confirmado: uiOrderId, preparando: preparandoId, entregado: entregadoId, cancelado: canceladoId },
+    });
+  } finally {
+    await ctxCajones.close();
+  }
   await recorridoRecuperacion(page, { itemId, entregadoId, canceladoId, deshacerId });
   ok("UI: sin errores de JavaScript en todo el smoke", erroresDePagina.length === 0, erroresDePagina.join(" | "));
 }
@@ -653,8 +678,15 @@ async function recorridoListadoInventario(page, nombre) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Tarjetas", exact: true, pressed: true }).waitFor({ timeout: 20000 });
   ok("UI: la vista Tarjetas persiste tras recargar", true);
-  await page.getByRole("button", { name: "Lista", exact: true }).click();
-  await buscador.fill(nombre.toLowerCase());
+  // Inventario abre en Tarjetas por defecto: tras recargar, «Tarjetas pulsado» ya es cierto en el HTML
+  // del servidor, antes de hidratar. Un clic o un `fill` previos a la hidratación se pierden, así que se
+  // repite hasta que la vista Lista queda activa y el filtro aplicado; la aserción final no cambia.
+  const botonLista = page.getByRole("button", { name: "Lista", exact: true });
+  for (let intento = 0; intento < 6; intento += 1) {
+    await botonLista.click();
+    await buscador.fill(nombre.toLowerCase());
+    if (await unArticulo.waitFor({ timeout: 2500 }).then(() => true, () => false)) break;
+  }
   await unArticulo.waitFor({ timeout: 5000 });
 
   await page.getByRole("button", { name: "Tabla", exact: true }).click();
@@ -746,7 +778,8 @@ async function recorridoListadoInventario(page, nombre) {
 }
 
 async function main() {
-  console.log(`== 080 · Pedidos e inventario — ${BASE} ==`);
+  if (SOLO_CAJONES && SIN_UI) morir("--solo-cajones necesita navegador y no admite --sin-ui.");
+  console.log(`== ${SOLO_CAJONES ? "082 · Solo cajones" : "080/082 · Pedidos e inventario"} — ${BASE} ==`);
 
   const sesion = await entrar();
   if (!sesion.res.ok) {
@@ -827,6 +860,31 @@ async function main() {
   });
   ok("conversación creada desde el wa-mock", !!conv);
   if (!conv) morir("No apareció la conversación: el webhook del wa-mock no la procesó.");
+  if (SOLO_CAJONES) {
+    // El cancelado devuelve la unidad. Después se reservan las otras tres.
+    const soloLectura = {};
+    for (const estado of ["cancelado", "entregado", "preparando", "confirmado"]) {
+      const borrador = await crearBorrador({ contactId: conv.contact.id, conversationId: conv.id, itemId, quantity: 1 });
+      const id = borrador.json?.order?.id;
+      if (!borrador.res.ok || !id) throw new Error(`Preparar ${estado}: ${borrador.texto}`);
+      const confirmacion = await api(`/api/orders/${id}/confirm`, { method: "POST" });
+      if (!confirmacion.res.ok) throw new Error(`Confirmar fixture ${estado}: ${confirmacion.texto}`);
+      const pasos = { cancelado: ["cancelado"], entregado: ["preparando", "entregado"], preparando: ["preparando"], confirmado: [] };
+      for (const status of pasos[estado]) {
+        const cambio = await api(`/api/orders/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+        if (!cambio.res.ok) throw new Error(`Preparar ${estado}: ${cambio.texto}`);
+      }
+      soloLectura[estado] = id;
+    }
+    const ctx = await iniciarContextoUi({ serviceWorkers: "block" });
+    if (!ctx) return;
+    const page = await ctx.newPage();
+    const errores = [];
+    page.on("pageerror", (error) => errores.push(String(error)));
+    await recorridoCajones({ page, base: BASE, run: RUN, api, detalle, ok, contacto: CONTACT_NAME, contactId: conv.contact.id, soloLectura });
+    ok("082: sin errores de JavaScript", errores.length === 0, errores.join(" | "));
+    return;
+  }
 
   console.log("\n== Pedido 1: borrador, confirmación, preparación y entrega ==");
   const borrador = await crearBorrador({
@@ -1090,7 +1148,7 @@ async function main() {
   if (!SIN_UI && uiItemId) {
     await smokeDeUi({
       uiItemId, uiItemName: `Artículo UI ${RUN}`, itemId,
-      entregadoId: orderId, canceladoId: terceroId, deshacerId: cuartoId,
+      entregadoId: orderId, canceladoId: terceroId, deshacerId: cuartoId, contactId: conv.contact.id,
     });
   } else {
     console.log("\n== Smoke de UI omitido (E2E_SIN_UI=1 o sin artículo) ==");

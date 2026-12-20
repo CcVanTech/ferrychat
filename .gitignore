@@ -47,3 +47,13 @@ scratch/
 
 # Copias del cliente anterior antes de cambiar (scripts/cambiar-cliente.mjs)
 docs/clientes/.backups/
+
+# Material de revisión visual: capturas de verificación y maquetas HTML no se
+# versionan (solo texto: specs, ADR, bitácoras, contratos). Guárdalas en local en
+# docs/evidencia/. Se versiona a propósito docs/screenshots/ (las enlaza el README).
+docs/evidencia/
+docs/design/*.html
+docs/bitacora-*/
+docs/0[0-9][0-9]/**/*.png
+/capturas*/
+/docs/ferrychat-logos.html

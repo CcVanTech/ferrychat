@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, SlidersHorizontal, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { StatusChip, type TonoStatus } from "@/components/ui/status-chip";
+import { Chip, type TonoChip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -61,14 +61,14 @@ const ETIQUETA_ESTADO: Record<EstadoDeStock, string> = {
 const RANGO_ESTADO: Record<EstadoDeStock, number> = { agotado: 0, bajo: 1, normal: 2 };
 
 /** «Disponible» va en azul info; bajo en ámbar y agotado en rojo. */
-const TONO_STOCK: Record<EstadoDeStock, TonoStatus> = {
+const TONO_STOCK: Record<EstadoDeStock, TonoChip> = {
   normal: "info",
   bajo: "warning",
   agotado: "danger",
 };
 
 function BadgeStock({ estado }: { estado: EstadoDeStock }) {
-  return <StatusChip tono={TONO_STOCK[estado]}>{ETIQUETA_ESTADO[estado]}</StatusChip>;
+  return <Chip tono={TONO_STOCK[estado]}>{ETIQUETA_ESTADO[estado]}</Chip>;
 }
 
 type Pestana = "articulos" | "movimientos" | "categorias";
@@ -556,7 +556,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 {i.stock} <span className="text-xs font-semibold text-text-3">/ mín. {i.minimumStock}</span>
               </span>
               <BadgeStock estado={estadoDeStock(i)} />
-              {!i.active && <StatusChip tono="neutral">Inactivo</StatusChip>}
+              {!i.active && <Chip tono="neutral">Inactivo</Chip>}
               <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
             </>
           )}
@@ -565,7 +565,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               <div className="relative">
                 <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} apariencia={i} tamano="lg" className={cn(!i.active && "opacity-60")} />
                 <span className="absolute bottom-2 left-2"><BadgeStock estado={estadoDeStock(i)} /></span>
-                {!i.active && <span className="absolute bottom-2 right-2"><StatusChip tono="neutral">Inactivo</StatusChip></span>}
+                {!i.active && <span className="absolute bottom-2 right-2"><Chip tono="neutral">Inactivo</Chip></span>}
               </div>
               <div className={cn("flex flex-1 flex-col gap-1 p-3", !i.active && "opacity-70")}>
                 <span className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-5 text-foreground">{i.name}</span>
@@ -603,7 +603,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       <CajonDetalle
         abierto={Boolean(selectedId) && pestana === "articulos"}
         kicker="Artículo"
-        titulo={seleccionado ? <>{seleccionado.name}{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <StatusChip tono="neutral">Inactivo</StatusChip>}</> : "Artículo"}
+        titulo={seleccionado ? <>{seleccionado.name}{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <Chip tono="neutral">Inactivo</Chip>}</> : "Artículo"}
         onCerrar={cerrar}
         retorno={retorno}
         sinRellenoVertical
@@ -616,7 +616,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             item={seleccionado}
             categorias={categoriasSelector}
             currency={currency}
-            insignias={<>{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <StatusChip tono="neutral">Inactivo</StatusChip>}</>}
+            insignias={<>{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <Chip tono="neutral">Inactivo</Chip>}</>}
             intencion={intencion?.id === seleccionado.id ? intencion.tipo : null}
             onIntencionAtendida={intencionAtendida}
             onCambio={load}

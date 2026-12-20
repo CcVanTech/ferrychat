@@ -13,6 +13,7 @@ import {
   ChevronRight,
   History,
   Inbox,
+  Package,
   Plus,
   Power,
   Route,
@@ -588,6 +589,12 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
       etiqueta: "Ver todos los pedidos",
       icono: <ClipboardList className="h-4 w-4 text-text-3" />,
       href: RUTA_TODOS_LOS_PEDIDOS,
+    });
+    accionesMenu.push({
+      clave: "gestionar-inventario",
+      etiqueta: "Gestionar inventario",
+      icono: <Package className="h-4 w-4 text-text-3" />,
+      href: "/inventory",
     });
   }
   // Pedido abierto en la pestaña Pedidos: su propio grupo, solo mientras vale.

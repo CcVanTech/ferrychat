@@ -1,17 +1,16 @@
 "use client";
 
 import { ChevronRight, Package } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
-import {
-  ETIQUETA_ESTADO, folioPedido, minipista, pedidosActuales, resumenPedidos, textoTotal, tipoDe,
-  type EstadoPedido,
-} from "@/lib/pedidos-ui";
-import { ChipEstadoPedido, EtiquetaTipo, MiniPistaPedido, type PedidoPanelDto } from "./panel-pedidos-partes";
+import { pedidosActuales, resumenPedidos } from "@/lib/pedidos-ui";
+import { ordenarConFijados } from "@/lib/pedidos-fijados";
+import { FilaPedidoCompacta } from "./fila-pedido-compacta";
+import { usePedidosFijados } from "./use-pedidos-fijados";
+import type { PedidoPanelDto } from "./panel-pedidos-partes";
 
 /**
  * Bloque «Pedidos actuales (N)» de la pestaña Detalles: una fila por pedido en
- * curso (folio, estado, total, minipista) y el resumen del contacto. Tocar una
+ * curso (folio, estado, total; 083: con fijado) y el resumen del contacto. Tocar una
  * fila abre ese pedido en la pestaña Pedidos; «Ver todos» abre la lista.
  */
 export function PedidosActuales({
@@ -22,6 +21,8 @@ export function PedidosActuales({
   onAbrir: (id: string) => void;
   onVerTodos: () => void;
 }) {
+  const { fijados, alternar } = usePedidosFijados();
+  const ahora = new Date();
   const actuales = pedidosActuales(pedidos);
   const resumen = resumenPedidos(pedidos, new Date(), (c, moneda) => formatMoneyCents(c, moneda) ?? "");
   return (
@@ -45,37 +46,15 @@ export function PedidosActuales({
       ) : actuales.length === 0 ? (
         <p className="text-xs text-text-2">Sin pedidos activos.</p>
       ) : (
-        <ul className="space-y-2">
-          {actuales.map((p) => {
-            const folio = folioPedido(p.id);
-            const total = textoTotal(p, (c) => formatMoneyCents(c, p.currency) ?? "");
-            return (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  onClick={() => onAbrir(p.id)}
-                  aria-label={`${folio}, ${ETIQUETA_ESTADO[p.status as EstadoPedido] ?? p.status}, ${total}, ${minipista(p.status).texto}. Abrir el pedido`}
-                  className={cn(
-                    "flex min-h-11 w-full items-center gap-2 rounded-2xl border bg-card px-3 py-2 text-left hover:bg-accent",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  )}
-                >
-                  <span className="min-w-0 flex-1 space-y-1.5">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-[9ch] truncate font-mono text-sm font-semibold text-foreground">{folio}</span>
-                      <ChipEstadoPedido status={p.status} />
-                      <span className="ml-auto shrink-0 whitespace-nowrap text-sm font-bold tabular-nums text-foreground">{total}</span>
-                    </span>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <EtiquetaTipo tipo={tipoDe(p)} />
-                      <MiniPistaPedido status={p.status} className="flex-1" />
-                    </span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-text-2" aria-hidden />
-                </button>
-              </li>
-            );
-          })}
+        <ul className="-mx-1 space-y-2">
+          {ordenarConFijados(actuales, fijados).map((p) => (
+            <li key={p.id}>
+              <FilaPedidoCompacta
+                pedido={p} ahora={ahora} fijado={fijados.includes(p.id)}
+                onAbrir={onAbrir} onAlternarFijado={alternar} variante="tarjeta"
+              />
+            </li>
+          ))}
         </ul>
       )}
       {cargado && resumen && <p className="mt-2 text-xs text-text-2">{resumen}</p>}
