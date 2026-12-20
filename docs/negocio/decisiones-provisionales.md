@@ -1,0 +1,29 @@
+# Decisiones provisionales — issue #14
+
+Reglas aplicables mientras se reciben respuestas de Christian. Revisar cada una al responder la pregunta correspondiente.
+
+## Reglas provisionales
+
+| ID | Regla | Tarea que la aplica | Pregunta del #14 | Quién la revisa | Qué cambia al responder | Estado |
+|---|---|---|---|---|---|---|
+| PROV-01 | Un pedido con abonos activos no puede volver a borrador. Cancelarlo sí se permite y muestra «Hay $X registrados; la devolución se hace por fuera»; no se devuelve automáticamente. | T2 | 5 | Carlos | Ajustar el diálogo y el comportamiento de cancelación/borrador según la respuesta. | Provisional |
+| PROV-02 | Anular un abono solo puede hacerlo el dueño o el administrador. | T2 | 10 | Carlos | Ajustar quién puede anular abonos según la decisión de permisos. | Provisional |
+| PROV-03 | La etiqueta no imprime la leyenda «cobrar al entregar». | T3 | 8 | Carlos | Cambiar la etiqueta según la respuesta sobre cómo y cuándo cobrar. | Provisional |
+| PROV-04 | El origen del cliente usa la lista cerrada Instagram, Facebook, TikTok, WhatsApp y Otro; se prellena con el canal y el anuncio cuando existen. | T1 | Decisión de Christian en el #14; sin pregunta | Carlos | Revisar la lista y el prellenado si se aclara o cambia la decisión. | Provisional |
+| PROV-05 | El agente de IA no cambia: queda como hoy. | Base común | 4 | Carlos | Cambiar solo si la respuesta define otro comportamiento para instalaciones existentes o nuevas. | Provisional |
+
+## Aplazado hasta que respondan
+
+| Tema | Pregunta | Qué NO se implementa por ahora |
+|---|---|---|
+| Recordatorio de cobro | 9 | No se implementan avisos al vendedor ni al cliente cuando vence. |
+| Códigos de descuento y columna Promo | 6 y 7 | No se implementan códigos, su columna ni reglas de uso, vigencia o cálculo tributario. |
+| Familias/subfamilias y Organización | 15 | No se implementa la clasificación por familias/subfamilias ni la pantalla Organización. |
+| Contadores «Por enviar»/«Entregados hoy» y Resultados nuevos | 15 | No se añaden contadores ni cambios de métricas de Resultados dependientes de la respuesta. |
+| Cédula/RUC y exportar contactos | 3, 10, 11 | No se añaden cédula/RUC ni exportación de contactos. |
+| Permisos del Miembro | 10 | No se amplían ni configuran permisos del Miembro. |
+| Laboratorio de segmentos | 1, 2, 12, 13, 14 | No se implementan segmentos, mensajes masivos ni su envío simulado o real. |
+
+## Cómo se marca en el código
+
+Cada lugar que aplique una regla provisional lleva el comentario `// PROVISIONAL PROV-xx`, para encontrarlo con grep y revisarlo al recibir respuesta.
