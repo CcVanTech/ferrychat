@@ -29,8 +29,8 @@ export function useDireccionesContacto(contactId: string | null, activo = true) 
     }).catch(() => null);
     if (!r?.ok) return null;
     const { address } = await r.json() as { address: DireccionGuardada };
-    // Si era la primera, el servidor la marcó principal; el resto de la lista no cambia.
-    setLista((prev) => [...(prev ?? []), address]);
+    // 201 si se creó; 200 si ya existía una igual (alta idempotente): no se duplica en la lista.
+    setLista((prev) => (prev?.some((d) => d.id === address.id) ? prev : [...(prev ?? []), address]));
     return address;
   }, [contactId]);
 

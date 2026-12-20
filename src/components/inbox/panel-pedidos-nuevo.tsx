@@ -155,12 +155,14 @@ export function PanelPedidosNuevo({
     setGuardando(true); setMensaje("");
     // «Guardar para próximos pedidos»: la dirección se guarda primero; sin la casilla va solo al pedido.
     let idGuardada = tipo === "domicilio" && !nueva ? direccionId : null;
+    let dirGuardada = false;
     if (tipo === "domicilio" && nueva?.guardar) {
       const guardada = await direcciones.crear(nueva);
       if (!guardada) { setGuardando(false); setMensaje("No se pudo guardar la dirección. Revisa los datos y vuelve a intentar."); return; }
       idGuardada = guardada.id;
       // Si el pedido falla después, un reintento no vuelve a guardar la misma dirección.
       setDireccion(textoEfectivoDeDireccion({ direccion, nueva })); setDireccionId(guardada.id); setNueva(null);
+      dirGuardada = true;
     }
     const r = await fetch("/api/orders", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -176,9 +178,10 @@ export function PanelPedidosNuevo({
     setGuardando(false);
     if (!r?.ok) {
       const { code } = await leerError(r);
-      setMensaje(code === "sandbox_violation"
+      setMensaje((code === "sandbox_violation"
         ? "Las conversaciones de prueba no crean pedidos."
-        : "No se pudo crear el borrador. Revisa el catálogo y vuelve a intentar.");
+        : "No se pudo crear el borrador. Revisa el catálogo y vuelve a intentar.")
+        + (dirGuardada ? " La dirección nueva sí quedó guardada en el cliente." : ""));
       return;
     }
     const data = await r.json() as { order: { id: string } };
@@ -238,7 +241,7 @@ export function PanelPedidosNuevo({
           <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
           <ControlTipoEntrega valor={tipo} onCambio={setTipo} />
         </div>
-        <SelectorFechaEntrega id="nuevo-entrega" fecha={fecha} onCambio={setFecha} deshabilitado={guardando}
+        <SelectorFechaEntrega fecha={fecha} onCambio={setFecha} deshabilitado={guardando}
           rotulo={tipo === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"} />
         {tipo === "domicilio" && (
           <SelectorDireccionEntrega id="nuevo-entrega" direcciones={direcciones.lista} direccion={direccion} direccionId={direccionId}

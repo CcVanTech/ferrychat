@@ -3,6 +3,7 @@
 import { Ban, Check, CheckCheck, FileText, Package, Store, Truck, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Chip } from "@/components/ui/chip";
+import { GrupoOpciones } from "@/components/ui/grupo-opciones";
 import { cn } from "@/lib/utils";
 import {
   ETIQUETA_ESTADO, ETIQUETA_TIPO, ETIQUETA_TIPO_CORTA, TONO_ESTADO, esEstado, minipista,
@@ -92,38 +93,33 @@ export function MiniPistaPedido({ status, className, conEtiqueta = false }: { st
 }
 
 /**
- * Control segmentado «Retiro | A domicilio» (radiogroup). Los nombres
+ * Control segmentado «Retiro | A domicilio» (radiogroup con tabulación móvil:
+ * Tab entra en la opción marcada y las flechas cambian). Los nombres
  * accesibles y el `title` llevan el texto completo.
  */
 export function ControlTipoEntrega({
   valor, onCambio, deshabilitado,
 }: { valor: TipoEntrega; onCambio: (t: TipoEntrega) => void; deshabilitado?: boolean }) {
   return (
-    <div role="radiogroup" aria-label="Tipo de entrega" className="inline-flex rounded-full border border-input bg-background p-0.5">
-      {(["retiro", "domicilio"] as const).map((t) => {
-        const marcado = valor === t;
-        return (
-          <button
-            key={t}
-            type="button"
-            role="radio"
-            aria-checked={marcado}
-            aria-label={ETIQUETA_TIPO[t]}
-            title={ETIQUETA_TIPO[t]}
-            disabled={deshabilitado}
-            onClick={() => { if (!marcado) onCambio(t); }}
-            className={cn(
-              AREA_44,
-              "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-              marcado ? "bg-primary text-primary-foreground" : "text-text-2 hover:bg-accent"
-            )}
-          >
-            <IconoTipo tipo={t} className={marcado ? "text-primary-foreground" : undefined} />
-            {ETIQUETA_TIPO_CORTA[t]}
-          </button>
-        );
-      })}
-    </div>
+    <GrupoOpciones
+      opciones={["retiro", "domicilio"] as const} valor={valor} onCambio={(t) => { if (t !== valor) onCambio(t); }}
+      etiqueta="Tipo de entrega" deshabilitado={deshabilitado} className="inline-flex rounded-full border border-input bg-background p-0.5"
+      renderOpcion={(t, props, marcado) => (
+        <button
+          {...props}
+          aria-label={ETIQUETA_TIPO[t]}
+          title={ETIQUETA_TIPO[t]}
+          className={cn(
+            AREA_44,
+            "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+            marcado ? "bg-primary text-primary-foreground" : "text-text-2 hover:bg-accent"
+          )}
+        >
+          <IconoTipo tipo={t} className={marcado ? "text-primary-foreground" : undefined} />
+          {ETIQUETA_TIPO_CORTA[t]}
+        </button>
+      )}
+    />
   );
 }
 
