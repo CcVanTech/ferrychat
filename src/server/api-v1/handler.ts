@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { apiError } from "@/lib/api";
+import { registrarErrorSeguro, respuestaInterna } from "@/lib/log-seguro";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
@@ -179,8 +180,8 @@ export function withApiKey<Args extends unknown[]>(
     try {
       auth = await autenticarLlave(req, requerido);
     } catch (err) {
-      console.error("[api-v1] error al autenticar:", err);
-      return apiError(500, "internal", "Error interno");
+      const id = registrarErrorSeguro("[api-v1] error al autenticar", err);
+      return respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
     }
     if (auth instanceof Response) return auth;
     const { ctx, llave } = auth;
@@ -196,8 +197,8 @@ export function withApiKey<Args extends unknown[]>(
     try {
       res = await handler(ctx, ...args);
     } catch (err) {
-      console.error("[api-v1] error no controlado:", err);
-      res = apiError(500, "internal", "Error interno");
+      const id = registrarErrorSeguro("[api-v1] error no controlado", err);
+      res = respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
     }
     await registrarUso(llave);
     console.info(`[api-v1] ${req.method} ${new URL(req.url).pathname} ${llave.prefix}… → ${res.status}`);
