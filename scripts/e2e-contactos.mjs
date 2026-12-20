@@ -163,15 +163,48 @@ async function humoUi({ contactId, nombre }) {
     ok("UI: la ficha muestra la sección «Direcciones»", true);
     ok("UI: la principal está marcada", (await page.getByText("Principal", { exact: true }).count()) >= 1);
 
+    // P1 — un error del servidor al guardar se ve DENTRO del diálogo, sin cerrarlo.
+    const rutaDirecciones = new RegExp(`${BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/contacts/[^/]+/addresses$`);
+    await page.route(rutaDirecciones, (route) => {
+      if (route.request().method() === "POST") {
+        void route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: { code: "invalid_body", message: "La calle y número son obligatorios" } }) });
+      } else void route.continue();
+    });
+    await page.getByRole("button", { name: "Agregar", exact: true }).first().click();
+    let dialogo = page.getByRole("dialog", { name: "Nueva dirección" });
+    await dialogo.getByLabel("Calle y número").fill("Calle con error");
+    await dialogo.getByRole("button", { name: "Guardar", exact: true }).click();
+    const errorVisible = await dialogo.getByText("La calle y número son obligatorios", { exact: true })
+      .waitFor({ timeout: 5000 }).then(() => true, () => false);
+    const sigueAbierto = await dialogo.isVisible().catch(() => false);
+    ok("UI: un 422 al guardar se ve dentro del diálogo y no lo cierra", errorVisible && sigueAbierto);
+    await page.unroute(rutaDirecciones);
+    await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
+
     // Crear una dirección desde la ficha.
     await page.getByRole("button", { name: "Agregar", exact: true }).first().click();
-    const dialogo = page.getByRole("dialog", { name: "Nueva dirección" });
+    dialogo = page.getByRole("dialog", { name: "Nueva dirección" });
     await dialogo.getByLabel("Calle y número").fill(`Calle nueva ${RUN}`);
     await dialogo.getByRole("button", { name: "Guardar", exact: true }).click();
     await dialogo.waitFor({ state: "hidden" }).catch(() => {});
     const aparece = await page.getByText(`Calle nueva ${RUN}`, { exact: false }).first()
       .waitFor({ timeout: 5000 }).then(() => true, () => false);
     ok("UI: la dirección recién creada aparece en la ficha", aparece);
+
+    // P2 — eliminar la principal pide elegir otra antes (y no borra si la marca falla).
+    await page.getByRole("button", { name: "Eliminar Casa", exact: true }).click();
+    const dialogoBorrar = page.getByRole("alertdialog", { name: "Eliminar dirección" });
+    const pideElegir = await dialogoBorrar.getByText("Nueva dirección principal", { exact: true })
+      .waitFor({ timeout: 5000 }).then(() => true, () => false);
+    const botonDeshabilitado = await dialogoBorrar.getByRole("button", { name: "Marcar y eliminar", exact: true }).isDisabled();
+    ok("UI: borrar la principal pide elegir la nueva y no borra sin elegir", pideElegir && botonDeshabilitado);
+    await dialogoBorrar.getByRole("radio", { name: "Oficina" }).check();
+    await dialogoBorrar.getByRole("button", { name: "Marcar y eliminar", exact: true }).click();
+    await dialogoBorrar.waitFor({ state: "hidden" }).catch(() => {});
+    const casaFuera = await page.getByText("Casa", { exact: true }).first()
+      .waitFor({ timeout: 5000 }).then(() => false, () => true);
+    ok("UI: la principal se eliminó y «Oficina» queda marcada", casaFuera
+      && (await page.locator("li").filter({ hasText: "Oficina" }).first().getByText("Principal", { exact: true }).count()) === 1);
   } catch (error) {
     ok("UI: el recorrido del directorio y la ficha se completa", false, error instanceof Error ? error.message : error);
   } finally {

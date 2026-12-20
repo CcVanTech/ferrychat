@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ciudadDirectorio, datosDirectorio, etiquetaOrigen, pedidosDirectorio,
+  ciudadDirectorio, columnasDirectorio, datosDirectorio, etiquetaOrigen, pedidosDirectorio,
 } from "@/lib/contacto-directorio";
 
 describe("091 etiquetas de origen del directorio", () => {
@@ -59,5 +59,31 @@ describe("091 resumen de una fila del directorio", () => {
       origen: "—",
       pedidos: "0",
     });
+  });
+});
+
+describe("091 columnas visibles del directorio (omite los vacíos)", () => {
+  it("teléfono y pedidos van siempre; ciudad y origen solo con dato", () => {
+    expect(columnasDirectorio({ phone: null, ciudad: null, origin: null, pedidos: 0 }))
+      .toEqual([
+        { etiqueta: "Teléfono", valor: "Sin teléfono" },
+        { etiqueta: "Pedidos", valor: "0" },
+      ]);
+  });
+  it("con ciudad y origen se añaden en orden (teléfono, ciudad, origen, pedidos)", () => {
+    expect(columnasDirectorio({ phone: "5215512345678", ciudad: "Guayaquil", origin: "instagram", pedidos: 4 }))
+      .toEqual([
+        { etiqueta: "Teléfono", valor: "+5215512345678" },
+        { etiqueta: "Ciudad", valor: "Guayaquil" },
+        { etiqueta: "Origen", valor: "Instagram" },
+        { etiqueta: "Pedidos", valor: "4" },
+      ]);
+  });
+  it("origen desconocido o ciudad en blanco no se pintan", () => {
+    expect(columnasDirectorio({ phone: "521", ciudad: "  ", origin: "myspace", pedidos: 0 }))
+      .toEqual([
+        { etiqueta: "Teléfono", valor: "+521" },
+        { etiqueta: "Pedidos", valor: "0" },
+      ]);
   });
 });
