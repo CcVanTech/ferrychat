@@ -52,6 +52,7 @@ const SUITES = {
   "contactos-directorio": "Directorio de contactos (091): ciudad, origen, pedidos, aislamiento, sin teléfono y sin N+1",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
   cobro: "Cobro: abonos, idempotencia, saldos, permisos y concurrencia",
+  envios: "Envíos y etiquetas (092): estado de envío independiente, todo o nada, aislamiento y ajustes de Empresa/Impresión",
 };
 
 const argv = process.argv.slice(2);
@@ -1756,8 +1757,9 @@ const ejecutar = {
   orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias,
   imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema,
   reposicion: suiteReposicion, entrega: suiteEntrega, "contactos-directorio": suiteContactosDirectorio,
-  panel: () => suiteVitest(["--exclude", "tests/postgres/cobro.test.ts"], "panel"),
+  panel: () => suiteVitest(["--exclude", "tests/postgres/cobro.test.ts", "--exclude", "tests/postgres/envios.test.ts"], "panel"),
   cobro: () => suiteVitest(["tests/postgres/cobro.test.ts"], "cobro"),
+  envios: () => suiteVitest(["tests/postgres/envios.test.ts"], "envios"),
 };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
