@@ -96,3 +96,30 @@ export function resumenDeEntrega(e: {
   if (e.tipo === "domicilio" && e.alias) partes.push(e.alias);
   return partes.join(" · ");
 }
+
+// ---------- dirección nueva escrita en el pedido ----------
+
+/** Formulario de «+ Nueva dirección». `guardar` = «Guardar para próximos pedidos». */
+export type NuevaDireccion = {
+  label: string; street: string; city: string; sector: string; reference: string; guardar: boolean;
+};
+
+export const NUEVA_DIRECCION_VACIA: NuevaDireccion = {
+  label: "", street: "", city: "", sector: "", reference: "", guardar: false,
+};
+
+/** Solo la calle y número es obligatoria; sin ella no se usa ni se guarda una dirección parcial. */
+export const nuevaDireccionValida = (n: Pick<NuevaDireccion, "street">): boolean => n.street.trim().length > 0;
+
+/** Una línea para listas y resúmenes («Centro, Guayaquil, junto a la farmacia»). */
+export function lineaDeDireccion(d: CamposDireccion): string {
+  return textoDeDireccion(d).replace(/\n/g, ", ");
+}
+
+/**
+ * Qué texto de dirección tiene el pedido: el de la dirección nueva (si se está
+ * escribiendo una) o el elegido/actual. Es lo que decide si el domicilio es válido.
+ */
+export function textoEfectivoDeDireccion(e: { direccion: string; nueva: NuevaDireccion | null }): string {
+  return e.nueva ? textoDeDireccion(e.nueva) : e.direccion.trim();
+}

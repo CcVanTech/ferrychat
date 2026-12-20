@@ -19,7 +19,8 @@ function almacenFalso(inicial: Record<string, string> = {}) {
 const DATOS = {
   actualizadoServidor: "2026-01-01T10:00:00.000Z",
   lineas: [{ inventoryItemId: "it_1", quantity: 3 }],
-  deliveryType: "domicilio" as const, direccion: "Calle 1", nota: "Tocar timbre",
+  deliveryType: "domicilio" as const, direccion: "Calle 1", fecha: "2026-12-24" as string | null,
+  direccionId: "cad_1" as string | null, nota: "Tocar timbre",
 };
 const AHORA = 1_800_000_000_000;
 
@@ -29,7 +30,7 @@ describe("copia local del borrador de pedido", () => {
     expect(guardarBorradorPedido(a, "ord_1", DATOS, AHORA)).toBe(true);
     expect(a.datos.has("ferrychat:pedido-borrador:ord_1")).toBe(true);
     const leido = leerBorradorPedido(a, "ord_1", AHORA + 1000);
-    expect(leido).toMatchObject({ version: 1, guardadoEn: AHORA, ...DATOS });
+    expect(leido).toMatchObject({ version: 2, guardadoEn: AHORA, ...DATOS });
     expect(leerBorradorPedido(a, "ord_2", AHORA)).toBeNull();
   });
 
@@ -72,6 +73,30 @@ describe("copia local del borrador de pedido", () => {
     guardarBorradorPedido(a, "ord_2", DATOS, AHORA);
     limpiarBorradoresPedido(a);
     expect([...a.datos.keys()]).toEqual(["otra"]);
+  });
+
+  it("087: la fecha y la dirección elegida viajan en la copia", () => {
+    const a = almacenFalso();
+    guardarBorradorPedido(a, "ord_1", { ...DATOS, fecha: "2027-01-02", direccionId: "cad_9" }, AHORA);
+    expect(leerBorradorPedido(a, "ord_1", AHORA)).toMatchObject({ fecha: "2027-01-02", direccionId: "cad_9" });
+    guardarBorradorPedido(a, "ord_2", { ...DATOS, fecha: null, direccionId: null }, AHORA);
+    expect(leerBorradorPedido(a, "ord_2", AHORA)).toMatchObject({ fecha: null, direccionId: null });
+  });
+
+  it("087: una copia de la versión 1 (sin fecha ni dirección elegida) se sigue leyendo", () => {
+    const { fecha: _f, direccionId: _d, ...v1 } = DATOS;
+    const a = almacenFalso({ [claveBorradorPedido("ord_1")]: JSON.stringify({ version: 1, guardadoEn: AHORA, ...v1 }) });
+    expect(leerBorradorPedido(a, "ord_1", AHORA + 1)).toMatchObject({ version: 1, direccion: "Calle 1", fecha: null, direccionId: null });
+  });
+
+  it("087: al escribir siempre se usa la versión 2", () => {
+    const a = almacenFalso();
+    guardarBorradorPedido(a, "ord_1", DATOS, AHORA);
+    expect(JSON.parse(a.datos.get(claveBorradorPedido("ord_1"))!).version).toBe(2);
+  });
+
+  it("087: una fecha rota en la copia se descarta sin invalidar el resto", () => {
+    expect(normalizarBorradorPedido({ ...DATOS, version: 2, guardadoEn: AHORA, fecha: "2026-02-30" })).toMatchObject({ fecha: null, direccion: "Calle 1" });
   });
 
   it("normalizar rechaza tipos incorrectos", () => {
