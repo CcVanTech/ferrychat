@@ -27,6 +27,19 @@ const vistas = (cajon) => {
 };
 const agregar = (cajon) => boton(cajon, /^(?:Agregar(?: artículos)?|Buscar en catálogo(?: y agregar artículos)?)$/);
 
+/**
+ * El aviso flotante de «clientes esperando» puede aparecer en cualquier momento y
+ * tapar el pie del cajón («Crear borrador»). Si está, se cierra antes de pulsar;
+ * no se cambia la app para esto.
+ */
+export async function cerrarAvisoEsperando(page) {
+  const aviso = page.getByRole("alertdialog");
+  if (await aviso.isVisible().catch(() => false)) {
+    await aviso.getByRole("button", { name: "Cerrar el aviso" }).click();
+    await aviso.waitFor({ state: "hidden" }).catch(() => {});
+  }
+}
+
 export async function abrirCatalogo(page, cajon) {
   await agregar(cajon).click();
   const catalogo = page.getByRole("dialog", { name: "Buscar en catálogo", exact: true });
