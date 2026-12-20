@@ -123,3 +123,54 @@ export function lineaDeDireccion(d: CamposDireccion): string {
 export function textoEfectivoDeDireccion(e: { direccion: string; nueva: NuevaDireccion | null }): string {
   return e.nueva ? textoDeDireccion(e.nueva) : e.direccion.trim();
 }
+
+/**
+ * Clave para reconocer «la misma dirección»: calle, ciudad, sector y referencia
+ * sin distinguir mayúsculas ni espacios sobrantes (el alias no cuenta). Sirve
+ * para que reintentar el alta no cree una copia.
+ */
+export function claveDeDireccion(d: { street: string; city?: string | null; sector?: string | null; reference?: string | null }): string {
+  const norma = (v: string | null | undefined) => (v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  return [d.street, d.city, d.sector, d.reference].map(norma).join("\u001f");
+}
+
+// ---------- elección de dirección en un pedido existente ----------
+
+/**
+ * Lo que la persona eligió en la sección Entrega. `direccionId` es SOLO una
+ * elección explícita de una dirección guardada (null = conserva la copia que ya
+ * tiene el pedido): nunca se infiere comparando ids con la lista viva del cliente.
+ */
+export type EleccionDireccion = {
+  /** Texto de dirección que tiene guardado el pedido (su copia); null en un pedido nuevo. */
+  copiaPedido: string | null;
+  /** Texto que quedaría: la copia, el de la guardada elegida o el de la dirección nueva. */
+  textoEfectivo: string;
+  direccionId: string | null;
+  nueva: NuevaDireccion | null;
+};
+
+/** ¿Cambia algo de la dirección respecto de lo que el pedido ya tiene? */
+export const direccionCambio = (e: EleccionDireccion): boolean =>
+  e.nueva !== null || e.direccionId !== null || (e.copiaPedido ?? "") !== e.textoEfectivo;
+
+/**
+ * La parte de la dirección del PATCH. Una guardada elegida va por id (el servidor
+ * copia su texto de ese momento, incluso si es el mismo id de antes); si no, el
+ * texto. `idNueva` = la dirección nueva que ya se guardó «para próximos pedidos».
+ */
+export function fragmentoDeDireccion(
+  e: EleccionDireccion, idNueva?: string | null
+): { deliveryAddressId: string } | { deliveryAddress: string | null } | Record<string, never> {
+  if (!direccionCambio(e)) return {};
+  const id = idNueva ?? (e.nueva ? null : e.direccionId);
+  return id ? { deliveryAddressId: id } : { deliveryAddress: e.textoEfectivo || null };
+}
+
+/** Qué opción de la lista aparece marcada: la copia del pedido, una guardada o ninguna (hay formulario). */
+export function opcionDireccionMarcada(e: Pick<EleccionDireccion, "direccionId" | "nueva" | "textoEfectivo">):
+  { tipo: "copia" } | { tipo: "guardada"; id: string } | { tipo: "formulario" } | { tipo: "ninguna" } {
+  if (e.nueva) return { tipo: "formulario" };
+  if (e.direccionId) return { tipo: "guardada", id: e.direccionId };
+  return e.textoEfectivo.trim() ? { tipo: "copia" } : { tipo: "ninguna" };
+}

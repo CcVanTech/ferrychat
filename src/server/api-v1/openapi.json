@@ -233,6 +233,21 @@
                     "type": "boolean",
                     "description": "Pausa o reanuda la IA para este contacto"
                   },
+                  "origin": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "instagram",
+                      "facebook",
+                      "tiktok",
+                      "whatsapp",
+                      "otro",
+                      null
+                    ],
+                    "description": "De dónde llegó el cliente (lista cerrada). null lo deja sin dato. Se prellena al crear el contacto por el canal o el anuncio; lo que se fija aquí manda."
+                  },
                   "ficha": {
                     "type": "object",
                     "additionalProperties": true

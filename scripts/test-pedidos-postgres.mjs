@@ -1381,6 +1381,8 @@ async function suiteEntrega() {
   const c1b = newId("contact");
   const c2 = newId("contact");
   const item = newId("inventoryItem");
+  /** El alta devuelve `{ direccion, creada }`; aquí interesa la dirección. */
+  const crear = async (...a) => (await direcciones.crearDireccion(...a))?.direccion ?? null;
 
   try {
     await db.insert(schema.organization).values([
@@ -1399,11 +1401,11 @@ async function suiteEntrega() {
     const lineas = [{ inventoryItemId: item, quantity: 1 }];
 
     // La primera dirección es principal; una segunda no lo es; marcar la segunda libera la primera.
-    const a1 = await direcciones.crearDireccion(org1, c1, { street: "Av. 9 de Octubre 123", label: "Casa", sector: "Centro", city: "Guayaquil", reference: "Portón azul" });
+    const a1 = await crear(org1, c1, { street: "Av. 9 de Octubre 123", label: "Casa", sector: "Centro", city: "Guayaquil", reference: "Portón azul" });
     assert.equal(a1.isPrimary, true);
-    const a2 = await direcciones.crearDireccion(org1, c1, { street: "Calle 10 y la 5ta", label: "Oficina" });
+    const a2 = await crear(org1, c1, { street: "Calle 10 y la 5ta", label: "Oficina" });
     assert.equal(a2.isPrimary, false);
-    const a3 = await direcciones.crearDireccion(org1, c1, { street: "Km 4 vía a la costa", isPrimary: true });
+    const a3 = await crear(org1, c1, { street: "Km 4 vía a la costa", isPrimary: true });
     assert.equal(a3.isPrimary, true);
     let lista = await direcciones.listarDirecciones(org1, c1);
     assert.equal(lista.filter((d) => d.isPrimary).length, 1);
@@ -1416,7 +1418,7 @@ async function suiteEntrega() {
     await Promise.allSettled([
       direcciones.editarDireccion(org1, c1, a2.id, { isPrimary: true }),
       direcciones.editarDireccion(org1, c1, a3.id, { isPrimary: true }),
-      direcciones.crearDireccion(org1, c1, { street: "Otra 1", isPrimary: true }),
+      crear(org1, c1, { street: "Otra 1", isPrimary: true }),
     ]);
     lista = await direcciones.listarDirecciones(org1, c1);
     assert.equal(lista.filter((d) => d.isPrimary).length, 1, "una sola principal tras marcas simultáneas");
@@ -1424,7 +1426,7 @@ async function suiteEntrega() {
 
     // Aislamiento: otra organización, u otro contacto, no ven ni tocan estas direcciones.
     assert.equal(await direcciones.listarDirecciones(org2, c1), null);
-    assert.equal(await direcciones.crearDireccion(org2, c1, { street: "Intrusa 1" }), null);
+    assert.equal(await crear(org2, c1, { street: "Intrusa 1" }), null);
     assert.equal(await direcciones.editarDireccion(org2, c1, a1.id, { street: "Hackeada" }), null);
     assert.equal(await direcciones.eliminarDireccion(org2, c1, a1.id), false);
     assert.equal(await direcciones.editarDireccion(org1, c1b, a1.id, { street: "Hackeada" }), null, "otro contacto de la misma organización");
@@ -1454,8 +1456,8 @@ async function suiteEntrega() {
     assert.equal(lista.filter((d) => d.isPrimary).length, 0, "no se promueve otra sola");
 
     // Una dirección de otro contacto u organización no sirve para el pedido.
-    const ajena = await direcciones.crearDireccion(org2, c2, { street: "Ajena 1" });
-    const otraDeLaOrg = await direcciones.crearDireccion(org1, c1b, { street: "De otro 1" });
+    const ajena = await crear(org2, c2, { street: "Ajena 1" });
+    const otraDeLaOrg = await crear(org1, c1b, { street: "De otro 1" });
     for (const addressId of [ajena.id, otraDeLaOrg.id, "cad_inexistente"]) {
       await assert.rejects(() => servicio.createDraftOrder({
         organizationId: org1, contactId: c1, currency: "USD", lines: lineas, deliveryType: "domicilio", deliveryAddressId: addressId,
@@ -1465,7 +1467,7 @@ async function suiteEntrega() {
     assert.deepEqual(r, { ok: false, reason: "invalid_address" });
 
     // Editar: elegir otra guardada copia su texto; fecha con evento; texto a mano suelta el vínculo.
-    const b1 = await direcciones.crearDireccion(org1, c1, { street: "Calle B 2", city: "Quito" });
+    const b1 = await crear(org1, c1, { street: "Calle B 2", city: "Quito" });
     let e = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryAddressId: b1.id } });
     assert.equal(e.ok && e.changed, true);
     ped = await leer(creado.id);
@@ -1505,8 +1507,66 @@ async function suiteEntrega() {
     // Fecha inválida: la frontera (Zod) la rechaza antes del servicio; la columna `date` también.
     await assert.rejects(() => pg`UPDATE customer_order SET delivery_date = '2026-02-30' WHERE id = ${creado.id}`);
 
+
+    // Alta idempotente (reintento): mismos datos normalizados → la misma fila, no otra.
+    const c4 = newId("contact");
+    await db.insert(schema.contact).values({ id: c4, organizationId: org1, waIdentity: `${org1}-4`, name: "Cliente 4" });
+    const primera = await direcciones.crearDireccion(org1, c4, { label: "Casa", street: "Av. Idempotente 1", city: "Quito", sector: "Norte", reference: "Esquina" });
+    const repetida = await direcciones.crearDireccion(org1, c4, { label: "Otro alias", street: "  av.  IDEMPOTENTE 1 ", city: "quito", sector: "NORTE", reference: "esquina" });
+    assert.equal(primera.creada, true);
+    assert.equal(repetida.creada, false);
+    assert.equal(repetida.direccion.id, primera.direccion.id);
+    assert.equal(repetida.direccion.label, "Casa", "la existente no cambia");
+    assert.equal((await direcciones.listarDirecciones(org1, c4)).length, 1);
+    // …y en paralelo: cinco altas idénticas simultáneas terminan en UNA fila.
+    const c5 = newId("contact");
+    await db.insert(schema.contact).values({ id: c5, organizationId: org1, waIdentity: `${org1}-5`, name: "Cliente 5" });
+    const rondas = await Promise.all(Array.from({ length: 5 }, () => direcciones.crearDireccion(org1, c5, { street: "Av. Paralela 9", city: "Cuenca" })));
+    assert.equal(rondas.filter((r) => r.creada).length, 1, "solo una alta crea");
+    assert.equal(new Set(rondas.map((r) => r.direccion.id)).size, 1);
+    assert.equal((await direcciones.listarDirecciones(org1, c5)).length, 1);
+    // Carrera de la principal: dos altas DISTINTAS y simultáneas sobre un contacto sin direcciones.
+    const c6 = newId("contact");
+    await db.insert(schema.contact).values({ id: c6, organizationId: org1, waIdentity: `${org1}-6`, name: "Cliente 6" });
+    const dos = await Promise.all([
+      direcciones.crearDireccion(org1, c6, { street: "Carrera A 1" }),
+      direcciones.crearDireccion(org1, c6, { street: "Carrera B 2" }),
+    ]); // Promise.all: si cualquiera lanza (p. ej. violación del índice único), la prueba falla
+    assert.ok(dos.every((r) => r.creada));
+    const tras = await direcciones.listarDirecciones(org1, c6);
+    assert.equal(tras.length, 2);
+    assert.equal(tras.filter((d) => d.isPrimary).length, 1, "exactamente una principal");
+
+    // Dirección borrada entre la lectura y la escritura: error tipado `invalid_address`, nunca un 500.
+    const frag = await crear(org1, c1, { street: "Efímera 1" });
+    await direcciones.eliminarDireccion(org1, c1, frag.id);
+    await assert.rejects(() => servicio.createDraftOrder({
+      organizationId: org1, contactId: c1, currency: "USD", lines: lineas, deliveryType: "domicilio", deliveryAddressId: frag.id,
+    }), (x) => x?.code === "invalid_address"); // borrada antes
+    const frag2 = await crear(org1, c1, { street: "Efímera 2" });
+    let creando;
+    await pg.begin(async (tx) => {
+      await tx`DELETE FROM contact_address WHERE id = ${frag2.id}`; // el borrado va a medias…
+      creando = servicio.createDraftOrder({
+        organizationId: org1, contactId: c1, currency: "USD", lines: lineas, deliveryType: "domicilio", deliveryAddressId: frag2.id,
+      }).then(() => "ok", (x) => x?.code ?? `error:${x?.message}`);
+      await new Promise((r) => setTimeout(r, 400)); // …mientras el pedido intenta leerla (espera el cierre del borrado)
+    });
+    const retenida = creando;
+    assert.equal(await retenida, "invalid_address", "borrada durante la escritura");
+    const e2 = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryAddressId: frag2.id } });
+    assert.deepEqual(e2, { ok: false, reason: "invalid_address" });
+    // Mezcla: pedidos y borrados simultáneos; cada resultado es éxito o `invalid_address`, jamás otro error.
+    const objetivos = await Promise.all(Array.from({ length: 8 }, (_, n) => crear(org1, c1, { street: `Carrera ${n} del borrado` })));
+    const resultados = await Promise.all(objetivos.flatMap((d) => [
+      servicio.createDraftOrder({ organizationId: org1, contactId: c1, currency: "USD", lines: lineas, deliveryType: "domicilio", deliveryAddressId: d.id })
+        .then(() => "ok", (x) => x?.code ?? `error:${x?.message}`),
+      direcciones.eliminarDireccion(org1, c1, d.id).then(() => "borrada"),
+    ]));
+    assert.ok(resultados.every((r) => ["ok", "borrada", "invalid_address"].includes(r)), `resultados inesperados: ${resultados}`);
+
     // Borrar el contacto se lleva sus direcciones por la cascada (con otro contacto sin pedidos).
-    await direcciones.crearDireccion(org1, c1b, { street: "Cascada 1" });
+    await crear(org1, c1b, { street: "Cascada 1" });
     await db.delete(schema.contact).where(eq(schema.contact.id, c1b));
     assert.equal((await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.contactId, c1b))).length, 0);
     // Origen del contacto: el prellenado solo escribe donde falta y nunca pisa uno fijado a mano.

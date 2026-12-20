@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { claveDeDireccion } from "@/lib/pedidos-entrega";
 
 /**
  * 087 — Direcciones de entrega de un contacto. Todo pasa por `scoped()` y por el
@@ -72,15 +73,23 @@ export async function listarDirecciones(organizationId: string, contactId: strin
   return filas.map(aDto);
 }
 
+/**
+ * Alta idempotente: si el contacto ya tiene una dirección con los mismos datos
+ * normalizados (`claveDeDireccion`), devuelve ESA (`creada: false`) en lugar de
+ * crear otra; así un reintento tras un corte no duplica. La reconocida no cambia
+ * (ni el alias ni la principal). La ruta responde 201 si se creó y 200 si ya existía.
+ */
 export async function crearDireccion(
   organizationId: string, contactId: string, datos: DireccionCrear
-): Promise<DireccionDto | null> {
+): Promise<{ direccion: DireccionDto; creada: boolean } | null> {
   return getDb().transaction(async (tx) => {
     if (!(await bloquearContacto(tx, organizationId, contactId))) return null;
-    const existentes = await tx.select({ id: schema.contactAddress.id, isPrimary: schema.contactAddress.isPrimary })
-      .from(schema.contactAddress).where(scoped(
-        schema.contactAddress.organizationId, organizationId, eq(schema.contactAddress.contactId, contactId)
-      ));
+    const existentes = await tx.select().from(schema.contactAddress).where(scoped(
+      schema.contactAddress.organizationId, organizationId, eq(schema.contactAddress.contactId, contactId)
+    ));
+    const clave = claveDeDireccion(datos);
+    const igual = existentes.find((d) => claveDeDireccion(d) === clave);
+    if (igual) return { direccion: aDto(igual), creada: false };
     const principal = existentes.length === 0 || datos.isPrimary === true;
     if (principal && existentes.some((d) => d.isPrimary)) {
       await tx.update(schema.contactAddress).set({ isPrimary: false, updatedAt: new Date() }).where(scoped(
@@ -93,7 +102,7 @@ export async function crearDireccion(
       label: datos.label ?? null, street: datos.street, city: datos.city ?? null,
       sector: datos.sector ?? null, reference: datos.reference ?? null, isPrimary: principal,
     }).returning();
-    return aDto(fila!);
+    return { direccion: aDto(fila!), creada: true };
   });
 }
 
