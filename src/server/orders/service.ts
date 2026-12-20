@@ -9,7 +9,8 @@ import { tieneHistorial } from "@/server/orders/articulo-historial";
 import { descartarFotoDeArticulo } from "@/server/orders/imagen";
 import { aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { claveSku } from "@/lib/inventario-csv";
-import { DireccionRequeridaError, PedidoEnPruebaError } from "@/server/orders/errores";
+import { DireccionGuardadaInvalidaError, DireccionRequeridaError, PedidoEnPruebaError } from "@/server/orders/errores";
+import { direccionParaCopiar } from "@/server/orders/entrega";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -149,6 +150,8 @@ export async function confirmOrder(input: {
 export async function createDraftOrder(input: {
   organizationId: string; contactId: string; conversationId?: string;
   currency: string; deliveryAddress?: string;
+  /** 087 — `AAAA-MM-DD`; con retiro es la fecha de retiro. */
+  deliveryDate?: string; deliveryAddressId?: string;
   deliveryType?: "retiro" | "domicilio"; note?: string;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
 }): Promise<{ id: string } | null> {
@@ -178,6 +181,8 @@ export async function createDraftOrder(input: {
 async function crearBorradorDePedido(input: {
   organizationId: string; contactId: string; conversationId?: string;
   currency: string; deliveryAddress?: string;
+  /** 087 — `AAAA-MM-DD`; con retiro es la fecha de retiro. */
+  deliveryDate?: string; deliveryAddressId?: string;
   deliveryType?: "retiro" | "domicilio"; note?: string;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
 }): Promise<{ id: string } | null> {
@@ -204,8 +209,13 @@ async function crearBorradorDePedido(input: {
       inArray(schema.inventoryItem.id, ids)
     )).orderBy(ordenDeArticulos()).for("key share");
     if (items.length !== ids.length || items.some((item) => !item.active)) return null;
+    // 087 — Una dirección guardada se COPIA como texto; el id queda solo como dato de origen.
+    const guardada = input.deliveryAddressId
+      ? await direccionParaCopiar(tx, input.organizationId, input.contactId, input.deliveryAddressId)
+      : null;
+    if (input.deliveryAddressId && !guardada) throw new DireccionGuardadaInvalidaError();
     // Sin tipo explícito, una dirección implica domicilio (compatibilidad con clientes previos).
-    const direccion = input.deliveryAddress?.trim() || null;
+    const direccion = guardada?.texto || input.deliveryAddress?.trim() || null;
     const deliveryType = input.deliveryType ?? (direccion ? "domicilio" : "retiro");
     if (deliveryType === "domicilio" && !direccion) throw new DireccionRequeridaError();
     const orderId = newOrderId();
@@ -213,6 +223,8 @@ async function crearBorradorDePedido(input: {
       id: orderId, organizationId: input.organizationId, contactId: input.contactId,
       conversationId: input.conversationId ?? null, currency: input.currency,
       deliveryType, deliveryAddress: deliveryType === "domicilio" ? direccion : null,
+      deliveryAddressId: deliveryType === "domicilio" ? (guardada?.id ?? null) : null,
+      deliveryDate: input.deliveryDate ?? null,
       note: input.note?.trim() || null,
     });
     const byId = new Map(items.map((item) => [item.id, item]));
@@ -240,13 +252,17 @@ function esColisionDeId(error: unknown): boolean {
 export type EditOrderPatch = {
   deliveryType?: "retiro" | "domicilio";
   deliveryAddress?: string | null;
+  /** 087 — `AAAA-MM-DD` o null para quitarla. */
+  deliveryDate?: string | null;
+  /** 087 — Dirección guardada: su texto se copia a `deliveryAddress`; null suelta solo el vínculo. */
+  deliveryAddressId?: string | null;
   note?: string | null;
   lines?: Array<{ inventoryItemId: string; quantity: number }>;
 };
 
 export type EditOrderResult =
   | { ok: true; orderId: string; changed: boolean }
-  | { ok: false; reason: "not_found" | "invalid_state" | "field_locked" | "address_required" | "invalid_lines" };
+  | { ok: false; reason: "not_found" | "invalid_state" | "field_locked" | "address_required" | "invalid_address" | "invalid_lines" };
 
 /** Mismas líneas (artículo y cantidad), sin importar el orden. */
 const firmaDeLineas = (lines: Array<{ inventoryItemId: string; quantity: number }>) =>
@@ -269,20 +285,33 @@ export async function editOrder(input: {
     )).limit(1).for("update");
     if (!order) return { ok: false, reason: "not_found" };
     if (esSoloLectura(order.status)) return { ok: false, reason: "invalid_state" };
-    const pedidos = (["deliveryType", "deliveryAddress", "note", "lines"] as const)
+    const pedidos = (["deliveryType", "deliveryAddress", "deliveryDate", "deliveryAddressId", "note", "lines"] as const)
       .filter((c): c is CampoEditable => patch[c] !== undefined);
     if (camposNoPermitidos(order.status, pedidos).length) return { ok: false, reason: "field_locked" };
 
     const tipo = patch.deliveryType ?? order.deliveryType;
-    const direccionPedida = patch.deliveryAddress === undefined
-      ? order.deliveryAddress : (patch.deliveryAddress?.trim() || null);
+    // 087 — Elegir una dirección guardada copia su texto; escribir texto a mano suelta el vínculo.
+    let guardada: { id: string; texto: string } | null = null;
+    if (patch.deliveryAddressId) {
+      guardada = await direccionParaCopiar(tx, input.organizationId, order.contactId, patch.deliveryAddressId);
+      if (!guardada) return { ok: false, reason: "invalid_address" };
+    }
+    const direccionPedida = guardada
+      ? guardada.texto
+      : patch.deliveryAddress === undefined ? order.deliveryAddress : (patch.deliveryAddress?.trim() || null);
     if (tipo === "domicilio" && !direccionPedida) return { ok: false, reason: "address_required" };
     const direccion = tipo === "domicilio" ? direccionPedida : null;
+    const direccionId = tipo !== "domicilio" ? null
+      : guardada ? guardada.id
+      : patch.deliveryAddressId === null || (patch.deliveryAddress !== undefined && direccion !== order.deliveryAddress)
+        ? null : order.deliveryAddressId;
+    const fecha = patch.deliveryDate === undefined ? order.deliveryDate : patch.deliveryDate;
     const nota = patch.note === undefined ? order.note : (patch.note?.trim() || null);
 
-    const kinds: Array<"direccion" | "nota" | "tipo" | "lineas"> = [];
+    const kinds: Array<"direccion" | "fecha" | "nota" | "tipo" | "lineas"> = [];
     if (tipo !== order.deliveryType) kinds.push("tipo");
     if (tipo === "domicilio" && direccion !== order.deliveryAddress) kinds.push("direccion");
+    if (fecha !== order.deliveryDate) kinds.push("fecha");
     if (nota !== order.note) kinds.push("nota");
 
     if (patch.lines !== undefined) {
@@ -316,11 +345,14 @@ export async function editOrder(input: {
       }
     }
 
-    if (!kinds.length) return { ok: true, orderId: order.id, changed: false };
+    // Solo cambió el vínculo de origen (mismo texto): se guarda sin evento en el hilo.
+    const soloVinculo = direccionId !== order.deliveryAddressId;
+    if (!kinds.length && !soloVinculo) return { ok: true, orderId: order.id, changed: false };
     await tx.update(schema.customerOrder).set({
-      deliveryType: tipo, deliveryAddress: direccion, note: nota, updatedAt: new Date(),
+      deliveryType: tipo, deliveryAddress: direccion, deliveryAddressId: direccionId,
+      deliveryDate: fecha, note: nota, updatedAt: new Date(),
     }).where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
-    await tx.insert(schema.orderChangeEvent).values(kinds.map((kind) => ({
+    if (kinds.length) await tx.insert(schema.orderChangeEvent).values(kinds.map((kind) => ({
       id: newId("orderChangeEvent"), organizationId: input.organizationId,
       orderId: order.id, kind, actorUserId: input.actorUserId,
     })));
