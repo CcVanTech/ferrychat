@@ -80,7 +80,7 @@ export function FilaListaPedido({ fila, dinero, marcada, abierta, onAlternar, on
         <div className="-mt-px grid w-[18px] shrink-0 place-items-center">
           <CasillaCatalogo etiqueta={`${marcada ? "Quitar selección de" : "Seleccionar"} ${fila.nombre}`}
             titulo="Seleccionar para quitar" marcada={marcada} deshabilitada={deshabilitado} onAlternar={onAlternar}
-            className="before:-inset-x-[13px] before:-bottom-[5px] before:-top-[7px]" />
+            className="before:-left-[16px] before:-right-[10px] before:-bottom-[5px] before:-top-[7px]" />
         </div>
       </div>
 
@@ -107,7 +107,7 @@ export function FilaListaPedido({ fila, dinero, marcada, abierta, onAlternar, on
               <div className="-mr-[5px] grid w-7 shrink-0 place-items-center">
               <button type="button" aria-expanded={abierta} aria-controls={idEditor} aria-describedby={d}
                 aria-label={etiquetaLapiz(fila.nombre, fila.cantidad, fila.unidad)} disabled={deshabilitado} onClick={onEditor}
-                className="relative grid h-[13px] w-7 shrink-0 place-items-center text-brand-ink before:absolute before:left-1/2 before:top-1/2 before:-ml-[15px] before:-mt-[15px] before:h-[30px] before:w-[30px] before:rounded-full before:transition-colors before:content-[''] hover:before:bg-brand-soft after:absolute after:-bottom-2.5 after:-top-[5px] after:left-1/2 after:-ml-[22px] after:w-11 after:content-[''] focus-visible:rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:hover:before:bg-transparent">
+                className="relative grid h-[13px] w-7 shrink-0 place-items-center text-brand-ink before:absolute before:left-1/2 before:top-1/2 before:-ml-[15px] before:-mt-[15px] before:h-[30px] before:w-[30px] before:rounded-full before:transition-colors before:content-[''] hover:before:bg-brand-soft after:absolute after:-bottom-2.5 after:-top-[5px] after:left-1/2 after:-ml-[25px] after:w-11 after:content-[''] focus-visible:rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:hover:before:bg-transparent">
                 {abierta
                   ? <Check className="relative h-4 w-4" strokeWidth={2.4} aria-hidden />
                   : <Pencil className="relative h-4 w-4" aria-hidden />}
