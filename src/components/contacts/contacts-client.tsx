@@ -16,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
-import { formatPhone } from "@/lib/utils";
+import { columnasDirectorio } from "@/lib/contacto-directorio";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -225,10 +225,12 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
                       </Badge>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {formatPhone(c.phone)}
-                    {c.notes ? ` · ${c.notes.slice(0, 60)}` : ""}
-                  </p>
+                  <FilaDatosDirectorio c={c} />
+                  {c.notes && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {c.notes.slice(0, 80)}
+                    </p>
+                  )}
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
                   <Button
@@ -445,6 +447,31 @@ function EditDialog({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 091 — Datos calculados de una fila del directorio: teléfono, ciudad (de la
+ * dirección principal), origen y cantidad de pedidos. Ciudad y origen solo se
+ * muestran cuando hay dato («—» se omite); teléfono y pedidos van siempre. La
+ * fila se envuelve, no se corta: en el teléfono los controles quedan libres.
+ */
+function FilaDatosDirectorio({ c }: { c: ContactDto }) {
+  return (
+    <dl className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      {columnasDirectorio(c).map((col) => (
+        <DatoDirectorio key={col.etiqueta} etiqueta={col.etiqueta} valor={col.valor} />
+      ))}
+    </dl>
+  );
+}
+
+function DatoDirectorio({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+  return (
+    <div className="flex min-w-0 items-baseline gap-1.5">
+      <dt className="kicker shrink-0">{etiqueta}</dt>
+      <dd className="truncate text-xs text-muted-foreground">{valor}</dd>
     </div>
   );
 }

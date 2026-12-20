@@ -12,6 +12,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CajonDetalle } from "@/components/lista/cajon-detalle";
 import { PedidosDeContacto } from "@/components/orders/pedidos-de-contacto";
+import { DireccionesContacto } from "./direcciones-contacto";
 
 type PestanaContacto = "detalles" | "pedidos";
 
@@ -63,6 +64,8 @@ export function ContactoPanel({
           <dd className="mt-0.5 whitespace-pre-wrap text-text-2">{contacto.notes || "Sin notas"}</dd>
         </div>
       </dl>
+      {/* 091 — Direcciones de entrega: crear, editar, eliminar y marcar principal. */}
+      <DireccionesContacto contactId={contacto.id} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={() => onEditar(contacto)}>
           <Pencil className="mr-1.5 h-4 w-4" aria-hidden /> Editar
