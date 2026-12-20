@@ -173,6 +173,12 @@ export type ContactDto = {
   ficha?: FichaDto;
   /** 027 — El agente no le responde a esta persona: la atiende el dueño. */
   aiPaused?: boolean;
+  /** 087 — De dónde llegó el cliente (red); null = sin dato. */
+  origin?: string | null;
+  /** 091 — Ciudad de la dirección principal del contacto; null/ausente = sin dato. */
+  ciudad?: string | null;
+  /** 091 — Pedidos que no son borrador ni cancelado (solo en el directorio). */
+  pedidos?: number;
 };
 
 /* ============================================================
