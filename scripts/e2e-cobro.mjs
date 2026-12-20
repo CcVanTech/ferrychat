@@ -117,6 +117,8 @@ try {
   await page.getByRole("tab", { name: "Detalles", exact: true }).click();
   const alerta = page.getByRole("region", { name: "Saldos pendientes" });
   await alerta.getByText("2 pedidos con saldo pendiente").waitFor();
+  await page.getByRole("tab", { name: "Pedidos", exact: true }).click();
+  await alerta.getByText("2 pedidos con saldo pendiente").waitFor();
   await alerta.getByRole("button", { name: `Registrar abono en ${folio(segundo)}` }).click();
   await page.getByRole("tab", { name: "Cobro", exact: true, selected: true }).waitFor();
   await page.getByRole("button", { name: `Copiar folio ${folio(segundo)}` }).waitFor();

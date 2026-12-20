@@ -74,12 +74,13 @@ export function PanelPedidos({
   }
 
   // Con exactamente 1 pedido en curso, la pestaña abre directo su detalle. Se
-  // reevalúa cuando cambian los datos, salvo que la persona ya navegó a mano.
+  // reevalúa cuando cambian los datos, salvo que la persona ya navegó a mano
+  // o haya varios folios con saldo (incluidos entregados): entonces se elige.
   useEffect(() => {
-    if (!cargado) return;
+    if (!cargado || saldos.length > 1) return;
     const unico = idAperturaDirecta(pedidos, navegado.current);
     if (unico) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: unico, origen: "lista" } : v));
-  }, [cargado, pedidos]);
+  }, [cargado, pedidos, saldos.length]);
 
   // Petición desde «Pedidos actuales» de Detalles: abrir un pedido (o la lista).
   useEffect(() => {
