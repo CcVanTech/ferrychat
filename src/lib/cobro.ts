@@ -15,10 +15,39 @@ export function admiteCobro(estado: string): boolean {
   return ESTADOS_CON_COBRO.some((permitido) => permitido === estado);
 }
 
+export type PagoEnLista =
+  | { tipo: "cobro"; cobro: ResumenDeCobro }
+  | { tipo: "cancelado"; pagadoMinor: number };
+
+/**
+ * Qué enseña la lista de Pedidos en «Pago y saldo»: el estado de pago solo donde
+ * se cobra; un cancelado con abonos activos lo dice (para conciliar); el resto, nada.
+ */
+export function pagoEnLista(estado: string, cobro: ResumenDeCobro): PagoEnLista | null {
+  if (admiteCobro(estado)) return { tipo: "cobro", cobro };
+  if (estado === "cancelado" && cobro.pagadoMinor > 0) return { tipo: "cancelado", pagadoMinor: cobro.pagadoMinor };
+  return null;
+}
+
+/**
+ * Por qué no se puede registrar un abono ahora (null = sí se puede). Texto para la
+ * pestaña Cobro, que así no deja un botón gris sin explicación.
+ */
+export function causaSinAbono(estado: string, cobro: ResumenDeCobro, hayMetodosActivos: boolean): string | null {
+  if (estado === "borrador") return "Confirma el pedido para registrar abonos.";
+  if (!admiteCobro(estado)) return "Pedido cancelado: no admite nuevos abonos.";
+  if (cobro.saldoMinor <= 0) return "Pedido pagado: no admite nuevos abonos.";
+  if (!hayMetodosActivos) return "No hay formas de pago activas. Actívalas en Ajustes › Pagos.";
+  return null;
+}
+
 // PROVISIONAL PROV-02
 export function puedeAnularAbono(rol: string | null | undefined): boolean {
   return canConfigure(rol);
 }
+
+/** Un reloj de cliente algo adelantado no debe rechazar un abono de «ahora». */
+export const TOLERANCIA_RELOJ_MS = 5 * 60_000;
 
 export const claveDeAbonoSchema = z.string().trim().min(1).max(200);
 export const pedidoDeCobroSchema = z.object({ id: z.string().min(1).max(100) });
@@ -28,7 +57,8 @@ export const registrarAbonoSchema = z.strictObject({
     .positive("El importe debe ser positivo.").max(Number.MAX_SAFE_INTEGER),
   method: z.string().regex(/^[a-z0-9_]{1,40}$/, "Forma de pago inválida."),
   reference: z.string().trim().max(200).optional(),
-  paidAt: z.iso.datetime({ offset: true }).transform((s) => new Date(s)).optional(),
+  paidAt: z.iso.datetime({ offset: true }).transform((s) => new Date(s))
+    .refine((d) => d.getTime() <= Date.now() + TOLERANCIA_RELOJ_MS, "La fecha del abono no puede ser futura.").optional(),
   idempotencyKey: claveDeAbonoSchema.optional(),
 });
 export const anularAbonoSchema = z.strictObject({

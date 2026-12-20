@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resumenDeCobro } from "@/lib/cobro";
+import { causaSinAbono, pagoEnLista, registrarAbonoSchema, resumenDeCobro, TOLERANCIA_RELOJ_MS } from "@/lib/cobro";
 
 describe("resumenDeCobro", () => {
   it("sin abonos queda pendiente con todo el saldo", () => {
@@ -33,5 +33,49 @@ describe("resumenDeCobro", () => {
   it("un pedido de total 0 no se marca pagado por no deber nada", () => {
     expect(resumenDeCobro(0, []).estado).toBe("pendiente");
     expect(resumenDeCobro(-5, [{ amountMinor: 100 }]).saldoMinor).toBe(0);
+  });
+});
+
+describe("pagoEnLista (P2-2: «Pago y saldo» solo donde se cobra)", () => {
+  const cobro = (pagadoMinor: number, saldoMinor: number, estado: "pendiente" | "abonado" | "pagado") => ({ pagadoMinor, saldoMinor, estado });
+  it("muestra el estado de pago en Confirmado, Preparando y Entregado", () => {
+    for (const e of ["confirmado", "preparando", "entregado"]) {
+      expect(pagoEnLista(e, cobro(0, 1000, "pendiente"))).toEqual({ tipo: "cobro", cobro: cobro(0, 1000, "pendiente") });
+    }
+  });
+  it("no muestra nada en un borrador, aunque tenga un cobro por defecto", () => {
+    expect(pagoEnLista("borrador", cobro(0, 0, "pendiente"))).toBeNull();
+  });
+  it("un cancelado dice cuánto quedó registrado y, sin abonos, no dice nada", () => {
+    expect(pagoEnLista("cancelado", cobro(8700, 0, "abonado"))).toEqual({ tipo: "cancelado", pagadoMinor: 8700 });
+    expect(pagoEnLista("cancelado", cobro(0, 0, "pendiente"))).toBeNull();
+  });
+});
+
+describe("causaSinAbono (P2-4: el pie de Cobro explica por qué no se abona)", () => {
+  const pend = { pagadoMinor: 0, saldoMinor: 500, estado: "pendiente" as const };
+  const pagado = { pagadoMinor: 500, saldoMinor: 0, estado: "pagado" as const };
+  it("permite abonar con saldo, método activo y estado de cobro", () => {
+    expect(causaSinAbono("confirmado", pend, true)).toBeNull();
+  });
+  it("explica borrador, cancelado, pagado y sin formas de pago activas", () => {
+    expect(causaSinAbono("borrador", pend, true)).toBe("Confirma el pedido para registrar abonos.");
+    expect(causaSinAbono("cancelado", pend, true)).toMatch(/cancelado/i);
+    expect(causaSinAbono("entregado", pagado, true)).toBe("Pedido pagado: no admite nuevos abonos.");
+    expect(causaSinAbono("confirmado", pend, false)).toMatch(/formas de pago activas/);
+  });
+});
+
+describe("paidAt (P3-6)", () => {
+  const base = { amountMinor: 100, method: "efectivo" };
+  it("acepta ahora y un reloj de cliente apenas adelantado", () => {
+    expect(registrarAbonoSchema.safeParse({ ...base, paidAt: new Date().toISOString() }).success).toBe(true);
+    expect(registrarAbonoSchema.safeParse({ ...base, paidAt: new Date(Date.now() + 60_000).toISOString() }).success).toBe(true);
+  });
+  it("rechaza fechas futuras con un mensaje claro", () => {
+    const r = registrarAbonoSchema.safeParse({ ...base, paidAt: "2099-01-01T00:00:00Z" });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).toContain("no puede ser futura");
+    expect(registrarAbonoSchema.safeParse({ ...base, paidAt: new Date(Date.now() + 2 * TOLERANCIA_RELOJ_MS).toISOString() }).success).toBe(false);
   });
 });
