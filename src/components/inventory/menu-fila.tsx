@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowUpDown, MoreHorizontal, Pencil, Power, PowerOff, Trash2 } from "lucide-react";
+import { ArrowUpDown, MoreHorizontal, PackagePlus, Pencil, Power, PowerOff, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ITEM_MENU, MenuFlotante, SeparadorMenu } from "@/components/inventory/menu-flotante";
 
@@ -18,6 +18,7 @@ export function MenuFila({
   puedeAdministrar,
   onEditar,
   onAjustar,
+  onReponer,
   onAlternarActivo,
   onEliminar,
   className,
@@ -27,6 +28,7 @@ export function MenuFila({
   puedeAdministrar: boolean;
   onEditar: () => void;
   onAjustar: () => void;
+  onReponer: () => void;
   onAlternarActivo: () => void;
   onEliminar: () => void;
   className?: string;
@@ -58,7 +60,8 @@ export function MenuFila({
       {abierto && (
         <MenuFlotante ancla={boton.current} etiqueta={`Opciones de ${nombre}`} ancho={200} onCerrar={() => setAbierto(false)}>
           <OpcionesFila activo={activo} puedeAdministrar={puedeAdministrar} onEditar={elegir(onEditar)}
-            onAjustar={elegir(onAjustar)} onAlternarActivo={elegir(onAlternarActivo)} onEliminar={elegir(onEliminar)} />
+            onAjustar={elegir(onAjustar)} onReponer={elegir(() => { boton.current?.focus(); onReponer(); })}
+            onAlternarActivo={elegir(onAlternarActivo)} onEliminar={elegir(onEliminar)} />
         </MenuFlotante>
       )}
     </>
@@ -67,12 +70,13 @@ export function MenuFila({
 
 /** Las opciones del menú; solo un administrador ve Desactivar/Reactivar y Eliminar (decisión del dueño). */
 export function OpcionesFila({
-  activo, puedeAdministrar, onEditar, onAjustar, onAlternarActivo, onEliminar,
+  activo, puedeAdministrar, onEditar, onAjustar, onReponer, onAlternarActivo, onEliminar,
 }: {
   activo: boolean;
   puedeAdministrar: boolean;
   onEditar: () => void;
   onAjustar: () => void;
+  onReponer: () => void;
   onAlternarActivo: () => void;
   onEliminar: () => void;
 }) {
@@ -83,6 +87,9 @@ export function OpcionesFila({
           </button>
           <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onAjustar}>
             <ArrowUpDown className={ICONO} strokeWidth={1.8} aria-hidden />Ajustar existencia
+          </button>
+          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onReponer}>
+            <PackagePlus className={ICONO} strokeWidth={1.8} aria-hidden />Reponer
           </button>
           {puedeAdministrar && (
             <>

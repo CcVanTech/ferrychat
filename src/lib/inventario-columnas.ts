@@ -15,7 +15,8 @@ export const COLUMNAS_INVENTARIO = [
   { id: "existencia", titulo: "Existencia" },
   { id: "minimo", titulo: "Mínimo" },
   { id: "estado", titulo: "Estado" },
-  { id: "precio", titulo: "Precio" },
+  { id: "precio", titulo: "Precio sin IVA" },
+  { id: "precioConIva", titulo: "Precio con IVA" },
   { id: "iva", titulo: "IVA" },
   { id: "actualizado", titulo: "Actualizado" },
 ] as const;
@@ -38,9 +39,9 @@ export const COLUMNAS_NUEVAS_DESDE_VERSION_2: readonly ColumnaInventarioId[] = [
 /** Formato guardado: `{ v, columnas }`. La versión 1 era una lista sin más; la 2 aún no conocía «Categoría». */
 const VERSION_PREFERENCIA = 3;
 
-/** IVA es opcional: arranca oculta. */
+/** El importe base conserva su id; el importe con IVA y la tasa arrancan ocultos. */
 export const COLUMNAS_INVENTARIO_POR_DEFECTO: readonly ColumnaInventarioId[] =
-  COLUMNAS_INVENTARIO.map((c) => c.id).filter((id) => id !== "iva");
+  COLUMNAS_INVENTARIO.map((c) => c.id).filter((id) => id !== "iva" && id !== "precioConIva");
 
 const IDS: ReadonlySet<string> = new Set(COLUMNAS_INVENTARIO.map((c) => c.id));
 

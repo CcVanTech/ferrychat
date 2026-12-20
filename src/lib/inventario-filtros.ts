@@ -20,10 +20,11 @@ import {
   type FiltroFecha,
 } from "@/lib/filtro-fechas";
 import { parseMoneyToCents } from "@/lib/money";
+import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
 
 export type EstadoActivo = "activos" | "inactivos" | "todos";
 export type FiltroIva = "con" | "sin";
-export type Faceta = "disponibilidad" | "estado" | "iva" | "precio" | "fecha" | "categoria";
+export type Faceta = "disponibilidad" | "estado" | "iva" | "precio" | "fecha" | "categoria" | "reposicion";
 
 export type ArticuloFiltrable = {
   name: string;
@@ -34,6 +35,7 @@ export type ArticuloFiltrable = {
   priceMinor: number;
   taxRateBps: number | null;
   updatedAt: string;
+  restockDate?: string | null;
   /** 081 — categoría del artículo; ausente o `null` = sin categoría. */
   categoryId?: string | null;
 };
@@ -49,6 +51,7 @@ export type FiltrosInventario = {
   precioMinMinor: number | null;
   precioMaxMinor: number | null;
   fecha: FiltroFecha;
+  fechaReposicion: string | null;
   /** 081 — ids de categoría marcados. Vacío (y sin `sinCategoria`) = cualquiera. */
   categorias: readonly string[];
   /** 081 — «Sin categoría» marcado. Se combina con `categorias` como «o». */
@@ -67,6 +70,7 @@ export const FILTROS_INICIALES: FiltrosInventario = {
   precioMinMinor: null,
   precioMaxMinor: null,
   fecha: FILTRO_FECHA_TODAS,
+  fechaReposicion: null,
   categorias: [],
   sinCategoria: false,
 };
@@ -98,6 +102,8 @@ type Opciones = { ahora: Date; omitir?: Faceta };
 
 function pasaFaceta(item: ArticuloFiltrable, f: FiltrosInventario, ahora: Date, faceta: Faceta): boolean {
   switch (faceta) {
+    case "reposicion":
+      return f.fechaReposicion === null || item.restockDate === f.fechaReposicion;
     case "disponibilidad":
       return f.disponibilidad.length === 0 || f.disponibilidad.includes(estadoDeStock(item));
     case "estado":
@@ -121,7 +127,7 @@ function pasaFaceta(item: ArticuloFiltrable, f: FiltrosInventario, ahora: Date, 
   }
 }
 
-const FACETAS: readonly Faceta[] = ["disponibilidad", "estado", "iva", "precio", "fecha", "categoria"];
+const FACETAS: readonly Faceta[] = ["disponibilidad", "estado", "iva", "precio", "fecha", "categoria", "reposicion"];
 
 /** El texto siempre aplica; `omitir` deja fuera una faceta (para sus conteos). */
 export function aplicarFiltros<T extends ArticuloFiltrable>(
@@ -215,6 +221,9 @@ export function chipsActivos(
     chips.push({ id: "precio", etiqueta });
   }
   if (f.fecha.tipo !== "todas") chips.push({ id: "fecha", etiqueta: etiquetaDeFecha(f.fecha) });
+  if (f.fechaReposicion) {
+    chips.push({ id: "reposicion", etiqueta: `Reposición: ${fechaReposicionCorta(f.fechaReposicion)}/${f.fechaReposicion.slice(0, 4)}` });
+  }
   return chips;
 }
 
@@ -235,6 +244,8 @@ export function quitarChip(f: FiltrosInventario, id: string): FiltrosInventario 
       return { ...f, precioMinMinor: null, precioMaxMinor: null };
     case "fecha":
       return { ...f, fecha: FILTRO_FECHA_TODAS };
+    case "reposicion":
+      return { ...f, fechaReposicion: null };
     default:
       return f;
   }

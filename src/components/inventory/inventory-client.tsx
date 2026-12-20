@@ -23,6 +23,9 @@ import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
+import { ReponerDialog } from "@/components/inventory/reponer-dialog";
+import { formatearPrecioArticulo, precioConIva } from "@/lib/inventario-ficha";
+import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { BotonAgregarFoto } from "@/components/inventory/foto-articulo";
 import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/panel-filtros";
@@ -71,6 +74,13 @@ function BadgeStock({ estado }: { estado: EstadoDeStock }) {
   return <Chip tono={TONO_STOCK[estado]}>{ETIQUETA_ESTADO[estado]}</Chip>;
 }
 
+function FechaReposicion({ fecha }: { fecha: string | null | undefined }) {
+  if (!fecha) return null;
+  return <time dateTime={fecha} title={fecha} className="block whitespace-nowrap text-xs text-text-3">Reposición: {fechaReposicionCorta(fecha)}</time>;
+}
+
+const ivaDe = (item: Articulo) => precioConIva(item.priceMinor, item.taxRateBps);
+
 type Pestana = "articulos" | "movimientos" | "categorias";
 
 export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
@@ -97,6 +107,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
   const [loteOcupado, setLoteOcupado] = useState(false);
   const [eliminando, setEliminando] = useState<ArticuloAEliminar[] | null>(null);
+  const [reponiendo, setReponiendo] = useState<Articulo | null>(null);
   // Lo que pidió el «⋯» de una fila para el cajón: editar o ajustar existencia.
   const [intencion, setIntencion] = useState<{ id: string; tipo: "editar" | "ajustar" } | null>(null);
   const { id: selectedId, abrir: abrirDetalle, cerrar: cerrarDetalle, retorno } = useDetalleHash("articulo");
@@ -319,7 +330,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     // El SKU no se parte en guiones (CAB-12-100 entero): la columna toma el ancho del código.
     { id: "vista", titulo: "Vista previa", celda: (i) => <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} apariencia={i} tamano="xs" className={cn(!i.active && "opacity-60")} /> },
     { id: "sku", titulo: "SKU", orden: (a, b) => compararTexto(a.sku, b.sku), celda: (i) => <span className="whitespace-nowrap font-mono text-xs">{i.sku}</span> },
-    { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => <span className="text-foreground">{i.name}</span> },
+    { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => (
+      <span className="text-foreground">{i.name}<FechaReposicion fecha={i.restockDate} /></span>
+    ) },
     {
       id: "categoria", titulo: "Categoría", orden: (a, b) => compararTexto(a.category?.name ?? "", b.category?.name ?? ""),
       celda: (i) => i.category ? (
@@ -332,7 +345,10 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     { id: "existencia", titulo: "Existencia", alinear: "derecha", orden: (a, b) => compararNumero(a.stock, b.stock), celda: (i) => <span>{i.stock}</span> },
     { id: "minimo", titulo: "Mínimo", alinear: "derecha", orden: (a, b) => compararNumero(a.minimumStock, b.minimumStock), celda: (i) => <span className="text-text-2">{i.minimumStock}</span> },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararNumero(RANGO_ESTADO[estadoDeStock(a)], RANGO_ESTADO[estadoDeStock(b)]), celda: (i) => <BadgeStock estado={estadoDeStock(i)} /> },
-    { id: "precio", titulo: "Precio", alinear: "derecha", orden: (a, b) => compararNumero(a.priceMinor, b.priceMinor), celda: (i) => <span>{formatMoneyCents(i.priceMinor, currency)}</span> },
+    { id: "precio", titulo: "Precio sin IVA", alinear: "derecha", orden: (a, b) => compararNumero(a.priceMinor, b.priceMinor), celda: (i) => <span>{formatearPrecioArticulo(BigInt(i.priceMinor), currency)}</span> },
+    { id: "precioConIva", titulo: "Precio con IVA", alinear: "derecha",
+      orden: (a, b) => { const diferencia = ivaDe(a) - ivaDe(b); return diferencia > 0n ? 1 : diferencia < 0n ? -1 : 0; },
+      celda: (i) => <span>{formatearPrecioArticulo(ivaDe(i), currency)}</span> },
     { id: "iva", titulo: "IVA", alinear: "derecha", orden: (a, b) => compararNumero(a.taxRateBps ?? -1, b.taxRateBps ?? -1), celda: (i) => <span className="text-text-2">{i.taxRateBps === null ? "—" : `${i.taxRateBps / 100} %`}</span> },
     {
       id: "actualizado", titulo: "Actualizado", orden: (a, b) => compararInstante(a.updatedAt, b.updatedAt),
@@ -357,6 +373,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const menuTabla = (
     <MenuTabla
       esTabla={vista === "tabla"}
+      esLista={vista === "lista"}
       permiteSeleccion={permiteSeleccion}
       puedeAdministrar={puedeAdministrar}
       columnas={columnasVis}
@@ -492,6 +509,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           } : undefined}
           accionFila={(i, variante) => (
             <span className="flex items-center gap-0.5">
+            {variante === "tabla" && !columnasVis.includes("producto") && <FechaReposicion fecha={i.restockDate} />}
             {variante === "tarjeta" && !i.imageUrl && (
               <BotonAgregarFoto itemId={i.id} nombre={i.name} onCambio={() => { void load(); }} className="bg-card" />
             )}
@@ -502,6 +520,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               className={variante === "tabla" ? undefined : "bg-card"}
               onEditar={() => abrirArticulo(i.id, "editar")}
               onAjustar={() => abrirArticulo(i.id, "ajustar")}
+              onReponer={() => setReponiendo(i)}
               onAlternarActivo={() => void alternarActivo(i)}
               onEliminar={() => setEliminando([{ id: i.id, name: i.name }])}
             />
@@ -524,6 +543,21 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                   </button>
                 )}
               />
+              <div role="group" aria-label="Filtros rápidos de stock" className="flex flex-wrap gap-2 pb-2">
+                {([["todos", "Todos"], ["bajo", `Bajo stock · ${conteos.disponibilidad.bajo}`],
+                  ["agotado", `Agotados · ${conteos.disponibilidad.agotado}`]] as const).map(([estado, etiqueta]) => {
+                  const marcado = estado === "todos" ? filtros.disponibilidad.length === 0
+                    : filtros.disponibilidad.length === 1 && filtros.disponibilidad[0] === estado;
+                  return (
+                    <Button key={estado} type="button" size="sm" variant={marcado ? "secondary" : "outline"}
+                      aria-pressed={marcado} onClick={() => setFiltros((f) => ({
+                        ...f, disponibilidad: estado === "todos" ? [] : [estado],
+                      }))}>
+                      {etiqueta}
+                    </Button>
+                  );
+                })}
+              </div>
               <BarraChips
                 chips={chips}
                 onQuitar={quitarFiltro}
@@ -551,13 +585,25 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 <strong className="truncate text-sm font-semibold text-foreground">{i.name}</strong>
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
                 {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
+                <FechaReposicion fecha={i.restockDate} />
               </span>
               <span className="flex-none whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-foreground">
                 {i.stock} <span className="text-xs font-semibold text-text-3">/ mín. {i.minimumStock}</span>
               </span>
               <BadgeStock estado={estadoDeStock(i)} />
               {!i.active && <Chip tono="neutral">Inactivo</Chip>}
-              <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
+              {columnasVis.includes("precio") && (
+                <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
+                  <span className="block text-xs font-normal text-text-3">Sin IVA</span>
+                  {formatearPrecioArticulo(BigInt(i.priceMinor), currency)}
+                </span>
+              )}
+              {columnasVis.includes("precioConIva") && (
+                <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
+                  <span className="block text-xs font-normal text-text-3">Con IVA</span>
+                  {formatearPrecioArticulo(ivaDe(i), currency)}
+                </span>
+              )}
             </>
           )}
           tarjetas={(i) => (
@@ -571,6 +617,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 <span className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-5 text-foreground">{i.name}</span>
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
                 {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
+                <FechaReposicion fecha={i.restockDate} />
                 <span className="mt-1 text-lg font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
                 <span className="mt-auto flex items-center gap-1.5 text-xs text-text-2">
                   {estadoDeStock(i) !== "normal" && (
@@ -639,6 +686,13 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       )}
       {eliminando && (
         <ConfirmarEliminarDialog articulos={eliminando} onCerrar={() => setEliminando(null)} onTerminado={eliminacionTerminada} />
+      )}
+      {reponiendo && (
+        <ReponerDialog item={reponiendo} onCerrar={() => setReponiendo(null)} onGuardado={(modo) => {
+          setReponiendo(null);
+          setFeedback(modo === "llegada" ? "Llegada registrada. Se actualizó la existencia." : "Fecha de reposición guardada; la existencia no cambió.");
+          void load();
+        }} />
       )}
     </div>
   );

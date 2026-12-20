@@ -45,7 +45,6 @@ export function CajonArticulo({
   onSucio: (sucio: boolean) => void;
 }) {
   const [activa, setActiva] = useState<IdPestana>("resumen");
-  const [recarga, setRecarga] = useState(0);
   const precioRef = useRef<HTMLInputElement>(null);
   const cantidadRef = useRef<HTMLInputElement>(null);
 
@@ -63,11 +62,6 @@ export function CajonArticulo({
       cantidadRef.current?.focus({ preventScroll: true });
     });
   }, [intencion, onIntencionAtendida]);
-
-  async function ajusteAplicado() {
-    await onCambio();
-    setRecarga((n) => n + 1);
-  }
 
   return (
     <Pestanas<IdPestana>
@@ -92,7 +86,7 @@ export function CajonArticulo({
                 </div>
               </div>
               <DatosArticulo item={item} currency={currency} />
-              <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={ajusteAplicado} />
+              <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={onCambio} />
             </div>
           ),
         },
@@ -117,7 +111,7 @@ export function CajonArticulo({
           id: "historial",
           etiqueta: "Historial",
           clasePanel: "pb-6 pt-4",
-          contenido: <TrazabilidadArticulo itemId={item.id} recarga={recarga} />,
+          contenido: <TrazabilidadArticulo itemId={item.id} actualizado={item.updatedAt} />,
         },
       ]}
     />

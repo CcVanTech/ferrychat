@@ -1,6 +1,7 @@
 import { formularioDe, validarEdicion, type FormularioArticulo } from "@/lib/inventario-editar";
 import { ajusteSeguro, fondoSeguro, type AjusteImagen, type FondoArticulo } from "@/lib/inventario-apariencia";
 import { esClaveIcono, type ClaveIcono } from "@/lib/inventario-iconos";
+import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
 
 /**
  * 081 (F3b/F3c) — Estado de la pestaña «Editar»: nombre, SKU, datos y apariencia
@@ -16,6 +17,7 @@ export type AparienciaEdicion = { icon: ClaveIcono | null; imageFit: AjusteImage
 export type EstadoEdicion = {
   name: string;
   sku: string;
+  description: string;
   form: FormularioArticulo;
   /** Id de la categoría o `""` (sin categoría). */
   categoryId: string;
@@ -24,12 +26,14 @@ export type EstadoEdicion = {
 
 export function estadoInicial(item: {
   name: string; sku: string;
+  description?: string | null;
   priceMinor: number; taxRateBps: number | null; minimumStock: number;
   categoryId?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 }): EstadoEdicion {
   return {
     name: item.name,
     sku: item.sku,
+    description: item.description ?? "",
     form: formularioDe(item),
     categoryId: item.categoryId ?? "",
     apariencia: {
@@ -54,13 +58,14 @@ const identidadCambiada = (a: EstadoEdicion, b: EstadoEdicion) => a.name.trim() 
 /** ¿Hay algo por guardar? (Aunque lo escrito aún no sea válido, está «sucio».) */
 export function hayCambios(inicial: EstadoEdicion, actual: EstadoEdicion, conCategorias: boolean): boolean {
   return identidadCambiada(inicial, actual)
+    || inicial.description.trim() !== actual.description.trim()
     || datosCambiados(inicial.form, actual.form)
     || (conCategorias && inicial.categoryId !== actual.categoryId)
     || aparienciaCambiada(inicial.apariencia, actual.apariencia);
 }
 
 /** Campo al que pertenece un error de validación (para mostrarlo junto a él). */
-export type CampoEdicion = "name" | "sku" | "price" | "taxPercent" | "minimumStock";
+export type CampoEdicion = "name" | "sku" | "description" | "price" | "taxPercent" | "minimumStock";
 
 export type CuerpoDeCambios =
   | { ok: true; cuerpo: Record<string, unknown> | null }
@@ -90,6 +95,11 @@ export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, c
     const v = validarEdicion(actual.form);
     if (!v.ok) return { ok: false, mensaje: v.mensaje, campo: v.campo };
     Object.assign(cuerpo, v.datos);
+  }
+  if (actual.description.trim() !== inicial.description.trim()) {
+    const descripcion = descripcionArticuloSchema.safeParse(actual.description);
+    if (!descripcion.success) return { ok: false, campo: "description", mensaje: descripcion.error.issues[0]!.message };
+    cuerpo.description = descripcion.data;
   }
   if (conCategorias && inicial.categoryId !== actual.categoryId) cuerpo.categoryId = actual.categoryId || null;
   if (inicial.apariencia.icon !== actual.apariencia.icon) cuerpo.icon = actual.apariencia.icon;

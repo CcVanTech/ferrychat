@@ -22,6 +22,7 @@ import {
   type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 import type { FiltroFecha } from "@/lib/filtro-fechas";
+import { fechaReposicionSchema } from "@/lib/inventario-reposicion";
 
 /**
  * Panel de filtros de Artículos: Disponibilidad, Categoría (081), Estado, IVA, Precio y
@@ -198,6 +199,14 @@ export function ContenidoFiltros({
         <legend className={LEYENDA}>Actualizado</legend>
         <FiltroFechaSelector valor={filtros.fecha} onCambio={onFecha} enLinea />
       </fieldset>
+      <label className={cn(grupo, "block")}>
+        <span className={cn(LEYENDA, "block")}>Fecha de reposición</span>
+        <Input type="date" value={filtros.fechaReposicion ?? ""}
+          onChange={(e) => {
+            const fecha = e.target.value;
+            if (!fecha || fechaReposicionSchema.safeParse(fecha).success) onCambio({ ...filtros, fechaReposicion: fecha || null });
+          }} />
+      </label>
     </div>
   );
 }

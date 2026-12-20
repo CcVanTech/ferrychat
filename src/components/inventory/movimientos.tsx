@@ -148,14 +148,14 @@ function FilaMovimiento({ m, conArticulo }: { m: Movimiento; conArticulo: boolea
  * Tabla compacta a 444 px: fecha corta en una línea, motivo truncado con
  * `title` y el pie de paginación pegado al fondo del cajón.
  */
-export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; recarga: number }) {
+export function TrazabilidadArticulo({ itemId, actualizado }: { itemId: string; actualizado: string }) {
   const { datos, cargando, error, irA, recargar } = useMovimientos({ itemId });
   const primera = useRef(true);
-  // Un ajuste aplicado (cambia `recarga`) vuelve a pedir la página actual.
+  // Un ajuste o una reposición que actualizó el artículo vuelve a pedir la página actual.
   useEffect(() => {
     if (primera.current) { primera.current = false; return; }
     recargar();
-  }, [recarga, recargar]);
+  }, [actualizado, recargar]);
   const ahora = new Date();
 
   if (datos === null) {

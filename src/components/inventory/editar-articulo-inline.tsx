@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { MAX_DESCRIPCION_ARTICULO, formatearPrecioArticulo, precioConIva } from "@/lib/inventario-ficha";
+import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { MosaicoCategoria } from "@/components/inventory/selector-icono";
-import { formatMoneyCents } from "@/lib/money";
 import {
   codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
 } from "@/lib/inventario-categorias-ui";
@@ -35,6 +37,8 @@ import { fechaYHoraDePedido } from "@/lib/pedidos-fechas";
 export type ArticuloDatos = {
   id: string; sku: string; unit: string; priceMinor: number; taxRateBps: number | null;
   stock: number; minimumStock: number;
+  description?: string | null;
+  restockDate?: string | null;
   /** 081 — categoría actual del artículo. */
   categoryId?: string | null;
   category?: { id: string; name: string; icon: string | null; active: boolean } | null;
@@ -43,10 +47,18 @@ export type ArticuloDatos = {
 export function DatosArticulo({ item, currency }: { item: ArticuloDatos & { updatedAt: string }; currency: string }) {
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-      <div><dt className="kicker">Precio</dt><dd className="mt-0.5 font-semibold text-foreground">{formatMoneyCents(item.priceMinor, currency)}</dd></div>
+      <div><dt className="kicker">Precio sin IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{formatearPrecioArticulo(BigInt(item.priceMinor), currency)}</dd></div>
+      <div><dt className="kicker">Precio con IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{formatearPrecioArticulo(precioConIva(item.priceMinor, item.taxRateBps), currency)}</dd></div>
       <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.stock} {item.unit}</dd></div>
       <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{textoIva(item.taxRateBps)}</dd></div>
       <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.minimumStock}</dd></div>
+      {item.restockDate && (
+        <div><dt className="kicker">Reposición:</dt><dd className="mt-0.5 text-text-2"><time dateTime={item.restockDate}>{fechaReposicionCorta(item.restockDate)}</time></dd></div>
+      )}
+      <div className="col-span-2">
+        <dt className="kicker">Descripción</dt>
+        <dd className="mt-0.5 whitespace-pre-wrap break-words text-text-2">{item.description || "Sin descripción"}</dd>
+      </div>
       <div className="col-span-2">
         <dt className="kicker">Categoría</dt>
         <dd className="mt-0.5 flex items-center gap-2 font-semibold text-foreground">
@@ -116,7 +128,6 @@ export function EditarArticulo({
   const [fase, setFase] = useState<FaseFoto | null>(null);
   const [ampliada, setAmpliada] = useState(false);
   const skuRef = useRef<HTMLInputElement>(null);
-  const nombreRef = useRef<HTMLInputElement>(null);
   const conCategorias = Boolean(categorias);
   const sucio = hayCambios(inicial, actual, conCategorias);
   const ocupado = guardando || fase !== null;
@@ -148,7 +159,7 @@ export function EditarArticulo({
     if (!c.ok) {
       setMensaje("Revisa los datos marcados.");
       setErrores({ [c.campo]: c.mensaje });
-      (c.campo === "sku" ? skuRef : c.campo === "name" ? nombreRef : precioRef)?.current?.focus();
+      event.currentTarget.querySelector<HTMLElement>(`[name="${c.campo}"]`)?.focus();
       return;
     }
     if (!c.cuerpo) return;
@@ -212,31 +223,37 @@ export function EditarArticulo({
       <section aria-labelledby="editar-datos" className="space-y-3">
         <EncabezadoSeccion id="editar-datos">Datos</EncabezadoSeccion>
         <Campo id="editar-nombre" etiqueta="Nombre" error={errores.name}>
-          <Input id="editar-nombre" ref={nombreRef} maxLength={MAX_NOMBRE + 40} className="h-9 text-[13px] md:h-8" value={actual.name} disabled={ocupado}
+          <Input id="editar-nombre" name="name" maxLength={MAX_NOMBRE + 40} className="h-9 text-[13px] md:h-8" value={actual.name} disabled={ocupado}
             aria-invalid={errores.name ? true : undefined} aria-describedby={errores.name ? "editar-nombre-error" : undefined}
             onChange={(e) => { setActual((a) => ({ ...a, name: e.target.value })); limpiar("name"); }} />
         </Campo>
         <Campo id="editar-sku" etiqueta="SKU" error={errores.sku}>
-          <Input id="editar-sku" ref={skuRef} maxLength={MAX_SKU + 20} className="h-9 font-mono text-[13px] md:h-8" value={actual.sku} disabled={ocupado}
+          <Input id="editar-sku" name="sku" ref={skuRef} maxLength={MAX_SKU + 20} className="h-9 font-mono text-[13px] md:h-8" value={actual.sku} disabled={ocupado}
             aria-invalid={errores.sku ? true : undefined} aria-describedby={errores.sku ? "editar-sku-error" : "editar-sku-ayuda"}
             onChange={(e) => { setActual((a) => ({ ...a, sku: e.target.value })); limpiar("sku"); }} />
           <p id="editar-sku-ayuda" className="text-[11px] text-text-3">
             Es la llave de la importación CSV: si lo cambias, un CSV con el SKU anterior creará un artículo nuevo. Los pedidos ya confirmados conservan el suyo.
           </p>
         </Campo>
+        <Campo id="editar-descripcion" etiqueta="Descripción (opcional)" error={errores.description}>
+          <Textarea id="editar-descripcion" name="description" rows={2} maxLength={MAX_DESCRIPCION_ARTICULO}
+            value={actual.description} disabled={ocupado} aria-invalid={errores.description ? true : undefined}
+            aria-describedby={errores.description ? "editar-descripcion-error" : undefined}
+            onChange={(e) => { setActual((a) => ({ ...a, description: e.target.value })); limpiar("description"); }} />
+        </Campo>
         <div className="grid grid-cols-2 gap-2">
           <Campo id="editar-precio" etiqueta={`Precio (${currency})`} error={errores.price}>
-            <Input id="editar-precio" ref={precioRef} inputMode="decimal" className="h-9 text-[13px] md:h-8" value={form.price} disabled={ocupado}
+            <Input id="editar-precio" name="price" ref={precioRef} inputMode="decimal" className="h-9 text-[13px] md:h-8" value={form.price} disabled={ocupado}
               aria-invalid={errores.price ? true : undefined} aria-describedby={errores.price ? "editar-precio-error" : undefined}
               onChange={(e) => setForm({ price: e.target.value }, "price")} />
           </Campo>
           <Campo id="editar-iva" etiqueta="IVA %" error={errores.taxPercent}>
-            <Input id="editar-iva" inputMode="decimal" placeholder="Sin IVA" className="h-9 text-[13px] md:h-8" value={form.taxPercent} disabled={ocupado}
+            <Input id="editar-iva" name="taxPercent" inputMode="decimal" placeholder="Sin IVA" className="h-9 text-[13px] md:h-8" value={form.taxPercent} disabled={ocupado}
               aria-invalid={errores.taxPercent ? true : undefined} aria-describedby={errores.taxPercent ? "editar-iva-error" : undefined}
               onChange={(e) => setForm({ taxPercent: e.target.value }, "taxPercent")} />
           </Campo>
           <Campo id="editar-minimo" etiqueta="Stock mínimo" error={errores.minimumStock}>
-            <Input id="editar-minimo" type="number" min="0" step="1" className="h-9 text-[13px] md:h-8" value={form.minimumStock} disabled={ocupado}
+            <Input id="editar-minimo" name="minimumStock" type="number" min="0" step="1" className="h-9 text-[13px] md:h-8" value={form.minimumStock} disabled={ocupado}
               aria-invalid={errores.minimumStock ? true : undefined} aria-describedby={errores.minimumStock ? "editar-minimo-error" : undefined}
               onChange={(e) => setForm({ minimumStock: e.target.value }, "minimumStock")} />
           </Campo>

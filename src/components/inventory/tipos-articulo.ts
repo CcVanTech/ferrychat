@@ -3,6 +3,8 @@ export type Articulo = {
   id: string; sku: string; name: string; unit: string; priceMinor: number;
   taxRateBps: number | null; stock: number; minimumStock: number; active: boolean;
   updatedAt: string;
+  description?: string | null;
+  restockDate?: string | null;
   /** 081 — categoría, vista previa y foto. */
   categoryId?: string | null;
   category?: { id: string; name: string; icon: string | null; active: boolean } | null;
