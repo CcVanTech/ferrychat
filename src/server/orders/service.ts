@@ -438,28 +438,39 @@ async function reponerStockDePedido(tx: Transaccion, input: AccionSobrePedido, d
   }
 }
 
-export async function adjustInventory(input: {
+type AjusteInventario = {
   organizationId: string; itemId: string; delta: number; reason: string; actorUserId: string; idempotencyKey: string;
-}): Promise<{ stock: number } | null> {
+};
+
+export async function adjustInventory(input: AjusteInventario, fechaReposicion?: string): Promise<{ stock: number } | null> {
+  const itemTabla = schema.inventoryItem;
+  const movimiento = schema.inventoryMovement;
+  const dondeArticulo = scoped(itemTabla.organizationId, input.organizationId, eq(itemTabla.id, input.itemId));
+  const clave = fechaReposicion === undefined
+    ? `manual:${input.idempotencyKey}`
+    : `reposicion:${input.itemId}:${input.idempotencyKey}`;
+  // El intermedio bigint evita desbordar antes de comprobar el rango de stock (integer).
+  const nuevoStock = sql`${itemTabla.stock}::bigint + ${input.delta}::bigint`;
   return getDb().transaction(async (tx) => {
-    const prior = await tx.select({ stock: schema.inventoryMovement.stockAfter })
-      .from(schema.inventoryMovement).where(scoped(
-        schema.inventoryMovement.organizationId, input.organizationId,
-        eq(schema.inventoryMovement.idempotencyKey, `manual:${input.idempotencyKey}`)
-      )).limit(1);
+    // Serializa dos reintentos de llegada para el mismo artículo antes de leer el movimiento.
+    if (fechaReposicion !== undefined) {
+      const [existe] = await tx.select({ id: itemTabla.id }).from(itemTabla).where(dondeArticulo).for("no key update");
+      if (!existe) return null;
+    }
+    const prior = await tx.select({ stock: movimiento.stockAfter })
+      .from(movimiento).where(scoped(movimiento.organizationId, input.organizationId, eq(movimiento.idempotencyKey, clave))).limit(1);
     if (prior[0]) return { stock: prior[0].stock };
-    const [item] = await tx.update(schema.inventoryItem).set({
-      stock: sql`${schema.inventoryItem.stock} + ${input.delta}`, updatedAt: new Date(),
-    }).where(scoped(
-      schema.inventoryItem.organizationId, input.organizationId,
-      and(eq(schema.inventoryItem.id, input.itemId), sql`${schema.inventoryItem.stock} + ${input.delta} >= 0`)
-    )).returning();
+    const [item] = await tx.update(itemTabla).set({
+      stock: nuevoStock,
+      ...(fechaReposicion !== undefined && { restockDate: fechaReposicion }),
+      updatedAt: new Date(),
+    }).where(and(dondeArticulo, sql`${nuevoStock} between 0 and 2147483647`)).returning();
     if (!item) return null;
     await tx.insert(schema.inventoryMovement).values({
       id: newId("inventoryMovement"), organizationId: input.organizationId,
       inventoryItemId: item.id, kind: "ajuste", quantityDelta: input.delta,
       stockAfter: item.stock, reason: input.reason,
-      idempotencyKey: `manual:${input.idempotencyKey}`, actorUserId: input.actorUserId,
+      idempotencyKey: clave, actorUserId: input.actorUserId,
     });
     return { stock: item.stock };
   });
@@ -477,12 +488,13 @@ export class SkuDuplicadoError extends Error {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { name, sku, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
+  const { name, sku, description, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const cambios = {
     ...(name !== undefined && { name }),
     ...(sku !== undefined && { sku }),
+    ...(description !== undefined && { description }),
     ...(icon !== undefined && { icon }),
     ...(imageFit !== undefined && { imageFit }),
     ...(imageBg !== undefined && { imageBg }),
@@ -580,12 +592,13 @@ export async function deleteInventoryItem(input: {
 export async function createInventoryItem(input: {
   organizationId: string; sku: string; name: string; unit: string;
   priceMinor: number; taxRateBps: number | null; stock: number; minimumStock: number;
+  description?: string | null;
   categoryId?: string | null;
   /** 081 (F3b) — apariencia opcional; sin ella valen los predeterminados de la base. */
   icon?: string | null;
   imageFit?: string;
   imageBg?: string;
-}): Promise<{ id: string } | null> {
+}): Promise<{ id: string; description: string | null } | null> {
   if (aparienciaInvalida(input)) throw new Error("apariencia_invalida");
   const id = newId("inventoryItem");
   const db = getDb();
@@ -594,7 +607,9 @@ export async function createInventoryItem(input: {
       id, ...input,
     }).onConflictDoNothing({
       target: [schema.inventoryItem.organizationId, schema.inventoryItem.sku],
-    }).returning({ id: schema.inventoryItem.id, stock: schema.inventoryItem.stock });
+    }).returning({
+      id: schema.inventoryItem.id, stock: schema.inventoryItem.stock, description: schema.inventoryItem.description,
+    });
     if (!item) return null;
     if (item.stock > 0) {
       await tx.insert(schema.inventoryMovement).values({
@@ -604,7 +619,7 @@ export async function createInventoryItem(input: {
         idempotencyKey: `initial:${id}`, actorUserId: null,
       });
     }
-    return { id: item.id };
+    return { id: item.id, description: item.description };
   });
   return result;
 }

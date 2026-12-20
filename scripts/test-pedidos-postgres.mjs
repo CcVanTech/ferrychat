@@ -12,6 +12,7 @@
  *   imagenes     081: fotos de artículo (asset, archivo, reemplazo, borrado y barrida)
  *   apariencia   081 (F3b): ícono, ajuste y fondo por artículo (defaults, validación, aislamiento)
  *   renombrar    081 (F3c): nombre y SKU editables (unicidad por organización, historial intacto)
+ *   reposicion   088: fecha, llegada, movimiento, reintento y aislamiento
  *   panel       contratos de las rutas, concurrencia del panel y seed de ferretería
  *   all          todas, en ese orden (default)
  *
@@ -45,6 +46,7 @@ const SUITES = {
   apariencia: "Apariencia de artículo (081 F3b): ícono, ajuste y fondo — defaults, validación y aislamiento",
   renombrar: "Renombrar artículo (081 F3c): nombre y SKU únicos por organización, snapshots de pedidos y movimientos",
   esquema: "Esquema 086 (tanda 1 del #14): direcciones, abonos, ajustes, CHECK, unicidad, cascadas y aislamiento",
+  reposicion: "Inventario 088: descripción, fecha, llegada atómica y aislamiento",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
 };
 
@@ -1369,6 +1371,66 @@ async function suiteEsquema() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+// reposicion
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteReposicion() {
+  const { guardarReposicion } = await import("@/server/orders/reposicion");
+  const { reposicionSchema } = await import("@/lib/inventario-reposicion");
+  const orgs = [newId("organization"), newId("organization")];
+  const [organizationId, otraOrg] = orgs;
+  const actorUserId = `u_${newId("member")}`;
+  const alta = { sku: "T4-REP", name: "Artículo QA", unit: "pieza", priceMinor: 500, taxRateBps: null, stock: 2, minimumStock: 2 };
+  const item = schema.inventoryItem;
+  const mov = schema.inventoryMovement;
+  try {
+    await db.insert(schema.organization).values(orgs.map((id) => ({ id, name: "QA reposición", slug: id })));
+    await db.insert(schema.user).values({ id: actorUserId, name: "QA", email: `${actorUserId}@t4.invalid` });
+    const creado = await servicio.createInventoryItem({ ...alta, organizationId, description: "Descripción inicial" });
+    const ajeno = await servicio.createInventoryItem({ ...alta, organizationId: otraOrg });
+    assert.ok(creado && ajeno);
+    assert.equal(creado.description, "Descripción inicial");
+    const articulo = { organizationId, itemId: creado.id, actorUserId };
+    const leer = async (id = creado.id) => (await db.select().from(item).where(eq(item.id, id)))[0];
+    const movimientos = () => db.select().from(mov).where(eq(mov.inventoryItemId, creado.id));
+    const plan = reposicionSchema.parse({ modo: "planificar", fecha: "2028-02-29" });
+    const llegada = reposicionSchema.parse({ modo: "llegada", fecha: "2028-03-02", cantidad: 5, idempotencyKey: "qa-reposicion" });
+    assert.equal((await servicio.updateInventoryItem({ ...articulo, patch: { description: "Editada" } })).description, "Editada");
+    assert.equal(await servicio.updateInventoryItem({ ...articulo, organizationId: otraOrg, patch: { description: "Ajena" } }), null);
+    assert.equal(await guardarReposicion({ ...articulo, itemId: ajeno.id }, plan), false);
+    assert.equal(await guardarReposicion({ ...articulo, itemId: ajeno.id }, llegada), false);
+    assert.equal((await leer(ajeno.id)).restockDate, null);
+    assert.equal((await leer(ajeno.id)).stock, 2);
+    assert.equal(await guardarReposicion(articulo, plan), true);
+    assert.equal((await leer()).restockDate, plan.fecha);
+    assert.equal((await leer()).stock, 2);
+    assert.equal((await movimientos()).length, 1, "planificar no agrega un movimiento al de alta");
+
+    assert.deepEqual(await Promise.all([guardarReposicion(articulo, llegada), guardarReposicion(articulo, llegada)]), [true, true]);
+    assert.equal((await leer()).restockDate, llegada.fecha);
+    assert.equal((await leer()).stock, 7);
+    const historial = await movimientos();
+    assert.equal(historial.length, 2);
+    const entrada = historial.find((m) => m.actorUserId === actorUserId);
+    assert.equal(entrada?.kind, "ajuste");
+    assert.equal(entrada?.quantityDelta, 5);
+    assert.equal(entrada?.stockAfter, 7);
+    assert.equal(entrada?.reason, "Llegada por reposición (2028-03-02)");
+
+    assert.equal(await servicio.adjustInventory({
+      ...articulo, reason: "Prueba de stock negativo", delta: -8, idempotencyKey: "qa-negativo",
+    }), null);
+    assert.equal(await guardarReposicion(articulo, { ...llegada, cantidad: 2_000_000_000, idempotencyKey: "qa-cupo-1" }), true);
+    assert.equal(await guardarReposicion(articulo, { ...llegada, cantidad: 2_000_000_000, fecha: plan.fecha, idempotencyKey: "qa-cupo-2" }), false);
+    assert.equal((await leer()).stock, 2_000_000_007);
+    assert.equal((await leer()).restockDate, llegada.fecha);
+    assert.equal((await movimientos()).length, 3, "ningún movimiento por cantidad rechazada");
+  } finally {
+    await db.delete(schema.organization).where(inArray(schema.organization.id, orgs));
+    await db.delete(schema.user).where(eq(schema.user.id, actorUserId));
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
 function suitePanel() {
@@ -1382,7 +1444,7 @@ function suitePanel() {
   assert.equal(resultado.status, 0, `Vitest del panel: salida ${resultado.status}, señal ${resultado.signal}`);
 }
 
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, panel: suitePanel };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, reposicion: suiteReposicion, panel: suitePanel };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

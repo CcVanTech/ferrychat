@@ -9,6 +9,7 @@ import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
 import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { createInventoryItem } from "@/server/orders/service";
+import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,7 @@ export const GET = withAuth(async (session) => {
 const itemSchema = z.object({
   sku: z.string().trim().min(1).max(80),
   name: z.string().trim().min(1).max(160),
+  description: descripcionArticuloSchema.optional(),
   unit: z.string().trim().min(1).max(32),
   priceMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   taxRateBps: z.number().int().min(0).max(10_000).nullable().default(null),
@@ -59,7 +61,7 @@ export const POST = withAuth(async (session, request: Request) => {
   });
   if (categoria === "categoria_invalida") return apiError(422, "categoria_invalida", "La categoría no existe");
   if (categoria === "categoria_inactiva") return apiError(422, "categoria_inactiva", "La categoría está desactivada");
-  let item: { id: string } | null;
+  let item;
   try {
     item = await createInventoryItem({ ...parsed.data, organizationId: session.organizationId });
   } catch (error) {

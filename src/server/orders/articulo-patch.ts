@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
 
 /**
  * Campos de un artículo que se editan después del alta. El SKU entra desde 081 F3c
@@ -17,6 +18,7 @@ export const articuloPatchSchema = z.object({
    */
   name: z.string().trim().min(1).max(160).optional(),
   sku: z.string().trim().min(1).max(80).optional(),
+  description: descripcionArticuloSchema.optional(),
   priceMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   /** Tasa en puntos base; `null` quita el IVA del artículo. */
   taxRateBps: z.number().int().min(0).max(10_000).nullable().optional(),
