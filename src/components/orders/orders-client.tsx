@@ -26,6 +26,8 @@ import { repetirPedido } from "./repetir-pedido";
 import { ChipCobro } from "./cobro-pedido";
 import { CasillaSeleccion } from "@/components/ui/casilla";
 import { pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
+import { Pestanas } from "@/components/ui/pestanas";
+import { EnviosTab } from "./envios-tab";
 
 type Order = {
   id: string; contactId: string; contactName: string; status: string;
@@ -71,7 +73,12 @@ function PagoEnLista({ order }: { order: Order }) {
   );
 }
 
+type VistaDePedidos = "pedidos" | "envios";
+
 export function OrdersClient() {
+  // 092 — «Pedidos» | «Envíos». `?vista=envios` abre Envíos (y vuelve a ella tras imprimir etiquetas).
+  const [vista, setVista] = useState<VistaDePedidos>("pedidos");
+  const [versionEnvios, setVersionEnvios] = useState(0);
   const [orders, setOrders] = useState<Order[]>([]);
   const [cargado, setCargado] = useState(false);
   /** Moneda de la organización (viaja con la lista, aunque no haya pedidos). */
@@ -103,6 +110,9 @@ export function OrdersClient() {
   }, [conSaldo]);
 
   useEffect(() => { void loadOrders(); }, [loadOrders]);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("vista") === "envios") setVista("envios");
+  }, []);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
   useEffect(() => { setFecha(leerFiltroFecha("pedidos")); }, []);
   // Compatibilidad: `?pedido=` abre el mismo cajón que el hash.
@@ -119,8 +129,16 @@ export function OrdersClient() {
   /** Un pedido cambió: relee la lista y, como el stock pudo moverse, el catálogo. */
   const alCambiar = useCallback(() => {
     cacheCatalogoPedidos.invalidar();
+    setVersionEnvios((v) => v + 1);
     void loadOrders();
   }, [loadOrders]);
+
+  function cambiarVista(siguiente: VistaDePedidos) {
+    setVista(siguiente);
+    const url = new URL(window.location.href);
+    if (siguiente === "envios") url.searchParams.set("vista", "envios"); else url.searchParams.delete("vista");
+    window.history.replaceState(window.history.state, "", url);
+  }
 
   async function repetir(id: string) {
     const origen = orders.find((o) => o.id === id) ?? await fetch(`/api/orders/${encodeURIComponent(id)}`)
@@ -215,7 +233,11 @@ export function OrdersClient() {
         </Button>
       </header>
       {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
-      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
+      <Pestanas<VistaDePedidos> activa={vista} onCambio={cambiarVista} etiqueta="Vistas de pedidos" variante="subrayada"
+        className="flex min-h-0 flex-1 flex-col [&_[role=tablist]]:px-4 sm:[&_[role=tablist]]:px-6 [&_[role=tablist]]:![grid-template-columns:repeat(2,max-content)] [&>div:first-child]:shrink-0"
+        pestanas={[
+          { id: "pedidos", etiqueta: "Pedidos", clasePanel: "flex min-h-0 flex-1 flex-col p-4 sm:p-6 [&[hidden]]:hidden", contenido: (
+        <>
         <VistaConmutable
           pantalla="pedidos"
           titulo="Pedidos"
@@ -261,7 +283,12 @@ export function OrdersClient() {
             </>
           )}
         />
-      </div>
+        </>
+          ) },
+          { id: "envios", etiqueta: "Envíos", clasePanel: "flex min-h-0 flex-1 flex-col [&[hidden]]:hidden", contenido: (
+            <EnviosTab onAbrir={abrir} version={versionEnvios} />
+          ) },
+        ]} />
       <CajonDetalle
         abierto={Boolean(selectedId) && !nuevoAbierto}
         kicker="Pedido"
