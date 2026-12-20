@@ -75,9 +75,10 @@ export function PanelPedidos({
 
   // Con exactamente 1 pedido en curso, la pestaña abre directo su detalle. Se
   // reevalúa cuando cambian los datos, salvo que la persona ya navegó a mano
-  // o haya varios folios con saldo (incluidos entregados): entonces se elige.
+  // o haya folios con saldo pendiente (incluidos entregados): entonces se queda en
+  // la lista, donde la alerta deja elegir cuál cobrar.
   useEffect(() => {
-    if (!cargado || saldos.length > 1) return;
+    if (!cargado || saldos.length > 0) return;
     const unico = idAperturaDirecta(pedidos, navegado.current);
     if (unico) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: unico, origen: "lista" } : v));
   }, [cargado, pedidos, saldos.length]);
