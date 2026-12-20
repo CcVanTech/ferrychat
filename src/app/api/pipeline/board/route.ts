@@ -58,6 +58,8 @@ export const GET = withAuth(async (session) => {
         id: r.contact.id,
         name: r.contact.name,
         phone: r.contact.phone,
+        // 086 — origen del cliente, para el filtro del tablero.
+        origin: r.contact.origin,
       },
       conversationId: r.conversationId,
     })),
