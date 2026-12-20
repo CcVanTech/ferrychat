@@ -7,6 +7,7 @@ import { cn, formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import type { NotaDto } from "@/lib/notas";
 import type { EventoHiloDto } from "@/lib/eventos-hilo";
+import { CAMBIO_DE_COBRO } from "@/lib/cobro";
 import type {
   ConversationDto,
   MessageDto,
@@ -154,6 +155,14 @@ export function InboxClient({
     const data = (await res.json()) as { eventos: EventoHiloDto[] };
     if (selectedIdRef.current === conversationId) setEventos(data.eventos);
   }, []);
+
+  useEffect(() => {
+    const actualizar = () => {
+      if (selectedIdRef.current) void refetchEventos(selectedIdRef.current);
+    };
+    window.addEventListener(CAMBIO_DE_COBRO, actualizar);
+    return () => window.removeEventListener(CAMBIO_DE_COBRO, actualizar);
+  }, [refetchEventos]);
 
   useEffect(() => {
     void refetchConversations();

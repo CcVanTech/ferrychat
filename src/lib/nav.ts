@@ -28,8 +28,8 @@ export type NavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Muestra el contador de no leídos (solo la Bandeja). */
-  badge?: boolean;
+  /** Selecciona el contador del ítem. `true` es el contador de la Bandeja. */
+  badge?: true | "saldos";
 };
 
 export type NavGroup = {
@@ -70,7 +70,7 @@ export function appNavGroups({
   if (agenda) trabajo.push({ href: "/bookings", label: "Citas", icon: CalendarDays });
   if (pedidos) {
     trabajo.push({ href: "/inventory", label: "Inventario", icon: Package });
-    trabajo.push({ href: "/orders", label: "Pedidos", icon: ClipboardList });
+    trabajo.push({ href: "/orders", label: "Pedidos", icon: ClipboardList, badge: "saldos" });
   }
 
   const agente: NavItem[] = [];
@@ -114,6 +114,7 @@ export function settingsSections({
   messenger = false,
   tiktok = false,
   api = false,
+  pagos = false,
 }: {
   agenda?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
@@ -126,6 +127,7 @@ export function settingsSections({
   tiktok?: boolean;
   /** 069 — "API" solo con `API_V1=on` y para quien configura. */
   api?: boolean;
+  pagos?: boolean;
 }): SettingsSection[] {
   const canales: SettingsLink[] = [];
   // 023 — "Estado" reúne todos los canales; con WhatsApp solo no aporta nada
@@ -152,6 +154,7 @@ export function settingsSections({
     { href: "/settings/team", label: "Equipo" },
   ];
   if (atribucion) negocio.push({ href: "/settings/ads", label: "Anuncios" });
+  if (pagos) negocio.push({ href: "/settings/payments", label: "Pagos" });
   // 069 — llaves de la API, el MCP y las apps conectadas (claude.ai, ChatGPT…).
   if (api) negocio.push({ href: "/settings/api", label: "API y MCP" });
 

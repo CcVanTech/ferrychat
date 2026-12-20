@@ -23,12 +23,16 @@ import { PanelPedidosDetalle } from "@/components/inbox/panel-pedidos-detalle";
 import type { ArticuloPedidoDto } from "@/components/inbox/panel-pedidos-partes";
 import { NuevoPedidoGlobal } from "./nuevo-pedido-global";
 import { repetirPedido } from "./repetir-pedido";
+import { ChipCobro } from "./cobro-pedido";
+import { CasillaSeleccion } from "@/components/ui/casilla";
+import type { ResumenDeCobro } from "@/lib/cobro";
 
 type Order = {
   id: string; contactId: string; contactName: string; status: string;
   conversationId: string | null;
   currency: string; subtotalMinor: number; taxMinor: number; totalMinor: number;
   deliveryAddress: string | null; createdAt: string;
+  cobro: ResumenDeCobro;
 };
 const STATUS_LABEL: Record<string, string> = {
   borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",
@@ -52,6 +56,15 @@ function BadgeEstado({ status }: { status: string }) {
 const textoTotal = (order: Order) =>
   order.status === "borrador" ? "Por confirmar" : formatMoneyCents(order.totalMinor, order.currency);
 
+function PagoEnLista({ order }: { order: Order }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <ChipCobro estado={order.cobro.estado} />
+      <span className="text-xs tabular-nums text-text-2">Saldo {formatMoneyCents(order.cobro.saldoMinor, order.currency)}</span>
+    </span>
+  );
+}
+
 export function OrdersClient() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [cargado, setCargado] = useState(false);
@@ -60,23 +73,28 @@ export function OrdersClient() {
   const [feedback, setFeedback] = useState("");
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState(FILTRO_TODOS);
+  const [conSaldo, setConSaldo] = useState(false);
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [repitiendo, setRepitiendo] = useState(false);
   const { id: selectedId, abrir, cerrar, retorno } = useDetalleHash("pedido");
   const retornoNuevo = useRef<HTMLElement | null>(null);
+  const lectura = useRef(0);
 
   const loadOrders = useCallback(async () => {
-    const response = await fetch("/api/orders").catch(() => null);
+    const turno = ++lectura.current;
+    const response = await fetch(conSaldo ? "/api/orders?conSaldo=true" : "/api/orders").catch(() => null);
+    if (turno !== lectura.current) return;
     if (!response?.ok) {
       setFeedback("No se pudieron cargar los pedidos.");
       return;
     }
     const data = await response.json() as { orders: Order[]; currency?: string };
+    if (turno !== lectura.current) return;
     setOrders(data.orders);
     setMoneda(data.currency ?? null);
     setCargado(true);
-  }, []);
+  }, [conSaldo]);
 
   useEffect(() => { void loadOrders(); }, [loadOrders]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
@@ -99,7 +117,8 @@ export function OrdersClient() {
   }, [loadOrders]);
 
   async function repetir(id: string) {
-    const origen = orders.find((o) => o.id === id);
+    const origen = orders.find((o) => o.id === id) ?? await fetch(`/api/orders/${encodeURIComponent(id)}`)
+      .then(async (r) => r.ok ? (await r.json() as { order: Order }).order : null).catch(() => null);
     if (!origen) { setFeedback("No se pudo repetir el pedido. Vuelve a intentar."); return; }
     setRepitiendo(true); setFeedback("");
     try {
@@ -155,12 +174,13 @@ export function OrdersClient() {
       celda: (o) => <time dateTime={o.createdAt} className="whitespace-nowrap text-text-2">{fechaYHoraDePedido(o.createdAt, ahora)}</time>,
     },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararTexto(STATUS_LABEL[a.status] ?? a.status, STATUS_LABEL[b.status] ?? b.status), celda: (o) => <BadgeEstado status={o.status} /> },
+    { id: "pago", titulo: "Pago y saldo", orden: (a, b) => compararNumero(a.cobro.saldoMinor, b.cobro.saldoMinor), celda: (o) => <PagoEnLista order={o} /> },
     { id: "total", titulo: "Total", alinear: "derecha", orden: (a, b) => compararNumero(a.totalMinor, b.totalMinor), celda: (o) => <span className="text-foreground">{textoTotal(o)}</span> },
   ];
 
   const sinPedidos = orders.length === 0;
   const puedeCrear = cargado && moneda !== null;
-  const vacio = sinPedidos ? (
+  const vacio = sinPedidos && !conSaldo ? (
     <EmptyState icon={ClipboardList} title={cargado ? "Todavía no hay pedidos" : "Cargando pedidos…"}
       description={cargado ? "Crea un pedido para un cliente o desde los detalles de una conversación." : undefined}
       action={cargado ? (
@@ -174,7 +194,7 @@ export function OrdersClient() {
   ) : (
     <EmptyState icon={Search} title="Sin resultados"
       description="Ningún pedido coincide con la búsqueda, el estado o la fecha."
-      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); cambiarFecha({ tipo: "todas" }); }}>Limpiar búsqueda</Button>} />
+      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); setConSaldo(false); cambiarFecha({ tipo: "todas" }); }}>Limpiar búsqueda</Button>} />
   );
 
   return (
@@ -202,8 +222,9 @@ export function OrdersClient() {
           onAbrir={abrir}
           vacio={vacio}
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
-          reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}`}
+          reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}`}
           barra={
+            <>
             <BarraListado
               placeholder="Buscar por ID o cliente"
               valor={texto}
@@ -215,6 +236,11 @@ export function OrdersClient() {
               conteo={{ visibles: visibles.length, total: orders.length }}
               fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
             />
+            <label className="flex min-h-11 items-center gap-2 px-1 text-sm font-medium">
+              <CasillaSeleccion checked={conSaldo} etiqueta="Con saldo" onChange={() => setConSaldo((v) => !v)} />
+              Con saldo
+            </label>
+            </>
           }
           fila={(o) => (
             <>
@@ -222,6 +248,7 @@ export function OrdersClient() {
               <span className="flex min-w-0 flex-[1_1_180px] flex-col">
                 <strong className="truncate font-mono text-xs font-semibold text-foreground">{o.id}</strong>
                 <span className="truncate text-sm text-text-2">{o.contactName}</span>
+                <PagoEnLista order={o} />
               </span>
               <BadgeEstado status={o.status} />
               <span className="min-w-[88px] text-right text-sm font-bold tabular-nums text-foreground">{textoTotal(o)}</span>
