@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -51,9 +51,35 @@ export function pedidoConSaldo(organizationId: string) {
 /** Tope de la lista de saldos: más allá se avisa con `hasMore` en vez de crecer sin límite. */
 export const TOPE_SALDOS_PENDIENTES = 200;
 
-export async function saldosPendientes(organizationId: string, contactId?: string, soloConteo = false) {
+type CursorSaldos = { createdAt: string; id: string };
+
+/** El cursor es opaco para el cliente: el `createdAt` (microsegundos) y el id del último saldo entregado. */
+export function leerCursorDeSaldos(token: string): CursorSaldos | null {
+  try {
+    const d = JSON.parse(Buffer.from(token, "base64url").toString()) as CursorSaldos;
+    if (typeof d.createdAt !== "string" || typeof d.id !== "string" || !d.id ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?Z$/.test(d.createdAt) ||
+        Number.isNaN(Date.parse(d.createdAt))) return null;
+    // Fecha civil y hora reales (sin 30 de febrero ni hora 24): se compara el roundtrip de los
+    // segundos y se deja el texto original, con sus microsegundos, para el cast de Postgres.
+    const segundos = d.createdAt.slice(0, 19);
+    if (new Date(`${segundos}Z`).toISOString().slice(0, 19) !== segundos) return null;
+    return d;
+  } catch { return null; }
+}
+
+/**
+ * `cursor` (el `nextCursor` de la respuesta anterior) pide la página siguiente: así quien vea
+ * `hasMore` puede llegar a todos los saldos de un contacto. `tope` solo se cambia en pruebas.
+ */
+export async function saldosPendientes(
+  organizationId: string, contactId?: string, soloConteo = false,
+  { cursor, tope = TOPE_SALDOS_PENDIENTES }: { cursor?: CursorSaldos; tope?: number } = {},
+) {
   const filtro = scoped(pedido.organizationId, organizationId, pedidoConSaldo(organizationId),
-    contactId ? eq(pedido.contactId, contactId) : undefined);
+    contactId ? eq(pedido.contactId, contactId) : undefined,
+    cursor ? or(sql`${pedido.createdAt} < ${cursor.createdAt}::timestamp`,
+      and(sql`${pedido.createdAt} = ${cursor.createdAt}::timestamp`, lt(pedido.id, cursor.id))) : undefined);
   if (soloConteo) {
     const [fila] = await getDb().select({ count: sql`count(*)`.mapWith(Number) }).from(pedido).where(filtro);
     return { count: fila?.count ?? 0, orders: [] };
@@ -61,13 +87,18 @@ export async function saldosPendientes(organizationId: string, contactId?: strin
   const filas = await getDb().select({
     id: pedido.id, contactId: pedido.contactId, contactName: contact.name,
     totalMinor: pedido.totalMinor, currency: pedido.currency, pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
+    cursorFecha: sql<string>`to_char(${pedido.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
   }).from(pedido).innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
-    .where(filtro).orderBy(desc(pedido.createdAt), desc(pedido.id)).limit(TOPE_SALDOS_PENDIENTES + 1);
-  const hasMore = filas.length > TOPE_SALDOS_PENDIENTES;
-  const orders = filas.slice(0, TOPE_SALDOS_PENDIENTES).map(({ totalMinor, pagadoMinor, ...fila }) => ({
+    .where(filtro).orderBy(desc(pedido.createdAt), desc(pedido.id)).limit(tope + 1);
+  const hasMore = filas.length > tope;
+  const pagina = filas.slice(0, tope);
+  const ultima = pagina.at(-1);
+  const orders = pagina.map(({ totalMinor, pagadoMinor, cursorFecha: _c, ...fila }) => ({
     ...fila, folio: folioPedido(fila.id), saldoMinor: resumenDeCobro(totalMinor, [{ amountMinor: pagadoMinor }]).saldoMinor,
   }));
-  return { count: orders.length, orders, hasMore };
+  const nextCursor = hasMore && ultima
+    ? Buffer.from(JSON.stringify({ createdAt: ultima.cursorFecha, id: ultima.id })).toString("base64url") : undefined;
+  return { count: orders.length, orders, hasMore, ...(nextCursor ? { nextCursor } : {}) };
 }
 
 export async function abonosDelPedido(organizationId: string, orderId: string, db: Lector = getDb()) {

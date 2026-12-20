@@ -13,6 +13,7 @@ import { newId } from "@/lib/db/ids";
 import { folioPedido } from "@/lib/eventos-hilo";
 import { eventosDeConversacion } from "@/server/inbox/eventos";
 import { confirmOrder, createDraftOrder } from "@/server/orders/service";
+import { leerCursorDeSaldos, saldosPendientes } from "@/server/orders/pagos";
 import { usarPostgresDePedidos } from "./fixture-pedidos";
 
 vi.mock("@/lib/auth/session", () => ({
@@ -261,4 +262,39 @@ it("oculta todas las rutas nuevas con PEDIDOS apagado", async () => {
     vi.stubEnv("PEDIDOS", "on");
   }
   expect((await leer(id)).payments).toEqual([]);
+});
+
+it("pagina los saldos de un contacto con cursor: llega a todos, sin repetir ni omitir", async () => {
+  const ids = [await pedido(), await pedido(), await pedido(), await pedido(), await pedido()];
+  const vistos: string[] = [];
+  let cursor: string | undefined;
+  let paginas = 0;
+  do {
+    const pagina = await saldosPendientes(organizationId, contactId, false,
+      { tope: 2, cursor: cursor ? leerCursorDeSaldos(cursor)! : undefined }) as {
+        orders: { id: string }[]; hasMore: boolean; nextCursor?: string };
+    vistos.push(...pagina.orders.map((o) => o.id));
+    cursor = pagina.nextCursor;
+    expect(pagina.hasMore).toBe(cursor !== undefined);
+    paginas++;
+  } while (cursor && paginas < 10);
+  expect(paginas).toBe(3);
+  expect([...vistos].sort()).toEqual([...ids].sort());
+  expect(new Set(vistos).size).toBe(5);
+});
+
+it("la ruta de saldos acepta el cursor y rechaza uno inválido", async () => {
+  await pedido();
+  expect((await saldos(req(`orders/pending-balances?contactId=${contactId}&cursor=basura`))).status).toBe(422);
+  const r = await saldos(req(`orders/pending-balances?contactId=${contactId}`));
+  expect(await r.json()).toMatchObject({ hasMore: false });
+});
+
+it("la ruta de saldos rechaza con 422 un cursor con fecha u hora imposible", async () => {
+  await pedido();
+  const cursor = (createdAt: string) => Buffer.from(JSON.stringify({ createdAt, id: "ord_x" })).toString("base64url");
+  for (const imposible of ["2026-02-30T10:00:00.000000Z", "2026-13-01T10:00:00.000000Z", "2026-01-01T24:00:00.000Z", "2026-04-31T10:00:00.123456Z"]) {
+    expect((await saldos(req(`orders/pending-balances?contactId=${contactId}&cursor=${cursor(imposible)}`))).status, imposible).toBe(422);
+  }
+  expect(leerCursorDeSaldos(cursor("2026-02-28T10:00:00.123456Z"))).toEqual({ createdAt: "2026-02-28T10:00:00.123456Z", id: "ord_x" });
 });

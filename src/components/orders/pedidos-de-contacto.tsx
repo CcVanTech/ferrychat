@@ -5,7 +5,7 @@ import { cachePedidosDe } from "@/lib/cache-pedidos";
 import { Button } from "@/components/ui/button";
 import { PanelPedidos } from "@/components/inbox/panel-pedidos";
 import type { PedidoPanelDto } from "@/components/inbox/panel-pedidos-partes";
-import type { SaldoPendienteDto } from "@/components/orders/alerta-saldos";
+import { useSaldosContacto } from "@/components/orders/use-saldos-contacto";
 
 /**
  * 080 — Pedidos de UN contacto fuera de la Bandeja (panel de Contactos): lista →
@@ -23,29 +23,26 @@ export function PedidosDeContacto({
   /** Un pedido cambió (para que quien aloja refresque lo suyo, p. ej. el conteo). */
   onCambio?: () => void;
 }) {
-  const [estado, setEstado] = useState<{ contactId: string; lista: PedidoPanelDto[]; moneda: string | null; saldos: SaldoPendienteDto[] } | null>(null);
+  const [estado, setEstado] = useState<{ contactId: string; lista: PedidoPanelDto[]; moneda: string | null } | null>(null);
   const [fallo, setFallo] = useState(false);
   const secuencia = useRef({ pedida: 0, aplicada: 0 });
+  // Los saldos se leen aparte: su demora o fallo no bloquea la lista de pedidos.
+  const saldos = useSaldosContacto(contactId);
+  const recargarSaldos = saldos.recargar;
 
   const cargar = useCallback(async (fresco = true) => {
     const numero = ++secuencia.current.pedida;
     const cache = cachePedidosDe(contactId);
     if (fresco) cache.invalidar();
-    // Los saldos viajan con la lista: así la alerta es la misma que en la Bandeja.
-    const [data, saldos] = await Promise.all([
-      cache.obtener(),
-      fetch(`/api/orders/pending-balances?contactId=${encodeURIComponent(contactId)}`)
-        .then(async (r) => r.ok ? (await r.json() as { orders: SaldoPendienteDto[] }).orders : [])
-        .catch(() => []),
-    ]);
+    const data = await cache.obtener();
     if (numero < secuencia.current.aplicada) return;
     if (!data) { setFallo(true); return; }
     secuencia.current.aplicada = numero;
     setFallo(false);
-    setEstado({ contactId, lista: data.orders, moneda: data.currency ?? null, saldos });
+    setEstado({ contactId, lista: data.orders, moneda: data.currency ?? null });
   }, [contactId]);
 
-  useEffect(() => { void cargar(true); }, [cargar]);
+  useEffect(() => { void cargar(true); void recargarSaldos(); }, [cargar, recargarSaldos]);
 
   const vigente = estado?.contactId === contactId ? estado : null;
   if (fallo && !vigente) {
@@ -63,9 +60,9 @@ export function PedidosDeContacto({
       pedidos={vigente?.lista ?? []}
       cargado={vigente !== null}
       moneda={vigente?.moneda ?? null}
-      saldos={vigente?.saldos ?? []}
+      saldos={saldos}
       solicitud={solicitud}
-      onRecargar={async () => { await cargar(true); onCambio?.(); }}
+      onRecargar={async () => { await Promise.all([cargar(true), recargarSaldos()]); onCambio?.(); }}
     />
   );
 }

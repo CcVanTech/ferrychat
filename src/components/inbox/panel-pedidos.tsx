@@ -14,7 +14,9 @@ import { PanelPedidosNuevo } from "./panel-pedidos-nuevo";
 import { repetirPedido } from "@/components/orders/repetir-pedido";
 import type { RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
 import { leerError, type ArticuloPedidoDto, type PedidoPanelDto } from "./panel-pedidos-partes";
-import { AlertaSaldos, type SaldoPendienteDto } from "@/components/orders/alerta-saldos";
+import { AlertaSaldos } from "@/components/orders/alerta-saldos";
+import type { SaldosVista } from "@/components/orders/use-saldos-contacto";
+import { sinDeudaConfirmada } from "@/lib/saldos-contacto";
 import { MENSAJE_ABONOS_ACTIVOS } from "@/lib/cobro";
 
 const CLAVE_FILTROS = "panel-pedidos-filtros";
@@ -31,7 +33,7 @@ type Vista =
  * panel (así comparte la relectura por eventos); aquí se pide recargarla.
  */
 export function PanelPedidos({
-  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto, saldos = [],
+  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto, saldos,
 }: {
   contactId: string;
   /**
@@ -45,7 +47,8 @@ export function PanelPedidos({
   puedeCrear?: boolean;
   /** Pide abrir un pedido (`id`) o la lista (`id: null`); `n` crece con cada petición. */
   solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null;
-  saldos?: SaldoPendienteDto[];
+  /** Saldos del contacto con su estado de lectura (error, desactualizado, más páginas). */
+  saldos: SaldosVista;
   /** Registro del pedido abierto para el menú ⋮ del panel (null al cerrarse o dejar de ser cancelable). */
   onPedidoAbierto?: (r: RegistroPedidoAbierto | null) => void;
   pedidos: PedidoPanelDto[];
@@ -76,12 +79,15 @@ export function PanelPedidos({
   // Con exactamente 1 pedido en curso, la pestaña abre directo su detalle. Se
   // reevalúa cuando cambian los datos, salvo que la persona ya navegó a mano
   // o haya folios con saldo pendiente (incluidos entregados): entonces se queda en
-  // la lista, donde la alerta deja elegir cuál cobrar.
+  // la lista, donde la alerta deja elegir cuál cobrar. Solo una lectura de saldos
+  // exitosa que confirma que no hay deuda permite abrir directo: mientras carga o
+  // si falló, no se sabe, y se queda en la lista con la alerta.
+  const sinDeuda = sinDeudaConfirmada(saldos.estado);
   useEffect(() => {
-    if (!cargado || saldos.length > 0) return;
+    if (!cargado || !sinDeuda) return;
     const unico = idAperturaDirecta(pedidos, navegado.current);
     if (unico) setVista((v) => (v.tipo === "lista" ? { tipo: "detalle", id: unico, origen: "lista" } : v));
-  }, [cargado, pedidos, saldos.length]);
+  }, [cargado, pedidos, sinDeuda]);
 
   // Petición desde «Pedidos actuales» de Detalles: abrir un pedido (o la lista).
   useEffect(() => {
