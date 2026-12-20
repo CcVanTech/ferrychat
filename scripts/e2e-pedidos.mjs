@@ -38,7 +38,7 @@
  */
 import { createHmac } from "node:crypto";
 import { chromium } from "playwright";
-import { abrirCatalogo, recorridoCajones } from "./aux-pedidos-cajones.mjs";
+import { abrirCatalogo, cerrarAvisoEsperando, recorridoCajones } from "./aux-pedidos-cajones.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -187,6 +187,7 @@ async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
   await formulario.getByRole("radio", { name: "Entrega a domicilio" }).click();
   // 087 — Un cliente sin direcciones guardadas abre «Nueva dirección» solo: la calle y número es el campo.
   await formulario.getByRole("textbox", { name: "Calle y número" }).fill(direccion);
+  await cerrarAvisoEsperando(page);
   const [respuesta] = await Promise.all([
     page.waitForResponse((r) => r.url() === `${BASE}/api/orders` && r.request().method() === "POST"),
     formulario.getByRole("button", { name: "Crear borrador", exact: true }).click(),
@@ -265,6 +266,7 @@ async function recorridoPedidoManual(page, nombreArticulo) {
     borrador.status === "borrador" && borrador.deliveryAddress === direccionInicial);
 
   const cajon = page.getByRole("dialog");
+  await cerrarAvisoEsperando(page);
   await cajon.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
   await page.getByText("Pedido confirmado y stock descontado.").waitFor();
   const antes = (await detalle(id))?.order;
@@ -317,6 +319,7 @@ async function recorridoPedidoManual(page, nombreArticulo) {
     await page.unroute(urlEstado, protegeEstado);
   }
 
+  await cerrarAvisoEsperando(page);
   await guardar.click();
   await page.getByText("Pedido en preparación.").waitFor();
   const preparado = (await detalle(id))?.order;

@@ -10,7 +10,7 @@ import { descartarFotoDeArticulo } from "@/server/orders/imagen";
 import { aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { claveSku } from "@/lib/inventario-csv";
 import { DireccionGuardadaInvalidaError, DireccionRequeridaError, PedidoEnPruebaError } from "@/server/orders/errores";
-import { direccionParaCopiar } from "@/server/orders/entrega";
+import { direccionParaCopiar, esDireccionBorrada } from "@/server/orders/entrega";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -167,6 +167,7 @@ export async function createDraftOrder(input: {
     try {
       return await crearBorradorDePedido(input);
     } catch (error) {
+      if (esDireccionBorrada(error)) throw new DireccionGuardadaInvalidaError();
       if (!esColisionDeId(error)) throw error;
       if (intento >= intentos) {
         throw new Error(
@@ -278,6 +279,18 @@ export async function editOrder(input: {
   organizationId: string; orderId: string; actorUserId: string; patch: EditOrderPatch;
 }): Promise<EditOrderResult> {
   const { patch } = input;
+  try {
+    return await editarEnTransaccion(input, patch);
+  } catch (error) {
+    if (esDireccionBorrada(error)) return { ok: false, reason: "invalid_address" };
+    throw error;
+  }
+}
+
+async function editarEnTransaccion(
+  input: { organizationId: string; orderId: string; actorUserId: string },
+  patch: EditOrderPatch
+): Promise<EditOrderResult> {
   return getDb().transaction(async (tx): Promise<EditOrderResult> => {
     const [order] = await tx.select().from(schema.customerOrder).where(scoped(
       schema.customerOrder.organizationId, input.organizationId,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  claveDeDireccion, direccionCambio, fragmentoDeDireccion, opcionDireccionMarcada, type EleccionDireccion,
   esFechaValida, etiquetaDeFecha, fechaDeHoy, fechaDeManana, fechaDeOpcion, fechaLocalISO, nombreDeDireccion,
   opcionDeFecha, resumenDeEntrega, textoDeDireccion,
 } from "@/lib/pedidos-entrega";
@@ -57,5 +58,50 @@ describe("087 fechas Hoy / Mañana / Otra con reloj fijo", () => {
     expect(resumenDeEntrega({ tipo: "domicilio", fecha: "2027-01-01", alias: "Casa", ahora: AHORA })).toBe("A domicilio · Mañana · Casa");
     expect(resumenDeEntrega({ tipo: "retiro", fecha: "2026-12-31", alias: "Casa", ahora: AHORA })).toBe("Retiro · Hoy");
     expect(resumenDeEntrega({ tipo: "domicilio", fecha: null, alias: null, ahora: AHORA })).toBe("A domicilio");
+  });
+});
+
+describe("087 el detalle muestra la copia del pedido, no la dirección viva (P1-02)", () => {
+  // El pedido guardó «Av. 9 de Octubre 123» y después se editó la guardada a «Calle renovada 99».
+  const base: EleccionDireccion = {
+    copiaPedido: "Av. 9 de Octubre 123\nCentro", textoEfectivo: "Av. 9 de Octubre 123\nCentro", direccionId: null, nueva: null,
+  };
+
+  it("al reabrir no hay elección explícita: se marca la copia y no hay cambio ni PATCH", () => {
+    expect(opcionDireccionMarcada(base)).toEqual({ tipo: "copia" });
+    expect(direccionCambio(base)).toBe(false);
+    expect(fragmentoDeDireccion(base)).toEqual({});
+  });
+  it("elegir una guardada (aunque sea el mismo id de antes) va por id: el servidor copia el texto actual", () => {
+    const eleccion = { ...base, direccionId: "cad_1", textoEfectivo: "Calle renovada 99" };
+    expect(opcionDireccionMarcada(eleccion)).toEqual({ tipo: "guardada", id: "cad_1" });
+    expect(direccionCambio(eleccion)).toBe(true);
+    expect(fragmentoDeDireccion(eleccion)).toEqual({ deliveryAddressId: "cad_1" });
+  });
+  it("volver a la copia anula la elección", () => {
+    const vuelta = { ...base, direccionId: null };
+    expect(direccionCambio(vuelta)).toBe(false);
+  });
+  it("una dirección nueva sin guardar va como texto; guardada, por su id", () => {
+    const nueva = { label: "", street: "Solo hoy 5", city: "", sector: "", reference: "", guardar: false };
+    const e = { ...base, nueva, textoEfectivo: "Solo hoy 5" };
+    expect(opcionDireccionMarcada(e)).toEqual({ tipo: "formulario" });
+    expect(fragmentoDeDireccion(e)).toEqual({ deliveryAddress: "Solo hoy 5" });
+    expect(fragmentoDeDireccion({ ...e, nueva: { ...nueva, guardar: true } }, "cad_7")).toEqual({ deliveryAddressId: "cad_7" });
+  });
+  it("un pedido que pasa de retiro a domicilio sin copia ni elección no marca nada", () => {
+    expect(opcionDireccionMarcada({ direccionId: null, nueva: null, textoEfectivo: "" })).toEqual({ tipo: "ninguna" });
+  });
+});
+
+describe("087 reconocer la misma dirección (alta idempotente)", () => {
+  it("ignora mayúsculas, espacios sobrantes y el alias", () => {
+    const a = claveDeDireccion({ street: "Av. 9 de Octubre 123", city: "Guayaquil", sector: "Centro", reference: "Portón azul" });
+    expect(claveDeDireccion({ street: "  av.  9 DE octubre 123 ", city: "guayaquil ", sector: " CENTRO", reference: "portón   azul" })).toBe(a);
+    expect(claveDeDireccion({ street: "Av. 9 de Octubre 123", city: null, sector: "Centro", reference: "Portón azul" })).not.toBe(a);
+    expect(claveDeDireccion({ street: "Av. 9 de Octubre 124", city: "Guayaquil", sector: "Centro", reference: "Portón azul" })).not.toBe(a);
+  });
+  it("vacío y null son lo mismo", () => {
+    expect(claveDeDireccion({ street: "x", city: "", sector: null })).toBe(claveDeDireccion({ street: "x" }));
   });
 });

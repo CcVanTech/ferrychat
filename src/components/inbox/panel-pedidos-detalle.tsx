@@ -33,7 +33,8 @@ import { servidorCambioDesde } from "@/lib/borrador-pedido-local";
 import { useBorradorLocal } from "./use-borrador-local";
 import { Chip } from "@/components/ui/chip";
 import {
-  etiquetaDeFecha, nombreDeDireccion, nuevaDireccionValida, resumenDeEntrega, textoEfectivoDeDireccion, type NuevaDireccion,
+  direccionCambio as cambioDeDireccion, etiquetaDeFecha, fragmentoDeDireccion, nombreDeDireccion, nuevaDireccionValida, resumenDeEntrega,
+  textoEfectivoDeDireccion, type NuevaDireccion,
 } from "@/lib/pedidos-entrega";
 import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
 import { useDireccionesContacto } from "./use-direcciones-contacto";
@@ -201,7 +202,7 @@ export function PanelPedidosDetalle({
     if (!pedidoDetalle || sucio.current) return;
     setDireccion(pedidoDetalle.deliveryAddress ?? "");
     setFecha(pedidoDetalle.deliveryDate ?? null);
-    setDireccionId(pedidoDetalle.deliveryAddressId ?? null);
+    setDireccionId(null); // solo una elección explícita; la copia del pedido es `deliveryAddress`
     setNueva(null);
     setNota(pedidoDetalle.note ?? "");
     setTipoLocal(null);
@@ -269,6 +270,10 @@ export function PanelPedidosDetalle({
   }
 
   const permisos = estado ? permisosDeEdicion(estado) : null;
+  const aliasDeDireccion = (idDir: string | null) => {
+    const d = idDir ? direcciones.lista?.find((x) => x.id === idDir) : undefined;
+    return d ? nombreDeDireccion(d) : null;
+  };
   const ahora = new Date();
 
   const totales = detalle
@@ -325,9 +330,8 @@ export function PanelPedidosDetalle({
   const lineasCambio = !!edicion && (edicion.forzar || !igualesLineas(lineasEfectivas, lineasDelServidor));
   const tipo: TipoEntrega = tipoLocal ?? detalle?.order.deliveryType ?? "retiro";
   const textoEfectivo = textoEfectivoDeDireccion({ direccion, nueva });
-  const eligioOtraGuardada = !nueva && direccionId !== null && direccionId !== (detalle?.order.deliveryAddressId ?? null);
-  const direccionCambio = tipo === "domicilio"
-    && ((detalle?.order.deliveryAddress ?? "") !== textoEfectivo || eligioOtraGuardada || nueva !== null);
+  const eleccionDireccion = { copiaPedido: detalle?.order.deliveryAddress ?? null, textoEfectivo, direccionId, nueva };
+  const direccionCambio = tipo === "domicilio" && cambioDeDireccion(eleccionDireccion);
   const fechaCambio = fecha !== (detalle?.order.deliveryDate ?? null);
   const notaCambio = (detalle?.order.note ?? "") !== nota.trim();
   const tipoCambio = tipoLocal !== null && tipoLocal !== detalle?.order.deliveryType;
@@ -359,6 +363,8 @@ export function PanelPedidosDetalle({
     return () => window.removeEventListener("beforeunload", aviso);
   }, [hayCambios]);
 
+  /** La dirección nueva ya se guardó para próximos pedidos aunque el pedido no se haya guardado. */
+  const dirGuardada = useRef(false);
   /** El cuerpo del PATCH con lo editado; null si una dirección nueva «para próximos pedidos» no se pudo guardar. */
   async function cuerpoGuardado(): Promise<Record<string, unknown> | null> {
     const body: Record<string, unknown> = {};
@@ -370,10 +376,10 @@ export function PanelPedidosDetalle({
         const guardada = await direcciones.crear(nueva);
         if (!guardada) { setErrorEdicion("No se pudo guardar la dirección. Revisa los datos y vuelve a intentar."); return null; }
         // Si el PATCH falla después, el reintento usa la guardada y no la vuelve a crear.
+        dirGuardada.current = true;
         setDireccion(textoEfectivo); setDireccionId(guardada.id); setNueva(null);
-        body.deliveryAddressId = guardada.id;
-      } else if (eligioOtraGuardada) body.deliveryAddressId = direccionId;
-      else body.deliveryAddress = textoEfectivo || null;
+        Object.assign(body, fragmentoDeDireccion(eleccionDireccion, guardada.id));
+      } else Object.assign(body, fragmentoDeDireccion(eleccionDireccion));
     }
     if (notaCambio) body.note = nota.trim() || null;
     return body;
@@ -404,10 +410,12 @@ export function PanelPedidosDetalle({
     setOcupado(false);
     if (!r?.ok) {
       const { code } = await leerError(r);
-      const texto = (code && MENSAJE_PATCH[code]) || "No se pudo guardar el cambio. Vuelve a intentar.";
+      const texto = ((code && MENSAJE_PATCH[code]) || "No se pudo guardar el cambio. Vuelve a intentar.")
+        + (dirGuardada.current ? " La dirección nueva sí quedó guardada en el cliente." : "");
       if (lineasCambio) setError(texto); else setErrorEdicion(texto);
       return false;
     }
+    dirGuardada.current = false;
     limpiarLocal();
     await aplicarRespuesta(r, !opc.intermedio);
     return true;
@@ -763,8 +771,7 @@ export function PanelPedidosDetalle({
               {!permisos.tipo && <Lock className="h-3 w-3" aria-hidden />}
               {resumenDeEntrega({
                 tipo, fecha, ahora,
-                alias: nueva ? (nueva.label.trim() || null)
-                  : (direcciones.lista?.find((d) => d.id === direccionId) ? nombreDeDireccion(direcciones.lista.find((d) => d.id === direccionId)!) : null),
+                alias: nueva ? (nueva.label.trim() || null) : aliasDeDireccion(direccionId ?? detalle?.order.deliveryAddressId ?? null),
               })}
             </span>
           )}
@@ -786,10 +793,10 @@ export function PanelPedidosDetalle({
               </>
             ) : (
               <>
-                <SelectorFechaEntrega id={ID_ENTREGA(id)} fecha={fecha} onCambio={(f) => { sucio.current = true; setFecha(f); }}
+                <SelectorFechaEntrega fecha={fecha} onCambio={(f) => { sucio.current = true; setFecha(f); }}
                   rotulo={tipo === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"} deshabilitado={deshabilitado} />
                 {tipo === "domicilio" && (
-                  <SelectorDireccionEntrega id={ID_ENTREGA(id)} direcciones={direcciones.lista} direccion={direccion} direccionId={direccionId}
+                  <SelectorDireccionEntrega id={ID_ENTREGA(id)} copia={detalle.order.deliveryAddress} direcciones={direcciones.lista} direccion={direccion} direccionId={direccionId}
                     nueva={nueva} deshabilitado={deshabilitado}
                     onNueva={(n) => { sucio.current = true; setNueva(n); }}
                     onElegir={(texto, idElegida) => { sucio.current = true; setDireccion(texto); setDireccionId(idElegida); }} />

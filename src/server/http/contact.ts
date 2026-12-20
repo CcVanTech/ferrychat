@@ -49,7 +49,8 @@ export const GET = conSesion(async (session, _req: Request, ctx: Params) => {
   });
 });
 
-const patchSchema = z.object({
+/** Cuerpo de `PATCH /api/contacts/[id]` (y de la v1). Exportado para probarlo. */
+export const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   notes: z.string().max(4000).nullable().optional(),
   /** 027 — El agente no le responde a esta persona; se lleva a su conversación. */
