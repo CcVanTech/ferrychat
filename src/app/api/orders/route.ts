@@ -7,6 +7,7 @@ import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { createDraftOrder } from "@/server/orders/service";
 import { resumenDeLineas } from "@/server/orders/detalle";
 import { getBranding } from "@/server/branding";
+import { fechaEntregaSchema } from "@/server/orders/entrega";
 import { respuestaDeErrorDePedido } from "@/server/orders/errores";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,9 @@ const draftSchema = z.object({
   conversationId: z.string().min(1).optional(),
   deliveryAddress: z.string().trim().max(1000).optional(),
   deliveryType: z.enum(["retiro", "domicilio"]).optional(),
+  /** 087 — `AAAA-MM-DD` (fecha de entrega o de retiro) y dirección guardada del cliente (se copia su texto). */
+  deliveryDate: fechaEntregaSchema.optional(),
+  deliveryAddressId: z.string().min(1).max(100).optional(),
   note: z.string().trim().max(500).optional(),
   lines: z.array(z.object({
     inventoryItemId: z.string().min(1),

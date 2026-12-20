@@ -10,6 +10,7 @@ import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatMoneyCents } from "@/lib/money";
 import { direccionValida, metaDeLineas, type TipoEntrega } from "@/lib/pedidos-ui";
+import { nuevaDireccionValida, textoEfectivoDeDireccion, type NuevaDireccion } from "@/lib/pedidos-entrega";
 import {
   ajustarAlStock, avisosDeCambio, conCantidad, mostradoDesdeCatalogo, topeDeStock, totalesDeBandeja,
   type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon,
@@ -18,6 +19,8 @@ import { quitarSeleccionados, restaurarQuitados, textoQuitado, type RenglonQuita
 import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
+import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
+import { useDireccionesContacto } from "./use-direcciones-contacto";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 
 /** Formulario «Nuevo pedido» (borrador). Los artículos se eligen en «Buscar en catálogo». */
@@ -40,6 +43,11 @@ export function PanelPedidosNuevo({
   const [avisos, setAvisos] = useState<AvisoCambio[]>([]);
   const [tipo, setTipo] = useState<TipoEntrega>("retiro");
   const [direccion, setDireccion] = useState("");
+  /** 087 — Fecha de entrega (o de retiro), dirección guardada elegida y dirección nueva en línea. */
+  const [fecha, setFecha] = useState<string | null>(null);
+  const [direccionId, setDireccionId] = useState<string | null>(null);
+  const [nueva, setNueva] = useState<NuevaDireccion | null>(null);
+  const direcciones = useDireccionesContacto(contactId);
   const [nota, setNota] = useState("");
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
   const [quitado, setQuitado] = useState<{ clave: string; texto: string; registros: RenglonQuitado<Renglon>[] } | null>(null);
@@ -142,13 +150,26 @@ export function PanelPedidosNuevo({
   async function crear(e: React.FormEvent) {
     e.preventDefault();
     if (lineas.length === 0) { setMensaje("Agrega al menos un artículo."); return; }
-    if (!direccionValida(tipo, direccion)) { setMensaje("Escribe la dirección para entregar a domicilio."); return; }
+    if (tipo === "domicilio" && nueva && !nuevaDireccionValida(nueva)) { setMensaje("Escribe la calle y número de la dirección nueva."); return; }
+    if (!direccionValida(tipo, textoEfectivoDeDireccion({ direccion, nueva }))) { setMensaje("Elige o escribe la dirección para entregar a domicilio."); return; }
     setGuardando(true); setMensaje("");
+    // «Guardar para próximos pedidos»: la dirección se guarda primero; sin la casilla va solo al pedido.
+    let idGuardada = tipo === "domicilio" && !nueva ? direccionId : null;
+    if (tipo === "domicilio" && nueva?.guardar) {
+      const guardada = await direcciones.crear(nueva);
+      if (!guardada) { setGuardando(false); setMensaje("No se pudo guardar la dirección. Revisa los datos y vuelve a intentar."); return; }
+      idGuardada = guardada.id;
+      // Si el pedido falla después, un reintento no vuelve a guardar la misma dirección.
+      setDireccion(textoEfectivoDeDireccion({ direccion, nueva })); setDireccionId(guardada.id); setNueva(null);
+    }
     const r = await fetch("/api/orders", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
         contactId, ...(conversationId ? { conversationId } : {}), deliveryType: tipo,
-        deliveryAddress: tipo === "domicilio" ? direccion.trim() : undefined,
+        // Con una dirección guardada el servidor copia su texto; si no, va el texto escrito.
+        ...(idGuardada ? { deliveryAddressId: idGuardada }
+          : tipo === "domicilio" ? { deliveryAddress: textoEfectivoDeDireccion({ direccion, nueva }) } : {}),
+        ...(fecha ? { deliveryDate: fecha } : {}),
         note: nota.trim() || undefined, lines: lineas,
       }),
     }).catch(() => null);
@@ -217,11 +238,12 @@ export function PanelPedidosNuevo({
           <EncabezadoSeccion icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}>Entrega</EncabezadoSeccion>
           <ControlTipoEntrega valor={tipo} onCambio={setTipo} />
         </div>
+        <SelectorFechaEntrega id="nuevo-entrega" fecha={fecha} onCambio={setFecha} deshabilitado={guardando}
+          rotulo={tipo === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"} />
         {tipo === "domicilio" && (
-          <label className="block text-xs font-semibold text-text-2">
-            Dirección de entrega
-            <Textarea rows={2} maxLength={1000} className="mt-1 text-sm" value={direccion} onChange={(e) => setDireccion(e.target.value)} />
-          </label>
+          <SelectorDireccionEntrega id="nuevo-entrega" direcciones={direcciones.lista} direccion={direccion} direccionId={direccionId}
+            nueva={nueva} deshabilitado={guardando} onNueva={setNueva}
+            onElegir={(texto, id) => { setDireccion(texto); setDireccionId(id); }} />
         )}
         <label className="block text-xs font-semibold text-text-2">
           Nota del pedido (opcional)

@@ -30,6 +30,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
       case "invalid_state": return apiError(409, "invalid_state", "El pedido es de solo lectura en este estado");
       case "field_locked": return apiError(409, "field_locked", "Ese campo no se puede editar en este estado");
       case "address_required": return apiError(422, "address_required", "El domicilio exige una dirección");
+      case "invalid_address": return apiError(422, "invalid_address", "La dirección elegida no existe para este cliente");
       case "invalid_lines": return apiError(422, "invalid_lines", "Artículos inválidos o repetidos");
     }
   }

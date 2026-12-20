@@ -44,6 +44,8 @@ import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { Pestanas } from "@/components/ui/pestanas";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FichaPanel } from "@/components/ficha-panel";
+import { OrigenContacto } from "./origen-contacto";
+import { esOrigenContacto, type OrigenContacto as ValorOrigen } from "@/lib/origen-contacto";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { resumenNotas } from "@/lib/resumen-panel";
@@ -102,6 +104,8 @@ export function ContactPanel({
   const [notes, setNotes] = useState("");
   const [ficha, setFicha] = useState<FichaDto>({});
   const [notesLoaded, setNotesLoaded] = useState(false);
+  // 087 — Origen del cliente (lista cerrada); null = sin dato.
+  const [origen, setOrigen] = useState<ValorOrigen | null>(null);
   const [savingNotes, setSavingNotes] = useState(false);
   const [stages, setStages] = useState<StageDto[]>([]);
   const [currentStageId, setCurrentStageId] = useState<string | null>(null);
@@ -187,6 +191,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     if (detail) {
       setNotes(detail.contact?.notes ?? "");
       setFicha(detail.contact?.ficha ?? {});
+      setOrigen(esOrigenContacto(detail.contact?.origin) ? detail.contact.origin : null);
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
       setAnuncio(detail.anuncio ?? null);
@@ -284,6 +289,17 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
       body: JSON.stringify({ ficha: patch }),
     }).catch(() => null);
     void refreshLive();
+  }
+
+  async function guardarOrigen(nuevo: ValorOrigen | null) {
+    const anterior = origen;
+    setOrigen(nuevo); // optimista; si el servidor lo rechaza, vuelve el anterior
+    const r = await fetch(`/api/contacts/${contactId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ origin: nuevo }),
+    }).catch(() => null);
+    if (!r?.ok) setOrigen(anterior);
   }
 
   async function saveNotes() {
@@ -535,6 +551,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </ol>
           </SeccionPlegable>
         )}
+
+        <OrigenContacto valor={origen} onCambio={(o) => void guardarOrigen(o)} deshabilitado={!notesLoaded} />
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}

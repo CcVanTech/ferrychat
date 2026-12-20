@@ -2,15 +2,16 @@ import { puedeTransicionar, type EstadoPedido } from "@/lib/pedidos-transiciones
 
 /**
  * Qué campos de un pedido se pueden editar según su estado (función pura).
- * borrador: todo · confirmado/preparando: dirección y nota (el tipo no) ·
+ * borrador: todo · confirmado/preparando: dirección, fecha de entrega y nota (el tipo no) ·
  * entregado/cancelado: solo lectura. Sin excepciones por rol por ahora.
  */
-export type CampoEditable = "deliveryType" | "deliveryAddress" | "note" | "lines";
+export type CampoEditable =
+  | "deliveryType" | "deliveryAddress" | "deliveryDate" | "deliveryAddressId" | "note" | "lines";
 
 const EDITABLES: Record<EstadoPedido, readonly CampoEditable[]> = {
-  borrador: ["deliveryType", "deliveryAddress", "note", "lines"],
-  confirmado: ["deliveryAddress", "note"],
-  preparando: ["deliveryAddress", "note"],
+  borrador: ["deliveryType", "deliveryAddress", "deliveryDate", "deliveryAddressId", "note", "lines"],
+  confirmado: ["deliveryAddress", "deliveryDate", "deliveryAddressId", "note"],
+  preparando: ["deliveryAddress", "deliveryDate", "deliveryAddressId", "note"],
   entregado: [],
   cancelado: [],
 };

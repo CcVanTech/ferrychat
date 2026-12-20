@@ -7,11 +7,11 @@ import { apiError } from "@/lib/api";
 
 describe("pedidos-edicion: estado → campos editables", () => {
   it("borrador edita todo", () => {
-    expect([...camposEditables("borrador")].sort()).toEqual(["deliveryAddress", "deliveryType", "lines", "note"]);
+    expect([...camposEditables("borrador")].sort()).toEqual(["deliveryAddress", "deliveryAddressId", "deliveryDate", "deliveryType", "lines", "note"]);
   });
-  it("confirmado y preparando: solo dirección y nota (tipo no)", () => {
+  it("confirmado y preparando: dirección, fecha de entrega y nota (tipo no)", () => {
     for (const e of ["confirmado", "preparando"] as const) {
-      expect([...camposEditables(e)].sort()).toEqual(["deliveryAddress", "note"]);
+      expect([...camposEditables(e)].sort()).toEqual(["deliveryAddress", "deliveryAddressId", "deliveryDate", "note"]);
       expect(camposNoPermitidos(e, ["deliveryType", "lines", "note"])).toEqual(["deliveryType", "lines"]);
     }
   });
@@ -29,6 +29,14 @@ describe("PATCH /api/orders/[id]: zod", () => {
     expect(patchPedidoSchema.safeParse({ deliveryType: "domicilio", deliveryAddress: " Calle 1 " }).success).toBe(true);
     expect(patchPedidoSchema.safeParse({ note: null, deliveryAddress: null }).success).toBe(true);
     expect(patchPedidoSchema.safeParse({ lines: [{ inventoryItemId: "sku_1", quantity: 2 }] }).success).toBe(true);
+  });
+  it("087: fecha AAAA-MM-DD real o null, y dirección guardada", () => {
+    expect(patchPedidoSchema.safeParse({ deliveryDate: "2026-12-24" }).success).toBe(true);
+    expect(patchPedidoSchema.safeParse({ deliveryDate: null }).success).toBe(true);
+    expect(patchPedidoSchema.safeParse({ deliveryAddressId: "cad_1" }).success).toBe(true);
+    for (const mala of ["2026-02-30", "24/12/2026", "mañana", "2026-13-01", ""]) {
+      expect(patchPedidoSchema.safeParse({ deliveryDate: mala }).success).toBe(false);
+    }
   });
   it("rechaza vacío, llaves extra, tipo inválido, nota larga y líneas inválidas", () => {
     expect(patchPedidoSchema.safeParse({}).success).toBe(false);

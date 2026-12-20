@@ -32,12 +32,19 @@ import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { servidorCambioDesde } from "@/lib/borrador-pedido-local";
 import { useBorradorLocal } from "./use-borrador-local";
 import { Chip } from "@/components/ui/chip";
+import {
+  etiquetaDeFecha, nombreDeDireccion, nuevaDireccionValida, resumenDeEntrega, textoEfectivoDeDireccion, type NuevaDireccion,
+} from "@/lib/pedidos-entrega";
+import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
+import { useDireccionesContacto } from "./use-direcciones-contacto";
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 
 type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string; updatedAt: string;
   subtotalMinor: number; taxMinor: number; totalMinor: number;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
+  /** 087 */
+  contactId: string; deliveryDate: string | null; deliveryAddressId: string | null;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
@@ -52,6 +59,9 @@ function igualesLineas(a: ReadonlyArray<Renglon>, b: ReadonlyArray<Renglon>): bo
   return a.length === b.length && a.every((x) => b.some((y) => y.inventoryItemId === x.inventoryItemId && y.quantity === x.quantity));
 }
 
+/** Base de los ids de la sección Entrega del detalle. */
+const ID_ENTREGA = (id: string) => `ped-entrega-${id}`;
+
 const PASOS = [
   { id: "borrador", etiqueta: "Borrador" }, { id: "confirmado", etiqueta: "Confirmado" },
   { id: "preparando", etiqueta: "Preparando" }, { id: "entregado", etiqueta: "Entregado" },
@@ -62,6 +72,7 @@ const MENSAJE_PATCH: Record<string, string> = {
   field_locked: "Ese campo no se puede editar en este estado.",
   address_required: "El domicilio necesita una dirección.",
   invalid_lines: "Artículos inválidos o repetidos.",
+  invalid_address: "La dirección elegida ya no existe. Elige otra.",
 };
 
 export function PanelPedidosDetalle({
@@ -119,6 +130,10 @@ export function PanelPedidosDetalle({
   const { sel, alternar, limpiar } = useSeleccionRenglones(lineasVista.map((l) => l.inventoryItemId));
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
   const [direccion, setDireccion] = useState("");
+  /** 087 — Fecha de entrega (o retiro), dirección guardada elegida y dirección nueva en línea. */
+  const [fecha, setFecha] = useState<string | null>(null);
+  const [direccionId, setDireccionId] = useState<string | null>(null);
+  const [nueva, setNueva] = useState<NuevaDireccion | null>(null);
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
   const [accionEnCurso, setAccionEnCurso] = useState<AccionPedido | null>(null);
@@ -185,12 +200,16 @@ export function PanelPedidosDetalle({
   useEffect(() => {
     if (!pedidoDetalle || sucio.current) return;
     setDireccion(pedidoDetalle.deliveryAddress ?? "");
+    setFecha(pedidoDetalle.deliveryDate ?? null);
+    setDireccionId(pedidoDetalle.deliveryAddressId ?? null);
+    setNueva(null);
     setNota(pedidoDetalle.note ?? "");
     setTipoLocal(null);
   }, [pedidoDetalle]);
 
   const estado = detalle?.order.status;
   const esBorrador = estado === "borrador";
+  const direcciones = useDireccionesContacto(detalle?.order.contactId ?? null, !!estado && permisosDeEdicion(estado).direccionNota);
   useEffect(() => {
     if (!esBorrador) return;
     let vivo = true;
@@ -298,25 +317,30 @@ export function PanelPedidosDetalle({
   function cambiarTipo(t: TipoEntrega) {
     sucio.current = true;
     setTipoLocal(t);
-    // Domicilio sin dirección no se puede guardar: queda pendiente hasta escribirla.
-    if (t === "domicilio") setTimeout(() => document.getElementById(`ped-dir-${id}`)?.focus(), 0);
+    // Domicilio sin dirección no se puede guardar: se preselecciona la principal o se pide una.
+    if (t === "domicilio") setTimeout(() => document.getElementById(`${ID_ENTREGA(id)}-dir`)?.focus(), 0);
   }
 
   const lineasDelServidor: Renglon[] = (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
   const lineasCambio = !!edicion && (edicion.forzar || !igualesLineas(lineasEfectivas, lineasDelServidor));
   const tipo: TipoEntrega = tipoLocal ?? detalle?.order.deliveryType ?? "retiro";
-  const direccionCambio = (detalle?.order.deliveryAddress ?? "") !== direccion.trim() && tipo === "domicilio";
+  const textoEfectivo = textoEfectivoDeDireccion({ direccion, nueva });
+  const eligioOtraGuardada = !nueva && direccionId !== null && direccionId !== (detalle?.order.deliveryAddressId ?? null);
+  const direccionCambio = tipo === "domicilio"
+    && ((detalle?.order.deliveryAddress ?? "") !== textoEfectivo || eligioOtraGuardada || nueva !== null);
+  const fechaCambio = fecha !== (detalle?.order.deliveryDate ?? null);
   const notaCambio = (detalle?.order.note ?? "") !== nota.trim();
   const tipoCambio = tipoLocal !== null && tipoLocal !== detalle?.order.deliveryType;
-  const camposCambio = direccionCambio || notaCambio || tipoCambio;
+  const camposCambio = direccionCambio || notaCambio || tipoCambio || fechaCambio;
   const hayCambios = lineasCambio || camposCambio;
-  const direccionOk = direccionValida(tipo, direccion);
+  const direccionOk = direccionValida(tipo, textoEfectivo) && (tipo !== "domicilio" || !nueva || nuevaDireccionValida(nueva));
   const puedeGuardar = hayCambios && direccionOk && !ocupado;
 
   // Copia local: se escribe (con debounce) mientras haya cambios y se borra al volver a coincidir con el servidor.
   const huboCambios = useRef(false);
   const datosLocales = {
-    actualizadoServidor: detalle?.order.updatedAt ?? "", lineas: lineasEfectivas, deliveryType: tipo, direccion, nota,
+    actualizadoServidor: detalle?.order.updatedAt ?? "", lineas: lineasEfectivas, deliveryType: tipo, direccion: textoEfectivo,
+    fecha, direccionId: nueva ? null : direccionId, nota,
   };
   const claveLocal = JSON.stringify(datosLocales);
   const { programar: programarLocal, borrar: borrarLocal, olvidarHallada } = borradorLocal;
@@ -335,11 +359,22 @@ export function PanelPedidosDetalle({
     return () => window.removeEventListener("beforeunload", aviso);
   }, [hayCambios]);
 
-  function cuerpoGuardado(): Record<string, unknown> {
+  /** El cuerpo del PATCH con lo editado; null si una dirección nueva «para próximos pedidos» no se pudo guardar. */
+  async function cuerpoGuardado(): Promise<Record<string, unknown> | null> {
     const body: Record<string, unknown> = {};
     if (lineasCambio) body.lines = lineasEfectivas;
     if (tipoCambio) body.deliveryType = tipoLocal;
-    if (direccionCambio) body.deliveryAddress = direccion.trim() || null;
+    if (fechaCambio) body.deliveryDate = fecha;
+    if (direccionCambio) {
+      if (nueva?.guardar) {
+        const guardada = await direcciones.crear(nueva);
+        if (!guardada) { setErrorEdicion("No se pudo guardar la dirección. Revisa los datos y vuelve a intentar."); return null; }
+        // Si el PATCH falla después, el reintento usa la guardada y no la vuelve a crear.
+        setDireccion(textoEfectivo); setDireccionId(guardada.id); setNueva(null);
+        body.deliveryAddressId = guardada.id;
+      } else if (eligioOtraGuardada) body.deliveryAddressId = direccionId;
+      else body.deliveryAddress = textoEfectivo || null;
+    }
     if (notaCambio) body.note = nota.trim() || null;
     return body;
   }
@@ -359,9 +394,10 @@ export function PanelPedidosDetalle({
    * tras la acción siguiente, no entre las dos.
    */
   async function guardarTodo(opc: { intermedio?: boolean } = {}): Promise<boolean> {
-    const body = cuerpoGuardado();
-    if (Object.keys(body).length === 0) return true;
     setOcupado(true); setError(""); setErrorEdicion("");
+    const body = await cuerpoGuardado();
+    if (!body) { setOcupado(false); return false; }
+    if (Object.keys(body).length === 0) { setOcupado(false); return true; }
     const r = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }).catch(() => null);
@@ -394,7 +430,7 @@ export function PanelPedidosDetalle({
         () => transicionar("preparando"),
       );
       if (!ok) {
-        const el = document.getElementById(tipo === "domicilio" && !direccion.trim() ? `ped-dir-${id}` : `ped-nota-${id}`);
+        const el = document.getElementById(tipo === "domicilio" && !textoEfectivo ? `${ID_ENTREGA(id)}-dir` : `ped-nota-${id}`);
         el?.focus();
       }
     } finally { enVuelo.current = false; setGuardandoYPreparando(false); }
@@ -423,6 +459,9 @@ export function PanelPedidosDetalle({
     if (permisos?.articulos) setEdicion({ lineas: b.lineas, forzar: false });
     if (permisos?.tipo) setTipoLocal(b.deliveryType);
     setDireccion(b.direccion);
+    // Una copia de la versión 1 no traía fecha ni dirección elegida: no pisa la del servidor.
+    if (b.version >= 2) { setFecha(b.fecha); setDireccionId(b.direccionId); }
+    setNueva(null);
     setNota(b.nota);
     olvidarHallada();
     if (detalle && servidorCambioDesde(b, detalle.order.updatedAt)) void recargarInventario().catch(() => {});
@@ -623,8 +662,8 @@ export function PanelPedidosDetalle({
   // Con la sección plegada, lo accionable (error de guardado o dirección pendiente) sigue a la vista.
   const avisoEntrega = errorEdicion
     ? <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>
-    : tipoCambio && tipo === "domicilio" && !direccion.trim()
-      ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y escribe la dirección para entregar a domicilio.</p>
+    : tipoCambio && tipo === "domicilio" && !textoEfectivo
+      ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y elige o escribe la dirección para entregar a domicilio.</p>
       : null;
 
   return (
@@ -722,7 +761,11 @@ export function PanelPedidosDetalle({
           resumen={(
             <span className="inline-flex items-center gap-1">
               {!permisos.tipo && <Lock className="h-3 w-3" aria-hidden />}
-              {tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}
+              {resumenDeEntrega({
+                tipo, fecha, ahora,
+                alias: nueva ? (nueva.label.trim() || null)
+                  : (direcciones.lista?.find((d) => d.id === direccionId) ? nombreDeDireccion(direcciones.lista.find((d) => d.id === direccionId)!) : null),
+              })}
             </span>
           )}
           defaultOpen={seccionDireccionAbierta(estado)}
@@ -735,23 +778,28 @@ export function PanelPedidosDetalle({
             )}
             {lecturaDireccion ? (
               <>
+                <p className="text-sm text-text-2">
+                  {detalle.order.deliveryType === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"}: {etiquetaDeFecha(detalle.order.deliveryDate, ahora)}
+                </p>
                 {detalle.order.deliveryType === "domicilio" && <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.deliveryAddress || "Sin dirección"}</p>}
                 <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.note || "Sin notas"}</p>
               </>
             ) : (
               <>
+                <SelectorFechaEntrega id={ID_ENTREGA(id)} fecha={fecha} onCambio={(f) => { sucio.current = true; setFecha(f); }}
+                  rotulo={tipo === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"} deshabilitado={deshabilitado} />
                 {tipo === "domicilio" && (
-                  <label className="block text-xs font-semibold text-text-2">
-                    Dirección de entrega
-                    <Textarea id={`ped-dir-${id}`} rows={2} maxLength={1000} className="mt-1 text-sm" value={direccion} onChange={(e) => setDireccion(e.target.value)} />
-                  </label>
+                  <SelectorDireccionEntrega id={ID_ENTREGA(id)} direcciones={direcciones.lista} direccion={direccion} direccionId={direccionId}
+                    nueva={nueva} deshabilitado={deshabilitado}
+                    onNueva={(n) => { sucio.current = true; setNueva(n); }}
+                    onElegir={(texto, idElegida) => { sucio.current = true; setDireccion(texto); setDireccionId(idElegida); }} />
                 )}
                 <label className="block text-xs font-semibold text-text-2">
                   Nota del pedido
                   <Textarea id={`ped-nota-${id}`} rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
                 </label>
-                {tipo === "domicilio" && !direccion.trim() && (
-                  <p className="text-xs text-warning-text">Escribe la dirección para entregar a domicilio.</p>
+                {tipo === "domicilio" && !textoEfectivo && (
+                  <p className="text-xs text-warning-text">Elige o escribe la dirección para entregar a domicilio.</p>
                 )}
                 {estado !== "borrador" && (
                   <p className="text-xs text-text-3">Se registra el cambio en la conversación.</p>

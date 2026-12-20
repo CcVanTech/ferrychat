@@ -440,7 +440,7 @@ export type EventoCambio = { id: string; kind: string; occurredAt: string };
 export type CambioDePedido = { id: string; texto: string; occurredAt: string };
 
 const TEXTO_CAMBIO: Record<string, string> = {
-  direccion: "Dirección cambiada", nota: "Nota cambiada",
+  direccion: "Dirección cambiada", fecha: "Fecha de entrega cambiada", nota: "Nota cambiada",
   tipo: "Tipo de entrega cambiado", lineas: "Artículos cambiados",
 };
 

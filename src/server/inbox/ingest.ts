@@ -18,6 +18,8 @@ import {
   type ResolvedIdentity,
 } from "@/server/inbox/identity";
 import { applyStatusUpdate } from "@/server/inbox/status";
+import { prellenarOrigen } from "@/server/contacts-origin";
+import { origenPrellenado } from "@/lib/origen-contacto";
 import {
   anuncioDeWhatsapp,
   type AnuncioDeOrigen,
@@ -551,10 +553,20 @@ export async function ingestInboundMessage(input: {
   const db = getDb();
   const { organizationId } = input;
 
-  const { contact } = await getOrCreateContactByIdentity(
+  const { contact, isNew } = await getOrCreateContactByIdentity(
     organizationId,
     input.identity
   );
+  // PROVISIONAL PROV-04 (087) — Al crear el contacto, su origen sale del canal (o de la red
+  // del anuncio). Solo si falta: jamás pisa un origen puesto a mano. Si falla,
+  // el mensaje entra igual.
+  if (isNew) {
+    await prellenarOrigen(
+      organizationId,
+      contact.id,
+      origenPrellenado({ canal: contact.channel, anuncioUrl: input.anuncio?.sourceUrl })
+    ).catch((err) => console.warn("[origen] no se prellenó el origen:", err instanceof Error ? err.message : err));
+  }
   const conversation = await getOrCreateConversation(
     organizationId,
     contact.id,

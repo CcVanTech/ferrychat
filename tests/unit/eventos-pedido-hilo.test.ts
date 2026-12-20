@@ -15,6 +15,10 @@ describe("080 — texto de eventos de pedido", () => {
   });
   it("cambios sin contenido", () => {
     expect(textoEventoPedido({ folio, cambio: "direccion", actorNombre: "Ana" })).toContain("Dirección del pedido");
+    // 087 — la fecha de entrega se dice sin decir la fecha ni la dirección (PII).
+    const fecha = textoEventoPedido({ folio, cambio: "fecha", actorNombre: "Ana" });
+    expect(fecha).toBe(`Fecha de entrega del pedido ${folio} cambiada · por Ana`);
+    expect(fecha).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     expect(textoEventoPedido({ folio, cambio: "nota", actorNombre: "Ana" })).toContain("Nota del pedido");
   });
 });

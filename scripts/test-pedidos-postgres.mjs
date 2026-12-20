@@ -13,6 +13,7 @@
  *   apariencia   081 (F3b): ícono, ajuste y fondo por artículo (defaults, validación, aislamiento)
  *   renombrar    081 (F3c): nombre y SKU editables (unicidad por organización, historial intacto)
  *   reposicion   088: fecha, llegada, movimiento, reintento y aislamiento
+ *   entrega      087: una sola dirección principal, aislamiento, copia en el pedido y fecha
  *   panel       contratos de las rutas, concurrencia del panel y seed de ferretería
  *   all          todas, en ese orden (default)
  *
@@ -47,6 +48,7 @@ const SUITES = {
   renombrar: "Renombrar artículo (081 F3c): nombre y SKU únicos por organización, snapshots de pedidos y movimientos",
   esquema: "Esquema 086 (tanda 1 del #14): direcciones, abonos, ajustes, CHECK, unicidad, cascadas y aislamiento",
   reposicion: "Inventario 088: descripción, fecha, llegada atómica y aislamiento",
+  entrega: "Entrega y direcciones (087): una sola principal, aislamiento, copia de texto en el pedido y fecha",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
 };
 
@@ -117,6 +119,7 @@ const categorias = await import("@/server/orders/categorias");
 const imagenes = await import("@/server/orders/imagen");
 const apariencia = await import("@/lib/inventario-apariencia");
 const { eliminarConversacion } = await import("@/server/inbox/eliminar");
+const direcciones = await import("@/server/contacts-addresses");
 
 // ─────────────────────────────────────────────────────────────────────────
 // orders
@@ -1431,6 +1434,163 @@ async function suiteReposicion() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+// entrega (087)
+// ─────────────────────────────────────────────────────────────────────────
+async function suiteEntrega() {
+  const org1 = newId("organization");
+  const org2 = newId("organization");
+  const actor = `u_${newId("member")}`;
+  const c1 = newId("contact");
+  const c1b = newId("contact");
+  const c2 = newId("contact");
+  const item = newId("inventoryItem");
+
+  try {
+    await db.insert(schema.organization).values([
+      { id: org1, name: "Entrega 087", slug: `${org1}-qa` },
+      { id: org2, name: "Entrega 087 otra", slug: `${org2}-qa` },
+    ]);
+    await db.insert(schema.user).values({ id: actor, name: "QA", email: `${org1}@entrega.invalid` });
+    await db.insert(schema.contact).values([
+      { id: c1, organizationId: org1, waIdentity: `${org1}-1`, name: "Cliente 1" },
+      { id: c1b, organizationId: org1, waIdentity: `${org1}-1b`, name: "Cliente 1b" },
+      { id: c2, organizationId: org2, waIdentity: `${org2}-2`, name: "Cliente 2" },
+    ]);
+    await db.insert(schema.inventoryItem).values({
+      id: item, organizationId: org1, sku: "ENT1", name: "ENT1", unit: "pieza", priceMinor: 1000, taxRateBps: 1600, stock: 50, minimumStock: 0,
+    });
+    const lineas = [{ inventoryItemId: item, quantity: 1 }];
+
+    // La primera dirección es principal; una segunda no lo es; marcar la segunda libera la primera.
+    const a1 = await direcciones.crearDireccion(org1, c1, { street: "Av. 9 de Octubre 123", label: "Casa", sector: "Centro", city: "Guayaquil", reference: "Portón azul" });
+    assert.equal(a1.isPrimary, true);
+    const a2 = await direcciones.crearDireccion(org1, c1, { street: "Calle 10 y la 5ta", label: "Oficina" });
+    assert.equal(a2.isPrimary, false);
+    const a3 = await direcciones.crearDireccion(org1, c1, { street: "Km 4 vía a la costa", isPrimary: true });
+    assert.equal(a3.isPrimary, true);
+    let lista = await direcciones.listarDirecciones(org1, c1);
+    assert.equal(lista.filter((d) => d.isPrimary).length, 1);
+    assert.equal(lista[0].id, a3.id, "la principal sale primero");
+    const marcada = await direcciones.editarDireccion(org1, c1, a1.id, { isPrimary: true });
+    assert.equal(marcada.isPrimary, true);
+    lista = await direcciones.listarDirecciones(org1, c1);
+    assert.deepEqual(lista.filter((d) => d.isPrimary).map((d) => d.id), [a1.id]);
+    // Marcas simultáneas: sigue habiendo una sola principal (el contacto se bloquea).
+    await Promise.allSettled([
+      direcciones.editarDireccion(org1, c1, a2.id, { isPrimary: true }),
+      direcciones.editarDireccion(org1, c1, a3.id, { isPrimary: true }),
+      direcciones.crearDireccion(org1, c1, { street: "Otra 1", isPrimary: true }),
+    ]);
+    lista = await direcciones.listarDirecciones(org1, c1);
+    assert.equal(lista.filter((d) => d.isPrimary).length, 1, "una sola principal tras marcas simultáneas");
+    await direcciones.editarDireccion(org1, c1, a1.id, { isPrimary: true }); // vuelve a ser la principal
+
+    // Aislamiento: otra organización, u otro contacto, no ven ni tocan estas direcciones.
+    assert.equal(await direcciones.listarDirecciones(org2, c1), null);
+    assert.equal(await direcciones.crearDireccion(org2, c1, { street: "Intrusa 1" }), null);
+    assert.equal(await direcciones.editarDireccion(org2, c1, a1.id, { street: "Hackeada" }), null);
+    assert.equal(await direcciones.eliminarDireccion(org2, c1, a1.id), false);
+    assert.equal(await direcciones.editarDireccion(org1, c1b, a1.id, { street: "Hackeada" }), null, "otro contacto de la misma organización");
+    assert.equal(await direcciones.eliminarDireccion(org1, c1b, a1.id), false);
+    assert.deepEqual(await direcciones.listarDirecciones(org2, c2), []);
+    assert.equal((await direcciones.listarDirecciones(org1, c1)).find((d) => d.id === a1.id).street, "Av. 9 de Octubre 123");
+
+    // Pedido con dirección guardada: copia el texto en orden fijo y guarda el id solo como origen.
+    const creado = await servicio.createDraftOrder({
+      organizationId: org1, contactId: c1, currency: "USD", lines: lineas,
+      deliveryType: "domicilio", deliveryAddressId: a1.id, deliveryDate: "2026-12-24",
+    });
+    const leer = async (id) => (await db.select().from(schema.customerOrder).where(eq(schema.customerOrder.id, id)))[0];
+    let ped = await leer(creado.id);
+    assert.equal(ped.deliveryAddress, "Av. 9 de Octubre 123\nCentro\nGuayaquil\nPortón azul");
+    assert.equal(ped.deliveryAddressId, a1.id);
+    assert.equal(ped.deliveryDate, "2026-12-24");
+
+    // Editar o borrar la dirección guardada NO cambia el pedido.
+    await direcciones.editarDireccion(org1, c1, a1.id, { street: "Calle Nueva 9", sector: null });
+    assert.equal((await leer(creado.id)).deliveryAddress, "Av. 9 de Octubre 123\nCentro\nGuayaquil\nPortón azul");
+    assert.equal(await direcciones.eliminarDireccion(org1, c1, a1.id), true);
+    ped = await leer(creado.id);
+    assert.equal(ped.deliveryAddress, "Av. 9 de Octubre 123\nCentro\nGuayaquil\nPortón azul");
+    assert.equal(ped.deliveryAddressId, null, "el vínculo se suelta (set null)");
+    lista = await direcciones.listarDirecciones(org1, c1);
+    assert.equal(lista.filter((d) => d.isPrimary).length, 0, "no se promueve otra sola");
+
+    // Una dirección de otro contacto u organización no sirve para el pedido.
+    const ajena = await direcciones.crearDireccion(org2, c2, { street: "Ajena 1" });
+    const otraDeLaOrg = await direcciones.crearDireccion(org1, c1b, { street: "De otro 1" });
+    for (const addressId of [ajena.id, otraDeLaOrg.id, "cad_inexistente"]) {
+      await assert.rejects(() => servicio.createDraftOrder({
+        organizationId: org1, contactId: c1, currency: "USD", lines: lineas, deliveryType: "domicilio", deliveryAddressId: addressId,
+      }), (e) => e?.code === "invalid_address");
+    }
+    const r = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryAddressId: ajena.id } });
+    assert.deepEqual(r, { ok: false, reason: "invalid_address" });
+
+    // Editar: elegir otra guardada copia su texto; fecha con evento; texto a mano suelta el vínculo.
+    const b1 = await direcciones.crearDireccion(org1, c1, { street: "Calle B 2", city: "Quito" });
+    let e = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryAddressId: b1.id } });
+    assert.equal(e.ok && e.changed, true);
+    ped = await leer(creado.id);
+    assert.equal(ped.deliveryAddress, "Calle B 2\nQuito");
+    assert.equal(ped.deliveryAddressId, b1.id);
+    e = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryDate: "2026-12-25" } });
+    assert.equal(e.ok && e.changed, true);
+    ped = await leer(creado.id);
+    assert.equal(ped.deliveryDate, "2026-12-25");
+    assert.equal(ped.deliveryAddressId, b1.id, "cambiar la fecha no suelta la dirección");
+    const eventos = await db.select().from(schema.orderChangeEvent).where(eq(schema.orderChangeEvent.orderId, creado.id));
+    assert.ok(eventos.some((x) => x.kind === "fecha"), "la fecha deja su evento");
+    e = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryDate: "2026-12-25" } });
+    assert.equal(e.ok && e.changed, false, "misma fecha: sin cambio");
+    e = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryAddress: "Escrita a mano 7" } });
+    ped = await leer(creado.id);
+    assert.equal(ped.deliveryAddress, "Escrita a mano 7");
+    assert.equal(ped.deliveryAddressId, null);
+    e = await servicio.editOrder({ organizationId: org1, orderId: creado.id, actorUserId: actor, patch: { deliveryDate: null } });
+    assert.equal((await leer(creado.id)).deliveryDate, null);
+
+    // Retiro: sin dirección ni vínculo, pero conserva la fecha (de retiro).
+    const retiro = await servicio.createDraftOrder({
+      organizationId: org1, contactId: c1, currency: "USD", lines: lineas,
+      deliveryType: "retiro", deliveryAddressId: b1.id, deliveryDate: "2026-12-30",
+    });
+    ped = await leer(retiro.id);
+    assert.equal(ped.deliveryAddress, null);
+    assert.equal(ped.deliveryAddressId, null);
+    assert.equal(ped.deliveryDate, "2026-12-30");
+
+    // Domicilio sin dirección sigue rechazado.
+    await assert.rejects(() => servicio.createDraftOrder({
+      organizationId: org1, contactId: c1, currency: "USD", lines: lineas, deliveryType: "domicilio",
+    }), (x) => x?.code === "address_required");
+
+    // Fecha inválida: la frontera (Zod) la rechaza antes del servicio; la columna `date` también.
+    await assert.rejects(() => pg`UPDATE customer_order SET delivery_date = '2026-02-30' WHERE id = ${creado.id}`);
+
+    // Borrar el contacto se lleva sus direcciones por la cascada (con otro contacto sin pedidos).
+    await direcciones.crearDireccion(org1, c1b, { street: "Cascada 1" });
+    await db.delete(schema.contact).where(eq(schema.contact.id, c1b));
+    assert.equal((await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.contactId, c1b))).length, 0);
+    // Origen del contacto: el prellenado solo escribe donde falta y nunca pisa uno fijado a mano.
+    const { prellenarOrigen } = await import("@/server/contacts-origin");
+    const origenDe = async (id) => (await db.select().from(schema.contact).where(eq(schema.contact.id, id)))[0].origin;
+    await prellenarOrigen(org1, c1, "tiktok");
+    assert.equal(await origenDe(c1), "tiktok");
+    await prellenarOrigen(org1, c1, "whatsapp");
+    assert.equal(await origenDe(c1), "tiktok", "no pisa un origen ya fijado");
+    await prellenarOrigen(org2, c1, "facebook"); // otra organización: no toca nada
+    assert.equal(await origenDe(c1), "tiktok");
+    console.log("  entrega: ok");
+  } finally {
+    await db.delete(schema.customerOrder).where(inArray(schema.customerOrder.organizationId, [org1, org2])).catch(() => {});
+    await db.delete(schema.organization).where(inArray(schema.organization.id, [org1, org2])).catch(() => {});
+    await db.delete(schema.user).where(eq(schema.user.id, actor)).catch(() => {});
+  }
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────
 // runner
 // ─────────────────────────────────────────────────────────────────────────
 function suitePanel() {
@@ -1444,7 +1604,7 @@ function suitePanel() {
   assert.equal(resultado.status, 0, `Vitest del panel: salida ${resultado.status}, señal ${resultado.signal}`);
 }
 
-const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, reposicion: suiteReposicion, panel: suitePanel };
+const ejecutar = { orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias, imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema, reposicion: suiteReposicion, entrega: suiteEntrega, panel: suitePanel };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
 let fallas = 0;

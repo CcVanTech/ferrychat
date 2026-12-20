@@ -220,6 +220,40 @@ en estados distintos y un total de seis cifras con símbolo.
 
 Lógica pura en `tests/unit/pedidos-fijados.test.ts`.
 
+## D13 — Entrega, direcciones del cliente, origen y modo de prueba (087)
+
+Arnés: [`scripts/e2e-entrega.mjs`](../../scripts/e2e-entrega.mjs)
+(`pnpm e2e entrega`; `E2E_SIN_UI=1` o `--sin-ui` salta el navegador). Misma
+precondición que arriba (PEDIDOS, wa-mock). El smoke de UI reutiliza el
+catálogo del cajón. Spec: [087](../../specs/087-entrega-y-direcciones/spec.md).
+
+1. **Origen**: un contacto nuevo por el wa-mock nace con origen `whatsapp`;
+   `PATCH /api/contacts/[id]` con `origin: "instagram"` lo cambia; con un valor
+   fuera de la lista da 422 y no cambia; otro entrante no pisa lo fijado a mano.
+2. **Direcciones**: la primera es principal; marcar otra deja UNA sola
+   principal; **camino infeliz**: sin calle (o solo espacios), llaves extra o
+   textos largos dan 422 y no guardan nada parcial; contacto inexistente, 404;
+   sin sesión, 401.
+3. **Pedido a domicilio**: con `deliveryAddressId` copia el texto en orden fijo
+   (calle, sector, ciudad, referencia, una línea por dato) y guarda la fecha.
+   Editar o eliminar la dirección guardada **no** cambia el pedido.
+4. **Camino infeliz del pedido**: domicilio sin dirección → 422
+   `address_required`; fecha inválida (`2026-02-30`, `24/12/2026`, `mañana`) →
+   422 y no se crea el pedido; dirección que no es del cliente → 422
+   `invalid_address`; retiro conserva la fecha pero no dirección ni vínculo.
+5. **Edición por estado**: confirmado permite cambiar fecha y dirección (otra
+   guardada copia su texto) y deja un evento `fecha` SIN la fecha ni la
+   dirección; el tipo sigue bloqueado (409 `field_locked`); entregado es de
+   solo lectura (409 `invalid_state`).
+6. **UI (smoke)**: «Modo de prueba» visible con mocks activos; en «Nuevo
+   pedido» a domicilio la principal viene preseleccionada; «Mañana» guarda la
+   fecha de mañana del navegador; «+ Nueva dirección» sin marcar «Guardar para
+   próximos pedidos» deja la dirección solo en el pedido.
+
+Lógica pura en `tests/unit/pedidos-entrega.test.ts`,
+`contacto-direcciones-schema.test.ts`, `origen-contacto.test.ts` y
+`borrador-pedido-local.test.ts`; Postgres: `pnpm test:pedidos:postgres --suite=entrega`.
+
 ## Cómo levantar una instancia aislada
 
 Para no tocar la instancia del dueño (3300/55432), usa puertos libres y una

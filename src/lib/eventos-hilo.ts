@@ -88,13 +88,14 @@ export function textoEventoPedido(e: {
   actorNombre: string | null;
   estadoAnterior?: string | null;
   estado?: string;
-  cambio?: "direccion" | "nota" | "tipo" | "lineas" | string;
+  cambio?: "direccion" | "fecha" | "nota" | "tipo" | "lineas" | string;
 }): string {
   let base: string;
   if (e.estado === "borrador" && e.estadoAnterior === "confirmado") base = `Pedido ${e.folio} vuelto a borrador`;
   else if (e.estado === "borrador" && e.estadoAnterior === "cancelado") base = `Pedido ${e.folio} reabierto`;
   else if (e.estado) base = `Pedido ${e.folio} ${ESTADO_PEDIDO[e.estado] ?? e.estado}`;
   else if (e.cambio === "direccion") base = `Dirección del pedido ${e.folio} cambiada`;
+  else if (e.cambio === "fecha") base = `Fecha de entrega del pedido ${e.folio} cambiada`;
   else if (e.cambio === "nota") base = `Nota del pedido ${e.folio} actualizada`;
   else if (e.cambio === "tipo") base = `Tipo del pedido ${e.folio} cambiado`;
   else base = `Renglones del pedido ${e.folio} actualizados`;
