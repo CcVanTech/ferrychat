@@ -73,17 +73,16 @@ existía y los pedidos de `customer_order`).
 
 Hallazgos P2/P3 que se dejan anotados; los P2 de carril ya se corrigieron.
 
-- **P2 · Merge con T1 corregido.** Esta rama parte de `bf7b6a0`, anterior a las
-  correcciones de T1 ya integradas en `feat/issue-14-tanda-1` (alta idempotente
-  200/201 y 422 `invalid_params`). La UI trata cualquier 2xx como éxito y lee
-  `error.message`, así que es compatible; falta repetir `pnpm e2e contactos`
-  sobre la rama integrada tras el merge.
+- ~~**P2 · Merge con T1 corregido.**~~ Resuelto: la rama ya incluye T1 y T2
+  (`feat/issue-14-tanda-1` fusionado) y `pnpm e2e contactos` corre sobre la
+  rama integrada.
 - **P3 · Alta idempotente silenciosa.** Con T1 corregido, un alta que ya existía
   responde 200 y la UI cierra sin avisar que no se creó nada nuevo. Correcto,
   pero silencioso (opcional: avisar «Esa dirección ya estaba guardada»).
 - **P3 · Plan del `pedidos` con volumen.** Con muchos pedidos, el índice que use
   la subconsulta de `pedidos` merece revisarse (`customer_order_org_contact_created_idx`);
-  no se midió con volumen real.
+  no se midió con volumen real. El saldo, igual, se revisa con volumen real de
+  pedidos si preocupa.
 - **P3 · Archivados tras el `limit(200)`.** El filtro de archivados se aplica
   después del límite, como antes de T6 (heredado, no regresión).
 - **P3 · Ficha solo con `PEDIDOS=on`.** Sin la bandera el nombre no abre la ficha
