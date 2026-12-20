@@ -43,9 +43,14 @@ export const empresaSchema = z.object({
   senderPhone: texto(40).default(""),
 });
 
+/** 092 — Etiquetas por hoja A4 que admite la rejilla (ver `src/lib/etiquetas.ts`). */
+export const ETIQUETAS_POR_HOJA_ADMITIDAS = [4, 6, 8, 10, 12, 16] as const;
+
 export const impresionSchema = z.object({
   labelFormat: z.enum(["etiqueta", "hoja"]).default("etiqueta"),
   labelSize: z.enum(["a6", "10x15", "a4"]).default("10x15"),
+  /** 092 — aditivo en el jsonb (sin migración): etiquetas por hoja A4 por defecto. */
+  labelsPerSheet: z.union([z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(16)]).default(8),
 });
 
 export type AjustesDePagos = z.infer<typeof pagosSchema>;

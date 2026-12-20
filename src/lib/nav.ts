@@ -115,6 +115,7 @@ export function settingsSections({
   tiktok = false,
   api = false,
   pagos = false,
+  envios = false,
 }: {
   agenda?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
@@ -128,6 +129,8 @@ export function settingsSections({
   /** 069 — "API" solo con `API_V1=on` y para quien configura. */
   api?: boolean;
   pagos?: boolean;
+  /** 092 — «Empresa» e «Impresión» (remitente y formato de las etiquetas): con PEDIDOS y para quien configura. */
+  envios?: boolean;
 }): SettingsSection[] {
   const canales: SettingsLink[] = [];
   // 023 — "Estado" reúne todos los canales; con WhatsApp solo no aporta nada
@@ -155,6 +158,10 @@ export function settingsSections({
   ];
   if (atribucion) negocio.push({ href: "/settings/ads", label: "Anuncios" });
   if (pagos) negocio.push({ href: "/settings/payments", label: "Pagos" });
+  if (envios) {
+    negocio.push({ href: "/settings/company", label: "Empresa" });
+    negocio.push({ href: "/settings/printing", label: "Impresión" });
+  }
   // 069 — llaves de la API, el MCP y las apps conectadas (claude.ai, ChatGPT…).
   if (api) negocio.push({ href: "/settings/api", label: "API y MCP" });
 
