@@ -12,9 +12,12 @@ Recorrido y aceptación:
 
 1. En Artículos → Lista, se crea un artículo agotado con mínimo 2, precio
    de 10, IVA del 15 % y descripción. «Columnas» permite mostrar 10,00 sin
-   IVA y 11,50 con IVA. El cajón muestra «Agotado» y permite editar la
-   descripción; el valor actualizado se conserva.
-2. En «Agotados», menú de fila → Reponer → Solo planificar. Guardar sin
+   IVA y 11,50 con IVA. Ocultar el precio base en Tabla no lo oculta en
+   Lista; Tarjetas lo etiqueta «Sin IVA». El cajón muestra «Agotado» y
+   permite editar la descripción; el valor actualizado se conserva.
+2. En «Agotados», menú de fila → Reponer. El foco entra en el diálogo;
+   Escape lo cierra y devuelve el foco al botón «⋯». Vuelve a abrirlo y
+   elige Solo planificar. Guardar sin
    fecha muestra el error. Enviar 30/02 por la API devuelve 422 y no cambia
    la ficha, el stock ni los movimientos.
 3. Planificar el 29/02/2028 muestra «Reposición: 29/02». El filtro por

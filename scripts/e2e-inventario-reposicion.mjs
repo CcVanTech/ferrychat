@@ -1,6 +1,7 @@
 /**
  * 088 — Recorrido de Inventario por Playwright y comprobación de efectos por API.
  * BASE_URL=http://localhost:3104 E2E_EMAIL=... E2E_PASSWORD=... pnpm e2e inventario-reposicion
+ * E2E_CAPTURA_REPONER=<ruta.png> guarda una captura opcional del diálogo.
  * Solo una instancia de pruebas local con PEDIDOS=on. Crea un artículo de prueba.
  */
 import assert from "node:assert/strict";
@@ -49,13 +50,26 @@ try {
   await buscar.fill(sku);
   await fila.waitFor();
 
+  await page.getByRole("button", { name: "Tabla", exact: true }).click();
   await page.getByRole("button", { name: "Opciones de la tabla" }).click();
   await page.getByRole("menuitem", { name: "Columnas", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Precio sin IVA", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("columnheader", { name: "Precio sin IVA", exact: true }).waitFor({ state: "hidden" });
+
+  await page.getByRole("button", { name: "Tarjetas", exact: true }).click();
+  await fila.getByText("Sin IVA", { exact: true }).waitFor();
+  await fila.getByText(/10\.00/).waitFor();
+  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await fila.getByText("Sin IVA", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Opciones de la tabla" }).click();
+  await page.getByRole("menuitem", { name: "Columnas", exact: true }).click();
+  assert.equal(await page.getByRole("menuitemcheckbox", { name: "Precio sin IVA", exact: true }).count(), 0);
   await page.getByRole("menuitemcheckbox", { name: "Precio con IVA" }).click();
   await page.keyboard.press("Escape");
   await fila.getByText(/10\.00/).waitFor();
   await fila.getByText(/11\.50/).waitFor();
-  console.log("✓ Alta con descripción y dos precios en Lista");
+  console.log("✓ Alta con descripción; Lista conserva el precio base y Tarjetas lo etiqueta");
 
   const agotados = page.getByRole("button", { name: /^Agotados · / });
   await agotados.click();
@@ -71,12 +85,23 @@ try {
   assert.equal((await cargar()).description, `${descripcion} Editada.`);
   console.log("✓ La ficha muestra el estado y permite editar la descripción");
 
+  const opcionesFila = page.getByRole("button", { name: `Opciones de ${nombre}`, exact: true });
   async function reponer() {
-    await page.getByRole("button", { name: `Opciones de ${nombre}`, exact: true }).click();
+    await opcionesFila.click();
     await page.getByRole("menuitem", { name: "Reponer", exact: true }).click();
     return page.getByRole("dialog", { name: "Reponer artículo" });
   }
   let dialogo = await reponer();
+  await dialogo.getByLabel("Tipo de reposición").and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Escape");
+  await dialogo.waitFor({ state: "hidden" });
+  await opcionesFila.and(page.locator(":focus")).waitFor();
+  console.log("✓ Reponer recibe el foco inicial; Escape lo devuelve a Opciones de la fila");
+
+  dialogo = await reponer();
+  if (process.env.E2E_CAPTURA_REPONER) {
+    await page.screenshot({ path: process.env.E2E_CAPTURA_REPONER, animations: "disabled" });
+  }
   await dialogo.getByRole("button", { name: "Guardar fecha" }).click();
   await dialogo.getByRole("alert").getByText("Ingresa una fecha de reposición válida.").waitFor();
   const rechazada = await ctx.request.post(`/api/inventory/${item.id}/restock`, {
@@ -107,6 +132,8 @@ try {
   await dialogo.getByLabel("Cantidad recibida").fill("0");
   await dialogo.getByRole("button", { name: "Registrar llegada" }).click();
   await dialogo.getByRole("alert").getByText("La cantidad debe ser mayor que cero.").waitFor();
+  await dialogo.getByLabel("Cantidad recibida").and(page.locator(":focus")).waitFor();
+  assert.equal(await dialogo.getByLabel("Cantidad recibida").getAttribute("aria-invalid"), "true");
   assert.equal((await cargar()).stock, 0);
   assert.equal((await cargar()).restockDate, "2028-02-29");
   await dialogo.getByLabel("Cantidad recibida").fill("2");
