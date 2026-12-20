@@ -436,7 +436,7 @@ async function revertirPedido(
         fromStatus: order.status, toStatus: destino, occurredAt: sql`clock_timestamp()`,
       });
       return { ok: true, orderId, changed: true, ...aviso };
-    });
+    }, { isolationLevel: "read committed" });
   } catch (error) {
     if (error instanceof OrderAbort) return error.result;
     throw error;

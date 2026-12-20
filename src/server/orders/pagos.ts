@@ -88,6 +88,7 @@ async function registrarEvento(tx: Transaccion, input: Accion, kind: "abono_regi
   });
 }
 
+// READ COMMITTED: tras esperar el bloqueo, la consulta de abonos ve al escritor anterior.
 export async function registrarAbono(input: Accion & z.output<typeof registrarAbonoSchema>) {
   const { organizationId, orderId, idempotencyKey, amountMinor, method, reference, paidAt, actorUserId } = input;
   return getDb().transaction(async (tx) => {
@@ -112,7 +113,7 @@ export async function registrarAbono(input: Accion & z.output<typeof registrarAb
     if (!nuevo) throw new Error("No se insertó el abono");
     await registrarEvento(tx, input, "abono_registrado");
     return { ok: true, payment: abonoDto(nuevo), created: true } as const;
-  });
+  }, { isolationLevel: "read committed" });
 }
 
 export async function anularAbono(input: Accion & { paymentId: string; reason: string; role: string }) {
@@ -131,5 +132,5 @@ export async function anularAbono(input: Accion & { paymentId: string; reason: s
     if (!anulado) return { ok: false, reason: "abono_anulado" } as const;
     await registrarEvento(tx, input, "abono_anulado");
     return { ok: true, payment: abonoDto(anulado) } as const;
-  });
+  }, { isolationLevel: "read committed" });
 }
