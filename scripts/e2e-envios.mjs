@@ -1,0 +1,343 @@
+/**
+ * 092: Envíos (pestaña de Pedidos), etiquetas de envío y Ajustes › Empresa e Impresión.
+ * Instancia de prueba con PEDIDOS y WA_MOCK_ENABLED (`pnpm dev`, no `next start`).
+ * Variables opcionales: CAPTURAS_T3 (carpeta de capturas), E2E_EMAIL / E2E_PASSWORD.
+ * Guion: tests/e2e/us-envios.md.
+ */
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import postgres from "postgres";
+import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
+
+const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+const email = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
+const password = process.env.E2E_PASSWORD ?? "password-e2e-pedidos";
+const run = Date.now().toString(36).toUpperCase();
+const pn = `PN-ENV-${run}`;
+const capturas = process.env.CAPTURAS_T3;
+if (capturas) await mkdir(capturas, { recursive: true });
+const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+const folio = (x) => `PED-${x.slice(x.indexOf("_") + 1).toUpperCase()}`;
+const iso = (dias) => {
+  const d = new Date(); d.setDate(d.getDate() + dias);
+  const dos = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+};
+const contarPaginas = (pdf) => (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { origin: base } });
+  async function api(metodo, ruta, datos, esperado) {
+    const r = await ctx.request.fetch(`${base}${ruta}`, { method: metodo, data: datos });
+    assert.equal(r.status(), esperado, `${metodo} ${ruta}: ${r.status()} ${r.ok() ? "" : await r.text()}`);
+    return r.json();
+  }
+  const sesion = await ctx.request.post(`${base}/api/auth/sign-in/email`, { data: { email, password } });
+  if (!sesion.ok()) await api("POST", "/api/auth/sign-up/email", { email, password, name: "Dueña QA Envíos" }, 200);
+  await api("PUT", "/api/settings/whatsapp", { wabaId: `WABA-${run}`, phoneNumberId: pn, token: "tok-e2e-envios" }, 200);
+  const { item } = await api("POST", "/api/inventory", {
+    sku: `ENV-${run}`, name: "Artículo de envío", unit: "pieza", priceMinor: 1000, taxRateBps: null, stock: 100,
+  }, 201);
+
+  async function crearContacto(nombre, n) {
+    const entrante = await ctx.request.post(`${base}/api/dev/wa-mock/inbound`, { data: {
+      phoneNumberId: pn, from: `59398${String(Date.now()).slice(-6)}${n}`, name: nombre, text: "Hola", waMessageId: `wamid.e2e.env.${run}.${n}`,
+    } });
+    assert.ok(entrante.ok(), await entrante.text());
+    const inicio = Date.now();
+    for (let i = 0; i < 100; i++) {
+      const { conversations } = await api("GET", "/api/conversations", undefined, 200);
+      const chat = conversations.find((c) => c.contact.name === nombre);
+      if (chat) { if (Date.now() - inicio > 5000) console.log(`(aviso) ${nombre} tardó ${Date.now() - inicio} ms en aparecer`); return chat; }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    throw new Error(`La conversación de ${nombre} debe aparecer`);
+  }
+  const ana = await crearContacto(`Ana Envíos ${run}`, 1);
+  const beto = await crearContacto(`Beto Envíos ${run}`, 2);
+  async function crear(cliente, extra = {}, { confirmar = true } = {}) {
+    const { order } = await api("POST", "/api/orders", {
+      contactId: cliente.contact.id, lines: [{ inventoryItemId: item.id, quantity: 1 }], ...extra,
+    }, 201);
+    if (confirmar) await api("POST", `/api/orders/${order.id}/confirm`, undefined, 200);
+    return order.id;
+  }
+  const manana = iso(1);
+  const pasado = iso(2);
+  const dirA = `Av. 9 de Octubre 123\nGuayaquil ${run}`;
+  // Dos pedidos de Ana (varios por cliente) y uno de Beto, a domicilio; uno de retiro; un borrador a domicilio.
+  const a1 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: dirA, deliveryDate: manana, note: "Timbre dañado" });
+  const a2 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: `Calle 10 y la 5ta ${run}`, deliveryDate: pasado });
+  const b1 = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Km 4 vía a la costa ${run}` });
+  const retiro = await crear(beto, { deliveryType: "retiro" });
+  const borrador = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Borrador ${run}` }, { confirmar: false });
+  const estadoDe = async (id) => (await api("GET", `/api/orders/${id}`, undefined, 200)).order.status;
+
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(20_000);
+  await page.goto(`${base}/orders`);
+  await cerrarAvisoEsperando(page);
+
+  // ── Pestañas con teclado; no hay entrada nueva en el menú lateral ──
+  const pestanas = page.getByRole("tablist", { name: "Vistas de pedidos" });
+  assert.equal(await pestanas.getByRole("tab").count(), 2);
+  assert.equal(await page.getByRole("navigation").getByRole("link", { name: /Env[ií]os/ }).count(), 0, "Envíos no es una entrada del menú");
+  await pestanas.getByRole("tab", { name: "Pedidos", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await pestanas.getByRole("tab", { name: "Envíos", exact: true }).getAttribute("aria-selected"), "true");
+  assert.ok(await pestanas.getByRole("tab", { name: "Envíos", exact: true }).evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await pestanas.getByRole("tab", { name: "Pedidos", exact: true }).getAttribute("aria-selected"), "true");
+  await page.keyboard.press("ArrowRight");
+
+  // ── Envíos: solo domicilio confirmado, agrupado por día ──
+  const panel = page.getByRole("tabpanel", { name: "Envíos" });
+  await panel.getByRole("list").first().waitFor();
+  const fila = (id) => panel.getByRole("listitem").filter({ hasText: folio(id) });
+  for (const id of [a1, a2, b1]) await fila(id).waitFor();
+  assert.equal(await fila(retiro).count(), 0, "un pedido de retiro no aparece en Envíos");
+  assert.equal(await fila(borrador).count(), 0, "un borrador no aparece en Envíos");
+  const titulos = await panel.getByRole("heading", { level: 2 }).allInnerTexts();
+  assert.ok(titulos.some((t) => /^Mañana/i.test(t)), `grupo Mañana en ${titulos}`);
+  assert.ok(titulos.some((t) => /^Sin fecha/i.test(t)), `grupo Sin fecha en ${titulos}`);
+  assert.ok(/^Sin fecha/i.test(titulos.at(-1)), "«Sin fecha» va al final");
+  assert.match(await fila(a1).innerText(), new RegExp(`Ana Envíos ${run}[\\s\\S]*Guayaquil ${run}`));
+  assert.match(await fila(a1).innerText(), /Pendiente/);
+  assert.match(await fila(a1).innerText(), /Pendiente de pago|Pendiente/i, "chip de pago informativo");
+  assert.doesNotMatch(await panel.innerText(), /cobrar/i, "Envíos no dice «cobrar»");
+  if (capturas) await page.screenshot({ path: join(capturas, "envios-1440-claro.png") });
+
+  // ── Marcar En camino sin tocar el estado del pedido ──
+  await panel.getByRole("button", { name: `Marcar En camino: ${folio(a1)}` }).click();
+  await fila(a1).getByText("En camino", { exact: true }).waitFor();
+  assert.equal(await estadoDe(a1), "confirmado", "el estado del pedido no cambia");
+  assert.equal((await api("GET", "/api/orders/shipments", undefined, 200)).orders.find((o) => o.id === a1).shipmentState, "en_camino");
+  await panel.getByRole("button", { name: `Volver a Pendiente: ${folio(a1)}` }).click();
+  await fila(a1).getByText("Pendiente", { exact: true }).waitFor();
+
+  // ── Editar el día de despacho: pasa de grupo ──
+  const dia = fila(b1).getByLabel(`Día de despacho de ${folio(b1)}`);
+  await dia.fill(pasado);
+  await panel.getByRole("status").filter({ hasText: `Día de despacho de ${folio(b1)} guardado.` }).waitFor();
+  const ship = (await api("GET", "/api/orders/shipments", undefined, 200)).orders;
+  assert.equal(ship.find((o) => o.id === b1).shipDate, pasado);
+  assert.equal(await estadoDe(b1), "confirmado");
+  assert.equal(ship.find((o) => o.id === a2).shipDate, null, "el día de otros pedidos no cambia");
+  const grupoPasado = panel.getByRole("region").filter({ has: page.getByRole("heading", { level: 2, name: new RegExp(`^${new Date(`${pasado}T00:00:00Z`).toLocaleDateString("es", { weekday: "long", timeZone: "UTC" })}`, "i") }) });
+  assert.ok((await grupoPasado.count()) >= 1);
+
+  // ── En bloque: elegir dos y marcar En camino ──
+  await page.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).check();
+  await page.getByRole("checkbox", { name: `Elegir ${folio(a2)}` }).check();
+  await panel.getByText("2 pedidos elegidos").waitFor();
+  await panel.getByRole("button", { name: "Marcar En camino", exact: true }).click();
+  await panel.getByRole("status").filter({ hasText: "2 pedidos marcados En camino." }).waitFor();
+  const tras = (await api("GET", "/api/orders/shipments", undefined, 200)).orders;
+  assert.deepEqual(tras.filter((o) => [a1, a2].includes(o.id)).map((o) => o.shipmentState), ["en_camino", "en_camino"]);
+  assert.equal(tras.find((o) => o.id === b1).shipmentState, "pendiente");
+  assert.deepEqual([await estadoDe(a1), await estadoDe(a2)], ["confirmado", "confirmado"]);
+  await panel.getByRole("button", { name: "Volver a Pendiente", exact: true }).click();
+  await panel.getByRole("status").filter({ hasText: "2 pedidos vuelto" }).waitFor();
+
+  // ── Fuera de Envíos un pedido sale de la lista (entregado) ──
+  // ── Etiqueta individual desde el detalle ──
+  await page.goto(`${base}/orders?pedido=${encodeURIComponent(a1)}`);
+  const cajon = page.getByRole("dialog", { name: "Pedido", exact: true });
+  const tabs = cajon.getByRole("tablist", { name: "Detalle del pedido" });
+  for (const nombre of ["Pedido", "Entrega", "Cobro"]) await tabs.getByRole("tab", { name: nombre, exact: true }).waitFor();
+  await tabs.getByRole("tab", { name: "Entrega", exact: true }).click();
+  const enlace = cajon.getByRole("link", { name: "Imprimir etiqueta" });
+  await enlace.waitFor();
+  await enlace.click();
+  await page.waitForURL(/\/imprimir\/etiquetas\?ids=/);
+  const hoja = () => page.getByRole("region", { name: /^Hoja \d+ de \d+$/ });
+  await hoja().first().waitFor();
+  const etiqueta = page.getByRole("article", { name: `Etiqueta ${folio(a1)}` });
+  const texto = await etiqueta.innerText();
+  for (const parte of [`Ana Envíos ${run}`, "Av. 9 de Octubre 123", `Guayaquil ${run}`, folio(a1), "Entrega:", "Nota: Timbre dañado", "PARA"]) {
+    assert.ok(texto.includes(parte), `la etiqueta lleva «${parte}»: ${texto}`);
+  }
+  assert.match(texto, /Tel\. 59398/, "lleva el teléfono del contacto");
+  assert.doesNotMatch(texto, /cobr|saldo|total|\$|USD/i, "sin importes ni leyenda de cobro (PROV-03)");
+  assert.equal((await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).count()), 1);
+  if (capturas) await page.screenshot({ path: join(capturas, "etiqueta-previa-1440-claro.png"), fullPage: true });
+
+  // En impresión: sin controles del CRM, sin chat, sin menú; solo la etiqueta.
+  await page.emulateMedia({ media: "print" });
+  assert.equal(await page.getByRole("heading", { name: "Etiquetas de envío" }).isVisible(), false, "la barra de controles no se imprime");
+  assert.equal(await page.getByRole("button", { name: /^Imprimir/ }).isVisible(), false);
+  assert.equal(await page.getByRole("link", { name: "Volver a Pedidos" }).isVisible(), false);
+  assert.equal(await page.getByRole("navigation").count(), 0, "no hay menú del CRM");
+  assert.ok(await etiqueta.isVisible());
+  const imprimible = await page.locator("body").innerText();
+  assert.doesNotMatch(imprimible, /cobr|saldo|Bandeja|Pedidos|Contactos|Escribe un mensaje/i);
+  const pdf1 = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  assert.equal(contarPaginas(pdf1), 1, "una etiqueta térmica = una página");
+  if (capturas) await writeFile(join(capturas, "etiqueta-termica.pdf"), pdf1);
+  await page.emulateMedia({ media: "screen" });
+
+  // ── Varias etiquetas desde Envíos: A4 de 8 y térmica ──
+  await page.goto(`${base}/orders?vista=envios`);
+  const panel2 = page.getByRole("tabpanel", { name: "Envíos" });
+  await panel2.getByRole("list").first().waitFor();
+  const total = (await api("GET", "/api/orders/shipments", undefined, 200)).orders.length;
+  await panel2.getByRole("checkbox", { name: "Seleccionar todos los envíos" }).check();
+  await panel2.getByText(`${total} ${total === 1 ? "pedido elegido" : "pedidos elegidos"}`).waitFor();
+  await panel2.getByRole("checkbox", { name: "Seleccionar todos los envíos" }).uncheck();
+  await panel2.getByText("Ningún pedido elegido").waitFor();
+  // La instancia de prueba acumula pedidos de otras corridas: se eligen solo los de esta.
+  const todos = 3;
+  for (const id of [a1, a2, b1]) await page.getByRole("checkbox", { name: `Elegir ${folio(id)}` }).check();
+  await panel2.getByText("3 pedidos elegidos").waitFor();
+  await panel2.getByRole("link", { name: /^Imprimir etiquetas \(3\)$/ }).click();
+  await page.waitForURL(/\/imprimir\/etiquetas\?ids=/);
+  await hoja().first().waitFor();
+  // Térmica por defecto (Ajustes sin tocar): una por página.
+  assert.equal(await hoja().count(), todos);
+  await page.getByRole("radio", { name: "Hoja A4" }).click();
+  await page.getByRole("radio", { name: "8", exact: true }).click();
+  await page.getByText(new RegExp(`${todos} etiquetas en 1 hoja · quedan ${8 - todos} espacios libres`)).waitFor();
+  assert.equal(await hoja().count(), 1);
+  assert.equal(await page.getByRole("article").count(), todos);
+  assert.equal(await page.locator(".etiqueta-vacia").count(), 8 - todos);
+  const grid = await hoja().first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  assert.equal(grid, 2, "8 por hoja = 2 columnas");
+  if (capturas) await page.screenshot({ path: join(capturas, "hoja-a4-8-1440-claro.png"), fullPage: true });
+  await page.emulateMedia({ media: "print" });
+  const pdf2 = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  assert.equal(contarPaginas(pdf2), 1, `${todos} etiquetas en A4 de 8 = una hoja`);
+  if (capturas) await writeFile(join(capturas, "hoja-a4-8.pdf"), pdf2);
+  await page.emulateMedia({ media: "screen" });
+  await page.getByRole("radio", { name: "4", exact: true }).click();
+  await page.getByText(/3 etiquetas en 1 hoja · quedan 1 espacio libre/).waitFor();
+  await page.getByRole("radio", { name: "Térmica 10×15 cm" }).click();
+  assert.equal(await hoja().count(), todos);
+  await page.emulateMedia({ media: "print" });
+  assert.equal(contarPaginas(await page.pdf({ preferCSSPageSize: true })), todos, "térmica: una página por etiqueta");
+  await page.emulateMedia({ media: "screen" });
+
+  // ── Pedido sin dirección: error claro, sin etiqueta engañosa ──
+  await sql`update customer_order set delivery_address = null where id = ${a2}`;
+  await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(a2)}`);
+  const alerta = page.getByRole("alert").filter({ hasText: "No se puede generar ninguna etiqueta" });
+  await alerta.waitFor();
+  assert.match(await alerta.innerText(), /Falta la dirección de entrega[\s\S]*Entrega/);
+  assert.equal(await page.getByRole("article").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Imprimir", exact: true }).isDisabled(), true);
+  // Mezclado: se excluye solo ese y el resto sale.
+  await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(`${a1},${a2}`)}`);
+  await page.getByRole("alert").filter({ hasText: "no se incluyen" }).waitFor();
+  assert.equal(await page.getByRole("article").count(), 1);
+  // Una dirección enorme no cabe en 16 por hoja: se avisa y no se imprime cortada; en térmica sí cabe.
+  const largo = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Conjunto residencial ${run}, ${"torre norte, piso alto, departamento interior, ".repeat(11)}`.slice(0, 600), note: "Llamar antes" });
+  await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(largo)}`);
+  await page.getByRole("radio", { name: "Hoja A4" }).click();
+  await page.getByRole("radio", { name: "16", exact: true }).click();
+  const noCabe = page.getByRole("alert").filter({ hasText: "no caben a este tamaño" });
+  await noCabe.waitFor();
+  assert.match(await noCabe.innerText(), new RegExp(folio(largo)));
+  assert.equal(await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).isDisabled(), true, "no se imprime una etiqueta cortada");
+  await page.getByRole("radio", { name: "Térmica 10×15 cm" }).click();
+  await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).isDisabled(), false);
+  assert.equal(await page.getByRole("alert").filter({ hasText: "no caben a este tamaño" }).count(), 0);
+  // Un pedido de retiro tampoco genera etiqueta.
+  await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(retiro)}`);
+  await page.getByRole("alert").filter({ hasText: "Solo se imprimen etiquetas de pedidos a domicilio" }).waitFor();
+
+  // ── El detalle de retiro/borrador no ofrece etiqueta ──
+  for (const id of [retiro, borrador]) {
+    await page.goto(`${base}/orders?pedido=${encodeURIComponent(id)}`);
+    const c = page.getByRole("dialog", { name: "Pedido", exact: true });
+    await c.getByRole("tablist", { name: "Detalle del pedido" }).getByRole("tab", { name: "Entrega", exact: true }).click();
+    await c.getByRole("tab", { name: "Cobro", exact: true }).waitFor();
+    assert.equal(await c.getByRole("link", { name: "Imprimir etiqueta" }).count(), 0, "sin etiqueta para retiro o borrador");
+  }
+
+  // ── Ajustes › Empresa e Impresión ──
+  await page.goto(`${base}/settings/company`);
+  await page.getByRole("heading", { name: "Empresa", exact: true }).waitFor();
+  const navAjustes = page.getByRole("navigation", { name: "Ajustes" });
+  for (const nombre of ["Pagos", "Empresa", "Impresión"]) await navAjustes.getByRole("link", { name: nombre, exact: true }).waitFor();
+  assert.equal(await page.getByText(/RUC|cédula/i).count(), 0, "Empresa no pide RUC ni cédula");
+  await page.getByLabel("Nombre comercial").fill(`Ferretería QA ${run}`);
+  await page.getByLabel("Dirección").fill("Calle del remitente 55");
+  await page.getByLabel("Teléfono del remitente").fill("042001122");
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await page.getByRole("status").filter({ hasText: "Datos de la empresa guardados." }).waitFor();
+  assert.equal((await api("GET", "/api/settings/company", undefined, 200)).company.tradeName, `Ferretería QA ${run}`);
+  if (capturas) await page.screenshot({ path: join(capturas, "ajustes-empresa-1440-claro.png") });
+  await page.goto(`${base}/settings/printing`);
+  await page.getByRole("heading", { name: "Impresión", exact: true }).waitFor();
+  assert.equal(await page.getByRole("radio", { name: "Térmica 10×15 cm" }).getAttribute("aria-checked"), "true");
+  await page.getByRole("radio", { name: "Hoja A4" }).click();
+  await page.getByRole("radio", { name: "12", exact: true }).click();
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await page.getByRole("status").filter({ hasText: "Ajustes de impresión guardados." }).waitFor();
+  assert.deepEqual((await api("GET", "/api/settings/printing", undefined, 200)).printing, { labelFormat: "hoja", labelSize: "a4", labelsPerSheet: 12 });
+  if (capturas) await page.screenshot({ path: join(capturas, "ajustes-impresion-1440-claro.png") });
+  // Con esos ajustes la vista de etiquetas abre en A4 de 12 y con el remitente de Empresa.
+  await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(a1)}`);
+  await page.getByRole("radio", { name: "Hoja A4" }).waitFor();
+  assert.equal(await page.getByRole("radio", { name: "Hoja A4" }).getAttribute("aria-checked"), "true");
+  assert.equal(await page.getByRole("radio", { name: "12", exact: true }).getAttribute("aria-checked"), "true");
+  assert.match(await page.getByRole("article", { name: `Etiqueta ${folio(a1)}` }).innerText(), new RegExp(`Ferretería QA ${run}[\\s\\S]*Calle del remitente 55[\\s\\S]*042001122`));
+  // Restablece el formato para no dejar la instancia en A4 (los demás guiones esperan el valor por defecto).
+  await api("PUT", "/api/settings/printing", { labelFormat: "etiqueta", labelSize: "10x15", labelsPerSheet: 8 }, 200);
+
+  // ── Regresión: la lista de Pedidos conserva todo ──
+  await page.goto(`${base}/orders`);
+  await cerrarAvisoEsperando(page);
+  const tabPedidos = page.getByRole("tabpanel", { name: "Pedidos" });
+  await tabPedidos.getByRole("searchbox").or(tabPedidos.getByPlaceholder("Buscar por ID o cliente")).first().waitFor();
+  const buscar = tabPedidos.getByPlaceholder("Buscar por ID o cliente");
+  await buscar.fill(`Ana Envíos ${run}`);
+  await tabPedidos.getByText(folio(a1)).first().waitFor();
+  assert.equal(await tabPedidos.getByText(folio(b1)).count(), 0, "el buscador filtra por cliente");
+  assert.ok((await tabPedidos.getByText(folio(a2)).count()) >= 1, "varios pedidos por cliente");
+  await buscar.fill("");
+  await tabPedidos.getByText(folio(retiro)).first().waitFor();
+  await tabPedidos.getByRole("combobox", { name: "Filtrar por estado" }).selectOption("borrador").catch(async () => {
+    await tabPedidos.getByLabel("Filtrar por estado").selectOption("borrador");
+  });
+  await tabPedidos.getByText(folio(borrador)).first().waitFor();
+  assert.equal(await tabPedidos.getByText(folio(a1)).count(), 0, "el filtro por estado funciona");
+  await tabPedidos.getByLabel("Filtrar por estado").selectOption({ index: 0 });
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/orders?conSaldo=true")),
+    tabPedidos.getByRole("checkbox", { name: "Con saldo" }).check(),
+  ]);
+  await tabPedidos.getByText(folio(a1)).first().waitFor();
+  assert.equal(await tabPedidos.getByText(folio(borrador)).count(), 0, "«Con saldo» excluye borradores");
+  await tabPedidos.getByRole("checkbox", { name: "Con saldo" }).uncheck();
+  const vistas = tabPedidos.getByRole("group", { name: "Vista del listado" });
+  assert.ok((await vistas.getByRole("button").count()) >= 2, "la vista del listado es conmutable");
+  await vistas.getByRole("button").nth(1).click();
+  await tabPedidos.getByText(folio(a1)).first().waitFor();
+  await page.getByRole("button", { name: "Nuevo pedido" }).first().waitFor();
+  await tabPedidos.getByText(folio(a1)).first().click();
+  const detalle = page.getByRole("dialog", { name: "Pedido", exact: true });
+  for (const nombre of ["Pedido", "Entrega", "Cobro"]) await detalle.getByRole("tab", { name: nombre, exact: true }).waitFor();
+  await detalle.getByRole("tab", { name: "Cobro", exact: true }).click();
+  await detalle.getByRole("button", { name: "Registrar abono" }).waitFor();
+  await detalle.getByRole("tab", { name: "Pedido", exact: true }).click();
+  await detalle.getByRole("region", { name: "Artículos", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Nuevo pedido" }).first().click();
+  await page.getByRole("dialog", { name: "Nuevo pedido" }).waitFor();
+
+  // ── Un pedido entregado deja Envíos ──
+  await api("PATCH", `/api/orders/${a2}/status`, { status: "preparando" }, 200);
+  assert.ok((await api("GET", "/api/orders/shipments", undefined, 200)).orders.some((o) => o.id === a2), "Preparando sigue en Envíos");
+  await api("PATCH", `/api/orders/${a2}/status`, { status: "entregado" }, 200);
+  assert.ok(!(await api("GET", "/api/orders/shipments", undefined, 200)).orders.some((o) => o.id === a2), "Entregado sale de Envíos");
+  await api("PATCH", "/api/orders/shipments", { orderIds: [a2], shipmentState: "en_camino" }, 409);
+
+  console.log("✓ envios");
+} finally {
+  await sql.end({ timeout: 2 }).catch(() => {});
+  await browser.close();
+}
