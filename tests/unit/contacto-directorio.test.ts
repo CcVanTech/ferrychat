@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ciudadDirectorio, columnasDirectorio, datosDirectorio, etiquetaOrigen, pedidosDirectorio,
 } from "@/lib/contacto-directorio";
+import { formatMoneyCents } from "@/lib/money";
 
 describe("091 etiquetas de origen del directorio", () => {
   it("traduce cada red a su etiqueta en español", () => {
@@ -84,6 +85,31 @@ describe("091 columnas visibles del directorio (omite los vacíos)", () => {
       .toEqual([
         { etiqueta: "Teléfono", valor: "+521" },
         { etiqueta: "Pedidos", valor: "0" },
+      ]);
+  });
+  it("el saldo aparece solo con saldo > 0 y moneda, formateado", () => {
+    expect(columnasDirectorio({ phone: "521", pedidos: 1, saldoMinor: 7000, currency: "USD" }))
+      .toEqual([
+        { etiqueta: "Teléfono", valor: "+521" },
+        { etiqueta: "Pedidos", valor: "1" },
+        { etiqueta: "Saldo", valor: formatMoneyCents(7000, "USD") },
+      ]);
+  });
+  it("sin saldo (0, null, sin moneda) no se pinta la columna Saldo", () => {
+    expect(columnasDirectorio({ phone: "521", pedidos: 1, saldoMinor: 0, currency: "USD" }))
+      .toEqual([
+        { etiqueta: "Teléfono", valor: "+521" },
+        { etiqueta: "Pedidos", valor: "1" },
+      ]);
+    expect(columnasDirectorio({ phone: "521", pedidos: 1, saldoMinor: 5000 }))
+      .toEqual([
+        { etiqueta: "Teléfono", valor: "+521" },
+        { etiqueta: "Pedidos", valor: "1" },
+      ]);
+    expect(columnasDirectorio({ phone: "521", pedidos: 1, saldoMinor: undefined, currency: "USD" }))
+      .toEqual([
+        { etiqueta: "Teléfono", valor: "+521" },
+        { etiqueta: "Pedidos", valor: "1" },
       ]);
   });
 });

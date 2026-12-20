@@ -66,8 +66,10 @@ async function hasta(cond, ms = 20000) {
 }
 
 async function entrar() {
-  let r = await post("/api/auth/sign-up/email", { email: EMAIL, password: PASSWORD, name: "Dueña Contactos" });
-  if (!r.res.ok) r = await post("/api/auth/sign-in/email", { email: EMAIL, password: PASSWORD });
+  // Entra primero: contra una instancia ya sembrada evita sumar intentos de alta
+  // fallidos (el alta de un email existente cuenta contra el rate-limit de auth).
+  let r = await post("/api/auth/sign-in/email", { email: EMAIL, password: PASSWORD });
+  if (!r.res.ok) r = await post("/api/auth/sign-up/email", { email: EMAIL, password: PASSWORD, name: "Dueña Contactos" });
   return r;
 }
 
@@ -123,13 +125,16 @@ async function main() {
   await post(`/api/orders/${confirmado.json?.order?.id}/confirm`, {});
 
   console.log("\n== Directorio ampliado ==");
-  const dir = (await api(`/api/contacts?q=${encodeURIComponent(NOMBRE)}`)).json?.contacts ?? [];
+  const resp = await api(`/api/contacts?q=${encodeURIComponent(NOMBRE)}`);
+  const dir = resp.json?.contacts ?? [];
   const fila = dir.find((c) => c.id === contactId);
   ok("la búsqueda encuentra al contacto", !!fila, JSON.stringify(dir.map((c) => c.name)));
   ok("ciudad = la de la dirección principal", fila?.ciudad === "Guayaquil", JSON.stringify(fila?.ciudad));
   ok("pedidos = 1 (el borrador no cuenta)", fila?.pedidos === 1, JSON.stringify(fila?.pedidos));
   ok("el origen viaja en el DTO", fila?.origin === "instagram");
   ok("el teléfono sigue presente", typeof fila?.phone === "string" && fila.phone.length > 0);
+  ok("el saldo del confirmado aparece (el borrador no cuenta)", fila?.saldoMinor === 1000, JSON.stringify(fila?.saldoMinor));
+  ok("la moneda de la organización viaja en la respuesta", resp.json?.currency === "USD", JSON.stringify(resp.json?.currency));
 
   if (!SIN_UI && !process.argv.includes("--sin-ui")) await humoUi({ contactId, nombre: NOMBRE });
 }
@@ -156,12 +161,14 @@ async function humoUi({ contactId, nombre }) {
     const fila = page.locator("li").filter({ hasText: nombre }).first();
     ok("UI: la fila muestra el origen «Instagram»", (await fila.getByText("Instagram", { exact: true }).count()) === 1);
     ok("UI: la fila muestra la ciudad «Guayaquil»", (await fila.getByText("Guayaquil", { exact: true }).count()) === 1);
+    ok("UI: la fila muestra la columna «Saldo»", (await fila.getByText("Saldo", { exact: true }).count()) === 1);
 
     // Ficha del contacto → pestaña Detalles → Direcciones.
     await page.getByRole("button", { name: nombre, exact: true }).first().click();
     await page.getByText("Direcciones", { exact: true }).first().waitFor({ timeout: 8000 });
     ok("UI: la ficha muestra la sección «Direcciones»", true);
     ok("UI: la principal está marcada", (await page.getByText("Principal", { exact: true }).count()) >= 1);
+    ok("UI: la ficha muestra el «Saldo pendiente»", (await page.getByText("Saldo pendiente", { exact: true }).count()) === 1);
 
     // P1 — un error del servidor al guardar se ve DENTRO del diálogo, sin cerrarlo.
     const rutaDirecciones = new RegExp(`${BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/contacts/[^/]+/addresses$`);
@@ -201,10 +208,21 @@ async function humoUi({ contactId, nombre }) {
     await dialogoBorrar.getByRole("radio", { name: "Oficina" }).check();
     await dialogoBorrar.getByRole("button", { name: "Marcar y eliminar", exact: true }).click();
     await dialogoBorrar.waitFor({ state: "hidden" }).catch(() => {});
-    const casaFuera = await page.getByText("Casa", { exact: true }).first()
-      .waitFor({ timeout: 5000 }).then(() => false, () => true);
-    ok("UI: la principal se eliminó y «Oficina» queda marcada", casaFuera
-      && (await page.locator("li").filter({ hasText: "Oficina" }).first().getByText("Principal", { exact: true }).count()) === 1);
+    // Esperar al estado final de la lista sin depender de que el refresco llegue
+    // antes o después de cerrarse el diálogo: «Casa» fuera y «Oficina» principal
+    // (sin su botón «Marcar como principal», con su chip). El paso anterior se
+    // caía cuando el conteo se tomaba antes de que la lista se actualizara.
+    const fin = Date.now() + 6000;
+    let estadoFinal = false;
+    while (!estadoFinal && Date.now() <= fin) {
+      const casa = await page.getByText("Casa", { exact: true }).count();
+      const li = page.locator("li").filter({ hasText: "Oficina" }).first();
+      const botonMarcar = await li.getByTitle("Marcar como principal").count();
+      const chip = await li.getByText("Principal", { exact: true }).count();
+      if (casa === 0 && botonMarcar === 0 && chip >= 1) { estadoFinal = true; break; }
+      await sleep(250);
+    }
+    ok("UI: la principal se eliminó y «Oficina» queda marcada", estadoFinal);
   } catch (error) {
     ok("UI: el recorrido del directorio y la ficha se completa", false, error instanceof Error ? error.message : error);
   } finally {

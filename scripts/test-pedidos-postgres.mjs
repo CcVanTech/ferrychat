@@ -1686,31 +1686,48 @@ async function suiteContactosDirectorio() {
       { id: newId("contactAddress"), organizationId: org1, contactId: cCon, street: "Av 2", city: "Quito", isPrimary: false },
     ]);
 
-    // Pedidos de cCon: borrador y cancelado NO cuentan; confirmado y entregado sí.
-    await db.insert(schema.customerOrder).values([
-      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "borrador" },
-      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "cancelado" },
-      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "confirmado" },
-      { id: newId("order"), organizationId: org1, contactId: cCon, currency: "USD", status: "entregado" },
-    ]);
-    // Un pedido de otra organización no debe contaminar el conteo de cCon.
-    await db.insert(schema.customerOrder).values([
-      { id: newId("order"), organizationId: org2, contactId: cOtroOrg, currency: "USD", status: "confirmado" },
-    ]);
+    // Pedidos de cCon para probar pedidos Y saldo: solo Confirmado/Preparando/Entregado cuentan.
+    const orden = (contactId, status, totalMinor, org = org1) =>
+      db.insert(schema.customerOrder).values({
+        id: newId("order"), organizationId: org, contactId, currency: "USD", status, totalMinor,
+      }).returning({ id: schema.customerOrder.id });
+    const abono = (orderId, amountMinor, org = org1, extra = {}) =>
+      db.insert(schema.orderPayment).values({
+        id: newId("orderPayment"), organizationId: org, orderId, amountMinor,
+        method: "efectivo", paidAt: new Date(), ...extra,
+      });
+
+    const oConf = (await orden(cCon, "confirmado", 10000))[0];
+    const oEnt = (await orden(cCon, "entregado", 5000))[0];
+    const oConfAnulado = (await orden(cCon, "confirmado", 2000))[0];
+    const oBor = (await orden(cCon, "borrador", 9000))[0];
+    const oCan = (await orden(cCon, "cancelado", 8000))[0];
+    const oOtro = (await orden(cOtroOrg, "confirmado", 5000, org2))[0];
+
+    await abono(oConf.id, 3000);                      // parcial → saldo 7000
+    await abono(oEnt.id, 5000);                       // total → saldo 0
+    await abono(oConfAnulado.id, 2000, org1, { voidedAt: new Date() }); // anulado → saldo 2000
+    await abono(oBor.id, 9000);                       // borrador: no cuenta
+    await abono(oCan.id, 8000);                       // cancelado: no cuenta
+    await abono(oOtro.id, 1000, org2);                // otra organización
 
     const res = await listarDirectorio(org1, {}, db);
     const porId = new Map(res.contacts.map((c) => [c.id, c]));
 
     assert.equal(res.contacts.length, 3, "solo los contactos de la organización");
+    assert.equal(res.currency, "USD", "la moneda de la organización viaja en la respuesta");
     assert.equal(porId.get(cCon).ciudad, "Guayaquil", "ciudad = la de la dirección principal (no la segunda)");
-    assert.equal(porId.get(cCon).pedidos, 2, "borrador y cancelado no cuentan; confirmado y entregado sí");
+    assert.equal(porId.get(cCon).pedidos, 3, "borrador y cancelado no cuentan; confirmado y entregado sí");
     assert.equal(porId.get(cCon).origin, "instagram", "el origen viaja en el DTO");
+    assert.equal(porId.get(cCon).saldoMinor, 9000, "7000 (parcial) + 0 (pagado) + 2000 (abono anulado): borrador y cancelado no suman");
     assert.equal(porId.get(cSinTel).phone, null);
     assert.ok(porId.has(cSinTel), "un contacto sin teléfono sigue en el directorio");
     assert.equal(porId.get(cSinTel).ciudad, null, "sin dirección principal → ciudad vacía");
     assert.equal(porId.get(cSinTel).pedidos, 0);
+    assert.equal(porId.get(cSinTel).saldoMinor, undefined, "sin pedidos no hay saldo (no se inventa un 0)");
     assert.equal(porId.get(cSinDir).ciudad, null);
     assert.equal(porId.get(cSinDir).pedidos, 0);
+    assert.equal(porId.get(cSinDir).saldoMinor, undefined);
     assert.ok(!porId.has(cOtroOrg), "aislamiento por organización");
 
     // Sin N+1: el número de consultas no crece con el número de contactos.
