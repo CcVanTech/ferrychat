@@ -74,6 +74,7 @@ export function AjustesPagos({ inicial }: { inicial: AjustesDePagos }) {
         </fieldset>
         <fieldset disabled={ocupado} className="min-w-0 rounded-2xl border bg-card p-4">
           <legend className="px-1 text-sm font-semibold">Datos de transferencia</legend>
+          <p className="mb-3 text-xs text-text-2">Se guardan, pero aún no se usan al cobrar: no aparecen en el pedido ni en los mensajes.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             {CAMPOS.map(({ id, label, max }) => (
               <label key={id} className="min-w-0 text-sm font-medium">{label}
