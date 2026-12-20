@@ -592,12 +592,10 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               </span>
               <BadgeStock estado={estadoDeStock(i)} />
               {!i.active && <Chip tono="neutral">Inactivo</Chip>}
-              {columnasVis.includes("precio") && (
-                <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
-                  <span className="block text-xs font-normal text-text-3">Sin IVA</span>
-                  {formatearPrecioArticulo(BigInt(i.priceMinor), currency)}
-                </span>
-              )}
+              <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
+                <span className="block text-xs font-normal text-text-3">Sin IVA</span>
+                {formatearPrecioArticulo(BigInt(i.priceMinor), currency)}
+              </span>
               {columnasVis.includes("precioConIva") && (
                 <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
                   <span className="block text-xs font-normal text-text-3">Con IVA</span>
@@ -618,7 +616,10 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
                 {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
                 <FechaReposicion fecha={i.restockDate} />
-                <span className="mt-1 text-lg font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
+                <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+                  <span className="text-lg font-bold tabular-nums text-foreground">{formatearPrecioArticulo(BigInt(i.priceMinor), currency)}</span>
+                  <span className="text-xs text-text-3">Sin IVA</span>
+                </span>
                 <span className="mt-auto flex items-center gap-1.5 text-xs text-text-2">
                   {estadoDeStock(i) !== "normal" && (
                     <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", estadoDeStock(i) === "agotado" ? "text-danger-text" : "text-warning-text")} aria-hidden />

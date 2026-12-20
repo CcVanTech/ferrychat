@@ -13,7 +13,7 @@ const ICONO = "h-4 w-4 shrink-0 text-text-3";
 
 /**
  * Engranaje de la tabla de Artículos: recargar, columnas visibles y selección
- * múltiple. En Lista se pueden elegir los dos precios y en Tabla todas las columnas.
+ * múltiple. En Lista solo es opcional el precio con IVA; en Tabla, todas las columnas.
  */
 
 export function MenuTabla({
@@ -44,7 +44,7 @@ export function MenuTabla({
   const boton = useRef<HTMLButtonElement>(null);
   const admiteColumnas = esTabla || esLista;
   const opcionesColumnas = esTabla ? COLUMNAS_INVENTARIO
-    : COLUMNAS_INVENTARIO.filter((c) => c.id === "precio" || c.id === "precioConIva");
+    : COLUMNAS_INVENTARIO.filter((c) => c.id === "precioConIva");
 
   function cerrar() { setAbierto(false); setVerColumnas(false); }
 
@@ -116,7 +116,7 @@ export function MenuTabla({
             {seleccionMultiple && <Check className="h-4 w-4 shrink-0 text-brand" aria-hidden />}
           </button>
           {!permiteSeleccion ? (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">En Lista puedes elegir los precios. La selección múltiple está en Tabla y Tarjetas.</p>
+            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">En Lista puedes mostrar el precio con IVA. La selección múltiple está en Tabla y Tarjetas.</p>
           ) : !admiteColumnas ? (
             <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas se pueden elegir en Lista y Tabla.</p>
           ) : null}
