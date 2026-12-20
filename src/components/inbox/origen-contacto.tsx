@@ -5,7 +5,8 @@ import { Select } from "@/components/ui/select";
 import { ETIQUETA_ORIGEN, ORIGENES_CONTACTO, esOrigenContacto, type OrigenContacto } from "@/lib/origen-contacto";
 
 /**
- * 087 — «Origen del cliente» en la ficha del contacto (PROV-04: lista cerrada).
+ * 087 — «Origen del cliente» en la ficha del contacto.
+ * // PROVISIONAL PROV-04: lista cerrada (ver `src/lib/origen-contacto.ts`).
  * Se prellena al crear el contacto; aquí se corrige a mano y esa decisión manda.
  */
 export function OrigenContacto({ valor, onCambio, deshabilitado }: {

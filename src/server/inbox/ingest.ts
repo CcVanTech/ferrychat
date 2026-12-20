@@ -557,7 +557,7 @@ export async function ingestInboundMessage(input: {
     organizationId,
     input.identity
   );
-  // 087 (PROV-04) — Al crear el contacto, su origen sale del canal (o de la red
+  // PROVISIONAL PROV-04 (087) — Al crear el contacto, su origen sale del canal (o de la red
   // del anuncio). Solo si falta: jamás pisa un origen puesto a mano. Si falla,
   // el mensaje entra igual.
   if (isNew) {

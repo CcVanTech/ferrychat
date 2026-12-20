@@ -185,7 +185,8 @@ async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
   await catalogo.getByRole("button", { name: `Agregar ${nombre}`, exact: true }).click();
   await catalogo.getByRole("button", { name: "Listo", exact: true }).click();
   await formulario.getByRole("radio", { name: "Entrega a domicilio" }).click();
-  await formulario.getByRole("textbox", { name: "Dirección de entrega" }).fill(direccion);
+  // 087 — Un cliente sin direcciones guardadas abre «Nueva dirección» solo: la calle y número es el campo.
+  await formulario.getByRole("textbox", { name: "Calle y número" }).fill(direccion);
   const [respuesta] = await Promise.all([
     page.waitForResponse((r) => r.url() === `${BASE}/api/orders` && r.request().method() === "POST"),
     formulario.getByRole("button", { name: "Crear borrador", exact: true }).click(),
@@ -268,7 +269,9 @@ async function recorridoPedidoManual(page, nombreArticulo) {
   await page.getByText("Pedido confirmado y stock descontado.").waitFor();
   const antes = (await detalle(id))?.order;
   if (antes?.status !== "confirmado") throw new Error("El pedido manual no quedó confirmado.");
-  const direccion = cajon.getByRole("textbox", { name: "Dirección de entrega", exact: true });
+  // 087 — Escribir otra dirección: «+ Nueva dirección» (sin guardarla, va solo a este pedido).
+  await cajon.getByRole("button", { name: "Nueva dirección", exact: true }).click();
+  const direccion = cajon.getByRole("textbox", { name: "Calle y número", exact: true });
   const nota = cajon.getByRole("textbox", { name: "Nota del pedido", exact: true });
   await direccion.fill(direccionNueva);
   await nota.fill(notaNueva);
