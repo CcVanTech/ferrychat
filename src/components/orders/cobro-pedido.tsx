@@ -16,7 +16,9 @@ export function ChipCobro({ estado }: { estado: EstadoDeCobro }) {
 
 type Props = {
   orderId: string; folio: string; currency: string; total: number; cobro: ResumenDeCobro;
-  abonos: AbonoDto[]; metodos: AjustesDePagos["methods"]; puedeAnular: boolean; puedeRegistrar: boolean;
+  abonos: AbonoDto[]; metodos: AjustesDePagos["methods"]; puedeAnular: boolean;
+  /** Por qué no se puede abonar ahora (null si se puede); lo calcula `causaSinAbono`. */
+  causaSinAbono: string | null;
   registroAbierto: boolean; cerrarRegistro: () => void;
   alCambiar: (r: Response, aviso: string) => Promise<void>;
 };
@@ -47,8 +49,7 @@ export function CobroPedido(p: Props) {
             </div>
           ))}
         </dl>
-        {!p.puedeRegistrar && <p className="mt-3 text-xs text-text-2">Este pedido no admite nuevos abonos en su estado actual.</p>}
-        {p.puedeRegistrar && !p.metodos.some((m) => m.active) && <p className="mt-3 text-xs text-text-2">No hay formas de pago activas.</p>}
+        {p.causaSinAbono && <p className="mt-3 text-sm text-text-2">{p.causaSinAbono}</p>}
       </section>
       <section aria-label="Historial de abonos">
         <h4 className="mb-2 text-sm font-semibold">Abonos</h4>
@@ -65,7 +66,7 @@ export function CobroPedido(p: Props) {
                   {a.voidedAt && <p className="mt-1 text-xs text-text-2"><strong>Anulado:</strong> {a.voidReason}</p>}
                 </div>
                 {/* PROVISIONAL PROV-02 */}
-                {p.puedeAnular && !a.voidedAt && <Button size="sm" variant="outline" onClick={() => setAnular(a)}>Anular</Button>}
+                {p.puedeAnular && !a.voidedAt && <Button size="sm" variant="outline" className="min-h-11" onClick={() => setAnular(a)}>Anular</Button>}
               </li>
             ))}
           </ul>
@@ -169,8 +170,8 @@ function FormularioAbono({ folio, currency, saldo = 0, metodos = [], anular = fa
         )}
         {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={cerrar} disabled={ocupado}>Volver</Button>
-          <Button type="submit" variant={anular ? "destructive" : "default"} disabled={ocupado || (!anular && !metodo)}>{ocupado ? "Guardando…" : titulo}</Button>
+          <Button type="button" variant="outline" className="min-h-11" onClick={cerrar} disabled={ocupado}>Volver</Button>
+          <Button type="submit" variant={anular ? "destructive" : "default"} className="min-h-11" disabled={ocupado || (!anular && !metodo)}>{ocupado ? "Guardando…" : titulo}</Button>
         </div>
       </form>
     </DialogoModal>

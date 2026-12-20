@@ -41,7 +41,7 @@ import { useDireccionesContacto } from "./use-direcciones-contacto";
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
-import { admiteCobro, CAMBIO_DE_COBRO, MENSAJE_ABONOS_ACTIVOS, type AbonoDto, type ResumenDeCobro } from "@/lib/cobro";
+import { causaSinAbono, CAMBIO_DE_COBRO, MENSAJE_ABONOS_ACTIVOS, type AbonoDto, type ResumenDeCobro } from "@/lib/cobro";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
 
 type OrderDto = {
@@ -61,6 +61,7 @@ type DetalleDto = {
   order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[];
   payments: AbonoDto[]; paymentMethods: AjustesDePagos["methods"]; puedeAnular: boolean;
 };
+const TEXTO_ANULA_ABONOS = "Anula los abonos para volver a borrador";
 type PestanaDetalle = "pedido" | "entrega" | "cobro";
 
 /** ¿Mismos artículos con las mismas cantidades (sin importar el orden)? */
@@ -697,8 +698,11 @@ export function PanelPedidosDetalle({
       ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y elige o escribe la dirección para entregar a domicilio.</p>
       : null;
   const cobro = detalle.order.cobro;
-  const puedeRegistrar = admiteCobro(estado);
-  const botonAbonoActivo = puedeRegistrar && cobro.saldoMinor > 0 && detalle.paymentMethods.some((m) => m.active);
+  // Sin causa se puede abonar; con causa, la pestaña Cobro la dice y el pie conserva la acción del estado.
+  const causaSinAbonar = causaSinAbono(estado, cobro, detalle.paymentMethods.some((m) => m.active));
+  const botonAbonoActivo = causaSinAbonar === null;
+  // PROVISIONAL PROV-01: con abonos activos no se vuelve a borrador (el servidor ya lo impide).
+  const abonosBloqueanBorrador = cobro.pagadoMinor > 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -865,7 +869,7 @@ export function PanelPedidosDetalle({
           { id: "cobro", etiqueta: "Cobro", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido:
             <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={totales.totalMinor}
               cobro={cobro} abonos={detalle.payments} metodos={detalle.paymentMethods} puedeAnular={detalle.puedeAnular}
-              puedeRegistrar={puedeRegistrar} registroAbierto={registroAbierto} cerrarRegistro={() => setRegistroAbierto(false)}
+              causaSinAbono={causaSinAbonar} registroAbierto={registroAbierto} cerrarRegistro={() => setRegistroAbierto(false)}
               alCambiar={async (r, aviso) => {
                 await aplicarRespuesta(r);
                 onAviso(aviso);
@@ -902,8 +906,8 @@ export function PanelPedidosDetalle({
             <p className="truncate text-xs text-text-3">{metaDeLineas(lineasVista)}</p>
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
-            {pestana === "cobro" ? (
-              <Button className="h-11 px-5" disabled={deshabilitado || !botonAbonoActivo} onClick={() => setRegistroAbierto(true)}>Registrar abono</Button>
+            {pestana === "cobro" && botonAbonoActivo ? (
+              <Button className="h-11 px-5" disabled={deshabilitado} onClick={() => setRegistroAbierto(true)}>Registrar abono</Button>
             ) : esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
               <Button className="h-11 px-5" disabled={deshabilitado || !puedeGuardar || guardandoYPreparando} onClick={() => void guardarYPreparar()}>
                 {guardandoYPreparando ? ETIQUETA_GUARDANDO_Y_PREPARANDO : ETIQUETA_GUARDAR_Y_PREPARAR}
@@ -914,11 +918,14 @@ export function PanelPedidosDetalle({
                 {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
               </Button>
             )}
-            {pestana !== "cobro" && acciones.secundaria && (
+            {!(pestana === "cobro" && botonAbonoActivo) && acciones.secundaria && (
               acciones.secundaria === "volver_borrador" ? (
-                <Tooltip texto={DIALOGO_VOLVER_BORRADOR.pista}>
+                <Tooltip texto={abonosBloqueanBorrador ? TEXTO_ANULA_ABONOS : DIALOGO_VOLVER_BORRADOR.pista}>
                   {(d) => (
-                    <Button variant="ghost" className="h-11" aria-describedby={d} disabled={deshabilitado} onClick={() => void ejecutar("volver_borrador")}>
+                    // `aria-disabled` (no `disabled`): sigue enfocable y el tooltip explica por qué no se puede.
+                    <Button variant="ghost" className="h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-describedby={d}
+                      aria-disabled={abonosBloqueanBorrador || undefined} disabled={deshabilitado}
+                      onClick={() => { if (!abonosBloqueanBorrador) void ejecutar("volver_borrador"); }}>
                       <Undo2 className="h-4 w-4" aria-hidden />
                       {etiquetaAccion("volver_borrador", false)}
                     </Button>
