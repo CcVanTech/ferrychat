@@ -42,11 +42,11 @@ try {
     if (!chat) await new Promise((r) => setTimeout(r, 300));
   }
   assert.ok(chat, "la conversación simulada debe aparecer");
-  async function crearPedido(entrega = {}) {
+  async function crearPedido(entrega = {}, { confirmar = true, contacto = chat } = {}) {
     const { order } = await respuesta("POST", "/api/orders", {
-      contactId: chat.contact.id, conversationId: chat.id, lines: [{ inventoryItemId: item.id, quantity: 1 }], ...entrega,
+      contactId: contacto.contact.id, conversationId: contacto.id, lines: [{ inventoryItemId: item.id, quantity: 1 }], ...entrega,
     }, 201);
-    await respuesta("POST", `/api/orders/${order.id}/confirm`, undefined, 200);
+    if (confirmar) await respuesta("POST", `/api/orders/${order.id}/confirm`, undefined, 200);
     return order.id;
   }
   const id = await crearPedido({ deliveryType: "domicilio", deliveryAddress: "Av. 9 de Octubre 123 · Guayaquil" });
@@ -102,8 +102,19 @@ try {
   await boton.click();
   assert.equal(await importe.inputValue(), "6.00");
   await registrar();
-  await boton.and(cajon.locator("button:disabled")).waitFor();
-  assert.ok(await boton.isDisabled());
+  // P2-4: pagado no deja un botón gris mudo: dice la causa y el pie conserva la acción del estado.
+  const pie = cajon.getByRole("region", { name: "Total y acción del pedido" });
+  await boton.waitFor({ state: "detached" });
+  await cajon.getByRole("tabpanel", { name: "Cobro", exact: true }).getByText("Pedido pagado: no admite nuevos abonos.").waitFor();
+  await pie.getByRole("button", { name: "Preparar pedido" }).waitFor();
+  // P3-5: con abonos activos «Volver a borrador» se ve deshabilitado y explica por qué.
+  const volver = pie.getByRole("button", { name: "Volver a borrador" });
+  assert.equal(await volver.getAttribute("aria-disabled"), "true");
+  const pista = await volver.getAttribute("aria-describedby");
+  assert.equal(await page.locator(`[id="${pista}"]`).textContent(), "Anula los abonos para volver a borrador");
+  await volver.click({ force: true });
+  assert.equal((await respuesta("GET", `/api/orders/${id}`, undefined, 200)).order.status, "confirmado", "el clic no cambia el pedido");
+  assert.equal(await page.getByRole("dialog", { name: "¿Volver el pedido a borrador?" }).count(), 0, "no debe abrir el diálogo");
   await cajon.getByRole("button", { name: "Anular", exact: true }).first().click();
   const anular = page.getByRole("dialog", { name: "Anular abono", exact: true });
   await anular.getByRole("textbox", { name: "Motivo de anulación" }).fill("Registro duplicado");
@@ -112,6 +123,40 @@ try {
   assert.equal((await respuesta("PATCH", `/api/orders/${id}/status`, { status: "borrador" }, 409)).error.code, "abonos_activos");
   console.log("✓ Teclado, foco, error de importe, cobro exacto y anulación");
 
+  // P2-3: botones táctiles de 44 px en móvil (Anular y los del diálogo).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  await cerrarAvisoEsperando(page);
+  await tab("Cobro").click();
+  const alto = async (locator) => (await locator.boundingBox())?.height ?? 0;
+  const anularBtn = cajon.getByRole("button", { name: "Anular", exact: true }).first();
+  assert.ok(await alto(anularBtn) >= 44, `«Anular» mide ${await alto(anularBtn)} px`);
+  await boton.click();
+  for (const nombreBoton of ["Volver", "Registrar abono"]) {
+    const b = formulario.getByRole("button", { name: nombreBoton, exact: true });
+    assert.ok(await alto(b) >= 44, `«${nombreBoton}» del diálogo mide ${await alto(b)} px`);
+  }
+  await formulario.getByRole("button", { name: "Volver", exact: true }).click();
+  await anularBtn.click();
+  const anularDlg = page.getByRole("dialog", { name: "Anular abono", exact: true });
+  for (const nombreBoton of ["Volver", "Anular abono"]) {
+    const b = anularDlg.getByRole("button", { name: nombreBoton, exact: true });
+    assert.ok(await alto(b) >= 44, `«${nombreBoton}» del diálogo de anulación mide ${await alto(b)} px`);
+  }
+  await anularDlg.getByRole("button", { name: "Volver", exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  console.log("✓ Botones de Cobro de 44 px en móvil");
+
+  // P2-4: un borrador no abona, pero desde Cobro se puede confirmar.
+  const borrador = await crearPedido({}, { confirmar: false });
+  await page.goto(`${base}/orders?pedido=${encodeURIComponent(borrador)}`);
+  await cerrarAvisoEsperando(page);
+  await tab("Cobro").click();
+  await cajon.getByRole("tabpanel", { name: "Cobro", exact: true }).getByText("Confirma el pedido para registrar abonos.").waitFor();
+  assert.equal(await pie.getByRole("button", { name: "Registrar abono" }).count(), 0);
+  await pie.getByRole("button", { name: "Confirmar pedido" }).waitFor();
+  console.log("✓ Cobro de un borrador explica la causa y permite confirmar");
+
   await page.goto(`${base}/inbox?conversation=${encodeURIComponent(chat.id)}`);
   const mostrar = page.getByRole("button", { name: "Mostrar detalles" });
   await Promise.race([mostrar.waitFor(), page.getByRole("tab", { name: "Detalles", exact: true }).waitFor()]).catch(() => {});
@@ -119,7 +164,7 @@ try {
   await page.getByRole("tab", { name: "Detalles", exact: true }).click();
   const alerta = page.getByRole("region", { name: "Saldos pendientes" });
   await alerta.getByText("2 pedidos con saldo pendiente").waitFor();
-  await page.getByRole("tab", { name: "Pedidos", exact: true }).click();
+  await page.getByRole("tab", { name: /^Pedidos\b/ }).click();
   await alerta.getByText("2 pedidos con saldo pendiente").waitFor();
   await alerta.getByRole("button", { name: `Registrar abono en ${folio(segundo)}` }).click();
   await page.getByRole("tab", { name: "Cobro", exact: true, selected: true }).waitFor();
@@ -128,6 +173,16 @@ try {
   assert.ok(eventos.some((e) => e.texto === `Abono registrado en el pedido ${folio(id)}`));
   assert.ok(eventos.some((e) => e.texto === `Abono anulado en el pedido ${folio(id)}`));
   assert.ok(!JSON.stringify(eventos).includes("Recibo de prueba"));
+  // P2-2: la lista usa el folio PED-… y «Pago y saldo» solo donde se cobra.
+  await page.goto(`${base}/orders`);
+  await cerrarAvisoEsperando(page);
+  const filaDe = (x) => page.locator(`button[data-detalle-id="${x}"]`).first();
+  await filaDe(borrador).waitFor();
+  assert.ok((await filaDe(borrador).textContent()).includes(folio(borrador)), "la lista muestra el folio PED-…");
+  assert.ok(!(await filaDe(borrador).textContent()).includes("ord_"), "la lista no muestra el id interno");
+  assert.ok(!/Saldo|Pendiente|Abonado|Pagado/.test(await filaDe(borrador).textContent()), "un borrador no muestra pago ni saldo");
+  assert.ok(/Saldo/.test(await filaDe(segundo).textContent()), "un confirmado sí muestra saldo");
+  console.log("✓ Lista de Pedidos: folio y pago solo donde se cobra");
   await page.goto(`${base}/orders`);
   const [filtrado] = await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/orders?conSaldo=true")),
@@ -177,7 +232,7 @@ try {
           page.getByRole("checkbox", { name: "Con saldo" }).check(),
         ]);
         assert.ok(r.ok());
-        await page.getByText(segundo, { exact: true }).waitFor();
+        await page.getByText(folio(segundo), { exact: true }).first().waitFor();
         await capturar("pedidos-con-saldo", tema, ancho, page.locator("body"));
 
         await page.goto(`${base}/inbox?conversation=${encodeURIComponent(chat.id)}`);
@@ -209,6 +264,46 @@ try {
   assert.ok(r.ok());
   assert.equal((await r.json()).abonadoAlCancelarMinor, 400);
   console.log("✓ Cancelar advierte y conserva los abonos");
+  assert.equal(await page.getByRole("button", { name: "Deshacer" }).count(), 0, "cancelar con abonos no ofrece «Deshacer»");
+  await page.goto(`${base}/orders`);
+  await cerrarAvisoEsperando(page);
+  await filaDe(id).waitFor();
+  assert.ok(/Cancelado · .*4[.,]00 registrados/.test(await filaDe(id).textContent()), await filaDe(id).textContent());
+  console.log("✓ Lista: cancelado con abonos dice cuánto quedó registrado");
+
+  // P3-9: con un pedido en curso sin saldo y otro entregado con saldo, la lista no se abre sola
+  // y la alerta se ve igual en la Bandeja y en Contactos › Pedidos.
+  const nombre2 = `Cliente Saldo ${run}`;
+  const entrante2 = await ctx.request.post(`${base}/api/dev/wa-mock/inbound`, { data: {
+    phoneNumberId: pn, from: `59398${String(Date.now()).slice(-7)}`, name: nombre2,
+    text: "Hola, tengo un pedido entregado", waMessageId: `wamid.e2e.cobro.${run}.2`,
+  } });
+  assert.ok(entrante2.ok(), await entrante2.text());
+  let chat2;
+  for (let i = 0; i < 30 && !chat2; i++) {
+    chat2 = (await respuesta("GET", "/api/conversations", undefined, 200)).conversations.find((c) => c.contact.name === nombre2);
+    if (!chat2) await new Promise((r) => setTimeout(r, 300));
+  }
+  assert.ok(chat2, "la segunda conversación debe aparecer");
+  const entregado = await crearPedido({}, { contacto: chat2 });
+  await respuesta("PATCH", `/api/orders/${entregado}/status`, { status: "preparando" }, 200);
+  await respuesta("PATCH", `/api/orders/${entregado}/status`, { status: "entregado" }, 200);
+  const enCurso = await crearPedido({}, { confirmar: false, contacto: chat2 });
+  await page.goto(`${base}/inbox?conversation=${encodeURIComponent(chat2.id)}`);
+  await Promise.race([mostrar.waitFor(), page.getByRole("tab", { name: /^Pedidos\b/ }).waitFor()]).catch(() => {});
+  if (await mostrar.isVisible()) await mostrar.click();
+  await page.getByRole("tab", { name: /^Pedidos\b/ }).click();
+  await alerta.getByText(folio(entregado)).waitFor();
+  assert.equal(await page.getByRole("button", { name: `Copiar folio ${folio(enCurso)}` }).count(), 0, "la Bandeja no abre sola el pedido en curso");
+  console.log("✓ Bandeja › Pedidos: la alerta se ve y no se abre sola el pedido en curso");
+  await page.goto(`${base}/contacts`);
+  await page.getByText(nombre2, { exact: true }).first().click();
+  await page.getByRole("tab", { name: /^Pedidos\b/ }).click();
+  await alerta.getByText(folio(entregado)).waitFor();
+  assert.equal(await page.getByRole("button", { name: `Copiar folio ${folio(enCurso)}` }).count(), 0, "Contactos no abre sola el pedido en curso");
+  await alerta.getByRole("button", { name: `Registrar abono en ${folio(entregado)}` }).click();
+  await page.getByRole("tab", { name: "Cobro", exact: true, selected: true }).waitFor();
+  console.log("✓ Contactos › Pedidos: misma alerta que la Bandeja y abre Cobro del folio");
 } finally {
   await browser.close();
 }
