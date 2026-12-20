@@ -35,6 +35,7 @@ import { ContactoPanel } from "./contacto-panel";
 export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
   const router = useRouter();
   const [contacts, setContacts] = useState<ContactDto[]>([]);
+  const [currency, setCurrency] = useState<string>("USD");
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState("all");
   const [stages, setStages] = useState<string[]>([]);
@@ -71,7 +72,8 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
     if (showArchived) params.set("archived", "true");
     const res = await fetch(`/api/contacts?${params}`).catch(() => null);
     if (!res?.ok) return;
-    const data = (await res.json()) as { contacts: ContactDto[] };
+    const data = (await res.json()) as { contacts: ContactDto[]; currency?: string };
+    setCurrency(data.currency ?? "USD");
     // A quién llamar primero: alta arriba, sin prioridad al final. El orden lo
     // decide esta lista, no el servidor, porque es una preferencia de trabajo y
     // no un dato del contacto.
@@ -225,7 +227,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
                       </Badge>
                     )}
                   </div>
-                  <FilaDatosDirectorio c={c} />
+                  <FilaDatosDirectorio c={c} currency={currency} />
                   {c.notes && (
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {c.notes.slice(0, 80)}
@@ -293,6 +295,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
         <ContactoPanel
           key={`${panel.contacto.id}:${panel.pestana}`}
           contacto={panel.contacto}
+          currency={currency}
           pestanaInicial={panel.pestana}
           retorno={retornoPanel}
           onCerrar={() => setPanel(null)}
@@ -453,14 +456,14 @@ function EditDialog({
 
 /**
  * 091 — Datos calculados de una fila del directorio: teléfono, ciudad (de la
- * dirección principal), origen y cantidad de pedidos. Ciudad y origen solo se
- * muestran cuando hay dato («—» se omite); teléfono y pedidos van siempre. La
+ * dirección principal), origen, cantidad de pedidos y saldo. Ciudad, origen y
+ * saldo solo se muestran cuando hay dato; teléfono y pedidos van siempre. La
  * fila se envuelve, no se corta: en el teléfono los controles quedan libres.
  */
-function FilaDatosDirectorio({ c }: { c: ContactDto }) {
+function FilaDatosDirectorio({ c, currency }: { c: ContactDto; currency: string }) {
   return (
     <dl className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      {columnasDirectorio(c).map((col) => (
+      {columnasDirectorio({ ...c, currency }).map((col) => (
         <DatoDirectorio key={col.etiqueta} etiqueta={col.etiqueta} valor={col.valor} />
       ))}
     </dl>

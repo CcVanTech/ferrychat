@@ -179,6 +179,8 @@ export type ContactDto = {
   ciudad?: string | null;
   /** 091 — Pedidos que no son borrador ni cancelado (solo en el directorio). */
   pedidos?: number;
+  /** 091 — Saldo pendiente total del contacto (centavos; solo en el directorio/ficha). */
+  saldoMinor?: number;
 };
 
 /* ============================================================

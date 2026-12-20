@@ -1,5 +1,6 @@
 import { ETIQUETA_ORIGEN, esOrigenContacto } from "@/lib/origen-contacto";
 import { formatPhone } from "@/lib/utils";
+import { formatMoneyCents } from "@/lib/money";
 
 /**
  * 091 — Columnas calculadas del directorio de Contactos (sin React ni red).
@@ -46,16 +47,19 @@ export function datosDirectorio(c: {
 
 /**
  * 091 — Columnas a pintar en una fila del directorio. Teléfono y Pedidos van
- * SIEMPRE (un «Sin teléfono» y un «0» son datos ciertos); Ciudad y Origen solo
- * cuando hay dato, para no llenar de «—» las filas escasas en el teléfono.
+ * SIEMPRE (un «Sin teléfono» y un «0» son datos ciertos); Ciudad, Origen y
+ * Saldo solo cuando hay dato (Ciudad/Origen sin dato se omiten; el Saldo solo
+ * aparece cuando es > 0), para no llenar de «—» las filas escasas en el teléfono.
  */
-export type ColumnaDirectorio = { etiqueta: "Teléfono" | "Ciudad" | "Origen" | "Pedidos"; valor: string };
+export type ColumnaDirectorio = { etiqueta: "Teléfono" | "Ciudad" | "Origen" | "Pedidos" | "Saldo"; valor: string };
 
 export function columnasDirectorio(c: {
   phone: string | null;
   ciudad?: string | null;
   origin?: string | null;
   pedidos?: number;
+  saldoMinor?: number | null;
+  currency?: string;
 }): ColumnaDirectorio[] {
   const d = datosDirectorio(c);
   const columnas: ColumnaDirectorio[] = [{ etiqueta: "Teléfono", valor: d.telefono }];
@@ -64,5 +68,8 @@ export function columnasDirectorio(c: {
   const origen = etiquetaOrigen(c.origin);
   if (origen) columnas.push({ etiqueta: "Origen", valor: origen });
   columnas.push({ etiqueta: "Pedidos", valor: d.pedidos });
+  if (c.saldoMinor && c.saldoMinor > 0 && c.currency) {
+    columnas.push({ etiqueta: "Saldo", valor: formatMoneyCents(c.saldoMinor, c.currency) ?? "" });
+  }
   return columnas;
 }

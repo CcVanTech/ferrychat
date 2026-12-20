@@ -3,16 +3,19 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { digitsOnly, normalizeText } from "@/lib/search";
 import { serializeContact } from "@/server/contacts";
+import { getBranding } from "@/server/branding";
+import { saldoPorContacto } from "@/server/contactos-saldo";
 import type { ContactDto } from "@/lib/types";
 
 /**
- * 091 — Directorio ampliado de Contactos (ciudad, origen y pedidos).
+ * 091 — Directorio ampliado de Contactos (ciudad, origen, pedidos y saldo).
  *
  * La lista de contactos sale de UNA consulta con dos subconsultas
  * correlacionadas (ciudad de la dirección principal y conteo de pedidos que no
  * son borrador ni cancelado): no hay una consulta por contacto (sin N+1). El
- * origen (`contact.origin`) ya viaja en el DTO; aquí solo se agregan las dos
- * columnas calculadas. El saldo NO se calcula: es de T2 (Cobro).
+ * origen (`contact.origin`) ya viaja en el DTO. El saldo pendiente por contacto
+ * se calcula aparte, por lote para los ≤200 contactos de la página, reutilizando
+ * `saldoPorContacto` (T2) — también con un número constante de consultas.
  */
 
 /**
@@ -39,13 +42,19 @@ export type ContactoDirectorio = ContactDto & {
   pedidos: number;
 };
 
+export type Directorio = {
+  contacts: ContactoDirectorio[];
+  /** Moneda de la organización (para formatear el saldo). */
+  currency: string;
+};
+
 type Db = ReturnType<typeof getDb>;
 
 export async function listarDirectorio(
   organizationId: string,
   filtros: FiltrosDirectorio = {},
   db: Db = getDb()
-): Promise<{ contacts: ContactoDirectorio[] }> {
+): Promise<Directorio> {
   const q = filtros.q?.trim();
   const stage = filtros.stage?.trim();
   const includeArchived = filtros.includeArchived === true;
@@ -94,7 +103,10 @@ export async function listarDirectorio(
   const stageContactIds = stage
     ? leadStages.filter((r) => r.stageName === stage).map((r) => r.contactId)
     : null;
-  if (stageContactIds?.length === 0) return { contacts: [] };
+  if (stageContactIds?.length === 0) {
+    const { currency } = await getBranding(organizationId);
+    return { contacts: [], currency };
+  }
 
   const rows = await db
     .select({
@@ -142,5 +154,15 @@ export async function listarDirectorio(
       ciudad: c.ciudad,
       pedidos: c.pedidos,
     }));
-  return { contacts };
+
+  // Saldo pendiente por contacto, por lote (una consulta) + moneda de la org.
+  const [saldo, { currency }] = await Promise.all([
+    saldoPorContacto(organizationId, contacts.map((c) => c.id), db),
+    getBranding(organizationId),
+  ]);
+  const conSaldo = contacts.map((c) => {
+    const saldoMinor = saldo.get(c.id);
+    return saldoMinor && saldoMinor > 0 ? { ...c, saldoMinor } : c;
+  });
+  return { contacts: conSaldo, currency };
 }

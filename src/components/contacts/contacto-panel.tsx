@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BotOff, MessageSquareText, Pencil, Plus } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
 import { formatPhone } from "@/lib/utils";
+import { formatMoneyCents } from "@/lib/money";
 import { SOURCE_LABELS } from "@/server/contact-source";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
 import { Badge } from "@/components/ui/badge";
@@ -23,9 +24,11 @@ type PestanaContacto = "detalles" | "pedidos";
  * el contacto tenga conversación.
  */
 export function ContactoPanel({
-  contacto, retorno, pestanaInicial = "detalles", onCerrar, onEditar,
+  contacto, currency, retorno, pestanaInicial = "detalles", onCerrar, onEditar,
 }: {
   contacto: ContactDto;
+  /** Moneda de la organización (para formatear el saldo). */
+  currency: string;
   retorno: React.RefObject<HTMLElement | null>;
   pestanaInicial?: PestanaContacto;
   onCerrar: () => void;
@@ -59,6 +62,14 @@ export function ContactoPanel({
           <dt className="kicker">Teléfono</dt>
           <dd className="mt-0.5">{contacto.phone ? formatPhone(contacto.phone) : "Sin teléfono"}</dd>
         </div>
+        {contacto.saldoMinor != null && contacto.saldoMinor > 0 && (
+          <div>
+            <dt className="kicker">Saldo pendiente</dt>
+            <dd className="mt-0.5 font-medium text-warning-text">
+              {formatMoneyCents(contacto.saldoMinor, currency)}
+            </dd>
+          </div>
+        )}
         <div>
           <dt className="kicker">Notas</dt>
           <dd className="mt-0.5 whitespace-pre-wrap text-text-2">{contacto.notes || "Sin notas"}</dd>

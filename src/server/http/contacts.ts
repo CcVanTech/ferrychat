@@ -14,12 +14,12 @@ export const GET = conSesion(async (session, req: Request) => {
   const stage = url.searchParams.get("stage")?.trim();
   const includeArchived = url.searchParams.get("archived") === "true";
 
-  const { contacts } = await listarDirectorio(session.organizationId, {
+  const { contacts, currency } = await listarDirectorio(session.organizationId, {
     q,
     stage,
     includeArchived,
   });
-  return Response.json({ contacts });
+  return Response.json({ contacts, currency });
 });
 
 const createSchema = z.object({
