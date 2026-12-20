@@ -16,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
-import { datosDirectorio } from "@/lib/contacto-directorio";
+import { columnasDirectorio } from "@/lib/contacto-directorio";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -453,18 +453,16 @@ function EditDialog({
 
 /**
  * 091 — Datos calculados de una fila del directorio: teléfono, ciudad (de la
- * dirección principal), origen y cantidad de pedidos. Un dato ausente se muestra
- * con «—»; «0» pedidos es un dato cierto. La fila se envuelve, no se corta: en
- * el teléfono los controles de la derecha quedan libres.
+ * dirección principal), origen y cantidad de pedidos. Ciudad y origen solo se
+ * muestran cuando hay dato («—» se omite); teléfono y pedidos van siempre. La
+ * fila se envuelve, no se corta: en el teléfono los controles quedan libres.
  */
 function FilaDatosDirectorio({ c }: { c: ContactDto }) {
-  const d = datosDirectorio(c);
   return (
     <dl className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <DatoDirectorio etiqueta="Teléfono" valor={d.telefono} />
-      <DatoDirectorio etiqueta="Ciudad" valor={d.ciudad} />
-      <DatoDirectorio etiqueta="Origen" valor={d.origen} />
-      <DatoDirectorio etiqueta="Pedidos" valor={d.pedidos} />
+      {columnasDirectorio(c).map((col) => (
+        <DatoDirectorio key={col.etiqueta} etiqueta={col.etiqueta} valor={col.valor} />
+      ))}
     </dl>
   );
 }

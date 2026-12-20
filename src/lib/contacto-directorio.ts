@@ -43,3 +43,26 @@ export function datosDirectorio(c: {
     pedidos: String(pedidosDirectorio(c.pedidos)),
   };
 }
+
+/**
+ * 091 — Columnas a pintar en una fila del directorio. Teléfono y Pedidos van
+ * SIEMPRE (un «Sin teléfono» y un «0» son datos ciertos); Ciudad y Origen solo
+ * cuando hay dato, para no llenar de «—» las filas escasas en el teléfono.
+ */
+export type ColumnaDirectorio = { etiqueta: "Teléfono" | "Ciudad" | "Origen" | "Pedidos"; valor: string };
+
+export function columnasDirectorio(c: {
+  phone: string | null;
+  ciudad?: string | null;
+  origin?: string | null;
+  pedidos?: number;
+}): ColumnaDirectorio[] {
+  const d = datosDirectorio(c);
+  const columnas: ColumnaDirectorio[] = [{ etiqueta: "Teléfono", valor: d.telefono }];
+  const ciudad = ciudadDirectorio(c.ciudad);
+  if (ciudad) columnas.push({ etiqueta: "Ciudad", valor: ciudad });
+  const origen = etiquetaOrigen(c.origin);
+  if (origen) columnas.push({ etiqueta: "Origen", valor: origen });
+  columnas.push({ etiqueta: "Pedidos", valor: d.pedidos });
+  return columnas;
+}
