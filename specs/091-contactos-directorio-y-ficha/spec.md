@@ -29,8 +29,9 @@
   total: etapas de lead + contactos). La suite Postgres lo comprueba contando
   consultas con una conexión instrumentada: el número no crece con el número de
   contactos.
-- **Vacíos honestos**: sin ciudad/origen se muestra «—»; cero pedidos es «0»
-  (un dato cierto). Nunca se inventa un dato ausente.
+- **Vacíos honestos**: sin ciudad/origen la fila no los muestra (se omiten, no
+  se llenan de «—»); teléfono («Sin teléfono») y pedidos («0») van siempre porque
+  son datos ciertos. Nunca se inventa un dato ausente.
 - **El saldo NO entra** en esta tarea: depende de T2 (Cobro) y de una definición
   única de saldo; queda para la segunda vuelta.
 - La lógica pura de presentación vive en `src/lib/contacto-directorio.ts`
@@ -52,3 +53,25 @@ E2E: `pnpm e2e contactos` (guion `tests/e2e/us-contactos.md`).
 
 Ninguna: el esquema 086 bastó (ciudad sale de `contact_address`, el origen ya
 existía y los pedidos de `customer_order`).
+
+## Pendientes conocidos (revisión independiente)
+
+Hallazgos P2/P3 que se dejan anotados; los P2 de carril ya se corrigieron.
+
+- **P2 · Merge con T1 corregido.** Esta rama parte de `bf7b6a0`, anterior a las
+  correcciones de T1 ya integradas en `feat/issue-14-tanda-1` (alta idempotente
+  200/201 y 422 `invalid_params`). La UI trata cualquier 2xx como éxito y lee
+  `error.message`, así que es compatible; falta repetir `pnpm e2e contactos`
+  sobre la rama integrada tras el merge.
+- **P3 · Alta idempotente silenciosa.** Con T1 corregido, un alta que ya existía
+  responde 200 y la UI cierra sin avisar que no se creó nada nuevo. Correcto,
+  pero silencioso (opcional: avisar «Esa dirección ya estaba guardada»).
+- **P3 · Plan del `pedidos` con volumen.** Con muchos pedidos, el índice que use
+  la subconsulta de `pedidos` merece revisarse (`customer_order_org_contact_created_idx`);
+  no se midió con volumen real.
+- **P3 · Archivados tras el `limit(200)`.** El filtro de archivados se aplica
+  después del límite, como antes de T6 (heredado, no regresión).
+- **P3 · Ficha solo con `PEDIDOS=on`.** Sin la bandera el nombre no abre la ficha
+  (coherente con el 404 de las rutas), así que las direcciones no se alcanzan.
+  Documentado en el recorrido.
+
