@@ -155,7 +155,10 @@ async function registrarUso(llave: Llave) {
     .update(schema.apiKey)
     .set({ lastUsedAt: new Date(), requestCount: sql`${schema.apiKey.requestCount} + 1` })
     .where(eq(schema.apiKey.id, llave.id))
-    .catch((err) => console.error("[api-v1] no se pudo registrar el uso:", err));
+    .catch((err) => {
+      // Sin el error bruto: sus parámetros pueden traer datos personales (087).
+      registrarErrorSeguro("[api-v1] no se pudo registrar el uso", err);
+    });
 }
 
 export function limitado(): Response {
