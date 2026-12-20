@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, Copy, History, ListChecks, Lock, Package, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
+import { ArrowLeft, Ban, Check, Copy, History, ListChecks, Lock, Package, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
 import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abierto-menu";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
@@ -28,6 +28,7 @@ import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
   AREA_44, ChipEstadoPedido, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto,
 } from "./panel-pedidos-partes";
+import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { servidorCambioDesde } from "@/lib/borrador-pedido-local";
 import { useBorradorLocal } from "./use-borrador-local";
 import { Chip } from "@/components/ui/chip";
@@ -64,7 +65,7 @@ const MENSAJE_PATCH: Record<string, string> = {
 };
 
 export function PanelPedidosDetalle({
-  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu,
+  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, menuEnCabecera,
 }: {
   id: string;
   /** Estado del pedido según la lista: si cambia fuera, se relee el detalle. */
@@ -79,6 +80,8 @@ export function PanelPedidosDetalle({
   cargarCatalogo: () => Promise<ArticuloPedidoDto[] | null>;
   /** Ofrece (o retira, con null) «Cancelar pedido…» al menú ⋮ del panel. */
   onRegistroMenu?: (r: RegistroPedidoDetalle | null) => void;
+  /** 086 — Dibuja el menú ⋮ (copiar folio, repetir, cancelar) a la derecha de «Volver». Solo `/orders`; la Bandeja ya tiene el suyo. */
+  menuEnCabecera?: boolean;
 }) {
   const [detalle, setDetalle] = useState<DetalleDto | null>(null);
   const [error, setError] = useState("");
@@ -537,10 +540,31 @@ export function PanelPedidosDetalle({
 
   const folio = folioPedido(id);
 
+  // 086 — Menú ⋮ de la cabecera (solo /orders): las acciones que el detalle ya tiene, sin lógica nueva.
+  const accionesMenu: AccionMenuPanel[] = [];
+  if (menuEnCabecera && estado) {
+    accionesMenu.push({
+      clave: "copiar-folio", etiqueta: "Copiar folio", icono: <Copy className="h-4 w-4 text-text-3" />,
+      onSelect: () => void copiarFolio(),
+    });
+    if (estado !== "borrador") {
+      accionesMenu.push({
+        clave: "repetir", etiqueta: "Repetir pedido", icono: <RotateCcw className="h-4 w-4 text-text-3" />,
+        deshabilitada: deshabilitado, onSelect: () => onRepetir(id),
+      });
+    }
+    accionesMenu.push({
+      clave: "cancelar", etiqueta: "Cancelar pedido…", icono: <Ban className="h-4 w-4" />, destructiva: true,
+      deshabilitada: deshabilitado || !puedeCancelar(estado),
+      onSelect: () => { if (!enVuelo.current) setPendiente("cancelado"); },
+    });
+  }
+
   // Dos filas: la navegación («← Volver a la lista») y, debajo, el folio completo
   // con su botón de copiar. Cancelar vive en el menú ⋮ del panel.
   const cabecera = (
     <div className="border-b px-2 pb-2 pt-1">
+      <div className="flex items-center justify-between gap-2">
       <button
         type="button"
         onClick={volver}
@@ -550,6 +574,8 @@ export function PanelPedidosDetalle({
         <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
         {origen === "historial" ? "Volver al historial" : "Volver a la lista"}
       </button>
+      {accionesMenu.length > 0 && <MenuMasPanel acciones={accionesMenu} alcance={`${id}|${estado ?? ""}`} />}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2">
       <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-0 font-mono text-base font-semibold tracking-tight text-foreground outline-none focus:outline-none focus-visible:outline-none">
         <button

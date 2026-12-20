@@ -252,6 +252,7 @@ export function OrdersClient() {
             onRepetir={(id) => void repetir(id)}
             ocupadoGlobal={repitiendo}
             cargarCatalogo={cargarCatalogo}
+            menuEnCabecera
           />
         )}
       </CajonDetalle>
