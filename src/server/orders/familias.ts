@@ -11,7 +11,7 @@ type ConteoRama = { itemCount: number; familyCount: number };
 
 const t = schema.inventoryFamily;
 const item = schema.inventoryItem;
-const campos = { id: t.id, name: t.name, parentId: t.parentId };
+const campos = { id: t.id, name: t.name, parentId: t.parentId, icon: t.icon };
 
 /** Primera operación de la transacción: las lecturas posteriores ven al último escritor. */
 export async function bloquearFamilias(tx: Transaccion, organizationId: string) {
@@ -41,7 +41,7 @@ function leerArbol(tx: Transaccion, organizationId: string) {
 }
 
 export function guardarFamilia(input: {
-  organizationId: string; parentId?: string | null;
+  organizationId: string; parentId?: string | null; icon?: string | null;
 } & ({ id?: never; nombre: NombreFamilia } | { id: string; nombre?: NombreFamilia })) {
   const { organizationId, id } = input;
   return getDb().transaction(async (tx) => {
@@ -60,7 +60,9 @@ export function guardarFamilia(input: {
     if (indice.hijos(parentId).some((f) => f.id !== id && f.nameKey === nombre.nameKey)) {
       return { status: "existe" } as const;
     }
-    const datos = { name: nombre.name, nameKey: nombre.nameKey, parentId };
+    // 096 — `undefined` en PATCH conserva el ícono actual; `null` lo quita.
+    const icon = input.icon === undefined ? actual?.icon ?? null : input.icon;
+    const datos = { name: nombre.name, nameKey: nombre.nameKey, parentId, icon };
     const [family] = actual
       ? await tx.update(t).set(datos).where(scoped(t.organizationId, organizationId, eq(t.id, actual.id))).returning(campos)
       : await tx.insert(t).values({ ...datos, id: newId("inventoryFamily"), organizationId }).returning(campos);

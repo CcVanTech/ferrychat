@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertTriangle, Bell, BellOff, LogOut, Menu, X } from "lucide-react";
+import { AlertTriangle, Bell, BellOff, ChevronDown, LogOut, Menu, X } from "lucide-react";
 import { BrandTile } from "@/components/brand-mark";
 import { BotonInstalar } from "@/components/pwa";
 import { BotonActivarAvisos } from "@/components/activar-avisos";
@@ -19,6 +19,7 @@ import {
 } from "@/lib/lista-compartida";
 import type { Branding } from "@/lib/branding";
 import type { Apariencia } from "@/lib/temas";
+import type { NavegacionEscritorio } from "@/lib/nav-escritorio";
 import { cn, initials } from "@/lib/utils";
 import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
 import { signOut } from "@/lib/auth/client";
@@ -72,6 +73,33 @@ export function navItemClass(active: boolean) {
   );
 }
 
+/** Icono, texto y contador de una entrada: lo comparten lateral y barra superior. */
+function contenidoItem(
+  item: NavItem,
+  active: boolean,
+  contador: number,
+  etiquetaClase: string
+) {
+  return (
+    <>
+      <item.icon
+        className={cn("h-5 w-5 shrink-0", active ? "text-brand" : "text-text-3")}
+        strokeWidth={1.8}
+        aria-hidden
+      />
+      <span className={etiquetaClase}>{item.label}</span>
+      {contador > 0 && (
+        <span
+          aria-label={item.badge === "saldos" ? `${contador} pedidos con saldo pendiente` : undefined}
+          className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg"
+        >
+          {contador}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function AppNav({
   branding,
   userName,
@@ -83,11 +111,14 @@ export function AppNav({
   kicker = "CRM · WhatsApp",
   open = false,
   onClose,
+  modo = "lateral",
 }: {
   branding: Branding;
   userName: string;
   role: string;
   apariencia: Apariencia;
+  /** Prototipo A/B — Lateral (por defecto) o barra superior en escritorio. */
+  modo?: NavegacionEscritorio;
   /**
    * Commit resuelto en el servidor. Gana al de build porque puede venir de la
    * plataforma cuando quien construyó no lo pasó como build-arg — y en ese
@@ -240,9 +271,11 @@ export function AppNav({
   // solo se pinta.
   const groups = appNavGroups({ agenda, pedidos, role });
 
+  const contadorDe = (item: NavItem) =>
+    item.badge === "saldos" ? saldos : item.badge ? unread : 0;
+
   function renderItem(item: NavItem) {
     const active = isNavActive(pathname, item.href);
-    const contador = item.badge === "saldos" ? saldos : item.badge ? unread : 0;
     return (
       <Link
         key={item.href}
@@ -250,17 +283,7 @@ export function AppNav({
         className={navItemClass(active)}
         aria-current={active ? "page" : undefined}
       >
-        <item.icon
-          className={cn("h-5 w-5 shrink-0", active ? "text-brand" : "text-text-3")}
-          strokeWidth={1.8}
-          aria-hidden
-        />
-        <span className="flex-1">{item.label}</span>
-        {contador > 0 && (
-          <span aria-label={item.badge === "saldos" ? `${contador} pedidos con saldo pendiente` : undefined} className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg">
-            {contador}
-          </span>
-        )}
+        {contenidoItem(item, active, contadorDe(item), "flex-1")}
       </Link>
     );
   }
@@ -410,23 +433,41 @@ export function AppNav({
 
   return (
     <>
-    <Riel
-      branding={branding}
-      groups={groups}
-      pathname={pathname}
-      unread={unread}
-      saldos={saldos}
-      userName={userName}
-      role={role}
-      apariencia={apariencia}
-      campana={campana}
-      version={versionTexto}
-      versionTitulo={versionTitulo}
-      onSalir={() => void salir()}
-      panel={panel}
-      expandido={expandido}
-      onAlternar={alternar}
-    />
+    {modo === "superior" ? (
+      <BarraSuperior
+        branding={branding}
+        kicker={kicker}
+        groups={groups}
+        pathname={pathname}
+        unread={unread}
+        saldos={saldos}
+        userName={userName}
+        role={role}
+        apariencia={apariencia}
+        campana={campana}
+        version={versionTexto}
+        versionTitulo={versionTitulo}
+        onSalir={() => void salir()}
+      />
+    ) : (
+      <Riel
+        branding={branding}
+        groups={groups}
+        pathname={pathname}
+        unread={unread}
+        saldos={saldos}
+        userName={userName}
+        role={role}
+        apariencia={apariencia}
+        campana={campana}
+        version={versionTexto}
+        versionTitulo={versionTitulo}
+        onSalir={() => void salir()}
+        panel={panel}
+        expandido={expandido}
+        onAlternar={alternar}
+      />
+    )}
     <aside
       // Móvil: cajón que se desliza desde la izquierda (siempre montado, así
       // la transición corre en ambos sentidos). Escritorio: columna fija.
@@ -447,6 +488,341 @@ export function AppNav({
       {panel(onClose)}
     </aside>
     </>
+  );
+}
+
+/**
+ * Prototipo A/B — La barra superior de escritorio: la misma marca, las mismas
+ * entradas que el riel (según rol, banderas y ruta activa) y los mismos
+ * controles de cuenta. Se pinta solo desde `lg`; debajo, el cajón vertical
+ * sigue siendo el de siempre. Si los destinos no caben, los que sobran se
+ * pliegan en «Más» (sin scroll horizontal ni pérdida de secciones).
+ */
+function BarraSuperior({
+  branding,
+  kicker,
+  groups,
+  pathname,
+  unread,
+  saldos,
+  userName,
+  role,
+  apariencia,
+  campana,
+  version,
+  versionTitulo,
+  onSalir,
+}: {
+  branding: Branding;
+  kicker: string;
+  groups: ReturnType<typeof appNavGroups>;
+  pathname: string;
+  unread: number;
+  saldos: number;
+  userName: string;
+  role: string;
+  apariencia: Apariencia;
+  campana: React.ReactNode;
+  version: React.ReactNode;
+  versionTitulo: string;
+  onSalir: () => void;
+}) {
+  const items = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const [visibles, setVisibles] = useState(items.length);
+  const [masAbierto, setMasAbierto] = useState(false);
+  const [cuenta, setCuenta] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  const medirRef = useRef<HTMLDivElement>(null);
+  const masMedidaRef = useRef<HTMLSpanElement>(null);
+  const masRef = useRef<HTMLDivElement>(null);
+  const masBotonRef = useRef<HTMLButtonElement>(null);
+  const cuentaRef = useRef<HTMLDivElement>(null);
+  const cuentaBotonRef = useRef<HTMLButtonElement>(null);
+  const idMas = useId();
+  const idCuenta = useId();
+
+  const contadorDe = (item: NavItem) =>
+    item.badge === "saldos" ? saldos : item.badge ? unread : 0;
+
+  const medir = useCallback(() => {
+    const nav = navRef.current;
+    const fila = medirRef.current;
+    if (!nav || !fila) return;
+    const anchoDisponible = nav.getBoundingClientRect().width;
+    // Oculta (móvil/tableta) o sin medir todavía: no hay nada que decidir.
+    if (anchoDisponible <= 0) return;
+    const hijos = Array.from(fila.children) as HTMLElement[];
+    if (hijos.length === 0) return;
+    const anchos = hijos.map((h) => h.getBoundingClientRect().width);
+    const anchoMas = (masMedidaRef.current?.getBoundingClientRect().width ?? 64) + 4;
+    // Rect y offsetWidth comparten el zoom de `.app-escala`; el gap es 2px.
+    const escala = nav.offsetWidth > 0 ? anchoDisponible / nav.offsetWidth : 1;
+    const gap = 2 * escala;
+    const total = anchos.reduce((a, b) => a + b, 0) + gap * (anchos.length - 1);
+    if (total <= anchoDisponible + 0.5) {
+      setVisibles((n) => (n === items.length ? n : items.length));
+      return;
+    }
+    let acumulado = 0;
+    let cuantos = 0;
+    for (let i = 0; i < anchos.length; i++) {
+      const conItem = acumulado + (i > 0 ? gap : 0) + (anchos[i] ?? 0);
+      // Se reserva el hueco de «Más» para que nada quede recortado.
+      if (conItem + gap + anchoMas <= anchoDisponible + 0.5) {
+        acumulado = conItem;
+        cuantos++;
+      } else {
+        break;
+      }
+    }
+    setVisibles((n) => (n === cuantos ? n : cuantos));
+  }, [items.length]);
+
+  const firmaItems = items.map((i) => `${i.href}:${i.label}`).join("|");
+  useLayoutEffect(() => {
+    medir();
+  }, [medir, firmaItems, unread, saldos]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const fila = medirRef.current;
+    if (!nav) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => medir()) : null;
+    ro?.observe(nav);
+    if (fila) ro?.observe(fila);
+    window.addEventListener("resize", medir);
+    let vigente = true;
+    document.fonts?.ready.then(() => { if (vigente) medir(); }).catch(() => {});
+    return () => {
+      vigente = false;
+      ro?.disconnect();
+      window.removeEventListener("resize", medir);
+    };
+  }, [medir]);
+
+  useEffect(() => {
+    setMasAbierto(false);
+    setCuenta(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!masAbierto) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setMasAbierto(false);
+      masBotonRef.current?.focus();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && masRef.current?.contains(e.target)) return;
+      setMasAbierto(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [masAbierto]);
+
+  useEffect(() => {
+    if (!cuenta) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setCuenta(false);
+      cuentaBotonRef.current?.focus();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && cuentaRef.current?.contains(e.target)) return;
+      setCuenta(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [cuenta]);
+
+  const visiblesSeguro = Math.min(visibles, items.length);
+  const restantes = items.slice(visiblesSeguro);
+  const hayMas = restantes.length > 0;
+  const activoEnMas = restantes.some((item) => isNavActive(pathname, item.href));
+
+  const itemBarra = (item: NavItem) => {
+    const active = isNavActive(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className={cn(navItemClass(active), "shrink-0 whitespace-nowrap")}
+        aria-current={active ? "page" : undefined}
+      >
+        {contenidoItem(item, active, contadorDe(item), "whitespace-nowrap")}
+      </Link>
+    );
+  };
+
+  const itemMenu = (item: NavItem) => {
+    const active = isNavActive(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className={cn(navItemClass(active), "w-full")}
+        aria-current={active ? "page" : undefined}
+      >
+        {contenidoItem(item, active, contadorDe(item), "flex-1")}
+      </Link>
+    );
+  };
+
+  return (
+    <div
+      data-nav-escritorio="superior"
+      className="tarjeta relative z-30 hidden shrink-0 items-center gap-2 px-3 py-2 text-foreground lg:flex"
+    >
+      <div className="flex min-w-0 max-w-[240px] shrink items-center gap-2">
+        <BrandLogo branding={branding} className="min-w-0" />
+        <span className="kicker hidden min-w-0 truncate xl:block" title={kicker}>
+          {kicker}
+        </span>
+      </div>
+
+      <nav
+        ref={navRef}
+        aria-label="Secciones"
+        className="relative flex min-w-0 flex-1 items-center gap-0.5"
+      >
+        {/* Medición invisible (sin enlaces ni semántica) para saber cuánto
+            ocupan las entradas antes de decidir cuáles pasan a «Más». */}
+        <div
+          ref={medirRef}
+          aria-hidden
+          className="pointer-events-none invisible absolute left-0 top-0 flex items-center gap-0.5"
+        >
+          {items.map((item) => (
+            <span
+              key={item.href}
+              className={cn(navItemClass(false), "shrink-0 whitespace-nowrap")}
+            >
+              {contenidoItem(item, false, contadorDe(item), "whitespace-nowrap")}
+            </span>
+          ))}
+        </div>
+        <span
+          ref={masMedidaRef}
+          aria-hidden
+          className={cn(
+            navItemClass(false),
+            "pointer-events-none invisible absolute left-0 top-0 shrink-0 whitespace-nowrap"
+          )}
+        >
+          Más
+          <ChevronDown className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden />
+        </span>
+
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+          {items.slice(0, visiblesSeguro).map(itemBarra)}
+        </div>
+
+        {hayMas && (
+          <div ref={masRef} className="relative shrink-0">
+            <button
+              ref={masBotonRef}
+              type="button"
+              aria-expanded={masAbierto}
+              aria-controls={idMas}
+              aria-haspopup="true"
+              aria-label={
+                activoEnMas ? "Más secciones (incluye la página actual)" : "Más secciones"
+              }
+              onClick={() => {
+                setCuenta(false);
+                setMasAbierto((v) => !v);
+              }}
+              className={cn(navItemClass(activoEnMas), "shrink-0 whitespace-nowrap")}
+            >
+              <span>Más</span>
+              {activoEnMas && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand" />}
+              <ChevronDown
+                className={cn("h-4 w-4 shrink-0 transition-transform", masAbierto && "rotate-180")}
+                strokeWidth={1.8}
+                aria-hidden
+              />
+            </button>
+            {masAbierto && (
+              <div
+                id={idMas}
+                className="absolute right-0 top-full z-50 mt-1 max-h-[70vh] w-60 space-y-0.5 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-pop"
+              >
+                {restantes.map(itemMenu)}
+              </div>
+            )}
+          </div>
+        )}
+      </nav>
+
+      <div className="flex shrink-0 items-center gap-1">
+        {itemBarra(SETTINGS_ITEM)}
+        {campana}
+        <ThemeToggle initial={apariencia} />
+        <div ref={cuentaRef} className="relative shrink-0">
+          <button
+            ref={cuentaBotonRef}
+            type="button"
+            onClick={() => {
+              setMasAbierto(false);
+              setCuenta((v) => !v);
+            }}
+            aria-label="Tu cuenta"
+            aria-expanded={cuenta}
+            aria-controls={idCuenta}
+            aria-haspopup="dialog"
+            title={userName}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-riel-activo text-[13px] font-bold text-riel-activo-texto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {initials(userName)}
+          </button>
+          {cuenta && (
+            <div
+              id={idCuenta}
+              role="dialog"
+              aria-label="Tu cuenta"
+              className="absolute right-0 top-full z-50 mt-1 w-64 space-y-1 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-pop"
+            >
+              <div className="px-2.5 pb-1.5 pt-1">
+                <p className="truncate text-[14px] font-semibold">{userName}</p>
+                <p className="text-[12px] text-text-3">
+                  {role === "owner" ? "Propietario" : "Equipo"} · En línea
+                </p>
+              </div>
+              <div className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13.5px] text-text-2">
+                Tema
+                <ThemeToggle initial={apariencia} />
+              </div>
+              <BotonActivarAvisos className={navItemClass(false)} />
+              <BotonInstalar className={navItemClass(false)} />
+              <button
+                type="button"
+                onClick={onSalir}
+                className={cn(navItemClass(false), "w-full")}
+              >
+                <LogOut className="h-5 w-5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
+                Cerrar sesión
+              </button>
+              <p
+                className="px-2.5 pb-1 pt-1.5 font-mono text-[10.5px] tracking-[0.06em] text-text-2"
+                title={versionTitulo}
+              >
+                {version}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -538,6 +914,7 @@ function Riel({
   // Un solo contenedor anima el ancho; el riel y el menú se cruzan por opacidad.
   return (
     <div
+      data-nav-escritorio="lateral"
       className={cn(
         "tarjeta relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out motion-reduce:transition-none lg:block",
         expandido ? "w-[17rem]" : "w-[76px]"

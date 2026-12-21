@@ -4,6 +4,10 @@ import { EsperandoCard } from "@/components/settings/esperando-card";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { canConfigure } from "@/lib/auth/roles";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
+import {
+  NAV_ESCRITORIO_COOKIE,
+  normalizarNavegacionEscritorio,
+} from "@/lib/nav-escritorio";
 import { aparienciaActual } from "@/server/apariencia";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +19,11 @@ export const dynamic = "force-dynamic";
 export default async function AparienciaPage() {
   const session = await getSessionOrNull();
   const { apariencia, propia, delNegocio } = await aparienciaActual(session?.organizationId);
-  const esperando = avisoEsperandoDeCookie((await cookies()).get(ESPERANDO_COOKIE)?.value);
+  const jar = await cookies();
+  const esperando = avisoEsperandoDeCookie(jar.get(ESPERANDO_COOKIE)?.value);
+  const navEscritorio = normalizarNavegacionEscritorio(
+    jar.get(NAV_ESCRITORIO_COOKIE)?.value
+  );
   return (
     <div className="space-y-6">
       <AparienciaClient
@@ -23,6 +31,7 @@ export default async function AparienciaPage() {
         propia={propia}
         delNegocio={delNegocio}
         puedeConfigurar={canConfigure(session?.role)}
+        navEscritorioInicial={navEscritorio}
       />
       <div className="max-w-3xl">
         <EsperandoCard inicial={esperando} />

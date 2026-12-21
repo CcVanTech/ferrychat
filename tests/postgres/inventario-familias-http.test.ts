@@ -54,6 +54,10 @@ async function fila(id: string) {
   return (await db().select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, id)))[0]!;
 }
 
+async function filaFamilia(id: string) {
+  return (await db().select().from(schema.inventoryFamily).where(eq(schema.inventoryFamily.id, id)))[0]!;
+}
+
 async function esperado(r: Response, status: number, code: string) {
   expect(r.status).toBe(status);
   expect(await r.json()).toMatchObject({ error: { code } });
@@ -153,6 +157,58 @@ describe("Familias y asignaciones · rutas y PG16", () => {
       .toMatchObject([{ stockAfter: 7, quantityDelta: 7 }]);
     expect((await borrar(destino, { moveTo: null, familyCount: 1, itemCount: 2 })).status).toBe(200);
     expect((await fila(inactivo)).familyId).toBeNull();
+  });
+
+  it("096 — guarda ícono de lista o emoji, distingue omitido de null y rechaza valores arbitrarios", async () => {
+    const raiz = await POST(peticion("POST", { name: "Con ícono", icon: "hammer" }));
+    expect(raiz.status).toBe(201);
+    const { family: creada } = await raiz.json();
+    expect(creada).toMatchObject({ name: "Con ícono", parentId: null, icon: "hammer" });
+    expect((await filaFamilia(creada.id)).icon).toBe("hammer");
+
+    const sub = await POST(peticion("POST", { name: "Sub con emoji", parentId: creada.id, icon: "👍🏽" }));
+    expect(sub.status).toBe(201);
+    const { family: subfamilia } = await sub.json();
+    expect(subfamilia).toMatchObject({ parentId: creada.id, icon: "👍🏽" });
+    expect((await filaFamilia(subfamilia.id)).icon).toBe("👍🏽");
+
+    const listado = await (await GET()).json();
+    expect(listado.families.find((f: { id: string }) => f.id === creada.id)).toMatchObject({ icon: "hammer" });
+    expect(listado.families.find((f: { id: string }) => f.id === subfamilia.id)).toMatchObject({ icon: "👍🏽" });
+
+    // PATCH sin `icon` conserva el actual; cambiarlo y quitarlo con null lo actualiza.
+    expect((await PATCH(peticion("PATCH", { name: "Con ícono renombrada" }), contexto(creada.id))).status).toBe(200);
+    expect((await filaFamilia(creada.id)).icon).toBe("hammer");
+    const aEmoji = await PATCH(peticion("PATCH", { icon: "❤️‍🔥" }), contexto(creada.id));
+    expect(aEmoji.status).toBe(200);
+    expect((await aEmoji.json()).family.icon).toBe("❤️‍🔥");
+    expect((await filaFamilia(creada.id)).icon).toBe("❤️‍🔥");
+    const quitar = await PATCH(peticion("PATCH", { icon: null }), contexto(creada.id));
+    expect(quitar.status).toBe(200);
+    expect((await quitar.json()).family.icon).toBeNull();
+    expect((await filaFamilia(creada.id)).icon).toBeNull();
+
+    // Variantes válidas de un grapheme completo.
+    for (const emoji of ["👍🏽", "👨‍👩‍👧‍👦", "🏳️‍🌈", "🇲🇽", "1️⃣", "❤️"]) {
+      const r = await PATCH(peticion("PATCH", { icon: emoji }), contexto(subfamilia.id));
+      expect(r.status, emoji).toBe(200);
+      expect((await filaFamilia(subfamilia.id)).icon, emoji).toBe(emoji);
+    }
+
+    // Valores arbitrarios: claves desconocidas, HTML, URL, varios emojis, texto y controles.
+    for (const icon of [
+      "no-existe", "Hammer", "<svg onload=alert(1)>", "https://example.com/icono.png",
+      "data:image/png;base64,AAAA", "javascript:alert(1)", "👍👍", "😀abc", " ", "\u0000", 42, true,
+    ]) {
+      const alta = await POST(peticion("POST", { name: "Inválida", icon }));
+      await esperado(alta, 422, "invalid_body");
+      const edicion = await PATCH(peticion("PATCH", { icon }), contexto(creada.id));
+      await esperado(edicion, 422, "invalid_body");
+    }
+    // Nada inválido quedó guardado y un body vacío sigue siendo inválido.
+    expect((await filaFamilia(creada.id)).icon).toBeNull();
+    expect((await filaFamilia(subfamilia.id)).icon).toBe("❤️");
+    await esperado(await PATCH(peticion("PATCH", {}), contexto(creada.id)), 422, "invalid_body");
   });
 
   it("serializa altas equivalentes y movimientos que juntos formarían un ciclo", async () => {
