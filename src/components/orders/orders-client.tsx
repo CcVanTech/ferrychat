@@ -26,6 +26,8 @@ import { repetirPedido } from "./repetir-pedido";
 import { ChipCobro } from "./cobro-pedido";
 import { CasillaSeleccion } from "@/components/ui/casilla";
 import { pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
+import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR } from "@/lib/seguimiento-cobro";
+import { fechaDeHoy } from "@/lib/pedidos-entrega";
 import { Pestanas } from "@/components/ui/pestanas";
 import { EnviosTab } from "./envios-tab";
 
@@ -34,6 +36,8 @@ type Order = {
   conversationId: string | null;
   currency: string; subtotalMinor: number; taxMinor: number; totalMinor: number;
   deliveryAddress: string | null; createdAt: string;
+  /** 095 — fecha civil de seguimiento de cobro (`AAAA-MM-DD`) o null. */
+  paymentFollowUpDate?: string | null;
   cobro: ResumenDeCobro;
 };
 const STATUS_LABEL: Record<string, string> = {
@@ -58,17 +62,22 @@ function BadgeEstado({ status }: { status: string }) {
 const textoTotal = (order: Order) =>
   order.status === "borrador" ? "Por confirmar" : formatMoneyCents(order.totalMinor, order.currency);
 
-function PagoEnLista({ order }: { order: Order }) {
+function PagoEnLista({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean; hoy: string }) {
   const pago = pagoEnLista(order.status, order.cobro);
   // Borrador (o cancelado sin abonos): no hay nada que cobrar ni que conciliar.
   if (!pago) return null;
   if (pago.tipo === "cancelado") {
     return <span className="text-xs tabular-nums text-text-2">Cancelado · {formatMoneyCents(pago.pagadoMinor, order.currency)} registrados</span>;
   }
+  // 095 — el distintivo solo se pide en Pedidos → Con saldo y con la fecha ya llegada.
+  const revisar = conSaldo && cobroPorRevisar({
+    status: order.status, cobro: pago.cobro, paymentFollowUpDate: order.paymentFollowUpDate,
+  }, hoy);
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <ChipCobro estado={pago.cobro.estado} />
       <span className="text-xs tabular-nums text-text-2">Saldo {formatMoneyCents(pago.cobro.saldoMinor, order.currency)}</span>
+      {revisar && <Chip tono="warning">{ETIQUETA_COBRO_POR_REVISAR}</Chip>}
     </span>
   );
 }
@@ -190,6 +199,7 @@ export function OrdersClient() {
   }, [orders, texto, filtro, fecha]);
 
   const ahora = new Date();
+  const hoy = fechaDeHoy(ahora);
   const columnas: ColumnaVista<Order>[] = [
     { id: "id", titulo: "Pedido", orden: (a, b) => compararTexto(a.id, b.id), celda: (o) => <span className="font-mono text-xs">{folioPedido(o.id)}</span> },
     { id: "cliente", titulo: "Cliente", orden: (a, b) => compararTexto(a.contactName, b.contactName), celda: (o) => <span className="text-text-2">{o.contactName}</span> },
@@ -198,7 +208,7 @@ export function OrdersClient() {
       celda: (o) => <time dateTime={o.createdAt} className="whitespace-nowrap text-text-2">{fechaYHoraDePedido(o.createdAt, ahora)}</time>,
     },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararTexto(STATUS_LABEL[a.status] ?? a.status, STATUS_LABEL[b.status] ?? b.status), celda: (o) => <BadgeEstado status={o.status} /> },
-    { id: "pago", titulo: "Pago y saldo", orden: (a, b) => compararNumero(a.cobro.saldoMinor, b.cobro.saldoMinor), celda: (o) => <PagoEnLista order={o} /> },
+    { id: "pago", titulo: "Pago y saldo", orden: (a, b) => compararNumero(a.cobro.saldoMinor, b.cobro.saldoMinor), celda: (o) => <PagoEnLista order={o} conSaldo={conSaldo} hoy={hoy} /> },
     { id: "total", titulo: "Total", alinear: "derecha", orden: (a, b) => compararNumero(a.totalMinor, b.totalMinor), celda: (o) => <span className="text-foreground">{textoTotal(o)}</span> },
   ];
 
@@ -276,7 +286,7 @@ export function OrdersClient() {
               <span className="flex min-w-0 flex-[1_1_180px] flex-col">
                 <strong className="truncate font-mono text-xs font-semibold text-foreground">{folioPedido(o.id)}</strong>
                 <span className="truncate text-sm text-text-2">{o.contactName}</span>
-                <PagoEnLista order={o} />
+                <PagoEnLista order={o} conSaldo={conSaldo} hoy={hoy} />
               </span>
               <BadgeEstado status={o.status} />
               <span className="min-w-[88px] text-right text-sm font-bold tabular-nums text-foreground">{textoTotal(o)}</span>

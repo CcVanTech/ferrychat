@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { ETIQUETA_COBRO, importeDeAbono, type AbonoDto, type EstadoDeCobro, type ResumenDeCobro } from "@/lib/cobro";
 import { formatMoneyCents } from "@/lib/money";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
+import { esFechaValida, etiquetaDeFecha, fechaDeHoy } from "@/lib/pedidos-entrega";
+import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR, seguimientoCobroElegible } from "@/lib/seguimiento-cobro";
 
 export function ChipCobro({ estado }: { estado: EstadoDeCobro }) {
   return <Chip tono={estado === "pagado" ? "success" : estado === "abonado" ? "info" : "warning"}>{ETIQUETA_COBRO[estado]}</Chip>;
@@ -16,6 +18,8 @@ export function ChipCobro({ estado }: { estado: EstadoDeCobro }) {
 
 type Props = {
   orderId: string; folio: string; currency: string; total: number; cobro: ResumenDeCobro;
+  /** 095 — estado del pedido y fecha de seguimiento de cobro. */
+  estado: string; paymentFollowUpDate: string | null;
   abonos: AbonoDto[]; metodos: AjustesDePagos["methods"]; puedeAnular: boolean;
   /** Por qué no se puede abonar ahora (null si se puede); lo calcula `causaSinAbono`. */
   causaSinAbono: string | null;
@@ -51,6 +55,10 @@ export function CobroPedido(p: Props) {
         </dl>
         {p.causaSinAbono && <p className="mt-3 text-sm text-text-2">{p.causaSinAbono}</p>}
       </section>
+      <SeguimientoDeCobro
+        orderId={p.orderId} estado={p.estado} cobro={p.cobro}
+        paymentFollowUpDate={p.paymentFollowUpDate} alCambiar={p.alCambiar}
+      />
       <section aria-label="Historial de abonos">
         <h4 className="mb-2 text-sm font-semibold">Abonos</h4>
         {p.abonos.length === 0 ? <p className="text-sm text-text-2">Aún no hay abonos registrados.</p> : (
@@ -96,6 +104,85 @@ export function CobroPedido(p: Props) {
           }} />
       )}
     </div>
+  );
+}
+
+/**
+ * 095 — Fecha de seguimiento interno de cobro. Solo se dibuja para pedidos
+ * elegibles con saldo pendiente; el servidor vuelve a comprobarlo al guardar.
+ */
+function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, alCambiar }: {
+  orderId: string; estado: string; cobro: ResumenDeCobro; paymentFollowUpDate: string | null;
+  alCambiar: (r: Response, aviso: string) => Promise<void>;
+}) {
+  const id = useId();
+  const [fecha, setFecha] = useState(paymentFollowUpDate ?? "");
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const enVuelo = useRef(false);
+  useEffect(() => { setFecha(paymentFollowUpDate ?? ""); }, [paymentFollowUpDate]);
+
+  if (!seguimientoCobroElegible(estado, cobro)) return null;
+  const ahora = new Date();
+  const hoy = fechaDeHoy(ahora);
+  const revisar = cobroPorRevisar({ status: estado, cobro, paymentFollowUpDate }, hoy);
+  const fechaValida = esFechaValida(fecha);
+  const cambio = fechaValida && fecha !== (paymentFollowUpDate ?? "");
+
+  async function guardar(valor: string | null) {
+    if (enVuelo.current) return;
+    if (valor !== null && !esFechaValida(valor)) { setError("Escribe una fecha válida (AAAA-MM-DD)."); return; }
+    enVuelo.current = true;
+    setOcupado(true);
+    setError("");
+    try {
+      const r = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment-follow-up`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentFollowUpDate: valor }),
+      }).catch(() => null);
+      if (!r) { setError("No se pudo guardar el seguimiento. Revisa tu conexión."); return; }
+      if (!r.ok) {
+        const json = await r.json().catch(() => null) as { error?: { message?: string } } | null;
+        setError(json?.error?.message ?? "No se pudo guardar el seguimiento.");
+        return;
+      }
+      await alCambiar(r, valor ? "Seguimiento de cobro guardado." : "Fecha de seguimiento quitada.");
+    } catch {
+      setError("No se pudo actualizar el detalle. Vuelve a cargar el pedido.");
+    } finally {
+      enVuelo.current = false;
+      setOcupado(false);
+    }
+  }
+
+  return (
+    <section aria-label="Seguimiento de cobro" className="rounded-2xl border bg-card p-4">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold">Seguimiento de cobro</h4>
+        {revisar && <Chip tono="warning">{ETIQUETA_COBRO_POR_REVISAR}</Chip>}
+      </div>
+      <p className="text-sm text-text-2">
+        {paymentFollowUpDate ? (
+          <>Fecha de seguimiento: <time dateTime={paymentFollowUpDate}>{etiquetaDeFecha(paymentFollowUpDate, ahora)}</time>{" "}
+            <span className="font-mono text-xs text-text-3">({paymentFollowUpDate})</span></>
+        ) : "Sin fecha de seguimiento."}
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <div className="min-w-0">
+          <label htmlFor={`${id}-fecha`} className="block text-xs font-semibold text-text-2">Fecha de seguimiento</label>
+          <Input id={`${id}-fecha`} type="date" className="mt-1 w-auto" value={fecha} disabled={ocupado}
+            onChange={(e) => setFecha(e.target.value)} />
+        </div>
+        <Button type="button" size="sm" className="min-h-11" disabled={ocupado || !cambio}
+          onClick={() => void guardar(fecha)}>Guardar fecha</Button>
+        {paymentFollowUpDate && (
+          <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={ocupado}
+            onClick={() => void guardar(null)}>Quitar fecha</Button>
+        )}
+      </div>
+      <p className="mt-2 text-xs text-text-3">En Pedidos → Con saldo se marca «Cobro por revisar» desde esa fecha (hoy inclusive).</p>
+      {error && <p role="alert" className="mt-2 text-sm text-danger-text">{error}</p>}
+    </section>
   );
 }
 

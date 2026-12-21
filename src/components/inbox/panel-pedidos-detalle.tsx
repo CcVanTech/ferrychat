@@ -57,6 +57,8 @@ type OrderDto = {
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
   /** 087 */
   contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
+  /** 095 */
+  paymentFollowUpDate?: string | null;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
@@ -938,6 +940,7 @@ export function PanelPedidosDetalle({
         </> },
           { id: "cobro", etiqueta: "Cobro", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido:
             <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={promoValida ? promoValida.totalMinor : totales.totalMinor}
+              estado={estado} paymentFollowUpDate={detalle.order.paymentFollowUpDate ?? null}
               cobro={cobro} abonos={detalle.payments} metodos={detalle.paymentMethods} puedeAnular={detalle.puedeAnular}
               causaSinAbono={causaSinAbonar} registroAbierto={registroAbierto} cerrarRegistro={() => setRegistroAbierto(false)}
               alCambiar={async (r, aviso) => {

@@ -1869,6 +1869,8 @@ export const customerOrder = pgTable(
     shipDate: date("ship_date", { mode: "string" }),
     /** 086 — estado de envío, aparte del `status` del pedido. */
     shipmentState: text("shipment_state", { enum: ["pendiente", "en_camino"] }).notNull().default("pendiente"),
+    /** 095 — fecha civil (`AAAA-MM-DD`) de seguimiento interno de cobro. NULL = sin seguimiento. */
+    paymentFollowUpDate: date("payment_follow_up_date", { mode: "string" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
