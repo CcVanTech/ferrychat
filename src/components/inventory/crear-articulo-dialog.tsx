@@ -10,6 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { MAX_DESCRIPCION_ARTICULO } from "@/lib/inventario-ficha";
 import { ElegirFotoNueva, subirFotoDeArticulo } from "@/components/inventory/foto-articulo";
 import { parseMoneyToCents } from "@/lib/money";
+import { SelectorFamilia } from "@/components/inventory/selector-familia";
+import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 import {
   codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
 } from "@/lib/inventario-categorias-ui";
@@ -27,18 +29,21 @@ const FORM_VACIO = {
 export function CrearArticuloDialog({
   currency,
   categorias = null,
+  familias = null,
   onCerrar,
   onCreado,
 }: {
   currency: string;
   /** 081 — `null` si no se pudieron cargar: el selector no se muestra. */
   categorias?: readonly CategoriaDto[] | null;
+  familias?: IndiceFamilias | null;
   onCerrar: () => void;
   /** `aviso`: algo que decirle al usuario tras crear (p. ej. la foto no se pudo subir). */
   onCreado: (aviso?: string) => void;
 }) {
   const [form, setForm] = useState(FORM_VACIO);
   const [categoryId, setCategoryId] = useState("");
+  const [familyId, setFamilyId] = useState("");
   const [foto, setFoto] = useState<Blob | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +76,14 @@ export function CrearArticuloDialog({
         taxRateBps: taxPercent === null ? null : Math.round(taxPercent * 100),
         stock, minimumStock,
         ...(categorias && categoryId ? { categoryId } : {}),
+        ...(familias && familyId ? { familyId } : {}),
       }),
     }).catch(() => null);
     if (!response?.ok) {
       setGuardando(false);
       const code = await codigoDeError(response);
       setError(
-        mensajeErrorCategoriaArticulo(code)
+        (code === "familia_invalida" ? "La familia ya no está disponible. Elige otra o deja el artículo sin familia." : mensajeErrorCategoriaArticulo(code))
           ?? (response?.status === 409 ? "Ese SKU ya existe." : "No se pudo guardar el artículo.")
       );
       return;
@@ -161,6 +167,13 @@ export function CrearArticuloDialog({
                 <option value="">Sin categoría</option>
                 {opcionesCategoriaArticulo(categorias, null).map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
               </Select>
+            </div>
+          )}
+          {familias && (
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="articulo-familia">Familia (opcional)</Label>
+              <SelectorFamilia id="articulo-familia" indice={familias} value={familyId}
+                onCambio={setFamilyId} disabled={guardando} opciones={[{ valor: "", etiqueta: SIN_FAMILIA }]} />
             </div>
           )}
         </div>

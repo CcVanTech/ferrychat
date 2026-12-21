@@ -2,6 +2,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
+import { bloquearFamilias } from "@/server/orders/familias";
 import { normalizeBranding, type Branding } from "@/lib/branding";
 import { DEFAULT_CURRENCY } from "@/lib/money";
 import { ivaDe } from "@/lib/pedidos";
@@ -74,7 +76,11 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
   await db
     .delete(schema.inventoryImportBackup)
     .where(eq(schema.inventoryImportBackup.organizationId, organizationId));
-  await db.delete(schema.inventoryItem).where(eq(schema.inventoryItem.organizationId, organizationId));
+  await db.transaction(async (tx) => {
+    await bloquearFamilias(tx, organizationId);
+    await tx.delete(schema.inventoryItem).where(scoped(schema.inventoryItem.organizationId, organizationId));
+    await tx.delete(schema.inventoryFamily).where(scoped(schema.inventoryFamily.organizationId, organizationId));
+  });
   // `inventory_item.category_id` no tiene `on delete`: las categorías van
   // después de los artículos y son del seed (se recrean con su ícono).
   await db
