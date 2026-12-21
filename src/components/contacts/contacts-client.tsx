@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
+import { CAMBIO_DE_COBRO } from "@/lib/cobro";
 import { columnasDirectorio } from "@/lib/contacto-directorio";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -45,9 +46,11 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
   // 080 — Panel lateral del contacto (Detalles / Pedidos); solo con PEDIDOS=on.
-  const [panel, setPanel] = useState<{ contacto: ContactDto; pestana: "detalles" | "pedidos" } | null>(null);
+  const [panel, setPanel] = useState<{ contactoId: string; pestana: "detalles" | "pedidos" } | null>(null);
+  const contactoAbierto = panel ? contacts.find((c) => c.id === panel.contactoId) : undefined;
   const retornoPanel = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const lecturaDirectorio = useRef<AbortController | null>(null);
 
   // Mismo rescate que en la Bandeja: lo tecleado antes de que hidrate el JS
   // se perdía en silencio. Ver conversation-list.tsx.
@@ -66,13 +69,17 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
   }, []);
 
   const refetch = useCallback(async () => {
+    lecturaDirectorio.current?.abort();
+    const lectura = new AbortController();
+    lecturaDirectorio.current = lectura;
     const params = new URLSearchParams();
     if (query.trim()) params.set("q", query.trim());
     if (stage !== "all") params.set("stage", stage);
     if (showArchived) params.set("archived", "true");
-    const res = await fetch(`/api/contacts?${params}`).catch(() => null);
+    const res = await fetch(`/api/contacts?${params}`, { signal: lectura.signal }).catch(() => null);
     if (!res?.ok) return;
-    const data = (await res.json()) as { contacts: ContactDto[]; currency?: string };
+    const data = await res.json().catch(() => null) as { contacts: ContactDto[]; currency?: string } | null;
+    if (lectura.signal.aborted || !Array.isArray(data?.contacts)) return;
     setCurrency(data.currency ?? "USD");
     // A quién llamar primero: alta arriba, sin prioridad al final. El orden lo
     // decide esta lista, no el servidor, porque es una preferencia de trabajo y
@@ -86,8 +93,17 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
 
   useEffect(() => {
     const t = setTimeout(() => void refetch(), 250);
-    return () => clearTimeout(t);
-  }, [refetch]);
+    const actualizarSaldo = () => {
+      clearTimeout(t);
+      void refetch();
+    };
+    if (pedidos) window.addEventListener(CAMBIO_DE_COBRO, actualizarSaldo);
+    return () => {
+      clearTimeout(t);
+      lecturaDirectorio.current?.abort();
+      window.removeEventListener(CAMBIO_DE_COBRO, actualizarSaldo);
+    };
+  }, [pedidos, refetch]);
 
   async function patch(id: string, body: Record<string, unknown>) {
     await fetch(`/api/contacts/${id}`, {
@@ -192,7 +208,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
                         className="truncate rounded text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={(e) => {
                           retornoPanel.current = e.currentTarget;
-                          setPanel({ contacto: c, pestana: "detalles" });
+                          setPanel({ contactoId: c.id, pestana: "detalles" });
                         }}
                       >
                         {c.name}
@@ -261,7 +277,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
                       title="Pedidos"
                       onClick={(e) => {
                         retornoPanel.current = e.currentTarget;
-                        setPanel({ contacto: c, pestana: "pedidos" });
+                        setPanel({ contactoId: c.id, pestana: "pedidos" });
                       }}
                     >
                       <ClipboardList className="h-4 w-4" />
@@ -291,10 +307,10 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
         )}
       </div>
 
-      {pedidos && panel && (
+      {pedidos && panel && contactoAbierto && (
         <ContactoPanel
-          key={`${panel.contacto.id}:${panel.pestana}`}
-          contacto={panel.contacto}
+          key={`${panel.contactoId}:${panel.pestana}`}
+          contacto={contactoAbierto}
           currency={currency}
           pestanaInicial={panel.pestana}
           retorno={retornoPanel}
