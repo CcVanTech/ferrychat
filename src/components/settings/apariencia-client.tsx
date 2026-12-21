@@ -6,6 +6,8 @@ import { Check } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { guardarAparienciaPropia, pintarApariencia } from "@/components/theme-toggle";
+import { guardarNavegacionEscritorio } from "@/components/nav-escritorio";
+import { type NavegacionEscritorio } from "@/lib/nav-escritorio";
 import {
   cssDePropio,
   DENSIDADES,
@@ -34,14 +36,17 @@ export function AparienciaClient({
   propia: propiaInicial,
   delNegocio,
   puedeConfigurar,
+  navEscritorioInicial,
 }: {
   inicial: Apariencia;
   propia: boolean;
   delNegocio: Apariencia | null;
   puedeConfigurar: boolean;
+  navEscritorioInicial: NavegacionEscritorio;
 }) {
   const router = useRouter();
   const [a, setA] = useState<Apariencia>(inicial);
+  const [navEscritorio, setNavEscritorio] = useState<NavegacionEscritorio>(navEscritorioInicial);
   const [colores, setColores] = useState(inicial.propio ?? PROPIO_INICIAL);
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -224,6 +229,31 @@ export function AparienciaClient({
             opciones={(Object.keys(DENSIDADES) as DensidadId[]).map((id) => [id, DENSIDADES[id].nombre])}
             valor={a.densidad}
             onCambio={(v) => cambiar((x) => ({ ...x, densidad: v as DensidadId }))}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Navegación en escritorio</CardTitle>
+          <CardDescription>
+            Dónde va el menú global en pantallas anchas. En móvil y tableta el menú
+            sigue siendo el cajón vertical. Solo para ti y en este equipo.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Segmentos
+            titulo="Navegación en escritorio"
+            opciones={[
+              ["lateral", "Lateral"],
+              ["superior", "Barra superior"],
+            ]}
+            valor={navEscritorio}
+            onCambio={(v) => {
+              const elegido: NavegacionEscritorio = v === "superior" ? "superior" : "lateral";
+              setNavEscritorio(elegido);
+              guardarNavegacionEscritorio(elegido);
+            }}
           />
         </CardContent>
       </Card>
