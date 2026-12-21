@@ -10,6 +10,9 @@ import {
   repartirEnHojas, type DatosDeEtiqueta, type EtiquetasPorHoja, type FormatoDeEtiqueta, type ProblemaDeEtiqueta,
 } from "@/lib/etiquetas";
 import type { AjustesDeImpresion } from "@/lib/negocio-ajustes";
+import {
+  almacenDeSesion, destinoDeVuelta, leerSeleccionEnvios, limpiarSeleccionEnvios, type OrigenDeVuelta,
+} from "@/lib/envios";
 import { SelectorDeDensidad, SelectorDeFormato } from "./selectores-etiqueta";
 
 /**
@@ -40,27 +43,33 @@ function Etiqueta({ d, corrida }: { d: DatosDeEtiqueta; corrida: boolean }) {
   return (
     <article className="etiqueta-envio" aria-label={`Etiqueta ${d.folio}`} data-folio={d.folio}>
       <div className="etiqueta-remitente">
-        <strong>{r.nombre}</strong>
-        {r.direccion && <span>{r.direccion}</span>}
-        {r.telefono && <span>{r.direccion ? " · " : ""}Tel. {r.telefono}</span>}
+        <div className="etiqueta-remitente-datos">
+          <strong>{r.nombre}</strong>
+          {r.direccion && <span>{r.direccion}</span>}
+          {r.telefono && <span>{r.direccion ? " · " : ""}Tel. {r.telefono}</span>}
+        </div>
+        <span className="etiqueta-folio">{d.folio}</span>
       </div>
       <p className="etiqueta-para">Para</p>
       <p className="etiqueta-destinatario">{d.destinatario}</p>
       {d.telefono && <p className="etiqueta-telefono">Tel. {d.telefono}</p>}
       <p className="etiqueta-direccion">{corrida ? d.direccion.replace(/\n+/g, ", ") : d.direccion}</p>
-      <div className="etiqueta-pie">
-        <span className="etiqueta-folio">{d.folio}</span>
-        {d.fechaEntrega && <span>Entrega: {d.fechaEntrega}</span>}
-      </div>
+      {d.fechaEntrega && (
+        <div className="etiqueta-pie">
+          <span>Entrega: {d.fechaEntrega}</span>
+        </div>
+      )}
     </article>
   );
 }
 
-export function VistaEtiquetas({ ids }: { ids: string[] }) {
+export function VistaEtiquetas({ ids, volver = null }: { ids: string[]; volver?: OrigenDeVuelta | null }) {
   const [carga, setCarga] = useState<{ clave: string } & ({ datos: Respuesta } | { error: string })>();
   const [formato, setFormato] = useState<FormatoDeEtiqueta | null>(null);
   const [porHoja, setPorHoja] = useState<EtiquetasPorHoja | null>(null);
   const [escala, setEscala] = useState(1);
+  /** null = aún sin comprobar; true/false = si la selección de Envíos se podrá restaurar. */
+  const [seleccionRestaurable, setSeleccionRestaurable] = useState<boolean | null>(null);
   const contenedor = useRef<HTMLDivElement>(null);
   const vista = useRef<HTMLDivElement>(null);
   const clave = ids.join(",");
@@ -68,6 +77,19 @@ export function VistaEtiquetas({ ids }: { ids: string[] }) {
   const datos = actual && "datos" in actual ? actual.datos : null;
   const error = !clave ? "No se eligió ningún pedido. Vuelve a Pedidos y selecciona los que quieras imprimir."
     : actual && "error" in actual ? actual.error : "";
+  const destino = destinoDeVuelta(volver);
+
+  // Si se va a volver a Envíos, comprobar que la selección guardada cubre estos ids;
+  // si no (otra pestaña, enlace compartido…), se avisa y se limpia lo que quede.
+  useEffect(() => {
+    if (volver !== "envios") { setSeleccionRestaurable(null); return; }
+    const almacen = almacenDeSesion();
+    const guardada = leerSeleccionEnvios(almacen);
+    const pedidos = clave ? clave.split(",").filter(Boolean) : [];
+    const sirve = guardada.length > 0 && pedidos.length > 0 && pedidos.every((id) => guardada.includes(id));
+    setSeleccionRestaurable(sirve);
+    if (!sirve) limpiarSeleccionEnvios(almacen);
+  }, [volver, clave]);
 
   useEffect(() => {
     if (!clave) return;
@@ -163,8 +185,9 @@ export function VistaEtiquetas({ ids }: { ids: string[] }) {
               <h1 className="mt-1 text-xl font-semibold">Etiquetas de envío</h1>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Link href="/orders" className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}>
-                <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden /> Volver a Pedidos
+              <Link href={destino.href} className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+                onClick={() => { if (volver !== "envios") limpiarSeleccionEnvios(almacenDeSesion()); }}>
+                <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden /> {destino.etiqueta}
               </Link>
               <Button className="min-h-11" disabled={!puedeImprimir} onClick={() => window.print()}>
                 <Printer className="mr-1.5 h-4 w-4" aria-hidden />
@@ -172,6 +195,11 @@ export function VistaEtiquetas({ ids }: { ids: string[] }) {
               </Button>
             </div>
           </div>
+          {volver === "envios" && seleccionRestaurable === false && (
+            <p role="status" className="text-xs text-text-2">
+              La selección de pedidos no se conservará al volver a Envíos.
+            </p>
+          )}
           {datos && (
             <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
               <div className="space-y-1.5">

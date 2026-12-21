@@ -18,19 +18,22 @@ Crea datos con un sufijo por corrida; ejecútalo solo sobre una instancia desech
 
 ## E2 — Envíos
 - Aparecen los pedidos a domicilio Confirmado/Preparando, agrupados («Mañana», «Sin fecha» al final). Un retiro y un borrador no aparecen. Ninguna fila dice «cobrar».
-- «Marcar En camino» / «Volver a Pendiente» por fila: el estado del pedido sigue «confirmado».
-- Cambiar el día de despacho de un pedido lo mueve de grupo; no cambia los demás ni su estado.
+- Tarjeta: folio y nombre juntos a la izquierda; Saldo con cifras tabulares arriba a la derecha y la casilla en la esquina superior derecha con hitbox ≥ 44 × 44 (sin columna vacía a la izquierda). Estados rotulados «Pedido / Cobro / Envío» (sin dos «Pendiente» sueltos); dirección recortada a dos líneas con «Ver dirección completa y referencia», que abre el cajón en la pestaña Entrega sin estirar la tarjeta; pie «Despacho». En escritorio (1440) las tarjetas de una misma fila tienen la misma altura. En 390/360 no hay scroll horizontal.
+- Barra: «Imprimir» y «Más acciones» siempre en el mismo sitio, deshabilitados de forma nativa con 0 seleccionados, sin saltos de geometría al pasar 0 → 1 → 0; el contador es un badge `aria-hidden` con espacio reservado y el botón lleva `aria-label` contextual. «Más acciones» (plegado por defecto) contiene «Marcar En camino», «Volver a Pendiente», «Día de despacho» y «Aplicar día». Al deseleccionar el último se cierra y el foco queda en una casilla.
+- «Marcar En camino» / «Volver a Pendiente» desde «Más acciones»: el estado del pedido sigue «confirmado».
+- Cambiar el día de despacho en bloque mueve el pedido de grupo; no cambia los demás ni el estado; con día propio el pie ya no dice «toma la fecha de entrega».
 - En bloque: elegir dos, «Marcar En camino» y «Volver a Pendiente»; el contador y los avisos dicen «2 pedidos».
-- Con una fila seleccionada a 390 × 844, Tab y Mayús+Tab recorren casillas, folios, fechas y acciones sin que la barra cubra el foco.
+- A 390 × 844 y 360 × 800, con «Más acciones» abierto, la barra no invade la lista; Tab y Mayús+Tab recorren las casillas, folios y acciones de cada tarjeta sin que la barra cubra el foco.
 - Entregado sale de Envíos y la API rechaza cambiarlo (`409`).
 
 ## E3 — Etiqueta individual
-- En el detalle (pestaña Entrega) «Imprimir etiqueta» abre la vista previa con destinatario, teléfono, dirección, folio y fecha de entrega. Una nota interna con una instrucción de cobro y un importe queda en el pedido, pero no en el JSON de etiqueta, la vista previa ni el PDF.
+- En el detalle (pestaña Entrega) «Imprimir etiqueta» abre la vista previa con destinatario, teléfono, dirección, folio y fecha de entrega; «Volver» lleva por defecto a Pedidos. La etiqueta tiene jerarquía de impresión: folio arriba a la derecha, remitente discreto y destinatario dominante. Una nota interna con una instrucción de cobro y un importe queda en el pedido, pero no en el JSON de etiqueta, la vista previa ni el PDF.
 - Con `emulateMedia({ media: "print" })` no se ven la barra, el menú ni el chat; `page.pdf()` da una página.
 - Retiro y borrador no ofrecen etiqueta.
 
 ## E4 — Varias etiquetas
-- Selección en Envíos → «Imprimir etiquetas (N)». Por defecto térmica: una página por etiqueta. A4 con 8 por hoja: una hoja y «quedan 5 espacios libres»; con 4, 2 hojas; la rejilla tiene 2 columnas.
+- Selección en Envíos → «Imprimir» (nombre accesible «Imprimir etiquetas: 3 pedidos seleccionados») lleva a la vista previa con `volver=envios`; «Volver a Envíos» regresa a `/orders?vista=envios` conservando la selección mediante sessionStorage y la limpia al consumirla. Abrir la vista directa sin selección guardada avisa de que no se conservará; un `volver` desconocido cae a Pedidos.
+- Por defecto térmica: una página por etiqueta. A4 con 8 por hoja: una hoja y «quedan 5 espacios libres»; con 4, 2 hojas; la rejilla tiene 2 columnas.
 - Una dirección de 600 caracteres que no cabe en A4 de 8 ni de 16 avisa y bloquea el botón. Mientras se mide o si desborda, la salida nativa contiene solo el aviso genérico, sin hojas ni datos del pedido. Las etiquetas válidas en A4 de 8 y 16 y la dirección larga en térmica conservan folio y fecha.
 
 ## E5 — Datos incompletos

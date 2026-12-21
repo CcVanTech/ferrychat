@@ -92,3 +92,124 @@ function etiquetaDeFechaCorta(dia: string): string {
   const [, mes, d] = dia.split("-").map(Number) as [number, number, number];
   return `${d} ${MESES_CORTOS[mes - 1]}`;
 }
+
+// ---------- pie de tarjeta y contador de impresión ----------
+
+/** Fecha corta para el pie de la tarjeta («22 dic»); sin fecha válida, «Sin fecha». */
+export function fechaCortaDeDespacho(dia: string | null | undefined): string {
+  return dia && esFechaValida(dia) ? etiquetaDeFechaCorta(dia) : "Sin fecha";
+}
+
+/**
+ * Pie «Despacho» de una tarjeta: el día efectivo y, si sale de la fecha de
+ * entrega del pedido, lo dice. Sin ninguno de los dos, «Despacho: sin fecha».
+ */
+export function textoDeDespacho(p: { shipDate?: string | null; deliveryDate?: string | null }): string {
+  const dia = diaDeDespacho(p);
+  if (!dia || !esFechaValida(dia)) return "Despacho: sin fecha";
+  const base = `Despacho: ${fechaCortaDeDespacho(dia)}`;
+  return origenDelDia(p) === "entrega" ? `${base} · toma la fecha de entrega` : base;
+}
+
+export type FormaDeBadge = "circulo" | "capsula";
+
+/**
+ * Contador del botón Imprimir: 0 y 1–9 en círculo, 10 o más en cápsula. El
+ * texto siempre está (aunque sea «0») para reservar el espacio y no mover la
+ * barra al seleccionar.
+ */
+export function badgeDeImpresion(cantidad: number): { texto: string; forma: FormaDeBadge } {
+  const n = Number.isFinite(cantidad) && cantidad > 0 ? Math.floor(cantidad) : 0;
+  return { texto: String(n), forma: n >= 10 ? "capsula" : "circulo" };
+}
+
+/** Nombre accesible contextual del botón Imprimir según la selección. */
+export function etiquetaDeImpresion(cantidad: number): string {
+  const n = Number.isFinite(cantidad) && cantidad > 0 ? Math.floor(cantidad) : 0;
+  if (n === 0) return "Imprimir etiquetas: ningún pedido seleccionado";
+  return `Imprimir etiquetas: ${n} ${n === 1 ? "pedido seleccionado" : "pedidos seleccionados"}`;
+}
+
+// ---------- regreso desde la vista de etiquetas ----------
+
+/** Orígenes admitidos para «Volver» desde la vista de etiquetas (allowlist). */
+export const ORIGENES_DE_VUELTA = ["envios"] as const;
+export type OrigenDeVuelta = (typeof ORIGENES_DE_VUELTA)[number];
+
+/** Lee el parámetro `volver`: cualquier valor fuera de la allowlist cae a `null`. */
+export function origenDeVuelta(valor: unknown): OrigenDeVuelta | null {
+  if (typeof valor !== "string") return null;
+  return (ORIGENES_DE_VUELTA as readonly string[]).includes(valor) ? (valor as OrigenDeVuelta) : null;
+}
+
+/** A dónde y con qué texto lleva «Volver»; sin origen conocido, a Pedidos. */
+export function destinoDeVuelta(origen: OrigenDeVuelta | null | undefined): { href: string; etiqueta: string } {
+  return origen === "envios"
+    ? { href: "/orders?vista=envios", etiqueta: "Volver a Envíos" }
+    : { href: "/orders", etiqueta: "Volver a Pedidos" };
+}
+
+// ---------- selección de Envíos en sessionStorage ----------
+
+export type AlmacenDeSeleccion = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export const CLAVE_SELECCION_ENVIOS = "ferrychat.envios.seleccion";
+const MAX_IDS_GUARDADOS = 500;
+
+function idsDeSeleccion(crudo: string | null): string[] {
+  if (!crudo) return [];
+  try {
+    const valor: unknown = JSON.parse(crudo);
+    if (!Array.isArray(valor)) return [];
+    const ids = valor.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200);
+    return [...new Set(ids)].slice(0, MAX_IDS_GUARDADOS);
+  } catch {
+    return [];
+  }
+}
+
+export function leerSeleccionEnvios(almacen: AlmacenDeSeleccion | null): string[] {
+  if (!almacen) return [];
+  try {
+    return idsDeSeleccion(almacen.getItem(CLAVE_SELECCION_ENVIOS));
+  } catch {
+    return [];
+  }
+}
+
+/** Guarda los ids elegidos (sin repetidos ni vacíos). Devuelve si el navegador lo aceptó. */
+export function guardarSeleccionEnvios(ids: readonly string[], almacen: AlmacenDeSeleccion | null): boolean {
+  if (!almacen) return false;
+  const limpios = [...new Set(ids.filter((id) => id.length > 0 && id.length <= 200))].slice(0, MAX_IDS_GUARDADOS);
+  if (limpios.length === 0) return false;
+  try {
+    almacen.setItem(CLAVE_SELECCION_ENVIOS, JSON.stringify(limpios));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function limpiarSeleccionEnvios(almacen: AlmacenDeSeleccion | null): void {
+  if (!almacen) return;
+  try {
+    almacen.removeItem(CLAVE_SELECCION_ENVIOS);
+  } catch {
+    // Sin almacenamiento no hay nada que limpiar.
+  }
+}
+
+/** Devuelve la selección guardada y borra la clave (es de un solo uso). */
+export function consumirSeleccionEnvios(almacen: AlmacenDeSeleccion | null): string[] {
+  const ids = leerSeleccionEnvios(almacen);
+  limpiarSeleccionEnvios(almacen);
+  return ids;
+}
+
+/** sessionStorage tolerante a SSR y a navegadores que lo bloquean. */
+export function almacenDeSesion(): AlmacenDeSeleccion | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}

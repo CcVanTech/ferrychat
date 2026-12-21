@@ -39,10 +39,21 @@
 .etiqueta-vacia { border: 0.25mm dashed lightgray; }
 .hoja-termica .etiqueta-vacia { border: 0; }
 
-.etiqueta-remitente { font-size: 0.82em; border-bottom: 0.3mm solid black; padding-bottom: 1.2mm; overflow-wrap: anywhere; }
-.etiqueta-remitente strong { display: block; font-size: 1.1em; }
-.etiqueta-para { font-size: 0.75em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.etiqueta-destinatario { font-size: 1.35em; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.etiqueta-remitente {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2mm;
+  font-size: 0.78em;
+  border-bottom: 0.3mm solid black;
+  padding-bottom: 1.2mm;
+  overflow-wrap: anywhere;
+}
+.etiqueta-remitente-datos { min-width: 0; flex: 1 1 auto; }
+.etiqueta-remitente strong { display: block; font-size: 1.08em; }
+.etiqueta-remitente .etiqueta-folio { flex: none; margin-left: auto; white-space: nowrap; font-size: 1.05em; }
+.etiqueta-para { font-size: 0.72em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.etiqueta-destinatario { font-size: 1.5em; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
 .etiqueta-telefono { font-size: 1.05em; font-weight: 600; }
 .etiqueta-direccion { font-size: 1.1em; white-space: pre-line; overflow-wrap: anywhere; flex: 1 0 auto; }
 .etiqueta-pie { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 3mm; font-size: 0.85em; border-top: 0.3mm solid black; padding-top: 1.2mm; }
