@@ -121,12 +121,14 @@ export function EnviosTab({ onAbrir, version }: {
   if (!cargado && !error) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
 
   return (
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
-      <p className="pt-4 text-sm text-text-2 sm:pt-6">
+    <>
+      {/* La barra tiene su propio espacio: al desplazar la lista nunca cubre el foco. */}
+      <div className="max-h-[60%] shrink-0 space-y-4 overflow-y-auto px-4 pb-2 pt-4 sm:px-6 sm:pt-6">
+      <p className="text-sm text-text-2">
         Pedidos a domicilio confirmados o en preparación, por día de despacho. Sin día de despacho se usa la fecha de entrega del pedido.
       </p>
       {envios.length > 0 && (
-        <div role="group" aria-label="Acciones sobre los envíos elegidos" className="sticky top-0 z-10 space-y-3 rounded-2xl border bg-card p-3 shadow-sm">
+        <div role="group" aria-label="Acciones sobre los envíos elegidos" className="space-y-3 rounded-2xl border bg-card p-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
               <CasillaSeleccion checked={todos} indeterminada={algunos} etiqueta="Seleccionar todos los envíos"
@@ -162,6 +164,8 @@ export function EnviosTab({ onAbrir, version }: {
           )}
         </div>
       )}
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
       {aviso && <p role="status" className="text-sm text-success-text">{aviso}</p>}
       {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">{error}</p>}
       {cargado && envios.length === 0 && (
@@ -189,7 +193,8 @@ export function EnviosTab({ onAbrir, version }: {
           </section>
         );
       })}
-    </div>
+      </div>
+    </>
   );
 }
 

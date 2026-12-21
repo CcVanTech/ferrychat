@@ -5,6 +5,7 @@
  * Guion: tests/e2e/us-envios.md.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -27,6 +28,74 @@ const iso = (dias) => {
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 };
 const contarPaginas = (pdf) => (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+const datosPrivados = /INTERNA-QA|cobrar al entregar|USD\s*23[.,]45/i;
+const avisoImpreso = "No se pudieron imprimir las etiquetas.";
+const tienePdftotext = spawnSync("pdftotext", ["-v"]).status === 0;
+if (!tienePdftotext) console.log("(aviso) Sin pdftotext: se comprueba el DOM de impresión y el paginado, no el texto extraído del PDF.");
+
+async function imprimir(page, nombre, { paginas, incluye = [], excluye = [] }) {
+  await page.emulateMedia({ media: "print" });
+  try {
+    const textoImpreso = await page.locator("body").innerText();
+    const verificarTexto = (texto) => {
+      const normalizado = texto.replace(/\s+/g, " ");
+      for (const fragmento of incluye) assert.ok(normalizado.includes(fragmento), `${nombre}: falta «${fragmento}»`);
+      for (const patron of excluye) assert.doesNotMatch(normalizado, patron, nombre);
+    };
+    verificarTexto(textoImpreso);
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    assert.equal(contarPaginas(pdf), paginas, `${nombre}: páginas`);
+    if (tienePdftotext) {
+      const extraccion = spawnSync("pdftotext", ["-layout", "-", "-"], { input: pdf, encoding: "utf8" });
+      assert.equal(extraccion.status, 0, extraccion.stderr);
+      verificarTexto(extraccion.stdout);
+    }
+    if (capturas) await writeFile(join(capturas, `${nombre}.pdf`), pdf);
+  } finally {
+    await page.emulateMedia({ media: "screen" });
+  }
+}
+
+async function visitarFocoMovil(ctx, a1, b1) {
+  const movil = await ctx.newPage();
+  await movil.setViewportSize({ width: 390, height: 844 });
+  try {
+    await movil.goto(`${base}/orders?vista=envios`);
+    await cerrarAvisoEsperando(movil);
+    const panel = movil.getByRole("tabpanel", { name: "Envíos" });
+    const casillas = panel.getByRole("checkbox", { name: /^Elegir PED-/ });
+    await panel.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).check();
+    await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
+    assert.equal(await movil.evaluate(() => innerWidth), 390);
+    const pasos = (await casillas.count()) * 8;
+    const ultimaAccion = panel.getByRole("listitem").last().getByRole("button", { name: /^(Marcar En camino|Volver a Pendiente):/ });
+    for (const [tecla, origen] of [["Tab", casillas.first()], ["Shift+Tab", ultimaAccion]]) {
+      await origen.focus();
+      const visitadas = new Set();
+      for (let i = 0; i < pasos; i++) {
+        await movil.keyboard.press(tecla);
+        const foco = await movil.evaluate(() => {
+          const el = document.activeElement;
+          if (!el?.closest("li")) return null;
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          const accion = el.getAttribute("aria-label");
+          return { accion, visible: el.contains(hit), anillo: el.matches(":focus-visible") };
+        });
+        if (!foco) break;
+        assert.ok(foco.visible, `${tecla}: control cubierto (${foco.accion})`);
+        if (foco.accion?.startsWith("Abrir ")) {
+          assert.ok(foco.anillo, `${tecla}: ${foco.accion} sin indicador de foco`);
+          visitadas.add(foco.accion.split(",")[0]);
+        }
+      }
+      for (const id of [a1, b1]) assert.ok(visitadas.has(`Abrir ${folio(id)}`), `${tecla}: pasó por ${folio(id)}`);
+    }
+    if (capturas) await movil.screenshot({ path: join(capturas, "envios-foco-390.png") });
+  } finally {
+    await movil.close();
+  }
+}
 
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { origin: base } });
@@ -69,7 +138,8 @@ try {
   const pasado = iso(2);
   const dirA = `Av. 9 de Octubre 123\nGuayaquil ${run}`;
   // Dos pedidos de Ana (varios por cliente) y uno de Beto, a domicilio; uno de retiro; un borrador a domicilio.
-  const a1 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: dirA, deliveryDate: manana, note: "Timbre dañado" });
+  const notaPrivada = "INTERNA-QA: revisión financiera; cobrar al entregar USD 23.45.";
+  const a1 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: dirA, deliveryDate: manana, note: notaPrivada });
   const a2 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: `Calle 10 y la 5ta ${run}`, deliveryDate: pasado });
   const b1 = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Km 4 vía a la costa ${run}` });
   const retiro = await crear(beto, { deliveryType: "retiro" });
@@ -142,8 +212,17 @@ try {
   await panel.getByRole("button", { name: "Volver a Pendiente", exact: true }).click();
   await panel.getByRole("status").filter({ hasText: "2 pedidos vuelto" }).waitFor();
 
-  // ── Fuera de Envíos un pedido sale de la lista (entregado) ──
+  await visitarFocoMovil(ctx, a1, b1);
+
   // ── Etiqueta individual desde el detalle ──
+  assert.equal((await api("GET", `/api/orders/${a1}`, undefined, 200)).order.note, notaPrivada);
+  const etiquetasApi = await api("GET", `/api/orders/labels?ids=${a1}`, undefined, 200);
+  assert.equal(etiquetasApi.etiquetas[0].ok, true);
+  assert.deepEqual(Object.keys(etiquetasApi.etiquetas[0].etiqueta).sort(),
+    ["destinatario", "direccion", "fechaEntrega", "folio", "orderId", "remitente", "telefono"]);
+  assert.doesNotMatch(JSON.stringify(etiquetasApi), datosPrivados);
+  const fechaEntrega = etiquetasApi.etiquetas[0].etiqueta.fechaEntrega;
+  assert.ok(fechaEntrega);
   await page.goto(`${base}/orders?pedido=${encodeURIComponent(a1)}`);
   const cajon = page.getByRole("dialog", { name: "Pedido", exact: true });
   const tabs = cajon.getByRole("tablist", { name: "Detalle del pedido" });
@@ -157,12 +236,13 @@ try {
   await hoja().first().waitFor();
   const etiqueta = page.getByRole("article", { name: `Etiqueta ${folio(a1)}` });
   const texto = await etiqueta.innerText();
-  for (const parte of [`Ana Envíos ${run}`, "Av. 9 de Octubre 123", `Guayaquil ${run}`, folio(a1), "Entrega:", "Nota: Timbre dañado", "PARA"]) {
+  for (const parte of [`Ana Envíos ${run}`, "Av. 9 de Octubre 123", `Guayaquil ${run}`, folio(a1), `Entrega: ${fechaEntrega}`, "PARA"]) {
     assert.ok(texto.includes(parte), `la etiqueta lleva «${parte}»: ${texto}`);
   }
   assert.match(texto, /Tel\. 59398/, "lleva el teléfono del contacto");
   assert.doesNotMatch(texto, /cobr|saldo|total|\$|USD/i, "sin importes ni leyenda de cobro (PROV-03)");
-  assert.equal((await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).count()), 1);
+  assert.doesNotMatch(texto, datosPrivados);
+  await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
   if (capturas) await page.screenshot({ path: join(capturas, "etiqueta-previa-1440-claro.png"), fullPage: true });
 
   // En impresión: sin controles del CRM, sin chat, sin menú; solo la etiqueta.
@@ -174,10 +254,9 @@ try {
   assert.ok(await etiqueta.isVisible());
   const imprimible = await page.locator("body").innerText();
   assert.doesNotMatch(imprimible, /cobr|saldo|Bandeja|Pedidos|Contactos|Escribe un mensaje/i);
-  const pdf1 = await page.pdf({ preferCSSPageSize: true, printBackground: true });
-  assert.equal(contarPaginas(pdf1), 1, "una etiqueta térmica = una página");
-  if (capturas) await writeFile(join(capturas, "etiqueta-termica.pdf"), pdf1);
-  await page.emulateMedia({ media: "screen" });
+  await imprimir(page, "etiqueta-termica", {
+    paginas: 1, incluye: [folio(a1), `Entrega: ${fechaEntrega}`], excluye: [datosPrivados],
+  });
 
   // ── Varias etiquetas desde Envíos: A4 de 8 y térmica ──
   await page.goto(`${base}/orders?vista=envios`);
@@ -206,18 +285,19 @@ try {
   const grid = await hoja().first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
   assert.equal(grid, 2, "8 por hoja = 2 columnas");
   if (capturas) await page.screenshot({ path: join(capturas, "hoja-a4-8-1440-claro.png"), fullPage: true });
-  await page.emulateMedia({ media: "print" });
-  const pdf2 = await page.pdf({ preferCSSPageSize: true, printBackground: true });
-  assert.equal(contarPaginas(pdf2), 1, `${todos} etiquetas en A4 de 8 = una hoja`);
-  if (capturas) await writeFile(join(capturas, "hoja-a4-8.pdf"), pdf2);
-  await page.emulateMedia({ media: "screen" });
+  for (const densidad of ["8", "16"]) {
+    await page.getByRole("radio", { name: densidad, exact: true }).click();
+    await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
+    await imprimir(page, `hoja-a4-${densidad}`, {
+      paginas: 1, incluye: [folio(a1), folio(a2), folio(b1), `Entrega: ${fechaEntrega}`], excluye: [datosPrivados],
+    });
+  }
   await page.getByRole("radio", { name: "4", exact: true }).click();
   await page.getByText(/3 etiquetas en 1 hoja · quedan 1 espacio libre/).waitFor();
   await page.getByRole("radio", { name: "Térmica 10×15 cm" }).click();
   assert.equal(await hoja().count(), todos);
-  await page.emulateMedia({ media: "print" });
-  assert.equal(contarPaginas(await page.pdf({ preferCSSPageSize: true })), todos, "térmica: una página por etiqueta");
-  await page.emulateMedia({ media: "screen" });
+  await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
+  await imprimir(page, "lote-termica", { paginas: todos, incluye: [folio(a1), folio(a2), folio(b1)], excluye: [datosPrivados] });
 
   // ── Pedido sin dirección: error claro, sin etiqueta engañosa ──
   await sql`update customer_order set delivery_address = null where id = ${a2}`;
@@ -231,19 +311,48 @@ try {
   await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(`${a1},${a2}`)}`);
   await page.getByRole("alert").filter({ hasText: "no se incluyen" }).waitFor();
   assert.equal(await page.getByRole("article").count(), 1);
-  // Una dirección enorme no cabe en 16 por hoja: se avisa y no se imprime cortada; en térmica sí cabe.
-  const largo = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Conjunto residencial ${run}, ${"torre norte, piso alto, departamento interior, ".repeat(11)}`.slice(0, 600), note: "Llamar antes" });
+  // La impresión nativa tampoco debe exponer una hoja desbordada o aún sin medir.
+  const remate = "REMATE DOMICILIO QA";
+  const direccionLarga = ("torre norte, piso alto, departamento interior, ".repeat(15)).slice(0, 599 - remate.length) + ` ${remate}`;
+  const largo = await crear(beto, { deliveryType: "domicilio", deliveryAddress: direccionLarga, deliveryDate: manana });
+  await page.addInitScript(() => {
+    const fuentes = document.fonts.ready;
+    window.retenerMedicion = () => {
+      Object.defineProperty(document.fonts, "ready", {
+        configurable: true, value: fuentes.then(() => new Promise((resolver) => { window.liberarMedicion = resolver; })),
+      });
+    };
+    window.retenerMedicion();
+  });
   await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(largo)}`);
+  await hoja().first().waitFor();
+  const botonIndividual = page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ });
+  const salidaBloqueada = {
+    paginas: 1, incluye: [avisoImpreso], excluye: [/PED-|torre norte|Entrega:/i],
+  };
+  assert.ok(await botonIndividual.isDisabled(), "ni una etiqueta válida puede salir sin medir");
+  await imprimir(page, "termica-medicion-pendiente", salidaBloqueada);
+  await page.evaluate(() => window.liberarMedicion());
+  await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
+
+  await page.evaluate(() => window.retenerMedicion());
   await page.getByRole("radio", { name: "Hoja A4" }).click();
-  await page.getByRole("radio", { name: "16", exact: true }).click();
+  assert.ok(await botonIndividual.isDisabled(), "el formato nuevo no reutiliza la medición anterior");
+  await imprimir(page, "hoja-a4-medicion-pendiente", salidaBloqueada);
+  await page.evaluate(() => window.liberarMedicion());
   const noCabe = page.getByRole("alert").filter({ hasText: "no caben a este tamaño" });
-  await noCabe.waitFor();
-  assert.match(await noCabe.innerText(), new RegExp(folio(largo)));
-  assert.equal(await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).isDisabled(), true, "no se imprime una etiqueta cortada");
+  for (const densidad of ["8", "16"]) {
+    await page.getByRole("radio", { name: densidad, exact: true }).click();
+    await noCabe.waitFor();
+    assert.match(await noCabe.innerText(), new RegExp(folio(largo)));
+    assert.ok(await botonIndividual.isDisabled());
+    await imprimir(page, `larga-a4-${densidad}-nativa`, salidaBloqueada);
+  }
   await page.getByRole("radio", { name: "Térmica 10×15 cm" }).click();
-  await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).waitFor();
-  assert.equal(await page.getByRole("button", { name: /^Imprimir 1 etiqueta$/ }).isDisabled(), false);
-  assert.equal(await page.getByRole("alert").filter({ hasText: "no caben a este tamaño" }).count(), 0);
+  await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
+  assert.equal(await botonIndividual.isDisabled(), false);
+  assert.equal(await noCabe.count(), 0);
+  await imprimir(page, "larga-termica", { paginas: 1, incluye: [remate, folio(largo), `Entrega: ${fechaEntrega}`] });
   // Un pedido de retiro tampoco genera etiqueta.
   await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(retiro)}`);
   await page.getByRole("alert").filter({ hasText: "Solo se imprimen etiquetas de pedidos a domicilio" }).waitFor();

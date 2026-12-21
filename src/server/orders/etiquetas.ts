@@ -13,7 +13,7 @@ import { leerAjustesDeEmpresa, leerAjustesDeImpresion } from "@/server/orders/ne
 /**
  * 092 — Datos de las etiquetas de envío. La dirección sale de la COPIA del
  * pedido (`delivery_address`), nunca de la dirección viva del cliente, y no hay
- * ni un importe en lo que se devuelve (PROVISIONAL PROV-03).
+ * ni importes ni notas del pedido en lo que se devuelve (PROVISIONAL PROV-03).
  */
 
 const { customerOrder: pedido, contact } = schema;
@@ -35,7 +35,7 @@ export async function datosParaEtiquetas(organizationId: string, orderIds: reado
   const [filas, empresa, impresion, marca] = await Promise.all([
     ids.length === 0 ? [] : getDb().select({
       id: pedido.id, status: pedido.status, deliveryType: pedido.deliveryType, deliveryAddress: pedido.deliveryAddress,
-      deliveryDate: pedido.deliveryDate, note: pedido.note, contactName: contact.name, contactPhone: contact.phone,
+      deliveryDate: pedido.deliveryDate, contactName: contact.name, contactPhone: contact.phone,
     }).from(pedido)
       .innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
       .where(scoped(pedido.organizationId, organizationId, inArray(pedido.id, ids))),
@@ -59,7 +59,7 @@ export async function datosParaEtiquetas(organizationId: string, orderIds: reado
         orderId: f.id, folio, ok: true,
         etiqueta: datosDeEtiqueta({
           orderId: f.id, folio, contactName: f.contactName, contactPhone: f.contactPhone,
-          deliveryAddress: f.deliveryAddress ?? "", deliveryDate: f.deliveryDate, note: f.note, remitente,
+          deliveryAddress: f.deliveryAddress ?? "", deliveryDate: f.deliveryDate, remitente,
         }),
       });
   }

@@ -118,19 +118,19 @@ describe("Contenido de la etiqueta (PROV-03: sin cobro ni importes)", () => {
   const remitente = remitenteDeEtiqueta({ tradeName: "", address: "Calle 1", senderPhone: "0991112222" }, "Ferretería El Martillo");
   const datos = datosDeEtiqueta({
     orderId: "ord_abc", folio: "PED-ABC", contactName: " Ana Pérez ", contactPhone: null,
-    deliveryAddress: " Av. 9 de Octubre 123\nGuayaquil ", deliveryDate: "2026-12-24", note: " Timbre roto ", remitente,
+    deliveryAddress: " Av. 9 de Octubre 123\nGuayaquil ", deliveryDate: "2026-12-24", remitente,
   });
-  it("lleva destinatario, dirección copiada, folio, fecha, nota y remitente", () => {
+  it("lleva solo destinatario, teléfono, dirección copiada, folio, fecha y remitente", () => {
     expect(datos).toEqual({
       orderId: "ord_abc", folio: "PED-ABC", destinatario: "Ana Pérez", telefono: null,
-      direccion: "Av. 9 de Octubre 123\nGuayaquil", fechaEntrega: "24 dic 2026", nota: "Timbre roto",
+      direccion: "Av. 9 de Octubre 123\nGuayaquil", fechaEntrega: "24 dic 2026",
       remitente: { nombre: "Ferretería El Martillo", direccion: "Calle 1", telefono: "0991112222" },
     });
   });
   it("el teléfono es opcional (un contacto puede no tenerlo) y el remitente usa el nombre comercial si existe", () => {
-    expect(datosDeEtiqueta({ orderId: "o", folio: "PED-O", contactName: "A", contactPhone: "  ", deliveryAddress: "x", deliveryDate: null, note: null, remitente }).telefono).toBeNull();
-    expect(datosDeEtiqueta({ orderId: "o", folio: "PED-O", contactName: "A", contactPhone: "0990000000", deliveryAddress: "x", deliveryDate: null, note: "", remitente }))
-      .toMatchObject({ telefono: "0990000000", fechaEntrega: null, nota: null });
+    expect(datosDeEtiqueta({ orderId: "o", folio: "PED-O", contactName: "A", contactPhone: "  ", deliveryAddress: "x", deliveryDate: null, remitente }).telefono).toBeNull();
+    expect(datosDeEtiqueta({ orderId: "o", folio: "PED-O", contactName: "A", contactPhone: "0990000000", deliveryAddress: "x", deliveryDate: null, remitente }))
+      .toMatchObject({ telefono: "0990000000", fechaEntrega: null });
     expect(remitenteDeEtiqueta({ tradeName: " Mi Negocio ", address: "", senderPhone: "" }, "Marca").nombre).toBe("Mi Negocio");
   });
   it("ningún campo, nombre ni texto habla de cobro, saldo, total ni dinero", () => {

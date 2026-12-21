@@ -48,7 +48,6 @@ function Etiqueta({ d, corrida }: { d: DatosDeEtiqueta; corrida: boolean }) {
       <p className="etiqueta-destinatario">{d.destinatario}</p>
       {d.telefono && <p className="etiqueta-telefono">Tel. {d.telefono}</p>}
       <p className="etiqueta-direccion">{corrida ? d.direccion.replace(/\n+/g, ", ") : d.direccion}</p>
-      {d.nota && <p className="etiqueta-nota">Nota: {d.nota}</p>}
       <div className="etiqueta-pie">
         <span className="etiqueta-folio">{d.folio}</span>
         {d.fechaEntrega && <span>Entrega: {d.fechaEntrega}</span>}
@@ -58,31 +57,32 @@ function Etiqueta({ d, corrida }: { d: DatosDeEtiqueta; corrida: boolean }) {
 }
 
 export function VistaEtiquetas({ ids }: { ids: string[] }) {
-  const [datos, setDatos] = useState<Respuesta | null>(null);
-  const [error, setError] = useState("");
+  const [carga, setCarga] = useState<{ clave: string } & ({ datos: Respuesta } | { error: string })>();
   const [formato, setFormato] = useState<FormatoDeEtiqueta | null>(null);
   const [porHoja, setPorHoja] = useState<EtiquetasPorHoja | null>(null);
   const [escala, setEscala] = useState(1);
-  /** Folios de las etiquetas cuyo contenido no cabe en su celda: no se imprime algo cortado. */
-  const [desbordadas, setDesbordadas] = useState<string[]>([]);
   const contenedor = useRef<HTMLDivElement>(null);
+  const vista = useRef<HTMLDivElement>(null);
   const clave = ids.join(",");
+  const actual = carga?.clave === clave ? carga : null;
+  const datos = actual && "datos" in actual ? actual.datos : null;
+  const error = !clave ? "No se eligió ningún pedido. Vuelve a Pedidos y selecciona los que quieras imprimir."
+    : actual && "error" in actual ? actual.error : "";
 
   useEffect(() => {
-    if (ids.length === 0) { setError("No se eligió ningún pedido. Vuelve a Pedidos y selecciona los que quieras imprimir."); return; }
+    if (!clave) return;
     let vigente = true;
     void (async () => {
       const r = await fetch(`/api/orders/labels?ids=${encodeURIComponent(clave)}`).catch(() => null);
+      const respuesta = r?.ok ? await r.json().catch(() => null) as Respuesta | null : null;
       if (!vigente) return;
-      if (!r?.ok) {
-        setError(r?.status === 422 ? "Elige entre 1 y 200 pedidos." : "No se pudieron preparar las etiquetas. Vuelve a intentar.");
+      if (!respuesta) {
+        setCarga({ clave, error: r?.status === 422 ? "Elige entre 1 y 200 pedidos." : "No se pudieron preparar las etiquetas. Vuelve a intentar." });
         return;
       }
-      setDatos(await r.json() as Respuesta);
+      setCarga({ clave, datos: respuesta });
     })();
     return () => { vigente = false; };
-    // `clave` resume `ids`: un arreglo nuevo con los mismos ids no vuelve a pedir.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave]);
 
   const porDefecto = datos ? opcionesPorDefecto(datos.impresion) : null;
@@ -90,6 +90,9 @@ export function VistaEtiquetas({ ids }: { ids: string[] }) {
   const densidad: EtiquetasPorHoja = porHoja ?? porDefecto?.porHoja ?? 8;
 
   const validas = useMemo(() => (datos?.etiquetas ?? []).flatMap((e) => (e.ok ? [e.etiqueta] : [])), [datos]);
+  // Cada composición necesita su propia medición, incluso si se vuelve a un formato anterior.
+  const composicion = useMemo(() => ({ validas, formatoActual, densidad }), [validas, formatoActual, densidad]);
+  const [medicion, setMedicion] = useState<{ composicion: typeof composicion; desbordadas: string[] }>();
   const descartadas = useMemo(() => (datos?.etiquetas ?? []).flatMap((e) => (e.ok ? [] : [e])), [datos]);
   const plan = formatoActual === "a4" ? planearHojas(validas.length, densidad) : planearTermica(validas.length);
   const hojas = formatoActual === "a4" ? repartirEnHojas(validas, densidad) : validas.map((e) => [e]);
@@ -110,21 +113,44 @@ export function VistaEtiquetas({ ids }: { ids: string[] }) {
     return () => obs.disconnect();
   }, [pagina.ancho, datos]);
 
-  // Una etiqueta cuyo texto no cabe quedaría cortada en el papel: se detecta y se avisa antes de imprimir.
+  // Medir a escala de papel, no con el zoom de la vista previa ni con fuentes pendientes.
   useLayoutEffect(() => {
+    if (composicion.validas.length === 0) return;
+    let vigente = true;
+    const medio = window.matchMedia("print");
     const medir = () => {
-      const el = contenedor.current;
-      if (!el) return;
-      setDesbordadas([...el.querySelectorAll<HTMLElement>(".etiqueta-envio")]
-        .filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)
-        .map((e) => e.getAttribute("data-folio") ?? ""));
+      const el = vista.current;
+      if (!vigente || !el || medio.matches) return;
+      const etiquetas = [...el.querySelectorAll<HTMLElement>(".etiqueta-envio")];
+      if (etiquetas.length !== composicion.validas.length) return;
+      const zoom = el.style.zoom;
+      el.style.zoom = "1";
+      try {
+        const desbordadas: string[] = [];
+        for (const etiqueta of etiquetas) {
+          const { clientHeight, clientWidth, scrollHeight, scrollWidth } = etiqueta;
+          const folio = etiqueta.dataset.folio;
+          if (!folio || clientHeight === 0 || clientWidth === 0) return;
+          if (scrollHeight > clientHeight || scrollWidth > clientWidth) desbordadas.push(folio);
+        }
+        setMedicion({ composicion, desbordadas });
+      } finally {
+        el.style.zoom = zoom;
+      }
     };
-    medir();
-    void document.fonts?.ready.then(medir);
-  }, [datos, formatoActual, densidad]);
+    const medirConFuentes = () => { if (!medio.matches) void document.fonts.ready.then(medir); };
+    medirConFuentes();
+    medio.addEventListener("change", medirConFuentes);
+    return () => {
+      vigente = false;
+      medio.removeEventListener("change", medirConFuentes);
+    };
+  }, [composicion]);
 
   const hayNoEncontrados = (datos?.noEncontrados.length ?? 0) > 0;
-  const puedeImprimir = validas.length > 0 && desbordadas.length === 0;
+  const medicionActual = medicion?.composicion === composicion ? medicion : null;
+  const desbordadas = medicionActual?.desbordadas ?? [];
+  const puedeImprimir = medicionActual !== null && desbordadas.length === 0;
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -172,7 +198,7 @@ export function VistaEtiquetas({ ids }: { ids: string[] }) {
             <div role="alert" className="space-y-1 rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">
               <p className="font-semibold">Estas etiquetas no caben a este tamaño y saldrían cortadas, por eso no se puede imprimir:</p>
               <p className="font-mono">{desbordadas.join(", ")}</p>
-              <p>Elige menos etiquetas por hoja o la térmica 10×15, o acorta la dirección o la nota del pedido.</p>
+              <p>Elige menos etiquetas por hoja o la térmica 10×15, o acorta la dirección del pedido.</p>
             </div>
           )}
           {(descartadas.length > 0 || hayNoEncontrados) && (
@@ -191,8 +217,14 @@ export function VistaEtiquetas({ ids }: { ids: string[] }) {
           {!datos && !error && <p role="status" className="text-sm text-text-3">Preparando etiquetas…</p>}
         </header>
       </div>
-      <div ref={contenedor} className="bg-muted p-2 sm:p-4 print:bg-transparent print:p-0">
+      {!puedeImprimir && (
+        <p className="aviso-impresion-etiquetas">
+          No se pudieron imprimir las etiquetas. Revisa la vista previa y vuelve a intentarlo.
+        </p>
+      )}
+      <div ref={contenedor} data-validada={puedeImprimir} className="etiquetas-salida bg-muted p-2 sm:p-4 print:bg-transparent print:p-0">
       <div
+        ref={vista}
         aria-label="Vista previa de las etiquetas"
         className="etiquetas-pantalla flex flex-col items-center gap-6"
         style={{ zoom: escala }}

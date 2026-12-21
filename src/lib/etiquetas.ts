@@ -139,8 +139,8 @@ export function fechaParaEtiqueta(fecha: string | null | undefined): string | nu
 export type RemitenteDeEtiqueta = { nombre: string; direccion: string; telefono: string };
 
 /**
- * Lo único que viaja a una etiqueta. A propósito NO tiene importes, saldo,
- * estado de pago ni instrucción de cobro (PROVISIONAL PROV-03: la pregunta 8
+ * Lo único que viaja a una etiqueta. A propósito NO tiene notas del pedido,
+ * importes, saldo ni estado de pago (PROVISIONAL PROV-03: la pregunta 8
  * del #14 sigue sin respuesta).
  */
 export type DatosDeEtiqueta = {
@@ -150,7 +150,6 @@ export type DatosDeEtiqueta = {
   telefono: string | null;
   direccion: string;
   fechaEntrega: string | null;
-  nota: string | null;
   remitente: RemitenteDeEtiqueta;
 };
 
@@ -174,7 +173,6 @@ export function datosDeEtiqueta(input: {
   contactPhone: string | null | undefined;
   deliveryAddress: string;
   deliveryDate: string | null | undefined;
-  note: string | null | undefined;
   remitente: RemitenteDeEtiqueta;
 }): DatosDeEtiqueta {
   return {
@@ -184,7 +182,6 @@ export function datosDeEtiqueta(input: {
     telefono: input.contactPhone?.trim() || null,
     direccion: input.deliveryAddress.trim(),
     fechaEntrega: fechaParaEtiqueta(input.deliveryDate),
-    nota: input.note?.trim() || null,
     remitente: input.remitente,
   };
 }

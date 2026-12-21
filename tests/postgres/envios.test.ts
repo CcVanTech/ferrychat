@@ -152,8 +152,10 @@ it("lista solo domicilio en Confirmado/Preparando, ordenado por día de despacho
   expect(orders[0]).toMatchObject({ contactName: "Cliente de prueba", shipDate: "2026-12-21", cobro: { estado: "pendiente", saldoMinor: 1000 } });
 });
 
-it("la etiqueta usa la copia de la dirección del pedido, sin importes, y explica lo que falta", async () => {
-  const id = await crear(organizationId, contactId, itemId, { fecha: "2026-12-24", nota: "Dejar con el portero" });
+it("la etiqueta usa la copia de la dirección, sin notas ni importes, y explica lo que falta", async () => {
+  const nota = "INTERNA-QA: revisión financiera; cobrar al entregar USD 23.45.";
+  const id = await crear(organizationId, contactId, itemId, { fecha: "2026-12-24", nota });
+  expect((await fila(id)).note).toBe(nota);
   await db().update(schema.contact).set({ phone: "593991112222" }).where(eq(schema.contact.id, contactId));
   sesion("owner");
   await guardarEmpresa(req("settings/company", "PUT", { tradeName: "Ferretería QA", address: "Calle 1", senderPhone: "042000000" }));
@@ -162,10 +164,11 @@ it("la etiqueta usa la copia de la dirección del pedido, sin importes, y explic
   const cuerpo = await r.json();
   expect(cuerpo.etiquetas[0]).toMatchObject({ ok: true, etiqueta: {
     destinatario: "Cliente de prueba", telefono: "593991112222", direccion: "Av. 9 de Octubre 123\nGuayaquil",
-    fechaEntrega: "24 dic 2026", nota: "Dejar con el portero",
+    fechaEntrega: "24 dic 2026",
     remitente: { nombre: "Ferretería QA", direccion: "Calle 1", telefono: "042000000" },
   } });
-  expect(JSON.stringify(cuerpo)).not.toMatch(/totalMinor|subtotal|saldo|cobrar|amount|currency|tax/i);
+  expect(cuerpo.etiquetas[0].etiqueta).not.toHaveProperty("nota");
+  expect(JSON.stringify(cuerpo)).not.toMatch(/totalMinor|subtotal|saldo|cobrar|amount|currency|tax|INTERNA-QA|USD 23\.45/i);
 
   // La dirección viva del cliente cambia: la etiqueta sigue con la copia del pedido.
   const dir = newId("contactAddress");

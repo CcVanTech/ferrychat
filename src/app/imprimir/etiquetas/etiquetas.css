@@ -5,6 +5,7 @@
  * lo fija un <style>@page</style> que pinta la propia vista.
  */
 .etiquetas-pantalla { background: transparent; }
+.aviso-impresion-etiquetas { display: none; }
 
 .hoja-etiquetas {
   box-sizing: border-box;
@@ -46,10 +47,10 @@
 .etiqueta-direccion { font-size: 1.1em; white-space: pre-line; overflow-wrap: anywhere; flex: 1 0 auto; }
 .etiqueta-pie { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 3mm; font-size: 0.85em; border-top: 0.3mm solid black; padding-top: 1.2mm; }
 .etiqueta-folio { font-family: "Courier New", monospace; font-weight: 700; }
-.etiqueta-nota { font-size: 0.85em; overflow-wrap: anywhere; font-style: italic; flex: 0 0 auto; }
-
 @media print {
   html, body { background: white !important; margin: 0 !important; padding: 0 !important; }
+  .etiquetas-salida:not([data-validada="true"]) { display: none !important; }
+  .aviso-impresion-etiquetas { display: block; padding: 6mm; color: black; }
   .etiquetas-pantalla { zoom: 1 !important; display: block !important; padding: 0 !important; }
   .hoja-etiquetas { box-shadow: none; break-after: page; page-break-after: always; margin: 0; }
   .hoja-etiquetas:last-child { break-after: auto; page-break-after: auto; }
