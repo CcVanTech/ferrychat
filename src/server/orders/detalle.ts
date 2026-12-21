@@ -5,6 +5,7 @@ import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
 import { normalizeOrderId } from "@/lib/pedidos";
 import { puedeAnularAbono, resumenDeCobro } from "@/lib/cobro";
 import { abonosDelPedido, leerAjustesDePagos } from "./pagos";
+import { previewDeBorrador, redencionesDePedido } from "./promo";
 
 /**
  * DTO de detalle de un pedido (GET y PATCH comparten forma). El ID se busca
@@ -25,7 +26,8 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
     }
     if (!record) return null;
     const orderId = record.order.id;
-    const [lines, history, changes, payments, ajustes] = await Promise.all([
+    const ahora = new Date();
+    const [lines, history, changes, payments, ajustes, promoPreview, promoRedemptions] = await Promise.all([
       tx.select().from(schema.customerOrderLine).where(scoped(
         schema.customerOrderLine.organizationId, organizationId,
         eq(schema.customerOrderLine.orderId, orderId)
@@ -43,10 +45,15 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
       )).orderBy(asc(schema.orderChangeEvent.occurredAt)),
       abonosDelPedido(organizationId, orderId, tx),
       leerAjustesDePagos(organizationId, tx),
+      record.order.status === "borrador"
+        ? previewDeBorrador(tx, organizationId, record.order, ahora)
+        : Promise.resolve(null),
+      redencionesDePedido(tx, organizationId, orderId),
     ]);
     return {
       order: { ...record.order, contactName: record.contactName, cobro: resumenDeCobro(record.order.totalMinor, payments) },
       lines, history, changes, payments, paymentMethods: ajustes.methods, puedeAnular: puedeAnularAbono(role),
+      promo: { preview: promoPreview, redemptions: promoRedemptions },
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   if (!detalle) return null;

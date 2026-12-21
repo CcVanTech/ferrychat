@@ -367,6 +367,20 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         </span>
       ) : <span className="text-text-3">—</span>,
     },
+    {
+      id: "promo", titulo: "Promo",
+      orden: (a, b) => compararTexto((a.promoCodes ?? []).join(","), (b.promoCodes ?? []).join(",")),
+      celda: (i) => {
+        const codes = i.promoCodes ?? [];
+        if (codes.length === 0) return <span className="text-text-3">—</span>;
+        return (
+          <span className="flex flex-wrap items-center gap-1"
+            title={codes.length > 1 ? "Varios códigos cubren este artículo; el pedido no aplica ninguno automáticamente" : "Código disponible; el pedido no lo aplica automáticamente"}>
+            {codes.map((code) => <Chip key={code} tono="info" className="font-mono">{code}</Chip>)}
+          </span>
+        );
+      },
+    },
     { id: "existencia", titulo: "Existencia", alinear: "derecha", orden: (a, b) => compararNumero(a.stock, b.stock), celda: (i) => <span>{i.stock}</span> },
     { id: "minimo", titulo: "Mínimo", alinear: "derecha", orden: (a, b) => compararNumero(a.minimumStock, b.minimumStock), celda: (i) => <span className="text-text-2">{i.minimumStock}</span> },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararNumero(RANGO_ESTADO[estadoDeStock(a)], RANGO_ESTADO[estadoDeStock(b)]), celda: (i) => <BadgeStock estado={estadoDeStock(i)} /> },
