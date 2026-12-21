@@ -16,7 +16,8 @@ export const PATCH = conFamilias(async (session, request: Request, contexto: Con
   const parsed = await parseBody(request, editarFamiliaSchema);
   if (!parsed.ok) return parsed.response;
   const resultado = await guardarFamilia({
-    organizationId: session.organizationId, id: id.data, nombre: parsed.data.name, parentId: parsed.data.parentId,
+    organizationId: session.organizationId, id: id.data, nombre: parsed.data.name,
+    parentId: parsed.data.parentId, icon: parsed.data.icon,
   });
   switch (resultado.status) {
     case "not_found": return familiaNoEncontrada();

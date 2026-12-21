@@ -1,6 +1,6 @@
 import { normalizarNombreCategoria } from "@/lib/inventario-categorias";
 
-export type Familia = { id: string; name: string; parentId: string | null };
+export type Familia = { id: string; name: string; parentId: string | null; icon?: string | null };
 export type FamiliaDto = Familia & { itemCount: number };
 
 export const SIN_FAMILIA = "Sin familia";
