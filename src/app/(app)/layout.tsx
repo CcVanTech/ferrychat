@@ -16,6 +16,10 @@ import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
 import { AvisoModoPrueba } from "@/components/avisos/modo-prueba";
 import { isMockEnabled } from "@/lib/env";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
+import {
+  NAV_ESCRITORIO_COOKIE,
+  normalizarNavegacionEscritorio,
+} from "@/lib/nav-escritorio";
 
 export default async function AppLayout({
   children,
@@ -33,7 +37,12 @@ export default async function AppLayout({
   // 077 — Qué ve esta persona de «Esperando» (cintillo, aviso, sonido) se
   // resuelve aquí para que el primer pintado ya lo sepa. Vive en su cookie,
   // como la apariencia; sin ella, lo de siempre: cintillo y aviso con sonido.
-  const avisoEsperando = avisoEsperandoDeCookie((await cookies()).get(ESPERANDO_COOKIE)?.value);
+  const jar = await cookies();
+  const avisoEsperando = avisoEsperandoDeCookie(jar.get(ESPERANDO_COOKIE)?.value);
+  // Navegación de escritorio (prototipo A/B): personal y local; por defecto, lateral.
+  const navEscritorio = normalizarNavegacionEscritorio(
+    jar.get(NAV_ESCRITORIO_COOKIE)?.value
+  );
 
   return (
     <AppShell
@@ -41,6 +50,7 @@ export default async function AppLayout({
       userName={authSession?.user.name ?? "Usuario"}
       role={session.role}
       apariencia={apariencia}
+      navEscritorio={navEscritorio}
       // Se resuelve aquí, en el servidor: el cliente no ve `SOURCE_COMMIT`.
       // Baja con su procedencia, para que la insignia no presente como
       // verificado un commit que no salió del build (#50).
