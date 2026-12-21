@@ -14,7 +14,8 @@ export const POST = conFamilias(async (session, request: Request) => {
   const parsed = await parseBody(request, crearFamiliaSchema);
   if (!parsed.ok) return parsed.response;
   const resultado = await guardarFamilia({
-    organizationId: session.organizationId, nombre: parsed.data.name, parentId: parsed.data.parentId,
+    organizationId: session.organizationId, nombre: parsed.data.name,
+    parentId: parsed.data.parentId, icon: parsed.data.icon,
   });
   if (resultado.status === "existe") return apiError(409, "familia_existe", "Ya existe una familia con ese nombre en este nivel");
   if (resultado.status !== "ok") return apiError(422, "padre_invalido", "La familia superior no es válida");

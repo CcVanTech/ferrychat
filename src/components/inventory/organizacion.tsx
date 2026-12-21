@@ -1,14 +1,17 @@
 "use client";
 
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Folder, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Pestanas } from "@/components/ui/pestanas";
+import { IconoFamilia } from "@/components/inventory/icono-familia";
 import { SelectorFamilia } from "@/components/inventory/selector-familia";
+import { SelectorIconoFamilia } from "@/components/inventory/selector-icono-familia";
 import { contarRamas, SIN_FAMILIA, type FamiliaDto, type IndiceFamilias } from "@/lib/familias";
+import { normalizarIconoFamilia } from "@/lib/familias-icono";
 import { NOMBRE_CATEGORIA_MAX } from "@/lib/inventario-categorias";
 
 type Vista = "organizacion" | "categorias";
@@ -96,16 +99,17 @@ function Familias({
           return (
             <li key={id} style={{ marginInlineStart: Math.min(nivel, 3) * 8 }}
               className="flex flex-wrap items-center gap-x-1 rounded-md border border-border bg-background p-1 sm:flex-nowrap sm:gap-x-2">
-              {subfamilias ? (
+              {subfamilias && (
                 <button type="button" aria-expanded={abierta} aria-label={`${abierta ? "Plegar" : "Expandir"} ${name}`}
                   className={BOTON_ICONO} onClick={() => alternar(id)}>
                   {abierta ? <ChevronDown aria-hidden className="h-4 w-4" /> : <ChevronRight aria-hidden className="h-4 w-4" />}
                 </button>
-              ) : <span className="grid h-11 w-11 shrink-0 place-items-center text-text-3"><Folder aria-hidden className="h-4 w-4" /></span>}
+              )}
               <div className="min-w-[8rem] flex-1 py-1">
                 <button type="button" onClick={() => onFiltrar(id)} aria-label={`Ver artículos de ${ruta}`}
-                  className="max-w-full break-words rounded text-left text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  {name}
+                  className="flex max-w-full items-start gap-1.5 rounded text-left text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <IconoFamilia icono={familia.icon} className="mt-0.5" />
+                  <span className="min-w-0 break-words">{name}</span>
                 </button>
                 {nivel > 0 && <p className="break-words text-xs text-text-2">{ruta}</p>}
                 <p className="mt-0.5 text-xs tabular-nums text-text-2">{itemCount} en esta familia · {total} en la rama</p>
@@ -147,6 +151,7 @@ function DialogoFamilia({
   const eliminar = accion.tipo === "eliminar";
   const [nombre, setNombre] = useState(editada?.name ?? "");
   const [padre, setPadre] = useState((accion.tipo === "nueva" ? accion.parentId : accion.familia.parentId) ?? "");
+  const [icono, setIcono] = useState<string | null>(() => normalizarIconoFamilia(editada?.icon));
   const [destino, setDestino] = useState(SIN_DESTINO);
   const [conteoActual, setConteoActual] = useState(conteo);
   const [ocupado, setOcupado] = useState(false);
@@ -167,7 +172,7 @@ function DialogoFamilia({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(eliminar
         ? { ...conteoActual, moveTo: destino === DESTINO_NULO ? null : destino }
-        : { name: nombre, parentId: padre || null }),
+        : { name: nombre, parentId: padre || null, icon: icono }),
     }).catch(() => null);
     setOcupado(false);
     if (respuesta?.ok) {
@@ -216,6 +221,12 @@ function DialogoFamilia({
               <Label htmlFor={`${id}-padre`}>Familia superior</Label>
               <SelectorFamilia id={`${id}-padre`} indice={indice} value={padre} onCambio={setPadre} excluir={excluir}
                 disabled={ocupado} opciones={[{ valor: "", etiqueta: "Raíz (sin familia superior)" }]} />
+            </div>
+            <div className="space-y-1.5">
+              <p id={`${id}-icono`} className="text-sm font-medium text-foreground">Ícono (opcional)</p>
+              <p className="text-xs text-text-3">Elige uno de la lista, un emoji o déjalo sin ícono. Se ve junto al nombre en el árbol y en el selector de familia.</p>
+              <SelectorIconoFamilia valor={icono} onCambio={(valor) => { setIcono(valor); setError(""); }}
+                nombre={nombre} deshabilitado={ocupado} ariaLabelledBy={`${id}-icono`} />
             </div>
           </>
         )}

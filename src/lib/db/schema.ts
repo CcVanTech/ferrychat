@@ -1746,6 +1746,12 @@ export const inventoryFamily = pgTable(
     parentId: text("parent_id"),
     name: text("name").notNull(),
     nameKey: text("name_key").notNull(),
+    /**
+     * 096 — ícono opcional: clave de `CLAVES_ICONO` o un único emoji completo;
+     * `NULL` = sin ícono (las familias previas empiezan así). Sin CHECK porque
+     * las listas viven en `src/lib/familias-icono.ts` y se amplían sin migración.
+     */
+    icon: text("icon"),
   },
   (t) => [
     uniqueIndex("inventory_family_org_id_uq").on(t.organizationId, t.id),
