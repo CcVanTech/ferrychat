@@ -126,11 +126,20 @@ export function ControlTipoEntrega({
 /** Mensaje de un 409/422 del servidor (con `error.details.items` si es de stock). */
 export async function leerError(
   response: Response | null
-): Promise<{ code: string | null; items?: { name: string; disponible: number; pedido: number }[] }> {
+): Promise<{
+  code: string | null;
+  message?: string;
+  items?: { name: string; disponible: number; pedido: number }[];
+}> {
   const data = await response?.json().catch(() => null) as
-    | { error?: { code?: string; details?: { items?: { name: string; disponible: number; pedido: number }[] } } }
+    | {
+        error?: {
+          code?: string; message?: string;
+          details?: { items?: { name: string; disponible: number; pedido: number }[]; [k: string]: unknown };
+        };
+      }
     | null;
-  return { code: data?.error?.code ?? null, items: data?.error?.details?.items };
+  return { code: data?.error?.code ?? null, message: data?.error?.message, items: data?.error?.details?.items };
 }
 
 /** Encabezado de sección con icono: mismo estilo que `SeccionPlegable`. */

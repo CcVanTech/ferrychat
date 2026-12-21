@@ -43,25 +43,35 @@ import { useDireccionesContacto } from "./use-direcciones-contacto";
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
+import { PromoDelPedido } from "@/components/orders/promo-pedido";
+import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { causaSinAbono, CAMBIO_DE_COBRO, MENSAJE_ABONOS_ACTIVOS, type AbonoDto, type ResumenDeCobro } from "@/lib/cobro";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
+import type { PromoPreviewDto, PromoRedemptionDto } from "@/lib/promos";
 
 type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string; updatedAt: string;
   subtotalMinor: number; taxMinor: number; totalMinor: number;
+  /** 094 — descuento confirmado y código propuesto/aplicado. */
+  discountMinor?: number; promoCode?: string | null;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
   /** 087 */
   contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
+  /** 095 */
+  paymentFollowUpDate?: string | null;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
-  unitPriceMinor: number; taxRateBps: number | null; lineSubtotalMinor: number; lineTaxMinor: number;
+  unitPriceMinor: number; taxRateBps: number | null; lineSubtotalMinor: number;
+  lineDiscountMinor?: number; lineTaxMinor: number;
   /** Aditivos del servidor para la miniatura; ausentes en respuestas viejas. */
   imageUrl?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 };
 type DetalleDto = {
   order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[];
   payments: AbonoDto[]; paymentMethods: AjustesDePagos["methods"]; puedeAnular: boolean;
+  /** 094 — vista previa del borrador y canjes históricos del pedido. */
+  promo?: { preview: PromoPreviewDto | null; redemptions: PromoRedemptionDto[] };
 };
 const TEXTO_ANULA_ABONOS = "Anula los abonos para volver a borrador";
 type PestanaDetalle = "pedido" | "entrega" | "cobro";
@@ -153,6 +163,8 @@ export function PanelPedidosDetalle({
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
   const [accionEnCurso, setAccionEnCurso] = useState<AccionPedido | null>(null);
   const [guardandoYPreparando, setGuardandoYPreparando] = useState(false);
+  /** 094 — confirmación explícita cuando el borrador lleva código de descuento. */
+  const [confirmacionPromo, setConfirmacionPromo] = useState(false);
   /** Error del guardado de dirección/nota: se muestra junto a los campos, no arriba. */
   const [errorEdicion, setErrorEdicion] = useState("");
   const [folioCopiado, setFolioCopiado] = useState(false);
@@ -297,6 +309,8 @@ export function PanelPedidosDetalle({
     ? totalesDePedido({ estado: detalle.order.status, lineas: lineasVista, snapshot: detalle.order })
     : null;
   const dinero = (c: number) => (detalle ? formatMoneyCents(c, detalle.order.currency) : null);
+  /** 094 — vista previa del código (se evalúa vigente tras declarar `hayCambios`). */
+  const promoPreview = detalle?.promo?.preview ?? null;
 
   /** Marca la primera edición y guarda las líneas locales. `forzar` reenvía aunque las cantidades no cambien. */
   function fijarLineas(nuevas: Renglon[], forzar = false) {
@@ -354,6 +368,8 @@ export function PanelPedidosDetalle({
   const tipoCambio = tipoLocal !== null && tipoLocal !== detalle?.order.deliveryType;
   const camposCambio = direccionCambio || notaCambio || tipoCambio || fechaCambio;
   const hayCambios = lineasCambio || camposCambio;
+  const promoValida = esBorrador && !hayCambios && promoPreview?.status === "valida" ? promoPreview : null;
+  const promoInvalida = esBorrador && Boolean(detalle?.order.promoCode) && promoPreview?.status === "invalida";
   const direccionOk = direccionValida(tipo, textoEfectivo) && (tipo !== "domicilio" || !nueva || nuevaDireccionValida(nueva));
   const puedeGuardar = hayCambios && direccionOk && !ocupado;
 
@@ -513,20 +529,37 @@ export function PanelPedidosDetalle({
     try {
       // Confirmar (o avanzar) guarda primero lo editado, en un solo PATCH; si falla, la acción no corre.
       if (hayCambios && !(await guardarTodo({ intermedio: true }))) return;
+      if (accion === "confirmar" && detalle?.order.promoCode) {
+        // Con código, primero se revisa la vista previa vigente: nunca se confirma a ciegas.
+        setConfirmacionPromo(true);
+        return;
+      }
       await transicionar(accion);
     } finally { enVuelo.current = false; }
   }
 
   async function transicionar(accion: AccionPedido) {
     setOcupado(true); setError(""); setAccionEnCurso(accion);
+    const preview = detalle?.promo?.preview;
+    const promoToken = preview?.status === "valida" ? preview.previewToken : undefined;
     const r = accion === "confirmar"
-      ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, { method: "POST" }).catch(() => null)
+      ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, {
+          method: "POST",
+          ...(promoToken ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ promoToken }) } : {}),
+        }).catch(() => null)
       : await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
           method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: accion }),
         }).catch(() => null);
     setOcupado(false); setAccionEnCurso(null);
+    if (accion === "confirmar") setConfirmacionPromo(false);
     if (!r?.ok) {
-      const { code, items } = await leerError(r);
+      const { code, items, message } = await leerError(r);
+      if (code === "promo_requiere_revision" || code === "promo_invalida") {
+        // El descuento cambió o ya no es válido: se queda en borrador y se muestra la vista nueva.
+        setError(message ?? "El código cambió; revisa la vista previa antes de confirmar.");
+        await cargar();
+        return;
+      }
       setError(code === "insufficient_stock"
         ? textoStockInsuficiente(items)
         : "No se pudo cambiar el pedido. Revisa su estado y vuelve a intentar.");
@@ -534,6 +567,13 @@ export function PanelPedidosDetalle({
     }
     onAviso(accion === "confirmar" ? "Pedido confirmado y stock descontado." : accion === "preparando" ? "Pedido en preparación." : "Pedido entregado.");
     await aplicarRespuesta(r);
+  }
+
+  /** 094 — Confirma con el código solo tras revisar la vista previa vigente. */
+  async function ejecutarConfirmacionPromo() {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    try { await transicionar("confirmar"); } finally { enVuelo.current = false; }
   }
 
   async function cambiarEstado(a: "cancelado" | "borrador") {
@@ -805,6 +845,19 @@ export function PanelPedidosDetalle({
         </section>
         )}
 
+        <PromoDelPedido
+          orderId={id}
+          estado={estado}
+          editable={permisos.articulos}
+          hayCambios={hayCambios}
+          ocupado={ocupado}
+          currency={detalle.order.currency}
+          promoCode={detalle.order.promoCode ?? null}
+          promo={detalle.promo}
+          onRespuesta={aplicarRespuesta}
+          onAviso={onAviso}
+        />
+
         <SeccionPlegable
           secundaria
           resumenSoloPlegada
@@ -886,7 +939,8 @@ export function PanelPedidosDetalle({
         )}
         </> },
           { id: "cobro", etiqueta: "Cobro", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido:
-            <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={totales.totalMinor}
+            <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={promoValida ? promoValida.totalMinor : totales.totalMinor}
+              estado={estado} paymentFollowUpDate={detalle.order.paymentFollowUpDate ?? null}
               cobro={cobro} abonos={detalle.payments} metodos={detalle.paymentMethods} puedeAnular={detalle.puedeAnular}
               causaSinAbono={causaSinAbonar} registroAbierto={registroAbierto} cerrarRegistro={() => setRegistroAbierto(false)}
               alCambiar={async (r, aviso) => {
@@ -921,7 +975,12 @@ export function PanelPedidosDetalle({
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-text-3">{totales.estimado ? "Total estimado" : "Total"}</p>
-            <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
+            <p className="text-lg font-bold leading-tight tabular-nums">{dinero(promoValida ? promoValida.totalMinor : totales.totalMinor)}</p>
+            {(promoValida || (!esBorrador && (detalle.order.discountMinor ?? 0) > 0)) && (
+              <p className="truncate text-[11px] tabular-nums text-text-3">
+                Subtotal {dinero(promoValida ? promoValida.subtotalMinor : totales.subtotalMinor)} · Desc. −{dinero(promoValida ? promoValida.discountMinor : totales.discountMinor)} · IVA {dinero(promoValida ? promoValida.taxMinor : totales.taxMinor)}
+              </p>
+            )}
             <p className="truncate text-xs text-text-3">{metaDeLineas(lineasVista)}</p>
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
@@ -932,7 +991,9 @@ export function PanelPedidosDetalle({
                 {guardandoYPreparando ? ETIQUETA_GUARDANDO_Y_PREPARANDO : ETIQUETA_GUARDAR_Y_PREPARAR}
               </Button>
             ) : (
-              <Button className="h-11 px-5" disabled={deshabilitado || (hayCambios && !direccionOk)} onClick={() => void ejecutar(acciones.primaria)}>
+              <Button className="h-11 px-5"
+                disabled={deshabilitado || (hayCambios && !direccionOk) || (promoInvalida && !hayCambios)}
+                onClick={() => void ejecutar(acciones.primaria)}>
                 {acciones.primaria === "reabrir" && <RotateCcw className="h-4 w-4" aria-hidden />}
                 {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
               </Button>
@@ -960,6 +1021,44 @@ export function PanelPedidosDetalle({
         </div>
       </div>
 
+      {confirmacionPromo && esBorrador && (
+        <DialogoModal role="alertdialog" etiqueta="Confirmar pedido con código"
+          onCerrar={() => { if (!ocupado) setConfirmacionPromo(false); }}
+          className="max-w-md p-5">
+          <h3 className="font-semibold text-foreground">
+            {promoPreview?.status === "valida" ? `Confirmar con el código ${promoPreview.code}` : "Revisar código de descuento"}
+          </h3>
+          {promoPreview?.status === "valida" ? (
+            <>
+              <p className="mt-1 text-[13px] leading-relaxed text-text-2">
+                Revisa el descuento antes de confirmar. Si el cupo, la vigencia o el cálculo cambiaron, el pedido seguirá en borrador y te pedirá revisar de nuevo.
+              </p>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+                <div><dt className="text-xs text-text-3">Código</dt><dd className="font-mono font-semibold">{promoPreview.code}</dd></div>
+                <div><dt className="text-xs text-text-3">Descuento</dt><dd className="font-semibold tabular-nums text-success-text">−{dinero(promoPreview.discountMinor)}</dd></div>
+                <div><dt className="text-xs text-text-3">Subtotal</dt><dd className="font-semibold tabular-nums">{dinero(promoPreview.subtotalMinor)}</dd></div>
+                <div><dt className="text-xs text-text-3">IVA</dt><dd className="font-semibold tabular-nums">{dinero(promoPreview.taxMinor)}</dd></div>
+                <div><dt className="text-xs text-text-3">Total</dt><dd className="font-bold tabular-nums">{dinero(promoPreview.totalMinor)}</dd></div>
+              </dl>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button variant="ghost" disabled={ocupado} onClick={() => setConfirmacionPromo(false)}>Volver</Button>
+                <Button disabled={deshabilitado} onClick={() => void ejecutarConfirmacionPromo()}>
+                  {ocupado ? "Confirmando…" : "Confirmar con este descuento"}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p role="alert" className="mt-2 text-[13px] text-danger-text">
+                {promoPreview?.status === "invalida" ? promoPreview.mensaje : "El código ya no está disponible. Quítalo o corrige el pedido antes de confirmar."}
+              </p>
+              <div className="mt-4 flex justify-end">
+                <Button variant="outline" onClick={() => setConfirmacionPromo(false)}>Volver y corregir</Button>
+              </div>
+            </>
+          )}
+        </DialogoModal>
+      )}
       {salirPendiente && (
         <ConfirmDialog titulo="¿Salir sin guardar?" etiquetaConfirmar="Guardar ahora" etiquetaOcupado="Guardando…" ocupado={ocupado}
           onCancelar={() => setSalirPendiente(false)} onConfirmar={() => void guardarYSalir()}

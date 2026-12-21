@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import type { SessionContext } from "@/lib/auth/session";
 import { normalizarNombreCategoria, NOMBRE_CATEGORIA_MAX } from "@/lib/inventario-categorias";
+import { esIconoFamiliaValido, LARGO_MAX_ICONO_FAMILIA } from "@/lib/familias-icono";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { idFamiliaSchema } from "@/server/orders/familia-id";
 
@@ -11,7 +12,16 @@ const nombre = z.string().max(200).transform((entrada) => {
 }).refine(({ name, nameKey }) => Boolean(nameKey) && !/[\p{Cc}\p{Cs}]/u.test(name) && [...name].length <= NOMBRE_CATEGORIA_MAX, {
   message: "Escribe un nombre de familia de 1 a 60 caracteres",
 });
-export const crearFamiliaSchema = z.object({ name: nombre, parentId: idFamiliaSchema.nullable().optional() }).strict();
+
+/** 096 — clave de `CLAVES_ICONO`, un solo emoji completo o `null` (sin ícono). */
+export const iconoFamiliaSchema = z.string().max(LARGO_MAX_ICONO_FAMILIA)
+  .refine(esIconoFamiliaValido, { message: "El ícono debe ser una clave de la lista o un solo emoji" })
+  .nullable();
+
+export const crearFamiliaSchema = z.object({
+  name: nombre, parentId: idFamiliaSchema.nullable().optional(), icon: iconoFamiliaSchema.optional(),
+}).strict();
+// En PATCH, `icon` ausente se conserva y `icon: null` quita el ícono.
 export const editarFamiliaSchema = crearFamiliaSchema.partial().refine(
   (cambios) => Object.keys(cambios).length > 0, { message: "Indica al menos un campo a cambiar" },
 );

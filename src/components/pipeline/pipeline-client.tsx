@@ -35,6 +35,7 @@ import { PriorityBadge } from "./priority-picker";
 import { LeadDrawer } from "./lead-drawer";
 import { FiltrosPipeline as BarraFiltrosPipeline } from "./filtros-pipeline";
 import { NuevoTratoDialog } from "./nuevo-trato-dialog";
+import { Promociones } from "./promociones";
 
 export type BoardLead = {
   id: string;
@@ -54,9 +55,21 @@ export type BoardLead = {
   priority: PriorityValue | null;
 };
 
-export function PipelineClient() {
+type VistaPipeline = "pipeline" | "promociones";
+
+export function PipelineClient({
+  pedidos = false,
+  puedeAdministrarPromos = false,
+  currencyInicial,
+}: {
+  /** 094 — con PEDIDOS se ofrece la pestaña Promociones en Pipeline. */
+  pedidos?: boolean;
+  puedeAdministrarPromos?: boolean;
+  currencyInicial?: string;
+} = {}) {
+  const [vista, setVista] = useState<VistaPipeline>("pipeline");
   const [stages, setStages] = useState<StageDto[]>([]);
-  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
+  const [currency, setCurrency] = useState(currencyInicial ?? DEFAULT_CURRENCY);
   const [leads, setLeads] = useState<BoardLead[]>([]);
   const [activeLead, setActiveLead] = useState<BoardLead | null>(null);
   const [managing, setManaging] = useState(false);
@@ -100,6 +113,18 @@ export function PipelineClient() {
   useEffect(() => {
     void refetch();
   }, [refetch]);
+  // 094 — la pestaña Promociones vive en la URL (`?vista=promociones`), como Envíos en Pedidos.
+  useEffect(() => {
+    if (pedidos && new URLSearchParams(window.location.search).get("vista") === "promociones") setVista("promociones");
+  }, [pedidos]);
+  function cambiarVista(siguiente: VistaPipeline) {
+    if (siguiente === "promociones" && !pedidos) return;
+    setVista(siguiente);
+    const url = new URL(window.location.href);
+    if (siguiente === "promociones") url.searchParams.set("vista", "promociones");
+    else url.searchParams.delete("vista");
+    window.history.replaceState(window.history.state, "", url);
+  }
 
   function onDragStart(event: DragStartEvent) {
     const lead = leads.find((l) => l.id === event.active.id);
@@ -200,17 +225,41 @@ export function PipelineClient() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6 sm:py-4">
-        <h2 className="text-[17px] font-bold tracking-tight">Pipeline</h2>
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => setCreando(true)}>
-            <Plus className="h-4 w-4" /> Nuevo trato
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
-            <Settings2 className="h-4 w-4" /> Gestionar etapas
-          </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-[17px] font-bold tracking-tight">Pipeline</h2>
+          {pedidos && (
+            <div role="group" aria-label="Secciones de Pipeline" className="flex items-center gap-1">
+              <button type="button" aria-pressed={vista === "pipeline"} onClick={() => cambiarVista("pipeline")}
+                className={cn("h-9 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  vista === "pipeline" ? "bg-brand-tint text-brand-text" : "text-text-2 hover:bg-accent")}>
+                Tablero
+              </button>
+              <button type="button" aria-pressed={vista === "promociones"} onClick={() => cambiarVista("promociones")}
+                className={cn("h-9 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  vista === "promociones" ? "bg-brand-tint text-brand-text" : "text-text-2 hover:bg-accent")}>
+                Promociones
+              </button>
+            </div>
+          )}
         </div>
+        {vista === "pipeline" && (
+          <div className="flex items-center gap-2">
+            <Button size="sm" onClick={() => setCreando(true)}>
+              <Plus className="h-4 w-4" /> Nuevo trato
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
+              <Settings2 className="h-4 w-4" /> Gestionar etapas
+            </Button>
+          </div>
+        )}
       </header>
 
+      {vista === "promociones" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <Promociones currency={currency} puedeAdministrar={puedeAdministrarPromos} />
+        </div>
+      ) : (
+      <>
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 sm:px-6">
         <BarraFiltrosPipeline filtros={filtros} onCambio={setFiltros} />
       </div>
@@ -311,6 +360,8 @@ export function PipelineClient() {
             void moverLead(leadId, stageId, { reason, note });
           }}
         />
+      )}
+      </>
       )}
     </div>
   );

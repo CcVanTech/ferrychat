@@ -12,6 +12,8 @@ import { createInventoryItem } from "@/server/orders/service";
 import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
 import { FamiliaInvalidaError } from "@/server/orders/familias";
 import { idFamiliaSchema } from "@/server/orders/familia-id";
+import { getBranding } from "@/server/branding";
+import { promosPorArticulo } from "@/server/promos";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +28,22 @@ export const GET = withAuth(async (session) => {
     .leftJoin(cat, and(eq(cat.id, item.categoryId), eq(cat.organizationId, item.organizationId)))
     .where(scoped(item.organizationId, session.organizationId))
     .orderBy(asc(item.name));
-  // Se conservan todos los campos de la fila (080) y se añaden los de 081.
+  // 094 — columna informativa Promo: códigos activos/vigentes/con cupo que cubren cada artículo
+  // (no reserva cupo, no elige ni aplica ninguno, no cambia precios).
+  const { currency } = await getBranding(session.organizationId);
+  const promos = await promosPorArticulo(
+    session.organizationId,
+    rows.map(({ item: fila }) => ({ id: fila.id, familyId: fila.familyId })),
+    currency,
+    new Date(),
+  );
+  // Se conservan todos los campos de la fila (080) y se añaden los de 081 y 094.
   return Response.json({
     items: rows.map(({ item: fila, categoria }) => ({
       ...fila,
       category: categoria?.id ? categoria : null,
       imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),
+      promoCodes: promos.get(fila.id) ?? [],
     })),
   });
 });
