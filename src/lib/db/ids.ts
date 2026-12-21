@@ -59,8 +59,12 @@ const prefixes = {
   // 072 — reacciones a mensajes
   messageReaction: "rx",
   inventoryItem: "sku",
+  // 094 — códigos de descuento y sus canjes
+  promoCode: "prom",
+  promoRedemption: "pcan",
   // 081 — categorías del catálogo
   inventoryCategory: "icat",
+  inventoryFamily: "ifam",
   inventoryMovement: "imv",
   // 080 — respaldo del catálogo previo a una importación CSV
   inventoryImportBackup: "iib",

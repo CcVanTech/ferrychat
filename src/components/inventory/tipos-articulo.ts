@@ -7,6 +7,7 @@ export type Articulo = {
   restockDate?: string | null;
   /** 081 — categoría, vista previa y foto. */
   categoryId?: string | null;
+  familyId?: string | null;
   category?: { id: string; name: string; icon: string | null; active: boolean } | null;
   imageAssetId?: string | null;
   imageUrl?: string | null;
@@ -14,4 +15,6 @@ export type Articulo = {
   icon?: string | null;
   imageFit?: string | null;
   imageBg?: string | null;
+  /** 094 — códigos activos/vigentes con cupo que cubren el artículo (informativo; no aplica nada). */
+  promoCodes?: string[];
 };

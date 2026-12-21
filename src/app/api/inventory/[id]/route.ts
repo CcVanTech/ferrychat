@@ -5,6 +5,7 @@ import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventar
 import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { SkuDuplicadoError, deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
+import { FamiliaInvalidaError } from "@/server/orders/familias";
 
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
       organizationId: session.organizationId, itemId: id, patch: parsed.data,
     });
   } catch (error) {
+    if (error instanceof FamiliaInvalidaError) return apiError(422, "familia_invalida", error.message);
     if (error instanceof SkuDuplicadoError) return apiError(409, "sku_duplicado", "Ya existe otro artículo con ese SKU");
     // La categoría se borró entre la validación y el cambio: la FK es la defensa final.
     if (esFkDeCategoria(error)) return apiError(422, "categoria_invalida", "La categoría no existe");

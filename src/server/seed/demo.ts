@@ -2,6 +2,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
+import { bloquearFamilias } from "@/server/orders/familias";
 import { normalizeBranding, type Branding } from "@/lib/branding";
 import { DEFAULT_CURRENCY } from "@/lib/money";
 import { ivaDe } from "@/lib/pedidos";
@@ -67,6 +69,9 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
     .delete(schema.conversationNote)
     .where(eq(schema.conversationNote.organizationId, organizationId));
   await db.delete(schema.booking).where(eq(schema.booking.organizationId, organizationId));
+  // 094 — canjes primero y luego códigos (las selecciones caen por cascade).
+  await db.delete(schema.promoRedemption).where(eq(schema.promoRedemption.organizationId, organizationId));
+  await db.delete(schema.promoCode).where(eq(schema.promoCode.organizationId, organizationId));
   await db.delete(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, organizationId));
   await db.delete(schema.orderStatusEvent).where(eq(schema.orderStatusEvent.organizationId, organizationId));
   await db.delete(schema.customerOrderLine).where(eq(schema.customerOrderLine.organizationId, organizationId));
@@ -74,7 +79,11 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
   await db
     .delete(schema.inventoryImportBackup)
     .where(eq(schema.inventoryImportBackup.organizationId, organizationId));
-  await db.delete(schema.inventoryItem).where(eq(schema.inventoryItem.organizationId, organizationId));
+  await db.transaction(async (tx) => {
+    await bloquearFamilias(tx, organizationId);
+    await tx.delete(schema.inventoryItem).where(scoped(schema.inventoryItem.organizationId, organizationId));
+    await tx.delete(schema.inventoryFamily).where(scoped(schema.inventoryFamily.organizationId, organizationId));
+  });
   // `inventory_item.category_id` no tiene `on delete`: las categorías van
   // después de los artículos y son del seed (se recrean con su ícono).
   await db

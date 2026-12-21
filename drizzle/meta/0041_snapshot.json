@@ -1,5 +1,5 @@
 {
-  "id": "9ebb78ef-4805-4978-bcdf-ad6298c0853c",
+  "id": "fc7f1988-f3e9-4061-99ec-1feb6443a3a5",
   "prevId": "3e552d2d-1ad2-433e-a74a-ff11c9bf8288",
   "version": "7",
   "dialect": "postgresql",
@@ -2574,12 +2574,6 @@
           "notNull": true,
           "default": "'pendiente'"
         },
-        "payment_follow_up_date": {
-          "name": "payment_follow_up_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -3724,6 +3718,159 @@
       },
       "isRLSEnabled": false
     },
+    "public.inventory_family": {
+      "name": "inventory_family",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "inventory_family_org_id_uq": {
+          "name": "inventory_family_org_id_uq",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inventory_family_root_name_uq": {
+          "name": "inventory_family_root_name_uq",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"inventory_family\".\"parent_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inventory_family_child_name_uq": {
+          "name": "inventory_family_child_name_uq",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "parent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"inventory_family\".\"parent_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inventory_family_organization_id_organization_id_fk": {
+          "name": "inventory_family_organization_id_organization_id_fk",
+          "tableFrom": "inventory_family",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "inventory_family_parent_fk": {
+          "name": "inventory_family_parent_fk",
+          "tableFrom": "inventory_family",
+          "tableTo": "inventory_family",
+          "columnsFrom": [
+            "organization_id",
+            "parent_id"
+          ],
+          "columnsTo": [
+            "organization_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "inventory_family_not_own_parent": {
+          "name": "inventory_family_not_own_parent",
+          "value": "\"inventory_family\".\"parent_id\" <> \"inventory_family\".\"id\""
+        },
+        "inventory_family_name_length": {
+          "name": "inventory_family_name_length",
+          "value": "char_length(\"inventory_family\".\"name\") BETWEEN 1 AND 60 AND \"inventory_family\".\"name_key\" <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.inventory_import_backup": {
       "name": "inventory_import_backup",
       "schema": "",
@@ -3896,6 +4043,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "family_id": {
+          "name": "family_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "image_asset_id": {
           "name": "image_asset_id",
           "type": "text",
@@ -4012,6 +4165,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "inventory_item_org_family_idx": {
+          "name": "inventory_item_org_family_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "family_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4052,6 +4226,21 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "inventory_item_family_fk": {
+          "name": "inventory_item_family_fk",
+          "tableFrom": "inventory_item",
+          "tableTo": "inventory_family",
+          "columnsFrom": [
+            "organization_id",
+            "family_id"
+          ],
+          "columnsTo": [
+            "organization_id",
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },

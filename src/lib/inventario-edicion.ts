@@ -21,6 +21,7 @@ export type EstadoEdicion = {
   form: FormularioArticulo;
   /** Id de la categoría o `""` (sin categoría). */
   categoryId: string;
+  familyId: string;
   apariencia: AparienciaEdicion;
 };
 
@@ -28,7 +29,7 @@ export function estadoInicial(item: {
   name: string; sku: string;
   description?: string | null;
   priceMinor: number; taxRateBps: number | null; minimumStock: number;
-  categoryId?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
+  categoryId?: string | null; familyId?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 }): EstadoEdicion {
   return {
     name: item.name,
@@ -36,6 +37,7 @@ export function estadoInicial(item: {
     description: item.description ?? "",
     form: formularioDe(item),
     categoryId: item.categoryId ?? "",
+    familyId: item.familyId ?? "",
     apariencia: {
       icon: esClaveIcono(item.icon) ? item.icon : null,
       imageFit: ajusteSeguro(item.imageFit),
@@ -61,6 +63,7 @@ export function hayCambios(inicial: EstadoEdicion, actual: EstadoEdicion, conCat
     || inicial.description.trim() !== actual.description.trim()
     || datosCambiados(inicial.form, actual.form)
     || (conCategorias && inicial.categoryId !== actual.categoryId)
+    || inicial.familyId !== actual.familyId
     || aparienciaCambiada(inicial.apariencia, actual.apariencia);
 }
 
@@ -102,6 +105,7 @@ export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, c
     cuerpo.description = descripcion.data;
   }
   if (conCategorias && inicial.categoryId !== actual.categoryId) cuerpo.categoryId = actual.categoryId || null;
+  if (inicial.familyId !== actual.familyId) cuerpo.familyId = actual.familyId || null;
   if (inicial.apariencia.icon !== actual.apariencia.icon) cuerpo.icon = actual.apariencia.icon;
   if (inicial.apariencia.imageFit !== actual.apariencia.imageFit) cuerpo.imageFit = actual.apariencia.imageFit;
   if (inicial.apariencia.imageBg !== actual.apariencia.imageBg) cuerpo.imageBg = actual.apariencia.imageBg;
@@ -111,6 +115,7 @@ export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, c
 /** Qué mostrar (y junto a qué campo) cuando el servidor rechaza el guardado, por su código tipado. */
 export function errorDeServidor(codigo: string | null): { campo: CampoEdicion | null; mensaje: string } | null {
   switch (codigo) {
+    case "familia_invalida": return { campo: null, mensaje: "La familia ya no está disponible. Elige otra o deja el artículo sin familia." };
     case "sku_duplicado": return { campo: "sku", mensaje: "Ya existe otro artículo con ese SKU. Elige uno distinto." };
     case "icono_invalido": return { campo: null, mensaje: "Ese ícono no está en la lista. Elige otro." };
     case "ajuste_invalido": return { campo: null, mensaje: "El ajuste de la imagen no es válido." };

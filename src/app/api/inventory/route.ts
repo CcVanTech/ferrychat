@@ -10,6 +10,10 @@ import { MENSAJES_APARIENCIA_INVALIDA, aparienciaInvalida } from "@/lib/inventar
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { createInventoryItem } from "@/server/orders/service";
 import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
+import { FamiliaInvalidaError } from "@/server/orders/familias";
+import { idFamiliaSchema } from "@/server/orders/familia-id";
+import { getBranding } from "@/server/branding";
+import { promosPorArticulo } from "@/server/promos";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +28,22 @@ export const GET = withAuth(async (session) => {
     .leftJoin(cat, and(eq(cat.id, item.categoryId), eq(cat.organizationId, item.organizationId)))
     .where(scoped(item.organizationId, session.organizationId))
     .orderBy(asc(item.name));
-  // Se conservan todos los campos de la fila (080) y se añaden los de 081.
+  // 094 — columna informativa Promo: códigos activos/vigentes/con cupo que cubren cada artículo
+  // (no reserva cupo, no elige ni aplica ninguno, no cambia precios).
+  const { currency } = await getBranding(session.organizationId);
+  const promos = await promosPorArticulo(
+    session.organizationId,
+    rows.map(({ item: fila }) => ({ id: fila.id, familyId: fila.familyId })),
+    currency,
+    new Date(),
+  );
+  // Se conservan todos los campos de la fila (080) y se añaden los de 081 y 094.
   return Response.json({
     items: rows.map(({ item: fila, categoria }) => ({
       ...fila,
       category: categoria?.id ? categoria : null,
       imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),
+      promoCodes: promos.get(fila.id) ?? [],
     })),
   });
 });
@@ -44,6 +58,7 @@ const itemSchema = z.object({
   stock: z.number().int().min(0).max(2_000_000_000).default(0),
   minimumStock: z.number().int().min(0).max(2_000_000_000).default(0),
   categoryId: z.string().min(1).max(64).nullable().optional(),
+  familyId: idFamiliaSchema.nullable().optional(),
   // 081 (F3b) — apariencia opcional; la lista cerrada la valida `aparienciaInvalida`.
   icon: z.string().min(1).max(40).nullable().optional(),
   imageFit: z.string().min(1).max(20).optional(),
@@ -65,6 +80,7 @@ export const POST = withAuth(async (session, request: Request) => {
   try {
     item = await createInventoryItem({ ...parsed.data, organizationId: session.organizationId });
   } catch (error) {
+    if (error instanceof FamiliaInvalidaError) return apiError(422, "familia_invalida", error.message);
     // La categoría se borró entre la validación y el alta: la FK es la defensa final.
     if (esFkDeCategoria(error)) return apiError(422, "categoria_invalida", "La categoría no existe");
     throw error;

@@ -191,8 +191,12 @@ export async function eliminarCategoria(input: {
           if (!otra) return { status: "move_to_invalido" };
           destino = otra.id;
         }
+        const articulos = scoped(item.organizationId, input.organizationId, eq(item.categoryId, fila.id));
+        // Las reasignaciones de familias y categorías pueden tocar los mismos artículos.
+        await tx.select({ id: item.id }).from(item).where(articulos)
+          .orderBy(sql`${item.id} collate "C"`).for("no key update");
         const movidos = await tx.update(item).set({ categoryId: destino, updatedAt: new Date() })
-          .where(scoped(item.organizationId, input.organizationId, eq(item.categoryId, fila.id)))
+          .where(articulos)
           .returning({ id: item.id });
         moved = movidos.length;
       }

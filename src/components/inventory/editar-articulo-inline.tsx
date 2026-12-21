@@ -25,6 +25,8 @@ import {
   type CampoEdicion, type EstadoEdicion,
 } from "@/lib/inventario-edicion";
 import { fechaYHoraDePedido } from "@/lib/pedidos-fechas";
+import { SelectorFamilia } from "@/components/inventory/selector-familia";
+import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 
 /**
  * Datos del artículo en el cajón. `DatosArticulo` es la lectura (pestaña
@@ -105,10 +107,12 @@ export function EditarArticulo({
   onFotoCambio,
   onSucio,
   categorias = null,
+  familias = null,
   precioRef,
 }: {
   /** 081 — `null` si no se pudieron cargar: no se ofrece cambiar la categoría. */
   categorias?: readonly CategoriaDto[] | null;
+  familias?: IndiceFamilias | null;
   item: Articulo;
   currency: string;
   /** Tras guardar con éxito: el cajón se cierra y la pantalla recarga y avisa. */
@@ -122,6 +126,7 @@ export function EditarArticulo({
 }) {
   const inicial = estadoInicial(item);
   const [actual, setActual] = useState<EstadoEdicion>(inicial);
+  const [familiaTocada, tocarFamilia] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
   const [errores, setErrores] = useState<Partial<Record<CampoEdicion, string>>>({});
@@ -129,7 +134,8 @@ export function EditarArticulo({
   const [ampliada, setAmpliada] = useState(false);
   const skuRef = useRef<HTMLInputElement>(null);
   const conCategorias = Boolean(categorias);
-  const sucio = hayCambios(inicial, actual, conCategorias);
+  const borrador = familiaTocada ? actual : { ...actual, familyId: inicial.familyId };
+  const sucio = hayCambios(inicial, borrador, conCategorias);
   const ocupado = guardando || fase !== null;
   const { form } = actual;
 
@@ -148,6 +154,7 @@ export function EditarArticulo({
 
   function descartar() {
     setActual(inicial);
+    tocarFamilia(false);
     setMensaje("");
     setErrores({});
   }
@@ -155,7 +162,7 @@ export function EditarArticulo({
   async function guardar(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (ocupado) return;
-    const c = cuerpoDeCambios(inicial, actual, conCategorias);
+    const c = cuerpoDeCambios(inicial, borrador, conCategorias);
     if (!c.ok) {
       setMensaje("Revisa los datos marcados.");
       setErrores({ [c.campo]: c.mensaje });
@@ -265,6 +272,15 @@ export function EditarArticulo({
                 {opcionesCategoriaArticulo(categorias, item.categoryId ?? null).map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
               </Select>
             </Campo>
+          )}
+          {familias && (
+            <div className="col-span-2 min-w-0">
+              <Campo id="editar-familia" etiqueta="Familia">
+                <SelectorFamilia id="editar-familia" size="xs" indice={familias} value={borrador.familyId}
+                  disabled={ocupado} opciones={[{ valor: "", etiqueta: SIN_FAMILIA }]}
+                  onCambio={(familyId) => { tocarFamilia(familyId !== inicial.familyId); setActual((a) => ({ ...a, familyId })); limpiar(); }} />
+              </Campo>
+            </div>
           )}
         </div>
         <p className="text-[11px] text-text-3">

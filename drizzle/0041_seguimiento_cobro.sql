@@ -1,1 +1,0 @@
-ALTER TABLE "customer_order" ADD COLUMN "payment_follow_up_date" date;

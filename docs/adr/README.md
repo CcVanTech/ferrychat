@@ -12,3 +12,4 @@ continúa a partir de ellos (0003 en adelante) para no repetir números.
 | ADR | Estado | Título |
 |---|---|---|
 | [0003](0003-fotos-de-articulo-en-media-asset.md) | Propuesto | Las fotos de artículo viven en `media_asset` y el almacén de medios |
+| [0004](0004-arbol-de-familias.md) | Propuesto | Árbol de familias de inventario y mutaciones por organización |

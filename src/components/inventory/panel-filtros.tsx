@@ -5,6 +5,9 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SelectorFamilia } from "@/components/inventory/selector-familia";
+import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 import { cn } from "@/lib/utils";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import type { EstadoDeStock } from "@/lib/inventario";
@@ -13,6 +16,7 @@ import {
   ETIQUETA_DISPONIBILIDAD,
   ETIQUETA_ESTADO_ACTIVO,
   ETIQUETA_IVA,
+  FILTRO_SIN_FAMILIA,
   precioAplicable,
   validarPrecio,
   type ChipFiltro,
@@ -112,10 +116,11 @@ function CamposPrecio({
 export type CategoriaDeFiltro = { id: string; name: string; active: boolean };
 
 export function ContenidoFiltros({
-  filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null,
+  filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null, familias = null,
 }: {
   /** `null` = no se pudieron cargar: la sección «Categoría» no se muestra. */
   categorias?: readonly CategoriaDeFiltro[] | null;
+  familias?: IndiceFamilias | null;
   filtros: FiltrosInventario;
   conteos: ConteosInventario;
   moneda: string;
@@ -124,6 +129,7 @@ export function ContenidoFiltros({
   enHoja?: boolean;
 }) {
   const nombreEstado = useId();
+  const idFamilia = useId();
   const grupo = "min-w-0 border-0 p-0";
   return (
     <div className={cn("flex flex-col", enHoja ? "gap-5" : "gap-4")}>
@@ -162,6 +168,14 @@ export function ContenidoFiltros({
             </label>
           </div>
         </fieldset>
+      )}
+      {familias && (
+        <div className="min-w-0">
+          <Label htmlFor={idFamilia} className={LEYENDA}>Familia y descendientes</Label>
+          <SelectorFamilia id={idFamilia} indice={familias} value={filtros.familia}
+            onCambio={(familia) => onCambio({ ...filtros, familia })}
+            opciones={[{ valor: "", etiqueta: "Todas las familias" }, { valor: FILTRO_SIN_FAMILIA, etiqueta: SIN_FAMILIA }]} />
+        </div>
       )}
 
       <fieldset className={grupo}>

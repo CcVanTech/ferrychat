@@ -30,12 +30,14 @@ import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { BotonAgregarFoto } from "@/components/inventory/foto-articulo";
 import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/panel-filtros";
 import {
-  FILTROS_INICIALES, PARAMETRO_CATEGORIA, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
+  FILTRO_SIN_FAMILIA, FILTROS_INICIALES, PARAMETRO_CATEGORIA, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
   depurarCategorias, guardarPanelVisible, hayFiltros as hayFiltrosActivos, leerCategoriasDeUrl, leerPanelVisible,
   limpiarTodo, quitarChip, valorUrlDeCategorias,
   type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 import { Categorias, type EstadoCategorias } from "@/components/inventory/categorias";
+import { Organizacion } from "@/components/inventory/organizacion";
+import { indexarFamilias, type FamiliaDto } from "@/lib/familias";
 import { cargarCategoriasApi } from "@/components/inventory/acciones-categoria";
 import { MosaicoCategoria } from "@/components/inventory/selector-icono";
 import { nombreDeCategoria, type CategoriaDto } from "@/lib/inventario-categorias-ui";
@@ -81,7 +83,7 @@ function FechaReposicion({ fecha }: { fecha: string | null | undefined }) {
 
 const ivaDe = (item: Articulo) => precioConIva(item.priceMinor, item.taxRateBps);
 
-type Pestana = "articulos" | "movimientos" | "categorias";
+type Pestana = "articulos" | "movimientos" | "organizacion" | "categorias";
 
 export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
   const [items, setItems] = useState<Articulo[]>([]);
@@ -90,6 +92,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const [categorias, setCategorias] = useState<CategoriaDto[]>([]);
   const [sinCategoria, setSinCategoria] = useState(0);
   const [estadoCategorias, setEstadoCategorias] = useState<EstadoCategorias>("cargando");
+  const [familias, setFamilias] = useState<FamiliaDto[]>([]);
+  const [estadoFamilias, setEstadoFamilias] = useState<"cargando" | "ok" | "error">("cargando");
+  const versionFamilias = useRef(0);
   const [urlLista, setUrlLista] = useState(false);
   const [pestana, setPestana] = useState<Pestana>("articulos");
   // El enlace de Exportar de Movimientos depende de sus filtros; lo reporta su pestaña.
@@ -142,6 +147,16 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     setEstadoCategorias("ok");
   }, []);
 
+  const cargarFamilias = useCallback(async () => {
+    const version = ++versionFamilias.current;
+    const datos = await fetch("/api/inventory/families")
+      .then((r) => r.ok ? r.json() as Promise<{ families: FamiliaDto[] }> : null).catch(() => null);
+    if (version !== versionFamilias.current) return;
+    if (!datos) { setEstadoFamilias((actual) => actual === "ok" ? "ok" : "error"); return; }
+    setFamilias(datos.families);
+    setEstadoFamilias("ok");
+  }, []);
+
   const load = useCallback(async () => {
     const response = await fetch("/api/inventory").catch(() => null);
     if (!response?.ok) {
@@ -152,7 +167,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     setItems(data.items);
     setCargado(true);
     void cargarCategorias();
-  }, [cargarCategorias]);
+    void cargarFamilias();
+  }, [cargarCategorias, cargarFamilias]);
 
   useEffect(() => { void load(); }, [load]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
@@ -161,12 +177,12 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   useEffect(() => { setOrden(leerOrden()); setPanelVisible(leerPanelVisible()); }, []);
   // Las columnas elegidas son del navegador: llegan tras montar.
   useEffect(() => { setColumnasVis(leerColumnas()); }, []);
-  // La pestaña vive en la URL (`?vista=movimientos|categorias`) y se lee tras montar;
+  // La pestaña vive en la URL y se lee tras montar; el enlace anterior a categorías se conserva.
   // lo mismo el filtro de categoría (`?categoria=id,id,sin`).
   useEffect(() => {
     const params = new URL(window.location.href).searchParams;
     const vista = params.get("vista");
-    setPestana(vista === "movimientos" || vista === "categorias" ? vista : "articulos");
+    setPestana(vista === "movimientos" || vista === "categorias" || vista === "organizacion" ? vista : "articulos");
     const delUrl = leerCategoriasDeUrl(params.get(PARAMETRO_CATEGORIA));
     if (delUrl.categorias.length > 0 || delUrl.sinCategoria) setFiltros((f) => ({ ...f, ...delUrl }));
   }, []);
@@ -299,15 +315,24 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     setPanelVisible((v) => { guardarPanelVisible(!v); return !v; });
   }
 
+  const indiceFamilias = useMemo(() => indexarFamilias(familias), [familias]);
+  const familiasSelector = estadoFamilias === "ok" ? indiceFamilias : null;
+  const rama = useMemo(() => indiceFamilias.rama(filtros.familia), [indiceFamilias, filtros.familia]);
+  useEffect(() => {
+    if (estadoFamilias !== "ok") return;
+    setFiltros((f) => f.familia && f.familia !== FILTRO_SIN_FAMILIA && !indiceFamilias.porId.has(f.familia)
+      ? { ...f, familia: "" } : f);
+  }, [indiceFamilias, estadoFamilias]);
+
   // Lo filtrado ya viene en el orden elegido: Lista y Tarjetas no se agrupan por día
   // y la Tabla parte de él hasta que se ordene por una columna.
   const visibles = useMemo(
-    () => ordenarArticulos(aplicarFiltros(items, filtros, { ahora: new Date() }), orden),
-    [items, filtros, orden]
+    () => ordenarArticulos(aplicarFiltros(items, filtros, { ahora: new Date(), rama }), orden),
+    [items, filtros, orden, rama]
   );
-  const conteos = useMemo(() => contarFacetas(items, filtros, new Date()), [items, filtros]);
+  const conteos = useMemo(() => contarFacetas(items, filtros, new Date(), rama), [items, filtros, rama]);
   const formatearPrecio = (c: number) => formatMoneyCents(c, currency) ?? "";
-  const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id);
+  const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id, indiceFamilias.nombreRuta);
   // Con la carga fallida no hay sección «Categoría» en el panel.
   const categoriasFiltro = estadoCategorias === "ok" ? categorias : null;
   const categoriasSelector = estadoCategorias === "ok" ? categorias : null;
@@ -341,6 +366,20 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           {i.category.name}{!i.category.active && <span className="text-text-3">(inactiva)</span>}
         </span>
       ) : <span className="text-text-3">—</span>,
+    },
+    {
+      id: "promo", titulo: "Promo",
+      orden: (a, b) => compararTexto((a.promoCodes ?? []).join(","), (b.promoCodes ?? []).join(",")),
+      celda: (i) => {
+        const codes = i.promoCodes ?? [];
+        if (codes.length === 0) return <span className="text-text-3">—</span>;
+        return (
+          <span className="flex flex-wrap items-center gap-1"
+            title={codes.length > 1 ? "Varios códigos cubren este artículo; el pedido no aplica ninguno automáticamente" : "Código disponible; el pedido no lo aplica automáticamente"}>
+            {codes.map((code) => <Chip key={code} tono="info" className="font-mono">{code}</Chip>)}
+          </span>
+        );
+      },
     },
     { id: "existencia", titulo: "Existencia", alinear: "derecha", orden: (a, b) => compararNumero(a.stock, b.stock), celda: (i) => <span>{i.stock}</span> },
     { id: "minimo", titulo: "Mínimo", alinear: "derecha", orden: (a, b) => compararNumero(a.minimumStock, b.minimumStock), celda: (i) => <span className="text-text-2">{i.minimumStock}</span> },
@@ -396,6 +435,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
 
   const estadoSel = seleccionado ? estadoDeStock(seleccionado) : null;
   const intencionAtendida = useCallback(() => setIntencion(null), []);
+  const enOrganizacion = pestana === "organizacion" || pestana === "categorias";
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", selectedId && pestana === "articulos" && "lg:pr-[444px]")}>
@@ -406,8 +446,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           <p className="mt-0.5 text-[13px] text-text-3">
             {pestana === "articulos"
               ? "Catálogo, existencias y precios de tu negocio."
-              : pestana === "categorias"
-                ? "Ordena tu catálogo en categorías para filtrarlo más rápido."
+              : enOrganizacion
+                ? "Organiza el catálogo en ramas de familias y categorías planas."
                 : "Cada entrada, salida y ajuste de existencias, con su saldo resultante."}
           </p>
         </div>
@@ -418,7 +458,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               <Upload className="mr-1.5 h-4 w-4" /> Importar
             </Button>
           )}
-          {pestana !== "categorias" && (
+          {!enOrganizacion && (
             <EnlaceDescarga href={pestana === "articulos" ? "/api/inventory/export.csv" : hrefExportMovimientos}>
               <Download className="mr-1.5 h-4 w-4" /> Exportar
             </EnlaceDescarga>
@@ -436,32 +476,38 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       )}
       {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
       <div role="tablist" aria-label="Secciones de inventario" className="flex shrink-0 gap-1 border-b px-4 pt-2 sm:px-6">
-        {([["articulos", "Artículos"], ["categorias", "Categorías"], ["movimientos", "Movimientos"]] as const).map(([id, etiqueta]) => (
-          <button key={id} type="button" role="tab" aria-selected={pestana === id}
+        {([["articulos", "Artículos"], ["organizacion", "Organización"], ["movimientos", "Movimientos"]] as const).map(([id, etiqueta]) => {
+          const activa = id === "organizacion" ? enOrganizacion : pestana === id;
+          return <button key={id} type="button" role="tab" aria-selected={activa}
             onClick={() => elegirPestana(id)}
             className={cn(
               "-mb-px border-b-2 px-3 py-2 text-[13px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-              pestana === id ? "border-primary text-foreground" : "border-transparent text-text-3 hover:text-foreground"
+              activa ? "border-primary text-foreground" : "border-transparent text-text-3 hover:text-foreground"
             )}>
             {etiqueta}
-          </button>
-        ))}
+          </button>;
+        })}
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
         {pestana === "movimientos" ? <MovimientosGlobal onExportar={setHrefExportMovimientos} />
-          : pestana === "categorias" ? (
-            <Categorias categorias={categorias} sinCategoria={sinCategoria} estado={estadoCategorias}
-              puedeAdministrar={puedeAdministrar} onMensaje={setFeedback}
-              onRecargar={() => { void load(); }} />
+          : enOrganizacion ? (
+            <Organizacion vista={pestana} onVista={aplicarPestana} indice={indiceFamilias} estado={estadoFamilias}
+              puedeAdministrar={puedeAdministrar}
+              onRecargar={(aviso) => { if (aviso) setFeedback(aviso); void load(); }}
+              onFiltrar={(familia) => { setFiltros((f) => ({ ...f, familia })); aplicarPestana("articulos"); }}
+              categorias={<Categorias categorias={categorias} sinCategoria={sinCategoria} estado={estadoCategorias}
+                puedeAdministrar={puedeAdministrar} onMensaje={setFeedback} onRecargar={() => { void load(); }} />} />
           ) : <>
         {creating && (
-          <CrearArticuloDialog currency={currency} categorias={categoriasSelector} onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
+          <CrearArticuloDialog currency={currency} categorias={categoriasSelector} familias={familiasSelector}
+            onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}
         <div className="flex min-h-0 flex-1 gap-4">
         {panelVisible && (
           <PanelFiltros
             id="panel-filtros"
             categorias={categoriasFiltro}
+            familias={familiasSelector}
             filtros={filtros}
             conteos={conteos}
             moneda={currency}
@@ -635,6 +681,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         {hojaAbierta && (
           <HojaFiltros
             categorias={categoriasFiltro}
+            familias={familiasSelector}
             filtros={filtros}
             conteos={conteos}
             moneda={currency}
@@ -663,6 +710,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             key={seleccionado.id}
             item={seleccionado}
             categorias={categoriasSelector}
+            familias={familiasSelector}
             currency={currency}
             insignias={<>{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <Chip tono="neutral">Inactivo</Chip>}</>}
             intencion={intencion?.id === seleccionado.id ? intencion.tipo : null}
