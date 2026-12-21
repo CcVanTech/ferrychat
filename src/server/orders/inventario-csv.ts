@@ -1,4 +1,4 @@
-import { asc, desc, eq, gte, ilike, lt, or, type SQL } from "drizzle-orm";
+import { asc, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -111,6 +111,7 @@ export async function aplicarImportacion(input: {
   return getDb().transaction(async (tx) => {
     const filasActuales = await tx.select().from(schema.inventoryItem)
       .where(scoped(schema.inventoryItem.organizationId, input.organizationId))
+      .orderBy(sql`${schema.inventoryItem.id} collate "C"`)
       .for("update");
     const plan = planificarImportacion(lectura.filas, indexar(filasActuales), {
       actualizarExistentes: input.actualizarExistentes,

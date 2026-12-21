@@ -61,6 +61,7 @@ const prefixes = {
   inventoryItem: "sku",
   // 081 — categorías del catálogo
   inventoryCategory: "icat",
+  inventoryFamily: "ifam",
   inventoryMovement: "imv",
   // 080 — respaldo del catálogo previo a una importación CSV
   inventoryImportBackup: "iib",

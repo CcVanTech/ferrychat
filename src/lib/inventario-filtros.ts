@@ -21,10 +21,12 @@ import {
 } from "@/lib/filtro-fechas";
 import { parseMoneyToCents } from "@/lib/money";
 import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
+import { SIN_FAMILIA } from "@/lib/familias";
 
 export type EstadoActivo = "activos" | "inactivos" | "todos";
 export type FiltroIva = "con" | "sin";
-export type Faceta = "disponibilidad" | "estado" | "iva" | "precio" | "fecha" | "categoria" | "reposicion";
+export type Faceta = "disponibilidad" | "estado" | "iva" | "precio" | "fecha" | "categoria" | "reposicion" | "familia";
+export const FILTRO_SIN_FAMILIA = "sin";
 
 export type ArticuloFiltrable = {
   name: string;
@@ -38,6 +40,7 @@ export type ArticuloFiltrable = {
   restockDate?: string | null;
   /** 081 — categoría del artículo; ausente o `null` = sin categoría. */
   categoryId?: string | null;
+  familyId?: string | null;
 };
 
 export type FiltrosInventario = {
@@ -56,6 +59,8 @@ export type FiltrosInventario = {
   categorias: readonly string[];
   /** 081 — «Sin categoría» marcado. Se combina con `categorias` como «o». */
   sinCategoria: boolean;
+  /** ID de la rama, «sin», o vacío para todas. */
+  familia: string;
 };
 
 /**
@@ -73,6 +78,7 @@ export const FILTROS_INICIALES: FiltrosInventario = {
   fechaReposicion: null,
   categorias: [],
   sinCategoria: false,
+  familia: "",
 };
 
 export const ETIQUETA_SIN_CATEGORIA = "Sin categoría";
@@ -98,10 +104,14 @@ export function tieneIva(item: Pick<ArticuloFiltrable, "taxRateBps">): boolean {
   return item.taxRateBps !== null && item.taxRateBps > 0;
 }
 
-type Opciones = { ahora: Date; omitir?: Faceta };
+type Opciones = { ahora: Date; omitir?: Faceta; rama?: ReadonlySet<string> };
 
-function pasaFaceta(item: ArticuloFiltrable, f: FiltrosInventario, ahora: Date, faceta: Faceta): boolean {
+function pasaFaceta(item: ArticuloFiltrable, f: FiltrosInventario, ahora: Date, faceta: Faceta, rama?: ReadonlySet<string>): boolean {
   switch (faceta) {
+    case "familia":
+      if (!f.familia) return true;
+      if (f.familia === FILTRO_SIN_FAMILIA) return item.familyId == null;
+      return item.familyId != null && (item.familyId === f.familia || Boolean(rama?.has(item.familyId)));
     case "reposicion":
       return f.fechaReposicion === null || item.restockDate === f.fechaReposicion;
     case "disponibilidad":
@@ -127,13 +137,13 @@ function pasaFaceta(item: ArticuloFiltrable, f: FiltrosInventario, ahora: Date, 
   }
 }
 
-const FACETAS: readonly Faceta[] = ["disponibilidad", "estado", "iva", "precio", "fecha", "categoria", "reposicion"];
+const FACETAS: readonly Faceta[] = ["disponibilidad", "estado", "iva", "precio", "fecha", "categoria", "reposicion", "familia"];
 
 /** El texto siempre aplica; `omitir` deja fuera una faceta (para sus conteos). */
 export function aplicarFiltros<T extends ArticuloFiltrable>(
   items: readonly T[],
   f: FiltrosInventario,
-  { ahora, omitir }: Opciones
+  { ahora, omitir, rama }: Opciones
 ): T[] {
   const porTexto = filtrarListado(items, {
     texto: f.texto,
@@ -142,7 +152,7 @@ export function aplicarFiltros<T extends ArticuloFiltrable>(
     filtroDe: () => FILTRO_TODOS,
   });
   const activas = FACETAS.filter((faceta) => faceta !== omitir);
-  return porTexto.filter((i) => activas.every((faceta) => pasaFaceta(i, f, ahora, faceta)));
+  return porTexto.filter((i) => activas.every((faceta) => pasaFaceta(i, f, ahora, faceta, rama)));
 }
 
 export type ConteosInventario = {
@@ -157,24 +167,25 @@ export type ConteosInventario = {
 export function contarFacetas(
   items: readonly ArticuloFiltrable[],
   f: FiltrosInventario,
-  ahora: Date
+  ahora: Date,
+  rama?: ReadonlySet<string>,
 ): ConteosInventario {
   const disponibilidad: Record<EstadoDeStock, number> = { normal: 0, bajo: 0, agotado: 0 };
-  for (const i of aplicarFiltros(items, f, { ahora, omitir: "disponibilidad" })) {
+  for (const i of aplicarFiltros(items, f, { ahora, rama, omitir: "disponibilidad" })) {
     disponibilidad[estadoDeStock(i)] += 1;
   }
   const estado: Record<EstadoActivo, number> = { activos: 0, inactivos: 0, todos: 0 };
-  for (const i of aplicarFiltros(items, f, { ahora, omitir: "estado" })) {
+  for (const i of aplicarFiltros(items, f, { ahora, rama, omitir: "estado" })) {
     estado[i.active ? "activos" : "inactivos"] += 1;
     estado.todos += 1;
   }
   const iva: Record<FiltroIva, number> = { con: 0, sin: 0 };
-  for (const i of aplicarFiltros(items, f, { ahora, omitir: "iva" })) {
+  for (const i of aplicarFiltros(items, f, { ahora, rama, omitir: "iva" })) {
     iva[tieneIva(i) ? "con" : "sin"] += 1;
   }
   const categoria: Record<string, number> = {};
   let sinCategoria = 0;
-  for (const i of aplicarFiltros(items, f, { ahora, omitir: "categoria" })) {
+  for (const i of aplicarFiltros(items, f, { ahora, rama, omitir: "categoria" })) {
     if (i.categoryId) categoria[i.categoryId] = (categoria[i.categoryId] ?? 0) + 1;
     else sinCategoria += 1;
   }
@@ -196,9 +207,14 @@ export function chipsActivos(
   f: FiltrosInventario,
   formatearPrecio: (centavos: number) => string,
   /** 081 — nombre de una categoría por id; sin él el chip usa el id. */
-  nombreCategoria: (id: string) => string = (id) => id
+  nombreCategoria: (id: string) => string = (id) => id,
+  rutaFamilia: (id: string) => string = (id) => id,
 ): ChipFiltro[] {
   const chips: ChipFiltro[] = [];
+  if (f.familia) chips.push({
+    id: "familia",
+    etiqueta: `Familia: ${f.familia === FILTRO_SIN_FAMILIA ? SIN_FAMILIA : rutaFamilia(f.familia)}`,
+  });
   for (const id of f.categorias) chips.push({ id: `cat:${id}`, etiqueta: `Categoría: ${nombreCategoria(id)}` });
   if (f.sinCategoria) chips.push({ id: "cat:sin", etiqueta: `Categoría: ${ETIQUETA_SIN_CATEGORIA}` });
   for (const d of ORDEN_DISPONIBILIDAD) {
@@ -238,6 +254,8 @@ export function quitarChip(f: FiltrosInventario, id: string): FiltrosInventario 
     return { ...f, iva: f.iva.filter((v) => v !== id.slice(4)) };
   }
   switch (id) {
+    case "familia":
+      return { ...f, familia: "" };
     case "estado":
       return { ...f, estado: FILTROS_INICIALES.estado };
     case "precio":

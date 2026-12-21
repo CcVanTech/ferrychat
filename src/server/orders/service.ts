@@ -12,6 +12,7 @@ import { claveSku } from "@/lib/inventario-csv";
 import { DireccionGuardadaInvalidaError, DireccionRequeridaError, PedidoEnPruebaError } from "@/server/orders/errores";
 import { direccionParaCopiar, esDireccionBorrada } from "@/server/orders/entrega";
 import { totalAbonado } from "@/server/orders/pagos";
+import { bloquearFamilias, validarAsignacionFamilia } from "@/server/orders/familias";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -538,7 +539,7 @@ export class SkuDuplicadoError extends Error {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { name, sku, description, priceMinor, taxRateBps, minimumStock, active, categoryId, icon, imageFit, imageBg } = input.patch;
+  const { name, sku, description, priceMinor, taxRateBps, minimumStock, active, categoryId, familyId, icon, imageFit, imageBg } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const cambios = {
@@ -553,28 +554,35 @@ export async function updateInventoryItem(input: {
     ...(minimumStock !== undefined && { minimumStock }),
     ...(active !== undefined && { active }),
     ...(categoryId !== undefined && { categoryId }),
+    ...(familyId !== undefined && { familyId }),
     updatedAt: new Date(),
   };
   const donde = scoped(
     schema.inventoryItem.organizationId, input.organizationId,
     eq(schema.inventoryItem.id, input.itemId)
   );
-  if (sku === undefined) {
+  if (sku === undefined && familyId === undefined) {
     const [item] = await getDb().update(schema.inventoryItem).set(cambios).where(donde).returning();
     return item ?? null;
   }
   try {
     return await getDb().transaction(async (tx) => {
+      if (familyId !== undefined) {
+        await bloquearFamilias(tx, input.organizationId);
+        await validarAsignacionFamilia(tx, input.organizationId, familyId);
+      }
       // La importación CSV compara el SKU sin mayúsculas ni espacios repetidos (`claveSku`): se
       // rechaza lo que ahí chocaría con otro artículo, no solo la igualdad exacta del índice.
-      const [choque] = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
-        schema.inventoryItem.organizationId, input.organizationId,
-        and(
-          ne(schema.inventoryItem.id, input.itemId),
-          sql`lower(regexp_replace(btrim(${schema.inventoryItem.sku}), '\\s+', ' ', 'g')) = ${claveSku(sku)}`
-        )
-      )).limit(1);
-      if (choque) throw new SkuDuplicadoError();
+      if (sku !== undefined) {
+        const [choque] = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
+          schema.inventoryItem.organizationId, input.organizationId,
+          and(
+            ne(schema.inventoryItem.id, input.itemId),
+            sql`lower(regexp_replace(btrim(${schema.inventoryItem.sku}), '\\s+', ' ', 'g')) = ${claveSku(sku)}`
+          )
+        )).limit(1);
+        if (choque) throw new SkuDuplicadoError();
+      }
       const [item] = await tx.update(schema.inventoryItem).set(cambios).where(donde).returning();
       return item ?? null;
     });
@@ -604,6 +612,7 @@ export async function deleteInventoryItem(input: {
   try {
     let fotoABorrar = null as string | null;
     const resultado = await getDb().transaction(async (tx): Promise<BorrarArticuloResultado> => {
+      await bloquearFamilias(tx, input.organizationId);
       const [item] = await tx.select({ id: schema.inventoryItem.id, imageAssetId: schema.inventoryItem.imageAssetId }).from(schema.inventoryItem).where(scoped(
         schema.inventoryItem.organizationId, input.organizationId,
         eq(schema.inventoryItem.id, input.itemId)
@@ -644,21 +653,27 @@ export async function createInventoryItem(input: {
   priceMinor: number; taxRateBps: number | null; stock: number; minimumStock: number;
   description?: string | null;
   categoryId?: string | null;
+  familyId?: string | null;
   /** 081 (F3b) — apariencia opcional; sin ella valen los predeterminados de la base. */
   icon?: string | null;
   imageFit?: string;
   imageBg?: string;
-}): Promise<{ id: string; description: string | null } | null> {
+}): Promise<{ id: string; description: string | null; familyId: string | null } | null> {
   if (aparienciaInvalida(input)) throw new Error("apariencia_invalida");
   const id = newId("inventoryItem");
   const db = getDb();
   const result = await db.transaction(async (tx) => {
+    if (input.familyId != null) {
+      await bloquearFamilias(tx, input.organizationId);
+      await validarAsignacionFamilia(tx, input.organizationId, input.familyId);
+    }
     const [item] = await tx.insert(schema.inventoryItem).values({
       id, ...input,
     }).onConflictDoNothing({
       target: [schema.inventoryItem.organizationId, schema.inventoryItem.sku],
     }).returning({
       id: schema.inventoryItem.id, stock: schema.inventoryItem.stock, description: schema.inventoryItem.description,
+      familyId: schema.inventoryItem.familyId,
     });
     if (!item) return null;
     if (item.stock > 0) {
@@ -669,7 +684,7 @@ export async function createInventoryItem(input: {
         idempotencyKey: `initial:${id}`, actorUserId: null,
       });
     }
-    return { id: item.id, description: item.description };
+    return { id: item.id, description: item.description, familyId: item.familyId };
   });
   return result;
 }

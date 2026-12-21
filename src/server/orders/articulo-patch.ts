@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
+import { idFamiliaSchema } from "@/server/orders/familia-id";
 
 /**
  * Campos de un artículo que se editan después del alta. El SKU entra desde 081 F3c
@@ -30,6 +31,7 @@ export const articuloPatchSchema = z.object({
   active: z.boolean().optional(),
   /** 081 — categoría del artículo; `null` la quita. Cualquier miembro puede asignarla. */
   categoryId: z.string().min(1).max(64).nullable().optional(),
+  familyId: idFamiliaSchema.nullable().optional(),
   /**
    * 081 (F3b) — apariencia. Llegan como texto y la lista cerrada la valida
    * `aparienciaInvalida` (422 `icono_invalido` | `ajuste_invalido` | `fondo_invalido`);

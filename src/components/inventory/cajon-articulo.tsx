@@ -8,6 +8,7 @@ import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { TrazabilidadArticulo } from "@/components/inventory/movimientos";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
+import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 
 /**
  * 081 (F3b) — Contenido del cajón de un artículo, en pestañas bajo el
@@ -27,10 +28,11 @@ import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
 type IdPestana = "resumen" | "editar" | "historial";
 
 export function CajonArticulo({
-  item, categorias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
+  item, categorias, familias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
+  familias: IndiceFamilias | null;
   currency: string;
   /** Estado de existencias (y «Inactivo») para la cabecera del Resumen. */
   insignias?: ReactNode;
@@ -86,6 +88,12 @@ export function CajonArticulo({
                 </div>
               </div>
               <DatosArticulo item={item} currency={currency} />
+              <dl className="text-sm">
+                <dt className="kicker">Familia</dt>
+                <dd className="mt-0.5 break-words text-text-2">
+                  {!item.familyId ? SIN_FAMILIA : familias?.nombreRuta(item.familyId) || "Ruta no disponible"}
+                </dd>
+              </dl>
               <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={onCambio} />
             </div>
           ),
@@ -99,6 +107,7 @@ export function CajonArticulo({
             <EditarArticulo
               item={item}
               categorias={categorias}
+              familias={familias}
               currency={currency}
               precioRef={precioRef}
               onFotoCambio={() => { void onCambio(); }}

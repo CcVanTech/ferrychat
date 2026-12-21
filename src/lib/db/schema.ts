@@ -2,6 +2,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -1736,6 +1737,30 @@ export const inventoryCategory = pgTable(
   ]
 );
 
+/** 093 — Árbol del catálogo, independiente de las categorías planas. */
+export const inventoryFamily = pgTable(
+  "inventory_family",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+  },
+  (t) => [
+    uniqueIndex("inventory_family_org_id_uq").on(t.organizationId, t.id),
+    uniqueIndex("inventory_family_root_name_uq").on(t.organizationId, t.nameKey).where(sql`${t.parentId} IS NULL`),
+    uniqueIndex("inventory_family_child_name_uq").on(t.organizationId, t.parentId, t.nameKey).where(sql`${t.parentId} IS NOT NULL`),
+    foreignKey({
+      name: "inventory_family_parent_fk",
+      columns: [t.organizationId, t.parentId],
+      foreignColumns: [t.organizationId, t.id],
+    }),
+    check("inventory_family_not_own_parent", sql`${t.parentId} <> ${t.id}`),
+    check("inventory_family_name_length", sql`char_length(${t.name}) BETWEEN 1 AND 60 AND ${t.nameKey} <> ''`),
+  ],
+);
+
 /** 080 — Catálogo y pedidos manuales. Cantidad discreta; dinero en unidades menores. */
 export const inventoryItem = pgTable(
   "inventory_item",
@@ -1753,6 +1778,7 @@ export const inventoryItem = pgTable(
     active: boolean("active").notNull().default(true),
     /** 081 — NO ACTION a propósito: borrar una categoría con artículos exige reasignar (ver data-model). */
     categoryId: text("category_id").references(() => inventoryCategory.id),
+    familyId: text("family_id"),
     /** 081 — foto del artículo en `media_asset`; borrar el asset deja el artículo sin foto. */
     imageAssetId: text("image_asset_id").references(() => mediaAsset.id, { onDelete: "set null" }),
     /**
@@ -1775,6 +1801,12 @@ export const inventoryItem = pgTable(
     uniqueIndex("inventory_item_org_sku_uq").on(t.organizationId, t.sku),
     index("inventory_item_org_stock_idx").on(t.organizationId, t.stock),
     index("inventory_item_org_category_idx").on(t.organizationId, t.categoryId),
+    index("inventory_item_org_family_idx").on(t.organizationId, t.familyId),
+    foreignKey({
+      name: "inventory_item_family_fk",
+      columns: [t.organizationId, t.familyId],
+      foreignColumns: [inventoryFamily.organizationId, inventoryFamily.id],
+    }),
     check("inventory_item_price_nonnegative", sql`${t.priceMinor} >= 0`),
     check("inventory_item_tax_range", sql`${t.taxRateBps} IS NULL OR (${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000)`),
     check("inventory_item_stock_nonnegative", sql`${t.stock} >= 0`),
