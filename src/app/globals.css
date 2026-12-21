@@ -532,3 +532,27 @@
     height: calc(100dvh / var(--escala));
   }
 }
+
+/*
+  092 — Rejilla de tarjetas de Envíos: una columna cuando el panel es angosto
+  (móvil incluido) y varias en cuanto caben, con tarjetas de 320 a 440 px.
+  `align-items: stretch` iguala la altura de las tarjetas de una misma fila en
+  escritorio; en una sola columna cada tarjeta conserva su altura natural.
+*/
+.envios-lista { container: envios-lista / inline-size; }
+.envios-grupo {
+  display: grid;
+  grid-template-columns: repeat(var(--columnas-envios, 1), minmax(min(100%, 320px), 440px));
+  justify-content: start;
+  align-items: stretch;
+  gap: 6px 10px;
+}
+@container envios-lista (min-width: 650px) {
+  .envios-grupo--2 { --columnas-envios: 2; }
+}
+@container envios-lista (min-width: 980px) {
+  .envios-grupo--3 { --columnas-envios: 3; }
+}
+@container envios-lista (min-width: 1310px) {
+  .envios-grupo--4 { --columnas-envios: 4; }
+}

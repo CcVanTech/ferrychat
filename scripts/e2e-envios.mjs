@@ -56,44 +56,76 @@ async function imprimir(page, nombre, { paginas, incluye = [], excluye = [] }) {
   }
 }
 
-async function visitarFocoMovil(ctx, a1, b1) {
-  const movil = await ctx.newPage();
-  await movil.setViewportSize({ width: 390, height: 844 });
-  try {
-    await movil.goto(`${base}/orders?vista=envios`);
-    await cerrarAvisoEsperando(movil);
-    const panel = movil.getByRole("tabpanel", { name: "Envíos" });
-    const casillas = panel.getByRole("checkbox", { name: /^Elegir PED-/ });
-    await panel.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).check();
-    await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
-    assert.equal(await movil.evaluate(() => innerWidth), 390);
-    const pasos = (await casillas.count()) * 8;
-    const ultimaAccion = panel.getByRole("listitem").last().getByRole("button", { name: /^(Marcar En camino|Volver a Pendiente):/ });
-    for (const [tecla, origen] of [["Tab", casillas.first()], ["Shift+Tab", ultimaAccion]]) {
-      await origen.focus();
-      const visitadas = new Set();
-      for (let i = 0; i < pasos; i++) {
-        await movil.keyboard.press(tecla);
-        const foco = await movil.evaluate(() => {
-          const el = document.activeElement;
-          if (!el?.closest("li")) return null;
-          const r = el.getBoundingClientRect();
-          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-          const accion = el.getAttribute("aria-label");
-          return { accion, visible: el.contains(hit), anillo: el.matches(":focus-visible") };
-        });
-        if (!foco) break;
-        assert.ok(foco.visible, `${tecla}: control cubierto (${foco.accion})`);
-        if (foco.accion?.startsWith("Abrir ")) {
-          assert.ok(foco.anillo, `${tecla}: ${foco.accion} sin indicador de foco`);
-          visitadas.add(foco.accion.split(",")[0]);
+async function visitarFocoMovil(ctx, ids) {
+  for (const [ancho, alto] of [[390, 844], [360, 800]]) {
+    const movil = await ctx.newPage();
+    await movil.setViewportSize({ width: ancho, height: alto });
+    try {
+      await movil.goto(`${base}/orders?vista=envios`);
+      await cerrarAvisoEsperando(movil);
+      const panel = movil.getByRole("tabpanel", { name: "Envíos" });
+      const casillas = panel.getByRole("checkbox", { name: /^Elegir PED-/ });
+      const primera = ids[0];
+      await panel.getByRole("checkbox", { name: `Elegir ${folio(primera)}` }).check();
+      await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
+      assert.equal(await movil.evaluate(() => innerWidth), ancho);
+      const botonMas = panel.getByRole("button", { name: "Más acciones", exact: true });
+      await botonMas.click();
+      await panel.getByRole("button", { name: "Marcar En camino", exact: true }).waitFor();
+      const geometria = await panel.evaluate((el) => {
+        const [barra, lista] = [...el.children];
+        const rb = barra.getBoundingClientRect();
+        const rl = lista.getBoundingClientRect();
+        return {
+          barraBottom: rb.bottom, listaTop: rl.top,
+          docScrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+          listaScrollW: lista.scrollWidth, listaClientW: lista.clientWidth,
+        };
+      });
+      assert.ok(geometria.barraBottom <= geometria.listaTop + 1, `${ancho}: la barra no invade la lista`);
+      assert.equal(geometria.docScrollW, geometria.clientW, `${ancho}: sin scroll horizontal`);
+      assert.ok(geometria.listaScrollW <= geometria.listaClientW + 1, `${ancho}: la lista no desborda en horizontal`);
+      // Deseleccionar el último con el foco en los controles cierra «Más acciones» y devuelve el foco a la casilla.
+      await botonMas.focus();
+      await panel.getByRole("checkbox", { name: `Elegir ${folio(primera)}` }).evaluate((el) => el.click());
+      await panel.getByText("Ningún pedido elegido", { exact: true }).waitFor();
+      assert.equal(await botonMas.getAttribute("aria-expanded"), "false", `${ancho}: Más acciones se cierra`);
+      assert.equal(await movil.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+        "Seleccionar todos los envíos", `${ancho}: el foco vuelve a la casilla`);
+      await panel.getByRole("checkbox", { name: `Elegir ${folio(primera)}` }).check();
+      await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
+      const pasos = (await casillas.count()) * 3 + 3;
+      const ultimaAccion = panel.getByRole("listitem").last().locator('button, input[type="checkbox"]').last();
+      for (const [tecla, origen] of [["Tab", botonMas], ["Shift+Tab", ultimaAccion]]) {
+        await origen.focus();
+        const visitadas = new Set();
+        for (let i = 0; i < pasos; i++) {
+          await movil.keyboard.press(tecla);
+          const foco = await movil.evaluate(() => {
+            const el = document.activeElement;
+            if (!el?.closest("li")) return null;
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return { accion: el.getAttribute("aria-label"), visible: el.contains(hit), anillo: el.matches(":focus-visible") };
+          });
+          if (!foco) break;
+          assert.ok(foco.visible, `${ancho} ${tecla}: control cubierto (${foco.accion})`);
+          if (foco.accion?.startsWith("Abrir ")) {
+            assert.ok(foco.anillo, `${ancho} ${tecla}: ${foco.accion} sin indicador de foco`);
+            visitadas.add(foco.accion.split(",")[0]);
+          }
+          if (foco.accion?.startsWith("Ver dirección completa y referencia")) {
+            assert.ok(foco.anillo, `${ancho} ${tecla}: ${foco.accion} sin indicador de foco`);
+          }
+        }
+        for (const id of ids) {
+          assert.ok(visitadas.has(`Abrir ${folio(id)}`), `${ancho} ${tecla}: pasó por ${folio(id)}; vio ${[...visitadas]}`);
         }
       }
-      for (const id of [a1, b1]) assert.ok(visitadas.has(`Abrir ${folio(id)}`), `${tecla}: pasó por ${folio(id)}`);
+      if (capturas) await movil.screenshot({ path: join(capturas, `envios-foco-${ancho}.png`) });
+    } finally {
+      await movil.close();
     }
-    if (capturas) await movil.screenshot({ path: join(capturas, "envios-foco-390.png") });
-  } finally {
-    await movil.close();
   }
 }
 
@@ -139,7 +171,9 @@ try {
   const dirA = `Av. 9 de Octubre 123\nGuayaquil ${run}`;
   // Dos pedidos de Ana (varios por cliente) y uno de Beto, a domicilio; uno de retiro; un borrador a domicilio.
   const notaPrivada = "INTERNA-QA: revisión financiera; cobrar al entregar USD 23.45.";
+  const dirLargaTarjeta = `Conjunto Mirador del Estero, avenida del Puerto 245, torre norte, piso 12, departamento 1204, Guayaquil ${run}. Ingresar por la puerta de visitas frente al parque; dejar el paquete en recepción del bloque B y avisar al conserje.`;
   const a1 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: dirA, deliveryDate: manana, note: notaPrivada });
+  const a3 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: dirLargaTarjeta, deliveryDate: manana });
   const a2 = await crear(ana, { deliveryType: "domicilio", deliveryAddress: `Calle 10 y la 5ta ${run}`, deliveryDate: pasado });
   const b1 = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Km 4 vía a la costa ${run}` });
   const retiro = await crear(beto, { deliveryType: "retiro" });
@@ -167,7 +201,7 @@ try {
   const panel = page.getByRole("tabpanel", { name: "Envíos" });
   await panel.getByRole("list").first().waitFor();
   const fila = (id) => panel.getByRole("listitem").filter({ hasText: folio(id) });
-  for (const id of [a1, a2, b1]) await fila(id).waitFor();
+  for (const id of [a1, a2, a3, b1]) await fila(id).waitFor();
   assert.equal(await fila(retiro).count(), 0, "un pedido de retiro no aparece en Envíos");
   assert.equal(await fila(borrador).count(), 0, "un borrador no aparece en Envíos");
   const titulos = await panel.getByRole("heading", { level: 2 }).allInnerTexts();
@@ -175,34 +209,144 @@ try {
   assert.ok(titulos.some((t) => /^Sin fecha/i.test(t)), `grupo Sin fecha en ${titulos}`);
   assert.ok(/^Sin fecha/i.test(titulos.at(-1)), "«Sin fecha» va al final");
   assert.match(await fila(a1).innerText(), new RegExp(`Ana Envíos ${run}[\\s\\S]*Guayaquil ${run}`));
-  assert.match(await fila(a1).innerText(), /Pendiente/);
-  assert.match(await fila(a1).innerText(), /Pendiente de pago|Pendiente/i, "chip de pago informativo");
+  // Estados rotulados: «Pedido / Cobro / Envío» (ya no hay dos «Pendiente» sueltos).
+  assert.match(await fila(a1).innerText(), /Pedido\s+Confirmado\s+Cobro\s+Pendiente\s+Envío\s+Pendiente/, "estados rotulados");
+  assert.match(await fila(a1).innerText(), /Saldo\s+USD\s+10\.00/);
+  assert.match(await fila(a1).innerText(), /Despacho: .*toma la fecha de entrega/);
+  assert.equal(await fila(a1).locator('input[type="date"]').count(), 0, "la tarjeta ya no edita el día inline");
   assert.doesNotMatch(await panel.innerText(), /cobrar/i, "Envíos no dice «cobrar»");
+
+  // ── Tarjeta: casilla arriba a la derecha (44×44), sin columna vacía a la izquierda ──
+  const geomCabecera = await fila(a1).evaluate((li) => {
+    const abrir = li.querySelector('button[aria-label^="Abrir "]');
+    const casilla = li.querySelector('input[type="checkbox"]').closest("label");
+    const rl = li.getBoundingClientRect(); const rf = abrir.getBoundingClientRect(); const rc = casilla.getBoundingClientRect();
+    return {
+      izquierda: Math.round(rf.left - rl.left), derecha: Math.round(rl.right - rc.right), arriba: Math.round(rc.top - rl.top),
+      ancho: Math.round(rc.width), alto: Math.round(rc.height),
+    };
+  });
+  assert.ok(geomCabecera.izquierda <= 20, `sin columna vacía a la izquierda (${geomCabecera.izquierda}px)`);
+  assert.ok(geomCabecera.derecha <= 20 && geomCabecera.arriba <= 20, `casilla en la esquina superior derecha: ${JSON.stringify(geomCabecera)}`);
+  assert.ok(geomCabecera.ancho >= 44 && geomCabecera.alto >= 44, `hitbox de la casilla ≥44×44: ${JSON.stringify(geomCabecera)}`);
+
+  // ── Alturas iguales en la cuadrícula de escritorio; dirección recortada a 2 líneas ──
+  const alturas = await panel.locator("li").evaluateAll((lis) => lis.map((li) => {
+    const r = li.getBoundingClientRect();
+    return { top: Math.round(r.top), alto: Math.round(r.height), folio: li.querySelector("strong")?.textContent ?? "" };
+  }));
+  const porFila = new Map();
+  for (const a of alturas) {
+    const clave = [...porFila.keys()].find((t) => Math.abs(t - a.top) <= 1) ?? a.top;
+    porFila.set(clave, [...(porFila.get(clave) ?? []), a]);
+  }
+  const filasMulti = [...porFila.values()].filter((f) => f.length >= 2);
+  assert.ok(filasMulti.length >= 1, "hay al menos una fila con varias tarjetas");
+  for (const f of filasMulti) {
+    const altos = new Set(f.map((x) => x.alto));
+    assert.equal(altos.size, 1, `tarjetas de una fila con la misma altura: ${JSON.stringify(f)}`);
+  }
+  const altoA1 = await fila(a1).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const altoA3 = await fila(a3).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  assert.equal(altoA1, altoA3, "la dirección larga no estira la tarjeta");
+  const direccionRecortada = await fila(a3).locator('span.line-clamp-2').evaluate((el) => {
+    const c = getComputedStyle(el); const r = el.getBoundingClientRect();
+    return { clamp: c.webkitLineClamp, alto: Math.round(r.height), desborda: el.scrollHeight > el.clientHeight };
+  });
+  assert.equal(direccionRecortada.clamp, "2", "dirección con line-clamp de 2 líneas");
+  assert.ok(direccionRecortada.alto <= 40, `dirección ocupa como máximo 2 líneas (${direccionRecortada.alto}px)`);
+  assert.ok(direccionRecortada.desborda, "el texto largo queda recortado");
+  const accionDireccion = fila(a3).getByRole("button", { name: /^Ver dirección completa y referencia/ });
+  await accionDireccion.click();
+  const cajonDireccion = page.getByRole("dialog", { name: "Pedido", exact: true });
+  await cajonDireccion.getByText(new RegExp(`avisar al conserje`)).waitFor();
+  assert.equal(await fila(a3).evaluate((el) => Math.round(el.getBoundingClientRect().height)), altoA3, "abrir el detalle no estira la tarjeta");
+  await page.keyboard.press("Escape");
+  await cajonDireccion.waitFor({ state: "detached" });
+  assert.ok(await accionDireccion.evaluate((el) => el === document.activeElement), "al cerrar vuelve el foco a la acción");
+  // Dejar que termine la transición de padding del cajón antes de medir posiciones.
+  await page.waitForTimeout(300);
   if (capturas) await page.screenshot({ path: join(capturas, "envios-1440-claro.png") });
 
-  // ── Marcar En camino sin tocar el estado del pedido ──
-  await panel.getByRole("button", { name: `Marcar En camino: ${folio(a1)}` }).click();
-  await fila(a1).getByText("En camino", { exact: true }).waitFor();
+  // ── Barra: Imprimir y Más acciones siempre visibles, nativos deshabilitados con 0 y sin saltos ──
+  const botonImprimir = panel.getByRole("button", { name: /^Imprimir etiquetas:/ });
+  const botonMas = panel.getByRole("button", { name: "Más acciones", exact: true });
+  const rectDe = (loc) => loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+  });
+  const mismoRect = (a, b, texto) => {
+    for (const k of ["x", "y", "w", "h"]) assert.ok(Math.abs(a[k] - b[k]) <= 0.5, `${texto}: ${k} ${a[k]} → ${b[k]}`);
+  };
+  const badge = panel.locator("[data-forma]");
+  assert.equal(await badge.getAttribute("aria-hidden"), "true", "el badge es aria-hidden");
+  assert.equal(await botonImprimir.isDisabled(), true, "Imprimir deshabilitado con 0");
+  assert.equal(await botonMas.isDisabled(), true, "Más acciones deshabilitado con 0");
+  assert.equal(await botonImprimir.getAttribute("aria-label"), "Imprimir etiquetas: ningún pedido seleccionado");
+  assert.equal(await botonMas.getAttribute("aria-expanded"), "false");
+  const rectImprimir0 = await rectDe(botonImprimir);
+  const rectMas0 = await rectDe(botonMas);
+  const anchoBadge0 = (await badge.boundingBox()).width;
+  assert.equal(await badge.innerText(), "0");
+  await page.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).check();
+  await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
+  assert.equal(await botonImprimir.isDisabled(), false, "Imprimir habilitado con 1");
+  assert.equal(await botonMas.isDisabled(), false, "Más acciones habilitado con 1");
+  assert.equal(await botonImprimir.getAttribute("aria-label"), "Imprimir etiquetas: 1 pedido seleccionado");
+  assert.equal(await badge.innerText(), "1");
+  assert.equal((await badge.boundingBox()).width, anchoBadge0, "el badge reserva el mismo espacio con 0 y con 1");
+  mismoRect(await rectDe(botonImprimir), rectImprimir0, "Imprimir no salta al seleccionar");
+  mismoRect(await rectDe(botonMas), rectMas0, "Más acciones no salta al seleccionar");
+  // Deseleccionar el último con el foco en la barra: se cierra «Más acciones» y el foco va a la casilla.
+  await botonMas.click();
+  await panel.getByRole("button", { name: "Marcar En camino", exact: true }).waitFor();
+  await botonMas.focus();
+  await page.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).evaluate((el) => el.click());
+  await panel.getByText("Ningún pedido elegido", { exact: true }).waitFor();
+  assert.equal(await botonMas.getAttribute("aria-expanded"), "false", "al vaciar la selección se cierra Más acciones");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Seleccionar todos los envíos", "el foco vuelve a la casilla");
+  mismoRect(await rectDe(botonImprimir), rectImprimir0, "Imprimir vuelve al mismo sitio con 0");
+  mismoRect(await rectDe(botonMas), rectMas0, "Más acciones vuelve al mismo sitio con 0");
+
+  // ── Marcar En camino sin tocar el estado del pedido (desde Más acciones) ──
+  await page.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).check();
+  await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
+  await botonMas.click();
+  await panel.getByRole("button", { name: "Marcar En camino", exact: true }).click();
+  await panel.getByRole("status").filter({ hasText: "1 pedido marcado En camino." }).waitFor();
+  await fila(a1).locator('[data-campo="envio"] dd').getByText("En camino", { exact: true }).waitFor();
   assert.equal(await estadoDe(a1), "confirmado", "el estado del pedido no cambia");
   assert.equal((await api("GET", "/api/orders/shipments", undefined, 200)).orders.find((o) => o.id === a1).shipmentState, "en_camino");
-  await panel.getByRole("button", { name: `Volver a Pendiente: ${folio(a1)}` }).click();
-  await fila(a1).getByText("Pendiente", { exact: true }).waitFor();
+  await panel.getByRole("button", { name: "Volver a Pendiente", exact: true }).click();
+  await panel.getByRole("status").filter({ hasText: "1 pedido vuelto a Pendiente." }).waitFor();
+  await fila(a1).locator('[data-campo="envio"] dd').getByText("Pendiente", { exact: true }).waitFor();
+  await page.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).uncheck();
+  await panel.getByText("Ningún pedido elegido", { exact: true }).waitFor();
+  assert.equal(await botonMas.getAttribute("aria-expanded"), "false", "sin selección, Más acciones queda plegado");
 
-  // ── Editar el día de despacho: pasa de grupo ──
-  const dia = fila(b1).getByLabel(`Día de despacho de ${folio(b1)}`);
+  // ── Editar el día de despacho en bloque: pasa de grupo ──
+  await page.getByRole("checkbox", { name: `Elegir ${folio(b1)}` }).check();
+  await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
+  await botonMas.click();
+  const dia = panel.getByLabel("Día de despacho de los pedidos elegidos");
   await dia.fill(pasado);
-  await panel.getByRole("status").filter({ hasText: `Día de despacho de ${folio(b1)} guardado.` }).waitFor();
+  await panel.getByRole("button", { name: "Aplicar día", exact: true }).click();
+  await panel.getByRole("status").filter({ hasText: "Día de despacho cambiado en 1 pedido." }).waitFor();
   const ship = (await api("GET", "/api/orders/shipments", undefined, 200)).orders;
   assert.equal(ship.find((o) => o.id === b1).shipDate, pasado);
   assert.equal(await estadoDe(b1), "confirmado");
   assert.equal(ship.find((o) => o.id === a2).shipDate, null, "el día de otros pedidos no cambia");
+  assert.doesNotMatch(await fila(b1).innerText(), /toma la fecha de entrega/, "con día propio ya no usa la entrega");
   const grupoPasado = panel.getByRole("region").filter({ has: page.getByRole("heading", { level: 2, name: new RegExp(`^${new Date(`${pasado}T00:00:00Z`).toLocaleDateString("es", { weekday: "long", timeZone: "UTC" })}`, "i") }) });
   assert.ok((await grupoPasado.count()) >= 1);
+  await page.getByRole("checkbox", { name: `Elegir ${folio(b1)}` }).uncheck();
+  await panel.getByText("Ningún pedido elegido", { exact: true }).waitFor();
 
   // ── En bloque: elegir dos y marcar En camino ──
   await page.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).check();
   await page.getByRole("checkbox", { name: `Elegir ${folio(a2)}` }).check();
   await panel.getByText("2 pedidos elegidos").waitFor();
+  await botonMas.click();
   await panel.getByRole("button", { name: "Marcar En camino", exact: true }).click();
   await panel.getByRole("status").filter({ hasText: "2 pedidos marcados En camino." }).waitFor();
   const tras = (await api("GET", "/api/orders/shipments", undefined, 200)).orders;
@@ -212,7 +356,7 @@ try {
   await panel.getByRole("button", { name: "Volver a Pendiente", exact: true }).click();
   await panel.getByRole("status").filter({ hasText: "2 pedidos vuelto" }).waitFor();
 
-  await visitarFocoMovil(ctx, a1, b1);
+  await visitarFocoMovil(ctx, [a1, b1]);
 
   // ── Etiqueta individual desde el detalle ──
   assert.equal((await api("GET", `/api/orders/${a1}`, undefined, 200)).order.note, notaPrivada);
@@ -232,6 +376,7 @@ try {
   await enlace.waitFor();
   await enlace.click();
   await page.waitForURL(/\/imprimir\/etiquetas\?ids=/);
+  await page.getByRole("link", { name: "Volver a Pedidos" }).waitFor();
   const hoja = () => page.getByRole("region", { name: /^Hoja \d+ de \d+$/ });
   await hoja().first().waitFor();
   const etiqueta = page.getByRole("article", { name: `Etiqueta ${folio(a1)}` });
@@ -271,8 +416,9 @@ try {
   const todos = 3;
   for (const id of [a1, a2, b1]) await page.getByRole("checkbox", { name: `Elegir ${folio(id)}` }).check();
   await panel2.getByText("3 pedidos elegidos").waitFor();
-  await panel2.getByRole("link", { name: /^Imprimir etiquetas \(3\)$/ }).click();
-  await page.waitForURL(/\/imprimir\/etiquetas\?ids=/);
+  await panel2.getByRole("button", { name: "Imprimir etiquetas: 3 pedidos seleccionados" }).click();
+  await page.waitForURL(/\/imprimir\/etiquetas\?ids=[^&]+&volver=envios/);
+  assert.equal(await page.getByRole("link", { name: "Volver a Envíos" }).getAttribute("href"), "/orders?vista=envios");
   await hoja().first().waitFor();
   // Térmica por defecto (Ajustes sin tocar): una por página.
   assert.equal(await hoja().count(), todos);
@@ -298,6 +444,24 @@ try {
   assert.equal(await hoja().count(), todos);
   await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
   await imprimir(page, "lote-termica", { paginas: todos, incluye: [folio(a1), folio(a2), folio(b1)], excluye: [datosPrivados] });
+
+  // ── Volver a Envíos conserva la selección (y la limpia); ida directa avisa ──
+  await page.getByRole("link", { name: "Volver a Envíos" }).click();
+  await page.waitForURL(/\/orders\?vista=envios$/);
+  const panel3 = page.getByRole("tabpanel", { name: "Envíos" });
+  await panel3.getByRole("list").first().waitFor();
+  await panel3.getByText("3 pedidos elegidos", { exact: true }).waitFor();
+  for (const id of [a1, a2, b1]) {
+    assert.equal(await page.getByRole("checkbox", { name: `Elegir ${folio(id)}` }).isChecked(), true, `selección restaurada: ${folio(id)}`);
+  }
+  assert.equal(await page.evaluate(() => sessionStorage.getItem("ferrychat.envios.seleccion")), null, "la clave de selección se limpia al volver");
+  // Sin selección guardada, el enlace avisa de que no se conservará; un origen desconocido cae a Pedidos.
+  await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(a1)}&volver=envios`);
+  await page.getByText("La selección de pedidos no se conservará al volver a Envíos.").waitFor();
+  assert.equal(await page.getByRole("link", { name: "Volver a Envíos" }).getAttribute("href"), "/orders?vista=envios");
+  await page.goto(`${base}/imprimir/etiquetas?ids=${encodeURIComponent(a1)}&volver=otro`);
+  await page.getByRole("link", { name: "Volver a Pedidos" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Volver a Envíos" }).count(), 0);
 
   // ── Pedido sin dirección: error claro, sin etiqueta engañosa ──
   await sql`update customer_order set delivery_address = null where id = ${a2}`;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  agruparPorDia, cambioDeEnvioSchema, diaDeDespacho, esEnvioElegible, origenDelDia, tituloDeDia,
+  CLAVE_SELECCION_ENVIOS, agruparPorDia, badgeDeImpresion, cambioDeEnvioSchema, consumirSeleccionEnvios,
+  destinoDeVuelta, diaDeDespacho, esEnvioElegible, etiquetaDeImpresion, guardarSeleccionEnvios, leerSeleccionEnvios,
+  limpiarSeleccionEnvios, origenDeVuelta, origenDelDia, textoDeDespacho, tituloDeDia, type AlmacenDeSeleccion,
 } from "@/lib/envios";
 import { appNavGroups, settingsSections } from "@/lib/nav";
 
@@ -65,6 +67,88 @@ describe("Envíos: cambio en bloque (esquema)", () => {
     expect(cambioDeEnvioSchema.safeParse({ orderIds: ["a", "a"], shipDate: null }).success).toBe(false);
     expect(cambioDeEnvioSchema.safeParse({ orderIds: ["a"], shipDate: null, status: "entregado" }).success).toBe(false);
     expect(cambioDeEnvioSchema.safeParse({ orderIds: Array.from({ length: 101 }, (_, i) => `o${i}`), shipDate: null }).success).toBe(false);
+  });
+});
+
+describe("Envíos: pie de tarjeta", () => {
+  it("muestra el día de despacho fijado o el de entrega, y avisa cuando toma la entrega", () => {
+    expect(textoDeDespacho({ shipDate: "2026-12-22", deliveryDate: "2026-12-24" })).toBe("Despacho: 22 dic");
+    expect(textoDeDespacho({ shipDate: null, deliveryDate: "2026-12-24" })).toBe("Despacho: 24 dic · toma la fecha de entrega");
+    expect(textoDeDespacho({ shipDate: null, deliveryDate: null })).toBe("Despacho: sin fecha");
+    expect(textoDeDespacho({ shipDate: "2026-02-30", deliveryDate: null })).toBe("Despacho: sin fecha");
+  });
+});
+
+describe("Envíos: contador del botón Imprimir", () => {
+  it("0 y 1–9 en círculo; 10 o más en cápsula", () => {
+    expect(badgeDeImpresion(0)).toEqual({ texto: "0", forma: "circulo" });
+    for (const n of [1, 9]) expect(badgeDeImpresion(n)).toEqual({ texto: String(n), forma: "circulo" });
+    for (const n of [10, 12, 100]) expect(badgeDeImpresion(n)).toEqual({ texto: String(n), forma: "capsula" });
+  });
+  it("entradas raras se leen como 0 sin lanzar", () => {
+    for (const n of [-3, Number.NaN, Number.POSITIVE_INFINITY]) expect(badgeDeImpresion(n)).toEqual({ texto: "0", forma: "circulo" });
+    expect(badgeDeImpresion(3.9)).toEqual({ texto: "3", forma: "circulo" });
+  });
+  it("el nombre accesible es contextual y singular/plural correcto", () => {
+    expect(etiquetaDeImpresion(0)).toBe("Imprimir etiquetas: ningún pedido seleccionado");
+    expect(etiquetaDeImpresion(1)).toBe("Imprimir etiquetas: 1 pedido seleccionado");
+    expect(etiquetaDeImpresion(3)).toBe("Imprimir etiquetas: 3 pedidos seleccionados");
+  });
+});
+
+describe("Envíos: regreso desde etiquetas (allowlist de volver)", () => {
+  it("solo acepta orígenes de la allowlist", () => {
+    expect(origenDeVuelta("envios")).toBe("envios");
+    for (const valor of [undefined, null, "", "pedidos", "Envios", "envios/../otro", "envios,predios", 5, ["envios"]]) {
+      expect(origenDeVuelta(valor)).toBeNull();
+    }
+  });
+  it("destino por defecto: Pedidos; con origen Envíos: la pestaña Envíos", () => {
+    expect(destinoDeVuelta(null)).toEqual({ href: "/orders", etiqueta: "Volver a Pedidos" });
+    expect(destinoDeVuelta(origenDeVuelta("otro"))).toEqual({ href: "/orders", etiqueta: "Volver a Pedidos" });
+    expect(destinoDeVuelta("envios")).toEqual({ href: "/orders?vista=envios", etiqueta: "Volver a Envíos" });
+  });
+});
+
+describe("Envíos: selección en sessionStorage", () => {
+  function almacenFalso(inicial: Record<string, string> = {}) {
+    const datos = new Map(Object.entries(inicial));
+    const almacen: AlmacenDeSeleccion = {
+      getItem: (k) => datos.get(k) ?? null,
+      setItem: (k, v) => { datos.set(k, v); },
+      removeItem: (k) => { datos.delete(k); },
+    };
+    return { almacen, datos };
+  }
+  it("guarda, lee sin repetidos y consume borrando la clave", () => {
+    const { almacen, datos } = almacenFalso();
+    expect(guardarSeleccionEnvios(["a", "b", "a", ""], almacen)).toBe(true);
+    expect(almacen.getItem(CLAVE_SELECCION_ENVIOS)).toBe('["a","b"]');
+    expect(leerSeleccionEnvios(almacen)).toEqual(["a", "b"]);
+    expect(consumirSeleccionEnvios(almacen)).toEqual(["a", "b"]);
+    expect(leerSeleccionEnvios(almacen)).toEqual([]);
+    expect(datos.has(CLAVE_SELECCION_ENVIOS)).toBe(false);
+    expect(guardarSeleccionEnvios([], almacen)).toBe(false);
+  });
+  it("un valor roto o de otra forma se lee como vacío", () => {
+    for (const crudo of ["", "{no-json", '"texto"', '{"a":1}', '[1, null, "ok", ""]', '["ok","ok"]']) {
+      const { almacen } = almacenFalso({ [CLAVE_SELECCION_ENVIOS]: crudo });
+      expect(leerSeleccionEnvios(almacen)).toEqual(crudo === '[1, null, "ok", ""]' || crudo === '["ok","ok"]' ? ["ok"] : []);
+    }
+  });
+  it("sin almacenamiento o si el navegador lo bloquea, nunca lanza", () => {
+    expect(leerSeleccionEnvios(null)).toEqual([]);
+    expect(guardarSeleccionEnvios(["a"], null)).toBe(false);
+    limpiarSeleccionEnvios(null);
+    const roto: AlmacenDeSeleccion = {
+      getItem: () => { throw new Error("bloqueado"); },
+      setItem: () => { throw new Error("bloqueado"); },
+      removeItem: () => { throw new Error("bloqueado"); },
+    };
+    expect(leerSeleccionEnvios(roto)).toEqual([]);
+    expect(guardarSeleccionEnvios(["a"], roto)).toBe(false);
+    expect(consumirSeleccionEnvios(roto)).toEqual([]);
+    expect(() => limpiarSeleccionEnvios(roto)).not.toThrow();
   });
 });
 

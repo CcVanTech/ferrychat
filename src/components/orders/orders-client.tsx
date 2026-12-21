@@ -90,7 +90,17 @@ export function OrdersClient() {
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [repitiendo, setRepitiendo] = useState(false);
-  const { id: selectedId, abrir, cerrar, retorno } = useDetalleHash("pedido");
+  const { id: selectedId, abrir: abrirHash, cerrar, retorno } = useDetalleHash("pedido");
+  /** Pestaña en la que entra el cajón: la dirección de Envíos abre directo en Entrega. */
+  const pestanaInicialDetalle = useRef<"pedido" | "entrega">("pedido");
+  const abrir = useCallback((id: string, origen?: HTMLElement | null) => {
+    pestanaInicialDetalle.current = "pedido";
+    abrirHash(id, origen);
+  }, [abrirHash]);
+  const abrirEnvio = useCallback((id: string, origen?: HTMLElement | null, pestana: "pedido" | "entrega" = "pedido") => {
+    pestanaInicialDetalle.current = pestana;
+    abrirHash(id, origen);
+  }, [abrirHash]);
   const retornoNuevo = useRef<HTMLElement | null>(null);
   const lectura = useRef(0);
 
@@ -286,7 +296,7 @@ export function OrdersClient() {
         </>
           ) },
           { id: "envios", etiqueta: "Envíos", clasePanel: "flex min-h-0 flex-1 flex-col [&[hidden]]:hidden", contenido: (
-            <EnviosTab onAbrir={abrir} version={versionEnvios} />
+            <EnviosTab onAbrir={abrirEnvio} version={versionEnvios} />
           ) },
         ]} />
       <CajonDetalle
@@ -313,6 +323,7 @@ export function OrdersClient() {
             ocupadoGlobal={repitiendo}
             cargarCatalogo={cargarCatalogo}
             menuEnCabecera
+            pestanaInicial={pestanaInicialDetalle.current}
           />
         )}
       </CajonDetalle>
