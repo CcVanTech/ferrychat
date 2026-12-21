@@ -10,7 +10,7 @@
 - **II — soberanía**: sin dependencias nuevas ni servicios externos. Solo PostgreSQL 16 y la app.
 - **IV — idempotencia**: confirmar/reintentar no duplica canjes (índice único parcial de canje activo por pedido, único por pedido y ciclo); repetir una transición no libera dos veces.
 - **V — verificable**: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` y suites PostgreSQL aisladas (incluida concurrencia real del último cupo y del fallo de stock).
-- **VI — docs antes de código**: spec auditada + este plan + `tasks.md`; migración aditiva generada con Drizzle `0042_lively_puff_adder.sql`.
+- **VI — docs antes de código**: spec auditada + este plan + `tasks.md`; migración aditiva generada con Drizzle `0043_illegal_maggott.sql`.
 - **VII — decisiones explícitas**: las políticas pendientes se resuelven abajo con defaults conservadores; no se inventan impuestos ni FX.
 - **VIII — foco**: CRM de conversaciones/pedidos; sin métricas de marketing, combos ni publicación automática.
 - **IX — verificación en vivo**: recorrido real con Playwright contra app local en puerto dedicado y PostgreSQL aislado (no puertos/bases compartidas); ver `tests/e2e/us-promociones.md`.
@@ -35,7 +35,7 @@
 
 ## Diseño
 
-### Datos (`src/lib/db/schema.ts` → `drizzle/0042_lively_puff_adder.sql`)
+### Datos (`src/lib/db/schema.ts` → `drizzle/0043_illegal_maggott.sql`)
 
 - `promo_code`: código normalizado único por org (`code_key`), tipo/valor, moneda del fijo, alcance global, estado activo, vigencia local + zona, cupo, red, auditoría básica y checks de coherencia (`kind`, valor, rango de fechas).
 - `promo_code_item` y `promo_code_family`: selección por producto/nodo; PK compuesta; FK compuesta organización+promo; FK de familia organización+familia; FK de artículo con cascade. Unión de reglas sin doble descuento.

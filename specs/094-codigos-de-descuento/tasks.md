@@ -2,7 +2,7 @@
 
 - [x] Recuperar spec/checklist/pruebas auditados desde `codigos-de-descuento` en worktree dedicado desde `4b8a452`, sin tocar el worktree original.
 - [x] Documentar decisiones A-01–A-07 y puerta constitucional en `plan.md`.
-- [x] Añadir esquema Drizzle aditivo (`promo_code`, `promo_code_item`, `promo_code_family`, `promo_redemption`, `customer_order.promo_code/discount_minor`, `customer_order_line.line_discount_minor`) y generar `drizzle/0042_lively_puff_adder.sql`; aplicar en PostgreSQL 16 aislado.
+- [x] Añadir esquema Drizzle aditivo (`promo_code`, `promo_code_item`, `promo_code_family`, `promo_redemption`, `customer_order.promo_code/discount_minor`, `customer_order_line.line_discount_minor`) y generar `drizzle/0043_illegal_maggott.sql`; aplicar en PostgreSQL 16 aislado.
 - [x] Implementar motor puro: código/porcentaje, elegibilidad recursiva 4+ niveles, reparto exacto por mayor residuo con desempate estable, IVA mitad-arriba, moneda, vigencia por zona IANA/UTC, cupo y huella canónica.
 - [x] Implementar CRUD administrativo con `scoped`, Zod, roles owner/admin, validación de selecciones por organización, pausa, edición con reglas de histórico/cupo y baja sin historial.
 - [x] Implementar aplicación/retiro en borrador y vista previa persistida solo como propuesta; token de vista previa material.
