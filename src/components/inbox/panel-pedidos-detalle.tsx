@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Ban, Check, Copy, History, ListChecks, Lock, Package, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, Ban, Check, Copy, History, ListChecks, Lock, Package, Printer, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
 import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abierto-menu";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { esEnvioElegible } from "@/lib/envios";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
@@ -613,6 +615,9 @@ export function PanelPedidosDetalle({
 
   // 086 — Menú ⋮ de la cabecera (solo /orders): las acciones que el detalle ya tiene, sin lógica nueva.
   const accionesMenu: AccionMenuPanel[] = [];
+  // 092 — Etiqueta de envío: solo pedidos a domicilio confirmados o en preparación (con lo GUARDADO).
+  const hrefEtiqueta = estado && detalle && esEnvioElegible({ status: estado, deliveryType: detalle.order.deliveryType })
+    ? `/imprimir/etiquetas?ids=${encodeURIComponent(id)}` : null;
   if (menuEnCabecera && estado) {
     accionesMenu.push({
       clave: "copiar-folio", etiqueta: "Copiar folio", icono: <Copy className="h-4 w-4 text-text-3" />,
@@ -622,6 +627,11 @@ export function PanelPedidosDetalle({
       accionesMenu.push({
         clave: "repetir", etiqueta: "Repetir pedido", icono: <RotateCcw className="h-4 w-4 text-text-3" />,
         deshabilitada: deshabilitado, onSelect: () => onRepetir(id),
+      });
+    }
+    if (hrefEtiqueta) {
+      accionesMenu.push({
+        clave: "imprimir-etiqueta", etiqueta: "Imprimir etiqueta", icono: <Printer className="h-4 w-4 text-text-3" />, href: hrefEtiqueta,
       });
     }
     accionesMenu.push({
@@ -813,7 +823,7 @@ export function PanelPedidosDetalle({
           </ol>
         </SeccionPlegable>
           </> },
-          { id: "entrega", etiqueta: "Entrega", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido: <SeccionPlegable
+          { id: "entrega", etiqueta: "Entrega", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido: <><SeccionPlegable
           titulo="Entrega"
           icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
           resumen={(
@@ -865,7 +875,16 @@ export function PanelPedidosDetalle({
               </>
             )}
           </div>
-        </SeccionPlegable> },
+        </SeccionPlegable>
+        {hrefEtiqueta && (
+          <div className="mt-3 space-y-1 px-1">
+            <Link href={hrefEtiqueta} className={cn(buttonVariants({ variant: "outline" }), "min-h-11 w-full sm:w-auto")}>
+              <Printer className="mr-1.5 h-4 w-4" aria-hidden /> Imprimir etiqueta
+            </Link>
+            <p className="text-xs text-text-3">Se imprime con la dirección guardada en el pedido.</p>
+          </div>
+        )}
+        </> },
           { id: "cobro", etiqueta: "Cobro", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido:
             <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={totales.totalMinor}
               cobro={cobro} abonos={detalle.payments} metodos={detalle.paymentMethods} puedeAnular={detalle.puedeAnular}
