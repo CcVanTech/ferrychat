@@ -69,6 +69,9 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
     .delete(schema.conversationNote)
     .where(eq(schema.conversationNote.organizationId, organizationId));
   await db.delete(schema.booking).where(eq(schema.booking.organizationId, organizationId));
+  // 094 — canjes primero y luego códigos (las selecciones caen por cascade).
+  await db.delete(schema.promoRedemption).where(eq(schema.promoRedemption.organizationId, organizationId));
+  await db.delete(schema.promoCode).where(eq(schema.promoCode.organizationId, organizationId));
   await db.delete(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, organizationId));
   await db.delete(schema.orderStatusEvent).where(eq(schema.orderStatusEvent.organizationId, organizationId));
   await db.delete(schema.customerOrderLine).where(eq(schema.customerOrderLine.organizationId, organizationId));

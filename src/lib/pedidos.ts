@@ -24,17 +24,22 @@ export type LineaDePedido = {
   taxRateBps: number | null;
   /** Snapshot del renglón; en borrador vale 0 y no debe usarse. */
   lineSubtotalMinor?: number | null;
+  /** 094 — descuento repartido a la línea (antes de IVA); en borrador vale 0. */
+  lineDiscountMinor?: number | null;
   lineTaxMinor?: number | null;
 };
 
 export type SnapshotDePedido = {
   subtotalMinor: number;
+  /** 094 — descuento total antes de IVA; ausente en snapshots anteriores = 0. */
+  discountMinor?: number;
   taxMinor: number;
   totalMinor: number;
 };
 
 export type TotalesDePedido = {
   subtotalMinor: number;
+  discountMinor: number;
   taxMinor: number;
   totalMinor: number;
   /** El total sale del precio vigente, no del snapshot congelado. */
@@ -92,9 +97,10 @@ export function totalDeLinea(
     if (!precioValido(linea.unitPriceMinor)) return null;
     const base = linea.unitPriceMinor * linea.quantity;
     if (!Number.isSafeInteger(base)) return null;
+    // En borrador el descuento solo sale de la vista previa del código (no del snapshot de un ciclo previo).
     return base + ivaDe(base, linea.taxRateBps);
   }
-  return (linea.lineSubtotalMinor ?? 0) + (linea.lineTaxMinor ?? 0);
+  return (linea.lineSubtotalMinor ?? 0) - (linea.lineDiscountMinor ?? 0) + (linea.lineTaxMinor ?? 0);
 }
 
 /**
@@ -115,6 +121,7 @@ export function totalesDePedido(entrada: {
     if (snapshot) {
       return {
         subtotalMinor: snapshot.subtotalMinor,
+        discountMinor: snapshot.discountMinor ?? 0,
         taxMinor: snapshot.taxMinor,
         totalMinor: snapshot.totalMinor,
         estimado: false,
@@ -126,14 +133,19 @@ export function totalesDePedido(entrada: {
       (suma, linea) => suma + (linea.lineSubtotalMinor ?? 0),
       0
     );
+    const discountMinor = lineas.reduce(
+      (suma, linea) => suma + (linea.lineDiscountMinor ?? 0),
+      0
+    );
     const taxMinor = lineas.reduce(
       (suma, linea) => suma + (linea.lineTaxMinor ?? 0),
       0
     );
     return {
       subtotalMinor,
+      discountMinor,
       taxMinor,
-      totalMinor: subtotalMinor + taxMinor,
+      totalMinor: subtotalMinor - discountMinor + taxMinor,
       estimado: false,
       faltaPrecio: false,
       sinLineas,
@@ -141,6 +153,7 @@ export function totalesDePedido(entrada: {
   }
 
   let subtotalMinor = 0;
+  const discountMinor = 0;
   let taxMinor = 0;
   let faltaPrecio = false;
   for (const linea of lineas) {
@@ -158,8 +171,9 @@ export function totalesDePedido(entrada: {
   }
   return {
     subtotalMinor,
+    discountMinor,
     taxMinor,
-    totalMinor: subtotalMinor + taxMinor,
+    totalMinor: subtotalMinor - discountMinor + taxMinor,
     estimado: true,
     faltaPrecio,
     sinLineas,

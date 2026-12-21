@@ -15,4 +15,6 @@ export type Articulo = {
   icon?: string | null;
   imageFit?: string | null;
   imageBg?: string | null;
+  /** 094 — códigos activos/vigentes con cupo que cubren el artículo (informativo; no aplica nada). */
+  promoCodes?: string[];
 };

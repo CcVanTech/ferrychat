@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { withAuth, apiError } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
@@ -6,15 +7,52 @@ import { confirmOrder } from "@/server/orders/service";
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
 
-export const POST = withAuth(async (session, _request: Request, context: Context) => {
+const confirmarSchema = z.strictObject({
+  /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
+  promoToken: z.string().min(1).max(200).optional(),
+});
+
+export const POST = withAuth(async (session, request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  // El cuerpo es opcional (compatibilidad con pedidos sin código).
+  let datos: z.output<typeof confirmarSchema> = {};
+  const texto = await request.text().catch(() => "");
+  if (texto.trim().length > 0) {
+    let crudo: unknown;
+    try {
+      crudo = JSON.parse(texto);
+    } catch {
+      return apiError(422, "invalid_body", "El body debe ser JSON válido");
+    }
+    const parsed = confirmarSchema.safeParse(crudo);
+    if (!parsed.success) {
+      const detalle = parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ");
+      return apiError(422, "invalid_body", detalle);
+    }
+    datos = parsed.data;
+  }
   const { id } = await context.params;
-  const result = await confirmOrder({ organizationId: session.organizationId, orderId: id, actorUserId: session.userId });
+  const result = await confirmOrder({
+    organizationId: session.organizationId, orderId: id, actorUserId: session.userId,
+    promoToken: datos.promoToken,
+  });
   if (!result.ok) {
+    if (result.reason === "promo_invalida" || result.reason === "promo_requiere_revision") {
+      return apiError(
+        409, result.reason,
+        result.reason === "promo_requiere_revision"
+          ? "El descuento cambió o falta revisar la vista previa. Revísala y confirma de nuevo."
+          : "El código ya no es válido para este pedido. Corrígelo o quítalo antes de confirmar.",
+        {
+          promo: result.promo,
+          ...(result.promo.status === "invalida" ? { motivo: result.promo.motivo } : {}),
+        },
+      );
+    }
     const status = result.reason === "not_found" ? 404 : result.reason === "insufficient_stock" ? 409 : 422;
     return apiError(
       status, result.reason, "No se pudo confirmar el pedido",
-      result.item ? { items: [result.item] } : undefined
+      "item" in result && result.item ? { items: [result.item] } : undefined
     );
   }
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.

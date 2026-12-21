@@ -13,6 +13,15 @@ import { DireccionGuardadaInvalidaError, DireccionRequeridaError, PedidoEnPrueba
 import { direccionParaCopiar, esDireccionBorrada } from "@/server/orders/entrega";
 import { totalAbonado } from "@/server/orders/pagos";
 import { bloquearFamilias, validarAsignacionFamilia } from "@/server/orders/familias";
+import {
+  ivaMitadArriba, cotizarPromo, normalizarCodigo,
+  type LineaParaPromo, type PromoPreviewDto,
+} from "@/lib/promos";
+import { promoParaCotizarPorCodigo } from "@/server/promos";
+import {
+  familiasDeLaOrganizacion, liberarCanjeActivo, previewDtoDeCotizacion, previewInvalida,
+  registrarCanje, tokenDeCotizacion,
+} from "@/server/orders/promo";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -27,11 +36,16 @@ export type OrderResult =
       reason: "not_found" | "invalid_state" | "insufficient_stock" | "empty_order" | "abonos_activos";
       /** Solo con `insufficient_stock`. */
       item?: ArticuloSinStock;
+    }
+  | {
+      ok: false;
+      reason: "promo_invalida" | "promo_requiere_revision";
+      /** Vista previa vigente para explicar o revisar antes de reintentar. */
+      promo: PromoPreviewDto;
     };
 
 const cents = (value: number) => Number.isSafeInteger(value) && value >= 0;
-const taxFor = (base: number, rateBps: number | null) =>
-  rateBps === null ? 0 : Math.round((base * rateBps) / 10_000);
+const taxFor = (base: number, rateBps: number | null) => ivaMitadArriba(base, rateBps);
 
 // IDs ASCII: los bloqueos de FK al escribir renglones siguen el orden de confirmar/reponer.
 const ordenDeArticulos = () => sql`${schema.inventoryItem.id} collate "C"`;
@@ -47,13 +61,22 @@ class OrderAbort extends Error {
 /**
  * Cada item se descuenta por UPDATE condicional. PostgreSQL bloquea cada fila;
  * en concurrencia el segundo UPDATE reevalúa `stock >= qty` y no sobrevende.
- * Todas las filas y el pedido comparten transacción; cualquier stock faltante
- * revierte descuentos anteriores.
+ * Todas las filas, el pedido y —si el pedido lleva código— su canje comparten
+ * transacción: cualquier fallo (stock, cupo, cambio material) revierte todo.
+ *
+ * Bloqueos en orden fijo: pedido → árbol de familias (advisory) → promo (fila)
+ * → artículos (por id). El cupo se lee con la fila de la promo bloqueada, así
+ * dos confirmaciones simultáneas del último uso se serializan: solo una
+ * inserta canje activo. El `promoToken` es el de la vista previa que revisó la
+ * persona; si el resultado material cambió, no se confirma: se devuelve la
+ * vista nueva para revisar.
  */
 export async function confirmOrder(input: {
   organizationId: string;
   orderId: string;
   actorUserId: string;
+  /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
+  promoToken?: string;
 }): Promise<OrderResult> {
   try {
     return await getDb().transaction(async (tx) => {
@@ -76,18 +99,36 @@ export async function confirmOrder(input: {
     ));
     if (!lines.length) return { ok: false, reason: "empty_order" };
     const ordered = lines.sort(porArticulo);
+
+    // Coherencia del árbol de familias durante toda la evaluación (mismo lock que sus mutaciones).
+    await bloquearFamilias(tx, input.organizationId);
+
+    const codigoAplicado = order.promoCode ? normalizarCodigo(order.promoCode) : null;
+    const promo = codigoAplicado
+      ? await promoParaCotizarPorCodigo(tx, input.organizationId, codigoAplicado, true)
+      : null;
+    if (codigoAplicado && !promo) {
+      throw new OrderAbort({
+        ok: false, reason: "promo_invalida", promo: previewInvalida(codigoAplicado, "no_existe"),
+      });
+    }
+
     // Ciclo: cuántas veces se confirmó antes de volver a borrador o reabrir.
     const [{ n: ciclo = 0 } = {}] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orderStatusEvent).where(scoped(
       schema.orderStatusEvent.organizationId, input.organizationId,
       and(eq(schema.orderStatusEvent.orderId, order.id), eq(schema.orderStatusEvent.toStatus, "confirmado"))
     ));
-    let subtotal = 0;
-    let tax = 0;
-    const snapshots: Array<{ id: string; itemId: string; qty: number; sku: string; name: string; unit: string; price: number; rate: number | null; lineSubtotal: number; lineTax: number }> = [];
+    const ahora = new Date();
+    const lineasCotizacion: LineaParaPromo[] = [];
+    const itemsPorLinea = new Map<string, { item: typeof schema.inventoryItem.$inferSelect; line: typeof schema.customerOrderLine.$inferSelect }>();
+    const snapshots: Array<{
+      id: string; itemId: string; qty: number; sku: string; name: string; unit: string;
+      price: number; rate: number | null; lineSubtotal: number; lineDiscount: number; lineTax: number;
+    }> = [];
 
     for (const line of ordered) {
       const changed = await tx.update(schema.inventoryItem)
-        .set({ stock: sql`${schema.inventoryItem.stock} - ${line.quantity}`, updatedAt: new Date() })
+        .set({ stock: sql`${schema.inventoryItem.stock} - ${line.quantity}`, updatedAt: ahora })
         .where(scoped(
           schema.inventoryItem.organizationId, input.organizationId,
           and(eq(schema.inventoryItem.id, line.inventoryItemId), eq(schema.inventoryItem.active, true),
@@ -110,12 +151,11 @@ export async function confirmOrder(input: {
           },
         });
       }
-      const lineSubtotal = item.priceMinor * line.quantity;
-      const lineTax = taxFor(lineSubtotal, item.taxRateBps);
-      if (!cents(lineSubtotal) || !cents(lineTax)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
-      subtotal += lineSubtotal;
-      tax += lineTax;
-      snapshots.push({ id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name, unit: item.unit, price: item.priceMinor, rate: item.taxRateBps, lineSubtotal, lineTax });
+      itemsPorLinea.set(line.id, { item, line });
+      lineasCotizacion.push({
+        lineId: line.id, inventoryItemId: item.id, quantity: line.quantity,
+        unitPriceMinor: item.priceMinor, taxRateBps: item.taxRateBps, familyId: item.familyId,
+      });
       await tx.insert(schema.inventoryMovement).values({
         id: newId("inventoryMovement"), organizationId: input.organizationId,
         inventoryItemId: item.id, orderId: order.id, kind: "confirmacion",
@@ -124,23 +164,84 @@ export async function confirmOrder(input: {
         createdAt: sql`clock_timestamp()`,
       });
     }
-    const total = subtotal + tax;
-    if (![subtotal, tax, total].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+
+    let subtotal = 0;
+    let discount = 0;
+    let tax = 0;
+    let total = 0;
+    let cotizacionConfirmada: Extract<ReturnType<typeof cotizarPromo>, { ok: true }> | null = null;
+    if (promo) {
+      const familias = await familiasDeLaOrganizacion(tx, input.organizationId);
+      const cotizacion = cotizarPromo({
+        promo, lineas: lineasCotizacion, currency: order.currency, ahora, familias,
+      });
+      if (!cotizacion.ok) {
+        throw new OrderAbort({
+          ok: false, reason: "promo_invalida", promo: previewDtoDeCotizacion(cotizacion, codigoAplicado!),
+        });
+      }
+      const tokenEsperado = tokenDeCotizacion(cotizacion);
+      if (!input.promoToken || input.promoToken !== tokenEsperado) {
+        throw new OrderAbort({
+          ok: false, reason: "promo_requiere_revision", promo: previewDtoDeCotizacion(cotizacion, codigoAplicado!),
+        });
+      }
+      cotizacionConfirmada = cotizacion;
+      subtotal = cotizacion.subtotalMinor;
+      discount = cotizacion.discountMinor;
+      tax = cotizacion.taxMinor;
+      total = cotizacion.totalMinor;
+      for (const l of cotizacion.lines) {
+        const { item, line } = itemsPorLinea.get(l.lineId)!;
+        snapshots.push({
+          id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
+          unit: item.unit, price: item.priceMinor, rate: item.taxRateBps,
+          lineSubtotal: l.baseMinor, lineDiscount: l.discountMinor, lineTax: l.taxMinor,
+        });
+      }
+    } else {
+      for (const l of lineasCotizacion) {
+        const { item, line } = itemsPorLinea.get(l.lineId)!;
+        const lineSubtotal = item.priceMinor * line.quantity;
+        const lineTax = taxFor(lineSubtotal, item.taxRateBps);
+        if (!cents(lineSubtotal) || !cents(lineTax)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+        subtotal += lineSubtotal;
+        tax += lineTax;
+        snapshots.push({
+          id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
+          unit: item.unit, price: item.priceMinor, rate: item.taxRateBps,
+          lineSubtotal, lineDiscount: 0, lineTax,
+        });
+      }
+      const totalCalculado = subtotal + tax;
+      if (![subtotal, tax, totalCalculado].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+      total = totalCalculado;
+    }
+    if (![subtotal, discount, tax, total].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+
     for (const s of snapshots) {
       await tx.update(schema.customerOrderLine).set({
         sku: s.sku, name: s.name, unit: s.unit, unitPriceMinor: s.price,
-        taxRateBps: s.rate, lineSubtotalMinor: s.lineSubtotal, lineTaxMinor: s.lineTax,
+        taxRateBps: s.rate, lineSubtotalMinor: s.lineSubtotal,
+        lineDiscountMinor: s.lineDiscount, lineTaxMinor: s.lineTax,
       }).where(scoped(schema.customerOrderLine.organizationId, input.organizationId, eq(schema.customerOrderLine.id, s.id)));
     }
     await tx.update(schema.customerOrder).set({
-      status: "confirmado", subtotalMinor: subtotal, taxMinor: tax, totalMinor: total,
-      confirmedAt: new Date(), updatedAt: new Date(),
+      status: "confirmado", subtotalMinor: subtotal, discountMinor: discount, taxMinor: tax, totalMinor: total,
+      ...(cotizacionConfirmada ? { promoCode: cotizacionConfirmada.code } : {}),
+      confirmedAt: ahora, updatedAt: ahora,
     }).where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
     await tx.insert(schema.orderStatusEvent).values({
       id: newId("orderStatusEvent"), organizationId: input.organizationId,
       orderId: order.id, fromStatus: "borrador", toStatus: "confirmado",
       actorUserId: input.actorUserId, occurredAt: sql`clock_timestamp()`,
     });
+    if (cotizacionConfirmada && promo) {
+      await registrarCanje({
+        tx, organizationId: input.organizationId, orderId: order.id, actorUserId: input.actorUserId,
+        cycle: ciclo, promoId: promo.id, cotizacion: cotizacionConfirmada,
+      });
+    }
     return { ok: true, orderId: order.id, changed: true };
     });
   } catch (error) {
@@ -435,15 +536,25 @@ async function revertirPedido(
 
       const reponer = order.status === "confirmado" || order.status === "preparando";
       const limpiarTotales = destino === "borrador" && reponer;
-      if (reponer) await reponerStockDePedido(tx, input, destino);
+      if (reponer) {
+        // 094 — Devolver el uso activo va en la MISMA transacción que la transición admitida.
+        // Se toma la fila de la promo ANTES que los artículos (mismo orden que confirmar).
+        await liberarCanjeActivo({
+          tx, organizationId, orderId, actorUserId,
+          motivo: destino === "cancelado" ? "cancelado" : "borrador",
+        });
+        await reponerStockDePedido(tx, input, destino);
+      }
       if (limpiarTotales) {
-        await tx.update(schema.customerOrderLine).set({ lineSubtotalMinor: 0, lineTaxMinor: 0 }).where(scoped(
+        await tx.update(schema.customerOrderLine).set({
+          lineSubtotalMinor: 0, lineDiscountMinor: 0, lineTaxMinor: 0,
+        }).where(scoped(
           schema.customerOrderLine.organizationId, organizationId, eq(schema.customerOrderLine.orderId, orderId),
         ));
       }
       await tx.update(schema.customerOrder).set({
         status: destino, updatedAt: new Date(),
-        ...(limpiarTotales && { subtotalMinor: 0, taxMinor: 0, totalMinor: 0, confirmedAt: null }),
+        ...(limpiarTotales && { subtotalMinor: 0, discountMinor: 0, taxMinor: 0, totalMinor: 0, confirmedAt: null }),
       }).where(pedido);
       await tx.insert(schema.orderStatusEvent).values({
         id: newId("orderStatusEvent"), organizationId, orderId, actorUserId,

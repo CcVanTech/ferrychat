@@ -27,6 +27,9 @@ const TABLAS = [
   // Hijos primero; los FK con CASCADE limpian mensajes, notas, atribuciones
   // y eventos de etapa. Los pedidos van antes que el contacto (FK restrict) y
   // los movimientos antes que el pedido y el artículo (FK restrict).
+  // 094 — canjes antes que códigos (las selecciones caen por cascade con la promo).
+  "promo_redemption",
+  "promo_code",
   "inventory_movement",
   "order_status_event",
   "customer_order_line",
