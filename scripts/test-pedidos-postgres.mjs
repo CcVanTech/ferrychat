@@ -15,6 +15,7 @@
  *   reposicion   088: fecha, llegada, movimiento, reintento y aislamiento
  *   entrega      087: una sola dirección principal, aislamiento, copia en el pedido y fecha
  *   panel       contratos de las rutas, concurrencia del panel y seed de ferretería
+ *   seguimiento 095: fecha de seguimiento de cobro, elegibilidad, roles y bandera
  *   all          todas, en ese orden (default)
  *
  * Uso:
@@ -53,6 +54,7 @@ const SUITES = {
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
   cobro: "Cobro: abonos, idempotencia, saldos, permisos y concurrencia",
   envios: "Envíos y etiquetas (092): estado de envío independiente, todo o nada, aislamiento y ajustes de Empresa/Impresión",
+  seguimiento: "Seguimiento de cobro (095): fecha, elegibilidad, pagar/cancelar/anular, permisos, bandera y carrera con abono",
 };
 
 const argv = process.argv.slice(2);
@@ -1774,9 +1776,13 @@ const ejecutar = {
   orders: suiteOrders, movimientos: suiteMovimientos, import: suiteImport, categorias: suiteCategorias,
   imagenes: suiteImagenes, apariencia: suiteApariencia, renombrar: suiteRenombrar, esquema: suiteEsquema,
   reposicion: suiteReposicion, entrega: suiteEntrega, "contactos-directorio": suiteContactosDirectorio,
-  panel: () => suiteVitest(["--exclude", "tests/postgres/cobro.test.ts", "--exclude", "tests/postgres/envios.test.ts"], "panel"),
+  panel: () => suiteVitest([
+    "--exclude", "tests/postgres/cobro.test.ts", "--exclude", "tests/postgres/envios.test.ts",
+    "--exclude", "tests/postgres/seguimiento-cobro.test.ts",
+  ], "panel"),
   cobro: () => suiteVitest(["tests/postgres/cobro.test.ts"], "cobro"),
   envios: () => suiteVitest(["tests/postgres/envios.test.ts"], "envios"),
+  seguimiento: () => suiteVitest(["tests/postgres/seguimiento-cobro.test.ts"], "seguimiento"),
 };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 

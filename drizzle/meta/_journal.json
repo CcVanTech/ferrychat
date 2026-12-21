@@ -288,6 +288,13 @@
       "when": 1797734384613,
       "tag": "0040_wide_sir_ram",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797868567525,
+      "tag": "0041_seguimiento_cobro",
+      "breakpoints": true
     }
   ]
 }
