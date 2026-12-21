@@ -66,7 +66,7 @@ que la fecha exista; no decide «hoy».
 
 - Nueva columna nullable `customer_order.payment_follow_up_date` (`date`), con
   migración aditiva generada con Drizzle desde la base `0ab475f`
-  (`0041_seguimiento_cobro.sql` provisional; ver el plan para la nota de
+  (`0044_happy_nemesis.sql`, regenerada al integrar; ver el plan para la nota
   integración). Las instalaciones existentes conservan sus pedidos con la
   columna en `NULL`.
 - El campo viaja en el DTO de `GET /api/orders`, `GET /api/orders/:id` y las

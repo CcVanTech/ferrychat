@@ -40,14 +40,12 @@ VI y IX).
   «Con saldo» está activo y `cobroPorRevisar` es verdadero; folio, enlace al
   detalle y pestaña Cobro siguen intactos. Solo tokens de `globals.css`,
   español y botones de al menos 44 px.
-- **Migración provisional:** generada con `pnpm db:generate --name=seguimiento_cobro`
-  desde la base exacta `0ab475f`. El número resultante es `0041` y puede
-  coincidir con `0041_familias_recursivas` de la rama aislada de Familias;
-  cada worktree tiene su propio `drizzle/meta/_journal.json` y snapshot. **Al
-  integrar** (después de Familias/T3) no se copia ni mueve la migración a
-  mano: se regenera migración + journal + snapshot sobre la rama integrada
-  para que encadene con las migraciones ya presentes. No se intenta reservar
-  un hueco no soportado.
+- **Migración:** generada con `pnpm db:generate` desde `0ab475f` como
+  `0041_seguimiento_cobro.sql` y **regenerada al integrar** en la primera tanda
+  (tras `0041_familias_recursivas`, `0042_steep_aqueduct` y
+  `0043_illegal_maggott`) como `0044_happy_nemesis.sql`, con su snapshot y su
+  entrada de `_journal.json` encadenada. El SQL es idéntico al original y no
+  se copiaron ni movieron archivos a mano.
 
 ## Pruebas
 
@@ -73,5 +71,5 @@ Todos los datos y escrituras pasan por `organization_id` + `scoped()`;
 ninguna columna de otro tenant es alcanzable. La bandera apaga la ruta con
 404. La migración solo añade una columna nullable y no reescribe filas. No se
 tocan contratos públicos, mensajes, WhatsApp ni Bandeja. Queda para revisión
-humana la limitación documentada de zona horaria del navegador y la nota de
-regeneración de la migración al integrar.
+humana la limitación documentada de zona horaria del navegador. La migración
+`0044_happy_nemesis.sql` ya quedó regenerada al integrar en la primera tanda.
