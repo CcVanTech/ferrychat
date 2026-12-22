@@ -11,7 +11,7 @@ import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { esEnvioElegible } from "@/lib/envios";
+import { esEnvioElegible, hrefEtiquetaDePedido } from "@/lib/envios";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
@@ -721,7 +721,8 @@ export function PanelPedidosDetalle({
   const accionesMenu: AccionMenuPanel[] = [];
   // 092 — Etiqueta de envío: solo pedidos a domicilio confirmados o en preparación (con lo GUARDADO).
   const hrefEtiqueta = estado && detalle && esEnvioElegible({ status: estado, deliveryType: detalle.order.deliveryType })
-    ? `/imprimir/etiquetas?ids=${encodeURIComponent(id)}` : null;
+    // En /orders (cajón) «Volver» regresa a este pedido y a esta pestaña; desde la Bandeja no hay /orders al que reabrir.
+    ? (menuEnCabecera ? hrefEtiquetaDePedido(id, pestana) : `/imprimir/etiquetas?ids=${encodeURIComponent(id)}`) : null;
   if (menuEnCabecera && estado) {
     accionesMenu.push({
       clave: "copiar-folio", etiqueta: "Copiar folio", icono: <Copy className="h-4 w-4 text-text-3" />,

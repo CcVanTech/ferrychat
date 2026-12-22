@@ -139,8 +139,15 @@ export function etiquetaDeImpresion(cantidad: number): string {
 // ---------- regreso desde la vista de etiquetas ----------
 
 /** Orígenes admitidos para «Volver» desde la vista de etiquetas (allowlist). */
-export const ORIGENES_DE_VUELTA = ["envios"] as const;
+export const ORIGENES_DE_VUELTA = ["envios", "pedido"] as const;
 export type OrigenDeVuelta = (typeof ORIGENES_DE_VUELTA)[number];
+
+/** Pestañas del cajón de un pedido a las que se puede regresar (allowlist). */
+export const PESTANAS_DE_VUELTA = ["pedido", "entrega", "cobro"] as const;
+export type PestanaDeVuelta = (typeof PESTANAS_DE_VUELTA)[number];
+
+/** Forma de un id de pedido (`ord_` + cuerpo alfanumérico); nada que pueda salirse de la ruta. */
+const ID_PEDIDO_VUELTA_RE = /^ord_[0-9A-Za-z]{6,32}$/;
 
 /** Lee el parámetro `volver`: cualquier valor fuera de la allowlist cae a `null`. */
 export function origenDeVuelta(valor: unknown): OrigenDeVuelta | null {
@@ -148,11 +155,39 @@ export function origenDeVuelta(valor: unknown): OrigenDeVuelta | null {
   return (ORIGENES_DE_VUELTA as readonly string[]).includes(valor) ? (valor as OrigenDeVuelta) : null;
 }
 
-/** A dónde y con qué texto lleva «Volver»; sin origen conocido, a Pedidos. */
-export function destinoDeVuelta(origen: OrigenDeVuelta | null | undefined): { href: string; etiqueta: string } {
-  return origen === "envios"
-    ? { href: "/orders?vista=envios", etiqueta: "Volver a Envíos" }
-    : { href: "/orders", etiqueta: "Volver a Pedidos" };
+/** Lee `pedido`: solo un id con la forma de los de pedido; si no, `null`. */
+export function pedidoDeVuelta(valor: unknown): string | null {
+  return typeof valor === "string" && ID_PEDIDO_VUELTA_RE.test(valor) ? valor : null;
+}
+
+/** Lee `tab`: solo una pestaña conocida; si no, `null`. */
+export function pestanaDeVuelta(valor: unknown): PestanaDeVuelta | null {
+  if (typeof valor !== "string") return null;
+  return (PESTANAS_DE_VUELTA as readonly string[]).includes(valor) ? (valor as PestanaDeVuelta) : null;
+}
+
+/** Enlace a la vista de etiquetas de UN pedido abierto en su cajón, con el retorno al mismo pedido y pestaña. */
+export function hrefEtiquetaDePedido(id: string, pestana?: PestanaDeVuelta | null): string {
+  const base = `/imprimir/etiquetas?ids=${encodeURIComponent(id)}`;
+  if (!pedidoDeVuelta(id)) return base;
+  return `${base}&volver=pedido&pedido=${encodeURIComponent(id)}&tab=${pestanaDeVuelta(pestana) ?? "pedido"}`;
+}
+
+/**
+ * A dónde y con qué texto lleva «Volver»; sin origen conocido, a Pedidos.
+ * Con origen `pedido` exige un id y una pestaña válidos: si no, cae a Pedidos.
+ */
+export function destinoDeVuelta(
+  origen: OrigenDeVuelta | null | undefined,
+  pedido?: unknown,
+  pestana?: unknown,
+): { href: string; etiqueta: string } {
+  if (origen === "envios") return { href: "/orders?vista=envios", etiqueta: "Volver a Envíos" };
+  const id = origen === "pedido" ? pedidoDeVuelta(pedido) : null;
+  if (id) {
+    return { href: `/orders?pedido=${encodeURIComponent(id)}&tab=${pestanaDeVuelta(pestana) ?? "pedido"}`, etiqueta: "Volver al pedido" };
+  }
+  return { href: "/orders", etiqueta: "Volver a Pedidos" };
 }
 
 // ---------- selección de Envíos en sessionStorage ----------

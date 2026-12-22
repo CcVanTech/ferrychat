@@ -11,7 +11,7 @@ import {
 } from "@/lib/etiquetas";
 import type { AjustesDeImpresion } from "@/lib/negocio-ajustes";
 import {
-  almacenDeSesion, destinoDeVuelta, leerSeleccionEnvios, limpiarSeleccionEnvios, type OrigenDeVuelta,
+  almacenDeSesion, destinoDeVuelta, leerSeleccionEnvios, limpiarSeleccionEnvios, type OrigenDeVuelta, type PestanaDeVuelta,
 } from "@/lib/envios";
 import { SelectorDeDensidad, SelectorDeFormato } from "./selectores-etiqueta";
 
@@ -63,7 +63,9 @@ function Etiqueta({ d, corrida }: { d: DatosDeEtiqueta; corrida: boolean }) {
   );
 }
 
-export function VistaEtiquetas({ ids, volver = null }: { ids: string[]; volver?: OrigenDeVuelta | null }) {
+export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = null }: {
+  ids: string[]; volver?: OrigenDeVuelta | null; pedido?: string | null; pestana?: PestanaDeVuelta | null;
+}) {
   const [carga, setCarga] = useState<{ clave: string } & ({ datos: Respuesta } | { error: string })>();
   const [formato, setFormato] = useState<FormatoDeEtiqueta | null>(null);
   const [porHoja, setPorHoja] = useState<EtiquetasPorHoja | null>(null);
@@ -77,7 +79,7 @@ export function VistaEtiquetas({ ids, volver = null }: { ids: string[]; volver?:
   const datos = actual && "datos" in actual ? actual.datos : null;
   const error = !clave ? "No se eligió ningún pedido. Vuelve a Pedidos y selecciona los que quieras imprimir."
     : actual && "error" in actual ? actual.error : "";
-  const destino = destinoDeVuelta(volver);
+  const destino = destinoDeVuelta(volver, pedido, pestana);
 
   // Si se va a volver a Envíos, comprobar que la selección guardada cubre estos ids;
   // si no (otra pestaña, enlace compartido…), se avisa y se limpia lo que quede.
