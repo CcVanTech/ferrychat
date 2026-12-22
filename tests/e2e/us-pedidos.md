@@ -258,8 +258,22 @@ catálogo del cajón. Spec: [087](../../specs/087-entrega-y-direcciones/spec.md)
    Retiro/Domicilio; foco en «Calle y número» y de vuelta al cancelar. Los avisos
    flotantes de «clientes esperando» se cierran antes de pulsar (`cerrarAvisoEsperando`).
 
-Lógica pura en `tests/unit/pedidos-entrega.test.ts`, `log-seguro.test.ts`,
-`contacto-direcciones-schema.test.ts`, `origen-contacto.test.ts` y
+8. **Filtro por entrega y resumen en la pestaña Pedido**: en Pedidos, el selector
+   «Filtrar por entrega» ofrece Todas / A domicilio / Retiro y se combina con la
+   búsqueda, el estado, la fecha y «Con saldo»; el contador y el estado vacío
+   respetan el filtro y «Limpiar filtros» limpia también la entrega. En Lista cada
+   fila lleva un indicador Truck/Store con `aria-label`; en Tabla hay columna
+   «Entrega» (icono + texto). El detalle (Pedidos y Bandeja) muestra arriba de la
+   pestaña Pedido una tarjeta compacta de solo lectura con tipo, fecha amigable y
+   dirección limitada a dos líneas (`line-clamp-2`), y el botón «Editar en Entrega»
+   (hitbox ≥44 px) que cambia a la pestaña Entrega llevando el foco a la pestaña
+   activa. Un domicilio sin dirección —local o guardado— se pinta con tokens de
+   warning («Falta la dirección») y los cambios locales de tipo/fecha/dirección
+   muestran el estado efectivo con «Sin guardar». En entregados/cancelados sigue
+   siendo solo lectura. Sin desborde horizontal a 1440, 390 y 360 px.
+
+Lógica pura en `tests/unit/pedidos-entrega.test.ts`, `tests/unit/listado-filtros.test.ts`,
+`log-seguro.test.ts`, `contacto-direcciones-schema.test.ts`, `origen-contacto.test.ts` y
 `borrador-pedido-local.test.ts`; Postgres: `pnpm test:pedidos:postgres --suite=entrega`.
 
 ## Cómo levantar una instancia aislada

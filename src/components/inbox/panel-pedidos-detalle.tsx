@@ -36,7 +36,7 @@ import { useBorradorLocal } from "./use-borrador-local";
 import { Chip } from "@/components/ui/chip";
 import {
   direccionCambio as cambioDeDireccion, etiquetaDeFecha, fragmentoDeDireccion, nombreDeDireccion, nuevaDireccionValida, resumenDeEntrega,
-  textoEfectivoDeDireccion, type NuevaDireccion,
+  resumenEntregaPedido, textoEfectivoDeDireccion, type NuevaDireccion,
 } from "@/lib/pedidos-entrega";
 import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
 import { useDireccionesContacto } from "./use-direcciones-contacto";
@@ -96,6 +96,57 @@ const MENSAJE_PATCH: Record<string, string> = {
   invalid_lines: "Artículos inválidos o repetidos.",
   invalid_address: "La dirección elegida ya no existe. Elige otra.",
 };
+
+/**
+ * Resumen compacto y de solo lectura de la entrega en la pestaña Pedido:
+ * tipo, fecha amigable y dirección (1–2 líneas). Refleja el estado efectivo
+ * (incluidos cambios locales de Entrega sin guardar) y lleva el botón de texto
+ * «Editar en Entrega» que cambia a la pestaña Entrega.
+ */
+function TarjetaResumenEntrega({
+  tipo, etiquetaTipo, etiquetaFecha, direccion, faltaDireccion, sinGuardar, onEditar,
+}: {
+  tipo: TipoEntrega; etiquetaTipo: string; etiquetaFecha: string;
+  direccion: string; faltaDireccion: boolean; sinGuardar: boolean; onEditar: () => void;
+}) {
+  const Icono = tipo === "domicilio" ? Truck : Store;
+  return (
+    <section
+      aria-label="Resumen de entrega"
+      className={cn(
+        "mt-3 rounded-xl border px-3 py-2",
+        faltaDireccion ? "border-warning-soft bg-warning-tint" : "border-border bg-card"
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+          <span className={cn("inline-flex items-center gap-1.5 font-semibold", faltaDireccion ? "text-warning-text" : "text-foreground")}>
+            <Icono className="h-4 w-4 shrink-0" aria-hidden />
+            {etiquetaTipo}
+          </span>
+          <span aria-hidden className="text-text-3">·</span>
+          <span className={faltaDireccion ? "text-warning-text" : "text-text-2"}>{etiquetaFecha}</span>
+          {sinGuardar && <span className="text-xs font-semibold text-warning-text">Sin guardar</span>}
+        </div>
+        <button
+          type="button"
+          onClick={onEditar}
+          className={cn(
+            AREA_44,
+            "inline-flex min-h-11 shrink-0 items-center rounded-full px-2 text-[13px] font-semibold text-brand-text underline underline-offset-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          )}
+        >
+          Editar en Entrega
+        </button>
+      </div>
+      {tipo === "domicilio" && (
+        faltaDireccion
+          ? <p className="mt-0.5 text-[13px] font-semibold text-warning-text">Falta la dirección</p>
+          : <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-text-2">{direccion}</p>
+      )}
+    </section>
+  );
+}
 
 export function PanelPedidosDetalle({
   id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, menuEnCabecera, pestanaInicial = "pedido",
@@ -161,6 +212,7 @@ export function PanelPedidosDetalle({
   const [nueva, setNueva] = useState<NuevaDireccion | null>(null);
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
+  const raizRef = useRef<HTMLDivElement>(null);
   const [accionEnCurso, setAccionEnCurso] = useState<AccionPedido | null>(null);
   const [guardandoYPreparando, setGuardandoYPreparando] = useState(false);
   /** 094 — confirmación explícita cuando el borrador lleva código de descuento. */
@@ -366,7 +418,9 @@ export function PanelPedidosDetalle({
   const fechaCambio = fecha !== (detalle?.order.deliveryDate ?? null);
   const notaCambio = (detalle?.order.note ?? "") !== nota.trim();
   const tipoCambio = tipoLocal !== null && tipoLocal !== detalle?.order.deliveryType;
-  const camposCambio = direccionCambio || notaCambio || tipoCambio || fechaCambio;
+  /** Cambios locales propios de Entrega (tipo, fecha o dirección), sin guardar todavía. */
+  const hayCambioEntrega = direccionCambio || tipoCambio || fechaCambio;
+  const camposCambio = hayCambioEntrega || notaCambio;
   const hayCambios = lineasCambio || camposCambio;
   const promoValida = esBorrador && !hayCambios && promoPreview?.status === "valida" ? promoPreview : null;
   const promoInvalida = esBorrador && Boolean(detalle?.order.promoCode) && promoPreview?.status === "invalida";
@@ -480,6 +534,14 @@ export function PanelPedidosDetalle({
   /** «Volver a la lista»: con cambios sin guardar pregunta primero. */
   function volver() {
     if (hayCambios) setSalirPendiente(true); else onVolver();
+  }
+
+  /** «Editar en Entrega» de la pestaña Pedido: cambia de pestaña y lleva el foco a la pestaña activa. */
+  function irAEntrega() {
+    setPestana("entrega");
+    requestAnimationFrame(() => {
+      raizRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    });
   }
 
   async function guardarYSalir() {
@@ -741,6 +803,7 @@ export function PanelPedidosDetalle({
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
+  const resumenEntrega = resumenEntregaPedido({ tipo, fecha, direccion: textoEfectivo, ahora });
   // Con la sección plegada, lo accionable (error de guardado o dirección pendiente) sigue a la vista.
   const avisoEntrega = errorEdicion
     ? <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>
@@ -755,7 +818,7 @@ export function PanelPedidosDetalle({
   const abonosBloqueanBorrador = cobro.pagadoMinor > 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={raizRef} className="flex min-h-0 flex-1 flex-col">
       {/* Cabecera y pista quedan fijas arriba, el medio se desplaza y el pie
           (Total + acción) queda fijo abajo, como en la maqueta. */}
       <div className="shrink-0">{cabecera}</div>
@@ -767,7 +830,16 @@ export function PanelPedidosDetalle({
         variante="subrayada" className="flex min-h-0 flex-1 flex-col [&>div:first-child]:shrink-0"
         pestanas={[
           { id: "pedido", etiqueta: "Pedido", clasePanel: "min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", contenido: <>
-        <section aria-labelledby="ped-estado" className="-mb-3 pt-3">
+        <TarjetaResumenEntrega
+          tipo={resumenEntrega.tipo}
+          etiquetaTipo={resumenEntrega.etiquetaTipo}
+          etiquetaFecha={resumenEntrega.etiquetaFecha}
+          direccion={resumenEntrega.direccion}
+          faltaDireccion={resumenEntrega.faltaDireccion}
+          sinGuardar={hayCambioEntrega}
+          onEditar={irAEntrega}
+        />
+        <section aria-labelledby="ped-estado" className="-mb-3">
           <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
           {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
           {estado === "cancelado"

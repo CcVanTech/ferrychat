@@ -87,6 +87,41 @@ export function etiquetaDeFecha(fecha: string | null | undefined, ahora: Date): 
   return anio === ahora.getFullYear() ? base : `${base} ${anio}`;
 }
 
+/** Etiqueta corta del tipo de entrega para el resumen de solo lectura del detalle. */
+export const ETIQUETA_ENTREGA: Record<"retiro" | "domicilio", string> = {
+  retiro: "Retiro en tienda",
+  domicilio: "A domicilio",
+};
+
+/** Dirección en una sola línea (datos separados por coma), sin espacios sobrantes. */
+export function lineaDeTextoDeDireccion(texto: string): string {
+  return texto
+    .split(/\r?\n/)
+    .map((parte) => parte.trim())
+    .filter((parte) => parte.length > 0)
+    .join(", ");
+}
+
+/**
+ * Resumen compacto de la entrega para la pestaña Pedido: tipo, fecha amigable
+ * y dirección en una línea (solo a domicilio). Un domicilio sin dirección se
+ * marca con `faltaDireccion` para pintarlo en tono de aviso.
+ */
+export function resumenEntregaPedido(e: {
+  tipo: "retiro" | "domicilio"; fecha: string | null | undefined; direccion: string; ahora: Date;
+}): {
+  tipo: "retiro" | "domicilio"; etiquetaTipo: string; etiquetaFecha: string; direccion: string; faltaDireccion: boolean;
+} {
+  const direccion = e.tipo === "domicilio" ? lineaDeTextoDeDireccion(e.direccion ?? "") : "";
+  return {
+    tipo: e.tipo,
+    etiquetaTipo: ETIQUETA_ENTREGA[e.tipo],
+    etiquetaFecha: etiquetaDeFecha(e.fecha, e.ahora),
+    direccion,
+    faltaDireccion: e.tipo === "domicilio" && direccion.length === 0,
+  };
+}
+
 /** Resumen plegado de Entrega: tipo, fecha y alias («A domicilio · Mañana · Casa»). */
 export function resumenDeEntrega(e: {
   tipo: "retiro" | "domicilio"; fecha: string | null | undefined; alias: string | null; ahora: Date;
