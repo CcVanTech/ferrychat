@@ -227,9 +227,9 @@ try {
 
   console.log("\n== Inventario: reposición ==");
   await page.goto("/inventory", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Lista", exact: true }).waitFor();
+  await page.getByRole("radio", { name: "Lista", exact: true }).waitFor();
   await page.waitForTimeout(1000);
-  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
   await page.getByPlaceholder("Buscar por SKU o producto").fill(skuItem);
   const filaItem = page.locator(`[data-detalle-id="${item.id}"]`);
   await filaItem.waitFor();

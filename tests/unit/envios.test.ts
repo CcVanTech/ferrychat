@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLAVE_SELECCION_ENVIOS, agruparPorDia, badgeDeImpresion, cambioDeEnvioSchema, consumirSeleccionEnvios,
+  CLAVE_SELECCION_ENVIOS, agruparPorDia, badgeDeImpresion, cambioDeEnvioSchema, consumirSeleccionEnvios, enlacesDeContacto,
   destinoDeVuelta, diaDeDespacho, esEnvioElegible, etiquetaDeImpresion, guardarSeleccionEnvios, leerSeleccionEnvios,
-  limpiarSeleccionEnvios, origenDeVuelta, origenDelDia, textoDeDespacho, tituloDeDia, type AlmacenDeSeleccion,
+  hrefEtiquetaDePedido, limpiarSeleccionEnvios, origenDeVuelta, pedidoDeVuelta, pestanaDeVuelta, origenDelDia, textoDeDespacho, tituloDeDia, type AlmacenDeSeleccion,
 } from "@/lib/envios";
 import { appNavGroups, settingsSections } from "@/lib/nav";
 
@@ -108,6 +108,30 @@ describe("Envíos: regreso desde etiquetas (allowlist de volver)", () => {
     expect(destinoDeVuelta(origenDeVuelta("otro"))).toEqual({ href: "/orders", etiqueta: "Volver a Pedidos" });
     expect(destinoDeVuelta("envios")).toEqual({ href: "/orders?vista=envios", etiqueta: "Volver a Envíos" });
   });
+  it("origen «pedido»: reabre ese pedido en su pestaña", () => {
+    expect(origenDeVuelta("pedido")).toBe("pedido");
+    expect(destinoDeVuelta("pedido", "ord_AB12CD34", "entrega")).toEqual({ href: "/orders?pedido=ord_AB12CD34&tab=entrega", etiqueta: "Volver al pedido" });
+    expect(destinoDeVuelta("pedido", "ord_AB12CD34", "cobro").href).toBe("/orders?pedido=ord_AB12CD34&tab=cobro");
+    expect(destinoDeVuelta("pedido", "ord_AB12CD34", undefined).href).toBe("/orders?pedido=ord_AB12CD34&tab=pedido");
+    expect(destinoDeVuelta("envios", "ord_AB12CD34", "entrega").href).toBe("/orders?vista=envios");
+  });
+  it("ids y pestañas inválidos caen al destino por defecto o a «pedido»", () => {
+    const porDefecto = { href: "/orders", etiqueta: "Volver a Pedidos" };
+    for (const id of [undefined, null, "", "ord_", "ord_ab", "//evil.com", "javascript:alert(1)", "https://evil.com", "ord_AB12CD34&x=1", "ord_AB12CD34/../x", "ord_AB12CD34\n", ["ord_AB12CD34"], 7]) {
+      expect(destinoDeVuelta("pedido", id, "entrega")).toEqual(porDefecto);
+      expect(pedidoDeVuelta(id)).toBeNull();
+    }
+    for (const tab of [undefined, "", "Entrega", "//evil.com", "entrega&x=1", "otra", ["entrega"], 3]) {
+      expect(pestanaDeVuelta(tab)).toBeNull();
+      expect(destinoDeVuelta("pedido", "ord_AB12CD34", tab).href).toBe("/orders?pedido=ord_AB12CD34&tab=pedido");
+    }
+    expect(destinoDeVuelta(null, "ord_AB12CD34", "entrega")).toEqual(porDefecto);
+  });
+  it("hrefEtiquetaDePedido lleva el retorno al pedido y la pestaña", () => {
+    expect(hrefEtiquetaDePedido("ord_AB12CD34", "entrega")).toBe("/imprimir/etiquetas?ids=ord_AB12CD34&volver=pedido&pedido=ord_AB12CD34&tab=entrega");
+    expect(hrefEtiquetaDePedido("ord_AB12CD34", null)).toContain("&tab=pedido");
+    expect(hrefEtiquetaDePedido("raro/id")).toBe("/imprimir/etiquetas?ids=raro%2Fid");
+  });
 });
 
 describe("Envíos: selección en sessionStorage", () => {
@@ -163,5 +187,15 @@ describe("Envíos: navegación", () => {
       { href: "/settings/company", label: "Empresa" }, { href: "/settings/printing", label: "Impresión" },
     ]));
     expect(negocio({}).some((l) => l.href === "/settings/company" || l.href === "/settings/printing")).toBe(false);
+  });
+});
+
+describe("Envíos: enlaces de «Llamar» y «WhatsApp»", () => {
+  it("arma tel: y wa.me solo con dígitos (con o sin +, espacios y guiones)", () => {
+    expect(enlacesDeContacto("+593 90-000-0001")).toEqual({ tel: "tel:+593900000001", whatsapp: "https://wa.me/593900000001" });
+    expect(enlacesDeContacto("593900000001")?.whatsapp).toBe("https://wa.me/593900000001");
+  });
+  it("sin teléfono utilizable no hay enlaces (el menú dice «Sin teléfono»)", () => {
+    for (const t of [null, undefined, "", "   ", "ig", "12345"]) expect(enlacesDeContacto(t)).toBeNull();
   });
 });

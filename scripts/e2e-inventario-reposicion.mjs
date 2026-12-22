@@ -27,7 +27,7 @@ try {
   const descripcion = "Tubo de prueba para reposición.";
 
   await page.goto("/inventory");
-  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
   await page.getByRole("button", { name: "Agregar artículo", exact: true }).first().click();
   const alta = page.getByRole("dialog", { name: "Agregar artículo" });
   await alta.getByLabel("SKU", { exact: true }).fill(sku);
@@ -50,17 +50,17 @@ try {
   await buscar.fill(sku);
   await fila.waitFor();
 
-  await page.getByRole("button", { name: "Tabla", exact: true }).click();
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
   await page.getByRole("button", { name: "Opciones de la tabla" }).click();
   await page.getByRole("menuitem", { name: "Columnas", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "Precio sin IVA", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("columnheader", { name: "Precio sin IVA", exact: true }).waitFor({ state: "hidden" });
 
-  await page.getByRole("button", { name: "Tarjetas", exact: true }).click();
+  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
   await fila.getByText("Sin IVA", { exact: true }).waitFor();
   await fila.getByText(/10\.00/).waitFor();
-  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
   await fila.getByText("Sin IVA", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Opciones de la tabla" }).click();
   await page.getByRole("menuitem", { name: "Columnas", exact: true }).click();

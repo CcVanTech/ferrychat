@@ -10,8 +10,10 @@ import { chromium } from "playwright";
 import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
 
 const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
-const email = process.env.E2E_EMAIL ?? "e2e-seguimiento@ferrychat.test";
-const password = process.env.E2E_PASSWORD ?? "password-e2e-seguimiento";
+// Misma dueña que cobro, entrega y envíos: un registro nuevo no es dueño si la
+// instancia ya tiene organización (on-signup.ts), y el sign-up no bastaría.
+const email = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
+const password = process.env.E2E_PASSWORD ?? "password-e2e-pedidos";
 const run = Date.now().toString(36).toUpperCase();
 const pn = `PN-SEG-${run}`;
 const nombre = `Cliente Seguimiento ${run}`;
@@ -101,7 +103,7 @@ try {
     await cerrarAvisoEsperando(page);
     const [r] = await Promise.all([
       page.waitForResponse((res) => res.url().includes("/api/orders?conSaldo=true")),
-      page.getByRole("checkbox", { name: "Con saldo" }).check(),
+      page.getByRole("button", { name: "Con saldo", exact: true }).click(),
     ]);
     assert.ok(r.ok());
     return page.locator('button[data-detalle-id]');

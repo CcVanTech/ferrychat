@@ -424,6 +424,7 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   ok("UI: sin errores de JavaScript en el recorrido", erroresDePagina.length === 0, erroresDePagina.join(" | "));
 
   await recorridoListadoPedidos(page, uiOrderId);
+  await recorridoBarraYFilaPedidos(page);
 
   // 080 — El aviso de stock bajo es del Inventario, no un color suelto.
   await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
@@ -616,12 +617,12 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.getByLabel("Filtrar por estado").selectOption("todos");
 
   // Conmutador Lista | Tabla con persistencia.
-  const botonTabla = page.getByRole("button", { name: "Tabla", exact: true });
-  const botonLista = page.getByRole("button", { name: "Lista", exact: true });
-  ok("UI: Pedidos no ofrece la vista Tarjetas", (await page.getByRole("button", { name: "Tarjetas", exact: true }).count()) === 0);
-  ok("UI: por defecto la vista es Lista", (await botonLista.getAttribute("aria-pressed")) === "true");
+  const botonTabla = page.getByRole("radio", { name: "Tabla", exact: true });
+  const botonLista = page.getByRole("radio", { name: "Lista", exact: true });
+  ok("UI: Pedidos no ofrece la vista Tarjetas", (await page.getByRole("radio", { name: "Tarjetas", exact: true }).count()) === 0);
+  ok("UI: por defecto la vista es Lista", (await botonLista.getAttribute("aria-checked")) === "true");
   await botonTabla.click();
-  ok("UI: Tabla queda aria-pressed", (await botonTabla.getAttribute("aria-pressed")) === "true");
+  ok("UI: Tabla queda aria-checked", (await botonTabla.getAttribute("aria-checked")) === "true");
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Entrega", "Pago y saldo", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -647,6 +648,77 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.getByRole("button", { name: "Volver a la lista de pedidos" }).click();
   ok("UI: «Volver a la lista» cierra el cajón", (await page.getByRole("dialog").count()) === 0);
   await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
+}
+
+/** Tanda 1: la barra decide por el ANCHO DEL CONTENIDO (1100 px) y la fila R2-b mide 72 px con columna derecha fija. */
+async function recorridoBarraYFilaPedidos(page) {
+  console.log("\n== UI: Pedidos — barra por ancho del contenido y fila R2-b ==");
+  const original = page.viewportSize();
+  try {
+    for (const [ancho, esperaCompacta] of [[1920, false], [800, true]]) {
+      await page.setViewportSize({ width: ancho, height: 900 });
+      await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+      await page.locator(".barra-pedidos").waitFor({ timeout: 20000 });
+      await page.waitForTimeout(300);
+      const caja = await page.locator(".barra-pedidos").evaluate((el) => el.clientWidth);
+      const filtros = page.getByRole("button", { name: /^Filtros \(\d+\)$/ });
+      const compacta = (await filtros.count()) === 1;
+      ok(`UI: a ${ancho} px de ventana (contenido ${caja} px) la barra es ${esperaCompacta ? "compacta" : "de una fila"}`,
+        compacta === esperaCompacta && compacta === (caja < 1100), `compacta=${compacta}`);
+      ok("UI: «Con saldo» es un botón-chip con aria-pressed",
+        (await page.getByRole("button", { name: "Con saldo", exact: true }).getAttribute("aria-pressed")) === "false");
+      ok("UI: sin filtros activos no hay «Limpiar»", (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) === 0);
+      if (compacta) {
+        const r = await page.evaluate(() => {
+          const caja = document.querySelector(".barra-pedidos");
+          const buscador = caja.querySelector('input[type="search"]').parentElement.getBoundingClientRect();
+          const boton = [...caja.querySelectorAll("button")].find((b) => /^Filtros \(/.test(b.textContent.trim())).getBoundingClientRect();
+          return { hueco: boton.left - buscador.right, derecha: caja.getBoundingClientRect().right - boton.right, ancho: buscador.width };
+        });
+        ok("UI: «Filtros (n)» queda a 12 px del buscador y al borde derecho", Math.abs(r.hueco - 12) <= 1.5 && r.derecha <= 1.5, JSON.stringify(r));
+        await filtros.click();
+        const panel = page.getByRole("dialog", { name: "Filtros" });
+        await panel.waitFor();
+        await panel.getByLabel("Filtrar por estado").selectOption("confirmado");
+        await page.keyboard.press("Escape");
+        ok("UI: Escape cierra los filtros y devuelve el foco al botón", await filtros.evaluate((el) => el === document.activeElement));
+        ok("UI: con un filtro activo, «Filtros (1)» y aparece «Limpiar»",
+          (await filtros.textContent())?.includes("(1)") && (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) === 1);
+        await page.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+        ok("UI: «Limpiar» deja los filtros en cero", (await filtros.textContent())?.includes("(0)"));
+      }
+    }
+    // Fila R2-b (a 1920 px la caja supera los 640 px).
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+    await page.locator("button[data-detalle-id]").first().waitFor({ timeout: 20000 });
+    const filas = await page.locator("button[data-detalle-id]").evaluateAll((bs) => bs.slice(0, 6).map((b) => {
+      const r = (el) => el.getBoundingClientRect();
+      const lado = b.querySelector(".r2-lado");
+      const total = b.querySelector(".r2-total");
+      const saldo = b.querySelector(".r2-saldo");
+      const cuerpo = lado.previousElementSibling;
+      return {
+        alto: Math.round(r(b).height), ancho: Math.round(r(lado).width),
+        total_saldo: Math.round(r(saldo).top - r(total).bottom),
+        hastaTexto: Math.round(r(lado).left - Math.max(...[...cuerpo.querySelectorAll("*")].map((e) => r(e).right).filter((x) => x <= r(lado).left + 1))),
+        saldoReservado: r(saldo).height >= 15,
+      };
+    }));
+    ok("UI: todas las filas miden 72 px", filas.length > 0 && filas.every((f) => f.alto === 72), JSON.stringify(filas));
+    ok("UI: la columna derecha mide 96 px y el saldo reserva su hueco", filas.every((f) => f.ancho === 96 && f.saldoReservado), JSON.stringify(filas));
+    ok("UI: 7 px entre total y saldo", filas.every((f) => Math.abs(f.total_saldo - 7) <= 1), JSON.stringify(filas));
+    ok("UI: ≥ 16 px entre el texto y la columna derecha", filas.every((f) => f.hastaTexto >= 16 - 1), JSON.stringify(filas));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    const movil = await page.locator("button[data-detalle-id]").first().evaluate((b) => ({
+      alto: Math.round(b.getBoundingClientRect().height), lado: Math.round(b.querySelector(".r2-lado").getBoundingClientRect().width),
+      desborda: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    ok("UI: a 390 px la fila sigue en 72 px, columna de 80 px y sin desbordar", movil.alto === 72 && movil.lado === 80 && !movil.desborda, JSON.stringify(movil));
+  } finally {
+    await page.setViewportSize(original ?? { width: 1440, height: 900 });
+  }
 }
 
 /** Filas de trazabilidad visibles en la tabla del cajón del artículo. */
@@ -677,7 +749,7 @@ async function recorridoListadoInventario(page, nombre) {
   // Tercera vista: Tarjetas (solo Inventario).
   await buscador.fill("");
   await filas.nth(2).waitFor({ timeout: 10000 });
-  const botonTarjetas = page.getByRole("button", { name: "Tarjetas", exact: true });
+  const botonTarjetas = page.getByRole("radio", { name: "Tarjetas", exact: true });
   ok("UI: Inventario ofrece la vista Tarjetas", (await botonTarjetas.count()) === 1);
   await botonTarjetas.click();
   await filas.nth(2).waitFor({ timeout: 10000 });
@@ -689,12 +761,12 @@ async function recorridoListadoInventario(page, nombre) {
   await page.keyboard.press("Escape");
   await cajonTarjeta.waitFor({ state: "detached", timeout: 5000 });
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Tarjetas", exact: true, pressed: true }).waitFor({ timeout: 20000 });
+  await page.getByRole("radio", { name: "Tarjetas", exact: true, checked: true }).waitFor({ timeout: 20000 });
   ok("UI: la vista Tarjetas persiste tras recargar", true);
   // Inventario abre en Tarjetas por defecto: tras recargar, «Tarjetas pulsado» ya es cierto en el HTML
   // del servidor, antes de hidratar. Un clic o un `fill` previos a la hidratación se pierden, así que se
   // repite hasta que la vista Lista queda activa y el filtro aplicado; la aserción final no cambia.
-  const botonLista = page.getByRole("button", { name: "Lista", exact: true });
+  const botonLista = page.getByRole("radio", { name: "Lista", exact: true });
   for (let intento = 0; intento < 6; intento += 1) {
     await botonLista.click();
     await buscador.fill(nombre.toLowerCase());
@@ -702,12 +774,12 @@ async function recorridoListadoInventario(page, nombre) {
   }
   await unArticulo.waitFor({ timeout: 5000 });
 
-  await page.getByRole("button", { name: "Tabla", exact: true }).click();
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Inventario",
     ["Vista previa", "SKU", "Producto", "Categoría", "Promo", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),
     cabeceras.join(","));
-  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
 
   const disparador = filas.first();
   await disparador.click();

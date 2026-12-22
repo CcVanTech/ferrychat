@@ -91,7 +91,7 @@ try {
     await p.getByRole("tabpanel", { name: "Envíos" }).getByRole("list").first().waitFor();
     await p.screenshot({ path: nombre("envios") });
     // Con selección y acciones en bloque.
-    for (const id of ids.slice(0, 4)) await p.getByRole("checkbox", { name: `Elegir PED-${id.slice(id.indexOf("_") + 1).toUpperCase()}` }).check();
+    for (const id of ids.slice(0, 4)) await p.getByRole("checkbox", { name: `Seleccionar PED-${id.slice(id.indexOf("_") + 1).toUpperCase()}` }).check();
     await p.screenshot({ path: nombre("envios-seleccion") });
     await p.getByRole("tabpanel", { name: "Envíos" }).evaluate((el) => { const s = el.querySelector("[class*='overflow-y-auto']"); if (s) s.scrollTop = s.scrollHeight; });
     await p.screenshot({ path: nombre("envios-abajo") });

@@ -186,7 +186,7 @@ try {
   await page.goto(`${base}/orders`);
   const [filtrado] = await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/orders?conSaldo=true")),
-    page.getByRole("checkbox", { name: "Con saldo" }).check(),
+    page.getByRole("button", { name: "Con saldo", exact: true }).click(),
   ]);
   assert.ok(filtrado.ok());
   assert.ok((await filtrado.json()).orders.some((o) => o.id === segundo));
@@ -236,7 +236,7 @@ try {
         await cerrarAvisoEsperando(page);
         const [r] = await Promise.all([
           page.waitForResponse((res) => res.url().includes("/api/orders?conSaldo=true")),
-          page.getByRole("checkbox", { name: "Con saldo" }).check(),
+          page.getByRole("button", { name: "Con saldo", exact: true }).click(),
         ]);
         assert.ok(r.ok());
         await page.getByText(folio(segundo), { exact: true }).first().waitFor();

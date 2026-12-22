@@ -258,7 +258,18 @@ catálogo del cajón. Spec: [087](../../specs/087-entrega-y-direcciones/spec.md)
    Retiro/Domicilio; foco en «Calle y número» y de vuelta al cancelar. Los avisos
    flotantes de «clientes esperando» se cierran antes de pulsar (`cerrarAvisoEsperando`).
 
-8. **Filtro por entrega y resumen en la pestaña Pedido**: en Pedidos, el selector
+8. **Barra y fila de Pedidos (tanda 1, maqueta aprobada)**: la forma de la barra
+   depende del ANCHO DEL CONTENIDO (container query `barra-pedidos`, no de la
+   ventana): con 1100 px o más, buscador y filtros en una fila; por debajo, buscador
+   a todo el ancho y «Filtros (n)» a su derecha a 12 px, que abre el panel con
+   Estado, Entrega y Fecha (Escape cierra y devuelve el foco). «Con saldo» es un
+   botón-chip (`aria-pressed`) y «Limpiar filtros» solo aparece con filtros activos. La
+   fila R2-b mide 72 px: línea 1 hora · folio (mono) · nombre (trunca con «…»);
+   línea 2 entrega (icono + texto), estado y cobro; columna derecha de 96 px (80 px
+   bajo 420 px de caja) con el total arriba y «Saldo $X» ámbar abajo (hueco
+   reservado sin saldo; 7 px entre ambos y ≥ 16 px hasta el texto).
+
+   **Filtro por entrega y resumen en la pestaña Pedido**: en Pedidos, el selector
    «Filtrar por entrega» ofrece Todas / A domicilio / Retiro y se combina con la
    búsqueda, el estado, la fecha y «Con saldo»; el contador y el estado vacío
    respetan el filtro y «Limpiar filtros» limpia también la entrega. En Lista cada

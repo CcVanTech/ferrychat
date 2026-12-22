@@ -402,7 +402,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
   await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Lista", exact: true }).waitFor({ timeout: 20000 });
+  await page.getByRole("radio", { name: "Lista", exact: true }).waitFor({ timeout: 20000 });
   await esperarCuenta(total, total); // datos cargados e hidratación lista antes de buscar
   const buscador = page.getByRole("searchbox");
   await buscador.fill(NOMBRE);
@@ -459,14 +459,14 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
     && (await page.getByText(folioDe(retiroConfirmadoId), { exact: true }).count()) === 1
     && (await page.getByText(folioDe(domiConfirmadoId), { exact: true }).count()) === 0);
   await selEntrega.selectOption("domicilio");
-  const conSaldo = page.getByRole("checkbox", { name: "Con saldo" });
+  const conSaldo = page.getByRole("button", { name: "Con saldo", exact: true });
   const conSaldoOrdenes = (await api("/api/orders?conSaldo=true")).json?.orders ?? [];
   const conSaldoTotal = conSaldoOrdenes.length;
   const conSaldoConfDom = conSaldoOrdenes.filter((o) =>
     o.contactId === contactId && o.status === "confirmado" && tipoDe(o) === "domicilio").length;
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/orders?conSaldo=true") && r.ok(), { timeout: 10000 }),
-    conSaldo.check(),
+    conSaldo.click(),
   ]);
   await esperarCuenta(conSaldoConfDom, conSaldoTotal);
   ok("UI: entrega + estado + «Con saldo» siguen combinando",
@@ -474,7 +474,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
     && (await page.getByText(folioDe(domiConfirmadoId), { exact: true }).count()) === 1);
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/orders") && r.ok(), { timeout: 10000 }),
-    conSaldo.uncheck(),
+    conSaldo.click(),
   ]);
   await esperarCuenta(confDom, total);
 
@@ -492,7 +492,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
   // Vista Tabla: columna Entrega (icono + texto).
   await buscador.fill(NOMBRE);
   await esperarCuenta(nuestros.length, total);
-  await page.getByRole("button", { name: "Tabla", exact: true }).click();
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
   await page.locator("table").waitFor({ timeout: 10000 });
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: la tabla de Pedidos añade la columna Entrega",
@@ -502,7 +502,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
     (await page.locator("table tbody").getByText("A domicilio", { exact: true }).count()) >= 1
     && (await page.locator("table tbody").getByText("Retiro", { exact: true }).count()) >= 1
     && (await page.locator("table tbody tr td svg").count()) >= 2);
-  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
   await filas.first().waitFor({ timeout: 10000 });
 
   // Sin overflow horizontal de la lista a 1440/390/360 y selector táctil de 44 px en móvil.
@@ -511,7 +511,11 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
     await page.waitForTimeout(150);
     await sinDesbordeHorizontal(page, `lista ${w}px`);
   }
-  const altoSelector = (await selEntrega.boundingBox())?.height ?? 0;
+  // En un contenido estrecho los filtros viven tras «Filtros (n)»: se abre y se mide el selector visible del panel.
+  const abrirFiltros = page.getByRole("button", { name: /^Filtros \(\d+\)$/ });
+  await abrirFiltros.click();
+  const selVisible = page.getByRole("dialog", { name: "Filtros" }).getByLabel("Filtrar por entrega");
+  const altoSelector = (await selVisible.boundingBox())?.height ?? 0;
   ok("UI: el selector de entrega mide al menos 44px de alto en móvil", altoSelector >= 44, String(altoSelector));
   await page.setViewportSize({ width: 1440, height: 900 });
 

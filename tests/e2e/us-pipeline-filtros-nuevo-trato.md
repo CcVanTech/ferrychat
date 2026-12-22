@@ -18,8 +18,8 @@
    combinan en Y).
 4. Marcar «Sin origen».
    ✅ Se suman (O) los tratos sin origen a los ya visibles.
-5. Pulsar «Limpiar».
-   ✅ Vuelven todos los tratos y desaparece el botón «Limpiar».
+5. Pulsar «Limpiar filtros».
+   ✅ Vuelven todos los tratos y desaparece el botón «Limpiar filtros».
 
 ## Totales por columna
 
