@@ -28,6 +28,13 @@ import { ChipCobro } from "./cobro-pedido";
  * Sin importes de cobro más allá del saldo informativo de siempre (PROVISIONAL PROV-03).
  */
 
+/**
+ * Gris neutro de los controles deshabilitados de la barra. Sale de mezclar el texto con el fondo
+ * del tema, no de un token de superficie: `bg-subtle` y `bg-panel` son verdosos en Menta.
+ */
+const DESHABILITADO_BARRA = "disabled:bg-[color-mix(in_srgb,var(--text)_7%,var(--bg))] disabled:border-[color-mix(in_srgb,var(--text)_12%,var(--bg))] disabled:text-[color-mix(in_srgb,var(--text)_60%,var(--bg))] disabled:opacity-100";
+const CONTADOR_VACIO = "bg-[color-mix(in_srgb,var(--text)_12%,var(--bg))] text-[color-mix(in_srgb,var(--text)_60%,var(--bg))]";
+
 type Envio = {
   id: string; contactName: string; status: string; deliveryAddress: string | null;
   deliveryDate: string | null; shipDate: string | null; shipmentState: EstadoDeEnvio;
@@ -172,14 +179,14 @@ export function EnviosTab({ onAbrir, version }: {
               </span>
               <div ref={accionera} className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
                 <Button type="button" size="sm" disabled={n === 0} aria-label={etiquetaDeImpresion(n)} onClick={irAImprimir}
-                  className="min-h-11 px-3 text-[13px] disabled:bg-subtle disabled:text-text-3 disabled:opacity-100">
+                  className={cn("min-h-11 px-3 text-[13px]", DESHABILITADO_BARRA)}>
                   <Printer className="h-4 w-4" aria-hidden />
                   Imprimir
                   <span aria-hidden className="grid min-w-[34px] justify-items-start">
                     <span data-forma={badge.forma} aria-hidden
                       className={cn("grid h-5 place-items-center rounded-full text-[11px] font-semibold leading-none tabular-nums",
                         badge.forma === "capsula" ? "min-w-5 px-[5px]" : "w-5",
-                        n === 0 ? "bg-secondary text-text-3" : "bg-background text-brand-ink")}>
+                        n === 0 ? CONTADOR_VACIO : "bg-background text-brand-ink")}>
                       {badge.texto}
                     </span>
                   </span>
@@ -187,7 +194,7 @@ export function EnviosTab({ onAbrir, version }: {
                 <Button type="button" size="sm" variant="outline" disabled={n === 0}
                   aria-expanded={masAbierto && n > 0} aria-controls={idExtras}
                   onClick={() => setMasAbierto((abierto) => !abierto)}
-                  className={cn("min-h-11 px-3 text-[13px] disabled:bg-subtle disabled:text-text-3 disabled:opacity-100",
+                  className={cn("min-h-11 px-3 text-[13px]", DESHABILITADO_BARRA,
                     masAbierto && n > 0 && "border-primary text-brand-ink")}>
                   Más acciones
                   <ChevronDown className={cn("h-4 w-4 transition-transform", masAbierto && n > 0 && "rotate-180")} aria-hidden />
@@ -288,8 +295,11 @@ function FilaDeEnvio({ envio: e, elegido, onElegir, onAbrir }: {
     return () => observador.disconnect();
   }, [direccion]);
   return (
-    <li className={cn("flex min-w-0 flex-col rounded-2xl border bg-card p-3", elegido && "border-primary bg-brand-tint")}>
-      <div className="flex items-start gap-[7px]">
+    // Mismo efecto que las tarjetas de la lista de Pedidos (vista-conmutable): sombra y borde al pasar el cursor.
+    // Visual: la tarjeta no es un botón; el borde elegido se queda como está.
+    <li className={cn("flex min-w-0 flex-col rounded-2xl border bg-card p-3 transition-[border-color,box-shadow] hover:shadow-sm motion-reduce:transition-none",
+      elegido ? "border-primary bg-brand-tint" : "hover:border-border-strong")}>
+      <div className="flex items-start gap-1.5">
         <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget)} aria-label={`Abrir ${folio}, ${e.contactName}`}
           className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 rounded-lg text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <strong className="font-mono text-xs font-semibold leading-4 text-foreground">{folio}</strong>
@@ -301,11 +311,13 @@ function FilaDeEnvio({ envio: e, elegido, onElegir, onAbrir }: {
             <dd className="whitespace-nowrap text-sm font-semibold leading-5 text-foreground">{formatMoneyCents(cobro.saldoMinor, e.currency)}</dd>
           </dl>
         )}
-        <label className="flex h-11 w-11 shrink-0 cursor-pointer items-start justify-end">
+        {/* Área táctil de 44 px (13 px a cada lado de la casilla de 18) sin ocupar columna: el saldo
+            queda pegado a la casilla y la casilla, al borde derecho de los estados. */}
+        <label className="relative mt-[2px] flex h-[18px] w-[18px] shrink-0 cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
           <CasillaSeleccion checked={elegido} etiqueta={`Elegir ${folio}`} onChange={onElegir} />
         </label>
       </div>
-      <dl className="mt-[5px] grid grid-cols-3 gap-x-2">
+      <dl className="mt-[3px] flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
         <div data-campo="pedido" className="min-w-0">
           <dt className="text-[11px] font-semibold leading-4 text-text-2">Pedido</dt>
           <dd className="mt-0.5"><Chip tono={tonoPedido}>{estadoPedido}</Chip></dd>

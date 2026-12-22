@@ -57,7 +57,7 @@ async function imprimir(page, nombre, { paginas, incluye = [], excluye = [] }) {
 }
 
 async function visitarFocoMovil(ctx, ids) {
-  for (const [ancho, alto] of [[390, 844], [360, 800]]) {
+  for (const [ancho, alto] of [[390, 844], [360, 800], [320, 800]]) {
     const movil = await ctx.newPage();
     await movil.setViewportSize({ width: ancho, height: alto });
     try {
@@ -216,19 +216,59 @@ try {
   assert.equal(await fila(a1).locator('input[type="date"]').count(), 0, "la tarjeta ya no edita el día inline");
   assert.doesNotMatch(await panel.innerText(), /cobrar/i, "Envíos no dice «cobrar»");
 
-  // ── Tarjeta: casilla arriba a la derecha (44×44), sin columna vacía a la izquierda ──
+  // ── Tarjeta: casilla arriba a la derecha, pegada al borde derecho de los estados; área táctil ≥44 px ──
+  // La medida es proporcional al zoom de la app (data-tamano): 44 px a escala 1, 40.9 px a «chico».
   const geomCabecera = await fila(a1).evaluate((li) => {
     const abrir = li.querySelector('button[aria-label^="Abrir "]');
-    const casilla = li.querySelector('input[type="checkbox"]').closest("label");
-    const rl = li.getBoundingClientRect(); const rf = abrir.getBoundingClientRect(); const rc = casilla.getBoundingClientRect();
+    const label = li.querySelector('input[type="checkbox"]').closest("label");
+    const caja = label.querySelector("span[aria-hidden]").getBoundingClientRect();
+    const rl = li.getBoundingClientRect(); const rf = abrir.getBoundingClientRect();
+    const cx = caja.left + caja.width / 2; const cy = caja.top + caja.height / 2;
+    const dentro = (x, y) => { const el = document.elementFromPoint(x, y); return Boolean(el && label.contains(el)); };
+    const extension = (dx, dy) => { let d = 0; while (d < 60 && dentro(cx + dx * d, cy + dy * d)) d += 0.5; return d - 0.5; };
+    const chipEnvio = li.querySelector('[data-campo="envio"] dd > span').getBoundingClientRect();
+    const saldoDd = [...li.querySelectorAll("dt")].find((d) => d.textContent.trim() === "Saldo")?.nextElementSibling;
     return {
-      izquierda: Math.round(rf.left - rl.left), derecha: Math.round(rl.right - rc.right), arriba: Math.round(rc.top - rl.top),
-      ancho: Math.round(rc.width), alto: Math.round(rc.height),
+      izquierda: Math.round(rf.left - rl.left), arriba: Math.round(caja.top - rl.top),
+      alineadaConEnvio: Math.round((caja.right - chipEnvio.right) * 10) / 10,
+      hitAncho: extension(-1, 0) + extension(1, 0), hitAlto: extension(0, -1) + extension(0, 1),
+      escala: caja.width / 18,
+      saldoACasilla: saldoDd ? Math.round((caja.left - saldoDd.getBoundingClientRect().right) * 10) / 10 : null,
     };
   });
   assert.ok(geomCabecera.izquierda <= 20, `sin columna vacía a la izquierda (${geomCabecera.izquierda}px)`);
-  assert.ok(geomCabecera.derecha <= 20 && geomCabecera.arriba <= 20, `casilla en la esquina superior derecha: ${JSON.stringify(geomCabecera)}`);
-  assert.ok(geomCabecera.ancho >= 44 && geomCabecera.alto >= 44, `hitbox de la casilla ≥44×44: ${JSON.stringify(geomCabecera)}`);
+  assert.ok(geomCabecera.arriba <= 20, `casilla arriba: ${JSON.stringify(geomCabecera)}`);
+  assert.ok(Math.abs(geomCabecera.alineadaConEnvio) <= 1, `casilla alineada con el borde derecho de Envío: ${JSON.stringify(geomCabecera)}`);
+  assert.ok(geomCabecera.hitAncho >= 44 * geomCabecera.escala - 1 && geomCabecera.hitAlto >= 44 * geomCabecera.escala - 1,
+    `área táctil de la casilla ≥44×44 (medida por elementFromPoint): ${JSON.stringify(geomCabecera)}`);
+  assert.ok(geomCabecera.saldoACasilla === null || (geomCabecera.saldoACasilla >= 3 && geomCabecera.saldoACasilla <= 8),
+    `saldo pegado a la casilla (${geomCabecera.saldoACasilla}px)`);
+
+  // ── Gaps parejos: nombre → rótulos de estado y estados → dirección (≈8 px, ±2) ──
+  const huecos = await fila(a1).evaluate((li) => {
+    const rango = (el) => {
+      const r = document.createRange(); r.selectNodeContents(el);
+      const rs = [...r.getClientRects()].filter((x) => x.width > 0);
+      return { top: Math.min(...rs.map((x) => x.top)), bottom: Math.max(...rs.map((x) => x.bottom)) };
+    };
+    const nombre = rango(li.querySelector('button[aria-label^="Abrir "] span.truncate'));
+    const rotulo = rango(li.querySelector('[data-campo="pedido"] dt'));
+    const chip = li.querySelector('[data-campo="pedido"] dd > span').getBoundingClientRect();
+    const direccion = rango(li.querySelector(".lucide-map-pin").nextElementSibling);
+    return { nombreRotulo: rotulo.top - nombre.bottom, estadosDireccion: direccion.top - chip.bottom };
+  });
+  for (const [k, v] of Object.entries(huecos)) assert.ok(v >= 6 && v <= 10, `hueco ${k} ≈8 px (${v})`);
+  assert.ok(Math.abs(huecos.nombreRotulo - huecos.estadosDireccion) <= 2, `huecos parejos: ${JSON.stringify(huecos)}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, "1440: sin scroll horizontal");
+
+  // ── Hover: la tarjeta suma sombra (como las de Pedidos) sin volverse botón; sin hover, ninguna ──
+  const cajaT1 = await fila(a1).boundingBox();
+  await page.mouse.move(cajaT1.x + 30, cajaT1.y + cajaT1.height - 4);
+  await page.waitForTimeout(300);
+  assert.notEqual(await fila(a1).evaluate((el) => getComputedStyle(el).boxShadow), "none", "hover: la tarjeta tiene sombra");
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(300);
+  assert.equal(await fila(a1).evaluate((el) => getComputedStyle(el).boxShadow), "none", "sin hover: sin sombra");
 
   // ── Alturas iguales en la cuadrícula de escritorio; dirección recortada a 2 líneas ──
   const alturas = await panel.locator("li").evaluateAll((lis) => lis.map((li) => {
@@ -288,6 +328,37 @@ try {
   const rectMas0 = await rectDe(botonMas);
   const anchoBadge0 = (await badge.boundingBox()).width;
   assert.equal(await badge.innerText(), "0");
+  // Colores computados (canvas, así valen también color(srgb) y oklab): con 0 seleccionados, gris neutro
+  // y sin tinte verde. «Más acciones» trae borde; el contador, fondo y texto. Oscuro: la base del
+  // tema tiene un poco de tinte, así que la tolerancia es mayor.
+  const pintar = (loc) => loc.evaluate((el) => {
+    const lienzo = document.createElement("canvas"); lienzo.width = lienzo.height = 1;
+    const x = lienzo.getContext("2d");
+    const como = (valor) => { x.clearRect(0, 0, 1, 1); x.fillStyle = valor; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; };
+    const cs = getComputedStyle(el);
+    // Un borde de 0 px no se pinta: su color no cuenta.
+    const borde = parseFloat(cs.borderTopWidth) > 0 ? como(cs.borderTopColor) : [0, 0, 0, 0];
+    return { fondo: como(cs.backgroundColor), borde, texto: como(cs.color) };
+  });
+  const cromaticidad = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b);
+  const grisNeutro = async (tolerancia, etiqueta) => {
+    for (const [nombre, loc] of [["Imprimir", botonImprimir], ["Más acciones", botonMas], ["contador", badge]]) {
+      const c = await pintar(loc);
+      for (const k of ["fondo", "borde", "texto"]) {
+        if (c[k][3] === 0) continue;
+        assert.ok(cromaticidad(c[k]) <= tolerancia, `${etiqueta} ${nombre} ${k} gris neutro: ${JSON.stringify(c[k])}`);
+      }
+    }
+  };
+  await grisNeutro(4, "claro, 0 seleccionados");
+  const temaAntes = await page.evaluate(() => document.documentElement.dataset.theme ?? null);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await page.waitForTimeout(300);
+  try {
+    await grisNeutro(10, "oscuro, 0 seleccionados");
+  } finally {
+    await page.evaluate((t) => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }, temaAntes);
+  }
   await page.getByRole("checkbox", { name: `Elegir ${folio(a1)}` }).check();
   await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
   assert.equal(await botonImprimir.isDisabled(), false, "Imprimir habilitado con 1");
@@ -295,6 +366,20 @@ try {
   assert.equal(await botonImprimir.getAttribute("aria-label"), "Imprimir etiquetas: 1 pedido seleccionado");
   assert.equal(await badge.innerText(), "1");
   assert.equal((await badge.boundingBox()).width, anchoBadge0, "el badge reserva el mismo espacio con 0 y con 1");
+  // Con 1 seleccionado vuelven el primario (Imprimir) y el contorno (Más acciones, fondo transparente).
+  // El botón tiene transición de color (200 ms): se lee cuando ya terminó.
+  await page.waitForTimeout(300);
+  const imprimir1 = await pintar(botonImprimir);
+  assert.ok(cromaticidad(imprimir1.fondo) >= 100, `con 1: Imprimir recupera el color primario ${JSON.stringify(imprimir1.fondo)}`);
+  assert.equal((await pintar(botonMas)).fondo[3], 0, "con 1: Más acciones vuelve a contorno (fondo transparente)");
+  // La tarjeta elegida conserva su borde primario aunque el cursor esté encima.
+  const cajaE1 = await fila(a1).boundingBox();
+  await page.mouse.move(cajaE1.x + 30, cajaE1.y + cajaE1.height - 4);
+  await page.waitForTimeout(300);
+  assert.equal(await fila(a1).evaluate((el) => getComputedStyle(el).borderTopColor), await botonImprimir.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "tarjeta elegida: el hover no cambia su borde primario");
+  assert.notEqual(await fila(a1).evaluate((el) => getComputedStyle(el).boxShadow), "none", "tarjeta elegida con hover: sombra");
+  await page.mouse.move(0, 0);
   mismoRect(await rectDe(botonImprimir), rectImprimir0, "Imprimir no salta al seleccionar");
   mismoRect(await rectDe(botonMas), rectMas0, "Más acciones no salta al seleccionar");
   // Deseleccionar el último con el foco en la barra: se cierra «Más acciones» y el foco va a la casilla.
