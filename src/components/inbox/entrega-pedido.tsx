@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { MapPin, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { CasillaSeleccion } from "@/components/ui/casilla";
 import { GrupoOpciones } from "@/components/ui/grupo-opciones";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import {
-  NUEVA_DIRECCION_VACIA, esFechaValida, etiquetaDeFecha, fechaDeOpcion, lineaDeDireccion, nombreDeDireccion,
+  NUEVA_DIRECCION_VACIA, etiquetaDeFecha, fechaDeOpcion, lineaDeDireccion, nombreDeDireccion,
   opcionDeFecha, opcionDireccionMarcada, textoDeDireccion, type DireccionGuardada, type NuevaDireccion, type OpcionFecha,
 } from "@/lib/pedidos-entrega";
 import { AREA_44 } from "./panel-pedidos-partes";
@@ -27,12 +29,13 @@ export function SelectorFechaEntrega({ fecha, onCambio, rotulo, deshabilitado }:
   fecha: string | null; onCambio: (fecha: string | null) => void; rotulo: string; deshabilitado?: boolean;
 }) {
   const [verOtra, setVerOtra] = useState(false);
-  const elegida = verOtra ? "otra" : opcionDeFecha(fecha, new Date());
+  const zona = useZonaNegocio();
+  const elegida = verOtra ? "otra" : opcionDeFecha(fecha, new Date(), zona);
 
   function elegir(opcion: OpcionFecha) {
     setVerOtra(opcion === "otra");
     // «Otra fecha» conserva la fecha vigente hasta que se elija otra en el calendario.
-    if (opcion !== "otra") onCambio(fechaDeOpcion(opcion, new Date(), null));
+    if (opcion !== "otra") onCambio(fechaDeOpcion(opcion, new Date(), null, zona));
     else if (!fecha) onCambio(null);
   }
 
@@ -61,11 +64,11 @@ export function SelectorFechaEntrega({ fecha, onCambio, rotulo, deshabilitado }:
       {verOtra && (
         <label className="block text-xs font-semibold text-text-2">
           Fecha
-          <Input type="date" className="mt-1 w-auto" value={fecha ?? ""} disabled={deshabilitado}
-            onChange={(e) => onCambio(esFechaValida(e.target.value) ? e.target.value : null)} />
+          <CampoFecha className="mt-1" value={fecha ?? ""} disabled={deshabilitado}
+            onChange={(iso) => onCambio(iso || null)} />
         </label>
       )}
-      {fecha && <p className="text-xs text-text-3">{etiquetaDeFecha(fecha, new Date())}</p>}
+      {fecha && <p className="text-xs text-text-3">{etiquetaDeFecha(fecha, new Date(), zona)}</p>}
     </div>
   );
 }

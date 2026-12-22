@@ -27,6 +27,7 @@ import {
 import { fechaYHoraDePedido } from "@/lib/pedidos-fechas";
 import { SelectorFamilia } from "@/components/inventory/selector-familia";
 import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 /**
  * Datos del artículo en el cajón. `DatosArticulo` es la lectura (pestaña
@@ -47,6 +48,8 @@ export type ArticuloDatos = {
 };
 
 export function DatosArticulo({ item, currency }: { item: ArticuloDatos & { updatedAt: string }; currency: string }) {
+  const zona = useZonaNegocio();
+  const ahora = new Date();
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
       <div><dt className="kicker">Precio sin IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{formatearPrecioArticulo(BigInt(item.priceMinor), currency)}</dd></div>
@@ -55,7 +58,7 @@ export function DatosArticulo({ item, currency }: { item: ArticuloDatos & { upda
       <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{textoIva(item.taxRateBps)}</dd></div>
       <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.minimumStock}</dd></div>
       {item.restockDate && (
-        <div><dt className="kicker">Reposición:</dt><dd className="mt-0.5 text-text-2"><time dateTime={item.restockDate}>{fechaReposicionCorta(item.restockDate)}</time></dd></div>
+        <div><dt className="kicker">Reposición:</dt><dd className="mt-0.5 text-text-2"><time dateTime={item.restockDate}>{fechaReposicionCorta(item.restockDate, { zona, hoy: ahora })}</time></dd></div>
       )}
       <div className="col-span-2">
         <dt className="kicker">Descripción</dt>
@@ -74,7 +77,7 @@ export function DatosArticulo({ item, currency }: { item: ArticuloDatos & { upda
       </div>
       <div className="col-span-2">
         <dt className="kicker">Actualizado</dt>
-        <dd className="mt-0.5 text-text-2"><time dateTime={item.updatedAt}>{fechaYHoraDePedido(item.updatedAt, new Date())}</time></dd>
+        <dd className="mt-0.5 text-text-2"><time dateTime={item.updatedAt}>{fechaYHoraDePedido(item.updatedAt, ahora, zona)}</time></dd>
       </div>
     </dl>
   );

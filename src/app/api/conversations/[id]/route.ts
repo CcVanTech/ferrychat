@@ -7,6 +7,8 @@ import { avisarOlvido, type ResultadoOlvido } from "@/server/brains/deliver";
 import { publish } from "@/server/events/bus";
 import { eliminarConversacion } from "@/server/inbox/eliminar";
 import { serializeConversation, getConversation, updateConversation } from "@/server/inbox/queries";
+import { businessTimezone } from "@/server/analytics/period";
+import { formatearFecha } from "@/lib/fechas";
 
 export const dynamic = "force-dynamic";
 
@@ -46,8 +48,6 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   return Response.json({ conversation: null });
 });
 
-const FECHA_DE_CITA = new Intl.DateTimeFormat("es-MX", { dateStyle: "long" });
-
 /**
  * 026 — Elimina la conversación y le pide al cerebro que la olvide.
  *
@@ -70,10 +70,12 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
   const resultado = await eliminarConversacion(session.organizationId, id, alcance);
   if (!resultado.ok) {
     if (resultado.motivo === "cita_pendiente") {
+      const zona = await businessTimezone(session.organizationId);
+      const fecha = formatearFecha(resultado.cuando, { zona, hoy: new Date() });
       return apiError(
         409,
         "cita_pendiente",
-        `Tiene una cita agendada para el ${FECHA_DE_CITA.format(resultado.cuando)}. Cancélala en Citas antes de eliminar.`
+        `Tiene una cita agendada para el ${fecha}. Cancélala en Citas antes de eliminar.`
       );
     }
     if (resultado.motivo === "contacto_con_pedidos") {

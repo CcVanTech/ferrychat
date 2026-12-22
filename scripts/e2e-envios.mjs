@@ -213,7 +213,7 @@ try {
   assert.match(await fila(a1).innerText(), /Pedido\s+Confirmado\s+Cobro\s+Pendiente\s+Envío\s+Pendiente/, "estados rotulados");
   assert.match(await fila(a1).innerText(), /Saldo\s+USD\s+10\.00/);
   assert.match(await fila(a1).innerText(), /Despacho: .*toma la fecha de entrega/);
-  assert.equal(await fila(a1).locator('input[type="date"]').count(), 0, "la tarjeta ya no edita el día inline");
+  assert.equal(await fila(a1).locator('input[type="date"], input[placeholder="AAAA-MM-DD"]').count(), 0, "la tarjeta ya no edita el día inline");
   assert.doesNotMatch(await panel.innerText(), /cobrar/i, "Envíos no dice «cobrar»");
 
   // ── Tarjeta: casilla arriba a la derecha, pegada al borde derecho de los estados; área táctil ≥44 px ──

@@ -164,7 +164,7 @@ it("la etiqueta usa la copia de la dirección, sin notas ni importes, y explica 
   const cuerpo = await r.json();
   expect(cuerpo.etiquetas[0]).toMatchObject({ ok: true, etiqueta: {
     destinatario: "Cliente de prueba", telefono: "593991112222", direccion: "Av. 9 de Octubre 123\nGuayaquil",
-    fechaEntrega: "24 dic 2026",
+    fechaEntrega: expect.stringMatching(/^24 dic(?:, 2026)?$/),
     remitente: { nombre: "Ferretería QA", direccion: "Calle 1", telefono: "042000000" },
   } });
   expect(cuerpo.etiquetas[0].etiqueta).not.toHaveProperty("nota");

@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Select } from "@/components/ui/select";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import {
   OPCIONES_FILTRO_FECHA,
   fechaISOHoy,
@@ -20,10 +22,6 @@ import {
  * El popover se ancla a la izquierda en pantallas estrechas y a la derecha en
  * las anchas, para no salirse nunca del viewport.
  */
-
-const ESTILO_FECHA =
-  "h-9 w-full rounded-md border border-input bg-background px-2 text-[13px] text-foreground " +
-  "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
 
 export function FiltroFechaSelector({
   valor,
@@ -43,17 +41,16 @@ export function FiltroFechaSelector({
   const [desde, setDesde] = useState(valor.desde ?? "");
   const [hasta, setHasta] = useState(valor.hasta ?? "");
   const popRef = useRef<HTMLDivElement>(null);
-  const desdeRef = useRef<HTMLInputElement>(null);
-  // El tope es el día local de hoy, no UTC.
-  const hoy = fechaISOHoy(new Date());
-  const resumen = resumenFiltroFecha(valor);
+  const zona = useZonaNegocio();
+  // El tope es el día del negocio, no UTC ni el del navegador.
+  const hoy = fechaISOHoy(new Date(), zona);
+  const resumen = resumenFiltroFecha(valor, { zona, hoy });
 
   // Al abrir, el borrador parte de lo que ya tenía el filtro.
   useEffect(() => {
     if (!abierto) return;
     setDesde(valor.desde ?? "");
     setHasta(valor.hasta ?? "");
-    desdeRef.current?.focus();
   }, [abierto, valor.desde, valor.hasta]);
 
   // Si la preferencia guardada (o el padre) deja el filtro en «Personalizado»,
@@ -140,32 +137,31 @@ export function FiltroFechaSelector({
           className={
             enLinea
               ? "mt-2 w-full rounded-xl border bg-popover p-3"
-              : "absolute left-0 top-full z-30 mt-1 w-[19rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-pop md:left-auto md:right-0"
+              : "absolute left-0 top-full z-30 mt-1 w-[min(21rem,calc(100vw-2rem))] rounded-xl border bg-popover p-3 shadow-pop md:left-auto md:right-0"
           }
         >
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-[11.5px] font-semibold text-text-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="block text-[11.5px] font-semibold text-text-2">
               Desde
-              <input
-                ref={desdeRef}
-                type="date"
+              <CampoFecha
+                autoFocus
                 aria-label="Desde"
                 value={desde}
+                min={undefined}
                 max={hoy}
-                onChange={(e) => setDesde(recortar(e.target.value))}
-                className={`mt-1 ${ESTILO_FECHA}`}
+                onChange={(iso) => setDesde(recortar(iso))}
+                className="mt-1"
               />
             </label>
-            <label className="text-[11.5px] font-semibold text-text-2">
+            <label className="block text-[11.5px] font-semibold text-text-2">
               Hasta
-              <input
-                type="date"
+              <CampoFecha
                 aria-label="Hasta"
                 value={hasta}
                 min={desde || undefined}
                 max={hoy}
-                onChange={(e) => setHasta(recortar(e.target.value))}
-                className={`mt-1 ${ESTILO_FECHA}`}
+                onChange={(iso) => setHasta(recortar(iso))}
+                className="mt-1"
               />
             </label>
           </div>

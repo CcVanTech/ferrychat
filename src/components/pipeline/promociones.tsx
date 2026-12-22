@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Check, Copy, Pencil, Percent, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { formatearFecha } from "@/lib/fechas";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -86,6 +89,8 @@ function leerErrorPromo(data: unknown): string | null {
  */
 export function Promociones({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
   const idBase = useId();
+  const zona = useZonaNegocio();
+  const hoy = new Date();
   const [promos, setPromos] = useState<PromoDto[] | null>(null);
   const [productos, setProductos] = useState<ProductoPromo[]>([]);
   const [familias, setFamilias] = useState<FamiliaDto[]>([]);
@@ -374,7 +379,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
                     <td className="px-3 py-2 text-right align-top tabular-nums text-text-2">{p.uses} / {p.maxUses ?? "sin límite"}</td>
                     <td className="px-3 py-2 align-top text-xs text-text-2">
                       <span className="block whitespace-nowrap">
-                        {p.validFrom ?? "…"} → {p.validTo ?? "sin fin"}
+                        {p.validFrom ? formatearFecha(p.validFrom, { zona, hoy }) : "…"} → {p.validTo ? formatearFecha(p.validTo, { zona, hoy }) : "sin fin"}
                       </span>
                       <span className="block text-text-3">{p.timeZone}</span>
                     </td>
@@ -528,13 +533,13 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <Label htmlFor={`${idBase}-desde`}>Desde</Label>
-                <Input id={`${idBase}-desde`} type="date" className="mt-1" value={form.validFrom}
-                  onChange={(e) => cambiar({ validFrom: e.target.value })} />
+                <CampoFecha id={`${idBase}-desde`} className="mt-1" value={form.validFrom}
+                  onChange={(iso) => cambiar({ validFrom: iso })} />
               </div>
               <div>
                 <Label htmlFor={`${idBase}-hasta`}>Hasta (incluido)</Label>
-                <Input id={`${idBase}-hasta`} type="date" className="mt-1" value={form.validTo}
-                  onChange={(e) => cambiar({ validTo: e.target.value })} />
+                <CampoFecha id={`${idBase}-hasta`} className="mt-1" value={form.validTo} min={form.validFrom || undefined}
+                  onChange={(iso) => cambiar({ validTo: iso })} />
               </div>
               <div>
                 <Label htmlFor={`${idBase}-max`}>Límite de usos</Label>

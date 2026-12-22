@@ -5,6 +5,7 @@ import { ArrowDownUp } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BarraListado } from "@/components/lista/barra-listado";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { cn } from "@/lib/utils";
@@ -149,6 +150,7 @@ function FilaMovimiento({ m, conArticulo }: { m: Movimiento; conArticulo: boolea
  * `title` y el pie de paginación pegado al fondo del cajón.
  */
 export function TrazabilidadArticulo({ itemId, actualizado }: { itemId: string; actualizado: string }) {
+  const zona = useZonaNegocio();
   const { datos, cargando, error, irA, recargar } = useMovimientos({ itemId });
   const primera = useRef(true);
   // Un ajuste o una reposición que actualizó el artículo vuelve a pedir la página actual.
@@ -186,7 +188,7 @@ export function TrazabilidadArticulo({ itemId, actualizado }: { itemId: string; 
             {datos.items.map((m) => (
               <tr key={m.id} className="border-b whitespace-nowrap align-middle last:border-0">
                 <td className="px-1.5 py-1.5 font-mono text-[10px] tabular-nums text-text-3">
-                  <time dateTime={m.createdAt}>{fechaCortaRelativa(m.createdAt, ahora)}</time>
+                  <time dateTime={m.createdAt}>{fechaCortaRelativa(m.createdAt, ahora, zona)}</time>
                 </td>
                 <td className="px-1.5 py-1.5 font-semibold text-foreground">
                   {ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}
@@ -207,7 +209,7 @@ export function TrazabilidadArticulo({ itemId, actualizado }: { itemId: string; 
             <div className="min-w-0">
               <p className="font-semibold text-foreground">{ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}</p>
               <time dateTime={m.createdAt} className="block font-mono text-[11px] tabular-nums text-text-3">
-                {fechaCortaRelativa(m.createdAt, ahora)}
+                {fechaCortaRelativa(m.createdAt, ahora, zona)}
               </time>
               {m.reason && (
                 <p className="truncate text-xs text-text-3" title={m.reason}>{m.reason}</p>
@@ -232,6 +234,7 @@ export function TrazabilidadArticulo({ itemId, actualizado }: { itemId: string; 
  * cabecera de la pantalla (no este componente) lo pinta junto a sus acciones.
  */
 export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) => void } = {}) {
+  const zona = useZonaNegocio();
   const [tipo, setTipo] = useState("");
   const [texto, setTexto] = useState("");
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
@@ -268,7 +271,7 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
   const columnas: ColumnaVista<Movimiento>[] = [
     {
       id: "fecha", titulo: "Fecha y hora",
-      celda: (m) => <time dateTime={m.createdAt} className="whitespace-nowrap text-text-2">{fechaCortaRelativa(m.createdAt, ahora)}</time>,
+      celda: (m) => <time dateTime={m.createdAt} className="whitespace-nowrap text-text-2">{fechaCortaRelativa(m.createdAt, ahora, zona)}</time>,
     },
     {
       id: "tipo", titulo: "Tipo",

@@ -21,7 +21,7 @@ describe("080 — agruparPorDia genérico", () => {
 
   it("agrupa por el instante que diga el llamador, reciente primero y «Sin fecha» al final", () => {
     const grupos = agruparPorDia(items, (i) => i.updatedAt, ahora, "UTC");
-    expect(grupos.map((g) => g.etiqueta)).toEqual(["Hoy", "12 de diciembre de 2026", "Sin fecha"]);
+    expect(grupos.map((g) => g.etiqueta)).toEqual(["Hoy", "12 dic", "Sin fecha"]);
     expect(grupos.map((g) => g.items.map((i) => i.sku))).toEqual([["C", "B"], ["A"], ["D"]]);
   });
 
@@ -33,8 +33,9 @@ describe("080 — agruparPorDia genérico", () => {
 
 describe("080 — fecha corta de la trazabilidad", () => {
   it("día + mes abreviado + hora en una sola línea", () => {
-    expect(fechaCortaDePedido("2026-12-06T18:13:00Z", "UTC")).toBe("6 dic · 18:13");
-    expect(fechaCortaDePedido("2026-01-31T00:05:00Z", "UTC")).toBe("31 ene · 00:05");
+    expect(fechaCortaDePedido("2026-12-06T18:13:00Z", "UTC", ahora)).toBe("6 dic · 18:13");
+    expect(fechaCortaDePedido("2026-01-31T00:05:00Z", "UTC", ahora)).toBe("31 ene · 00:05");
+    expect(fechaCortaDePedido("2026-01-31T00:05:00Z", "UTC", new Date("2027-01-01T12:00:00Z"))).toBe("31 ene, 2026 · 00:05");
   });
 
   it("una fecha ilegible no rompe la fila", () => {

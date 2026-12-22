@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { esEnvioElegible } from "@/lib/envios";
 import { Textarea } from "@/components/ui/textarea";
@@ -117,6 +118,7 @@ export function PanelPedidosDetalle({
   menuEnCabecera?: boolean;
   pestanaInicial?: PestanaDetalle;
 }) {
+  const zona = useZonaNegocio();
   const [pestana, setPestana] = useState<PestanaDetalle>(pestanaInicial);
   const [registroAbierto, setRegistroAbierto] = useState(false);
   const [detalle, setDetalle] = useState<DetalleDto | null>(null);
@@ -870,7 +872,7 @@ export function PanelPedidosDetalle({
             {cambios.map((c) => (
               <li key={c.id} className="flex justify-between gap-2 text-[13px] text-text-2">
                 <span>{c.texto}</span>
-                <time dateTime={c.occurredAt} className="shrink-0 text-xs text-text-3">{fechaCortaRelativa(c.occurredAt, ahora)}</time>
+                <time dateTime={c.occurredAt} className="shrink-0 text-xs text-text-3">{fechaCortaRelativa(c.occurredAt, ahora, zona)}</time>
               </li>
             ))}
           </ol>
@@ -883,7 +885,7 @@ export function PanelPedidosDetalle({
             <span className="inline-flex items-center gap-1">
               {!permisos.tipo && <Lock className="h-3 w-3" aria-hidden />}
               {resumenDeEntrega({
-                tipo, fecha, ahora,
+                tipo, fecha, ahora, zona,
                 alias: nueva ? (nueva.label.trim() || null) : aliasDeDireccion(direccionId ?? detalle?.order.deliveryAddressId ?? null),
               })}
             </span>
@@ -899,7 +901,7 @@ export function PanelPedidosDetalle({
             {lecturaDireccion ? (
               <>
                 <p className="text-sm text-text-2">
-                  {detalle.order.deliveryType === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"}: {etiquetaDeFecha(detalle.order.deliveryDate, ahora)}
+                  {detalle.order.deliveryType === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"}: {etiquetaDeFecha(detalle.order.deliveryDate, ahora, zona)}
                 </p>
                 {detalle.order.deliveryType === "domicilio" && <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.deliveryAddress || "Sin dirección"}</p>}
                 <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.note || "Sin notas"}</p>

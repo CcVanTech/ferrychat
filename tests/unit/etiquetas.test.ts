@@ -119,11 +119,12 @@ describe("Contenido de la etiqueta (PROV-03: sin cobro ni importes)", () => {
   const datos = datosDeEtiqueta({
     orderId: "ord_abc", folio: "PED-ABC", contactName: " Ana Pérez ", contactPhone: null,
     deliveryAddress: " Av. 9 de Octubre 123\nGuayaquil ", deliveryDate: "2026-12-24", remitente,
+    zona: "UTC", ahora: new Date("2026-12-21T12:00:00Z"),
   });
   it("lleva solo destinatario, teléfono, dirección copiada, folio, fecha y remitente", () => {
     expect(datos).toEqual({
       orderId: "ord_abc", folio: "PED-ABC", destinatario: "Ana Pérez", telefono: null,
-      direccion: "Av. 9 de Octubre 123\nGuayaquil", fechaEntrega: "24 dic 2026",
+      direccion: "Av. 9 de Octubre 123\nGuayaquil", fechaEntrega: "24 dic",
       remitente: { nombre: "Ferretería El Martillo", direccion: "Calle 1", telefono: "0991112222" },
     });
   });
@@ -138,9 +139,10 @@ describe("Contenido de la etiqueta (PROV-03: sin cobro ni importes)", () => {
     expect(Object.keys(datos).join(",")).not.toMatch(/total|saldo|pago|cobr|importe|price|amount|minor|currency/i);
     expect(texto).not.toMatch(/cobrar|al entregar|saldo|total|\$|USD/i);
   });
-  it("fechas inválidas no se imprimen", () => {
+  it("fechas inválidas no se imprimen; el año se omite si es el actual", () => {
     expect(fechaParaEtiqueta("2026-02-30")).toBeNull();
     expect(fechaParaEtiqueta(null)).toBeNull();
-    expect(fechaParaEtiqueta("2026-01-05")).toBe("5 ene 2026");
+    expect(fechaParaEtiqueta("2026-01-05", { zona: "UTC", hoy: "2026-12-21" })).toBe("5 ene");
+    expect(fechaParaEtiqueta("2026-01-05", { zona: "UTC", hoy: "2027-01-01" })).toBe("5 ene, 2026");
   });
 });

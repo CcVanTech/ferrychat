@@ -11,6 +11,8 @@
  * specs/015-motor-agenda-universal/research.md D1.
  */
 
+import { formatearFecha, formatearHora } from "@/lib/fechas";
+
 export type Interval = { start: string; end: string }; // "HH:mm" hora de pared
 
 export type WeekdayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
@@ -213,41 +215,31 @@ export function overlaps(
   );
 }
 
-/** Etiqueta legible en la zona del negocio: "mié 5 ago, 10:00". */
-export function labelInTz(startUtc: string, tz: string): string {
+/**
+ * Etiqueta legible en la zona del negocio: «mié 5 ago · 10:00» (con año si
+ * no es el actual en esa zona). El formato de fecha lo decide `lib/fechas`.
+ */
+export function labelInTz(startUtc: string, tz: string, now?: Date): string {
   const d = new Date(startUtc);
   if (Number.isNaN(d.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("es-MX", {
+  const weekday = new Intl.DateTimeFormat("es-MX", {
     timeZone: tz,
     weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(d);
-  const map: Record<string, string> = {};
-  for (const p of parts) map[p.type] = p.value;
-  const weekday = (map.weekday ?? "").replace(/\.$/, "");
-  const month = (map.month ?? "").replace(/\.$/, "");
-  return `${weekday} ${map.day} ${month}, ${map.hour}:${map.minute}`;
+  }).format(d).replace(/\.$/, "");
+  const fecha = formatearFecha(d, { zona: tz, hoy: now });
+  const hora = formatearHora(d, { zona: tz });
+  if (!fecha) return "";
+  return `${weekday} ${fecha}${hora ? ` · ${hora}` : ""}`;
 }
 
 /** Solo la hora en la zona del negocio: "10:00". */
 export function timeInTz(startUtc: string, tz: string): string {
-  const d = new Date(startUtc);
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("es-MX", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(d);
+  return formatearHora(startUtc, { zona: tz });
 }
 
 /**
- * El día EN PALABRAS, con "hoy"/"mañana" cuando aplica: "hoy viernes 7 de
- * agosto".
+ * El día EN PALABRAS, con "hoy"/"mañana" cuando aplica: "hoy miércoles 5 ago"
+ * (o con año si no es el actual en la zona del negocio).
  *
  * Existe porque la etiqueta corta no basta: en producción del fork un lead
  * contestó "10:30, de mañana" a una oferta de HOY y se agendó el día
@@ -266,49 +258,24 @@ export function dayLabelInTz(startUtc: string, tz: string, now?: Date): string {
   const cuerpo = new Intl.DateTimeFormat("es-MX", {
     timeZone: tz,
     weekday: "long",
-    day: "numeric",
-    month: "long",
   }).format(d);
-  return `${prefijo}${cuerpo}`;
+  const fecha = formatearFecha(d, { zona: tz, hoy: now });
+  return `${prefijo}${cuerpo} ${fecha}`.trim();
 }
 
-/**
- * Los formateadores de `partsInTz`, uno por zona. Construir un
- * `Intl.DateTimeFormat` cuesta mucho más que usarlo, y el calendario de Citas
- * (215) formatea hasta 3 000 citas por consulta: tres construcciones por cita
- * eran segundos de CPU por respuesta.
- */
-const PARTS_FORMATS = new Map<
-  string,
-  { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat; weekday: Intl.DateTimeFormat }
->();
-
-function partsFormats(tz: string) {
-  let f = PARTS_FORMATS.get(tz);
-  if (!f) {
-    const mk = (opts: Intl.DateTimeFormatOptions) =>
-      new Intl.DateTimeFormat("es-MX", { timeZone: tz, ...opts });
-    f = {
-      date: mk({ day: "numeric", month: "short", year: "numeric" }),
-      time: mk({ hour: "2-digit", minute: "2-digit", hour12: false }),
-      weekday: mk({ weekday: "long" }),
-    };
-    PARTS_FORMATS.set(tz, f);
-  }
-  return f;
-}
-
-/** Partes por separado para la tabla de Citas. */
+/** Partes por separado para la tabla de Citas (fecha ya en el formato 097). */
 export function partsInTz(
   startUtc: string,
-  tz: string
+  tz: string,
+  now?: Date
 ): { date: string; time: string; weekday: string } {
   const d = new Date(startUtc);
   if (Number.isNaN(d.getTime())) return { date: "", time: "", weekday: "" };
-  const f = partsFormats(tz);
+  const fecha = formatearFecha(d, { zona: tz, hoy: now });
+  if (!fecha) return { date: "", time: "", weekday: "" };
   return {
-    date: f.date.format(d),
-    time: f.time.format(d),
-    weekday: f.weekday.format(d),
+    date: fecha,
+    time: formatearHora(d, { zona: tz }),
+    weekday: new Intl.DateTimeFormat("es-MX", { timeZone: tz, weekday: "long" }).format(d),
   };
 }

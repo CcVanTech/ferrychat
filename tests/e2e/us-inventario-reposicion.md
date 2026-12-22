@@ -18,11 +18,12 @@ Recorrido y aceptación:
 2. En «Agotados», menú de fila → Reponer. El foco entra en el diálogo;
    Escape lo cierra y devuelve el foco al botón «⋯». Vuelve a abrirlo y
    elige Solo planificar. Guardar sin
-   fecha muestra el error. Enviar 30/02 por la API devuelve 422 y no cambia
+   fecha muestra el error. Enviar `2026-02-30` por la API devuelve 422 y no cambia
    la ficha, el stock ni los movimientos.
-3. Planificar el 29/02/2028 muestra «Reposición: 29/02». El filtro por
-   01/03/2028 oculta el artículo; el 29/02/2028 lo encuentra. El stock
+3. Planificar el `2028-02-29` (se escribe en AAAA-MM-DD) muestra
+   «Reposición: 29 feb, 2028». El filtro por `2028-03-01` oculta el artículo; el
+   `2028-02-29` lo encuentra. El stock
    sigue en cero y no hay movimiento.
-4. Registrar una llegada del 02/03/2028 con cantidad cero falla y conserva
+4. Registrar una llegada del `2028-03-02` con cantidad cero falla y conserva
    la fecha anterior. Con cantidad 2, el artículo queda en «Bajo stock»,
-   con fecha 02/03 en fila y cajón, existencia 2 y un único ajuste de +2.
+   con fecha 2 mar, 2028 en fila y cajón, existencia 2 y un único ajuste de +2.

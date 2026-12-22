@@ -1,18 +1,14 @@
 /** Utilidades de presentación de la bandeja. */
 import type { MessageDto, QuotedMessageDto } from "@/lib/types";
+import { fechaCivilEnZona, formatearFecha, formatearHora, hoyEnZona } from "@/lib/fechas";
 
-export function formatTime(iso: string | null): string {
+export function formatTime(iso: string | null, opts: { zona?: string; ahora?: Date } = {}): string {
   if (!iso) return "";
-  const d = new Date(iso);
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) {
-    return d.toLocaleTimeString("es-MX", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  const ahora = opts.ahora ?? new Date();
+  if (fechaCivilEnZona(iso, opts.zona) === hoyEnZona(ahora, opts.zona)) {
+    return formatearHora(iso, { zona: opts.zona });
   }
-  return d.toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+  return formatearFecha(iso, { zona: opts.zona, hoy: ahora });
 }
 
 /** 024 — Lo mismo, para plazos de días: «5 días», «1 día 3h», «7h 20m». */

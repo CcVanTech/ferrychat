@@ -16,6 +16,8 @@ import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
 import { AvisoModoPrueba } from "@/components/avisos/modo-prueba";
 import { isMockEnabled } from "@/lib/env";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
+import { businessTimezone } from "@/server/analytics/period";
+import { ZonaNegocioProvider } from "@/components/zona-negocio";
 import {
   NAV_ESCRITORIO_COOKIE,
   normalizarNavegacionEscritorio,
@@ -26,7 +28,10 @@ export default async function AppLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
-  const branding = await getBranding(session.organizationId);
+  const [branding, zonaNegocio] = await Promise.all([
+    getBranding(session.organizationId),
+    businessTimezone(session.organizationId),
+  ]);
   const authSession = await leerSesion(await headers());
   // 062 — Para el botón de sol y luna: salta a la pareja del tema actual.
   const { apariencia } = await aparienciaActual(session.organizationId);
@@ -45,7 +50,8 @@ export default async function AppLayout({
   );
 
   return (
-    <AppShell
+    <ZonaNegocioProvider zona={zonaNegocio}>
+      <AppShell
       branding={branding}
       userName={authSession?.user.name ?? "Usuario"}
       role={session.role}
@@ -74,5 +80,6 @@ export default async function AppLayout({
       <SessionKeepalive />
       {children}
     </AppShell>
+    </ZonaNegocioProvider>
   );
 }

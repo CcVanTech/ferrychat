@@ -261,7 +261,7 @@ export function BookingsClient({
     const clamped = clampListTo(from, to);
     setNotice(
       daysBetween(from, to) > MAX_RANGE_DAYS - 1
-        ? `La lista abarca hasta ${MAX_RANGE_DAYS} días: se muestra del ${spanLabel({ from, to: clamped })}.`
+        ? `La lista abarca hasta ${MAX_RANGE_DAYS} días: se muestra del ${spanLabel({ from, to: clamped }, { zona: timezone, hoy: today ?? undefined })}.`
         : null
     );
     setAnchor(from);
@@ -324,7 +324,7 @@ export function BookingsClient({
         view={view}
         anchor={anchor}
         listTo={clampListTo(anchor, listTo)}
-        label={rangeLabel(view, anchor, listTo)}
+        label={rangeLabel(view, anchor, listTo, { zona: timezone, hoy: today })}
         loading={loading}
         onToday={goToday}
         onShift={shift}

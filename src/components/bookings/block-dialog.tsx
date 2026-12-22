@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { blockStartUtc } from "@/lib/time/calendar";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -105,7 +106,7 @@ export function BlockDialog({
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="bloqueo-dia">Día</Label>
-            <Input id="bloqueo-dia" type="date" required value={day} onChange={(e) => setDay(e.target.value)} />
+            <CampoFecha id="bloqueo-dia" required value={day} onChange={setDay} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="bloqueo-hora">Hora</Label>

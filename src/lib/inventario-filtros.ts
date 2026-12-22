@@ -196,9 +196,11 @@ export function contarFacetas(
 
 export type ChipFiltro = { id: string; etiqueta: string };
 
-function etiquetaDeFecha(fecha: FiltroFecha): string {
+export type OpcionesChipsFecha = { zona?: string; hoy?: Date | string };
+
+function etiquetaDeFecha(fecha: FiltroFecha, opts: OpcionesChipsFecha): string {
   const base = OPCIONES_FILTRO_FECHA.find((o) => o.valor === fecha.tipo)?.etiqueta ?? "Fecha";
-  const resumen = fecha.tipo === "personalizado" ? resumenFiltroFecha(fecha) : null;
+  const resumen = fecha.tipo === "personalizado" ? resumenFiltroFecha(fecha, opts) : null;
   return `Actualizado: ${resumen ?? base}`;
 }
 
@@ -209,6 +211,7 @@ export function chipsActivos(
   /** 081 — nombre de una categoría por id; sin él el chip usa el id. */
   nombreCategoria: (id: string) => string = (id) => id,
   rutaFamilia: (id: string) => string = (id) => id,
+  opcionesFecha: OpcionesChipsFecha = {},
 ): ChipFiltro[] {
   const chips: ChipFiltro[] = [];
   if (f.familia) chips.push({
@@ -236,9 +239,9 @@ export function chipsActivos(
           : `Precio: hasta ${formatearPrecio(max as number)}`;
     chips.push({ id: "precio", etiqueta });
   }
-  if (f.fecha.tipo !== "todas") chips.push({ id: "fecha", etiqueta: etiquetaDeFecha(f.fecha) });
+  if (f.fecha.tipo !== "todas") chips.push({ id: "fecha", etiqueta: etiquetaDeFecha(f.fecha, opcionesFecha) });
   if (f.fechaReposicion) {
-    chips.push({ id: "reposicion", etiqueta: `Reposición: ${fechaReposicionCorta(f.fechaReposicion)}/${f.fechaReposicion.slice(0, 4)}` });
+    chips.push({ id: "reposicion", etiqueta: `Reposición: ${fechaReposicionCorta(f.fechaReposicion, opcionesFecha)}` });
   }
   return chips;
 }

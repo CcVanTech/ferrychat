@@ -14,6 +14,7 @@ import {
 } from "@/lib/time/calendar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { formatearFecha } from "@/lib/fechas";
 import { cn } from "@/lib/utils";
 import { bookingTitle, bookingTone, canRetrySync, statusLabel, type Booking } from "./booking-look";
 
@@ -126,7 +127,7 @@ export function BookingDrawer({
                 </p>
                 {first && last && (
                   <p className="mt-0.5 text-sm text-text-2 first-letter:uppercase">
-                    {longDayLabel(first.day)} · {hhmm(first.startMin)} – {hhmm(last.endMin)}
+                    {longDayLabel(first.day, { zona: timezone, hoy: today })} · {hhmm(first.startMin)} – {hhmm(last.endMin)}
                     {last.day !== first.day && " del día siguiente"}
                   </p>
                 )}
@@ -226,6 +227,7 @@ export function BookingDrawer({
           {rescheduling && (
             <Reschedule
               today={today}
+              timezone={timezone}
               busy={busy}
               onCancel={() => setRescheduling(false)}
               onPick={async (startUtc) => {
@@ -301,11 +303,13 @@ export function BookingDrawer({
  */
 function Reschedule({
   today,
+  timezone,
   busy,
   onCancel,
   onPick,
 }: {
   today: string;
+  timezone: string;
   busy: boolean;
   onCancel: () => void;
   onPick: (startUtc: string) => void;
@@ -383,7 +387,7 @@ function Reschedule({
                 >
                   <span className="text-[11px] font-medium first-letter:uppercase">{prefix}</span>
                   <span className="text-sm font-semibold tabular-nums">
-                    {h.day} {h.month}
+                    {formatearFecha(d, { zona: timezone, hoy: today })}
                   </span>
                   <span className="text-[10.5px] text-text-3">{list.length} libres</span>
                 </button>

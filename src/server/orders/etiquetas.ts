@@ -8,6 +8,7 @@ import {
 } from "@/lib/etiquetas";
 import type { AjustesDeImpresion } from "@/lib/negocio-ajustes";
 import { getBranding } from "@/server/branding";
+import { businessTimezone } from "@/server/analytics/period";
 import { leerAjustesDeEmpresa, leerAjustesDeImpresion } from "@/server/orders/negocio";
 
 /**
@@ -32,7 +33,7 @@ export type DatosParaEtiquetas = {
 
 export async function datosParaEtiquetas(organizationId: string, orderIds: readonly string[]): Promise<DatosParaEtiquetas> {
   const ids = [...new Set(orderIds)];
-  const [filas, empresa, impresion, marca] = await Promise.all([
+  const [filas, empresa, impresion, marca, zona] = await Promise.all([
     ids.length === 0 ? [] : getDb().select({
       id: pedido.id, status: pedido.status, deliveryType: pedido.deliveryType, deliveryAddress: pedido.deliveryAddress,
       deliveryDate: pedido.deliveryDate, contactName: contact.name, contactPhone: contact.phone,
@@ -42,7 +43,9 @@ export async function datosParaEtiquetas(organizationId: string, orderIds: reado
     leerAjustesDeEmpresa(organizationId),
     leerAjustesDeImpresion(organizationId),
     getBranding(organizationId),
+    businessTimezone(organizationId),
   ]);
+  const ahora = new Date();
   const remitente = remitenteDeEtiqueta(empresa, marca.name);
   const porId = new Map(filas.map((f) => [f.id, f]));
   const etiquetas: EtiquetaDePedido[] = [];
@@ -60,6 +63,7 @@ export async function datosParaEtiquetas(organizationId: string, orderIds: reado
         etiqueta: datosDeEtiqueta({
           orderId: f.id, folio, contactName: f.contactName, contactPhone: f.contactPhone,
           deliveryAddress: f.deliveryAddress ?? "", deliveryDate: f.deliveryDate, remitente,
+          zona, ahora,
         }),
       });
   }

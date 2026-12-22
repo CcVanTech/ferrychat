@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Chip } from "@/components/ui/chip";
 import { Select } from "@/components/ui/select";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
@@ -129,6 +130,7 @@ export function ConversationList({
   /** 079 — Abrir un mensaje encontrado por el buscador. Sin él, no se busca en mensajes. */
   onOpenMessage?: (r: { conversationId: string; messageId: string }) => void;
 }) {
+  const zona = useZonaNegocio();
   const [query, setQuery] = useState("");
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
   // 077 — Y «Esperando»: los clientes que esperan a una persona.
@@ -557,7 +559,7 @@ export function ConversationList({
                           )}
                         >
                           <PinMark pinned={Boolean(c.pinnedAt)} />
-                          {formatTime(c.lastMessageAt)}
+                          {formatTime(c.lastMessageAt, { zona })}
                         </span>
                       </span>
                       <span className="mt-0.5 flex items-center justify-between gap-2">

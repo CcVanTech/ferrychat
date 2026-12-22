@@ -27,6 +27,7 @@ import { tonoDeEtapa, type TonoEtapa } from "@/lib/pipeline-colores";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatTime } from "@/components/inbox/helpers";
 import { StageManager } from "./stage-manager";
 import { LossReasonDialog } from "./loss-reason-dialog";
@@ -574,6 +575,7 @@ function LeadCard({
   overlay?: boolean;
   onEditAmount?: (lead: BoardLead) => void;
 }) {
+  const zona = useZonaNegocio();
   return (
     <div
       className={cn(
@@ -590,7 +592,7 @@ function LeadCard({
           </div>
           <p className="text-[11px] text-muted-foreground">
             {lead.lastActivityAt
-              ? `Actividad: ${formatTime(lead.lastActivityAt)}`
+              ? `Actividad: ${formatTime(lead.lastActivityAt, { zona })}`
               : "Sin actividad"}
           </p>
         </div>

@@ -55,6 +55,8 @@ import { saldosVistaSinDeuda, useSaldosContacto } from "@/components/orders/use-
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
 import { alcanceMenu, registroVigente, type RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
 import { RUTA_TODOS_LOS_PEDIDOS, hayBorrador, leerPestana, pedidosActuales, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { fechaCivilEnZona, formatearHora, hoyEnZona } from "@/lib/fechas";
 import { cachePedidosDe, debeReleerPorEvento } from "@/lib/cache-pedidos";
 
 const CLAVE_PESTANA = "panel-contacto-pestana";
@@ -68,12 +70,12 @@ const OPCIONES_PAUSA: { valor: DuracionPausa; etiqueta: string }[] = [
 ];
 
 /** «En pausa hasta las 15:30», «… hasta mañana, 09:00» o «En pausa». */
-function textoPausaHasta(iso: string | null): string {
+function textoPausaHasta(iso: string | null, zona: string): string {
   if (!iso) return "En pausa";
   const fin = new Date(iso);
   if (fin.getTime() <= Date.now()) return "En pausa · vuelve cuando el cliente escriba";
-  const hora = fin.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const mismoDia = fin.toDateString() === new Date().toDateString();
+  const hora = formatearHora(fin, { zona });
+  const mismoDia = fechaCivilEnZona(fin, zona) === hoyEnZona(new Date(), zona);
   return mismoDia ? `En pausa hasta las ${hora}` : `En pausa hasta mañana, ${hora}`;
 }
 
@@ -99,6 +101,7 @@ export function ContactPanel({
   onDeleteConversation?: (alsoContact: boolean) => Promise<string | null>;
   onClose: () => void;
 }) {
+  const zona = useZonaNegocio();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   // 076 — Al apagar la IA se pregunta por cuánto tiempo.
   const [eligiendoPausa, setEligiendoPausa] = useState(false);
@@ -372,7 +375,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   {conversation.handoffAt
                     ? "En pausa · atención humana"
                     : !conversation.aiEnabled
-                      ? textoPausaHasta(conversation.aiPausedUntil)
+                      ? textoPausaHasta(conversation.aiPausedUntil, zona)
                       : externalActive
                         ? "Respondiendo"
                         : sinAgente

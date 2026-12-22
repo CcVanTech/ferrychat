@@ -8,6 +8,7 @@ import {
   ETIQUETA_ESTADO, ETIQUETA_TIPO, folioPedido, minipista, textoLinea2, textoTotal, tipoDe, type EstadoPedido,
 } from "@/lib/pedidos-ui";
 import { AREA_44_CUADRADO, ChipEstadoPedido, type PedidoPanelDto } from "./panel-pedidos-partes";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 /**
  * 083 — Botón de fijar un pedido (chincheta). Hermano del botón de abrir, nunca
@@ -72,6 +73,7 @@ export function FilaPedidoCompacta({
   /** `tarjeta`: borde redondeado (Detalles); `lista`: filas a ancho completo con divisor. */
   variante: "tarjeta" | "lista";
 }) {
+  const zona = useZonaNegocio();
   const total = textoTotal(pedido, (c) => formatMoneyCents(c, pedido.currency) ?? "");
   const folio = folioPedido(pedido.id);
   const estado = ETIQUETA_ESTADO[pedido.status as EstadoPedido] ?? pedido.status;
@@ -99,7 +101,7 @@ export function FilaPedidoCompacta({
           <ChipEstadoPedido status={pedido.status} className="px-1.5 text-xs" />
           <span className="ml-auto shrink-0 text-sm font-bold tabular-nums text-foreground">{total}</span>
         </span>
-        <span className="block w-full truncate text-xs text-text-2">{textoLinea2(pedido, ahora, true)}</span>
+        <span className="block w-full truncate text-xs text-text-2">{textoLinea2(pedido, ahora, true, zona)}</span>
       </button>
       <BotonFijarPedido fijado={fijado} onAlternar={() => onAlternarFijado(pedido.id)} />
     </div>

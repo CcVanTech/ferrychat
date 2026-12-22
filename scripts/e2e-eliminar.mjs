@@ -452,7 +452,7 @@ async function citaPorVenir() {
     const r = await eliminar(p.conv.id, opts);
     ok(
       `eliminar ${nombre} → 409 cita_pendiente que dice la fecha y manda a Citas`,
-      r.res.status === 409 && r.json?.error?.code === "cita_pendiente" && /\d{4}/.test(r.json?.error?.message ?? "") && r.json?.error?.message?.includes("Citas"),
+      r.res.status === 409 && r.json?.error?.code === "cita_pendiente" && /\d{1,2} [a-z]{3}/.test(r.json?.error?.message ?? "") && r.json?.error?.message?.includes("Citas"),
       `${r.res.status} ${JSON.stringify(r.json)}`
     );
   }

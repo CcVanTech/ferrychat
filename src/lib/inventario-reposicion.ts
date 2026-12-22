@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ZONA_POR_DEFECTO, formatearFecha } from "@/lib/fechas";
 
 export const MAX_CANTIDAD_REPOSICION = 2_000_000_000;
 
@@ -20,7 +21,10 @@ export const reposicionSchema = z.discriminatedUnion("modo", [
 
 export type Reposicion = z.infer<typeof reposicionSchema>;
 
-/** No convierte a Date: una fecha de calendario no cambia con la zona horaria. */
-export function fechaReposicionCorta(fecha: string): string {
-  return `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
+/** «29 feb» o «29 feb, 2028»: fecha civil, sin convertir a Date ni a otra zona. */
+export function fechaReposicionCorta(
+  fecha: string,
+  opts: { zona?: string; hoy?: Date | string } = {}
+): string {
+  return formatearFecha(fecha, { zona: opts.zona ?? ZONA_POR_DEFECTO, hoy: opts.hoy });
 }

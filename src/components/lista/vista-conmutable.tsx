@@ -16,6 +16,7 @@ import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
 import { cortarPagina } from "@/lib/paginacion-local";
 import { useOrdenUrl } from "@/components/lista/use-orden-url";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import {
   PiePaginacion,
   type SustantivoPaginacion,
@@ -163,6 +164,7 @@ export function VistaConmutable<T>({
    */
   servidor?: PaginaServidor;
 }) {
+  const zona = useZonaNegocio();
   const permiteTarjetas = Boolean(tarjetas);
   const [vista, setVista] = useState<VistaPedidos>(() =>
     vistaPermitida(vistaPorDefecto(pantalla), permiteTarjetas)
@@ -205,7 +207,7 @@ export function VistaConmutable<T>({
     orden && comparar
       ? ordenarPor(items, comparar, orden.dir)
       : agrupar
-        ? agruparPorDia(items, instantDe, ahora).flatMap((g) => g.items)
+        ? agruparPorDia(items, instantDe, ahora, zona).flatMap((g) => g.items)
         : [...items];
   const corte = cortarPagina(ordenados, pagina);
   const filas = servidor ? items : corte.items;
@@ -221,7 +223,7 @@ export function VistaConmutable<T>({
   }, [pagina, paginas, servidor]);
 
   const grupos = agrupar
-    ? agruparPorDia(filas, instantDe, ahora).map((g) =>
+    ? agruparPorDia(filas, instantDe, ahora, zona).map((g) =>
         orden && comparar ? { ...g, items: ordenarPor(g.items, comparar, orden.dir) } : g
       )
     : [{ clave: "todos", etiqueta: titulo, items: servidor ? [...filas] : filas }];
