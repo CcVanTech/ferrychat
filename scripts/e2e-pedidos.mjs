@@ -705,7 +705,7 @@ async function recorridoListadoInventario(page, nombre) {
   await page.getByRole("button", { name: "Tabla", exact: true }).click();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Inventario",
-    ["Vista previa", "SKU", "Producto", "Categoría", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),
+    ["Vista previa", "SKU", "Producto", "Categoría", "Promo", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),
     cabeceras.join(","));
   await page.getByRole("button", { name: "Lista", exact: true }).click();
 
