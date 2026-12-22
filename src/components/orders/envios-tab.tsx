@@ -1,48 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, MapPin, Printer, Truck } from "lucide-react";
+import { ChevronDown, LayoutGrid, Printer, Table2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CasillaSeleccion } from "@/components/ui/casilla";
-import { Chip } from "@/components/ui/chip";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
 import { cn } from "@/lib/utils";
+import { textoSeleccionados } from "@/lib/seleccion-listado";
 import { formatMoneyCents } from "@/lib/money";
-import { pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
 import {
-  ETIQUETA_DE_ENVIO, agruparPorDia, almacenDeSesion, badgeDeImpresion, consumirSeleccionEnvios,
-  etiquetaDeImpresion, guardarSeleccionEnvios, textoDeDespacho, tituloDeDia, type EstadoDeEnvio,
+  FILTRO_TODOS, filtrarListado,
+} from "@/lib/listado";
+import {
+  agruparPorDia, almacenDeSesion, badgeDeImpresion, consumirSeleccionEnvios, diaDeDespacho,
+  etiquetaDeImpresion, fechaCortaDeDespacho, guardarSeleccionEnvios, tituloDeDia, type EstadoDeEnvio,
 } from "@/lib/envios";
 import { esFechaValida } from "@/lib/pedidos-entrega";
-import { ETIQUETA_ESTADO, TONO_ESTADO, esEstado, folioPedido } from "@/lib/pedidos-ui";
-import { ChipCobro } from "./cobro-pedido";
+import { folioPedido } from "@/lib/pedidos-ui";
+import { guardarVistaPedidos, leerVistaPedidos } from "@/lib/pedidos-vista";
+import { BarraPedidos } from "./barra-pedidos";
+import { ChipsDeEnvio, MenuAcciones, direccionDeEnvio, saldoDeEnvio, type Envio } from "./envio-partes";
 
 /**
  * 092 — Pestaña «Envíos» de Pedidos: pedidos a domicilio en Confirmado o
- * Preparando, por día de despacho. Cambia el día y el estado de envío (uno o
- * varios) desde «Más acciones», sin tocar el estado del pedido, y abre la
- * impresión de etiquetas.
+ * Preparando, por día de despacho. Buscador (folio, cliente, dirección) y «Con saldo» sobre lo ya cargado,
+ * vista Tarjetas | Tabla (se recuerda por navegador), cambio del día y del estado de envío (uno o varios) desde
+ * «Más acciones» —sin tocar el estado del pedido— y la impresión de etiquetas.
  *
  * Sin importes de cobro más allá del saldo informativo de siempre (PROVISIONAL PROV-03).
  */
 
-/**
- * Gris neutro de los controles deshabilitados de la barra. Sale de mezclar el texto con el fondo
- * del tema, no de un token de superficie: `bg-subtle` y `bg-panel` son verdosos en Menta.
- */
-const DESHABILITADO_BARRA = "disabled:bg-[color-mix(in_srgb,var(--text)_7%,var(--bg))] disabled:border-[color-mix(in_srgb,var(--text)_12%,var(--bg))] disabled:text-[color-mix(in_srgb,var(--text)_60%,var(--bg))] disabled:opacity-100";
-const CONTADOR_VACIO = "bg-[color-mix(in_srgb,var(--text)_12%,var(--bg))] text-[color-mix(in_srgb,var(--text)_60%,var(--bg))]";
-
-type Envio = {
-  id: string; contactName: string; status: string; deliveryAddress: string | null;
-  deliveryDate: string | null; shipDate: string | null; shipmentState: EstadoDeEnvio;
-  currency: string; totalMinor: number; cobro: ResumenDeCobro;
-};
+type VistaDeEnvios = "tarjetas" | "tabla";
+const OPCIONES_DE_VISTA: ReadonlyArray<OpcionDeVista<VistaDeEnvios>> = [
+  ["tarjetas", "Tarjetas", LayoutGrid],
+  ["tabla", "Tabla", Table2],
+];
 
 export function EnviosTab({ onAbrir, version }: {
-  /** Abre el cajón de detalle; `pestana` elige dónde entra (la dirección lleva a Entrega). */
+  /** Abre el cajón de detalle; `pestana` elige dónde entra. */
   onAbrir: (id: string, origen?: HTMLElement | null, pestana?: "pedido" | "entrega") => void;
   /** Cambia cuando algo del pedido cambió fuera de esta pestaña (el detalle): vuelve a leer. */
   version: number;
@@ -57,6 +55,9 @@ export function EnviosTab({ onAbrir, version }: {
   const [diaEnBloque, setDiaEnBloque] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [masAbierto, setMasAbierto] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [conSaldo, setConSaldo] = useState(false);
+  const [vista, setVista] = useState<VistaDeEnvios>("tarjetas");
   const enVuelo = useRef(false);
   const lectura = useRef(0);
   /** La selección pendiente (regreso desde etiquetas) se restaura una sola vez. */
@@ -65,6 +66,13 @@ export function EnviosTab({ onAbrir, version }: {
   const accionera = useRef<HTMLDivElement>(null);
   const extras = useRef<HTMLDivElement>(null);
   const seleccionAnterior = useRef(0);
+
+  // La vista elegida es una preferencia del navegador (llega tras montar, como en Pedidos).
+  useEffect(() => { setVista(leerVistaPedidos("envios") === "tabla" ? "tabla" : "tarjetas"); }, []);
+  function cambiarVista(siguiente: VistaDeEnvios) {
+    setVista(siguiente);
+    guardarVistaPedidos(siguiente, "envios");
+  }
 
   const cargar = useCallback(async () => {
     const turno = ++lectura.current;
@@ -87,16 +95,36 @@ export function EnviosTab({ onAbrir, version }: {
 
   useEffect(() => { void cargar(); }, [cargar, version]);
 
-  const grupos = useMemo(() => agruparPorDia(envios), [envios]);
+  // Buscar y «Con saldo» filtran en el cliente, sobre lo ya cargado: sin endpoints nuevos.
+  const visibles = useMemo(() => {
+    const porTexto = filtrarListado(envios, {
+      texto, filtro: FILTRO_TODOS,
+      textosDe: (e) => [e.id, folioPedido(e.id), e.contactName, direccionDeEnvio(e) ?? ""],
+      filtroDe: () => FILTRO_TODOS,
+    });
+    return conSaldo ? porTexto.filter((e) => e.cobro.saldoMinor > 0) : porTexto;
+  }, [envios, texto, conSaldo]);
+  const grupos = useMemo(() => agruparPorDia(visibles), [visibles]);
   const ahora = new Date();
-  const ids = envios.map((e) => e.id);
+  const ids = visibles.map((e) => e.id);
   const todos = ids.length > 0 && ids.every((id) => seleccion.has(id));
   const algunos = seleccion.size > 0 && !todos;
   const n = seleccion.size;
   const badge = badgeDeImpresion(n);
+  const hayFiltros = Boolean(texto) || conSaldo;
 
-  // Al quedarse sin selección, «Más acciones» se cierra. Si el foco estaba en
-  // sus controles (que se deshabilitan) vuelve a la casilla de seleccionar todos.
+  // Lo que el filtro oculta sale de la selección: «Imprimir» y «Más acciones» solo tocan lo que se ve.
+  const clavesVisibles = ids.join("|");
+  useEffect(() => {
+    const vivos = new Set(clavesVisibles ? clavesVisibles.split("|") : []);
+    setSeleccion((prev) => {
+      const sig = new Set([...prev].filter((id) => vivos.has(id)));
+      return sig.size === prev.size ? prev : sig;
+    });
+  }, [clavesVisibles]);
+
+  // Al quedarse sin selección, «Más acciones» se cierra y se ocultan sus botones. Si el foco estaba en
+  // sus controles vuelve a la casilla de seleccionar todos.
   useEffect(() => {
     const antes = seleccionAnterior.current;
     seleccionAnterior.current = n;
@@ -155,6 +183,8 @@ export function EnviosTab({ onAbrir, version }: {
     guardarSeleccionEnvios(elegidos, almacenDeSesion());
     router.push(hrefEtiquetas);
   }
+  const marcarEnCamino = (id: string, estado: EstadoDeEnvio) => void cambiar([id], { shipmentState: estado },
+    estado === "en_camino" ? "Pedido marcado En camino." : "Pedido vuelto a Pendiente.");
 
   if (!cargado && !error) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
 
@@ -166,27 +196,42 @@ export function EnviosTab({ onAbrir, version }: {
           Pedidos a domicilio por día de despacho.
         </p>
         {envios.length > 0 && (
-          <div role="group" aria-label="Acciones sobre los envíos elegidos"
-            className="mt-2 rounded-2xl border bg-card px-3 py-1.5 shadow-sm">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <label ref={casillaTodos} className="flex min-h-11 items-center gap-2 text-sm font-medium">
-                <CasillaSeleccion checked={todos} indeterminada={algunos} etiqueta="Seleccionar todos los envíos"
+          <div className="mt-2">
+            <BarraPedidos
+              texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
+              conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
+              visibles={visibles.length} total={envios.length}
+              hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
+            />
+          </div>
+        )}
+        {envios.length > 0 && (
+          // Sin caja: una fila con la casilla a la izquierda (alineada con el borde de las tarjetas) y el conmutador a la derecha.
+          <div role="group" aria-label="Acciones sobre los envíos elegidos" className="mt-2 min-h-11">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <label ref={casillaTodos} className="order-1 flex min-h-11 items-center gap-2.5 text-[15px] font-semibold">
+                <CasillaSeleccion checked={todos} indeterminada={algunos} etiqueta="Seleccionar todos"
                   onChange={() => setSeleccion(todos ? new Set() : new Set(ids))} />
                 Seleccionar todos
               </label>
-              <span role="status" className="sr-only">
-                {n === 0 ? "Ningún pedido elegido" : `${plural(n)} elegido${n === 1 ? "" : "s"}`}
+              <span role="status" aria-live="polite" className="sr-only">
+                {textoSeleccionados(n)}
               </span>
-              <div ref={accionera} className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+              {/* «Imprimir» y «Más acciones» aparecen con la primera selección. En escritorio su espacio se reserva
+                  (visibility, no display) para que ni la casilla ni el conmutador se muevan. En móvil, con 0
+                  seleccionados no ocupan fila: así el conmutador no baja a una segunda línea vacía. Con selección,
+                  en móvil van en su propia fila debajo. */}
+              <div ref={accionera}
+                className={cn("order-3 items-center justify-end gap-3 transition-[opacity,visibility] duration-200 motion-reduce:transition-none md:order-2 md:ml-auto md:basis-auto md:justify-start",
+                  n === 0 ? "hidden md:flex md:invisible md:opacity-0" : "flex basis-full")}>
                 <Button type="button" size="sm" disabled={n === 0} aria-label={etiquetaDeImpresion(n)} onClick={irAImprimir}
-                  className={cn("min-h-11 px-3 text-[13px]", DESHABILITADO_BARRA)}>
-                  <Printer className="h-4 w-4" aria-hidden />
+                  className="h-11 gap-2 rounded-full px-[18px] text-[14.7px] font-bold">
+                  <Printer className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
                   Imprimir
                   <span aria-hidden className="grid min-w-[34px] justify-items-start">
                     <span data-forma={badge.forma} aria-hidden
-                      className={cn("grid h-5 place-items-center rounded-full text-[11px] font-semibold leading-none tabular-nums",
-                        badge.forma === "capsula" ? "min-w-5 px-[5px]" : "w-5",
-                        n === 0 ? CONTADOR_VACIO : "bg-background text-brand-ink")}>
+                      className={cn("grid h-[26px] place-items-center rounded-full bg-background text-[13px] font-extrabold leading-none tabular-nums text-brand-ink",
+                        badge.forma === "capsula" ? "min-w-[26px] px-[7px]" : "w-[26px]")}>
                       {badge.texto}
                     </span>
                   </span>
@@ -194,12 +239,14 @@ export function EnviosTab({ onAbrir, version }: {
                 <Button type="button" size="sm" variant="outline" disabled={n === 0}
                   aria-expanded={masAbierto && n > 0} aria-controls={idExtras}
                   onClick={() => setMasAbierto((abierto) => !abierto)}
-                  className={cn("min-h-11 px-3 text-[13px]", DESHABILITADO_BARRA,
+                  className={cn("h-11 gap-2 rounded-full px-[18px] text-[14.7px] font-bold",
                     masAbierto && n > 0 && "border-primary text-brand-ink")}>
                   Más acciones
                   <ChevronDown className={cn("h-4 w-4 transition-transform", masAbierto && n > 0 && "rotate-180")} aria-hidden />
                 </Button>
               </div>
+              <ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA}
+                valor={vista} onCambio={cambiarVista} className="order-2 ml-auto md:order-3 md:ml-0" />
             </div>
             {masAbierto && n > 0 && (
               <div ref={extras} id={idExtras}
@@ -244,26 +291,33 @@ export function EnviosTab({ onAbrir, version }: {
           <EmptyState icon={Truck} title="No hay envíos por despachar"
             description="Aquí aparecen los pedidos a domicilio que estén confirmados o en preparación." />
         )}
-        {grupos.map((grupo) => {
+        {cargado && envios.length > 0 && visibles.length === 0 && (
+          <EmptyState icon={Truck} title="Ningún envío coincide"
+            description="Cambia la búsqueda o quita «Con saldo»."
+            action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setConSaldo(false); }}>Limpiar filtros</Button>} />
+        )}
+        {vista === "tarjetas" && grupos.map((grupo) => {
           const titulo = tituloDeDia(grupo.dia, ahora);
           const idTitulo = `envios-dia-${grupo.dia ?? "sin-fecha"}`;
-          const cantidad = grupo.pedidos.length;
           return (
             <section key={grupo.dia ?? "sin-fecha"} aria-labelledby={idTitulo} className="space-y-1.5">
               <h2 id={idTitulo} className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
                 <span className="first-letter:uppercase">{titulo}</span>
-                <span className="text-xs font-medium text-text-3">{plural(cantidad)}</span>
+                <span className="text-xs font-medium text-text-3">{plural(grupo.pedidos.length)}</span>
               </h2>
-              <ul className={cn("envios-grupo",
-                cantidad >= 2 && "envios-grupo--2", cantidad >= 3 && "envios-grupo--3", cantidad >= 4 && "envios-grupo--4")}>
+              <ul className="envios-grupo">
                 {grupo.pedidos.map((e) => (
-                  <FilaDeEnvio key={e.id} envio={e} elegido={seleccion.has(e.id)}
-                    onElegir={() => alternar(e.id)} onAbrir={onAbrir} />
+                  <FilaDeEnvio key={e.id} envio={e} elegido={seleccion.has(e.id)} ocupado={ocupado}
+                    onElegir={() => alternar(e.id)} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
                 ))}
               </ul>
             </section>
           );
         })}
+        {vista === "tabla" && visibles.length > 0 && (
+          <TablaDeEnvios envios={grupos.flatMap((g) => g.pedidos)} seleccion={seleccion} ocupado={ocupado}
+            onElegir={alternar} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
+        )}
       </div>
     </>
   );
@@ -275,112 +329,115 @@ export function EnviosTab({ onAbrir, version }: {
  */
 const SELECTOR_CONTROL = "a, button, input, label, select, textarea, [role=button], [role=menu], [role=menuitem], [role=dialog], [role=listbox], [role=option]";
 
-function FilaDeEnvio({ envio: e, elegido, onElegir, onAbrir }: {
-  envio: Envio; elegido: boolean;
-  onElegir: () => void;
+/** Clic en el cuerpo = elegir, salvo sobre un control propio o con texto seleccionado (un arrastre para copiar). */
+function alClicCuerpo(ev: ReactMouseEvent<HTMLElement>, elegir: () => void) {
+  const origen = ev.target instanceof Element ? ev.target : null;
+  // Solo cuentan los controles de dentro del elemento, no un ancestro que sea control.
+  const control = origen?.closest(SELECTOR_CONTROL);
+  if (control && ev.currentTarget.contains(control)) return;
+  if (window.getSelection()?.toString()) return;
+  elegir();
+}
+
+type AccionesDeEnvio = {
+  ocupado: boolean;
   onAbrir: (id: string, origen?: HTMLElement | null, pestana?: "pedido" | "entrega") => void;
+  onCambiarEnvio: (id: string, estado: EstadoDeEnvio) => void;
+};
+
+function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
+  envio: Envio; elegido: boolean; onElegir: () => void;
 }) {
   const folio = folioPedido(e.id);
-  const pago = pagoEnLista(e.status, e.cobro);
-  const cobro = pago?.tipo === "cobro" ? pago.cobro : null;
-  const enCamino = e.shipmentState === "en_camino";
-  const direccion = e.deliveryAddress?.trim() ? e.deliveryAddress.replace(/\n+/g, ", ") : null;
-  const estadoPedido = esEstado(e.status) ? ETIQUETA_ESTADO[e.status] : e.status;
-  const tonoPedido = esEstado(e.status) ? TONO_ESTADO[e.status] : "neutral";
-  const textoDireccion = useRef<HTMLSpanElement>(null);
-  const [direccionRecortada, setDireccionRecortada] = useState(false);
-  useLayoutEffect(() => {
-    const el = textoDireccion.current;
-    if (!el) { setDireccionRecortada(false); return; }
-    const medir = () => setDireccionRecortada(el.scrollHeight > el.clientHeight + 1);
-    medir();
-    const observador = new ResizeObserver(medir);
-    observador.observe(el);
-    void document.fonts?.ready.then(medir).catch(() => {});
-    return () => observador.disconnect();
-  }, [direccion]);
-  // Clic en el cuerpo de la tarjeta = elegir, igual que la casilla. No es un botón: tiene controles dentro.
-  // Con texto seleccionado (un arrastre para copiar) no alterna.
-  function alClicTarjeta(ev: ReactMouseEvent<HTMLLIElement>) {
-    const origen = ev.target instanceof Element ? ev.target : null;
-    // Solo cuentan los controles de dentro de la tarjeta, no un ancestro que sea control.
-    const control = origen?.closest(SELECTOR_CONTROL);
-    if (control && ev.currentTarget.contains(control)) return;
-    if (window.getSelection()?.toString()) return;
-    onElegir();
-  }
-
+  const saldo = saldoDeEnvio(e);
+  const direccion = direccionDeEnvio(e);
   return (
     // Mismo efecto que las tarjetas de la lista de Pedidos (vista-conmutable): sombra y borde al pasar el cursor.
-    <li onClick={alClicTarjeta}
-      className={cn("flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card p-3 transition-[border-color,box-shadow] hover:shadow-sm motion-reduce:transition-none",
+    // Sin `title` nativo en la tarjeta: un tooltip del navegador taparía la barra de selección.
+    <li onClick={(ev) => alClicCuerpo(ev, onElegir)} data-envio={e.id}
+      className={cn("relative flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card transition-[border-color,box-shadow] hover:shadow-sm motion-reduce:transition-none",
         elegido ? "border-primary bg-brand-tint" : "hover:border-border-strong")}>
-      <div className="flex items-start gap-1.5">
-        {/* Folio y nombre son texto: no abren nada por sí mismos (el pie tiene «Ver detalle»). */}
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-          <strong className="font-mono text-xs font-semibold leading-4 text-foreground">{folio}</strong>
-          <span className="max-w-full truncate text-sm font-medium leading-5 text-foreground">{e.contactName}</span>
-        </div>
-        {cobro && cobro.saldoMinor > 0 && (
-          <dl className="shrink-0 text-right tabular-nums">
-            <dt className="text-[11px] font-semibold leading-4 text-text-2">Saldo</dt>
-            <dd className="whitespace-nowrap text-sm font-semibold leading-5 text-foreground">{formatMoneyCents(cobro.saldoMinor, e.currency)}</dd>
-          </dl>
-        )}
-        {/* Área táctil de 44 px (13 px a cada lado de la casilla de 18) sin ocupar columna: el saldo
-            queda pegado a la casilla y la casilla, al borde derecho de los estados. */}
-        <label className="relative mt-[2px] flex h-[18px] w-[18px] shrink-0 cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
-          <CasillaSeleccion checked={elegido} etiqueta={`Elegir ${folio}`} onChange={onElegir} />
-        </label>
-      </div>
-      <dl className="mt-[5px] flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
-        <div data-campo="pedido" className="min-w-0">
-          <dt className="text-[11px] font-semibold leading-4 text-text-2">Pedido</dt>
-          <dd className="mt-0.5"><Chip tono={tonoPedido}>{estadoPedido}</Chip></dd>
-        </div>
-        <div data-campo="cobro" className="min-w-0">
-          <dt className="text-[11px] font-semibold leading-4 text-text-2">Cobro</dt>
-          <dd className="mt-0.5">{cobro ? <ChipCobro estado={cobro.estado} /> : <span className="text-xs text-text-3">—</span>}</dd>
-        </div>
-        <div data-campo="envio" className="min-w-0">
-          <dt className="text-[11px] font-semibold leading-4 text-text-2">Envío</dt>
-          <dd className="mt-0.5"><Chip tono={enCamino ? "info" : "neutral"}>{ETIQUETA_DE_ENVIO[e.shipmentState]}</Chip></dd>
-        </div>
-      </dl>
-      <div className="mt-[11px] flex items-start gap-1.5 text-sm text-text-2">
-        <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-        {direccion
-          ? <span ref={textoDireccion} className="line-clamp-2 min-h-[2.5rem] min-w-0 leading-5 [overflow-wrap:anywhere]">{direccion}</span>
-          : <span className="min-h-[2.5rem] min-w-0 leading-5 text-warning-text">Sin dirección: ábrelo y agrégala en Entrega.</span>}
-      </div>
-      {/* Solo cuando aplica: sin dirección o con una larga. Sin ella no se reserva fila. */}
-      {(!direccion || direccionRecortada) && (
-        <div className="flex min-h-11 items-center">
-          {!direccion ? (
-            <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget, "entrega")}
-              aria-label={`Agregar dirección de ${folio}`}
-              className="-ml-1.5 inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Agregar dirección
-            </button>
-          ) : (
-            <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget, "entrega")}
-              aria-label={`Ver dirección completa y referencia de ${folio}`}
-              className="-ml-1.5 inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Ver dirección completa y referencia
-            </button>
+      <div className="flex flex-1 flex-col gap-1.5 px-3 py-2.5">
+        {/* Fila superior: nombre, Saldo y casilla (≥ 12 px entre cada cosa). */}
+        <div className="flex min-h-[30px] items-center gap-3">
+          <span className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-foreground">
+            {e.contactName}
+            <span className="sr-only">, {folio}</span>
+          </span>
+          {saldo !== null && (
+            <span className="shrink-0 whitespace-nowrap text-right text-sm font-bold tabular-nums text-foreground">
+              <span className="text-[10.5px] font-semibold text-text-3">Saldo</span>{" "}
+              {formatMoneyCents(saldo, e.currency)}
+            </span>
           )}
+          {/* Área táctil de 44 px (13 px a cada lado de la casilla de 18) sin ocupar columna. */}
+          <label className="relative flex h-[18px] w-[18px] shrink-0 cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
+            <CasillaSeleccion checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={onElegir} />
+          </label>
         </div>
-      )}
-      {/* Pie: «Despacho» a la izquierda y «Ver detalle» (abre el pedido) a la derecha; el pie va al fondo. */}
-      <div className="mt-auto flex min-h-11 items-center justify-between gap-2">
-        <p className="min-w-0 text-xs text-text-2">{textoDeDespacho(e)}</p>
-        <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget)}
-          aria-label={`Ver detalle de ${folio}, ${e.contactName}`}
-          className="inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Ver detalle
-          <ChevronRight className="h-4 w-4" aria-hidden />
-        </button>
+        <ChipsDeEnvio envio={e} />
+        {/* La dirección recupera todo el ancho que deja el botón «⋯» de 44 px. */}
+        <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5">
+          {direccion
+            ? <span className="line-clamp-2 min-w-0 text-[12.8px] leading-[18px] text-text-2 [overflow-wrap:anywhere]">{direccion}</span>
+            : <span className="min-w-0 text-[12.8px] font-semibold leading-[18px] text-warning-text">Falta la dirección</span>}
+          <MenuAcciones envio={e} folio={folio} ocupado={ocupado} onAbrir={onAbrir} onCambiarEnvio={onCambiarEnvio} />
+        </div>
       </div>
     </li>
+  );
+}
+
+/** Vista Tabla: la selección es la misma que la de las tarjetas. Por debajo de 760 px de contenido, cada fila es una tarjeta compacta. */
+function TablaDeEnvios({ envios, seleccion, ocupado, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
+  envios: Envio[]; seleccion: ReadonlySet<string>; onElegir: (id: string) => void;
+}) {
+  return (
+    <div className="envios-tabla overflow-x-auto rounded-xl border bg-card">
+      <table className="w-full border-separate border-spacing-0 text-left text-[13.5px]">
+        <caption className="sr-only">Envíos por despachar: elige con la casilla y abre el menú de acciones de cada fila.</caption>
+        <thead className="bg-subtle text-[12px] text-text-3">
+          <tr>
+            <th scope="col" className="w-10 px-2.5 py-2.5 font-bold"><span className="sr-only">Seleccionar</span></th>
+            {["Pedido", "Cliente"].map((c) => <th key={c} scope="col" className="whitespace-nowrap px-2.5 py-2.5 font-bold">{c}</th>)}
+            <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right font-bold">Saldo</th>
+            {["Estados", "Dirección", "Día de despacho"].map((c) => <th key={c} scope="col" className="whitespace-nowrap px-2.5 py-2.5 font-bold">{c}</th>)}
+            <th scope="col" className="px-2.5 py-2.5 font-bold"><span className="sr-only">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {envios.map((e) => {
+            const folio = folioPedido(e.id);
+            const elegido = seleccion.has(e.id);
+            const saldo = saldoDeEnvio(e);
+            const direccion = direccionDeEnvio(e);
+            const dia = diaDeDespacho(e);
+            return (
+              <tr key={e.id} data-envio={e.id} onClick={(ev) => alClicCuerpo(ev, () => onElegir(e.id))}
+                className={cn("cursor-pointer hover:bg-subtle [&>td]:border-b", elegido && "bg-brand-tint hover:bg-brand-tint")}>
+                <td className="te-sel w-10 px-2.5 py-2">
+                  <label className="relative flex h-[18px] w-[18px] cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
+                    <CasillaSeleccion checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={() => onElegir(e.id)} />
+                  </label>
+                </td>
+                <td className="te-ped whitespace-nowrap px-2.5 py-2 font-mono text-xs font-semibold">{folio}</td>
+                <td className="te-cli max-w-[200px] truncate px-2.5 py-2 font-bold">{e.contactName}</td>
+                <td className="te-saldo whitespace-nowrap px-2.5 py-2 text-right font-bold tabular-nums">{saldo !== null ? formatMoneyCents(saldo, e.currency) : "—"}</td>
+                <td className="te-est px-2.5 py-2"><ChipsDeEnvio envio={e} /></td>
+                <td className="te-dir min-w-[200px] max-w-[300px] px-2.5 py-2 text-text-2">
+                  {direccion
+                    ? <span className="line-clamp-2 [overflow-wrap:anywhere]">{direccion}</span>
+                    : <span className="font-semibold text-warning-text">Falta la dirección</span>}
+                </td>
+                <td className="te-dia whitespace-nowrap px-2.5 py-2 text-text-2">{dia ? fechaCortaDeDespacho(dia) : "Sin fecha"}</td>
+                <td className="te-acc px-2.5 py-1">
+                  <MenuAcciones envio={e} folio={folio} ocupado={ocupado} onAbrir={onAbrir} onCambiarEnvio={onCambiarEnvio} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

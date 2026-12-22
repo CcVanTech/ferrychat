@@ -18,16 +18,18 @@ export async function listarEnvios(organizationId: string) {
   const filas = await getDb().select({
     order: pedido,
     contactName: contact.name,
+    contactPhone: contact.phone,
     pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
   }).from(pedido)
     .innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
     .where(scoped(pedido.organizationId, organizationId,
       eq(pedido.deliveryType, "domicilio"), inArray(pedido.status, [...ESTADOS_DE_DESPACHO])))
     .orderBy(sql`coalesce(${pedido.shipDate}, ${pedido.deliveryDate}) asc nulls last`, asc(pedido.createdAt), asc(pedido.id));
-  return filas.map(({ order, contactName, pagadoMinor }) => ({
+  return filas.map(({ order, contactName, contactPhone, pagadoMinor }) => ({
     id: order.id,
     contactId: order.contactId,
     contactName,
+    contactPhone,
     status: order.status,
     deliveryType: order.deliveryType,
     deliveryAddress: order.deliveryAddress,

@@ -17,7 +17,7 @@ export type VistaPedidos = "lista" | "tabla" | "tarjetas";
 
 export const CLAVE_VISTA_PEDIDOS = "ferrychat.pedidos.vista";
 
-export type PantallaConVista = "pedidos" | "inventario" | "movimientos";
+export type PantallaConVista = "pedidos" | "inventario" | "movimientos" | "envios";
 
 /** Una preferencia por pantalla: la de Pedidos conserva su clave de siempre. */
 export function claveVista(pantalla: PantallaConVista): string {
@@ -30,11 +30,11 @@ export function claveFiltroFecha(pantalla: PantallaConVista): string {
 }
 
 /**
- * La vista de una pantalla sin preferencia guardada. Inventario abre en
- * tarjetas; Pedidos y Movimientos conservan la lista de siempre.
+ * La vista de una pantalla sin preferencia guardada. Inventario y Envíos abren
+ * en tarjetas; Pedidos y Movimientos conservan la lista de siempre.
  */
 export function vistaPorDefecto(pantalla: PantallaConVista): VistaPedidos {
-  return pantalla === "inventario" ? "tarjetas" : "lista";
+  return pantalla === "inventario" || pantalla === "envios" ? "tarjetas" : "lista";
 }
 
 export type Almacen = Pick<Storage, "getItem" | "setItem">;

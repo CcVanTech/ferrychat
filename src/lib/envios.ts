@@ -219,3 +219,16 @@ export function almacenDeSesion(): AlmacenDeSeleccion | null {
     return null;
   }
 }
+
+// ---------- menú «Acciones» de la tarjeta ----------
+
+/**
+ * Enlaces de «Llamar» y «WhatsApp» a partir del teléfono del contacto, o `null` si no hay uno
+ * utilizable (un contacto de Instagram o Messenger no tiene teléfono). WhatsApp pide solo dígitos
+ * con el código de país; `tel:` conserva el «+» inicial.
+ */
+export function enlacesDeContacto(telefono: string | null | undefined): { tel: string; whatsapp: string } | null {
+  const digitos = (telefono ?? "").replace(/\D/g, "");
+  if (digitos.length < 7) return null;
+  return { tel: `tel:+${digitos}`, whatsapp: `https://wa.me/${digitos}` };
+}
