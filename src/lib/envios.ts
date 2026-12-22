@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { esFechaValida, etiquetaDeFecha, opcionDeFecha } from "@/lib/pedidos-entrega";
 import { ESTADOS_DE_ENVIO } from "@/lib/negocio-ajustes";
+import { ZONA_POR_DEFECTO, formatearFecha } from "@/lib/fechas";
 
 /**
  * 092 — Lógica pura de Envíos (sin React ni red): qué pedidos se despachan,
@@ -74,40 +75,45 @@ export const cambioDeEnvioSchema = z.strictObject({
 export type CambioDeEnvio = z.infer<typeof cambioDeEnvioSchema>;
 
 /**
- * Título del grupo: «Hoy · lunes 21 dic», «Mañana · martes 22 dic», «viernes 25 dic»
- * o «Sin fecha». El día de la semana sale del calendario (la fecha no lleva zona).
+ * Título del grupo: «Hoy · lunes 21 dic», «Mañana · martes 22 dic»,
+ * «viernes 25 dic» (o con año si no es el actual) o «Sin fecha». El día de la
+ * semana sale del calendario (la fecha no lleva zona).
  */
-export function tituloDeDia(dia: string | null, ahora: Date): string {
+export function tituloDeDia(dia: string | null, ahora: Date, zona: string = ZONA_POR_DEFECTO): string {
   if (!dia || !esFechaValida(dia)) return "Sin fecha";
   const [anio, mes, d] = dia.split("-").map(Number) as [number, number, number];
   const semana = new Intl.DateTimeFormat("es", { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(anio, mes - 1, d)));
-  const corta = etiquetaDeFecha(dia, ahora);
+  const corta = etiquetaDeFecha(dia, ahora, zona);
+  const sinRelativo = formatearFecha(dia, { zona, hoy: ahora });
   // «Hoy» y «Mañana» no traen fecha: se les agrega; «21 dic» ya la trae.
-  const opcion = opcionDeFecha(dia, ahora);
-  return opcion === "hoy" || opcion === "manana" ? `${corta} · ${semana} ${etiquetaDeFechaCorta(dia)}` : `${semana} ${corta}`;
-}
-
-const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-function etiquetaDeFechaCorta(dia: string): string {
-  const [, mes, d] = dia.split("-").map(Number) as [number, number, number];
-  return `${d} ${MESES_CORTOS[mes - 1]}`;
+  const opcion = opcionDeFecha(dia, ahora, zona);
+  return opcion === "hoy" || opcion === "manana" ? `${corta} · ${semana} ${sinRelativo}` : `${semana} ${sinRelativo}`;
 }
 
 // ---------- pie de tarjeta y contador de impresión ----------
 
-/** Fecha corta para el pie de la tarjeta («22 dic»); sin fecha válida, «Sin fecha». */
-export function fechaCortaDeDespacho(dia: string | null | undefined): string {
-  return dia && esFechaValida(dia) ? etiquetaDeFechaCorta(dia) : "Sin fecha";
+export type OpcionesFechaEnvio = { zona?: string; hoy?: Date | string };
+
+/** Fecha corta para el pie de la tarjeta («22 dic» / «22 dic, 2027»); «Sin fecha» si no es válida. */
+export function fechaCortaDeDespacho(
+  dia: string | null | undefined,
+  opts: OpcionesFechaEnvio = {}
+): string {
+  const zona = opts.zona ?? ZONA_POR_DEFECTO;
+  return dia && esFechaValida(dia) ? formatearFecha(dia, { zona, hoy: opts.hoy }) : "Sin fecha";
 }
 
 /**
  * Pie «Despacho» de una tarjeta: el día efectivo y, si sale de la fecha de
  * entrega del pedido, lo dice. Sin ninguno de los dos, «Despacho: sin fecha».
  */
-export function textoDeDespacho(p: { shipDate?: string | null; deliveryDate?: string | null }): string {
+export function textoDeDespacho(
+  p: { shipDate?: string | null; deliveryDate?: string | null },
+  opts: OpcionesFechaEnvio = {}
+): string {
   const dia = diaDeDespacho(p);
   if (!dia || !esFechaValida(dia)) return "Despacho: sin fecha";
-  const base = `Despacho: ${fechaCortaDeDespacho(dia)}`;
+  const base = `Despacho: ${fechaCortaDeDespacho(dia, opts)}`;
   return origenDelDia(p) === "entrega" ? `${base} · toma la fecha de entrega` : base;
 }
 

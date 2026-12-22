@@ -320,8 +320,8 @@ export function paginar<T>(items: readonly T[], tamano = 10): { visibles: T[]; t
  * Línea 2 de una fila: «Retiro · Hoy · 09:40 · 3 artículos». Con `conTipo`
  * en false se omite «Retiro» (la fila lo pinta aparte, con su icono).
  */
-export function textoLinea2(p: PedidoListado, ahora: Date, conTipo = true): string {
-  const partes = [conTipo ? ETIQUETA_TIPO_CORTA[tipoDe(p)] : "", fechaCortaRelativa(p.createdAt, ahora)];
+export function textoLinea2(p: PedidoListado, ahora: Date, conTipo = true, zona?: string): string {
+  const partes = [conTipo ? ETIQUETA_TIPO_CORTA[tipoDe(p)] : "", fechaCortaRelativa(p.createdAt, ahora, zona)];
   if (typeof p.lineCount === "number") partes.push(plural(p.lineCount, "artículo", "artículos"));
   return partes.filter(Boolean).join(" · ");
 }

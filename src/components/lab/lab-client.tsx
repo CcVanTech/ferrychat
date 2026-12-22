@@ -24,6 +24,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { formatearFechaYHora } from "@/lib/fechas";
 import { GUIA_DEL_PAR_URL } from "@/lib/guia-del-par";
 
 type Run = {
@@ -283,6 +285,7 @@ function HistoryList({
   selectedRunId: string | null;
   onSelect: (id: string) => void;
 }) {
+  const zona = useZonaNegocio();
   return (
     <div className="space-y-2">
       <p className="kicker">
@@ -318,12 +321,7 @@ function HistoryList({
             )}
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {new Date(run.startedAt).toLocaleString("es-MX", {
-              day: "numeric",
-              month: "short",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            {formatearFechaYHora(run.startedAt, { zona })}
           </p>
         </button>
       ))}

@@ -33,6 +33,7 @@ import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR } from "@/lib/seguimiento-c
 import { fechaDeHoy, ETIQUETA_ENTREGA } from "@/lib/pedidos-entrega";
 import { Pestanas } from "@/components/ui/pestanas";
 import { EnviosTab } from "./envios-tab";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 type Order = {
   id: string; contactId: string; contactName: string; status: string;
@@ -107,6 +108,7 @@ function PagoEnLista({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean
 type VistaDePedidos = "pedidos" | "envios";
 
 export function OrdersClient() {
+  const zona = useZonaNegocio();
   // 092 — «Pedidos» | «Envíos». `?vista=envios` abre Envíos (y vuelve a ella tras imprimir etiquetas).
   const [vista, setVista] = useState<VistaDePedidos>("pedidos");
   const [versionEnvios, setVersionEnvios] = useState(0);
@@ -233,13 +235,13 @@ export function OrdersClient() {
   }, [orders, texto, filtro, filtroEntrega, fecha]);
 
   const ahora = new Date();
-  const hoy = fechaDeHoy(ahora);
+  const hoy = fechaDeHoy(ahora, zona);
   const columnas: ColumnaVista<Order>[] = [
     { id: "id", titulo: "Pedido", orden: (a, b) => compararTexto(a.id, b.id), celda: (o) => <span className="font-mono text-xs">{folioPedido(o.id)}</span> },
     { id: "cliente", titulo: "Cliente", orden: (a, b) => compararTexto(a.contactName, b.contactName), celda: (o) => <span className="text-text-2">{o.contactName}</span> },
     {
       id: "fecha", titulo: "Fecha y hora", orden: (a, b) => compararInstante(a.createdAt, b.createdAt),
-      celda: (o) => <time dateTime={o.createdAt} className="whitespace-nowrap text-text-2">{fechaYHoraDePedido(o.createdAt, ahora)}</time>,
+      celda: (o) => <time dateTime={o.createdAt} className="whitespace-nowrap text-text-2">{fechaYHoraDePedido(o.createdAt, ahora, zona)}</time>,
     },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararTexto(STATUS_LABEL[a.status] ?? a.status, STATUS_LABEL[b.status] ?? b.status), celda: (o) => <BadgeEstado status={o.status} /> },
     {

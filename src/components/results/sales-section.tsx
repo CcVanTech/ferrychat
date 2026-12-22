@@ -1,7 +1,9 @@
 "use client";
 
 import type { SalesBlockDto } from "@/lib/analytics";
+import { formatearFecha } from "@/lib/fechas";
 import { formatMoneyCents } from "@/lib/money";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { Funnel } from "./funnel";
 import { Section, Subhead } from "./section";
 import { RateCard, StatCard } from "./stat-card";
@@ -22,6 +24,7 @@ export function SalesSection({
   currency: string;
 }) {
   const money = (c: number | null) => formatMoneyCents(c, currency) ?? "—";
+  const zona = useZonaNegocio();
   return (
     <Section
       id="ventas"
@@ -192,11 +195,7 @@ export function SalesSection({
           {data.completeFrom && (
             <p className="text-[11px] text-text-3">
               Los tiempos usan movimientos registrados desde el{" "}
-              {new Date(data.completeFrom).toLocaleDateString("es-MX", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
+              {formatearFecha(data.completeFrom, { zona, hoy: new Date() })}
               . Lo anterior se sembró al instalar la bitácora de etapas y no se usa para
               medir duraciones.
             </p>

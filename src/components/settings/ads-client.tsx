@@ -13,6 +13,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { formatearFechaYHora } from "@/lib/fechas";
 
 /**
  * 016 — Ajustes → Anuncios: conectar el dataset de Meta, decir qué etapa
@@ -63,6 +65,7 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 export function AdsClient() {
+  const zona = useZonaNegocio();
   const [capi, setCapi] = useState<Capi | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
   const [activity, setActivity] = useState<ActivityRow[] | null>(null);
@@ -287,7 +290,7 @@ export function AdsClient() {
                         </Badge>
                       </td>
                       <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">
-                        {new Date(row.at).toLocaleString()}
+                        {formatearFechaYHora(row.at, { zona })}
                       </td>
                       <td className="py-2 text-xs text-muted-foreground">
                         {row.error ?? row.fbTraceId ?? "—"}

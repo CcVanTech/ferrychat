@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, PlugZap, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { formatearFechaYHora } from "@/lib/fechas";
 
 type App = {
   id: string;
@@ -22,9 +24,9 @@ const TITULOS: Record<App["scopes"][number], string> = {
   configure: "Configurar el agente",
 };
 
-function fecha(iso: string | null) {
+function fecha(iso: string | null, zona: string) {
   if (!iso) return "nunca";
-  return new Date(iso).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
+  return formatearFechaYHora(iso, { zona });
 }
 
 /**
@@ -32,6 +34,7 @@ function fecha(iso: string | null) {
  * llave). Cada una actúa como quien la autorizó; desconectarla es inmediato.
  */
 export function OAuthApps({ origen }: { origen: string }) {
+  const zona = useZonaNegocio();
   const [apps, setApps] = useState<App[] | null>(null);
   const mcp = `${origen}/api/v1/mcp`;
   const [copiado, setCopiado] = useState(false);
@@ -92,10 +95,10 @@ export function OAuthApps({ origen }: { origen: string }) {
                     {a.clientName} <span className="font-mono text-xs font-normal text-text-3">{a.redirectHost}</span>
                   </p>
                   <p className="text-xs text-text-2">
-                    Conectada por {a.user.name || a.user.email} ({a.user.email}) el {fecha(a.createdAt)}
+                    Conectada por {a.user.name || a.user.email} ({a.user.email}) el {fecha(a.createdAt, zona)}
                   </p>
                   <p className="text-xs text-text-3">
-                    {a.scopes.map((s) => TITULOS[s]).join(" · ")} — último uso: {fecha(a.lastUsedAt)} · {a.requestCount}{" "}
+                    {a.scopes.map((s) => TITULOS[s]).join(" · ")} — último uso: {fecha(a.lastUsedAt, zona)} · {a.requestCount}{" "}
                     peticiones
                   </p>
                 </div>

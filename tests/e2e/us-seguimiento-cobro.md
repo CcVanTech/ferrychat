@@ -49,8 +49,9 @@ CAPTURAS_095=<carpeta> BASE_URL=http://127.0.0.1:3147 pnpm e2e seguimiento-cobro
 
 ## Nota de fechas del negocio
 
-La fecha es civil (`AAAA-MM-DD`) y «hoy» se calcula con el reloj local del
-navegador, igual que «Hoy»/«Mañana» de Entrega (087) y el filtro de fechas.
+La fecha es civil (`AAAA-MM-DD`) y «hoy» se calcula en la zona del negocio
+(`calendar_settings.timezone`), igual que «Hoy»/«Mañana» de Entrega (087) y
+el filtro de fechas (097).
 Si dos operadores están en zonas horarias distintas, el distintivo puede
 diferir alrededor de la medianoche; este dominio no guarda zona horaria de
 negocio. El servidor admite fechas pasadas, de hoy y futuras.

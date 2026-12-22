@@ -2,11 +2,14 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Chip } from "@/components/ui/chip";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { ETIQUETA_COBRO, importeDeAbono, type AbonoDto, type EstadoDeCobro, type ResumenDeCobro } from "@/lib/cobro";
+import { formatearFechaYHora } from "@/lib/fechas";
 import { formatMoneyCents } from "@/lib/money";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
 import { esFechaValida, etiquetaDeFecha, fechaDeHoy } from "@/lib/pedidos-entrega";
@@ -38,6 +41,7 @@ export function CobroPedido(p: Props) {
     });
   };
   const dinero = (n: number) => formatMoneyCents(n, p.currency);
+  const zona = useZonaNegocio();
   return (
     <div className="space-y-4">
       <section aria-label="Resumen del cobro" className="rounded-2xl border bg-card p-4">
@@ -68,7 +72,7 @@ export function CobroPedido(p: Props) {
                 <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <div className={a.voidedAt ? "text-text-2 line-through" : undefined}>
                     <p className="text-sm font-semibold tabular-nums">{dinero(a.amountMinor)} · {p.metodos.find((m) => m.key === a.method)?.label ?? a.method}</p>
-                    <time className="text-xs text-text-2" dateTime={a.paidAt}>{new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" }).format(new Date(a.paidAt))}</time>
+                    <time className="text-xs text-text-2" dateTime={a.paidAt}>{formatearFechaYHora(a.paidAt, { zona })}</time>
                     {a.reference && <p className="text-xs text-text-2">Referencia: {a.reference}</p>}
                   </div>
                   {a.voidedAt && <p className="mt-1 text-xs text-text-2"><strong>Anulado:</strong> {a.voidReason}</p>}
@@ -116,6 +120,7 @@ function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, alCam
   alCambiar: (r: Response, aviso: string) => Promise<void>;
 }) {
   const id = useId();
+  const zona = useZonaNegocio();
   const [fecha, setFecha] = useState(paymentFollowUpDate ?? "");
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -124,7 +129,7 @@ function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, alCam
 
   if (!seguimientoCobroElegible(estado, cobro)) return null;
   const ahora = new Date();
-  const hoy = fechaDeHoy(ahora);
+  const hoy = fechaDeHoy(ahora, zona);
   const revisar = cobroPorRevisar({ status: estado, cobro, paymentFollowUpDate }, hoy);
   const fechaValida = esFechaValida(fecha);
   const cambio = fechaValida && fecha !== (paymentFollowUpDate ?? "");
@@ -163,15 +168,14 @@ function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, alCam
       </div>
       <p className="text-sm text-text-2">
         {paymentFollowUpDate ? (
-          <>Fecha de seguimiento: <time dateTime={paymentFollowUpDate}>{etiquetaDeFecha(paymentFollowUpDate, ahora)}</time>{" "}
-            <span className="font-mono text-xs text-text-3">({paymentFollowUpDate})</span></>
+          <>Fecha de seguimiento: <time dateTime={paymentFollowUpDate}>{etiquetaDeFecha(paymentFollowUpDate, ahora, zona)}</time></>
         ) : "Sin fecha de seguimiento."}
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <div className="min-w-0">
           <label htmlFor={`${id}-fecha`} className="block text-xs font-semibold text-text-2">Fecha de seguimiento</label>
-          <Input id={`${id}-fecha`} type="date" className="mt-1 w-auto" value={fecha} disabled={ocupado}
-            onChange={(e) => setFecha(e.target.value)} />
+          <CampoFecha id={`${id}-fecha`} className="mt-1 w-auto" value={fecha} disabled={ocupado}
+            onChange={setFecha} />
         </div>
         <Button type="button" size="sm" className="min-h-11" disabled={ocupado || !cambio}
           onClick={() => void guardar(fecha)}>Guardar fecha</Button>

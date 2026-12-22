@@ -1,5 +1,6 @@
 "use client";
 
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { addDaysISO } from "@/lib/time/slots";
 import { cn } from "@/lib/utils";
 
@@ -48,22 +49,20 @@ export function RangePicker({
           </button>
         ))}
       </div>
-      <div className="flex items-center gap-1.5 text-xs text-text-3">
-        <input
-          type="date"
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-3">
+        <CampoFecha
           value={value.from}
           max={value.to}
-          onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })}
-          className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          onChange={(iso) => iso && onChange({ ...value, from: iso })}
+          className="w-auto"
           aria-label="Desde"
         />
         <span aria-hidden>a</span>
-        <input
-          type="date"
+        <CampoFecha
           value={value.to}
           min={value.from}
-          onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })}
-          className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          onChange={(iso) => iso && onChange({ ...value, to: iso })}
+          className="w-auto"
           aria-label="Hasta"
         />
       </div>

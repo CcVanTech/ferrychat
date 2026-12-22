@@ -38,7 +38,8 @@ describe("reposición", () => {
 
   it("acepta días bisiestos y muestra día/mes sin convertir a otra zona", () => {
     expect(fechaReposicionSchema.parse(fecha)).toBe(fecha);
-    expect(fechaReposicionCorta(fecha)).toBe("29/02");
+    expect(fechaReposicionCorta(fecha, { zona: "UTC", hoy: "2026-12-21" })).toBe("29 feb, 2028");
+    expect(fechaReposicionCorta(fecha, { zona: "UTC", hoy: "2028-01-01" })).toBe("29 feb");
   });
 
   it("planificar no acepta cantidad; una llegada exige una cantidad entera positiva y acotada", () => {
@@ -60,7 +61,8 @@ describe("reposición", () => {
     expect(contarFacetas([agotado, bajo, normal], FILTROS_INICIALES, ahora).disponibilidad).toEqual({ normal: 1, bajo: 1, agotado: 1 });
     expect(contarFacetas([agotado, bajo, normal], filtros, ahora).disponibilidad).toEqual({ normal: 1, bajo: 1, agotado: 0 });
     expect(aplicarFiltros([agotado, bajo, normal], filtros, { ahora })).toEqual([bajo]);
-    expect(chipsActivos(filtros, String)).toContainEqual({ id: "reposicion", etiqueta: "Reposición: 29/02/2028" });
+    expect(chipsActivos(filtros, String, undefined, undefined, { zona: "UTC", hoy: "2026-12-21" }))
+      .toContainEqual({ id: "reposicion", etiqueta: "Reposición: 29 feb, 2028" });
     expect(quitarChip(filtros, "reposicion").fechaReposicion).toBeNull();
   });
 });

@@ -35,6 +35,8 @@ import {
 } from "@/lib/reenvio";
 import type { ConversationDto, MessageDto, MessageMediaDto } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { fechaCivilEnZona, formatearFecha, formatearHora } from "@/lib/fechas";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { AudioPlayer } from "./audio-player";
 import { esNoSoportado, formatBytes, mediaLabel, NO_SOPORTADO } from "./helpers";
 import { ForwardDialog } from "./forward-dialog";
@@ -196,13 +198,8 @@ function MediaBlock({ media }: { media: MessageMediaDto }) {
   );
 }
 
-function dayLabel(iso: string): string {
-  const d = new Date(iso);
-  const today = new Date();
-  const yesterday = new Date(today.getTime() - 86400000);
-  if (d.toDateString() === today.toDateString()) return "Hoy";
-  if (d.toDateString() === yesterday.toDateString()) return "Ayer";
-  return d.toLocaleDateString("es-MX", { day: "numeric", month: "long" });
+function dayLabel(iso: string, zona: string): string {
+  return formatearFecha(iso, { zona, hoy: new Date(), relativa: "hoy-ayer" });
 }
 
 /**
@@ -211,6 +208,7 @@ function dayLabel(iso: string): string {
  * reenviar.
  */
 function NotaInterna({ nota, onBorrar }: { nota: NotaDto; onBorrar?: (n: NotaDto) => void }) {
+  const zona = useZonaNegocio();
   return (
     <div
       data-nota-id={nota.id}
@@ -220,7 +218,7 @@ function NotaInterna({ nota, onBorrar }: { nota: NotaDto; onBorrar?: (n: NotaDto
         <Lock className="h-3 w-3" strokeWidth={2} aria-hidden />
         <span>Nota interna</span>
         <span className="font-normal opacity-80">
-          · {nota.autor?.nombre ?? "Alguien del equipo"} · {bubbleTime(nota.createdAt)}
+          · {nota.autor?.nombre ?? "Alguien del equipo"} · {bubbleTime(nota.createdAt, zona)}
         </span>
         {nota.puedeBorrar && onBorrar && (
           <button
@@ -352,6 +350,7 @@ function GestosBurbuja({
  * línea discreta y centrada, no una burbuja. No se responde ni se reenvía.
  */
 function EventoHilo({ evento }: { evento: EventoHiloDto }) {
+  const zona = useZonaNegocio();
   const Icono =
     evento.tipo === "etapa"
       ? ArrowRightLeft
@@ -365,7 +364,7 @@ function EventoHilo({ evento }: { evento: EventoHiloDto }) {
       <span className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-border bg-background/80 px-3 py-1 text-center text-[11.5px] text-text-2 shadow-sm">
         <Icono className="h-3.5 w-3.5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
         <span className="min-w-0 break-words">{evento.texto}</span>
-        <span className="shrink-0 font-mono text-[10px] text-text-3">{bubbleTime(evento.createdAt)}</span>
+        <span className="shrink-0 font-mono text-[10px] text-text-3">{bubbleTime(evento.createdAt, zona)}</span>
       </span>
     </div>
   );
@@ -376,12 +375,8 @@ type Intercalado =
   | ({ clase: "nota" } & NotaDto)
   | ({ clase: "evento" } & EventoHiloDto);
 
-function bubbleTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("es-MX", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+function bubbleTime(iso: string, zona: string): string {
+  return formatearHora(iso, { zona });
 }
 
 export function MessageThread({
@@ -427,6 +422,7 @@ export function MessageThread({
   reaccionBloqueada?: string | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const zona = useZonaNegocio();
   // 045 — El hilo se queda abajo mientras crece (una foto o un audio que
   // terminan de cargar), salvo que el operador haya subido a leer.
   const contenidoRef = useRef<HTMLDivElement>(null);
@@ -584,8 +580,8 @@ export function MessageThread({
         const prev = messages[i - 1];
         const newDay =
           !prev ||
-          new Date(prev.createdAt).toDateString() !==
-            new Date(m.createdAt).toDateString();
+          fechaCivilEnZona(prev.createdAt, zona) !==
+            fechaCivilEnZona(m.createdAt, zona);
         const grouped =
           !newDay && prev !== undefined && prev.direction === m.direction;
         const out = m.direction === "out";
@@ -603,7 +599,7 @@ export function MessageThread({
             {newDay && (
               <div className="my-3 flex justify-center">
                 <span className="kicker rounded-full border border-border-strong bg-background px-3 py-1 text-text-2 shadow-sm">
-                  {dayLabel(m.createdAt)}
+                  {dayLabel(m.createdAt, zona)}
                 </span>
               </div>
             )}
@@ -703,14 +699,14 @@ export function MessageThread({
                   {m.editedAt && (
                     <span
                       className="text-[10px] italic text-text-3"
-                      title={`Editado a las ${bubbleTime(m.editedAt)}`}
+                      title={`Editado a las ${bubbleTime(m.editedAt as string, zona)}`}
                       data-editado
                     >
                       Editado
                     </span>
                   )}
                   <span className="font-mono text-[10px] tracking-[0.04em] text-text-3">
-                    {bubbleTime(m.createdAt)}
+                    {bubbleTime(m.createdAt, zona)}
                   </span>
                   {out && <StatusTicks status={m.status} />}
                 </span>

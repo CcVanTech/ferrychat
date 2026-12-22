@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectorFamilia } from "@/components/inventory/selector-familia";
@@ -26,7 +27,6 @@ import {
   type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 import type { FiltroFecha } from "@/lib/filtro-fechas";
-import { fechaReposicionSchema } from "@/lib/inventario-reposicion";
 
 /**
  * Panel de filtros de Artículos: Disponibilidad, Categoría (081), Estado, IVA, Precio y
@@ -215,11 +215,8 @@ export function ContenidoFiltros({
       </fieldset>
       <label className={cn(grupo, "block")}>
         <span className={cn(LEYENDA, "block")}>Fecha de reposición</span>
-        <Input type="date" value={filtros.fechaReposicion ?? ""}
-          onChange={(e) => {
-            const fecha = e.target.value;
-            if (!fecha || fechaReposicionSchema.safeParse(fecha).success) onCambio({ ...filtros, fechaReposicion: fecha || null });
-          }} />
+        <CampoFecha className="mt-1" value={filtros.fechaReposicion ?? ""}
+          onChange={(iso) => onCambio({ ...filtros, fechaReposicion: iso || null })} />
       </label>
     </div>
   );

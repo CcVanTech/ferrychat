@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,9 +79,9 @@ export function ReponerDialog({ item, onCerrar, onGuardado }: {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${id}-fecha`}>Fecha de reposición</Label>
-          <Input id={`${id}-fecha`} name="fecha" type="date" required value={fecha} disabled={guardando}
+          <CampoFecha id={`${id}-fecha`} name="fecha" required value={fecha} disabled={guardando}
             aria-invalid={error?.campo === "fecha" || undefined} aria-describedby={describeError("fecha")}
-            onChange={(e) => { cambiar(); setFecha(e.target.value); }} />
+            onChange={(iso) => { cambiar(); setFecha(iso); }} />
         </div>
         {modo === "llegada" && (
           <div className="space-y-1.5">

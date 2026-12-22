@@ -56,6 +56,7 @@ import {
 } from "@/lib/inventario-columnas";
 import { nombreArchivoConFecha } from "@/lib/inventario-csv";
 import { csvDeSeleccion, resumenDesactivacion } from "@/lib/inventario-seleccion";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 const ETIQUETA_ESTADO: Record<EstadoDeStock, string> = {
   normal: "Disponible",
@@ -77,8 +78,9 @@ function BadgeStock({ estado }: { estado: EstadoDeStock }) {
 }
 
 function FechaReposicion({ fecha }: { fecha: string | null | undefined }) {
+  const zona = useZonaNegocio();
   if (!fecha) return null;
-  return <time dateTime={fecha} title={fecha} className="block whitespace-nowrap text-xs text-text-3">Reposición: {fechaReposicionCorta(fecha)}</time>;
+  return <time dateTime={fecha} title={fecha} className="block whitespace-nowrap text-xs text-text-3">Reposición: {fechaReposicionCorta(fecha, { zona, hoy: new Date() })}</time>;
 }
 
 const ivaDe = (item: Articulo) => precioConIva(item.priceMinor, item.taxRateBps);
@@ -86,6 +88,7 @@ const ivaDe = (item: Articulo) => precioConIva(item.priceMinor, item.taxRateBps)
 type Pestana = "articulos" | "movimientos" | "organizacion" | "categorias";
 
 export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
+  const zona = useZonaNegocio();
   const [items, setItems] = useState<Articulo[]>([]);
   const [cargado, setCargado] = useState(false);
   // 081 — las categorías se cargan una vez por pantalla y las comparten pestaña, selectores y filtro.
@@ -332,7 +335,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   );
   const conteos = useMemo(() => contarFacetas(items, filtros, new Date(), rama), [items, filtros, rama]);
   const formatearPrecio = (c: number) => formatMoneyCents(c, currency) ?? "";
-  const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id, indiceFamilias.nombreRuta);
+  const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id, indiceFamilias.nombreRuta, { zona, hoy: new Date() });
   // Con la carga fallida no hay sección «Categoría» en el panel.
   const categoriasFiltro = estadoCategorias === "ok" ? categorias : null;
   const categoriasSelector = estadoCategorias === "ok" ? categorias : null;
@@ -393,8 +396,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       id: "actualizado", titulo: "Actualizado", orden: (a, b) => compararInstante(a.updatedAt, b.updatedAt),
       celda: (i) => (
         <time dateTime={i.updatedAt} className="whitespace-nowrap text-text-2">
-          <span className="block">{fechaCortaConAnio(i.updatedAt)}</span>
-          <span className="block text-[12px] text-text-3 tabular-nums">{horaDePedido(i.updatedAt)}</span>
+          <span className="block">{fechaCortaConAnio(i.updatedAt, zona)}</span>
+          <span className="block text-[12px] text-text-3 tabular-nums">{horaDePedido(i.updatedAt, zona)}</span>
         </time>
       ),
     },

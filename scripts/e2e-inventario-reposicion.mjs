@@ -115,7 +115,7 @@ try {
 
   await dialogo.getByLabel("Fecha de reposición").fill("2028-02-29");
   await dialogo.getByRole("button", { name: "Guardar fecha" }).click();
-  await fila.getByText("Reposición: 29/02").waitFor();
+  await fila.getByText("Reposición: 29 feb, 2028").waitFor();
   assert.equal((await cargar()).stock, 0);
   assert.equal((await historial()).length, 0);
 
@@ -141,7 +141,7 @@ try {
   await page.getByText("Llegada registrada. Se actualizó la existencia.").waitFor();
   await filtroFecha.fill("");
   await page.getByRole("button", { name: /^Bajo stock · / }).click();
-  await fila.getByText("Reposición: 02/03").waitFor();
+  await fila.getByText("Reposición: 2 mar, 2028").waitFor();
   const actualizado = await cargar();
   assert.equal(actualizado.stock, 2);
   assert.equal(actualizado.restockDate, "2028-03-02");
@@ -153,7 +153,7 @@ try {
   await fila.click();
   const fechaFicha = ficha.locator('time[datetime="2028-03-02"]');
   await fechaFicha.waitFor();
-  assert.equal(await fechaFicha.textContent(), "02/03");
+  assert.equal(await fechaFicha.textContent(), "2 mar, 2028");
   await ficha.getByRole("tab", { name: "Historial" }).click();
   await ficha.getByRole("cell", { name: "Llegada por reposición (2028-03-02)", exact: true }).waitFor();
   console.log("✓ Llegada: cantidad inválida rechazada; después, stock +2, un movimiento y fecha visible en ficha");

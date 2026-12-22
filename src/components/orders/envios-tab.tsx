@@ -6,8 +6,8 @@ import { ChevronDown, ChevronRight, MapPin, Printer, Truck } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { CasillaSeleccion } from "@/components/ui/casilla";
 import { Chip } from "@/components/ui/chip";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
@@ -225,8 +225,7 @@ export function EnviosTab({ onAbrir, version }: {
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="flex flex-col gap-1 text-xs font-semibold text-text-2">
                     Día de despacho
-                    <Input type="date" aria-label="Día de despacho de los pedidos elegidos" className="h-11 w-auto" value={diaEnBloque} disabled={ocupado}
-                      onChange={(e) => setDiaEnBloque(e.target.value)} />
+                    <CampoFecha aria-label="Día de despacho de los pedidos elegidos" className="w-auto max-w-full" value={diaEnBloque} disabled={ocupado} onChange={setDiaEnBloque} />
                   </label>
                   <Button size="sm" variant="outline" className="min-h-11" disabled={ocupado || !esFechaValida(diaEnBloque)}
                     onClick={() => void cambiar(elegidos, { shipDate: diaEnBloque }, `Día de despacho cambiado en ${plural(n)}.`)}>

@@ -1,5 +1,6 @@
 import { esFechaValida } from "@/lib/pedidos-entrega";
 import { esEnvioElegible } from "@/lib/envios";
+import { ZONA_POR_DEFECTO, formatearFecha } from "@/lib/fechas";
 import { ETIQUETAS_POR_HOJA_ADMITIDAS, type AjustesDeImpresion } from "@/lib/negocio-ajustes";
 
 /**
@@ -127,13 +128,13 @@ export function problemasDeEtiqueta(p: PedidoParaEtiqueta): ProblemaDeEtiqueta[]
   return problemas;
 }
 
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-
-/** «21 dic 2026»: en papel no sirve «Mañana». */
-export function fechaParaEtiqueta(fecha: string | null | undefined): string | null {
+/** «21 dic» o «21 dic, 2027»: en papel no sirve «Mañana»; el año sigue la regla 097. */
+export function fechaParaEtiqueta(
+  fecha: string | null | undefined,
+  opts: { zona?: string; hoy?: Date | string } = {}
+): string | null {
   if (!fecha || !esFechaValida(fecha)) return null;
-  const [anio, mes, dia] = fecha.split("-").map(Number) as [number, number, number];
-  return `${dia} ${MESES[mes - 1]} ${anio}`;
+  return formatearFecha(fecha, { zona: opts.zona ?? ZONA_POR_DEFECTO, hoy: opts.hoy });
 }
 
 export type RemitenteDeEtiqueta = { nombre: string; direccion: string; telefono: string };
@@ -174,6 +175,9 @@ export function datosDeEtiqueta(input: {
   deliveryAddress: string;
   deliveryDate: string | null | undefined;
   remitente: RemitenteDeEtiqueta;
+  /** Zona del negocio y reloj para decidir si el año de la entrega se omite. */
+  zona?: string;
+  ahora?: Date;
 }): DatosDeEtiqueta {
   return {
     orderId: input.orderId,
@@ -181,7 +185,7 @@ export function datosDeEtiqueta(input: {
     destinatario: input.contactName.trim(),
     telefono: input.contactPhone?.trim() || null,
     direccion: input.deliveryAddress.trim(),
-    fechaEntrega: fechaParaEtiqueta(input.deliveryDate),
+    fechaEntrega: fechaParaEtiqueta(input.deliveryDate, { zona: input.zona, hoy: input.ahora }),
     remitente: input.remitente,
   };
 }

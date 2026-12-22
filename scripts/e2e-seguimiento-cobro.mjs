@@ -113,7 +113,7 @@ try {
   await seguimiento.getByText("Sin fecha de seguimiento.").waitFor();
   await guardarEnUi(id, AYER);
   let abierto = await abrirCobro(id);
-  await abierto.seguimiento.getByText(`(${AYER})`).waitFor();
+  await abierto.seguimiento.locator(`time[datetime="${AYER}"]`).waitFor();
   await abierto.seguimiento.getByText("Cobro por revisar", { exact: true }).waitFor();
   assert.equal((await detalleDe(id)).order.paymentFollowUpDate, AYER);
   console.log("✓ Fecha pasada guardada y marcada en Cobro");
@@ -138,7 +138,7 @@ try {
   // 2) Fecha futura: se reprograma y no marca; hoy inclusive sí marca.
   await guardarEnUi(id, MANANA);
   abierto = await abrirCobro(id);
-  await abierto.seguimiento.getByText(`(${MANANA})`).waitFor();
+  await abierto.seguimiento.locator(`time[datetime="${MANANA}"]`).waitFor();
   assert.equal(await abierto.seguimiento.getByText("Cobro por revisar", { exact: true }).count(), 0, "mañana no marca");
   await irAListaConSaldo();
   await filaDe(id).waitFor();
@@ -146,7 +146,7 @@ try {
 
   await guardarEnUi(id, HOY);
   abierto = await abrirCobro(id);
-  await abierto.seguimiento.getByText(`(${HOY})`).waitFor();
+  await abierto.seguimiento.locator(`time[datetime="${HOY}"]`).waitFor();
   await abierto.seguimiento.getByText("Cobro por revisar", { exact: true }).waitFor();
   await irAListaConSaldo();
   await filaDe(id).waitFor();
@@ -172,7 +172,7 @@ try {
 
   // 4) Quitar fecha: desaparece del detalle, la API y la lista.
   abierto = await abrirCobro(id);
-  await abierto.seguimiento.getByText(`(${MANANA})`).waitFor();
+  await abierto.seguimiento.locator(`time[datetime="${MANANA}"]`).waitFor();
   const [quitar] = await Promise.all([
     page.waitForResponse((res) => res.url().endsWith(`/orders/${id}/payment-follow-up`) && res.request().method() === "PATCH"),
     abierto.seguimiento.getByRole("button", { name: "Quitar fecha", exact: true }).click(),
@@ -205,7 +205,7 @@ try {
 
   await respuesta("POST", `/api/orders/${id}/payments/${segundoPago.payment.id}/void`, { reason: "Prueba de conservación" }, 200);
   abierto = await abrirCobro(id);
-  await abierto.seguimiento.getByText(`(${AYER})`).waitFor();
+  await abierto.seguimiento.locator(`time[datetime="${AYER}"]`).waitFor();
   await abierto.seguimiento.getByText("Cobro por revisar", { exact: true }).waitFor();
   await irAListaConSaldo();
   await filaDe(id).waitFor();
@@ -269,7 +269,7 @@ try {
     await filaDe(id).waitFor();
     await page.screenshot({ path: join(capturas, "seguimiento-con-saldo.png"), animations: "disabled" });
     abierto = await abrirCobro(id);
-    await abierto.seguimiento.getByText(`(${AYER})`).waitFor();
+    await abierto.seguimiento.locator(`time[datetime="${AYER}"]`).waitFor();
     await page.screenshot({ path: join(capturas, "seguimiento-cobro.png"), animations: "disabled" });
   }
   console.log("E2E 095 en verde");
