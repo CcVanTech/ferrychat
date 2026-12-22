@@ -16,6 +16,15 @@ import { Select } from "@/components/ui/select";
 
 export type OpcionFiltro = { valor: string; etiqueta: string };
 
+/** Selector extra de la barra (misma forma y accesibilidad que el de estado). */
+export type FiltroExtraListado = {
+  /** Nombre accesible del selector («Filtrar por entrega»). */
+  etiqueta: string;
+  valor: string;
+  opciones: readonly OpcionFiltro[];
+  onCambio: (valor: string) => void;
+};
+
 const DEBOUNCE_MS = 150;
 
 function esEditable(el: EventTarget | null): boolean {
@@ -36,6 +45,7 @@ export function BarraListado({
   filtro,
   onFiltro,
   etiquetaFiltro,
+  filtrosExtra,
   conteo,
   fecha,
   className,
@@ -48,6 +58,8 @@ export function BarraListado({
   filtro?: string;
   onFiltro?: (valor: string) => void;
   etiquetaFiltro?: string;
+  /** Selectores extra (p. ej. tipo de entrega), con la misma forma que el de estado. */
+  filtrosExtra?: readonly FiltroExtraListado[];
   /** Sin esto no hay contador «n de total» (Inventario lo muestra junto a sus chips). */
   conteo?: { visibles: number; total: number };
   /** Filtro de fecha u otro control extra, junto al select de estado. */
@@ -132,13 +144,27 @@ export function BarraListado({
             value={filtro}
             onChange={(e) => onFiltro(e.target.value)}
             size="sm"
-            className="max-w-full"
+            className="max-w-full [&>select]:min-h-11 md:[&>select]:min-h-0"
           >
             {filtros.map((o) => (
               <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
             ))}
           </Select>
         )}
+        {filtrosExtra?.map((f) => (
+          <Select
+            key={f.etiqueta}
+            aria-label={f.etiqueta}
+            value={f.valor}
+            onChange={(e) => f.onCambio(e.target.value)}
+            size="sm"
+            className="max-w-full [&>select]:min-h-11 md:[&>select]:min-h-0"
+          >
+            {f.opciones.map((o) => (
+              <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
+            ))}
+          </Select>
+        ))}
         {conteo && (
           <p role="status" aria-live="polite" className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
             {conteo.visibles} de {conteo.total}

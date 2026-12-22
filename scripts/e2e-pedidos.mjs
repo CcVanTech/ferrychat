@@ -623,7 +623,7 @@ async function recorridoListadoPedidos(page, orderId) {
   await botonTabla.click();
   ok("UI: Tabla queda aria-pressed", (await botonTabla.getAttribute("aria-pressed")) === "true");
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
-  ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Pago y saldo", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
+  ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Entrega", "Pago y saldo", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("table").waitFor({ timeout: 20000 });
   ok("UI: la vista Tabla persiste tras recargar", true);

@@ -9,6 +9,46 @@
 export const FILTRO_TODOS = "todos";
 
 /**
+ * Filtro por tipo de entrega de la lista de Pedidos. Sus valores son los
+ * mismos del dominio (`retiro` | `domicilio`); un pedido antiguo sin
+ * `deliveryType` se trata como `retiro`, el valor por defecto del esquema.
+ */
+export type FiltroEntrega = "todos" | "retiro" | "domicilio";
+
+export const FILTRO_ENTREGA_TODOS: FiltroEntrega = "todos";
+
+export const FILTROS_ENTREGA: ReadonlyArray<{ valor: FiltroEntrega; etiqueta: string }> = [
+  { valor: FILTRO_ENTREGA_TODOS, etiqueta: "Todas" },
+  { valor: "domicilio", etiqueta: "A domicilio" },
+  { valor: "retiro", etiqueta: "Retiro" },
+];
+
+export function esFiltroEntrega(valor: unknown): valor is FiltroEntrega {
+  return valor === "todos" || valor === "retiro" || valor === "domicilio";
+}
+
+/** Tipo efectivo de entrega: solo `domicilio` es domicilio; ausente o raro → `retiro`. */
+export function tipoEntregaDe(p: { deliveryType?: string | null }): "retiro" | "domicilio" {
+  return p.deliveryType === "domicilio" ? "domicilio" : "retiro";
+}
+
+/** ¿El pedido pasa el filtro de entrega? «todos» (o vacío) deja pasar todo. */
+export function cumpleFiltroEntrega(
+  p: { deliveryType?: string | null },
+  filtro: string
+): boolean {
+  return filtro === FILTRO_ENTREGA_TODOS || filtro === "" || tipoEntregaDe(p) === filtro;
+}
+
+/** Filtra por tipo de entrega sin mutar; se encadena con `filtrarListado`. */
+export function filtrarPorEntrega<T extends { deliveryType?: string | null }>(
+  items: readonly T[],
+  filtro: string
+): T[] {
+  return items.filter((item) => cumpleFiltroEntrega(item, filtro));
+}
+
+/**
  * Patrón para un `ILIKE '%…%'`: el texto se busca literal. Un `%` o `_` que
  * escriba la persona no se convierte en comodín (el escape por defecto de
  * Postgres es la barra invertida).

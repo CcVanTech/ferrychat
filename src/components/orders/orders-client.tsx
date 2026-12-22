@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, Plus, Search } from "lucide-react";
+import { ClipboardList, Plus, Search, Store, Truck } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { TONO_ESTADO, esEstado, folioPedido } from "@/lib/pedidos-ui";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -10,7 +10,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
-import { FILTRO_TODOS, filtrarListado } from "@/lib/listado";
+import {
+  FILTRO_ENTREGA_TODOS, FILTRO_TODOS, FILTROS_ENTREGA, esFiltroEntrega, filtrarListado, filtrarPorEntrega,
+  tipoEntregaDe, type FiltroEntrega,
+} from "@/lib/listado";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { BarraListado } from "@/components/lista/barra-listado";
@@ -20,14 +23,14 @@ import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-con
 import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
 import { PanelPedidosDetalle } from "@/components/inbox/panel-pedidos-detalle";
-import type { ArticuloPedidoDto } from "@/components/inbox/panel-pedidos-partes";
+import { EtiquetaTipo, type ArticuloPedidoDto } from "@/components/inbox/panel-pedidos-partes";
 import { NuevoPedidoGlobal } from "./nuevo-pedido-global";
 import { repetirPedido } from "./repetir-pedido";
 import { ChipCobro } from "./cobro-pedido";
 import { CasillaSeleccion } from "@/components/ui/casilla";
 import { pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
 import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR } from "@/lib/seguimiento-cobro";
-import { fechaDeHoy } from "@/lib/pedidos-entrega";
+import { fechaDeHoy, ETIQUETA_ENTREGA } from "@/lib/pedidos-entrega";
 import { Pestanas } from "@/components/ui/pestanas";
 import { EnviosTab } from "./envios-tab";
 
@@ -35,7 +38,9 @@ type Order = {
   id: string; contactId: string; contactName: string; status: string;
   conversationId: string | null;
   currency: string; subtotalMinor: number; taxMinor: number; totalMinor: number;
-  deliveryAddress: string | null; createdAt: string;
+  /** Aditivos: GET /api/orders los trae; un pedido antiguo sin `deliveryType` es retiro. */
+  deliveryType?: string | null; deliveryAddress: string | null; deliveryDate?: string | null;
+  createdAt: string;
   /** 095 — fecha civil de seguimiento de cobro (`AAAA-MM-DD`) o null. */
   paymentFollowUpDate?: string | null;
   cobro: ResumenDeCobro;
@@ -56,6 +61,23 @@ function BadgeEstado({ status }: { status: string }) {
     <Chip tono={esEstado(status) ? TONO_ESTADO[status] : "neutral"}>
       {STATUS_LABEL[status] ?? status}
     </Chip>
+  );
+}
+
+/** Indicador discreto de entrega en la vista Lista (icono + nombre accesible). */
+function IndicadorEntrega({ order }: { order: Order }) {
+  const tipo = tipoEntregaDe(order);
+  const Icono = tipo === "domicilio" ? Truck : Store;
+  const etiqueta = ETIQUETA_ENTREGA[tipo];
+  return (
+    <span
+      role="img"
+      aria-label={etiqueta}
+      title={etiqueta}
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-text-2"
+    >
+      <Icono className="h-3.5 w-3.5" aria-hidden />
+    </span>
   );
 }
 
@@ -95,6 +117,7 @@ export function OrdersClient() {
   const [feedback, setFeedback] = useState("");
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState(FILTRO_TODOS);
+  const [filtroEntrega, setFiltroEntrega] = useState<FiltroEntrega>(FILTRO_ENTREGA_TODOS);
   const [conSaldo, setConSaldo] = useState(false);
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
@@ -202,11 +225,12 @@ export function OrdersClient() {
       textosDe: (o) => [o.id, folioPedido(o.id), o.contactName],
       filtroDe: (o) => o.status,
     });
+    const conEntrega = filtrarPorEntrega(porTextoYEstado, filtroEntrega);
     const rango = rangoDeFiltro(fecha.tipo, {
       ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
     });
-    return rango ? porTextoYEstado.filter((o) => dentroDeRango(o.createdAt, rango)) : porTextoYEstado;
-  }, [orders, texto, filtro, fecha]);
+    return rango ? conEntrega.filter((o) => dentroDeRango(o.createdAt, rango)) : conEntrega;
+  }, [orders, texto, filtro, filtroEntrega, fecha]);
 
   const ahora = new Date();
   const hoy = fechaDeHoy(ahora);
@@ -218,6 +242,11 @@ export function OrdersClient() {
       celda: (o) => <time dateTime={o.createdAt} className="whitespace-nowrap text-text-2">{fechaYHoraDePedido(o.createdAt, ahora)}</time>,
     },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararTexto(STATUS_LABEL[a.status] ?? a.status, STATUS_LABEL[b.status] ?? b.status), celda: (o) => <BadgeEstado status={o.status} /> },
+    {
+      id: "entrega", titulo: "Entrega",
+      orden: (a, b) => compararTexto(ETIQUETA_ENTREGA[tipoEntregaDe(a)], ETIQUETA_ENTREGA[tipoEntregaDe(b)]),
+      celda: (o) => <EtiquetaTipo tipo={tipoEntregaDe(o)} />,
+    },
     { id: "pago", titulo: "Pago y saldo", orden: (a, b) => compararNumero(a.cobro.saldoMinor, b.cobro.saldoMinor), celda: (o) => <PagoEnLista order={o} conSaldo={conSaldo} hoy={hoy} /> },
     { id: "total", titulo: "Total", alinear: "derecha", orden: (a, b) => compararNumero(a.totalMinor, b.totalMinor), celda: (o) => <span className="text-foreground">{textoTotal(o)}</span> },
   ];
@@ -237,8 +266,8 @@ export function OrdersClient() {
       ) : undefined} />
   ) : (
     <EmptyState icon={Search} title="Sin resultados"
-      description="Ningún pedido coincide con la búsqueda, el estado o la fecha."
-      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); setConSaldo(false); cambiarFecha({ tipo: "todas" }); }}>Limpiar búsqueda</Button>} />
+      description="Ningún pedido coincide con la búsqueda, el estado, la entrega o la fecha."
+      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); setFiltroEntrega(FILTRO_ENTREGA_TODOS); setConSaldo(false); cambiarFecha({ tipo: "todas" }); }}>Limpiar filtros</Button>} />
   );
 
   return (
@@ -270,7 +299,7 @@ export function OrdersClient() {
           onAbrir={abrir}
           vacio={vacio}
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
-          reinicio={`${texto}|${filtro}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}`}
+          reinicio={`${texto}|${filtro}|${filtroEntrega}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}`}
           barra={
             <>
             <BarraListado
@@ -281,6 +310,12 @@ export function OrdersClient() {
               filtro={filtro}
               onFiltro={setFiltro}
               etiquetaFiltro="Filtrar por estado"
+              filtrosExtra={[{
+                etiqueta: "Filtrar por entrega",
+                valor: filtroEntrega,
+                opciones: FILTROS_ENTREGA,
+                onCambio: (valor) => { if (esFiltroEntrega(valor)) setFiltroEntrega(valor); },
+              }]}
               conteo={{ visibles: visibles.length, total: orders.length }}
               fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
             />
@@ -298,6 +333,7 @@ export function OrdersClient() {
                 <span className="truncate text-sm text-text-2">{o.contactName}</span>
                 <PagoEnLista order={o} conSaldo={conSaldo} hoy={hoy} />
               </span>
+              <IndicadorEntrega order={o} />
               <BadgeEstado status={o.status} />
               <span className="min-w-[88px] text-right text-sm font-bold tabular-nums text-foreground">{textoTotal(o)}</span>
             </>

@@ -206,11 +206,56 @@ async function main() {
   console.log("\n== Aislamiento ==");
   ok("sin sesión no se leen direcciones (401)", (await fetch(`${BASE}${base}`)).status === 401);
 
-  if (!SIN_UI && !process.argv.includes("--sin-ui")) await humoUi({ vivaId, pedidoCopiaId, contactId, itemName: `Artículo entrega ${RUN}`, itemSku: `ENT-${RUN}`, direccionesPrevias: (await api(base)).json?.addresses ?? [] });
+  if (!SIN_UI && !process.argv.includes("--sin-ui")) {
+    // Pedidos extra para el filtro por entrega y la combinación con estado (siempre con sufijo de la corrida).
+    const domiBorrador = await post("/api/orders", {
+      contactId, deliveryType: "domicilio", deliveryAddress: `Calle Domicilio ${RUN}\nCentro`, deliveryDate: fechaLocal(1), lines: lineas,
+    });
+    const retiroBorrador = await post("/api/orders", {
+      contactId, deliveryType: "retiro", deliveryDate: fechaLocal(0), lines: lineas,
+    });
+    const domiConfirmado = await post("/api/orders", {
+      contactId, deliveryType: "domicilio", deliveryAddress: `Av. Confirmada ${RUN}`, deliveryDate: fechaLocal(2), lines: lineas,
+    });
+    const retiroConfirmado = await post("/api/orders", {
+      contactId, deliveryType: "retiro", deliveryDate: fechaLocal(1), lines: lineas,
+    });
+    if (domiConfirmado.json?.order?.id) await post(`/api/orders/${domiConfirmado.json.order.id}/confirm`, {});
+    if (retiroConfirmado.json?.order?.id) await post(`/api/orders/${retiroConfirmado.json.order.id}/confirm`, {});
+    // Segundo contacto SIN direcciones guardadas: al pasar un retiro a domicilio
+    // no hay principal que preseleccionar y queda «Falta la dirección».
+    const NOMBRE_SIN_DIR = `Cliente Sin Direcciones ${RUN}`;
+    const TEL_SIN_DIR = `52155${String(Date.now() + 4321).slice(-8)}`;
+    await post("/api/dev/wa-mock/inbound", {
+      phoneNumberId: PN, from: TEL_SIN_DIR, name: NOMBRE_SIN_DIR, text: "Hola, quiero un pedido",
+      waMessageId: `wamid.e2e.entrega.${RUN}.sindir`,
+    });
+    const convSinDir = await hasta(async () =>
+      ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.contact.name === NOMBRE_SIN_DIR) ?? null);
+    const retiroSinDir = convSinDir
+      ? await post("/api/orders", { contactId: convSinDir.contact.id, deliveryType: "retiro", deliveryDate: fechaLocal(0), lines: lineas })
+      : null;
+    ok("disposición: pedidos de domicilio y retiro, en borrador y confirmados",
+      [domiBorrador, retiroBorrador, domiConfirmado, retiroConfirmado].every((r) => r.status === 201)
+      && domiConfirmado.json?.order?.id && retiroConfirmado.json?.order?.id
+      && retiroSinDir?.status === 201 && retiroSinDir.json?.order?.id);
+    await humoUi({
+      vivaId, pedidoCopiaId, contactId, itemName: `Artículo entrega ${RUN}`, itemSku: `ENT-${RUN}`,
+      direccionesPrevias: (await api(base)).json?.addresses ?? [],
+      entregadoId: pedidoId,
+      nuevos: {
+        domiBorradorId: domiBorrador.json?.order?.id,
+        retiroBorradorId: retiroBorrador.json?.order?.id,
+        domiConfirmadoId: domiConfirmado.json?.order?.id,
+        retiroConfirmadoId: retiroConfirmado.json?.order?.id,
+        retiroSinDirId: retiroSinDir?.json?.order?.id,
+      },
+    });
+  }
 }
 
 /** Smoke de navegador: «Modo de prueba», fecha Hoy/Mañana y el flujo de dirección en «Nuevo pedido». */
-async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId }) {
+async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId, entregadoId, nuevos }) {
   console.log("\n== Smoke de UI ==");
   let browser;
   try {
@@ -303,11 +348,266 @@ async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId }) {
     }, 10000);
     ok("UI: elegir de nuevo el mismo id con otro texto cambia el pedido y conserva el vínculo",
       !!aplicado && aplicado.deliveryAddressId === vivaId, JSON.stringify(aplicado));
+
+    await probarEntregaYFiltro(page, { contactId, entregadoId, nuevos });
   } catch (error) {
     ok("UI: el recorrido de entrega se completa", false, error instanceof Error ? error.message : error);
   } finally {
     await browser.close();
   }
+}
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const folioDe = (id) => `PED-${id.slice(id.indexOf("_") + 1).toUpperCase()}`;
+
+/** Misma etiqueta amigable que `etiquetaDeFecha` (Hoy / Mañana / «22 dic»). */
+function etiquetaFechaLocal(fecha) {
+  if (fecha === fechaLocal(0)) return "Hoy";
+  if (fecha === fechaLocal(1)) return "Mañana";
+  const [anio, mes, dia] = fecha.split("-").map(Number);
+  const base = `${dia} ${MESES_CORTOS[mes - 1]}`;
+  return anio === new Date().getFullYear() ? base : `${base} ${anio}`;
+}
+
+async function sinDesbordeHorizontal(page, etiqueta) {
+  const r = await page.evaluate(() => ({
+    doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, vw: window.innerWidth,
+  }));
+  ok(`UI: sin desborde horizontal (${etiqueta})`, r.doc <= r.vw + 1 && r.body <= r.vw + 1, JSON.stringify(r));
+}
+
+/**
+ * Filtro por entrega de la lista (Todas / A domicilio / Retiro, combinado con
+ * búsqueda, estado y «Con saldo»), columna Entrega en Tabla, indicador en Lista,
+ * y resumen de entrega en la pestaña Pedido (domicilio, domicilio sin dirección
+ * en ámbar, retiro, cambios locales «Sin guardar» y botón «Editar en Entrega»).
+ */
+async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
+  console.log("\n== UI: filtro por entrega, columna Entrega y resumen en la pestaña Pedido ==");
+  const { domiBorradorId, retiroBorradorId, domiConfirmadoId, retiroConfirmadoId, retiroSinDirId } = nuevos;
+  if (![domiBorradorId, retiroBorradorId, domiConfirmadoId, retiroConfirmadoId, retiroSinDirId].every(Boolean)) {
+    ok("UI: hay pedidos de prueba para filtro y resumen", false, JSON.stringify(nuevos));
+    return;
+  }
+  const todos = (await api("/api/orders")).json?.orders ?? [];
+  const total = todos.length;
+  const nuestros = todos.filter((o) => o.contactId === contactId);
+  const tipoDe = (o) => (o.deliveryType === "domicilio" ? "domicilio" : "retiro");
+  const cuenta = (estado, entrega) => nuestros.filter((o) =>
+    (estado === "todos" || o.status === estado) && (entrega === "todos" || tipoDe(o) === entrega)).length;
+  const esperarCuenta = (visibles, total) => page.getByRole("status")
+    .filter({ hasText: new RegExp(`^\\s*${visibles} de ${total}\\s*$`) })
+    .waitFor({ timeout: 10000 });
+
+  await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Lista", exact: true }).waitFor({ timeout: 20000 });
+  await esperarCuenta(total, total); // datos cargados e hidratación lista antes de buscar
+  const buscador = page.getByRole("searchbox");
+  await buscador.fill(NOMBRE);
+  await esperarCuenta(nuestros.length, total);
+
+  // Filtro por tipo de entrega en Lista.
+  const selEntrega = page.getByLabel("Filtrar por entrega");
+  const selEstado = page.getByLabel("Filtrar por estado");
+  const opcionesEntrega = await selEntrega.locator("option").allTextContents();
+  ok("UI: el selector de entrega ofrece Todas / A domicilio / Retiro",
+    opcionesEntrega.join("|") === "Todas|A domicilio|Retiro", opcionesEntrega.join("|"));
+  ok("UI: el selector de entrega tiene nombre accesible", (await selEntrega.getAttribute("aria-label")) === "Filtrar por entrega");
+
+  const filas = page.locator("button[data-detalle-id]");
+  await selEntrega.selectOption("domicilio");
+  const esperadoDom = cuenta("todos", "domicilio");
+  await esperarCuenta(esperadoDom, total);
+  let n = await filas.count();
+  ok("UI: filtro A domicilio reduce a los pedidos a domicilio y respeta el contador",
+    n === esperadoDom && n > 0, `${n} vs ${esperadoDom}`);
+  ok("UI: en Lista cada pedido a domicilio lleva el indicador Truck con aria-label",
+    (await page.locator('button[data-detalle-id] [role="img"][aria-label="A domicilio"]').count()) === n
+    && (await page.locator('button[data-detalle-id] [role="img"][aria-label="Retiro en tienda"]').count()) === 0);
+  ok("UI: el filtro A domicilio excluye un pedido de retiro",
+    (await page.getByText(folioDe(retiroBorradorId), { exact: true }).count()) === 0);
+
+  await selEntrega.selectOption("retiro");
+  const esperadoRet = cuenta("todos", "retiro");
+  await esperarCuenta(esperadoRet, total);
+  n = await filas.count();
+  ok("UI: filtro Retiro deja los pedidos de retiro y respeta el contador",
+    n === esperadoRet && n > 0, `${n} vs ${esperadoRet}`);
+  ok("UI: en Lista cada retiro lleva el indicador Store con aria-label",
+    (await page.locator('button[data-detalle-id] [role="img"][aria-label="Retiro en tienda"]').count()) === n
+    && (await page.locator('button[data-detalle-id] [role="img"][aria-label="A domicilio"]').count()) === 0);
+  ok("UI: el filtro Retiro excluye un pedido a domicilio",
+    (await page.getByText(folioDe(domiBorradorId), { exact: true }).count()) === 0);
+
+  // Combinación con estado y con «Con saldo».
+  await selEntrega.selectOption("domicilio");
+  await selEstado.selectOption("confirmado");
+  const confDom = cuenta("confirmado", "domicilio");
+  await esperarCuenta(confDom, total);
+  ok("UI: entrega A domicilio + estado Confirmado se combinan y respetan el contador",
+    (await filas.count()) === confDom && confDom >= 1, `${await filas.count()} vs ${confDom}`);
+  ok("UI: en la combinación aparece el domicilio confirmado y no el retiro confirmado",
+    (await page.getByText(folioDe(domiConfirmadoId), { exact: true }).count()) === 1
+    && (await page.getByText(folioDe(retiroConfirmadoId), { exact: true }).count()) === 0);
+  await selEntrega.selectOption("retiro");
+  const confRet = cuenta("confirmado", "retiro");
+  await esperarCuenta(confRet, total);
+  ok("UI: entrega Retiro + estado Confirmado deja el retiro confirmado y no el domicilio confirmado",
+    (await filas.count()) === confRet && confRet >= 1
+    && (await page.getByText(folioDe(retiroConfirmadoId), { exact: true }).count()) === 1
+    && (await page.getByText(folioDe(domiConfirmadoId), { exact: true }).count()) === 0);
+  await selEntrega.selectOption("domicilio");
+  const conSaldo = page.getByRole("checkbox", { name: "Con saldo" });
+  const conSaldoOrdenes = (await api("/api/orders?conSaldo=true")).json?.orders ?? [];
+  const conSaldoTotal = conSaldoOrdenes.length;
+  const conSaldoConfDom = conSaldoOrdenes.filter((o) =>
+    o.contactId === contactId && o.status === "confirmado" && tipoDe(o) === "domicilio").length;
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/orders?conSaldo=true") && r.ok(), { timeout: 10000 }),
+    conSaldo.check(),
+  ]);
+  await esperarCuenta(conSaldoConfDom, conSaldoTotal);
+  ok("UI: entrega + estado + «Con saldo» siguen combinando",
+    conSaldoConfDom >= 1 && (await filas.count()) === conSaldoConfDom
+    && (await page.getByText(folioDe(domiConfirmadoId), { exact: true }).count()) === 1);
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/orders") && r.ok(), { timeout: 10000 }),
+    conSaldo.uncheck(),
+  ]);
+  await esperarCuenta(confDom, total);
+
+  // Estado vacío y «Limpiar filtros» limpia búsqueda, estado y entrega.
+  await selEstado.selectOption("cancelado");
+  await esperarCuenta(0, total);
+  await page.getByText("Sin resultados").waitFor({ timeout: 5000 });
+  const limpiar = page.getByRole("button", { name: "Limpiar filtros", exact: true });
+  ok("UI: el estado vacío ofrece «Limpiar filtros»", (await limpiar.count()) === 1);
+  await limpiar.click();
+  await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*${todos.length} de ${todos.length}\\s*$`) }).waitFor({ timeout: 10000 });
+  ok("UI: «Limpiar filtros» limpia la búsqueda, el estado y el tipo de entrega",
+    (await buscador.inputValue()) === "" && (await selEstado.inputValue()) === "todos" && (await selEntrega.inputValue()) === "todos");
+
+  // Vista Tabla: columna Entrega (icono + texto).
+  await buscador.fill(NOMBRE);
+  await esperarCuenta(nuestros.length, total);
+  await page.getByRole("button", { name: "Tabla", exact: true }).click();
+  await page.locator("table").waitFor({ timeout: 10000 });
+  const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
+  ok("UI: la tabla de Pedidos añade la columna Entrega",
+    ["Pedido", "Cliente", "Fecha y hora", "Estado", "Entrega", "Pago y saldo", "Total"].every((c, i) => cabeceras[i] === c),
+    cabeceras.join(","));
+  ok("UI: la columna Entrega muestra icono + texto",
+    (await page.locator("table tbody").getByText("A domicilio", { exact: true }).count()) >= 1
+    && (await page.locator("table tbody").getByText("Retiro", { exact: true }).count()) >= 1
+    && (await page.locator("table tbody tr td svg").count()) >= 2);
+  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await filas.first().waitFor({ timeout: 10000 });
+
+  // Sin overflow horizontal de la lista a 1440/390/360 y selector táctil de 44 px en móvil.
+  for (const [w, h] of [[1440, 900], [390, 844], [360, 800]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(150);
+    await sinDesbordeHorizontal(page, `lista ${w}px`);
+  }
+  const altoSelector = (await selEntrega.boundingBox())?.height ?? 0;
+  ok("UI: el selector de entrega mide al menos 44px de alto en móvil", altoSelector >= 44, String(altoSelector));
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await detalleResumenEntrega(page, { retiroBorradorId, domiBorradorId, entregadoId, retiroSinDirId });
+}
+
+async function detalleResumenEntrega(page, { retiroBorradorId, domiBorradorId, entregadoId, retiroSinDirId }) {
+  const abrirCajon = async (id) => {
+    await page.goto(`${BASE}/orders?e2e=${Date.now()}#pedido=${encodeURIComponent(id)}`, { waitUntil: "domcontentloaded" });
+    const cajon = page.getByRole("dialog", { name: "Pedido", exact: true });
+    await cajon.waitFor({ timeout: 20000 });
+    const panelPedido = cajon.getByRole("tabpanel", { name: "Pedido", exact: true });
+    const card = panelPedido.locator('section[aria-label="Resumen de entrega"]');
+    await card.waitFor({ timeout: 15000 });
+    return { cajon, panelPedido, card };
+  };
+
+  // Retiro: tipo + fecha + botón; sin dirección.
+  let { cajon, card } = await abrirCajon(retiroBorradorId);
+  let texto = await card.innerText();
+  ok("UI: el resumen de un retiro muestra «Retiro en tienda» y la fecha amigable",
+    texto.includes("Retiro en tienda") && texto.includes(etiquetaFechaLocal(fechaLocal(0))) && texto.includes("Editar en Entrega"), texto);
+  ok("UI: el resumen de un retiro no muestra dirección ni falta de dirección",
+    !texto.includes("Falta la dirección") && !texto.includes("Calle Domicilio"));
+  const boton = card.getByRole("button", { name: "Editar en Entrega", exact: true });
+  const cajaBoton = await boton.boundingBox();
+  ok("UI: «Editar en Entrega» es un botón con hitbox de al menos 44px",
+    !!cajaBoton && cajaBoton.height >= 44 && cajaBoton.width >= 44, JSON.stringify(cajaBoton));
+  await boton.click();
+  const pestanaEntrega = page.getByRole("tab", { name: "Entrega", exact: true });
+  await page.waitForFunction((nombre) =>
+    Array.from(document.querySelectorAll('[role="tab"]')).some((el) => el.textContent?.trim() === nombre && el.getAttribute("aria-selected") === "true"),
+  "Entrega", { timeout: 5000 });
+  ok("UI: «Editar en Entrega» cambia a la pestaña Entrega", (await pestanaEntrega.getAttribute("aria-selected")) === "true");
+  ok("UI: al cambiar de pestaña el foco queda en la pestaña activa",
+    await pestanaEntrega.evaluate((el) => el === document.activeElement));
+
+  // Domicilio con dirección guardada: tipo + fecha + dirección en una línea, sin duplicarla.
+  ({ cajon, card } = await abrirCajon(domiBorradorId));
+  const panelPedido = cajon.getByRole("tabpanel", { name: "Pedido", exact: true });
+  texto = await card.innerText();
+  ok("UI: el resumen de domicilio muestra tipo, fecha y dirección",
+    texto.includes("A domicilio") && texto.includes(etiquetaFechaLocal(fechaLocal(1)))
+    && texto.includes(`Calle Domicilio ${RUN}, Centro`) && !texto.includes("Falta la dirección") && !texto.includes("Sin guardar"), texto);
+  ok("UI: la dirección no se duplica en la pestaña Pedido",
+    (await panelPedido.getByText(`Calle Domicilio ${RUN}`, { exact: false }).count()) === 1);
+  const direccion = card.locator("p.line-clamp-2");
+  ok("UI: la dirección del resumen está limitada a dos líneas (line-clamp-2)",
+    (await direccion.count()) === 1 && (await direccion.evaluate((el) => getComputedStyle(el).webkitLineClamp)) === "2");
+
+  // Entregado: solo lectura como hoy (sin editores en Entrega).
+  ({ cajon, card } = await abrirCajon(entregadoId));
+  texto = await card.innerText();
+  ok("UI: un entregado conserva el resumen de entrega sin cambios pendientes",
+    texto.includes("A domicilio") && !texto.includes("Sin guardar"), texto);
+  await card.getByRole("button", { name: "Editar en Entrega", exact: true }).click();
+  const panelEntregaEntregado = cajon.getByRole("tabpanel", { name: "Entrega", exact: true });
+  await panelEntregaEntregado.waitFor({ timeout: 10000 });
+  ok("UI: un entregado sigue en solo lectura en Entrega (sin radios ni Guardar cambios)",
+    (await panelEntregaEntregado.getByRole("radio").count()) === 0
+    && (await panelEntregaEntregado.getByRole("button", { name: "Guardar cambios", exact: true }).count()) === 0);
+
+  // Cambio local en Entrega (retiro → domicilio sin dirección): la tarjeta lo refleja en ámbar.
+  ({ cajon, card } = await abrirCajon(retiroSinDirId));
+  await cajon.getByRole("tab", { name: "Entrega", exact: true }).click();
+  const panelEntrega = cajon.getByRole("tabpanel", { name: "Entrega", exact: true });
+  await panelEntrega.getByRole("radio", { name: "Entrega a domicilio", exact: true }).click();
+  await cajon.getByText("Cambios sin guardar", { exact: true }).waitFor({ timeout: 10000 });
+  await cajon.getByRole("tab", { name: "Pedido", exact: true }).click();
+  await card.waitFor({ timeout: 10000 });
+  texto = await card.innerText();
+  ok("UI: un cambio local a domicilio sin dirección muestra «Falta la dirección» y «Sin guardar»",
+    texto.includes("A domicilio") && texto.includes("Falta la dirección") && texto.includes("Sin guardar")
+    && texto.includes(etiquetaFechaLocal(fechaLocal(0))), texto);
+  const clases = (await card.getAttribute("class")) ?? "";
+  ok("UI: el aviso de dirección faltante usa los tokens de warning (ámbar)",
+    clases.includes("bg-warning-tint") && clases.includes("border-warning-soft"), clases);
+  await card.getByRole("button", { name: "Editar en Entrega", exact: true }).click();
+  ok("UI: desde el aviso, «Editar en Entrega» también lleva a Entrega",
+    (await pestanaEntrega.getAttribute("aria-selected")) === "true");
+  await cajon.getByRole("tab", { name: "Pedido", exact: true }).click();
+  await card.waitFor({ timeout: 10000 });
+
+  // Móvil: la tarjeta y el botón caben sin desborde a 390 y 360.
+  for (const [w, h] of [[390, 844], [360, 800]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(150);
+    await sinDesbordeHorizontal(page, `detalle Pedido ${w}px`);
+    const caja = await card.boundingBox();
+    const b = await card.getByRole("button", { name: "Editar en Entrega", exact: true }).boundingBox();
+    ok(`UI: la tarjeta de entrega cabe y el botón sigue siendo táctil a ${w}px`,
+      !!caja && !!b && caja.x >= -1 && caja.x + caja.width <= w + 1 && b.height >= 44, JSON.stringify({ caja, b }));
+    ok(`UI: el cajón del pedido no desborda horizontalmente a ${w}px`,
+      await cajon.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 await main();

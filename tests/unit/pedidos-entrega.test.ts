@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   claveDeDireccion, direccionCambio, fragmentoDeDireccion, opcionDireccionMarcada, type EleccionDireccion,
-  esFechaValida, etiquetaDeFecha, fechaDeHoy, fechaDeManana, fechaDeOpcion, fechaLocalISO, nombreDeDireccion,
-  opcionDeFecha, resumenDeEntrega, textoDeDireccion,
+  esFechaValida, etiquetaDeFecha, fechaDeHoy, fechaDeManana, fechaDeOpcion, fechaLocalISO, lineaDeTextoDeDireccion, nombreDeDireccion,
+  opcionDeFecha, resumenDeEntrega, resumenEntregaPedido, textoDeDireccion,
 } from "@/lib/pedidos-entrega";
 
 // Reloj fijo: 31 de diciembre de 2026, 23:30 hora local → «mañana» cruza de año.
@@ -58,6 +58,34 @@ describe("087 fechas Hoy / Mañana / Otra con reloj fijo", () => {
     expect(resumenDeEntrega({ tipo: "domicilio", fecha: "2027-01-01", alias: "Casa", ahora: AHORA })).toBe("A domicilio · Mañana · Casa");
     expect(resumenDeEntrega({ tipo: "retiro", fecha: "2026-12-31", alias: "Casa", ahora: AHORA })).toBe("Retiro · Hoy");
     expect(resumenDeEntrega({ tipo: "domicilio", fecha: null, alias: null, ahora: AHORA })).toBe("A domicilio");
+  });
+});
+
+describe("resumen compacto de entrega para la pestaña Pedido", () => {
+  it("domicilio con dirección en una línea, fecha amigable y etiqueta", () => {
+    expect(resumenEntregaPedido({
+      tipo: "domicilio", fecha: "2026-12-24", direccion: "Av. 9 de Octubre 123\nCentro\nGuayaquil\n", ahora: AHORA,
+    })).toEqual({
+      tipo: "domicilio", etiquetaTipo: "A domicilio", etiquetaFecha: "24 dic",
+      direccion: "Av. 9 de Octubre 123, Centro, Guayaquil", faltaDireccion: false,
+    });
+    expect(lineaDeTextoDeDireccion("  Calle 5 \n\n Portón azul ")).toBe("Calle 5, Portón azul");
+  });
+  it("Hoy, Mañana y sin fecha", () => {
+    expect(resumenEntregaPedido({ tipo: "domicilio", fecha: "2026-12-31", direccion: "Calle 1", ahora: AHORA }).etiquetaFecha).toBe("Hoy");
+    expect(resumenEntregaPedido({ tipo: "domicilio", fecha: "2027-01-01", direccion: "Calle 1", ahora: AHORA }).etiquetaFecha).toBe("Mañana");
+    expect(resumenEntregaPedido({ tipo: "domicilio", fecha: null, direccion: "Calle 1", ahora: AHORA }).etiquetaFecha).toBe("Sin fecha");
+  });
+  it("domicilio sin dirección marca faltaDireccion (tono ámbar)", () => {
+    const r = resumenEntregaPedido({ tipo: "domicilio", fecha: "2026-12-24", direccion: "   \n ", ahora: AHORA });
+    expect(r.direccion).toBe("");
+    expect(r.faltaDireccion).toBe(true);
+  });
+  it("retiro no muestra dirección aunque haya texto local y nunca falta dirección", () => {
+    const r = resumenEntregaPedido({ tipo: "retiro", fecha: "2026-12-31", direccion: "Calle vieja\nCentro", ahora: AHORA });
+    expect(r).toEqual({
+      tipo: "retiro", etiquetaTipo: "Retiro en tienda", etiquetaFecha: "Hoy", direccion: "", faltaDireccion: false,
+    });
   });
 });
 
