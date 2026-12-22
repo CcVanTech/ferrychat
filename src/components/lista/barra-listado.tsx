@@ -49,6 +49,9 @@ export function BarraListado({
   conteo,
   fecha,
   className,
+  variante = "estandar",
+  botonFiltros,
+  buscadorLibre = false,
 }: {
   placeholder: string;
   valor: string;
@@ -65,7 +68,18 @@ export function BarraListado({
   /** Filtro de fecha u otro control extra, junto al select de estado. */
   fecha?: ReactNode;
   className?: string;
+  /**
+   * `"contenedor"`: la forma depende del ANCHO DEL CONTENIDO (container query `barra-pedidos`,
+   * ver `globals.css`), no de la ventana. Ancho: buscador y controles en una fila. Estrecho:
+   * buscador a todo el ancho y `botonFiltros` a su derecha; los controles se ocultan.
+   */
+  variante?: "estandar" | "contenedor";
+  /** Solo con `variante="contenedor"`: el botón que abre los filtros cuando no caben en la fila. */
+  botonFiltros?: ReactNode;
+  /** Solo con `variante="contenedor"`: el buscador crece sin tope (`flex: 1 1 0`, mínimo 240 px) en la fila ancha. */
+  buscadorLibre?: boolean;
 }) {
+  const contenedor = variante === "contenedor";
   const [texto, setTexto] = useState(valor);
   const inputRef = useRef<HTMLInputElement>(null);
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -102,8 +116,9 @@ export function BarraListado({
   }, []);
 
   return (
-    <div className={cn("flex flex-wrap items-center justify-between gap-2.5", className)}>
-      <div className="flex h-[38px] min-w-0 flex-1 basis-[240px] items-center rounded-md border border-input bg-background focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft sm:max-w-[340px]">
+    <div className={cn("flex items-center", contenedor ? "bl-cont-raiz" : "flex-wrap justify-between gap-2.5", className)}>
+      <div className={cn("flex h-[38px] min-w-0 items-center rounded-md border border-input bg-background focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft",
+        contenedor ? cn("bl-cont-buscar", buscadorLibre && "bl-cont-libre") : "flex-1 basis-[240px] sm:max-w-[340px]")}>
         <Search className="ml-2.5 h-[15px] w-[15px] shrink-0 text-text-3" aria-hidden />
         <input
           ref={inputRef}
@@ -136,7 +151,8 @@ export function BarraListado({
           </button>
         )}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      {contenedor && botonFiltros}
+      <div className={cn("min-w-0 flex-wrap items-center gap-2.5", contenedor ? "bl-cont-controles" : "flex")}>
         {fecha}
         {filtros && onFiltro && (
           <Select

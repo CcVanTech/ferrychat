@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CasillaSeleccion } from "@/components/ui/casilla";
+import { ConmutadorVista } from "@/components/lista/conmutador-vista";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
 import { cortarPagina } from "@/lib/paginacion-local";
@@ -37,8 +38,8 @@ import {
  * zona de datos tiene su propio scroll y el pie de paginación vive al fondo
  * del contenedor, siempre visible.
  *
- * - Conmutador en píldora: 30 px visibles, área táctil de 44 px (`::after`),
- *   `aria-pressed` y foco visible. La preferencia se guarda por pantalla.
+ * - Conmutador: `ConmutadorVista`, una píldora de 38 px solo con iconos (grupo de radios, área
+ *   táctil de 44 px). La preferencia se guarda por pantalla.
  * - Lista: el encabezado del día queda FUERA de las tarjetas y cada fila es
  *   una tarjeta-botón. Tabla: `scope="col"` y encabezado pegajoso.
  * - Cada pantalla aporta items, instante de agrupación, columnas y fila.
@@ -75,6 +76,7 @@ export function VistaConmutable<T>({
   instantDe,
   columnas,
   fila,
+  claseFila,
   tarjetas,
   seleccionadoId,
   onAbrir,
@@ -131,6 +133,8 @@ export function VistaConmutable<T>({
   columnas: readonly ColumnaVista<T>[];
   /** Contenido de la tarjeta en la vista de lista. */
   fila: (item: T) => ReactNode;
+  /** Clases extra de la tarjeta de la vista de lista (p. ej. alto fijo de la fila de Pedidos). */
+  claseFila?: string;
   /**
    * Contenido de una tarjeta de la vista «Tarjetas». Si falta, esa vista no
    * existe para esta pantalla (Pedidos y Movimientos se quedan con Lista/Tabla).
@@ -238,27 +242,7 @@ export function VistaConmutable<T>({
         </p>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {controles}
-        <div role="group" aria-label="Vista del listado" className="inline-flex gap-0.5 rounded-full border bg-secondary p-[3px]">
-          {opciones.map(([opcion, etiqueta, Icono]) => (
-            <button
-              key={opcion}
-              type="button"
-              aria-pressed={vista === opcion}
-              onClick={() => cambiar(opcion)}
-              className={cn(
-                "relative inline-flex h-9 items-center md:h-[30px] justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-bold leading-none transition-colors motion-reduce:transition-none",
-                "after:absolute after:-inset-x-px after:-inset-y-[7px] after:content-['']",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                vista === opcion
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-text-3 hover:text-foreground"
-              )}
-            >
-              <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              {etiqueta}
-            </button>
-          ))}
-        </div>
+        <ConmutadorVista opciones={opciones} valor={vista} onCambio={cambiar} />
         </div>
       </div>
       {barra && <div className="shrink-0 bg-background pb-2.5 pt-2">{barra}</div>}
@@ -454,8 +438,10 @@ export function VistaConmutable<T>({
                 <ul className="flex flex-col gap-2">
                   {grupo.items.map((item) => {
                     const id = claveDe(item);
-                    const clases =
-                      "flex w-full flex-wrap items-center gap-x-3.5 gap-y-0.5 rounded-xl border bg-card px-3.5 py-3 text-left";
+                    const clases = cn(
+                      "flex w-full flex-wrap items-center gap-x-3.5 gap-y-0.5 rounded-xl border bg-card px-3.5 py-3 text-left",
+                      claseFila,
+                    );
                     return (
                       <li key={id} className="relative">
                         {accionFila && <span className="absolute right-1.5 top-1/2 z-[1] -translate-y-1/2">{accionFila(item, "lista")}</span>}
@@ -515,7 +501,7 @@ function CasillaMaestra({
   return (
     <label className="grid h-9 w-9 cursor-pointer place-items-center md:h-8 md:w-8">
       <CasillaSeleccion
-        etiqueta="Seleccionar todos los visibles"
+        etiqueta="Seleccionar todos"
         checked={todas}
         indeterminada={marcadas > 0 && !todas}
         onChange={() => onCambio(!todas)}

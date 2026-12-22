@@ -30,7 +30,7 @@ import type { FiltroFecha } from "@/lib/filtro-fechas";
 
 /**
  * Panel de filtros de Artículos: Disponibilidad, Categoría (081), Estado, IVA, Precio y
- * Actualizado. A partir de 1024 px vive a la izquierda de la página (aside con
+ * Actualizado. A partir de 1100 px de área de contenido vive a la izquierda (aside con
  * scroll propio); debajo, el mismo contenido sale en una hoja inferior. Los
  * conteos vienen de los artículos ya cargados (`contarFacetas`).
  */
@@ -62,7 +62,7 @@ function CamposPrecio({
   const ultimo = useRef(filtros);
   ultimo.current = filtros;
 
-  // Quitar el chip o «Limpiar todo» cambia el filtro desde fuera: el borrador lo sigue.
+  // Quitar el chip o «Limpiar filtros» cambia el filtro desde fuera: el borrador lo sigue.
   // Un borrador ilegible no toca el filtro, así que no dispara esto.
   useEffect(() => {
     setMin((actual) => (validarPrecio(actual, "").minMinor === filtros.precioMinMinor ? actual : textoDe(filtros.precioMinMinor)));
@@ -222,19 +222,19 @@ export function ContenidoFiltros({
   );
 }
 
-/** Columna izquierda de la página (≥ 1024 px). Debajo de eso no se pinta. */
+/** Columna izquierda del área de contenido (≥ 1100 px de contenedor; ver `.inv-area` en `globals.css`). Debajo no se pinta. */
 export function PanelFiltros({
   id, hayFiltros, onLimpiar, ...contenido
 }: React.ComponentProps<typeof ContenidoFiltros> & { id: string; hayFiltros: boolean; onLimpiar: () => void }) {
   return (
     <aside id={id} aria-label="Filtros"
-      className="hidden max-h-full w-64 shrink-0 self-start overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 lg:block">
+      className="inv-panel max-h-full w-64 shrink-0 self-start overflow-y-auto overscroll-contain rounded-xl border bg-card p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-foreground">Filtros</h2>
         {hayFiltros && (
           <button type="button" onClick={onLimpiar}
             className="rounded-sm text-xs font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
-            Limpiar todo
+            Limpiar filtros
           </button>
         )}
       </div>
@@ -243,7 +243,7 @@ export function PanelFiltros({
   );
 }
 
-/** Hoja inferior de < 1024 px: portal a `body`, Escape y clic fuera cierran. */
+/** Hoja inferior bajo 1100 px de área de contenido: portal a `body`, Escape y clic fuera cierran. */
 export function HojaFiltros({
   resultados, hayFiltros, onLimpiar, onCerrar, ...contenido
 }: React.ComponentProps<typeof ContenidoFiltros> & {
@@ -307,7 +307,7 @@ export function HojaFiltros({
             {hayFiltros && (
               <button type="button" onClick={onLimpiar}
                 className="h-9 rounded-md px-2 text-[13px] font-semibold text-brand-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
-                Limpiar todo
+                Limpiar filtros
               </button>
             )}
             <button type="button" aria-label="Cerrar filtros" onClick={onCerrar}
@@ -330,7 +330,7 @@ export function HojaFiltros({
   );
 }
 
-/** Chips de filtros activos, «Limpiar todo» y el contador «N de M artículos». */
+/** Chips de filtros activos, «Limpiar filtros» y el contador «N de M artículos». */
 export function BarraChips({
   chips, onQuitar, onLimpiar, hayFiltros, visibles, total,
 }: {
@@ -362,7 +362,7 @@ export function BarraChips({
       {hayFiltros && (
         <button type="button" onClick={onLimpiar}
           className="h-9 rounded-md px-2 text-[12.5px] font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft md:h-8">
-          Limpiar todo
+          Limpiar filtros
         </button>
       )}
     </div>

@@ -533,26 +533,84 @@
   }
 }
 
-/*
-  092 — Rejilla de tarjetas de Envíos: una columna cuando el panel es angosto
-  (móvil incluido) y varias en cuanto caben, con tarjetas de 320 a 440 px.
-  `align-items: stretch` iguala la altura de las tarjetas de una misma fila en
-  escritorio; en una sola columna cada tarjeta conserva su altura natural.
-*/
+/* 092 — Rejilla de tarjetas de Envíos (ver abajo) y su tabla. */
 .envios-lista { container: envios-lista / inline-size; }
+/*
+ * Tarjetas de Envíos: TODAS miden lo mismo (también la última fila incompleta) porque cada día usa la misma
+ * plantilla de columnas: tantas columnas de 320 px como quepan, repartiendo el sobrante (`1fr`).
+ */
 .envios-grupo {
   display: grid;
-  grid-template-columns: repeat(var(--columnas-envios, 1), minmax(min(100%, 320px), 440px));
-  justify-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   align-items: stretch;
-  gap: 6px 10px;
+  gap: 10px;
 }
-@container envios-lista (min-width: 650px) {
-  .envios-grupo--2 { --columnas-envios: 2; }
+/* Tabla de Envíos: por debajo de 760 px de contenido cada fila pasa a ser una tarjeta compacta. */
+.envios-tabla { container: envios-tabla / inline-size; }
+@container envios-tabla (max-width: 759px) {
+  .envios-tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .envios-tabla table, .envios-tabla tbody { display: block; }
+  .envios-tabla tr {
+    display: grid; align-items: center; gap: 4px 10px; padding: 10px 12px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "sel cli acc" "sel ped saldo" ". est est" ". dir dir" ". dia dia";
+  }
+  .envios-tabla td { display: block; border: 0; padding: 0; white-space: normal; min-width: 0; }
+  .envios-tabla .te-sel { grid-area: sel; } .envios-tabla .te-cli { grid-area: cli; }
+  .envios-tabla .te-ped { grid-area: ped; } .envios-tabla .te-saldo { grid-area: saldo; text-align: right; }
+  .envios-tabla .te-est { grid-area: est; } .envios-tabla .te-dir { grid-area: dir; max-width: none; }
+  .envios-tabla .te-dia { grid-area: dia; } .envios-tabla .te-acc { grid-area: acc; justify-self: end; }
 }
-@container envios-lista (min-width: 980px) {
-  .envios-grupo--3 { --columnas-envios: 3; }
+
+/*
+ * Barra de Pedidos (tanda 1): su forma depende del ANCHO DEL CONTENIDO, no de la ventana
+ * (el cajón de detalle y el menú lateral cambian ese ancho). ≥ 1100 px: buscador y filtros en
+ * una fila. Por debajo: buscador a todo el ancho (flex 1) + botón «Filtros (n)» a 12 px.
+ */
+.barra-pedidos { container: barra-pedidos / inline-size; }
+.barra-pedidos .bl-cont-raiz { flex-wrap: nowrap; gap: 12px; }
+.barra-pedidos .bl-cont-buscar { flex: 1 1 0; min-width: 0; }
+.barra-pedidos .bl-cont-controles { display: none; }
+.barra-pedidos .bp-solo-ancha { display: none; }
+.barra-pedidos .bp-solo-estrecha { display: flex; }
+@container barra-pedidos (min-width: 1100px) {
+  .barra-pedidos .bl-cont-raiz { flex-wrap: wrap; justify-content: space-between; gap: 0.625rem; }
+  .barra-pedidos .bl-cont-buscar { flex: 1 1 240px; max-width: 340px; }
+  .barra-pedidos .bl-cont-buscar.bl-cont-libre { flex: 1 1 0; min-width: 240px; max-width: none; }
+  .barra-pedidos .bl-cont-controles { display: flex; }
+  .barra-pedidos .bp-solo-ancha { display: flex; }
+  .barra-pedidos .bp-solo-estrecha { display: none; }
 }
-@container envios-lista (min-width: 1310px) {
-  .envios-grupo--4 { --columnas-envios: 4; }
+
+/*
+ * Inventario (tanda 1): el panel lateral de filtros y su botón «Ocultar/Mostrar filtros» dependen del ANCHO
+ * DEL ÁREA DE CONTENIDO (la fila que contiene panel y listado), no de la ventana. Mismo criterio que Pedidos:
+ * ≥ 1100 px, panel en línea; por debajo, «Filtros · n» abre la hoja.
+ */
+.inv-area { container: inv-area / inline-size; }
+.inv-area .inv-panel { display: none; }
+.inv-area .inv-alternar { display: none; }
+.inv-area .inv-filtros-hoja { display: inline-flex; }
+@container inv-area (min-width: 1100px) {
+  .inv-area .inv-panel { display: block; }
+  .inv-area .inv-alternar { display: inline-flex; }
+  .inv-area .inv-filtros-hoja { display: none; }
+}
+
+/*
+ * Fila R2-b de Pedidos (tanda 1). La fila es su propio contenedor; los umbrales son los de la caja de la lista
+ * menos 30 px (borde y relleno de la fila): ≥ 640 px de caja, entrega y cobro con texto; de 420 a 639,
+ * la entrega pasa a icono y el chip de cobro se oculta; por debajo de 420, sin hora y columna derecha de 80 px.
+ */
+.fila-r2 { container: fila-r2 / inline-size; }
+.fila-r2 .r2-entrega-icono { display: none; }
+@container fila-r2 (max-width: 609px) {
+  .fila-r2 .r2-entrega-texto, .fila-r2 .r2-cobro { display: none; }
+  .fila-r2 .r2-entrega-icono { display: grid; }
+}
+@container fila-r2 (max-width: 389px) {
+  .fila-r2 .r2-hora { display: none; }
+  .fila-r2 .r2-lado { width: 5rem; }
+  .fila-r2 .r2-total { font-size: 13px; }
+  .fila-r2 .r2-saldo { font-size: 11px; }
 }

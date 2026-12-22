@@ -45,7 +45,5 @@ export function resumenDesactivacion(resultados: readonly boolean[]): string {
   ]);
 }
 
-/** Texto de la barra: «1 seleccionado» / «3 seleccionados». */
-export function textoSeleccionados(n: number): string {
-  return `${n} ${n === 1 ? "seleccionado" : "seleccionados"}`;
-}
+/** Texto de la barra: «1 seleccionado» / «3 seleccionados» (el formato común de `seleccion-listado`). */
+export { textoSeleccionados } from "@/lib/seleccion-listado";

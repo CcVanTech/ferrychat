@@ -442,10 +442,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", selectedId && pestana === "articulos" && "lg:pr-[444px]")}>
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b p-4">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:py-4">
         <div>
-          <p className="kicker">Trabajo</p>
-          <h1 className="mt-1 text-xl font-semibold text-foreground">Inventario</h1>
+          <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
           <p className="mt-0.5 text-[13px] text-text-3">
             {pestana === "articulos"
               ? "Catálogo, existencias y precios de tu negocio."
@@ -505,7 +504,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           <CrearArticuloDialog currency={currency} categorias={categoriasSelector} familias={familiasSelector}
             onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}
-        <div className="flex min-h-0 flex-1 gap-4">
+        <div className="inv-area flex min-h-0 flex-1 gap-4">
         {panelVisible && (
           <PanelFiltros
             id="panel-filtros"
@@ -542,7 +541,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 </Select>
               )}
               <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros"
-                className="hidden h-[30px] items-center gap-1.5 rounded-full border bg-secondary px-2.5 text-[13px] font-bold text-text-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft lg:inline-flex">
+                className="inv-alternar h-[30px] items-center gap-1.5 rounded-full border bg-secondary px-2.5 text-[13px] font-bold text-text-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
                 {panelVisible ? <PanelLeftClose className="h-3.5 w-3.5" aria-hidden /> : <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden />}
                 {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}
               </button>
@@ -586,7 +585,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 onCambio={(texto) => setFiltros((f) => ({ ...f, texto }))}
                 fecha={(
                   <button type="button" onClick={() => setHojaAbierta(true)} aria-haspopup="dialog"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[13px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft lg:hidden">
+                    className="inv-filtros-hoja h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[13px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
                     <SlidersHorizontal className="h-4 w-4" aria-hidden />
                     {nFiltros > 0 ? `Filtros · ${nFiltros}` : "Filtros"}
                   </button>

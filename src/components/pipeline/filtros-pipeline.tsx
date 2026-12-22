@@ -84,7 +84,7 @@ export function FiltrosPipeline({
           onClick={() => onCambio(FILTROS_VACIOS)}
           className="h-9 rounded-full px-3 text-[13px] font-semibold text-brand-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Limpiar
+          Limpiar filtros
         </button>
       )}
     </div>
