@@ -56,6 +56,27 @@ async function imprimir(page, nombre, { paginas, incluye = [], excluye = [] }) {
   }
 }
 
+/** Caja de un elemento llevándolo antes a la vista: la lista acumula pedidos de corridas previas. */
+const aVista = async (loc) => {
+  await loc.scrollIntoViewIfNeeded();
+  return loc.boundingBox();
+};
+
+/** Huecos de una tarjeta: nombre → rótulos de estado, y chips de estado → dirección (texto). Se mide en el navegador. */
+const huecosDe = (li) => {
+  const rango = (el) => {
+    const r = document.createRange(); r.selectNodeContents(el);
+    const rs = [...r.getClientRects()].filter((x) => x.width > 0);
+    return { top: Math.min(...rs.map((x) => x.top)), bottom: Math.max(...rs.map((x) => x.bottom)) };
+  };
+  const nombre = rango(li.querySelector("span.truncate"));
+  const rotulo = rango(li.querySelector('[data-campo="pedido"] dt'));
+  // Borde inferior de los chips: el más bajo de los tres (Pedido, Cobro, Envío; «—» también cuenta).
+  const chipsAbajo = Math.max(...[...li.querySelectorAll("dl dd > span")].map((s) => s.getBoundingClientRect().bottom));
+  const direccion = rango(li.querySelector(".lucide-map-pin").nextElementSibling);
+  return { nombreRotulo: rotulo.top - nombre.bottom, estadosDireccion: direccion.top - chipsAbajo };
+};
+
 async function visitarFocoMovil(ctx, ids) {
   for (const [ancho, alto] of [[390, 844], [360, 800], [320, 800]]) {
     const movil = await ctx.newPage();
@@ -83,6 +104,9 @@ async function visitarFocoMovil(ctx, ids) {
         };
       });
       assert.ok(geometria.barraBottom <= geometria.listaTop + 1, `${ancho}: la barra no invade la lista`);
+      const huecosMovil = await panel.getByRole("listitem").filter({ hasText: folio(primera) }).evaluate(huecosDe);
+      assert.ok(Math.abs(huecosMovil.nombreRotulo - 8) <= 2, `${ancho}: nombre → estados ≈8 px (${huecosMovil.nombreRotulo})`);
+      assert.ok(Math.abs(huecosMovil.estadosDireccion - 12) <= 2, `${ancho}: estados → dirección ≈12 px (${huecosMovil.estadosDireccion})`);
       assert.equal(geometria.docScrollW, geometria.clientW, `${ancho}: sin scroll horizontal`);
       assert.ok(geometria.listaScrollW <= geometria.listaClientW + 1, `${ancho}: la lista no desborda en horizontal`);
       // Deseleccionar el último con el foco en los controles cierra «Más acciones» y devuelve el foco a la casilla.
@@ -94,32 +118,40 @@ async function visitarFocoMovil(ctx, ids) {
         "Seleccionar todos los envíos", `${ancho}: el foco vuelve a la casilla`);
       await panel.getByRole("checkbox", { name: `Elegir ${folio(primera)}` }).check();
       await panel.getByText("1 pedido elegido", { exact: true }).waitFor();
-      const pasos = (await casillas.count()) * 3 + 3;
+      // Presupuesto: todos los controles del panel (barra, casillas, «Ver detalle», enlaces de dirección) + margen.
+      const pasos = (await panel.locator('button, input[type="checkbox"]').count()) + 4;
       const ultimaAccion = panel.getByRole("listitem").last().locator('button, input[type="checkbox"]').last();
       for (const [tecla, origen] of [["Tab", botonMas], ["Shift+Tab", ultimaAccion]]) {
         await origen.focus();
         const visitadas = new Set();
-        for (let i = 0; i < pasos; i++) {
-          await movil.keyboard.press(tecla);
-          const foco = await movil.evaluate(() => {
-            const el = document.activeElement;
-            if (!el?.closest("li")) return null;
-            const r = el.getBoundingClientRect();
-            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-            return { accion: el.getAttribute("aria-label"), visible: el.contains(hit), anillo: el.matches(":focus-visible") };
-          });
-          if (!foco) break;
+        const leerFoco = () => movil.evaluate(() => {
+          const el = document.activeElement;
+          if (!el?.closest("li")) return null;
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return { accion: el.getAttribute("aria-label"), visible: el.contains(hit), anillo: el.matches(":focus-visible") };
+        });
+        const comprobar = (foco) => {
           assert.ok(foco.visible, `${ancho} ${tecla}: control cubierto (${foco.accion})`);
-          if (foco.accion?.startsWith("Abrir ")) {
+          if (foco.accion?.startsWith("Ver detalle de ")) {
             assert.ok(foco.anillo, `${ancho} ${tecla}: ${foco.accion} sin indicador de foco`);
-            visitadas.add(foco.accion.split(",")[0]);
+            visitadas.add(foco.accion.slice("Ver detalle de ".length).split(",")[0]);
           }
           if (foco.accion?.startsWith("Ver dirección completa y referencia")) {
             assert.ok(foco.anillo, `${ancho} ${tecla}: ${foco.accion} sin indicador de foco`);
           }
+        };
+        // El punto de partida también cuenta: Mayús+Tab empieza en la última tarjeta y no la «pulsa».
+        const inicial = await leerFoco();
+        if (inicial) comprobar(inicial);
+        for (let i = 0; i < pasos; i++) {
+          await movil.keyboard.press(tecla);
+          const foco = await leerFoco();
+          if (!foco) break;
+          comprobar(foco);
         }
         for (const id of ids) {
-          assert.ok(visitadas.has(`Abrir ${folio(id)}`), `${ancho} ${tecla}: pasó por ${folio(id)}; vio ${[...visitadas]}`);
+          assert.ok(visitadas.has(folio(id)), `${ancho} ${tecla}: pasó por ${folio(id)}; vio ${[...visitadas]}`);
         }
       }
       if (capturas) await movil.screenshot({ path: join(capturas, `envios-foco-${ancho}.png`) });
@@ -178,6 +210,12 @@ try {
   const b1 = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Km 4 vía a la costa ${run}` });
   const retiro = await crear(beto, { deliveryType: "retiro" });
   const borrador = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Borrador ${run}` }, { confirmar: false });
+  // Tres envíos de un día propio de esta corrida (dirección corta, larga y ausente) para medir una misma fila.
+  const diaTrio = iso(9);
+  const corta = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Km 2 ${run}`, deliveryDate: diaTrio });
+  const larga = await crear(beto, { deliveryType: "domicilio", deliveryAddress: dirLargaTarjeta, deliveryDate: diaTrio });
+  const sinDireccion = await crear(ana, { deliveryType: "domicilio", deliveryAddress: `Provisional ${run}`, deliveryDate: diaTrio });
+  await sql`update customer_order set delivery_address = null where id = ${sinDireccion}`;
   const estadoDe = async (id) => (await api("GET", `/api/orders/${id}`, undefined, 200)).order.status;
 
   const page = await ctx.newPage();
@@ -218,11 +256,13 @@ try {
 
   // ── Tarjeta: casilla arriba a la derecha, pegada al borde derecho de los estados; área táctil ≥44 px ──
   // La medida es proporcional al zoom de la app (data-tamano): 44 px a escala 1, 40.9 px a «chico».
+  // elementFromPoint solo ve lo que está en pantalla: la tarjeta se lleva a la vista antes de medir.
+  await fila(a1).scrollIntoViewIfNeeded();
   const geomCabecera = await fila(a1).evaluate((li) => {
-    const abrir = li.querySelector('button[aria-label^="Abrir "]');
+    const folioEl = li.querySelector("strong");
     const label = li.querySelector('input[type="checkbox"]').closest("label");
     const caja = label.querySelector("span[aria-hidden]").getBoundingClientRect();
-    const rl = li.getBoundingClientRect(); const rf = abrir.getBoundingClientRect();
+    const rl = li.getBoundingClientRect(); const rf = folioEl.getBoundingClientRect();
     const cx = caja.left + caja.width / 2; const cy = caja.top + caja.height / 2;
     const dentro = (x, y) => { const el = document.elementFromPoint(x, y); return Boolean(el && label.contains(el)); };
     const extension = (dx, dy) => { let d = 0; while (d < 60 && dentro(cx + dx * d, cy + dy * d)) d += 0.5; return d - 0.5; };
@@ -244,31 +284,30 @@ try {
   assert.ok(geomCabecera.saldoACasilla === null || (geomCabecera.saldoACasilla >= 3 && geomCabecera.saldoACasilla <= 8),
     `saldo pegado a la casilla (${geomCabecera.saldoACasilla}px)`);
 
-  // ── Gaps parejos: nombre → rótulos de estado y estados → dirección (≈8 px, ±2) ──
-  const huecos = await fila(a1).evaluate((li) => {
-    const rango = (el) => {
-      const r = document.createRange(); r.selectNodeContents(el);
-      const rs = [...r.getClientRects()].filter((x) => x.width > 0);
-      return { top: Math.min(...rs.map((x) => x.top)), bottom: Math.max(...rs.map((x) => x.bottom)) };
-    };
-    const nombre = rango(li.querySelector('button[aria-label^="Abrir "] span.truncate'));
-    const rotulo = rango(li.querySelector('[data-campo="pedido"] dt'));
-    const chip = li.querySelector('[data-campo="pedido"] dd > span').getBoundingClientRect();
-    const direccion = rango(li.querySelector(".lucide-map-pin").nextElementSibling);
-    return { nombreRotulo: rotulo.top - nombre.bottom, estadosDireccion: direccion.top - chip.bottom };
-  });
-  for (const [k, v] of Object.entries(huecos)) assert.ok(v >= 6 && v <= 10, `hueco ${k} ≈8 px (${v})`);
-  assert.ok(Math.abs(huecos.nombreRotulo - huecos.estadosDireccion) <= 2, `huecos parejos: ${JSON.stringify(huecos)}`);
+  // ── Huecos: nombre → rótulos de estado ≈8 px; chips de estado → dirección ≈12 px (±2) ──
+  const huecos = await fila(a1).evaluate(huecosDe);
+  assert.ok(Math.abs(huecos.nombreRotulo - 8) <= 2, `nombre → estados ≈8 px (${huecos.nombreRotulo})`);
+  assert.ok(Math.abs(huecos.estadosDireccion - 12) <= 2, `estados → dirección ≈12 px (${huecos.estadosDireccion})`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, "1440: sin scroll horizontal");
 
   // ── Hover: la tarjeta suma sombra (como las de Pedidos) sin volverse botón; sin hover, ninguna ──
-  const cajaT1 = await fila(a1).boundingBox();
+  const cajaT1 = await aVista(fila(a1));
   await page.mouse.move(cajaT1.x + 30, cajaT1.y + cajaT1.height - 4);
   await page.waitForTimeout(300);
   assert.notEqual(await fila(a1).evaluate((el) => getComputedStyle(el).boxShadow), "none", "hover: la tarjeta tiene sombra");
   await page.mouse.move(0, 0);
   await page.waitForTimeout(300);
   assert.equal(await fila(a1).evaluate((el) => getComputedStyle(el).boxShadow), "none", "sin hover: sin sombra");
+  // Sobre el folio: texto plano, sin fondo ni borde (ya no es un botón con hover:bg-accent).
+  const sobreFolio = await aVista(fila(a1).locator("strong"));
+  await page.mouse.move(sobreFolio.x + sobreFolio.width / 2, sobreFolio.y + sobreFolio.height / 2);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await fila(a1).locator("strong").evaluate((el) => {
+    const c = getComputedStyle(el.parentElement);
+    return { fondo: c.backgroundColor, borde: c.borderTopWidth };
+  }), { fondo: "rgba(0, 0, 0, 0)", borde: "0px" }, "folio y nombre sin fondo ni borde al pasar el cursor");
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(300);
 
   // ── Alturas iguales en la cuadrícula de escritorio; dirección recortada a 2 líneas ──
   const alturas = await panel.locator("li").evaluateAll((lis) => lis.map((li) => {
@@ -289,6 +328,19 @@ try {
   const altoA1 = await fila(a1).evaluate((el) => Math.round(el.getBoundingClientRect().height));
   const altoA3 = await fila(a3).evaluate((el) => Math.round(el.getBoundingClientRect().height));
   assert.equal(altoA1, altoA3, "la dirección larga no estira la tarjeta");
+  // Dirección corta, larga y ausente en la misma fila: misma altura (grid stretch + pie al fondo).
+  // A 1920 px la lista tiene tres columnas; el día es propio, así que solo estas tres tarjetas forman la fila.
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.waitForTimeout(300);
+  const trio = await Promise.all([corta, larga, sinDireccion].map((id) => fila(id).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top), alto: Math.round(r.height) };
+  })));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(300);
+  const enLaFila = trio.filter((t) => Math.abs(t.top - trio[0].top) <= 1);
+  assert.equal(enLaFila.length, 3, `corta, larga y ausente en la misma fila: ${JSON.stringify(trio)}`);
+  assert.equal(new Set(enLaFila.map((t) => t.alto)).size, 1, `misma altura con dirección corta, larga y ausente: ${JSON.stringify(trio)}`);
   const direccionRecortada = await fila(a3).locator('span.line-clamp-2').evaluate((el) => {
     const c = getComputedStyle(el); const r = el.getBoundingClientRect();
     return { clamp: c.webkitLineClamp, alto: Math.round(r.height), desborda: el.scrollHeight > el.clientHeight };
@@ -297,6 +349,10 @@ try {
   assert.ok(direccionRecortada.alto <= 40, `dirección ocupa como máximo 2 líneas (${direccionRecortada.alto}px)`);
   assert.ok(direccionRecortada.desborda, "el texto largo queda recortado");
   const accionDireccion = fila(a3).getByRole("button", { name: /^Ver dirección completa y referencia/ });
+  // Hitbox ≥44 px (escalada al zoom de la app: 44 px a escala 1).
+  const escala = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);
+  const cajaDireccion = await accionDireccion.boundingBox();
+  assert.ok(cajaDireccion.height >= 44 * escala - 1, `«Ver dirección completa»: hitbox ≥44 px (${cajaDireccion.height})`);
   await accionDireccion.click();
   const cajonDireccion = page.getByRole("dialog", { name: "Pedido", exact: true });
   await cajonDireccion.getByText(new RegExp(`avisar al conserje`)).waitFor();
@@ -307,6 +363,71 @@ try {
   // Dejar que termine la transición de padding del cajón antes de medir posiciones.
   await page.waitForTimeout(300);
   if (capturas) await page.screenshot({ path: join(capturas, "envios-1440-claro.png") });
+
+  // ── Clic en el cuerpo de la tarjeta = elegir (como la casilla); «Ver detalle» abre sin tocar la selección ──
+  const casillaDe = (id) => page.getByRole("checkbox", { name: `Elegir ${folio(id)}` });
+  const contarElegidos = () => page.getByRole("checkbox", { name: /^Elegir PED-/ }).evaluateAll((cs) => cs.filter((c) => c.checked).length);
+  // Margen derecho de la tarjeta (padding de 12 px): no cae en ningún control ni en texto.
+  const puntoCuerpo = async (id) => {
+    const caja = await aVista(fila(id));
+    return { x: caja.x + caja.width - 6, y: caja.y + caja.height / 2 };
+  };
+  const baseEl = await contarElegidos();
+  assert.equal(baseEl, 0, "sin selección al empezar este bloque");
+  const cuerpoA1 = await puntoCuerpo(a1);
+  await page.mouse.click(cuerpoA1.x, cuerpoA1.y);
+  assert.equal(await casillaDe(a1).isChecked(), true, "clic en el cuerpo: elige");
+  assert.equal(await contarElegidos(), baseEl + 1);
+  await page.mouse.click(cuerpoA1.x, cuerpoA1.y);
+  assert.equal(await casillaDe(a1).isChecked(), false, "otro clic en el cuerpo: deselecciona");
+  assert.equal(await contarElegidos(), baseEl);
+  // La casilla cuenta una sola vez: su etiqueta no la vuelve a alternar.
+  await casillaDe(a1).click();
+  assert.equal(await contarElegidos(), baseEl + 1, "clic en la casilla: alterna una sola vez");
+  await page.mouse.click(cuerpoA1.x, cuerpoA1.y);
+  assert.equal(await contarElegidos(), baseEl, "vuelve a 0");
+  // «Ver detalle» abre el pedido sin cambiar la selección; al cerrar, el foco vuelve a él.
+  await page.mouse.click(cuerpoA1.x, cuerpoA1.y);
+  assert.equal(await contarElegidos(), baseEl + 1);
+  const verDetalleA1 = fila(a1).getByRole("button", { name: new RegExp(`^Ver detalle de ${folio(a1)}, `) });
+  await verDetalleA1.click();
+  await page.getByRole("dialog", { name: "Pedido", exact: true }).waitFor();
+  assert.equal(await contarElegidos(), baseEl + 1, "Ver detalle no cambia la selección");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Pedido", exact: true }).waitFor({ state: "detached" });
+  assert.ok(await verDetalleA1.evaluate((el) => el === document.activeElement), "al cerrar, el foco vuelve a Ver detalle");
+  const cajaVer = await verDetalleA1.boundingBox();
+  assert.ok(cajaVer.height >= 44 * escala - 1 && cajaVer.width >= 44 * escala - 1, `«Ver detalle»: hitbox ≥44 px (${cajaVer.width}×${cajaVer.height})`);
+  await page.mouse.click(cuerpoA1.x, cuerpoA1.y);
+  assert.equal(await contarElegidos(), baseEl, "vuelve a 0 tras Ver detalle");
+  // Con texto seleccionado (arrastre sobre folio y nombre para copiar) el clic no alterna.
+  const folioA2 = await aVista(fila(a2).locator("strong"));
+  const nombreA2 = await aVista(fila(a2).locator("span.truncate"));
+  await page.mouse.move(folioA2.x + 2, folioA2.y + folioA2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(nombreA2.x + nombreA2.width - 2, nombreA2.y + nombreA2.height / 2, { steps: 8 });
+  await page.mouse.up();
+  assert.notEqual(await page.evaluate(() => getSelection()?.toString() ?? ""), "", "el arrastre deja texto seleccionado");
+  assert.equal(await casillaDe(a2).isChecked(), false, "con texto seleccionado, el clic no alterna");
+  assert.equal(await contarElegidos(), baseEl);
+  await page.evaluate(() => getSelection()?.removeAllRanges());
+  // Foco con teclado: anillo visible en la casilla y en «Ver detalle» (tarjeta sin enlace de dirección).
+  await casillaDe(a1).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  const anilloCasilla = await casillaDe(a1).evaluate((el) => ({
+    enfoque: el.matches(":focus-visible"), anillo: getComputedStyle(el.nextElementSibling).boxShadow,
+  }));
+  assert.equal(anilloCasilla.enfoque, true, "casilla con foco por teclado");
+  assert.notEqual(anilloCasilla.anillo, "none", "casilla: anillo de foco visible");
+  await page.keyboard.press("Tab");
+  const anilloDetalle = await verDetalleA1.evaluate((el) => ({
+    enfoque: document.activeElement === el && el.matches(":focus-visible"), anillo: getComputedStyle(el).boxShadow,
+  }));
+  assert.equal(anilloDetalle.enfoque, true, "Tab lleva a Ver detalle con foco visible");
+  assert.notEqual(anilloDetalle.anillo, "none", "Ver detalle: anillo de foco visible");
+  // Sin teclado, el folio y el nombre no muestran anillo ni fondo (no son botón).
+  assert.equal(await fila(a1).getByRole("button", { name: /^Abrir / }).count(), 0, "el folio y el nombre ya no abren un botón");
 
   // ── Barra: Imprimir y Más acciones siempre visibles, nativos deshabilitados con 0 y sin saltos ──
   const botonImprimir = panel.getByRole("button", { name: /^Imprimir etiquetas:/ });
@@ -373,7 +494,7 @@ try {
   assert.ok(cromaticidad(imprimir1.fondo) >= 100, `con 1: Imprimir recupera el color primario ${JSON.stringify(imprimir1.fondo)}`);
   assert.equal((await pintar(botonMas)).fondo[3], 0, "con 1: Más acciones vuelve a contorno (fondo transparente)");
   // La tarjeta elegida conserva su borde primario aunque el cursor esté encima.
-  const cajaE1 = await fila(a1).boundingBox();
+  const cajaE1 = await aVista(fila(a1));
   await page.mouse.move(cajaE1.x + 30, cajaE1.y + cajaE1.height - 4);
   await page.waitForTimeout(300);
   assert.equal(await fila(a1).evaluate((el) => getComputedStyle(el).borderTopColor), await botonImprimir.evaluate((el) => getComputedStyle(el).backgroundColor),

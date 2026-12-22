@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, MapPin, Printer, Truck } from "lucide-react";
+import { ChevronDown, ChevronRight, MapPin, Printer, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CasillaSeleccion } from "@/components/ui/casilla";
 import { Chip } from "@/components/ui/chip";
@@ -270,6 +270,12 @@ export function EnviosTab({ onAbrir, version }: {
   );
 }
 
+/**
+ * Lo que es un control propio (o su etiqueta) no alterna la tarjeta: su clic ya hace lo suyo.
+ * La casilla va dentro de un `<label>`, así que su área táctil también cae aquí.
+ */
+const SELECTOR_CONTROL = "a, button, input, label, select, textarea, [role=button], [role=menu], [role=menuitem], [role=dialog], [role=listbox], [role=option]";
+
 function FilaDeEnvio({ envio: e, elegido, onElegir, onAbrir }: {
   envio: Envio; elegido: boolean;
   onElegir: () => void;
@@ -294,17 +300,28 @@ function FilaDeEnvio({ envio: e, elegido, onElegir, onAbrir }: {
     void document.fonts?.ready.then(medir).catch(() => {});
     return () => observador.disconnect();
   }, [direccion]);
+  // Clic en el cuerpo de la tarjeta = elegir, igual que la casilla. No es un botón: tiene controles dentro.
+  // Con texto seleccionado (un arrastre para copiar) no alterna.
+  function alClicTarjeta(ev: ReactMouseEvent<HTMLLIElement>) {
+    const origen = ev.target instanceof Element ? ev.target : null;
+    // Solo cuentan los controles de dentro de la tarjeta, no un ancestro que sea control.
+    const control = origen?.closest(SELECTOR_CONTROL);
+    if (control && ev.currentTarget.contains(control)) return;
+    if (window.getSelection()?.toString()) return;
+    onElegir();
+  }
+
   return (
     // Mismo efecto que las tarjetas de la lista de Pedidos (vista-conmutable): sombra y borde al pasar el cursor.
-    // Visual: la tarjeta no es un botón; el borde elegido se queda como está.
-    <li className={cn("flex min-w-0 flex-col rounded-2xl border bg-card p-3 transition-[border-color,box-shadow] hover:shadow-sm motion-reduce:transition-none",
-      elegido ? "border-primary bg-brand-tint" : "hover:border-border-strong")}>
+    <li onClick={alClicTarjeta}
+      className={cn("flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card p-3 transition-[border-color,box-shadow] hover:shadow-sm motion-reduce:transition-none",
+        elegido ? "border-primary bg-brand-tint" : "hover:border-border-strong")}>
       <div className="flex items-start gap-1.5">
-        <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget)} aria-label={`Abrir ${folio}, ${e.contactName}`}
-          className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 rounded-lg text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {/* Folio y nombre son texto: no abren nada por sí mismos (el pie tiene «Ver detalle»). */}
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
           <strong className="font-mono text-xs font-semibold leading-4 text-foreground">{folio}</strong>
           <span className="max-w-full truncate text-sm font-medium leading-5 text-foreground">{e.contactName}</span>
-        </button>
+        </div>
         {cobro && cobro.saldoMinor > 0 && (
           <dl className="shrink-0 text-right tabular-nums">
             <dt className="text-[11px] font-semibold leading-4 text-text-2">Saldo</dt>
@@ -317,7 +334,7 @@ function FilaDeEnvio({ envio: e, elegido, onElegir, onAbrir }: {
           <CasillaSeleccion checked={elegido} etiqueta={`Elegir ${folio}`} onChange={onElegir} />
         </label>
       </div>
-      <dl className="mt-[3px] flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+      <dl className="mt-[5px] flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
         <div data-campo="pedido" className="min-w-0">
           <dt className="text-[11px] font-semibold leading-4 text-text-2">Pedido</dt>
           <dd className="mt-0.5"><Chip tono={tonoPedido}>{estadoPedido}</Chip></dd>
@@ -331,31 +348,40 @@ function FilaDeEnvio({ envio: e, elegido, onElegir, onAbrir }: {
           <dd className="mt-0.5"><Chip tono={enCamino ? "info" : "neutral"}>{ETIQUETA_DE_ENVIO[e.shipmentState]}</Chip></dd>
         </div>
       </dl>
-      <div className="mt-2 flex items-start gap-1.5 text-sm text-text-2">
+      <div className="mt-[11px] flex items-start gap-1.5 text-sm text-text-2">
         <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         {direccion
           ? <span ref={textoDireccion} className="line-clamp-2 min-h-[2.5rem] min-w-0 leading-5 [overflow-wrap:anywhere]">{direccion}</span>
           : <span className="min-h-[2.5rem] min-w-0 leading-5 text-warning-text">Sin dirección: ábrelo y agrégala en Entrega.</span>}
       </div>
-      {/* La fila reserva siempre el alto de la acción: la tarjeta no cambia de altura según la dirección. */}
-      <div className="flex min-h-11 items-center">
-        {!direccion ? (
-          <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget, "entrega")}
-            aria-label={`Agregar dirección de ${folio}`}
-            className="-ml-1.5 inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Agregar dirección
-          </button>
-        ) : direccionRecortada ? (
-          <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget, "entrega")}
-            aria-label={`Ver dirección completa y referencia de ${folio}`}
-            className="-ml-1.5 inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Ver dirección completa y referencia
-          </button>
-        ) : (
-          <span aria-hidden className="block min-h-11" />
-        )}
+      {/* Solo cuando aplica: sin dirección o con una larga. Sin ella no se reserva fila. */}
+      {(!direccion || direccionRecortada) && (
+        <div className="flex min-h-11 items-center">
+          {!direccion ? (
+            <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget, "entrega")}
+              aria-label={`Agregar dirección de ${folio}`}
+              className="-ml-1.5 inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Agregar dirección
+            </button>
+          ) : (
+            <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget, "entrega")}
+              aria-label={`Ver dirección completa y referencia de ${folio}`}
+              className="-ml-1.5 inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Ver dirección completa y referencia
+            </button>
+          )}
+        </div>
+      )}
+      {/* Pie: «Despacho» a la izquierda y «Ver detalle» (abre el pedido) a la derecha; el pie va al fondo. */}
+      <div className="mt-auto flex min-h-11 items-center justify-between gap-2">
+        <p className="min-w-0 text-xs text-text-2">{textoDeDespacho(e)}</p>
+        <button type="button" onClick={(ev) => onAbrir(e.id, ev.currentTarget)}
+          aria-label={`Ver detalle de ${folio}, ${e.contactName}`}
+          className="inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-semibold text-brand-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          Ver detalle
+          <ChevronRight className="h-4 w-4" aria-hidden />
+        </button>
       </div>
-      <p className="mt-auto pt-1 text-xs text-text-2">{textoDeDespacho(e)}</p>
     </li>
   );
 }
