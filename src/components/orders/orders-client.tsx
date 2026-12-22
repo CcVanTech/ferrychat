@@ -5,6 +5,9 @@ import Link from "next/link";
 import { ClipboardList, Plus, Search, Store, Truck } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { TONO_ESTADO, esEstado, folioPedido } from "@/lib/pedidos-ui";
+import { ETIQUETA_COBRO } from "@/lib/cobro";
+import { ChipConIcono, ICONO_COBRO, ICONO_ESTADO, TONO_COBRO } from "./chip-con-icono";
+import { Package } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
@@ -16,18 +19,17 @@ import {
 } from "@/lib/listado";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
-import { BarraListado } from "@/components/lista/barra-listado";
+import { BarraPedidos, filtrosActivos } from "./barra-pedidos";
 import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
-import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
+import { pestanaDeVuelta, type PestanaDeVuelta } from "@/lib/envios";
 import { PanelPedidosDetalle } from "@/components/inbox/panel-pedidos-detalle";
 import { EtiquetaTipo, type ArticuloPedidoDto } from "@/components/inbox/panel-pedidos-partes";
 import { NuevoPedidoGlobal } from "./nuevo-pedido-global";
 import { repetirPedido } from "./repetir-pedido";
 import { ChipCobro } from "./cobro-pedido";
-import { CasillaSeleccion } from "@/components/ui/casilla";
 import { pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
 import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR } from "@/lib/seguimiento-cobro";
 import { fechaDeHoy, ETIQUETA_ENTREGA } from "@/lib/pedidos-entrega";
@@ -65,23 +67,6 @@ function BadgeEstado({ status }: { status: string }) {
   );
 }
 
-/** Indicador discreto de entrega en la vista Lista (icono + nombre accesible). */
-function IndicadorEntrega({ order }: { order: Order }) {
-  const tipo = tipoEntregaDe(order);
-  const Icono = tipo === "domicilio" ? Truck : Store;
-  const etiqueta = ETIQUETA_ENTREGA[tipo];
-  return (
-    <span
-      role="img"
-      aria-label={etiqueta}
-      title={etiqueta}
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-text-2"
-    >
-      <Icono className="h-3.5 w-3.5" aria-hidden />
-    </span>
-  );
-}
-
 const textoTotal = (order: Order) =>
   order.status === "borrador" ? "Por confirmar" : formatMoneyCents(order.totalMinor, order.currency);
 
@@ -102,6 +87,64 @@ function PagoEnLista({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean
       <span className="text-xs tabular-nums text-text-2">Saldo {formatMoneyCents(pago.cobro.saldoMinor, order.currency)}</span>
       {revisar && <Chip tono="warning">{ETIQUETA_COBRO_POR_REVISAR}</Chip>}
     </span>
+  );
+}
+
+/**
+ * Fila R2-b de la lista (72 px). Línea 1: hora · folio (mono) · nombre (trunca con «…»). Línea 2: entrega
+ * (icono + texto), estado y cobro. Columna derecha de ancho fijo (96 px; 80 px con poco ancho): total arriba y
+ * «Saldo $X» ámbar abajo, con el hueco reservado cuando no hay saldo, para que ninguna fila se mueva.
+ * El ritmo es de 7 px entre bloques y 16 px hasta la columna. Las medidas por ancho viven en `globals.css`
+ * (`.fila-r2`, container query sobre la propia fila).
+ */
+function FilaPedido({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean; hoy: string }) {
+  const tipo = tipoEntregaDe(order);
+  const Entrega = tipo === "domicilio" ? Truck : Store;
+  const etiquetaEntrega = ETIQUETA_ENTREGA[tipo];
+  const pago = pagoEnLista(order.status, order.cobro);
+  const cobro = pago?.tipo === "cobro" ? pago.cobro : null;
+  const saldo = cobro && cobro.saldoMinor > 0 ? formatMoneyCents(cobro.saldoMinor, order.currency) : null;
+  const revisar = Boolean(cobro) && conSaldo && cobroPorRevisar({
+    status: order.status, cobro: cobro!, paymentFollowUpDate: order.paymentFollowUpDate,
+  }, hoy);
+  const estado = esEstado(order.status) ? order.status : null;
+  return (
+    <div className="fila-r2 grid h-full w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4">
+      <div className="flex min-w-0 flex-col justify-center gap-[7px]">
+        <div className="flex h-[18px] min-w-0 items-center gap-2.5">
+          <time dateTime={order.createdAt} className="r2-hora flex-none font-mono text-[12.5px] tabular-nums leading-[18px] text-text-3">{horaDePedido(order.createdAt)}</time>
+          <strong className="flex-none font-mono text-xs font-bold leading-[18px] text-foreground">{folioPedido(order.id)}</strong>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold leading-[18px] text-foreground">{order.contactName}</span>
+        </div>
+        <div className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap [&>*]:shrink-0">
+          <ChipConIcono icono={Entrega} className="r2-entrega-texto">{etiquetaEntrega}</ChipConIcono>
+          <span role="img" aria-label={etiquetaEntrega} title={etiquetaEntrega}
+            className="r2-entrega-icono h-5 w-5 place-items-center rounded-full bg-subtle text-text-2">
+            <Entrega className="h-3 w-3" aria-hidden />
+          </span>
+          {estado
+            ? <ChipConIcono icono={ICONO_ESTADO[estado]} tono={TONO_ESTADO[estado]} rotulo="Pedido">{STATUS_LABEL[estado] ?? estado}</ChipConIcono>
+            : <ChipConIcono icono={Package} rotulo="Pedido">{order.status}</ChipConIcono>}
+          {cobro && (
+            <ChipConIcono icono={ICONO_COBRO[cobro.estado]} tono={TONO_COBRO[cobro.estado]} rotulo="Cobro" className="r2-cobro">
+              {ETIQUETA_COBRO[cobro.estado]}
+            </ChipConIcono>
+          )}
+          {pago?.tipo === "cancelado" && (
+            <span className="text-xs tabular-nums text-text-2">Cancelado · {formatMoneyCents(pago.pagadoMinor, order.currency)} registrados</span>
+          )}
+          {revisar && <Chip tono="warning">{ETIQUETA_COBRO_POR_REVISAR}</Chip>}
+        </div>
+      </div>
+      <div className="r2-lado flex w-24 min-w-0 flex-col items-end justify-center gap-[7px] text-right tabular-nums">
+        <span className="r2-total block h-[18px] max-w-full truncate text-sm font-bold leading-[18px] text-foreground">{textoTotal(order)}</span>
+        {/* Sin saldo, el hueco se reserva: la línea mide lo mismo aunque no tenga texto. */}
+        <span aria-hidden={saldo ? undefined : true}
+          className={cn("r2-saldo block h-4 max-w-full truncate text-xs font-bold leading-4 text-warning-text", !saldo && "invisible")}>
+          {saldo ? `Saldo ${saldo}` : null}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -126,12 +169,12 @@ export function OrdersClient() {
   const [repitiendo, setRepitiendo] = useState(false);
   const { id: selectedId, abrir: abrirHash, cerrar, retorno } = useDetalleHash("pedido");
   /** Pestaña en la que entra el cajón: la dirección de Envíos abre directo en Entrega. */
-  const pestanaInicialDetalle = useRef<"pedido" | "entrega">("pedido");
-  const abrir = useCallback((id: string, origen?: HTMLElement | null) => {
-    pestanaInicialDetalle.current = "pedido";
+  const pestanaInicialDetalle = useRef<PestanaDeVuelta>("pedido");
+  const abrir = useCallback((id: string, origen?: HTMLElement | null, pestana: PestanaDeVuelta = "pedido") => {
+    pestanaInicialDetalle.current = pestana;
     abrirHash(id, origen);
   }, [abrirHash]);
-  const abrirEnvio = useCallback((id: string, origen?: HTMLElement | null, pestana: "pedido" | "entrega" = "pedido") => {
+  const abrirEnvio = useCallback((id: string, origen?: HTMLElement | null, pestana: PestanaDeVuelta = "pedido") => {
     pestanaInicialDetalle.current = pestana;
     abrirHash(id, origen);
   }, [abrirHash]);
@@ -161,8 +204,10 @@ export function OrdersClient() {
   useEffect(() => { setFecha(leerFiltroFecha("pedidos")); }, []);
   // Compatibilidad: `?pedido=` abre el mismo cajón que el hash.
   useEffect(() => {
-    const fromUrl = new URLSearchParams(window.location.search).get("pedido");
-    if (fromUrl && !window.location.hash) abrir(fromUrl);
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("pedido");
+    // `tab` solo vale si está en la allowlist (retorno desde etiquetas); sin él, abre «pedido».
+    if (fromUrl && !window.location.hash) abrir(fromUrl, null, pestanaDeVuelta(params.get("tab")) ?? "pedido");
   }, [abrir]);
 
   const cargarCatalogo = useCallback(
@@ -221,6 +266,11 @@ export function OrdersClient() {
     guardarFiltroFecha(siguiente, "pedidos");
   }
 
+  function limpiarFiltros() {
+    setTexto(""); setFiltro(FILTRO_TODOS); setFiltroEntrega(FILTRO_ENTREGA_TODOS); setConSaldo(false);
+    cambiarFecha({ tipo: "todas" });
+  }
+
   const visibles = useMemo(() => {
     const porTextoYEstado = filtrarListado(orders, {
       texto, filtro,
@@ -269,15 +319,14 @@ export function OrdersClient() {
   ) : (
     <EmptyState icon={Search} title="Sin resultados"
       description="Ningún pedido coincide con la búsqueda, el estado, la entrega o la fecha."
-      action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setFiltro(FILTRO_TODOS); setFiltroEntrega(FILTRO_ENTREGA_TODOS); setConSaldo(false); cambiarFecha({ tipo: "todas" }); }}>Limpiar filtros</Button>} />
+      action={<Button size="sm" variant="outline" onClick={limpiarFiltros}>Limpiar filtros</Button>} />
   );
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", (selectedId || nuevoAbierto) && "lg:pr-[444px]")}>
-      <header className="flex shrink-0 items-start justify-between gap-3 border-b p-4">
+      <header className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3 sm:py-4">
         <div>
-          <p className="kicker">Trabajo</p>
-          <h1 className="mt-1 text-xl font-semibold text-foreground">Pedidos</h1>
+          <h1 className="text-xl font-semibold text-foreground">Pedidos</h1>
         </div>
         <Button size="sm" onClick={abrirNuevo} disabled={!puedeCrear} className="shrink-0">
           <Plus className="mr-1.5 h-4 w-4" aria-hidden /> Nuevo pedido
@@ -303,43 +352,21 @@ export function OrdersClient() {
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
           reinicio={`${texto}|${filtro}|${filtroEntrega}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}`}
           barra={
-            <>
-            <BarraListado
-              placeholder="Buscar por ID o cliente"
-              valor={texto}
-              onCambio={setTexto}
-              filtros={FILTROS}
-              filtro={filtro}
-              onFiltro={setFiltro}
-              etiquetaFiltro="Filtrar por estado"
-              filtrosExtra={[{
-                etiqueta: "Filtrar por entrega",
-                valor: filtroEntrega,
-                opciones: FILTROS_ENTREGA,
-                onCambio: (valor) => { if (esFiltroEntrega(valor)) setFiltroEntrega(valor); },
-              }]}
-              conteo={{ visibles: visibles.length, total: orders.length }}
-              fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
+            <BarraPedidos
+              texto={texto} onTexto={setTexto}
+              filtros={FILTROS} filtro={filtro} onFiltro={setFiltro}
+              filtrosEntrega={FILTROS_ENTREGA} filtroEntrega={filtroEntrega}
+              onFiltroEntrega={(valor) => { if (esFiltroEntrega(valor)) setFiltroEntrega(valor); }}
+              fecha={fecha} onFecha={cambiarFecha}
+              conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
+              visibles={visibles.length} total={orders.length}
+              nFiltros={filtrosActivos({ filtro, filtroEntrega, fecha, valorTodos: FILTRO_TODOS, entregaTodos: FILTRO_ENTREGA_TODOS })}
+              hayFiltros={Boolean(texto) || filtro !== FILTRO_TODOS || filtroEntrega !== FILTRO_ENTREGA_TODOS || fecha.tipo !== "todas" || conSaldo}
+              onLimpiar={limpiarFiltros}
             />
-            <label className="flex min-h-11 items-center gap-2 px-1 text-sm font-medium">
-              <CasillaSeleccion checked={conSaldo} etiqueta="Con saldo" onChange={() => setConSaldo((v) => !v)} />
-              Con saldo
-            </label>
-            </>
           }
-          fila={(o) => (
-            <>
-              <time dateTime={o.createdAt} className="w-[50px] flex-none font-mono text-[13px] tabular-nums text-text-3">{horaDePedido(o.createdAt)}</time>
-              <span className="flex min-w-0 flex-[1_1_180px] flex-col">
-                <strong className="truncate font-mono text-xs font-semibold text-foreground">{folioPedido(o.id)}</strong>
-                <span className="truncate text-sm text-text-2">{o.contactName}</span>
-                <PagoEnLista order={o} conSaldo={conSaldo} hoy={hoy} />
-              </span>
-              <IndicadorEntrega order={o} />
-              <BadgeEstado status={o.status} />
-              <span className="min-w-[88px] text-right text-sm font-bold tabular-nums text-foreground">{textoTotal(o)}</span>
-            </>
-          )}
+          claseFila="h-[72px] flex-nowrap gap-x-0 py-0"
+          fila={(o) => <FilaPedido order={o} conSaldo={conSaldo} hoy={hoy} />}
         />
         </>
           ) },
