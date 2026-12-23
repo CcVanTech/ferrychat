@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: paused
 phase: 1
 updated: 2026-12-23
 ---
@@ -20,22 +20,22 @@ Cerrar la primera tanda sin romper instalaciones existentes y entregar por separ
 
 **Lectura:** [contrato funcional v1](contrato-v1.md) → [decisiones](decisiones.md) → rama y evidencias. Las ramas siguientes son propuestas, no ramas creadas ni funciones entregadas. Cada nombre de la tabla lleva el prefijo `feat/14-`.
 
-Evidencia y límites del avance: [cierre documental parcial de Fase 1](../../evaluacion/issue-14-fase-1.md).
+Evidencia y límites del avance: [cierre local de Fase 1](../../evaluacion/issue-14-fase-1.md).
 
-## Fase 1 · Línea base [IN PROGRESS]
+## Fase 1 · Línea base [CERRADA LOCAL]
 
 - [x] 1.1 Separar acuerdos, propuestas y pendientes, con criterios de aceptación.
 - [x] 1.2 Fijar el SHA de integración y revisar cambios locales, #15–21, migraciones y pruebas existentes. Base `6ac14f3`; ver [detalle y límites](../../evaluacion/issue-14-fase-1.md).
-- [x] **1.3 Localizar la revisión original de T3 o repetirla contra #18. Probar fuga de notas e importes, foco, selección por lotes, impresión y permisos. Documentar qué no se pudo probar físicamente.** Comprobación automatizada completa sobre copia combinada no integrada (`6ac14f3` + 1.6 y 1.7): suites PostgreSQL `envios` 10/10 y `seguimiento` 4/4, E2E `envios` y `seguimiento-cobro` en verde, PDF por emulación de impresión. Límites: sin impresión física; permisos de member y otra organización vía suites con sesión simulada. Evidencia local ignorada: `docs/evidencia/issue-14-fase-1-ejecucion-2026-12-23/informe.md`.
+- [x] **1.3 Localizar la revisión original de T3 o repetirla contra #18. Probar fuga de notas e importes, foco, selección por lotes, impresión y permisos. Documentar qué no se pudo probar físicamente.** Comprobación automatizada completa sobre copia combinada no integrada (`6ac14f3` + 1.6 y 1.7): suites PostgreSQL `envios` 10/10 y `seguimiento` 4/4, E2E `envios` y `seguimiento-cobro` en verde, PDF por emulación de impresión. Límites: sin impresión física; permisos de member y otra organización vía suites con sesión simulada. Evidencia local ignorada: `docs/evidencia/issue-14-fase-1-ejecucion-2026-12-23/informe.md`. Repetida sobre la integración `2731e23`: suites `envios` 10/10 y `seguimiento` 4/4, E2E `envios`, `seguimiento-cobro` y `pedidos` en verde; sin impresión física.
 - [ ] 1.4 Identificar el repositorio y revisión de Stockaldia si se facilitan. Comparar alcance, vigencia, cálculo y pruebas antes de reutilizar nada. No bloquear el resto de la tanda por esta referencia. Aplazada sin ubicación; no bloqueante, no realizada.
 - [x] 1.5 `test/14-matriz-tarjetas`: inventariar capturas y preparar hoja de contacto local. No depende de Stockaldia. Inventario y hoja local `docs/evidencia/hoja-contacto-issue-14-o5-2026-12-23.html` listos; matriz real de 48 PNG de O5 y 72 de temas alternos. **Aceptación visual provisional del usuario**; el informe no registra revisión humana independiente.
-- [ ] 1.6 `test/14-fechas-envios`: reproducir el desfase de medianoche y unificar el calendario del arnés con el de la organización. Independiente de 1.5. Ejecutada en copia combinada, no integrada: E2E `envios` y `seguimiento-cobro` en verde con app viva y mocks. Pendiente de integración.
-- [ ] 1.7 `fix/14-foco-tarjetas`: medir alcance y contraste, probar anillo local y repetir la matriz antes de plantear cambios globales. Ejecutada en copia combinada, no integrada: matriz real de 48 PNG de O5 y 72 de temas alternos con foco y selección; contraste mínimo medido 12.98:1 en temas predefinidos capturados; sin declarar conformidad WCAG. Pendiente de integración.
-- [ ] **1.8 Estandarizar las tarjetas con checkbox arriba a la izquierda, compartido y de 44 px, y verificarlo.** ← CURRENT · sin código ni rama creada todavía; no cierra la fase ni autoriza la Fase 2.
+- [x] 1.6 `test/14-fechas-envios`: reproducir el desfase de medianoche y unificar el calendario del arnés con el de la organización. Independiente de 1.5. Integrada con `e8aa565` (merge de `90a2a0b`). Verificada en `2731e23`: E2E `envios` y `seguimiento-cobro` en verde con app viva y mocks.
+- [x] 1.7 `fix/14-foco-tarjetas`: medir alcance y contraste, probar anillo local y repetir la matriz antes de plantear cambios globales. Integrada con `2731e23` (vía `8734405`, que incluye `41700c8`). Matriz previa en copia combinada: 48 PNG de O5 y 72 de temas alternos con foco y selección; contraste mínimo medido 12.98:1 en temas predefinidos capturados; sin declarar conformidad WCAG.
+- [x] **1.8 Estandarizar las tarjetas con checkbox arriba a la izquierda, compartido y de 44 px, y verificarlo.** Integrada con `2731e23` (merge de `8734405`). Sin paso activo.
 
-**Orden del nuevo frente:** 1.5 y 1.6 → 1.7 → 1.8 → 3.5a–d → 3.6. Ver [anexo de aceptación y decisiones abiertas](operacion-v1.md). No esperar a la paginación para cerrar la revisión visual de T3.
+**Orden del nuevo frente (1.5–1.8 cumplidos):** 1.5 y 1.6 → 1.7 → 1.8 → 3.5a–d → 3.6. **Estado:** Fase 1 cerrada localmente; plan general pausado a la espera de aprobación para iniciar la Fase 2. Ver [anexo de aceptación y decisiones abiertas](operacion-v1.md). No esperar a la paginación para cerrar la revisión visual de T3.
 
-## Fase 2 · Controles y operación [PENDING]
+## Fase 2 · Controles y operación [PENDING · no iniciada, a la espera de aprobación]
 
 | Paso / rama | Depende de | Entrega y prueba de salida |
 |---|---|---|

@@ -1,9 +1,9 @@
 # Rama: `refactor/14-tarjetas-reutilizables` · Casilla de selección compartida en tarjetas (1.8)
 
-- **Estado, fecha, responsable, SHA base y rama destino:** implementada en el worktree `../14-tarjetas-reutilizables`, con un commit local `refactor(listado): unificar tarjetas y controles de selección` (SHA en `git log`; no se registra aquí para no inventarlo). No integrada: sin push, PR ni merge. 2026-12-23. Base `41700c8`. Destino previsto `feat/issue-14-tanda-1`. Responsable: agente de implementación (subagente).
+- **Estado, fecha, responsable, SHA base y rama destino:** integrada en `feat/issue-14-tanda-1` con el merge `2731e23` (`git merge --no-ff` de `8734405`, commit `refactor(listado): unificar tarjetas y controles de selección`; padres `e8aa565` y `8734405`), 2026-12-23. Base de la rama `41700c8`. Sin push ni PR. Responsable: agente de implementación (subagente).
 - **Issue, contrato y versión, IDs de criterios, spec y ADR:** Issue #14, paso 1.8 del plan de Fase 1 (`docs/contratos/issue-14/plan.md` en `feat/issue-14-tanda-1`; no está en esta rama). Contrato [tarjetas-v1](../../ui/tarjetas-v1.md). Enmienda de la spec [082](../../../../specs/082-cajon-pedido-vistas/spec.md). Sin ADR.
 - **Antes → después; motivo y alternativa descartada:** la casilla de tarjeta iba arriba a la derecha (spec 082, B1) o en una esquina con un área táctil dependiente de la fila. Ahora va **arriba a la izquierda**, primera en Tab, con un área de **44 × 44 px en pantalla** compartida (`SeleccionDeTarjeta`, `CasillaCatalogo enTarjeta`, `--area-seleccion`). Motivo: una sola regla para Envíos, Inventario, catálogo y cajón. Alternativas descartadas: (a) ampliar solo el pseudo-elemento sin mover la casilla, que no cumple la posición común; (b) fijar 44 px sin compensar el zoom, que en «chico» bajaba a ≈ 40.9 px.
-- **Alcance excluido y decisiones pendientes:** filas y tablas sin cambio. Pedidos no tiene selección en tarjetas. Fuera de alcance: cintillo «esperando» con pocos píxeles a 320/390, Stockaldia, Fase 2, tema propio y marca personalizada. Pendiente de decisión: si conviene integrar primero `test/14-fechas-envios` o este commit; ver la sección de cierre.
+- **Alcance excluido y decisiones pendientes:** filas y tablas sin cambio. Pedidos no tiene selección en tarjetas. Fuera de alcance: cintillo «esperando» con pocos píxeles a 320/390, Stockaldia, Fase 2, tema propio y marca personalizada. Orden de integración decidido: primero `test/14-fechas-envios` (`e8aa565`) y después este commit (`2731e23`).
 - **Datos y migración:** sin migración, sin cambios de esquema ni API, permisos o eventos. Reversión: revertir el commit (sin migración que deshacer).
 - **Entradas, salidas, errores, permisos, eventos y consumidores afectados:** consumidores de `src/components/ui/casilla.tsx`: `lista/vista-conmutable.tsx` (Inventario y Pedidos Lista), `orders/envios-tab.tsx` (Envíos), `inbox/catalogo-tarjeta.tsx` (catálogo y cajón). Sin cambios de contrato público.
 
@@ -43,8 +43,8 @@
 - Tema propio y marca personalizada no medidos.
 - Sin impresión física. Datos de demo y de QA sintéticos.
 - No se ejecutaron CI completa, build Docker ni suites de promociones.
-- Fusión y revisión humana pendientes; esta rama no está integrada.
+- Revisión humana independiente no registrada. Integrada en `2731e23`; la verificación final de la integración está en `docs/evaluacion/issue-14-fase-1.md`.
 
 ## Cierre
 
-Cambios reales frente al plan: la casilla de tarjeta se mueve arriba a la izquierda con área compartida de 44 px y marca de 22 px; las filas y tablas no cambian; se añade la enmienda de la spec 082 y el comentario de `e2e-envios.mjs` queda al día con el zoom. Comandos y evidencia, arriba. Límites, arriba. Pendiente: decidir el orden de integración con `test/14-fechas-envios`; el SHA integrado y la versión que sustituya a esta ficha se registrarán al integrar.
+Cambios reales frente al plan: la casilla de tarjeta se mueve arriba a la izquierda con área compartida de 44 px y marca de 22 px; las filas y tablas no cambian; se añade la enmienda de la spec 082 y el comentario de `e2e-envios.mjs` queda al día con el zoom. Comandos y evidencia, arriba. Límites, arriba. Orden de integración: `test/14-fechas-envios` (`e8aa565`) y luego este commit (`2731e23`). SHA integrado: `2731e23`.
