@@ -51,9 +51,33 @@ describe("casilla de selección estándar", () => {
     const lista = fuente("lista/vista-conmutable.tsx");
     expect(lista).not.toContain('type="checkbox"');
     expect(lista).not.toContain("accent-primary");
-    expect(lista.match(/<CasillaSeleccion/g)?.length).toBe(3); // filas, tarjetas y casilla maestra
+    expect(lista.match(/<CasillaSeleccion/g)?.length).toBe(2); // filas y casilla maestra
+    expect(lista.match(/<SeleccionDeTarjeta/g)?.length).toBe(1); // tarjetas
     expect(fuente("inbox/catalogo-tarjeta.tsx")).toContain("clasesCasilla(");
     expect(fuente("inbox/selector-articulo.tsx")).toContain("clasesCasilla(");
+  });
+
+  it("las tarjetas comparten un área real de 44×44, con la casilla de 22 px, arriba a la izquierda", () => {
+    const casilla = fuente("ui/casilla.tsx");
+    expect(casilla).toMatch(/CLASE_AREA_SELECCION = "[^"]*h-\[var\(--area-seleccion\)\] w-\[var\(--area-seleccion\)\]/);
+    expect(casilla).toMatch(/CLASE_SELECCION_SOBRE_IMAGEN =\s*"absolute left-0\.5 top-0\.5 /);
+    expect(casilla).toContain("<CasillaSeleccion enTarjeta");
+    expect(fuente("lista/vista-conmutable.tsx")).toContain("className={CLASE_SELECCION_SOBRE_IMAGEN}");
+    expect(fuente("orders/envios-tab.tsx")).toContain("<SeleccionDeTarjeta");
+
+    const catalogo = fuente("inbox/catalogo-tarjeta.tsx");
+    const tarjeta = catalogo.slice(catalogo.indexOf("export function TarjetaCatalogo"), catalogo.indexOf("export function FilaCatalogo"));
+    expect(tarjeta).toContain("className={CLASE_SELECCION_SOBRE_IMAGEN}");
+    expect(tarjeta).not.toContain("float-right");
+    // Primera en el DOM: el orden de Tab sigue al visual.
+    expect(tarjeta.indexOf("<CasillaCatalogo")).toBeLessThan(tarjeta.indexOf("<MiniaturaArticulo"));
+    expect(tarjeta.indexOf("<CasillaCatalogo")).toBeLessThan(tarjeta.indexOf("<Stepper"));
+  });
+
+  it("el área de tarjeta mide ≥ 44 px en pantalla en todas las escalas de la app", () => {
+    const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+    expect(css).toContain("--area-seleccion: 44px;");
+    expect(css).toMatch(/\.app-escala \{[^}]*--area-seleccion: calc\(44px \/ min\(var\(--escala\), 1\) \+ 0\.02px\);/);
   });
 
   it("en la vista Lista (catálogo y cajón) la casilla va a la derecha, después del precio/total", () => {

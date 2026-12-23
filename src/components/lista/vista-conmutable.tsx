@@ -11,7 +11,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CasillaSeleccion } from "@/components/ui/casilla";
+import {
+  CasillaSeleccion,
+  CLASE_SELECCION_SOBRE_IMAGEN,
+  SeleccionDeTarjeta,
+} from "@/components/ui/casilla";
 import { ConmutadorVista } from "@/components/lista/conmutador-vista";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
@@ -244,7 +248,12 @@ export function VistaConmutable<T>({
           {barra({ conmutador: <ConmutadorVista opciones={opciones} valor={vista} onCambio={cambiar} />, controles })}
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* Cuatro píxeles de pintura para el foco fuera de la tarjeta. El
+          margen negativo mantiene alineados los elementos con la barra. */}
+      <div className={cn(
+        "min-h-0 flex-1 overflow-auto",
+        interactivo && vista !== "tabla" && items.length > 0 && "-mx-1 px-1 pt-1 scroll-p-1"
+      )}>
         {items.length === 0 ? (
           <div className="rounded-xl border bg-card">{vacio}</div>
         ) : vista === "tabla" ? (
@@ -391,13 +400,12 @@ export function VistaConmutable<T>({
                     return (
                       <li key={id} className="relative min-w-0">
                         {seleccion && (
-                          <label className="absolute left-1.5 top-1.5 z-[1] grid h-9 w-9 cursor-pointer place-items-center rounded-md bg-card md:h-8 md:w-8">
-                            <CasillaSeleccion
-                              etiqueta={seleccion.etiqueta(item)}
-                              checked={seleccion.ids.has(id)}
-                              onChange={() => seleccion.onAlternar(id)}
-                            />
-                          </label>
+                          <SeleccionDeTarjeta
+                            className={CLASE_SELECCION_SOBRE_IMAGEN}
+                            etiqueta={seleccion.etiqueta(item)}
+                            checked={seleccion.ids.has(id)}
+                            onChange={() => seleccion.onAlternar(id)}
+                          />
                         )}
                         {accionFila && <span className="absolute right-1.5 top-1.5 z-[1]">{accionFila(item, "tarjeta")}</span>}
                         {interactivo ? (

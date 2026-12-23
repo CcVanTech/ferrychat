@@ -4,12 +4,12 @@ import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Stepper } from "@/components/ui/stepper";
-import { clasesCasilla } from "@/components/ui/casilla";
+import { clasesCasilla, CLASE_AREA_SELECCION, CLASE_SELECCION_SOBRE_IMAGEN } from "@/components/ui/casilla";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 
 /**
  * 084/085 — Piezas compartidas por «Buscar en catálogo» y los «Artículos» del cajón de pedido:
- * la tarjeta (miniatura a la izquierda, casilla en la esquina, nombre, `SKU · unidad · Stock`, stepper a la
+ * la tarjeta (miniatura a la izquierda, casilla arriba a la izquierda, nombre, `SKU · unidad · Stock`, stepper a la
  * izquierda y precio a la derecha) y la fila compacta de Lista (casilla, nombre, SKU, chip ×N que abre el stepper en la
  * fila, precio). Aquí solo hay presentación: lo que cambia entre el catálogo (agregar/quitar) y el
  * cajón (seleccionar para quitar, mínimo 1, «Máx. N», total por renglón) entra por props.
@@ -51,19 +51,33 @@ export type CantidadProps = {
   onCantidad: (n: number) => void;
 };
 
-/** Casilla: 18 px visibles y 44 táctiles; en Tarjetas, 22 px con sombra suave. */
+/**
+ * Casilla: botón con `aria-pressed`. En filas, 18 px visibles y 44 táctiles (pseudo-elemento); en Tarjetas,
+ * el área de selección de tarjeta (44×44 reales) con la casilla de 22 px dentro.
+ */
 export function CasillaCatalogo({ etiqueta, titulo = "Agregar al pedido", marcada, deshabilitada, onAlternar, enTarjeta, ref, className }: CasillaProps & {
   deshabilitada?: boolean; enTarjeta?: boolean; ref?: Ref<HTMLButtonElement>; className?: string;
 }) {
+  const marca = marcada && <Check className="h-3 w-3" strokeWidth={3.2} aria-hidden />;
   return (
     <button ref={ref} type="button" aria-pressed={marcada} aria-label={etiqueta} title={titulo}
       disabled={deshabilitada} onClick={onAlternar}
       className={cn(
-        "relative before:absolute before:-inset-[13px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50",
-        clasesCasilla(marcada, enTarjeta),
+        "focus-visible:outline-none disabled:opacity-50",
+        enTarjeta
+          ? cn(CLASE_AREA_SELECCION, "group disabled:cursor-not-allowed")
+          : cn(
+              "relative before:absolute before:-inset-[13px] before:content-[''] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+              clasesCasilla(marcada),
+            ),
         className,
       )}>
-      {marcada && <Check className="h-3 w-3" strokeWidth={3.2} aria-hidden />}
+      {enTarjeta ? (
+        <span aria-hidden className={cn("relative", clasesCasilla(marcada, true),
+          "group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background")}>
+          {marca}
+        </span>
+      ) : marca}
     </button>
   );
 }
@@ -161,7 +175,7 @@ type PiezaProps = {
 };
 
 /**
- * Vista Tarjetas: miniatura junto al nombre y la meta, casilla en la esquina superior derecha,
+ * Vista Tarjetas: miniatura junto al nombre y la meta, casilla arriba a la izquierda (sobre la miniatura),
  * stepper compacto a la izquierda y precio a la derecha.
  * `estiloMarcada`: «borde» (catálogo: 2 px de acento) o «fondo» (cajón: fondo suave, sin borde de acento).
  */
@@ -193,15 +207,14 @@ export function TarjetaCatalogo({
         clicable && "cursor-pointer",
         sinStock && "opacity-80",
       )}>
+      {/* Primera en el DOM: arriba a la izquierda, sobre la esquina de la miniatura, también en 2 columnas de móvil. */}
+      <CasillaCatalogo ref={casillaRef} enTarjeta {...casilla} deshabilitada={sinStock || deshabilitado}
+        className={CLASE_SELECCION_SOBRE_IMAGEN} />
       <div className="flex min-w-0 items-start gap-2">
         <MiniaturaArticulo nombre={articulo.nombre} imagenUrl={articulo.imagenUrl} icono={articulo.iconoCategoria}
           apariencia={{ icon: articulo.icono ?? null, imageFit: articulo.imageFit ?? null, imageBg: articulo.imageBg ?? null }}
           tamano="sm" className="rounded-[10px]" />
         <div className="min-w-0 flex-1">
-          {/* Solo las primeras líneas rodean la casilla; el resto ocupa todo el ancho del texto. */}
-          <div className="relative z-10 float-right mb-1 ml-1 mr-1.5 mt-1">
-            <CasillaCatalogo ref={casillaRef} enTarjeta {...casilla} deshabilitada={sinStock || deshabilitado} />
-          </div>
           <TextoArticulo articulo={articulo} prefijoSr={prefijoSr} envolver />
         </div>
       </div>

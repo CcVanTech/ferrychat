@@ -45,3 +45,24 @@ export function CasillaSeleccion({ checked, indeterminada = false, onChange, eti
     </span>
   );
 }
+
+/**
+ * Selección en TARJETAS: un área de al menos 44×44 px en pantalla (`--area-seleccion`, globals.css), siempre arriba a la izquierda y primera en el orden de Tab,
+ * con la casilla de 22 px al centro. Las filas y tablas no la usan.
+ */
+export const CLASE_AREA_SELECCION = "relative grid h-[var(--area-seleccion)] w-[var(--area-seleccion)] shrink-0 cursor-pointer place-items-center";
+
+/** Para tarjetas cuya esquina es una imagen: ancla el área y pone un fondo del tema detrás de la casilla. */
+export const CLASE_SELECCION_SOBRE_IMAGEN =
+  "absolute left-0.5 top-0.5 z-[1] before:absolute before:inset-0 before:m-auto before:h-[26px] before:w-[26px] before:rounded-[6px] before:bg-card";
+
+/** El área de selección de tarjeta con un checkbox real; quien la usa solo la coloca. */
+export function SeleccionDeTarjeta({ checked, onChange, etiqueta, className }: {
+  checked: boolean; onChange: () => void; etiqueta: string; className?: string;
+}) {
+  return (
+    <label className={cn(CLASE_AREA_SELECCION, className)}>
+      <CasillaSeleccion enTarjeta checked={checked} etiqueta={etiqueta} onChange={onChange} />
+    </label>
+  );
+}

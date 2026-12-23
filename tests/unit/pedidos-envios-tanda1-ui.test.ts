@@ -156,7 +156,13 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
   });
 
   it("cada tarjeta conserva su casilla siempre visible con área táctil de 44 px", () => {
-    expect(tab).toContain("before:-inset-[13px]");
+    // Tarjeta: la selección compartida va antes del nombre (arriba a la izquierda); la tabla conserva la suya.
+    const tarjeta = tab.slice(tab.indexOf("function FilaDeEnvio"), tab.indexOf("function TablaDeEnvios"));
+    expect(tarjeta).toContain("<SeleccionDeTarjeta");
+    expect(tarjeta.indexOf("<SeleccionDeTarjeta")).toBeLessThan(tarjeta.indexOf("{e.contactName}"));
+    expect(tarjeta).not.toContain("<CasillaSeleccion");
+    expect(fuente("src/components/ui/casilla.tsx")).toMatch(/CLASE_AREA_SELECCION = "[^"]*h-\[var\(--area-seleccion\)\] w-\[var\(--area-seleccion\)\]/);
+    expect(tab).toContain("before:-inset-[13px]"); // filas de la tabla
     expect(tab).not.toMatch(/elegido \? "[^"]*" : "[^"]*invisible/);
   });
 
