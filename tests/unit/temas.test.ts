@@ -61,6 +61,17 @@ describe("062 — cada tema listo se lee", () => {
       piso(v, "--text-4", "--bg", 3, id);
       piso(v, "--border", "--bg", oscuro ? 1.6 : 1.15, id);
       piso(v, "--border-strong", "--bg", oscuro ? 2.2 : 1.35, id);
+      // Tarjetas de lista (`.tarjeta-lista`): en reposo, no menos que el borde de siempre; si ese ya era < 1.5:1,
+      // sube a 1.5:1. En los claros, ≈ 2:1 (1.85–2.3) como en Menta.
+      const borde = contraste(hex(v, "--border"), hex(v, "--bg"));
+      const tarjeta = contraste(hex(v, "--border-card"), hex(v, "--bg"));
+      expect(tarjeta, `${id}: --border-card ${tarjeta.toFixed(2)} vs --border ${borde.toFixed(2)}`).toBeGreaterThanOrEqual(
+        (borde < 1.5 ? 1.5 : borde) - 0.01
+      );
+      if (!oscuro && borde < 1.5) {
+        expect(tarjeta, `${id}: --border-card en claro`).toBeGreaterThanOrEqual(1.85);
+        expect(tarjeta).toBeLessThanOrEqual(2.3);
+      }
       // La burbuja del cliente se despega del hilo por su fondo o por su borde
       // (un tema de burbujas pastel, como FerryChat, se apoya en el borde).
       const despegue = Math.max(

@@ -46,6 +46,9 @@
     --on-color-oscuro: #000000;
     --border: #e1e9e4;
     --border-strong: #cfdad3;
+    /* Contorno en reposo de las tarjetas de lista (.tarjeta-lista): ≈ 2:1 contra la tarjeta blanca, para que cada
+       fila se vea sin esperar al cursor. Lo medimos en tests/unit/contraste-temas.test.ts. */
+    --border-card: #abbab1;
     /* Chips dentro de una fila y la fila bajo el cursor. En claro coinciden
        con --bg y --bg-subtle; en oscuro NO: ahí --bg-subtle es más oscuro que
        --bg y un chip con fondo --bg desaparece dentro de la fila. */
@@ -189,6 +192,8 @@
     /* Bordes ≥ 1.6:1 contra la página (214) y ≥ 1.4:1 contra lo que flota. */
     --border: #3d4e46;
     --border-strong: #506259;
+    /* Tarjetas de lista: el mismo borde visible de siempre (1.8:1 sobre la tarjeta). */
+    --border-card: #3d4e46;
 
     /* Chat */
     --chat-bg: #121916;
@@ -293,6 +298,7 @@
     --text-4: #55648a;
     --border: #263866;
     --border-strong: #34498a;
+    --border-card: var(--border);
     --chip-bg: #142040;
     --row-hover: #111b36;
     --accent-ink: var(--accent-text);
@@ -491,6 +497,44 @@
     border-width: 0;
   }
 
+  /*
+   * Tarjetas de LISTA (Envíos, Pedidos e Inventario, en tarjetas o en filas): cada una es un elemento que se elige.
+   * Un solo contrato para los tres estados, que cambian solo color y sombra (nunca el grosor del borde ni el tamaño):
+   *  - Reposo: borde --border-card, visible sin esperar al cursor.
+   *  - Hover (solo con puntero): borde de marca y sombra suave.
+   *  - Seleccionada (`data-seleccionada`): borde de marca, tinte de marca y un anillo interior de 1 px. Es más intensa
+   *    que el hover: el tinte y el anillo no aparecen al pasar el cursor.
+   *  - Foco con teclado (la tarjeta o algo dentro): el anillo de foco de siempre.
+   * Las sombras van por capas (variables) para que el foco, el hover y la selección convivan sin pisarse.
+   */
+  .tarjeta-lista {
+    --tl-marca: 0 0 #0000;
+    --tl-sombra: 0 0 #0000;
+    --tl-foco: 0 0 #0000;
+    border-color: var(--border-card);
+    box-shadow: var(--tl-marca), var(--tl-sombra), var(--tl-foco);
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+  @media (hover: hover) {
+    .tarjeta-lista:hover {
+      --tl-sombra: var(--shadow-sm);
+      border-color: var(--accent);
+    }
+  }
+  .tarjeta-lista[data-seleccionada] {
+    border-color: var(--accent);
+    background-color: var(--accent-tint);
+    --tl-marca: inset 0 0 0 1px var(--accent);
+  }
+  .tarjeta-lista:focus-visible,
+  .tarjeta-lista:has(:focus-visible) {
+    outline: none;
+    --tl-foco: 0 0 0 2px var(--accent-soft);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tarjeta-lista { transition: none; }
+  }
+
   /* 061 — Dentro de una burbuja se redeclaran los neutros, como hace .nav-dark
      con la barra: así la hora (text-3), la cita (quote), los enlaces
      (accent-ink) y un documento (bg) se leen sobre la burbuja oscura sin
@@ -505,6 +549,7 @@
     --bg-subtle: var(--bubble-in-raised);
     --border: var(--bubble-in-line);
     --border-strong: var(--bubble-in-line);
+    --border-card: var(--bubble-in-line);
     --quote-bg: rgba(127, 127, 127, 0.18);
     --quote-bg-hover: rgba(127, 127, 127, 0.28);
     color: var(--text);

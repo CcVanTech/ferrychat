@@ -202,7 +202,7 @@ async function visitarFocoMovil(ctx, ids) {
       await botonMas.click();
       await panel.getByRole("button", { name: "Marcar En camino", exact: true }).waitFor();
       const geometria = await panel.evaluate((el) => {
-        const [barra, lista] = [...el.children];
+        const [barra, lista] = [...el.querySelector(".envios-raiz").children];
         const rb = barra.getBoundingClientRect();
         const rl = lista.getBoundingClientRect();
         return {

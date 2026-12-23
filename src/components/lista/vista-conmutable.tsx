@@ -404,12 +404,9 @@ export function VistaConmutable<T>({
                           <button
                             type="button"
                             data-detalle-id={id}
+                            data-seleccionada={(seleccionadoId === id || seleccion?.ids.has(id)) || undefined}
                             onClick={(e) => onAbrir?.(id, e.currentTarget)}
-                            className={cn(
-                              clases,
-                              "w-full transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                              (seleccionadoId === id || seleccion?.ids.has(id)) && "border-primary"
-                            )}
+                            className={cn(clases, "tarjeta-lista w-full")}
                           >
                             {tarjetas(item)}
                           </button>
@@ -447,13 +444,9 @@ export function VistaConmutable<T>({
                           <button
                             type="button"
                             data-detalle-id={id}
+                            data-seleccionada={seleccionadoId === id || undefined}
                             onClick={(e) => onAbrir?.(id, e.currentTarget)}
-                            className={cn(
-                              clases,
-                              "transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                              accionFila && "pr-12",
-                              seleccionadoId === id && "border-primary"
-                            )}
+                            className={cn(clases, "tarjeta-lista", accionFila && "pr-12")}
                           >
                             {fila(item)}
                           </button>

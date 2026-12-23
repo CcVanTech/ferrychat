@@ -100,6 +100,29 @@ describe("061 — las tarjetas se despegan del marco", () => {
   });
 });
 
+describe("tarjetas de lista: el borde en reposo se ve sin esperar al cursor", () => {
+  // `--border-card` es el contorno de `.tarjeta-lista` (Envíos, Pedidos, Inventario). En claro, ≈ 2:1 contra la
+  // tarjeta blanca (el `--border` de antes medía 1.15:1 y las filas se confundían con el fondo). En oscuro, el
+  // mismo borde visible de siempre: no se puede empeorar.
+  it("en claro, ≈ 2:1 contra la tarjeta (1.9–2.3:1)", () => {
+    const c = contraste(hex(claro, "--border-card"), hex(claro, "--bg"));
+    expect(c, `--border-card sobre --bg: ${c.toFixed(2)}`).toBeGreaterThanOrEqual(1.9);
+    expect(c).toBeLessThanOrEqual(2.3);
+  });
+
+  it("en oscuro, no menos que el borde de siempre (--border) y ≥ 1.6:1", () => {
+    piso(oscuro, "--border-card", "--bg", 1.6);
+    expect(contraste(hex(oscuro, "--border-card"), hex(oscuro, "--bg"))).toBeGreaterThanOrEqual(
+      contraste(hex(oscuro, "--border"), hex(oscuro, "--bg")) - 0.005
+    );
+  });
+
+  it("la burbuja redeclara su propio --border-card (no hereda el del tema claro)", () => {
+    const burbuja = css.slice(css.indexOf(".burbuja-in {"), css.indexOf("}", css.indexOf(".burbuja-in {")));
+    expect(burbuja).toMatch(/--border-card:\s*var\(--bubble-in-line\)/);
+  });
+});
+
 describe("tema oscuro: escalera de superficies", () => {
   it("hueco < página < fila bajo el cursor ≈ lo que flota < chip < panel < hover", () => {
     arriba(oscuro, "--bg", "--bg-subtle");

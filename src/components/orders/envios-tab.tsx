@@ -353,11 +353,11 @@ function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarE
   const saldo = saldoDeEnvio(e);
   const direccion = direccionDeEnvio(e);
   return (
-    // Mismo efecto que las tarjetas de la lista de Pedidos (vista-conmutable): sombra y borde al pasar el cursor.
+    // Mismo contrato de estados que las demás tarjetas de lista (`.tarjeta-lista`, globals.css): reposo, hover, selección y foco.
     // Sin `title` nativo en la tarjeta: un tooltip del navegador taparía la barra de selección.
-    <li onClick={(ev) => alClicCuerpo(ev, onElegir)} data-envio={e.id}
-      className={cn("relative flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card transition-[border-color,box-shadow] hover:shadow-sm motion-reduce:transition-none",
-        elegido ? "border-primary bg-brand-tint" : "hover:border-border-strong")}>
+    <li onClick={(ev) => alClicCuerpo(ev, onElegir)} data-envio={e.id} data-seleccionada={elegido || undefined}
+      className="tarjeta-lista relative flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card">
+
       <div className="flex flex-1 flex-col gap-1.5 px-3 py-2.5">
         {/* Fila superior: nombre, Saldo y casilla (≥ 12 px entre cada cosa). */}
         <div className="flex min-h-[30px] items-center gap-3">
