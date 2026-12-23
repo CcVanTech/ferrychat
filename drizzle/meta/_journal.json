@@ -316,6 +316,20 @@
       "when": 1797875915985,
       "tag": "0044_happy_nemesis",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798043025003,
+      "tag": "0045_miembro_organizacion_unico",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798043026603,
+      "tag": "0046_permisos_por_perfiles",
+      "breakpoints": true
     }
   ]
 }

@@ -99,7 +99,10 @@ export const member = pgTable("member", {
     .references(() => user.id, { onDelete: "cascade" }),
   role: text("role").notNull().default("member"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (t) => [
+  // 098: destino de las FK compuestas que impiden cruzar organizaciones.
+  unique("member_org_id_uq").on(t.organizationId, t.id),
+]);
 
 export const invitation = pgTable("invitation", {
   id: text("id").primaryKey(),
@@ -2176,3 +2179,144 @@ export const businessSetting = pgTable("business_setting", {
   printing: jsonb("printing").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/* ============================================================
+ * 098 — Permisos por perfiles. Los predefinidos y el catálogo viven en código
+ * (`src/lib/permisos/`); aquí solo lo que cada negocio decide. Todavía ninguna
+ * ruta lee estas tablas.
+ * ============================================================ */
+
+export const permissionProfile = pgTable(
+  "permission_profile",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    origin: text("origin", { enum: ["personalizado", "migracion"] }).notNull().default("personalizado"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("permission_profile_org_id_uq").on(t.organizationId, t.id),
+    uniqueIndex("permission_profile_org_name_uq").on(t.organizationId, t.name),
+    check("permission_profile_origin_check", sql`${t.origin} IN ('personalizado', 'migracion')`),
+  ],
+);
+
+export const permissionProfileGrant = pgTable(
+  "permission_profile_grant",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    profileId: text("profile_id").notNull(),
+    permissionKey: text("permission_key").notNull(),
+    scope: text("scope").notNull().default("todos"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.profileId, t.permissionKey] }),
+    foreignKey({
+      name: "permission_profile_grant_profile_fk",
+      columns: [t.organizationId, t.profileId],
+      foreignColumns: [permissionProfile.organizationId, permissionProfile.id],
+    }).onDelete("cascade"),
+    // `asignados` y `equipo` no se pueden guardar hasta que existan.
+    check("permission_profile_grant_scope_check", sql`${t.scope} = 'todos'`),
+  ],
+);
+
+/** Perfil de una membresía. Sin fila, o con ambos en null: sin asignar. */
+export const memberProfile = pgTable(
+  "member_profile",
+  {
+    memberId: text("member_id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    systemProfile: text("system_profile"),
+    profileId: text("profile_id"),
+    unassignedReason: text("unassigned_reason"),
+    version: integer("version").notNull().default(1),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "member_profile_member_fk",
+      columns: [t.organizationId, t.memberId],
+      foreignColumns: [member.organizationId, member.id],
+    }).onDelete("cascade"),
+    // Sin cascada: borrar un perfil con personas asignadas se rechaza.
+    foreignKey({
+      name: "member_profile_profile_fk",
+      columns: [t.organizationId, t.profileId],
+      foreignColumns: [permissionProfile.organizationId, permissionProfile.id],
+    }),
+    index("member_profile_org_idx").on(t.organizationId),
+    check("member_profile_one_check", sql`${t.systemProfile} IS NULL OR ${t.profileId} IS NULL`),
+    check(
+      "member_profile_system_check",
+      sql`${t.systemProfile} IS NULL OR ${t.systemProfile} IN ('admin', 'supervisor', 'vendedor', 'bodega')`
+    ),
+  ],
+);
+
+/** Heredar = sin fila. */
+export const memberPermissionException = pgTable(
+  "member_permission_exception",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    memberId: text("member_id").notNull(),
+    permissionKey: text("permission_key").notNull(),
+    effect: text("effect", { enum: ["permitir", "denegar"] }).notNull(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.memberId, t.permissionKey] }),
+    foreignKey({
+      name: "member_permission_exception_member_fk",
+      columns: [t.organizationId, t.memberId],
+      foreignColumns: [member.organizationId, member.id],
+    }).onDelete("cascade"),
+    index("member_permission_exception_org_idx").on(t.organizationId),
+    check("member_permission_exception_effect_check", sql`${t.effect} IN ('permitir', 'denegar')`),
+  ],
+);
+
+export const permissionReview = pgTable("permission_review", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  migratedAt: timestamp("migrated_at").notNull().defaultNow(),
+  confirmedAt: timestamp("confirmed_at"),
+  confirmedByUserId: text("confirmed_by_user_id").references(() => user.id, { onDelete: "set null" }),
+});
+
+/** Solo inserción y sin PII (docs/contratos/permisos/auditoria.md). Los actores y objetivos no llevan FK. */
+export const authorizationAudit = pgTable(
+  "authorization_audit",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    actorType: text("actor_type", { enum: ["sesion", "llave", "oauth", "bot", "sistema"] }).notNull(),
+    actorId: text("actor_id"),
+    action: text("action").notNull(),
+    permissionKey: text("permission_key"),
+    result: text("result", { enum: ["permitido", "denegado"] }).notNull(),
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    before: jsonb("before").$type<Record<string, unknown>>(),
+    after: jsonb("after").$type<Record<string, unknown>>(),
+  },
+  (t) => [
+    index("authorization_audit_org_created_idx").on(t.organizationId, t.createdAt),
+    check("authorization_audit_actor_check", sql`${t.actorType} IN ('sesion', 'llave', 'oauth', 'bot', 'sistema')`),
+    check("authorization_audit_result_check", sql`${t.result} IN ('permitido', 'denegado')`),
+  ],
+);

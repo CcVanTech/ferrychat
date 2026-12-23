@@ -13,3 +13,4 @@ continúa a partir de ellos (0003 en adelante) para no repetir números.
 |---|---|---|
 | [0003](0003-fotos-de-articulo-en-media-asset.md) | Propuesto | Las fotos de artículo viven en `media_asset` y el almacén de medios |
 | [0004](0004-arbol-de-familias.md) | Propuesto | Árbol de familias de inventario y mutaciones por organización |
+| [0005](0005-autorizacion-por-perfiles.md) | Propuesto | Autorización por perfiles propia, con la identidad detrás de un puerto |

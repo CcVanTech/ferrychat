@@ -1,0 +1,58 @@
+# Rama: permisos · Autorización por perfiles (C10)
+
+- Estado: **integración parcial** en `feat/issue-14-tanda-1` (commits `ee54d95`, `63ef39e`, `f32d488` de la tanda 1): motor puro, puerto, diagnóstico, esquema y migraciones `0045`/`0046`; **sin aplicar a ninguna ruta ni tocar accesos activos**. Fecha: 23/12/2026. Responsable: `coder` (subagente de `orchestrator`). Base: `350dd72`; rama origen de solo lectura: `../14-permisos`.
+- Issue #14 · [contrato v1](../contrato-v1.md) C10 · [contrato de permisos](../../permisos/contrato-v1.md), C10-01–12 · [spec 098](../../../../specs/098-permisos-por-perfiles/spec.md) · [ADR 0005](../../../adr/0005-autorizacion-por-perfiles.md) (propuesto).
+- Antes → después: tres roles y comprobaciones dispersas → perfiles, excepciones y un evaluador único en servidor. Alternativa descartada: ampliar los roles del plugin de organización (ver ADR).
+- Diferencias respecto de v1: C10 menciona devoluciones y campañas; sus permisos se añadirán con esas funciones (2.4 y 4.x). «Perfiles editables» se concreta como predefinidos clonables y personalizados editables [propuesto].
+- Alcance excluido en la integración: los cambios activos de rutas/identidad que dependan de D-4, D-5 o D-10 o bloqueen usuarios (ver «Integración en la tanda 1»). Fuera de 2.1: Asignados/Equipo, proveedor de identidad propio, transferencia de propiedad, habilitación del agente (2.2).
+- Decisiones: D-1, D-2 resueltas; D-9 aplicada; D-3–D-8 y D-10 pendientes ([contrato](../../permisos/contrato-v1.md#7-decisiones-antes-del-código)). Una instalación = un negocio.
+- Datos, migración y reversión: [compatibilidad](../../permisos/compatibilidad.md).
+- Entradas, errores, permisos, eventos y consumidores: [matriz](../../permisos/matriz-permisos.md) y [auditoría](../../permisos/auditoria.md).
+
+| Criterio | Dado / cuando / entonces | Prueba y evidencia | Resultado y fecha |
+|---|---|---|---|
+| C10-01–04 | Matriz de permisos / petición directa / deniega o recorta | Unitarias del evaluador; faltan pruebas por ruta | Parcial: solo motor, 23/12 |
+| C10-05–07 | Admin, Vendedor o Supervisor / intentan exceder / 403 | Unitarias del motor y 404 de `/organization/*` | Parcial; último propietario y rutas sin ejecutar |
+| C10-08–09 | Bodega o revocado / lee o escucha / sin datos | E2E de SSE, API v1 y MCP | Sin ejecutar |
+| C10-10–11 | Cambio o actualización / se aplica / auditado e idempotente | Clasificación pura; migración de esquema en Postgres desechable | Parcial; asignación y auditoría sin escribir |
+| C10-12 | Proveedor sustituido / corre la batería / pasa | `permisos-identidad.test.ts` (doble y Better Auth) | Pasa, 23/12 |
+
+## Evidencia 2.1.2–2.1.3 (23/12/2026)
+
+- `pnpm typecheck`, `pnpm lint`, `pnpm build`: sin errores.
+- `pnpm test`: 255 archivos; 2792 pruebas pasan y 6 se omiten (incluye las que requieren base).
+- `PERMISOS_TEST_DATABASE_URL=<postgres aislado migrado>` + `vitest run tests/unit/permisos tests/unit/auth-organizacion`: 67/67, con llave de API y OAuth reales, diagnóstico y aislamiento entre organizaciones sintéticas.
+- Postgres 16 desechable en Docker (eliminado al terminar): migraciones desde cero y repetidas; actualización desde `0044` con datos conserva `member.role` y no crea asignaciones (comprobado antes del seguimiento de QA; el esquema no cambió después).
+
+**Seguimiento de QA:** `rolVigente` ya no lee una sola fila; los roles compuestos o desconocidos no conceden en sesión, API v1, OAuth ni motor; se retiró la elección de organización por antigüedad; `abonos.anular` queda fuera de los personalizados (D-10).
+
+**Cambios de comportamiento en la rama:** `/api/auth/organization/*` responde 404 y no se crean ni borran organizaciones por HTTP; quien solo tenga un rol ilegible pierde el acceso (D-4). **No publicar sin resolver D-4.**
+
+**Sin verificar:** E2E con app viva y mocks, banderas encendidas como en CI, instalaciones reales. No publicar esta rama parcial.
+
+## Cierre
+
+Pendiente.
+
+## Integración en la tanda 1 (2026-12-23)
+
+**Incorporado en `feat/issue-14-tanda-1`:**
+
+- Motor neutro puro: `src/lib/permisos/{catalogo,evaluar,identidad,membresia,perfiles}.ts`.
+- Puerto y adaptador: `src/lib/auth/proveedor.ts` (lectura directa de membresías para no depender de `on-signup`), `src/server/auth/{organizacion-instancia,sesion}.ts` y diagnóstico de solo lectura `src/server/permisos/diagnostico.ts`. Ninguno está cableado a sesión, API v1, OAuth, bot, SSE ni rutas.
+- Esquema y migraciones generadas `0045_miembro_organizacion_unico.sql` y `0046_permisos_por_perfiles.sql`, con sus snapshots y `_journal.json`; tablas vacías. El índice único de `member` se añade en `0045` antes de las FK compuestas que lo usan.
+- Contratos `docs/contratos/permisos/`, ADR 0005 (propuesto) y specs 098.
+- Pruebas incorporadas: `permisos-evaluador`, `permisos-membresia` y `permisos-identidad` (el tramo contra Better Auth/Postgres queda omitido salvo `PERMISOS_TEST_DATABASE_URL`; el tramo de API v1/OAuth y diagnóstico sobre base aún depende de los cambios activos excluidos).
+
+**Dejado fuera a propósito (pendiente, sin aplicar):**
+
+| Archivo de la rama origen | Qué queda pendiente | Motivo |
+|---|---|---|
+| `src/lib/auth/session.ts` | `requireSession` por `sesionDe`/puerto | Cambia resolución activa de sesión; depende de D-4/D-5 |
+| `src/server/auth/on-signup.ts` | `membresiasDeUsuario`, `resolveMembership` con `resolverMembresia`/`organizacionUnica` | Cambia qué membresía vale y puede bloquear roles ilegibles (D-4) / elige la primera con varias organizaciones (D-5) |
+| `src/server/api-v1/acceso.ts` | `rolVigente`/`rolPuede` con `resolverMembresia` y `esRolBase` | Concede/niega accesos existentes; roles compuestos o ilegibles perderían acceso (D-4) |
+| `src/server/bot/auth.ts` | `resolveInstanceOrg` mediante `organizacionUnica.deLaInstancia` | Toca resolución activa del bot; selección de organización (D-5) |
+| `src/lib/auth/index.ts` | Cierre HTTP de `/api/auth/organization/*` y opciones `allowUserToCreateOrganization`/`disableOrganizationDeletion` | Cambia rutas activas de identidad (D-9); se conserva hasta decidir la publicación |
+| `tests/unit/auth-organizacion-cerrada.test.ts`, `tests/unit/permisos-acceso.test.ts` | Pruebas del cierre HTTP y del acceso API v1 | Dependen de los dos cambios activos anteriores; no se alteran reglas para hacerlas pasar |
+
+Las decisiones D-3, D-4, D-5, D-7, D-8 y D-10 siguen abiertas. La Fase 2.1.4–2.1.10 no está iniciada. Mientras tanto los accesos actuales de la aplicación no cambian.
