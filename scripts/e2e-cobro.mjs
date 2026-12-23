@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
@@ -16,7 +16,8 @@ const run = Date.now().toString(36).toUpperCase();
 const pn = `PN-COB-${run}`;
 const nombre = `Cliente Cobro ${run}`;
 const capturas = process.env.CAPTURAS_T2;
-const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+const browser = await lanzarNavegador();
+let fallo = true;
 const sesion = await obtenerSesion({ base, email, password, nombre: "Dueña QA Cobro" });
 
 try {
@@ -315,6 +316,7 @@ try {
   await alerta.getByRole("button", { name: `Registrar abono en ${folio(entregado)}` }).click();
   await page.getByRole("tab", { name: "Cobro", exact: true, selected: true }).waitFor();
   console.log("✓ Contactos › Pedidos: misma alerta que la Bandeja y abre Cobro del folio");
+  fallo = false;
 } finally {
-  await browser.close();
+  await cerrarNavegador(browser, { fallo, nombre: "cobro" });
 }

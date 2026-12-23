@@ -8,12 +8,15 @@
  *   pnpm e2e --list                  # nombres disponibles y alias
  *   pnpm e2e --all [--yes] [--excluir=a,b]   # todos, sin parar al primer fallo
  *   pnpm e2e pedidos --sin-ui        # = E2E_SIN_UI=1 en el entorno del hijo
+ *   pnpm e2e a b c --aislado --paralelo=3   # app y base propias por trabajador
+ *   pnpm e2e corto --ver --paralelo=1       # Chromium con ventana y más despacio
  *
  * Los e2e crean datos de prueba en la base a la que apunte `.env`, por eso
  * `--all` pide confirmación (o `--yes`). Con `--paralelo=N` (>1) la salida de
  * cada guion va a su propio log y al final se imprime una tabla con duración.
  * Los guiones que comparten ajustes globales (ver `GRUPOS_EXCLUSIVOS` en
- * `scripts/lib/e2e-run.mjs`) no corren juntos aunque sobre paralelismo.
+ * `scripts/lib/e2e-run.mjs`) no corren juntos aunque sobre paralelismo; con
+ * `--aislado` cada trabajador tiene su app y su base y los turnos desaparecen.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -23,6 +26,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
@@ -37,9 +41,13 @@ import {
   elegirSiguiente,
   formatearDuracion,
   formatearTabla,
+  gruposEfectivos,
+  repartirGuiones,
   rutaFallidos,
   seleccionarGuiones,
+  trabajadoresPara,
 } from "./lib/e2e-run.mjs";
+import { crearGestorAislado } from "./lib/e2e-aislado.mjs";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(aqui, "..");
@@ -81,7 +89,7 @@ function correr(nombre, args, env) {
   const r = spawnSync(process.execPath, [...flags, archivo, ...args], {
     cwd: raiz,
     stdio: "inherit",
-    env,
+    env: { ...env, E2E_GUION_NOMBRE: nombre },
   });
   if (r.error) {
     console.error(`No se pudo ejecutar ${archivo}: ${r.error.message}`);
@@ -90,7 +98,19 @@ function correr(nombre, args, env) {
   return r.status ?? 1;
 }
 
-function correrEnLog(nombre, args, env, dirLogs) {
+function buscarCaptura(dir, nombre) {
+  if (!dir) return undefined;
+  try {
+    const archivos = readdirSync(dir)
+      .filter((f) => f === `${nombre}.png` || (f.startsWith(`${nombre}-`) && f.endsWith(".png")))
+      .sort();
+    return archivos.length ? path.join(dir, archivos[0]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function correrEnLog(nombre, args, env, dirLogs, gestor = null) {
   return new Promise((resolve) => {
     const archivo = path.join("scripts", `e2e-${nombre}.mjs`);
     const flags = existsSync(path.join(raiz, ".env")) ? ["--env-file=.env"] : [];
@@ -106,15 +126,18 @@ function correrEnLog(nombre, args, env, dirLogs) {
       } catch {
         // ya cerrado
       }
-      resolve({ nombre, codigo, ms: Date.now() - inicio, log });
+      const captura = codigo === 0 ? undefined : buscarCaptura(env.E2E_CAPTURA_FALLO_DIR, nombre);
+      resolve({ nombre, codigo, ms: Date.now() - inicio, log, ...(captura ? { captura } : {}) });
     };
     let hijo;
     try {
       hijo = spawn(process.execPath, [...flags, archivo, ...args], {
         cwd: raiz,
-        env,
+        env: { ...env, E2E_GUION_NOMBRE: nombre },
         stdio: ["ignore", fd, fd],
+        detached: Boolean(gestor),
       });
+      if (gestor) gestor.rastrear(hijo);
     } catch (error) {
       try {
         writeSync(fd, `No se pudo ejecutar ${archivo}: ${error.message}\n`);
@@ -150,11 +173,12 @@ function correrSerie(lista, args, env) {
   return { resultados, totalMs: Date.now() - inicio };
 }
 
-async function correrParalelo(lista, args, env, paralelo, dirLogs) {
+async function correrParalelo(lista, args, env, paralelo, dirLogs, aislado = false) {
   const pendientes = [...lista];
   const enCurso = new Map();
   const resultados = [];
   const inicio = Date.now();
+  const grupos = gruposEfectivos(aislado);
   const lanzar = (nombre) => {
     const promesa = correrEnLog(nombre, args, env, dirLogs).then((r) => {
       enCurso.delete(nombre);
@@ -164,7 +188,7 @@ async function correrParalelo(lista, args, env, paralelo, dirLogs) {
   };
   while (pendientes.length || enCurso.size) {
     while (pendientes.length && enCurso.size < paralelo) {
-      const siguiente = elegirSiguiente(pendientes, enCurso.keys());
+      const siguiente = elegirSiguiente(pendientes, enCurso.keys(), grupos);
       if (!siguiente) break;
       pendientes.splice(pendientes.indexOf(siguiente), 1);
       lanzar(siguiente);
@@ -179,6 +203,20 @@ async function correrParalelo(lista, args, env, paralelo, dirLogs) {
     resultados: lista.map((n) => porNombre.get(n)).filter(Boolean),
     totalMs: Date.now() - inicio,
   };
+}
+
+async function correrCubo(nombres, indice, gestor, args, dirLogs, dirCapturas) {
+  const resultados = [];
+  for (const nombre of nombres) {
+    const envGuion = gestor.envDeTrabajador(indice, {
+      E2E_CAPTURA_FALLO_DIR: dirCapturas,
+      E2E_GUION_NOMBRE: nombre,
+    });
+    const r = await correrEnLog(nombre, args, envGuion, dirLogs, gestor);
+    resultados.push(r);
+    console.log(`${r.codigo === 0 ? "✓" : "✗"} ${r.nombre}  ${formatearDuracion(r.ms)}`);
+  }
+  return resultados;
 }
 
 function preguntar(texto) {
@@ -225,7 +263,7 @@ function guardarFallidos(fallidos, baseActual) {
 }
 
 const Uso =
-  "Uso: pnpm e2e <nombre> [args…] | <nombre> <nombre>… [--paralelo=N] | --fallidos | --list | --all [--yes] [--excluir=a,b] [--sin-ui]";
+  "Uso: pnpm e2e <nombre> [args…] | <nombre> <nombre>… [--paralelo=N] [--aislado] [--ver] | --fallidos | --list | --all [--yes] [--excluir=a,b] [--sin-ui]";
 
 const argv = process.argv.slice(2);
 const analisis = analizarArgumentos(argv, { alias: ALIAS, disponibles });
@@ -260,11 +298,16 @@ if (analisis.desconocido) {
   process.exit(2);
 }
 
-const { todos, fallidos, yes, sinUi, paralelo } = analisis;
+const { todos, fallidos, yes, sinUi, paralelo, aislado, ver } = analisis;
+// `baseUrlDelEntorno` carga `.env` en process.env: se llama ANTES de copiar el
+// entorno para que `--aislado` vea DATABASE_URL y E2E_EMAIL/PASSWORD.
+const baseActual = baseUrlDelEntorno();
 const env = { ...process.env };
 if (sinUi) env.E2E_SIN_UI = "1";
+if (ver) env.E2E_VER = "1";
 const args = analisis.args;
-const baseActual = baseUrlDelEntorno();
+const dirCapturas = mkdtempSync(path.join(os.tmpdir(), "ferrychat-e2e-fallos-"));
+env.E2E_CAPTURA_FALLO_DIR = dirCapturas;
 
 let lista = [];
 if (todos) {
@@ -324,16 +367,72 @@ if (!lista.length) {
 
 // Un solo guion en serie: comportamiento idéntico al de siempre (salida en vivo
 // y código del hijo), pero anotando si falló para `--fallidos`.
-if (!todos && !fallidos && lista.length === 1 && paralelo === 1) {
+if (!todos && !fallidos && lista.length === 1 && paralelo === 1 && !aislado) {
   const nombre = lista[0];
   const codigo = correr(nombre, args, env);
+  if (codigo !== 0) {
+    const captura = buscarCaptura(dirCapturas, nombre);
+    if (captura) console.error(`Captura del fallo: ${captura}`);
+  }
   guardarFallidos(codigo === 0 ? [] : [nombre], baseActual);
   process.exit(codigo);
 }
 
+let gestorAislado = null;
+let limpiando = null;
+const limpiarTodo = () => {
+  if (limpiando) return limpiando;
+  limpiando = (async () => {
+    if (gestorAislado) await gestorAislado.limpiar();
+  })();
+  return limpiando;
+};
+for (const senal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(senal, async () => {
+    console.error(`\n(${senal}) limpiando trabajadores, bases y directorios…`);
+    try {
+      await limpiarTodo();
+    } finally {
+      process.exit(130);
+    }
+  });
+}
+
 let resultados;
 let totalMs;
-if (paralelo > 1) {
+if (aislado) {
+  const dirLogs = mkdtempSync(path.join(os.tmpdir(), "ferrychat-e2e-logs-"));
+  const trabajadores = trabajadoresPara(lista, paralelo, true);
+  console.log(
+    `Ejecutando ${lista.length} guion(es) con --aislado · ${trabajadores} trabajador(es) · logs en ${dirLogs}`
+  );
+  if (ver) console.log("--ver: Chromium con ventana y más despacio (--paralelo=1).");
+  let errorAislado = null;
+  try {
+    gestorAislado = crearGestorAislado({ raiz, envBase: env, cantidad: trabajadores, dirLogs });
+    const inicio = Date.now();
+    await gestorAislado.iniciar();
+    console.log(
+      `Bases aisladas listas (${gestorAislado.bases.join(", ")}); se borran al terminar.`
+    );
+    const cubos = repartirGuiones(lista, trabajadores);
+    const porCubo = await Promise.all(
+      cubos.map((cubo, i) => correrCubo(cubo, i + 1, gestorAislado, args, dirLogs, dirCapturas))
+    );
+    totalMs = Date.now() - inicio;
+    const porNombre = new Map(porCubo.flat().map((r) => [r.nombre, r]));
+    resultados = lista.map((n) => porNombre.get(n)).filter(Boolean);
+  } catch (error) {
+    errorAislado = error;
+  } finally {
+    await limpiarTodo();
+    gestorAislado = null;
+  }
+  if (errorAislado) {
+    console.error(`\n✗ --aislado se detuvo: ${errorAislado?.message ?? errorAislado}`);
+    process.exit(1);
+  }
+} else if (paralelo > 1) {
   const dirLogs = mkdtempSync(path.join(os.tmpdir(), "ferrychat-e2e-logs-"));
   console.log(`Ejecutando ${lista.length} guion(es) con --paralelo=${paralelo} · logs en ${dirLogs}`);
   if (lista.length > 1) {
@@ -347,4 +446,11 @@ if (paralelo > 1) {
 console.log(formatearTabla(resultados, { totalMs }));
 const fallidosAhora = resultados.filter((r) => r.codigo !== 0).map((r) => r.nombre);
 guardarFallidos(fallidosAhora, baseActual);
+if (!fallidosAhora.length) {
+  try {
+    rmSync(dirCapturas, { recursive: true, force: true });
+  } catch {
+    // queda en temporal; nada en el repositorio
+  }
+}
 process.exit(fallidosAhora.length ? 1 : 0);

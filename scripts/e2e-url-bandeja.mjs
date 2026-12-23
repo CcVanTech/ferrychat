@@ -10,7 +10,7 @@
  * `E2E_PEDIDOS_APAGADO=1` comprueba solo que, sin `PEDIDOS`, el hash se ignora
  * (contra una instancia arrancada sin la bandera, sobre la misma base).
  */
-import { chromium } from "playwright";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
@@ -42,7 +42,7 @@ async function hasta(cond, ms = 15000) {
   }
 }
 
-const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+const browser = await lanzarNavegador();
 const headers = { origin: BASE };
 let cookieSesion;
 try {
@@ -304,7 +304,7 @@ try {
   failures++;
   console.error(error);
 } finally {
-  await browser.close();
+  await cerrarNavegador(browser, { fallo: failures > 0, nombre: "url-bandeja" });
 }
 console.log(`\n${checks - failures}/${checks} comprobaciones`);
 process.exit(failures ? 1 : 0);

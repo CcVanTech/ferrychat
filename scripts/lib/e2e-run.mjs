@@ -35,6 +35,86 @@ export const GRUPOS_EXCLUSIVOS = {
   whatsapp: ["cobro", "entrega", "envios", "pedidos", "seguimiento-cobro", "url-bandeja"],
 };
 
+/** Máximo de trabajadores aislados (cada uno con su app y su base). */
+export const MAX_TRABAJADORES = 3;
+
+/** Prefijo obligatorio de toda base creada por `--aislado`. */
+export const PREFIJO_BASE_AISLADA = "ferry_e2e_w_";
+
+const HOSTS_LOCALES = ["localhost", "127.0.0.1", "[::1]"];
+
+function validarSufijo(sufijo) {
+  const s = String(sufijo ?? "");
+  if (!/^[a-z0-9]{1,20}$/.test(s)) {
+    throw new Error(`Sufijo de base aislada inválido: «${s}» (solo a-z y 0-9, hasta 20).`);
+  }
+  return s;
+}
+
+/** ¿La URL de Postgres apunta a este equipo? `--aislado` no toca bases remotas. */
+export function esUrlPostgresLocal(url) {
+  try {
+    const u = new URL(String(url));
+    if (u.protocol !== "postgres:" && u.protocol !== "postgresql:") return false;
+    return HOSTS_LOCALES.includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Nombre permitido: solo el prefijo de las bases aisladas y caracteres seguros. */
+export function esNombreBasePermitida(nombre) {
+  const n = String(nombre ?? "");
+  return n.length <= 63 && /^ferry_e2e_w_[a-z0-9]+(?:_[a-z0-9]+)*$/.test(n);
+}
+
+export function nombreBasePlantilla(sufijo) {
+  return `${PREFIJO_BASE_AISLADA}${validarSufijo(sufijo)}_t`;
+}
+
+export function nombreBaseTrabajador(sufijo, indice) {
+  const i = Number(indice);
+  if (!Number.isInteger(i) || i < 1) throw new Error(`Índice de trabajador inválido: ${indice}`);
+  return `${PREFIJO_BASE_AISLADA}${validarSufijo(sufijo)}_${i}`;
+}
+
+/** Misma URL de Postgres (servidor, credenciales y query) pero con otra base permitida. */
+export function urlConBaseDeDatos(url, nombre) {
+  if (!esNombreBasePermitida(nombre)) throw new Error(`Nombre de base no permitido: «${nombre}»`);
+  const u = new URL(String(url));
+  u.pathname = `/${nombre}`;
+  return u.toString();
+}
+
+/** URL de la base de mantenimiento (`postgres`) del mismo servidor. */
+export function urlDeMantenimiento(url) {
+  const u = new URL(String(url));
+  u.pathname = "/postgres";
+  return u.toString();
+}
+
+/** Reparte los guiones en rueda entre N trabajadores (N <= MAX_TRABAJADORES). */
+export function repartirGuiones(lista, trabajadores) {
+  const n = Number(trabajadores);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_TRABAJADORES) {
+    throw new Error(`Número de trabajadores inválido: ${trabajadores} (1..${MAX_TRABAJADORES}).`);
+  }
+  const cubos = Array.from({ length: n }, () => []);
+  lista.forEach((nombre, i) => cubos[i % n].push(nombre));
+  return cubos;
+}
+
+/** Con `--aislado` cada guion tiene base propia: no hay grupos exclusivos. */
+export function gruposEfectivos(aislado, grupos = GRUPOS_EXCLUSIVOS) {
+  return aislado ? {} : grupos;
+}
+
+/** Cuántos trabajadores se usan para una lista y un `--paralelo`. */
+export function trabajadoresPara(lista, paralelo, aislado) {
+  const n = Math.min(Math.max(1, Number(paralelo) || 1), Math.max(1, lista.length));
+  return aislado ? Math.min(n, MAX_TRABAJADORES) : n;
+}
+
 /**
  * @param {string} nombre
  * @param {Record<string, string>} [alias]
@@ -74,6 +154,8 @@ function parsearParalelo(texto, resultado) {
  * @property {boolean} yes
  * @property {boolean} sinUi
  * @property {boolean} fallidos
+ * @property {boolean} aislado
+ * @property {boolean} ver
  * @property {number} paralelo
  * @property {string[]} excluir
  * @property {string[]} nombres
@@ -102,6 +184,8 @@ export function analizarArgumentos(argv = [], { alias = ALIAS_DEFECTO, disponibl
     yes: false,
     sinUi: false,
     fallidos: false,
+    aislado: false,
+    ver: false,
     paralelo: 1,
     excluir: [],
     nombres: [],
@@ -118,6 +202,8 @@ export function analizarArgumentos(argv = [], { alias = ALIAS_DEFECTO, disponibl
     else if (a === "--yes") resultado.yes = true;
     else if (a === "--sin-ui") resultado.sinUi = true;
     else if (a === "--fallidos") resultado.fallidos = true;
+    else if (a === "--aislado") resultado.aislado = true;
+    else if (a === "--ver") resultado.ver = true;
     else if (a.startsWith("--excluir=")) {
       resultado.excluir.push(...dividirLista(a.slice("--excluir=".length)));
     } else if (a === "--paralelo") {
@@ -149,6 +235,14 @@ export function analizarArgumentos(argv = [], { alias = ALIAS_DEFECTO, disponibl
   }
   if (resultado.fallidos && resultado.nombres.length > 0) {
     resultado.errores.push("--fallidos no se combina con nombres explícitos.");
+  }
+  if (resultado.ver && resultado.paralelo !== 1) {
+    resultado.errores.push("--ver solo se usa con --paralelo=1.");
+  }
+  if (resultado.aislado && resultado.paralelo > MAX_TRABAJADORES) {
+    resultado.errores.push(
+      `--aislado admite como máximo ${MAX_TRABAJADORES} trabajadores (recibí --paralelo=${resultado.paralelo}).`
+    );
   }
   return resultado;
 }
@@ -243,7 +337,7 @@ export function formatearDuracion(ms) {
  * Tabla final con ✓/✗, duración por guion, código si falló y log si lo hay.
  * Conserva la línea «N/M en verde».
  *
- * @param {{ nombre: string, codigo: number, ms: number, log?: string }[]} [resultados]
+ * @param {{ nombre: string, codigo: number, ms: number, log?: string, captura?: string }[]} [resultados]
  * @param {{ totalMs?: number }} [opciones]
  * @returns {string}
  */
@@ -254,8 +348,9 @@ export function formatearTabla(resultados = [], { totalMs } = {}) {
     const marca = r.codigo === 0 ? "✓" : "✗";
     const estado = r.codigo === 0 ? "" : `  (código ${r.codigo})`;
     const log = r.log ? `  log: ${r.log}` : "";
+    const captura = r.captura ? `  captura: ${r.captura}` : "";
     lineas.push(
-      `${marca} ${String(r.nombre).padEnd(ancho)}  ${formatearDuracion(r.ms).padStart(8)}${estado}${log}`
+      `${marca} ${String(r.nombre).padEnd(ancho)}  ${formatearDuracion(r.ms).padStart(8)}${estado}${log}${captura}`
     );
   }
   const fallidos = resultados.filter((r) => r.codigo !== 0).length;

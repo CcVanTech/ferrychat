@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const base = process.env.APP_BASE_URL;
@@ -22,7 +22,8 @@ const email = process.env.E2E_EMAIL ?? "familias-iconos-qa@ferrychat.test";
 const password = process.env.E2E_PASSWORD ?? "familias-iconos-qa-local-096";
 const capturas = process.env.CAPTURAS_DIR;
 if (capturas) await mkdir(capturas, { recursive: true });
-const browser = await chromium.launch();
+const browser = await lanzarNavegador();
+let fallo = true;
 const sufijo = Date.now().toString(36);
 const nombres = ["Herramientas", "Eléctricas", "Taladros", "Percusión", "Accesorios"].map((n) => `${n} ${sufijo}`);
 const ruta = nombres.join(" › ");
@@ -218,6 +219,7 @@ try {
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "Sin desborde al final");
   assert.deepEqual(errores, []);
   console.log("✓ Quitar ícono: null tras recargar, fallback en árbol y selector, nombre accesible intacto y sin errores JS");
+  fallo = false;
 } finally {
-  await browser.close();
+  await cerrarNavegador(browser, { fallo, nombre: "familias-iconos" });
 }

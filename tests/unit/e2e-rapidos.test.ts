@@ -16,14 +16,25 @@ import {
 import {
   ALIAS_DEFECTO,
   GRUPOS_EXCLUSIVOS,
+  MAX_TRABAJADORES,
   analizarArgumentos,
   elegirSiguiente,
+  esNombreBasePermitida,
+  esUrlPostgresLocal,
   formatearDuracion,
   formatearTabla,
   grupoExclusivo,
+  gruposEfectivos,
+  nombreBasePlantilla,
+  nombreBaseTrabajador,
   puedenCorrerJuntos,
+  repartirGuiones,
   seleccionarGuiones,
+  trabajadoresPara,
+  urlConBaseDeDatos,
+  urlDeMantenimiento,
 } from "../../scripts/lib/e2e-run.mjs";
+import { opcionesNavegador } from "../../scripts/aux-navegador.mjs";
 
 const DISPONIBLES = [
   "cobro",
@@ -355,6 +366,92 @@ describe("ejecutor E2E (scripts/lib/e2e-run.mjs)", () => {
     // Un iterador de un solo uso no debe agotarse entre candidatos.
     const enCurso = new Map([["pedidos", 1]]).keys();
     expect(elegirSiguiente(["envios", "entrega", "cobro"], enCurso, GRUPOS_EXCLUSIVOS)).toBeNull();
+  });
+
+  it("analiza --aislado y --ver con sus reglas", () => {
+    const r = analizarArgumentos(["familias", "cobro", "--aislado", "--paralelo=3"], {
+      disponibles: DISPONIBLES,
+    });
+    expect(r.errores).toEqual([]);
+    expect(r.aislado).toBe(true);
+    expect(r.ver).toBe(false);
+    expect(r.paralelo).toBe(3);
+    const ver = analizarArgumentos(["familias", "--ver", "--paralelo=1"], { disponibles: DISPONIBLES });
+    expect(ver.errores).toEqual([]);
+    expect(ver.ver).toBe(true);
+    expect(
+      analizarArgumentos(["familias", "--ver", "--paralelo=2"], { disponibles: DISPONIBLES }).errores.join(" ")
+    ).toMatch(/--ver solo se usa con --paralelo=1/);
+    expect(
+      analizarArgumentos(["--aislado", "--paralelo=4", "familias"], { disponibles: DISPONIBLES }).errores.join(" ")
+    ).toMatch(new RegExp(`máximo ${MAX_TRABAJADORES} trabajadores`));
+  });
+
+  it("solo admite bases Postgres locales con el prefijo ferry_e2e_w y nombres seguros", () => {
+    expect(esUrlPostgresLocal("postgresql://u:p@127.0.0.1:55439/ferry_e2e_rapidos")).toBe(true);
+    expect(esUrlPostgresLocal("postgres://u:p@localhost:5432/x")).toBe(true);
+    expect(esUrlPostgresLocal("postgresql://u:p@db.ejemplo.com:5432/x")).toBe(false);
+    expect(esUrlPostgresLocal("mysql://u:p@localhost:3306/x")).toBe(false);
+    expect(esUrlPostgresLocal("no-es-url")).toBe(false);
+
+    expect(nombreBasePlantilla("abc123")).toBe("ferry_e2e_w_abc123_t");
+    expect(nombreBaseTrabajador("abc123", 1)).toBe("ferry_e2e_w_abc123_1");
+    expect(nombreBaseTrabajador("abc123", 3)).toBe("ferry_e2e_w_abc123_3");
+    expect(() => nombreBasePlantilla("MAYUS")).toThrow(/Sufijo/);
+    expect(() => nombreBaseTrabajador("abc123", 0)).toThrow(/Índice/);
+
+    expect(esNombreBasePermitida("ferry_e2e_w_abc123_t")).toBe(true);
+    expect(esNombreBasePermitida("ferry_e2e_w_abc_1")).toBe(true);
+    expect(esNombreBasePermitida("ferry_e2e_w_")).toBe(false);
+    expect(esNombreBasePermitida("ferry_e2e_rapidos")).toBe(false);
+    expect(esNombreBasePermitida("postgres")).toBe(false);
+    expect(esNombreBasePermitida("template0")).toBe(false);
+    expect(esNombreBasePermitida("ferry_e2e_w_x; drop database y")).toBe(false);
+    expect(esNombreBasePermitida("ferry_e2e_w_" + "a".repeat(60))).toBe(false);
+
+    expect(urlConBaseDeDatos("postgresql://u:p@127.0.0.1:55914/ferry_e2e_rapidos?sslmode=disable", "ferry_e2e_w_z_1")).toBe(
+      "postgresql://u:p@127.0.0.1:55914/ferry_e2e_w_z_1?sslmode=disable"
+    );
+    expect(() => urlConBaseDeDatos("postgresql://u:p@127.0.0.1:55914/x", "otra_base")).toThrow(/no permitido/);
+    expect(urlDeMantenimiento("postgresql://u:p@127.0.0.1:55914/ferry_e2e_rapidos")).toBe(
+      "postgresql://u:p@127.0.0.1:55914/postgres"
+    );
+  });
+
+  it("reparte guiones entre trabajadores (máximo 3) y con --aislado quita los turnos", () => {
+    const lista = [...DISPONIBLES];
+    expect(repartirGuiones(lista, 1)).toEqual([lista]);
+    const tres = repartirGuiones(lista, 3);
+    expect(tres).toHaveLength(3);
+    expect(tres.flat().sort()).toEqual([...lista].sort());
+    expect(tres.map((c) => c.length)).toEqual([3, 3, 3]);
+    expect(repartirGuiones(["a", "b", "c", "d"], 3)).toEqual([["a", "d"], ["b"], ["c"]]);
+    expect(() => repartirGuiones(lista, 0)).toThrow(/inválido/);
+    expect(() => repartirGuiones(lista, 4)).toThrow(/inválido/);
+
+    expect(trabajadoresPara(lista, 3, true)).toBe(3);
+    expect(trabajadoresPara(lista, 9, true)).toBe(3);
+    expect(trabajadoresPara(["a"], 2, true)).toBe(1);
+    expect(trabajadoresPara(lista, 2, false)).toBe(2);
+
+    expect(puedenCorrerJuntos("pedidos", "envios")).toBe(false);
+    expect(puedenCorrerJuntos("pedidos", "envios", gruposEfectivos(true))).toBe(true);
+    expect(gruposEfectivos(true)).toEqual({});
+  });
+
+  it("el modo --ver abre con ventana y slowMo solo cuando está activo", () => {
+    expect(opcionesNavegador({ ver: false })).toEqual({});
+    expect(opcionesNavegador({ ver: true, slowMo: undefined })).toEqual({ headless: false, slowMo: 120 });
+    expect(opcionesNavegador({ ver: true, slowMo: "250" })).toEqual({ headless: false, slowMo: 250 });
+    expect(opcionesNavegador({ ver: true, slowMo: "x" })).toEqual({ headless: false, slowMo: 120 });
+  });
+
+  it("la tabla incluye la ruta de captura cuando la hay", () => {
+    const tabla = formatearTabla(
+      [{ nombre: "cobro", codigo: 1, ms: 5000, log: "/tmp/cobro.log", captura: "/tmp/fallos/cobro.png" }],
+      { totalMs: 5000 }
+    );
+    expect(tabla).toMatch(/log: \/tmp\/cobro\.log\s+captura: \/tmp\/fallos\/cobro\.png/);
   });
 
   it("formatea duraciones y la tabla final con ✓/✗, código y log", () => {

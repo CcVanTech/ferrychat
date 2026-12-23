@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium } from "playwright";
 import postgres from "postgres";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
@@ -21,7 +21,8 @@ const run = Date.now().toString(36).toUpperCase();
 const pn = `PN-SEG-${run}`;
 const nombre = `Cliente Seguimiento ${run}`;
 const capturas = process.env.CAPTURAS_095;
-const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+const browser = await lanzarNavegador();
+let fallo = true;
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 const sesion = await obtenerSesion({ base, email, password, nombre: "Dueña QA Seguimiento" });
 
@@ -282,7 +283,8 @@ try {
     await page.screenshot({ path: join(capturas, "seguimiento-cobro.png"), animations: "disabled" });
   }
   console.log("E2E 095 en verde");
+  fallo = false;
 } finally {
   await sql.end({ timeout: 2 }).catch(() => {});
-  await browser.close();
+  await cerrarNavegador(browser, { fallo, nombre: "seguimiento-cobro" });
 }

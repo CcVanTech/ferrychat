@@ -37,7 +37,7 @@
  * (el wa-mock intercepta la Graph API).
  */
 import { createHmac } from "node:crypto";
-import { chromium } from "playwright";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import {
   abrirCatalogo, aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas, recorridoCajones,
 } from "./aux-pedidos-cajones.mjs";
@@ -166,15 +166,7 @@ let browser = null;
  * instalar si tampoco hay Chrome.
  */
 async function abrirNavegador() {
-  try {
-    return await chromium.launch();
-  } catch (error) {
-    try {
-      return await chromium.launch({ channel: "chrome" });
-    } catch {
-      throw error;
-    }
-  }
+  return await lanzarNavegador();
 }
 
 async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
@@ -1533,7 +1525,7 @@ try {
   failures++;
   console.error("\n✗ El arnés se detuvo:", error);
 } finally {
-  await browser?.close().catch(() => {});
+  await cerrarNavegador(browser, { fallo: failures > 0, nombre: "pedidos" });
 }
 
 console.log(`\n${checks - failures}/${checks} checks OK${failures ? ` · ${failures} FALLARON` : ""}`);

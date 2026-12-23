@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const base = process.env.APP_BASE_URL;
@@ -17,7 +17,8 @@ const email = process.env.E2E_EMAIL ?? "familias-qa@ferrychat.test";
 const password = process.env.E2E_PASSWORD ?? "familias-qa-local-093";
 const capturas = process.env.CAPTURAS_DIR;
 if (capturas) await mkdir(capturas, { recursive: true });
-const browser = await chromium.launch();
+const browser = await lanzarNavegador();
+let fallo = true;
 const sufijo = Date.now().toString(36);
 const nombres = ["Herramientas", "Eléctricas", "Taladros", "Percusión", "Accesorios"].map((n) => `${n} ${sufijo}`);
 const destino = `Destino ${sufijo}`;
@@ -151,6 +152,7 @@ try {
   assert.equal(fin.familyId, fs.find((f) => f.name === destino).id);
   assert.deepEqual(errores, []);
   console.log("✓ Destino obligatorio fuera de rama, reasignación visible, stock íntegro y sin errores JS");
+  fallo = false;
 } finally {
-  await browser.close();
+  await cerrarNavegador(browser, { fallo, nombre: "familias" });
 }

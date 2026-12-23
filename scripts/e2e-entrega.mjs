@@ -11,7 +11,7 @@
  * si algún check falla. Todo lo que crea lleva el sufijo de la corrida y nada
  * llega a WhatsApp real (el wa-mock intercepta la Graph API).
  */
-import { chromium } from "playwright";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { abrirCatalogo, cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
@@ -264,11 +264,12 @@ async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId, ent
   console.log("\n== Smoke de UI ==");
   let browser;
   try {
-    try { browser = await chromium.launch(); } catch { browser = await chromium.launch({ channel: "chrome" }); }
+    browser = await lanzarNavegador();
   } catch (error) {
     console.log(`  (se omite el smoke de UI: no hay navegador — ${String(error).slice(0, 120)})`);
     return;
   }
+  let fallo = true;
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     storageState: estadoDesdeCookie(BASE, cookie),
@@ -356,10 +357,11 @@ async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId, ent
       !!aplicado && aplicado.deliveryAddressId === vivaId, JSON.stringify(aplicado));
 
     await probarEntregaYFiltro(page, { contactId, entregadoId, nuevos });
+    fallo = false;
   } catch (error) {
     ok("UI: el recorrido de entrega se completa", false, error instanceof Error ? error.message : error);
   } finally {
-    await browser.close();
+    await cerrarNavegador(browser, { fallo: fallo || failures > 0, nombre: "entrega" });
   }
 }
 

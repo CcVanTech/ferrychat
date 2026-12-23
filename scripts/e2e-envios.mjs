@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium } from "playwright";
 import postgres from "postgres";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
@@ -22,7 +22,8 @@ const pn = `PN-ENV-${run}`;
 const capturas = process.env.CAPTURAS_T3;
 if (capturas) await mkdir(capturas, { recursive: true });
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
-const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+const browser = await lanzarNavegador();
+let fallo = true;
 const folio = (x) => `PED-${x.slice(x.indexOf("_") + 1).toUpperCase()}`;
 const contarPaginas = (pdf) => (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
 const datosPrivados = /INTERNA-QA|cobrar al entregar|USD\s*23[.,]45/i;
@@ -1470,7 +1471,8 @@ try {
   await api("PATCH", "/api/orders/shipments", { orderIds: [a2], shipmentState: "en_camino" }, 409);
 
   console.log("✓ envios");
+  fallo = false;
 } finally {
   await sql.end({ timeout: 2 }).catch(() => {});
-  await browser.close();
+  await cerrarNavegador(browser, { fallo, nombre: "envios" });
 }

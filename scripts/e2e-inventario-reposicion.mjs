@@ -5,7 +5,7 @@
  * Solo una instancia de pruebas local con PEDIDOS=on. Crea un artículo de prueba.
  */
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const base = new URL(process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3104");
@@ -18,7 +18,8 @@ const sesion = await obtenerSesion({
   crear: false,
 });
 
-const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+const browser = await lanzarNavegador();
+let fallo = true;
 try {
   const ctx = await browser.newContext({
     baseURL: base.origin,
@@ -164,6 +165,7 @@ try {
   await ficha.getByRole("tab", { name: "Historial" }).click();
   await ficha.getByRole("cell", { name: "Llegada por reposición (2028-03-02)", exact: true }).waitFor();
   console.log("✓ Llegada: cantidad inválida rechazada; después, stock +2, un movimiento y fecha visible en ficha");
+  fallo = false;
 } finally {
-  await browser.close();
+  await cerrarNavegador(browser, { fallo, nombre: "inventario-reposicion" });
 }
