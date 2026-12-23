@@ -19,7 +19,7 @@ export const ESTADOS_DE_DESPACHO = ["confirmado", "preparando"] as const;
 export type EstadoDeEnvio = (typeof ESTADOS_DE_ENVIO)[number];
 
 export const ETIQUETA_DE_ENVIO: Record<EstadoDeEnvio, string> = {
-  pendiente: "Pendiente",
+  pendiente: "Por enviar",
   en_camino: "En camino",
 };
 

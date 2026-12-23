@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Store, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,8 @@ import {
 import { quitarSeleccionados, restaurarQuitados, textoQuitado, type RenglonQuitado } from "@/lib/pedidos-renglones";
 import { AREA_44, ControlTipoEntrega, EncabezadoSeccion, leerError, type ArticuloPedidoDto } from "./panel-pedidos-partes";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
+import { alEscape } from "@/components/lista/barra-de-lote";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { CatalogoPedido, EnlaceInventario } from "./catalogo-articulos";
 import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
 import { useDireccionesContacto } from "./use-direcciones-contacto";
@@ -52,7 +54,9 @@ export function PanelPedidosNuevo({
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
   const [quitado, setQuitado] = useState<{ clave: string; texto: string; registros: RenglonQuitado<Renglon>[] } | null>(null);
   const [vista, setVista] = useVistaCajon();
-  const { sel, alternar, limpiar } = useSeleccionRenglones(lineas.map((l) => l.inventoryItemId));
+  const { sel, alternar, limpiar, cancelar } = useSeleccionRenglones(lineas.map((l) => l.inventoryItemId));
+  const formulario = useRef<HTMLFormElement>(null);
+  useEscapeSinFoco(sel.size > 0, limpiar, formulario);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
 
@@ -205,7 +209,14 @@ export function PanelPedidosNuevo({
 
   return (
     <>
-    <form onSubmit={crear} className="flex min-h-0 flex-1 flex-col">
+    <form ref={formulario} onSubmit={crear} className="flex min-h-0 flex-1 flex-col"
+      // El primer Escape limpia la selección y no llega al cajón. `Immediate`: React escucha en `document`, igual que
+      // el cajón, y `stopPropagation` no frena a un vecino del mismo nodo.
+      onKeyDown={(ev) => {
+        // Desde la barra, que desaparece, el foco pasa antes a la casilla.
+        const salir = (ev.target as Element).closest("[data-barra-seleccion]") ? cancelar : limpiar;
+        if (alEscape(ev, sel.size, salir)) ev.nativeEvent.stopImmediatePropagation();
+      }}>
       <div className="flex shrink-0 items-center gap-1 border-b px-2 py-2">
         <Tooltip texto="Volver a la lista de pedidos" alinear="inicio">
           {(d) => (
@@ -253,7 +264,7 @@ export function PanelPedidosNuevo({
           <Textarea rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
         </label>
       </div>
-      <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} deshabilitado={guardando} />
+      <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} onCancelar={cancelar} deshabilitado={guardando} />
       <div
         role="region"
         aria-label="Total y acción del pedido"

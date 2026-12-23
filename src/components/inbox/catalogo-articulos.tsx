@@ -64,7 +64,7 @@ const vistaDe = (a: ArticuloCatalogo): ArticuloVista => ({
 });
 
 /**
- * Una pieza del catálogo: tarjeta (con foto, borde de 2 px) o fila de Lista. Aquí la casilla agrega/quita
+ * Una pieza del catálogo: tarjeta (con foto) o fila de Lista. Aquí la casilla agrega/quita
  * (nombre «Agregar X»), tocar una tarjeta fuera del pedido agrega 1 y el stepper llega a 0 para quitar.
  */
 function ArticuloDelCatalogo({ articulo, cantidad, dinero, onCantidad, abierta, onEditor, tarjeta }: {
@@ -76,12 +76,12 @@ function ArticuloDelCatalogo({ articulo, cantidad, dinero, onCantidad, abierta, 
   const comunes = {
     articulo: vistaDe(articulo), cantidad, sinStock,
     precio: <span className="whitespace-nowrap text-[13px] font-bold tabular-nums">{precioDe(articulo, dinero)}</span>,
-    casilla: { etiqueta: `Agregar ${articulo.name}`, marcada: enPedido, onAlternar: () => onCantidad(enPedido ? 0 : 1) },
+    casilla: { etiqueta: `Agregar ${articulo.name}`, marcada: enPedido, visible: enPedido, onAlternar: () => onCantidad(enPedido ? 0 : 1) },
     cantidadProps: { min: 0, max: Math.max(topeDeStock(articulo.stock), 1), onCantidad },
     prefijoSr: enPedido ? "En el pedido: " : undefined,
   };
   return tarjeta
-    ? <TarjetaCatalogo {...comunes} conStepper={enPedido} estiloMarcada="borde" onTocar={enPedido ? undefined : () => onCantidad(1)} />
+    ? <TarjetaCatalogo {...comunes} conStepper={enPedido} onTocar={enPedido ? undefined : () => onCantidad(1)} />
     : <FilaCatalogo {...comunes} abierta={abierta} onEditor={onEditor} />;
 }
 

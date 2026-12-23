@@ -29,7 +29,7 @@ export function MenuTabla({
 }: {
   esTabla: boolean;
   esLista?: boolean;
-  /** La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla. */
+  /** La selección múltiple vale en Tabla y Tarjetas (un solo interruptor); en Lista no hay dónde poner la casilla. */
   permiteSeleccion?: boolean;
   /** La selección múltiple solo trae acciones de administrador: sin serlo, no se ofrece. */
   puedeAdministrar: boolean;

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AUDIENCIAS_INICIALES, CAMPANA_INICIAL, CONTACTOS } from "@/lib/campanas/datos-ficticios";
 import { coincideContacto, desmarcarVisibles, marcarVisibles } from "@/lib/campanas/marcas";
@@ -40,10 +40,17 @@ describe("Campañas — búsqueda y marcas transitorias", () => {
   });
 });
 
-describe("Campañas — un solo punto de adaptación de la esquina derecha", () => {
-  it("solo seleccion-en-tarjeta usa SeleccionDeTarjeta, a la derecha", () => {
-    expect(fuente("seleccion-en-tarjeta")).toContain("absolute right-0.5 top-0.5");
-    for (const otro of ["tarjeta-contacto", "editor-campana", "audiencias"]) expect(fuente(otro)).not.toContain("SeleccionDeTarjeta");
+describe("Campañas — usa los componentes comunes de selección derecha", () => {
+  it("ya no hay adaptador provisional: casilla y clic salen de los comunes", () => {
+    expect(existsSync("src/components/campanas/seleccion-en-tarjeta.tsx")).toBe(false);
+    expect(fuente("tarjeta-contacto")).toContain('from "@/components/ui/casilla"');
+    expect(fuente("tarjeta-contacto")).toContain("<SeleccionEnEsquina");
+    expect(fuente("tarjeta-contacto")).toContain('from "@/components/lista/clic-cuerpo"');
+    expect(fuente("tarjeta-contacto")).not.toContain("SeleccionDeTarjeta");
+    for (const archivo of ["editor-campana", "audiencias"]) {
+      expect(fuente(archivo)).toContain('from "@/components/lista/use-escape-sin-foco"');
+      expect(fuente(archivo)).not.toContain("seleccion-en-tarjeta");
+    }
   });
 
   it("marcar no escribe la campaña ni los miembros", () => {
@@ -52,8 +59,12 @@ describe("Campañas — un solo punto de adaptación de la esquina derecha", () 
   });
 
   it("Escape respeta diálogos, campos y menús", () => {
-    const adaptador = fuente("seleccion-en-tarjeta");
-    expect(adaptador).toContain('[aria-modal="true"]');
-    expect(adaptador).toContain("input:not([type=checkbox]), select, textarea, [role=menu]");
+    const comun = readFileSync("src/components/lista/use-escape-sin-foco.ts", "utf8");
+    expect(comun).toContain('[aria-modal="true"]');
+    for (const archivo of ["editor-campana", "audiencias"]) {
+      const code = fuente(archivo);
+      expect(code).toContain('[aria-modal="true"]');
+      expect(code).toContain('input:not([type="checkbox"]), select, textarea, [role="menu"]');
+    }
   });
 });

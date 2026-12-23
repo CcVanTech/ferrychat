@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, LayoutGrid, Printer, Table2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CasillaSeleccion, SeleccionDeTarjeta } from "@/components/ui/casilla";
+import { CasillaSeleccion, CLASE_ESQUINA, SeleccionEnEsquina } from "@/components/ui/casilla";
+import { CLASE_RANURA_ESQUINA } from "@/components/ui/boton-puntos";
+import { alClicCuerpo } from "@/components/lista/clic-cuerpo";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { AnuncioDeSeleccion, BarraDeLote, CasillaMaestra, alEscape } from "@/components/lista/barra-de-lote";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -139,6 +142,9 @@ export function EnviosTab({ onAbrir, version }: {
   }, [n]);
 
   const cancelarSeleccion = () => setSeleccion(new Set());
+  const raiz = useRef<HTMLDivElement>(null);
+  // Con «Más acciones» abierto, el primer Escape solo lo cierra.
+  useEscapeSinFoco(n > 0, () => { if (masAbierto) setMasAbierto(false); else cancelarSeleccion(); }, raiz);
   function alMaestra(accion: ReturnType<typeof alPulsarMaestra>) {
     setSeleccion(accion === "quitar" ? new Set() : new Set(ids));
   }
@@ -188,13 +194,13 @@ export function EnviosTab({ onAbrir, version }: {
     router.push(hrefEtiquetas);
   }
   const marcarEnCamino = (id: string, estado: EstadoDeEnvio) => void cambiar([id], { shipmentState: estado },
-    estado === "en_camino" ? "Pedido marcado En camino." : "Pedido vuelto a Pendiente.");
+    estado === "en_camino" ? "Pedido marcado En camino." : "Pedido vuelto a Por enviar.");
 
   if (!cargado && !error) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
 
   // La raíz es la ÚNICA medida de la pestaña (`.envios-raiz`, container query): conmutador, tabla y tarjetas se deciden con ella.
   return (
-    <div className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref={raiz} className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col">
       {/* La barra tiene su propio espacio (fuera del desplazamiento): al desplazar la lista nunca cubre el foco.
           Con ≥ 1 seleccionado la barra de lote SUSTITUYE a la de herramientas en su mismo sitio y alto (ranura `reemplazo`):
           con 0 no hay hueco reservado y al seleccionar nada se desplaza. */}
@@ -263,8 +269,8 @@ export function EnviosTab({ onAbrir, version }: {
                     <Truck className="h-4 w-4" aria-hidden /> Marcar En camino
                   </Button>
                   <Button size="sm" variant="outline" className="min-h-11" disabled={ocupado}
-                    onClick={() => void cambiar(elegidos, { shipmentState: "pendiente" }, `${plural(n)} vuelto${n === 1 ? "" : "s"} a Pendiente.`)}>
-                    Volver a Pendiente
+                    onClick={() => void cambiar(elegidos, { shipmentState: "pendiente" }, `${plural(n)} vuelto${n === 1 ? "" : "s"} a Por enviar.`)}>
+                    Volver a Por enviar
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
@@ -308,7 +314,7 @@ export function EnviosTab({ onAbrir, version }: {
               </h2>
               <ul className="envios-grupo">
                 {grupo.pedidos.map((e) => (
-                  <FilaDeEnvio key={e.id} envio={e} elegido={seleccion.has(e.id)} ocupado={ocupado}
+                  <FilaDeEnvio key={e.id} envio={e} elegido={seleccion.has(e.id)} seleccionando={n > 0} ocupado={ocupado}
                     onElegir={() => alternar(e.id)} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
                 ))}
               </ul>
@@ -324,30 +330,14 @@ export function EnviosTab({ onAbrir, version }: {
   );
 }
 
-/**
- * Lo que es un control propio (o su etiqueta) no alterna la tarjeta: su clic ya hace lo suyo.
- * La casilla va dentro de un `<label>`, así que su área táctil también cae aquí.
- */
-const SELECTOR_CONTROL = "a, button, input, label, select, textarea, [role=button], [role=menu], [role=menuitem], [role=dialog], [role=listbox], [role=option]";
-
-/** Clic en el cuerpo = elegir, salvo sobre un control propio o con texto seleccionado (un arrastre para copiar). */
-function alClicCuerpo(ev: ReactMouseEvent<HTMLElement>, elegir: () => void) {
-  const origen = ev.target instanceof Element ? ev.target : null;
-  // Solo cuentan los controles de dentro del elemento, no un ancestro que sea control.
-  const control = origen?.closest(SELECTOR_CONTROL);
-  if (control && ev.currentTarget.contains(control)) return;
-  if (window.getSelection()?.toString()) return;
-  elegir();
-}
-
 type AccionesDeEnvio = {
   ocupado: boolean;
   onAbrir: (id: string, origen?: HTMLElement | null, pestana?: "pedido" | "entrega") => void;
   onCambiarEnvio: (id: string, estado: EstadoDeEnvio) => void;
 };
 
-function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
-  envio: Envio; elegido: boolean; onElegir: () => void;
+function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
+  envio: Envio; elegido: boolean; seleccionando: boolean; onElegir: () => void;
 }) {
   const folio = folioPedido(e.id);
   const saldo = saldoDeEnvio(e);
@@ -359,28 +349,28 @@ function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarE
       className="tarjeta-lista relative flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card">
 
       <div className="flex flex-1 flex-col gap-1.5 px-3 pb-2.5 pt-1">
-        {/* Fila superior: selección, nombre junto a ella y Saldo a la derecha. */}
-        <div className="flex min-h-11 items-center gap-3">
-          {/* Los márgenes acercan el área al borde y al nombre sin encoger sus 44 px. */}
-          <SeleccionDeTarjeta className="-ml-2.5 -mr-2" checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={onElegir} />
+        {/* El hueco de la esquina (casilla o «⋮») está siempre reservado: el nombre no pasa por debajo. */}
+        <div className="flex min-h-[var(--area-seleccion)] items-center pr-[calc(var(--area-seleccion)-8px)]">
           <span className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-foreground">
             {e.contactName}
             <span className="sr-only">, {folio}</span>
           </span>
-          {saldo !== null && (
-            <span className="shrink-0 whitespace-nowrap text-right text-sm font-bold tabular-nums text-foreground">
-              <span className="text-[10.5px] font-semibold text-text-3">Saldo</span>{" "}
-              {formatMoneyCents(saldo, e.currency)}
-            </span>
-          )}
+        </div>
+        <SeleccionEnEsquina visible={seleccionando} checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={onElegir} />
+        <div className={cn(CLASE_ESQUINA, CLASE_RANURA_ESQUINA, "peer-has-[:focus-visible]:opacity-0", seleccionando && "invisible")}>
+          <MenuAcciones envio={e} folio={folio} ocupado={ocupado} onAbrir={onAbrir} onCambiarEnvio={onCambiarEnvio} />
         </div>
         <ChipsDeEnvio envio={e} />
-        {/* La dirección recupera todo el ancho que deja el botón «⋯» de 44 px. */}
-        <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5">
+        <div className="flex min-h-10 flex-1 items-end gap-3">
           {direccion
-            ? <span className="line-clamp-2 min-w-0 text-[12.8px] leading-[18px] text-text-2 [overflow-wrap:anywhere]">{direccion}</span>
-            : <span className="min-w-0 text-[12.8px] font-semibold leading-[18px] text-warning-text">Falta la dirección</span>}
-          <MenuAcciones envio={e} folio={folio} ocupado={ocupado} onAbrir={onAbrir} onCambiarEnvio={onCambiarEnvio} />
+            ? <span className="line-clamp-2 min-w-0 flex-1 text-[12.8px] leading-[18px] text-text-2 [overflow-wrap:anywhere]">{direccion}</span>
+            : <span className="min-w-0 flex-1 text-[12.8px] font-semibold leading-[18px] text-warning-text">Falta la dirección</span>}
+          {saldo !== null && (
+            <span className="ml-auto flex shrink-0 flex-col items-end whitespace-nowrap leading-tight tabular-nums">
+              <span className="text-[11.5px] font-semibold text-text-3">Saldo</span>
+              <span className="text-[15px] font-bold text-foreground">{formatMoneyCents(saldo, e.currency)}</span>
+            </span>
+          )}
         </div>
       </div>
     </li>
@@ -416,8 +406,9 @@ function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMa
             const direccion = direccionDeEnvio(e);
             const dia = diaDeDespacho(e);
             return (
-              <tr key={e.id} data-envio={e.id} onClick={(ev) => alClicCuerpo(ev, () => onElegir(e.id))}
-                className={cn("cursor-pointer hover:bg-subtle [&>td]:border-b", elegido && "bg-brand-tint hover:bg-brand-tint")}>
+              <tr key={e.id} data-envio={e.id} data-interactiva data-seleccionada={elegido || undefined}
+                onClick={(ev) => alClicCuerpo(ev, () => onElegir(e.id))}
+                className="fila-lista cursor-pointer [&>td]:border-b">
                 <td className="te-sel w-11 px-0 py-2">
                   <label className="relative mx-auto flex h-[18px] w-[18px] cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
                     <CasillaSeleccion checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={() => onElegir(e.id)} />

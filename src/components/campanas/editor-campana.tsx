@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowLeft, FlaskConical } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import type { Audiencia, Campana, Contacto, Simulacion } from "@/lib/campanas/ti
 import { BarraMarcas } from "./barra-marcas";
 import { EstadoDestinatario } from "./estado-destinatario";
 import { SegmentosContacto } from "./segmentos-contacto";
-import { useEscapeSinFoco } from "./seleccion-en-tarjeta";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { TarjetaContacto } from "./tarjeta-contacto";
 import { VistaPrevia } from "./vista-previa";
 
@@ -61,6 +61,16 @@ export function EditorCampana({ inicial, audiencias, contactos, ahora, onGuardar
     barra.current?.focus();
   }
   useEscapeSinFoco(marcados.length > 0, salirDeSeleccion, zonaSeleccion);
+  /** Escape dentro de la zona: respeta campos, menús y diálogos; la casilla y el cuerpo sí salen. */
+  function alEscapeEnZona(ev: ReactKeyboardEvent<HTMLElement>) {
+    if (marcados.length === 0 || ev.key !== "Escape" || ev.defaultPrevented) return;
+    if (document.querySelector('[aria-modal="true"]')) return;
+    const origen = ev.target instanceof Element ? ev.target : null;
+    if (origen?.closest('input:not([type="checkbox"]), select, textarea, [role="menu"]')) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    salirDeSeleccion();
+  }
 
   function aplicarMarcas(aplicar: typeof seleccionarContactos, ids: readonly string[]) {
     setCampana((c) => aplicar(c, ids, audiencias));
@@ -136,7 +146,7 @@ export function EditorCampana({ inicial, audiencias, contactos, ahora, onGuardar
             <Input id="nombre-campana" className="mt-1 h-11" maxLength={80} value={campana.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} />
           </div>
 
-          <fieldset ref={zonaSeleccion} className="min-w-0">
+          <fieldset ref={zonaSeleccion} className="min-w-0" onKeyDown={alEscapeEnZona}>
             <legend className="mb-2 font-semibold">1. Destinatarios</legend>
             <div role="group" aria-label="Audiencias incluidas" className="flex flex-wrap gap-2">
               {audiencias.map((a) => (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { coincideContacto, desmarcarVisibles, marcarVisibles } from "@/lib/campa
 import type { Audiencia, Contacto } from "@/lib/campanas/tipos";
 import { formatearDia } from "@/lib/fechas";
 import { BarraMarcas } from "./barra-marcas";
-import { useEscapeSinFoco } from "./seleccion-en-tarjeta";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { TarjetaContacto } from "./tarjeta-contacto";
 
 /** Audiencias manuales: un contacto puede estar en varias (C14). */
@@ -31,6 +31,16 @@ export function Audiencias({ audiencias, contactos, onGuardar }: {
     barra.current?.focus();
   }
   useEscapeSinFoco(borrador !== null && marcados.length > 0, salirDeSeleccion, zonaSeleccion);
+  /** Escape dentro de la zona: respeta campos, menús y diálogos; la casilla y el cuerpo sí salen. */
+  function alEscapeEnZona(ev: ReactKeyboardEvent<HTMLElement>) {
+    if (borrador === null || marcados.length === 0 || ev.key !== "Escape" || ev.defaultPrevented) return;
+    if (document.querySelector('[aria-modal="true"]')) return;
+    const origen = ev.target instanceof Element ? ev.target : null;
+    if (origen?.closest('input:not([type="checkbox"]), select, textarea, [role="menu"]')) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    salirDeSeleccion();
+  }
 
   function abrir(audiencia: Audiencia) {
     setBorrador(audiencia);
@@ -73,6 +83,7 @@ export function Audiencias({ audiencias, contactos, onGuardar }: {
     <form
       ref={zonaSeleccion}
       className="flex flex-col gap-3"
+      onKeyDown={alEscapeEnZona}
       onSubmit={(e) => {
         e.preventDefault();
         if (!borrador.nombre.trim() || nombreRepetido) return;

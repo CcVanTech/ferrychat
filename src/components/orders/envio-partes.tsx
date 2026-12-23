@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Hourglass, MoreHorizontal, Package, Truck } from "lucide-react";
+import { ChevronRight, EllipsisVertical, Hourglass, Package, Truck } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ETIQUETA_COBRO, pagoEnLista, type ResumenDeCobro } from "@/lib/cobro";
 import { ETIQUETA_DE_ENVIO, enlacesDeContacto, type EstadoDeEnvio } from "@/lib/envios";
 import { ETIQUETA_ESTADO, TONO_ESTADO, esEstado } from "@/lib/pedidos-ui";
 import { cn } from "@/lib/utils";
+import { CLASE_BOTON_PUNTOS } from "@/components/ui/boton-puntos";
 import { ChipConIcono, ICONO_COBRO, ICONO_ESTADO, TONO_COBRO } from "./chip-con-icono";
 
 /** Un envío tal como lo devuelve `GET /api/orders/shipments`. */
@@ -39,7 +40,7 @@ export function ChipsDeEnvio({ envio: e, className }: { envio: Envio; className?
       {estado
         ? <ChipConIcono icono={ICONO_ESTADO[estado]} tono={TONO_ESTADO[estado]} rotulo="Pedido">{ETIQUETA_ESTADO[estado]}</ChipConIcono>
         : <ChipConIcono icono={Package} rotulo="Pedido">{e.status}</ChipConIcono>}
-      {cobro && <ChipConIcono icono={ICONO_COBRO[cobro.estado]} tono={TONO_COBRO[cobro.estado]} rotulo="Cobro">{ETIQUETA_COBRO[cobro.estado]}</ChipConIcono>}
+      {cobro && <ChipConIcono icono={ICONO_COBRO[cobro.estado]} tono={TONO_COBRO[cobro.estado]} rotulo="Cobro">{cobro.estado === "pendiente" ? "Por cobrar" : ETIQUETA_COBRO[cobro.estado]}</ChipConIcono>}
       <ChipConIcono icono={enCamino ? Truck : Hourglass} tono={enCamino ? "info" : "neutral"} rotulo="Envío">{ETIQUETA_DE_ENVIO[e.shipmentState]}</ChipConIcono>
     </div>
   );
@@ -50,8 +51,8 @@ const CLASE_ITEM = "flex min-h-11 w-full items-center gap-2 rounded-[8px] px-2.5
 const ALTO_ITEM = 46;
 
 /**
- * Botón «⋯» (solo icono, 44 × 44, tooltip «Acciones») y su menú de la tarjeta o la fila:
- * Ver detalle, Marcar En camino / Volver a Pendiente, Llamar y WhatsApp (o «Sin teléfono»).
+ * Botón «⋮» (solo icono, 32 px con área de 44, tooltip «Acciones») y su menú de la tarjeta o la fila:
+ * Ver detalle, Marcar En camino / Volver a Por enviar, Llamar y WhatsApp (o «Sin teléfono»).
  *
  * El menú va en un portal con posición fija: no lo recorta el desplazamiento de la lista y, si no cabe
  * debajo (la última tarjeta), se abre hacia arriba. El foco entra al primer ítem; con el ratón el foco sigue
@@ -133,8 +134,8 @@ export function MenuAcciones({ envio: e, folio, ocupado, onAbrir, onCambiarEnvio
             aria-label={`Acciones de ${folio}, ${e.contactName}`} aria-describedby={descrito}
             onClick={(ev) => { if (abierto) cerrar(false); else abrir(ev.detail > 0); }}
             onKeyDown={(ev) => { if (ev.key === "ArrowDown" && !abierto) { ev.preventDefault(); abrir(false); } }}
-            className="grid h-11 w-11 place-items-center rounded-xl border border-brand-soft bg-card text-brand-ink hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <MoreHorizontal className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden />
+            data-puntos className={CLASE_BOTON_PUNTOS}>
+            <EllipsisVertical className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden />
           </button>
         )}
       </Tooltip>
@@ -149,7 +150,7 @@ export function MenuAcciones({ envio: e, folio, ocupado, onAbrir, onCambiarEnvio
           </button>
           <button type="button" role="menuitem" className={CLASE_ITEM} disabled={ocupado}
             onClick={() => { cerrar(true); onCambiarEnvio(e.id, enCamino ? "pendiente" : "en_camino"); }}>
-            {enCamino ? "Volver a Pendiente" : "Marcar En camino"}
+            {enCamino ? "Volver a Por enviar" : "Marcar En camino"}
           </button>
           {contacto ? (
             <>

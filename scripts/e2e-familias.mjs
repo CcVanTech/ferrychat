@@ -101,7 +101,12 @@ try {
   const abrirArticulo = p.locator(`button[data-detalle-id="${item.id}"]`);
   await abrirArticulo.waitFor();
   await p.locator(`button[data-detalle-id="${(await otra.json()).item.id}"]`).waitFor({ state: "hidden" });
-  await abrirArticulo.click();
+  // En Tarjetas, quien administra abre el detalle desde «⋮» (tocar la tarjeta selecciona).
+  const verDetalle = async () => {
+    await abrirArticulo.click();
+    await p.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
+  };
+  await verDetalle();
   const detalle = p.getByRole("button", { name: "Cerrar detalle" });
   await p.locator("dd").filter({ hasText: ruta }).waitFor();
   await tab("Editar").click();
@@ -141,7 +146,7 @@ try {
   await eliminar.waitFor({ state: "hidden" });
   await p.getByText("Rama eliminada. No se borró ningún artículo.").waitFor();
   await boton(`Ver artículos de ${destino}`).click();
-  await abrirArticulo.click();
+  await verDetalle();
   await p.locator("dd").filter({ hasText: destino }).waitFor();
   const fin = (await (await ctx.request.get(api(""))).json()).items.find((i) => i.id === item.id);
   assert.equal(fin.stock, 3);

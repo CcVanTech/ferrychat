@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { filtrosActivos } from "@/components/orders/barra-pedidos";
 import { vistaPorDefecto, vistaPermitida } from "@/lib/pedidos-vista";
+import { ETIQUETA_DE_ENVIO } from "@/lib/envios";
+import { ETIQUETA_COBRO } from "@/lib/cobro";
 
 const fuente = (ruta: string) => readFileSync(ruta, "utf8");
 
@@ -14,18 +16,24 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
   const partes = fuente("src/components/orders/envio-partes.tsx");
 
   it("el menú trae Ver detalle, Marcar En camino, Llamar y WhatsApp, o «Sin teléfono»", () => {
-    for (const t of ["Ver detalle", "Marcar En camino", "Volver a Pendiente", "Llamar", "WhatsApp", "Sin teléfono"]) expect(partes).toContain(t);
+    for (const t of ["Ver detalle", "Marcar En camino", "Volver a Por enviar", "Llamar", "WhatsApp", "Sin teléfono"]) expect(partes).toContain(t);
     expect(partes).toContain('aria-haspopup="menu"');
     expect(partes).toContain('role="menu"');
     expect(partes).toContain('"Escape"');
   });
 
-  it("C2: botón de solo icono de 44 × 44 con tooltip «Acciones» y aria-label «Acciones de PED-…»", () => {
-    expect(partes).toContain("h-11 w-11");
+  it("C2: «⋮» sin recuadro (32 px, área ≥ 44) con tooltip «Acciones» y aria-label «Acciones de PED-…»", () => {
+    expect(partes).toContain("className={CLASE_BOTON_PUNTOS}");
     expect(partes).toContain('texto="Acciones"');
     expect(partes).toContain("aria-label={`Acciones de ${folio}, ${e.contactName}`}");
-    expect(partes).toContain("MoreHorizontal");
+    expect(partes).toContain("EllipsisVertical");
     expect(tab).not.toContain("124px");
+  });
+
+  it("los chips distinguen «Por cobrar» de «Por enviar»; el resto de la app conserva «Pendiente» en el cobro", () => {
+    expect(partes).toContain('cobro.estado === "pendiente" ? "Por cobrar"');
+    expect(ETIQUETA_DE_ENVIO.pendiente).toBe("Por enviar");
+    expect(ETIQUETA_COBRO.pendiente).toBe("Pendiente");
   });
 
   it("menú en un portal con foco que sigue al puntero y anillo solo con :focus-visible", () => {
@@ -155,15 +163,18 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     expect(fuente("src/app/globals.css")).not.toContain(".envios-tabla thead th");
   });
 
-  it("cada tarjeta conserva su casilla siempre visible con área táctil de 44 px", () => {
-    // Tarjeta: la selección compartida va antes del nombre (arriba a la izquierda); la tabla conserva la suya.
+  it("la casilla de la tarjeta va arriba a la derecha, visible con selección; «⋮» se aparta y «Saldo» va abajo", () => {
     const tarjeta = tab.slice(tab.indexOf("function FilaDeEnvio"), tab.indexOf("function TablaDeEnvios"));
-    expect(tarjeta).toContain("<SeleccionDeTarjeta");
-    expect(tarjeta.indexOf("<SeleccionDeTarjeta")).toBeLessThan(tarjeta.indexOf("{e.contactName}"));
+    expect(tarjeta).toContain("<SeleccionEnEsquina visible={seleccionando}");
+    expect(tarjeta.indexOf("{e.contactName}")).toBeLessThan(tarjeta.indexOf("<SeleccionEnEsquina"));
+    expect(tarjeta.indexOf("<SeleccionEnEsquina")).toBeLessThan(tarjeta.indexOf("<MenuAcciones"));
+    expect(tarjeta).toContain('seleccionando && "invisible"');
+    expect(tarjeta).toContain("peer-has-[:focus-visible]:opacity-0");
+    expect(tarjeta).toContain("pr-[calc(var(--area-seleccion)-8px)]"); // el nombre no pasa por debajo
+    expect(tarjeta.indexOf("{direccion}")).toBeLessThan(tarjeta.indexOf(">Saldo<"));
     expect(tarjeta).not.toContain("<CasillaSeleccion");
-    expect(fuente("src/components/ui/casilla.tsx")).toMatch(/CLASE_AREA_SELECCION = "[^"]*h-\[var\(--area-seleccion\)\] w-\[var\(--area-seleccion\)\]/);
+    expect(tab).toContain("seleccionando={n > 0}");
     expect(tab).toContain("before:-inset-[13px]"); // filas de la tabla
-    expect(tab).not.toMatch(/elegido \? "[^"]*" : "[^"]*invisible/);
   });
 
   it("la búsqueda es en el cliente: no hay endpoints nuevos", () => {
@@ -240,7 +251,7 @@ describe("Envíos: conmutador y tabla por el ancho del área de contenido (760 p
 
   it("una sola raíz medible (container inline-size con nombre) y el resto la consulta", () => {
     expect(css).toContain(".envios-raiz { container: envios-raiz / inline-size; }");
-    expect(tab).toContain('<div className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col">');
+    expect(tab).toContain('<div ref={raiz} className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col">');
     // La tabla ya no mide por su propio contenedor (dos medidas podían discrepar).
     expect(css).not.toContain("container: envios-tabla");
     expect(css).not.toContain("@container envios-tabla");

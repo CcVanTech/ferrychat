@@ -45,7 +45,8 @@ try {
 
   const cargar = async () => (await (await ctx.request.get("/api/inventory")).json()).items.find((i) => i.id === item.id);
   const historial = async () => (await (await ctx.request.get(`/api/inventory/movements?itemId=${item.id}`)).json()).items;
-  const fila = page.locator(`[data-detalle-id="${item.id}"]`);
+  // Tarjetas: la tarjeta es `li[data-clave]` (su `data-detalle-id` lo lleva «⋮»). Lista: la fila-botón.
+  const fila = page.locator(`li[data-clave="${item.id}"], button[data-detalle-id="${item.id}"]:not([data-puntos])`);
   const buscar = page.getByPlaceholder("Buscar por SKU o producto");
   await buscar.fill(sku);
   await fila.waitFor();

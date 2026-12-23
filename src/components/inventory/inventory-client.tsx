@@ -12,6 +12,9 @@ import { ETIQUETA_ESTADO_DE_STOCK, estadoDeStock, type EstadoDeStock } from "@/l
 import { fechaCortaConAnio, horaDePedido } from "@/lib/pedidos-fechas";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { BarraListado } from "@/components/lista/barra-listado";
+import { alEscape } from "@/components/lista/barra-de-lote";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
+import { CLASE_BOTON_PUNTOS, CLASE_RANURA_ESQUINA } from "@/components/ui/boton-puntos";
 import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
@@ -20,6 +23,7 @@ import { CajonArticulo } from "@/components/inventory/cajon-articulo";
 import { ConfirmarDescartarDialog } from "@/components/inventory/confirmar-descartar-dialog";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
+import { BarraInventario } from "@/components/inventory/barra-inventario";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
@@ -55,7 +59,9 @@ import {
   type ColumnaInventarioId,
 } from "@/lib/inventario-columnas";
 import { nombreArchivoConFecha } from "@/lib/inventario-csv";
-import { csvDeSeleccion, resumenDesactivacion } from "@/lib/inventario-seleccion";
+import {
+  csvDeSeleccion, guardarSeleccionMultiple, leerSeleccionMultiple, resumenDesactivacion,
+} from "@/lib/inventario-seleccion";
 import { useZonaNegocio } from "@/components/zona-negocio";
 
 const ETIQUETA_ESTADO: Record<EstadoDeStock, string> = {
@@ -111,7 +117,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const [hojaAbierta, setHojaAbierta] = useState(false);
   const [columnasVis, setColumnasVis] = useState<ColumnaInventarioId[]>([...COLUMNAS_INVENTARIO_POR_DEFECTO]);
   const [vista, setVista] = useState<VistaPedidos>("lista");
-  const [seleccionMultiple, setSeleccionMultiple] = useState(false);
+  const [seleccionMultiple, setSeleccionMultiple] = useState(true);
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
   const [loteOcupado, setLoteOcupado] = useState(false);
   const [eliminando, setEliminando] = useState<ArticuloAEliminar[] | null>(null);
@@ -180,6 +186,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   useEffect(() => { setOrden(leerOrden()); setPanelVisible(leerPanelVisible()); }, []);
   // Las columnas elegidas son del navegador: llegan tras montar.
   useEffect(() => { setColumnasVis(leerColumnas()); }, []);
+  useEffect(() => { setSeleccionMultiple(leerSeleccionMultiple()); }, []);
   // La pestaña vive en la URL y se lee tras montar; el enlace anterior a categorías se conserva.
   // lo mismo el filtro de categoría (`?categoria=id,id,sin`).
   useEffect(() => {
@@ -407,21 +414,31 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   // El botón que abre el detalle va en el SKU; sin él, en la primera columna visible.
   // La vista previa nunca es el botón: sin SKU, la primera columna con texto.
   const idColumna = columnas.some((c) => c.id === "sku") ? "sku" : (columnas.find((c) => c.id !== "vista") ?? columnas[0])?.id;
-  // La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla.
-  const permiteSeleccion = vista !== "lista";
-  // Sin administrador no hay modo de selección (todas sus acciones, salvo exportar, son de administrador); si el rol cambia, el modo se apaga solo.
-  const conSeleccion = puedeAdministrar && seleccionMultiple && permiteSeleccion;
+  // Sin administrador no hay selección (todas sus acciones, salvo exportar, son de administrador). Con «Selección
+  // múltiple» encendida, en Tarjetas se selecciona tocando y la Tabla tiene casillas; en Lista no hay dónde ponerlas.
+  const conSeleccion = puedeAdministrar && seleccionMultiple && vista !== "lista";
+  // Una vista o un rol sin selección no puede quedarse con una invisible.
+  useEffect(() => { if (!conSeleccion) setSeleccion(new Set()); }, [conSeleccion]);
+  const haySeleccion = conSeleccion && seleccion.size > 0;
+  /** «Cancelar»: el botón desaparece, así que antes el foco pasa a la casilla del primero. */
+  function cancelarSeleccion() {
+    const primero = [...seleccion][0];
+    if (primero) document.querySelector<HTMLElement>(`[data-clave="${CSS.escape(primero)}"] input[type="checkbox"]`)?.focus({ preventScroll: true });
+    setSeleccion(new Set());
+  }
+  const area = useRef<HTMLDivElement>(null);
+  useEscapeSinFoco(haySeleccion, () => setSeleccion(new Set()), area);
   // El engranaje va en el encabezado de la columna «⋯» (Tabla) o junto al conmutador (Lista y Tarjetas): uno solo visible.
   const menuTabla = (
     <MenuTabla
       esTabla={vista === "tabla"}
       esLista={vista === "lista"}
-      permiteSeleccion={permiteSeleccion}
+      permiteSeleccion={vista !== "lista"}
       puedeAdministrar={puedeAdministrar}
       columnas={columnasVis}
       onColumna={alternarColumnaVisible}
       seleccionMultiple={seleccionMultiple}
-      onSeleccionMultiple={(activa) => { setSeleccionMultiple(activa); setSeleccion(new Set()); }}
+      onSeleccionMultiple={(activa) => { setSeleccionMultiple(activa); guardarSeleccionMultiple(activa); setSeleccion(new Set()); }}
       onRecargar={() => { void load(); }}
     />
   );
@@ -519,7 +536,12 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             onLimpiar={limpiarFiltros}
           />
         )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={area} className="flex min-h-0 min-w-0 flex-1 flex-col"
+          onKeyDown={(ev) => {
+            // Desde la barra, que desaparece, el foco pasa antes a la casilla.
+            const salir = (ev.target as Element).closest('[role="toolbar"]') ? cancelarSeleccion : () => setSeleccion(new Set());
+            if (alEscape(ev, haySeleccion ? seleccion.size : 0, salir)) ev.nativeEvent.stopImmediatePropagation();
+          }}>
         <VistaConmutable
           pantalla="inventario"
           titulo="Inventario"
@@ -532,22 +554,6 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           seleccionadoId={selectedId}
           onAbrir={abrir}
           onVista={setVista}
-          controles={(
-            <>
-              {vista !== "tabla" && (
-                <Select aria-label="Ordenar" value={orden} onChange={(e) => cambiarOrden(e.target.value)}
-                  className="w-[212px] max-w-full">
-                  {OPCIONES_ORDEN.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
-                </Select>
-              )}
-              <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros"
-                className="inv-alternar h-[30px] items-center gap-1.5 rounded-full border bg-secondary px-2.5 text-[13px] font-bold text-text-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
-                {panelVisible ? <PanelLeftClose className="h-3.5 w-3.5" aria-hidden /> : <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden />}
-                {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}
-              </button>
-              {vista === "tabla" ? undefined : menuTabla}
-            </>
-          )}
           encabezadoAccion={vista === "tabla" ? menuTabla : undefined}
           seleccion={conSeleccion ? {
             ids: seleccion,
@@ -555,83 +561,98 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             onAlternar: alternarSeleccion,
             onVarios: seleccionarVarios,
           } : undefined}
-          accionFila={(i, variante) => (
-            <span className="flex items-center gap-0.5">
-            {variante === "tabla" && !columnasVis.includes("producto") && <FechaReposicion fecha={i.restockDate} />}
-            {variante === "tarjeta" && !i.imageUrl && (
-              <BotonAgregarFoto itemId={i.id} nombre={i.name} onCambio={() => { void load(); }} className="bg-card" />
-            )}
-            <MenuFila
-              nombre={i.name}
-              activo={i.active}
-              puedeAdministrar={puedeAdministrar}
-              className={variante === "tabla" ? undefined : "bg-card"}
-              onEditar={() => abrirArticulo(i.id, "editar")}
-              onAjustar={() => abrirArticulo(i.id, "ajustar")}
-              onReponer={() => setReponiendo(i)}
-              onAlternarActivo={() => void alternarActivo(i)}
-              onEliminar={() => setEliminando([{ id: i.id, name: i.name }])}
-            />
-            </span>
-          )}
+          accionFila={(i, variante) => {
+            const menu = (
+              <MenuFila
+                nombre={i.name}
+                activo={i.active}
+                puedeAdministrar={puedeAdministrar}
+                className={variante === "tarjeta" ? cn(CLASE_BOTON_PUNTOS, "bg-card md:h-8 md:w-8") : undefined}
+                idDetalle={variante === "tarjeta" && conSeleccion ? i.id : undefined}
+                onVerDetalle={variante === "tarjeta" ? (disparador) => abrir(i.id, disparador) : undefined}
+                onEditar={() => abrirArticulo(i.id, "editar")}
+                onAjustar={() => abrirArticulo(i.id, "ajustar")}
+                onReponer={() => setReponiendo(i)}
+                onAlternarActivo={() => void alternarActivo(i)}
+                onEliminar={() => setEliminando([{ id: i.id, name: i.name }])}
+              />
+            );
+            // En la tarjeta, cámara y «⋮» van cada una en su ranura: sus áreas de 44 px no se solapan.
+            if (variante === "tarjeta") {
+              return (
+                <span className="flex items-center">
+                  {!i.imageUrl && (
+                    <span className={CLASE_RANURA_ESQUINA}>
+                      <BotonAgregarFoto itemId={i.id} nombre={i.name} onCambio={() => { void load(); }} className={cn(CLASE_BOTON_PUNTOS, "bg-card md:h-8 md:w-8")} />
+                    </span>
+                  )}
+                  <span className={CLASE_RANURA_ESQUINA}>{menu}</span>
+                </span>
+              );
+            }
+            return (
+              <span className="flex items-center gap-0.5">
+                {variante === "tabla" && !columnasVis.includes("producto") && <FechaReposicion fecha={i.restockDate} />}
+                {menu}
+              </span>
+            );
+          }}
           vacio={vacio}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
           reinicio={`${JSON.stringify(filtros)}|${orden}`}
-          barra={({ conmutador, controles }) => (
-            <>
-              <BarraListado
-                placeholder="Buscar por SKU o producto"
-                valor={filtros.texto}
-                onCambio={(texto) => setFiltros((f) => ({ ...f, texto }))}
-                fecha={(
-                  <button type="button" onClick={() => setHojaAbierta(true)} aria-haspopup="dialog"
-                    className="inv-filtros-hoja h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[13px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
+          barra={({ conmutador }) => (
+            <BarraInventario
+              sobreTabla={vista === "tabla"}
+              buscador={(
+                <BarraListado
+                  className="inv-buscar"
+                  placeholder="Buscar por SKU o producto"
+                  valor={filtros.texto}
+                  onCambio={(texto) => setFiltros((f) => ({ ...f, texto }))}
+                />
+              )}
+              orden={vista === "tabla" ? null : (
+                <Select aria-label="Ordenar" value={orden} onChange={(e) => cambiarOrden(e.target.value)} className="inv-orden">
+                  {OPCIONES_ORDEN.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
+                </Select>
+              )}
+              filtros={(
+                <>
+                  <button type="button" onClick={() => setHojaAbierta(true)} aria-haspopup="dialog" className="inv-filtros-hoja inv-pildora">
                     <SlidersHorizontal className="h-4 w-4" aria-hidden />
                     {nFiltros > 0 ? `Filtros · ${nFiltros}` : "Filtros"}
                   </button>
-                )}
-              />
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-2 pb-2">
-              <div role="group" aria-label="Filtros rápidos de stock" className="flex flex-wrap gap-2">
-                {([["todos", "Todos"], ["bajo", `Bajo stock · ${conteos.disponibilidad.bajo}`],
-                  ["agotado", `Agotados · ${conteos.disponibilidad.agotado}`]] as const).map(([estado, etiqueta]) => {
-                  const marcado = estado === "todos" ? filtros.disponibilidad.length === 0
-                    : filtros.disponibilidad.length === 1 && filtros.disponibilidad[0] === estado;
-                  return (
-                    <Button key={estado} type="button" size="sm" variant={marcado ? "secondary" : "outline"}
-                      aria-pressed={marcado} onClick={() => setFiltros((f) => ({
-                        ...f, disponibilidad: estado === "todos" ? [] : [estado],
-                      }))}>
-                      {etiqueta}
-                    </Button>
-                  );
-                })}
-              </div>
-              {/* Orden, panel y conmutador de vista: al final de esta fila, sin fila propia encima. */}
-              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-                {controles}
-                {conmutador}
-              </div>
-              </div>
-              <BarraChips
-                chips={chips}
-                onQuitar={quitarFiltro}
-                onLimpiar={limpiarFiltros}
-                hayFiltros={hayFiltros}
-                visibles={visibles.length}
-                total={items.length}
-              />
-              {conSeleccion && seleccion.size > 0 && (
-                <BarraSeleccion
-                  cantidad={seleccion.size}
-                  ocupado={loteOcupado}
-                  onDesactivar={() => void desactivarSeleccion()}
-                  onExportar={exportarSeleccion}
-                  onEliminar={() => setEliminando(items.filter((i) => seleccion.has(i.id)).map((i) => ({ id: i.id, name: i.name })))}
-                  onCancelar={() => setSeleccion(new Set())}
-                />
+                  <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros" className="inv-alternar inv-pildora">
+                    {panelVisible ? <PanelLeftClose className="h-4 w-4" aria-hidden /> : <PanelLeftOpen className="h-4 w-4" aria-hidden />}
+                    {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}
+                  </button>
+                </>
               )}
-            </>
+              rapidos={(
+                <div role="group" aria-label="Filtros rápidos de stock" className="inv-rapidos">
+                  {([["todos", "Todos"], ["bajo", `Bajo stock · ${conteos.disponibilidad.bajo}`],
+                    ["agotado", `Agotados · ${conteos.disponibilidad.agotado}`]] as const).map(([estado, etiqueta]) => {
+                    const marcado = estado === "todos" ? filtros.disponibilidad.length === 0
+                      : filtros.disponibilidad.length === 1 && filtros.disponibilidad[0] === estado;
+                    return (
+                      <button key={estado} type="button" aria-pressed={marcado}
+                        className={cn("inv-pildora", marcado && "border-primary bg-brand-tint text-brand-ink hover:bg-brand-tint")}
+                        onClick={() => setFiltros((f) => ({ ...f, disponibilidad: estado === "todos" ? [] : [estado] }))}>
+                        {etiqueta}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              contador={(
+                <p role="status" aria-live="polite" className="inv-contador">
+                  {visibles.length} de {items.length}<span className="sr-only"> {items.length === 1 ? "artículo" : "artículos"}</span>
+                </p>
+              )}
+              engranaje={vista === "tabla" ? null : menuTabla}
+              conmutador={conmutador}
+              chips={<BarraChips chips={chips} onQuitar={quitarFiltro} onLimpiar={limpiarFiltros} hayFiltros={hayFiltros} />}
+            />
           )}
           fila={(i) => (
             <>
@@ -671,20 +692,39 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
                 {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
                 <FechaReposicion fecha={i.restockDate} />
-                <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-                  <span className="text-lg font-bold tabular-nums text-foreground">{formatearPrecioArticulo(BigInt(i.priceMinor), currency)}</span>
-                  <span className="text-xs text-text-3">Sin IVA</span>
-                </span>
-                <span className="mt-auto flex items-center gap-1.5 text-xs text-text-2">
-                  {estadoDeStock(i) !== "normal" && (
-                    <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", estadoDeStock(i) === "agotado" ? "text-danger-text" : "text-warning-text")} aria-hidden />
-                  )}
-                  <span className="tabular-nums">{i.stock} · mín. {i.minimumStock}</span>
+                {/* `gap-1` + `pt-1`: al menos 8 px entre la última línea (SKU, categoría o reposición) y el separador. */}
+                <span className="mt-auto flex flex-col pt-1">
+                  <span className="flex flex-wrap items-end justify-between gap-x-2 border-t pt-2">
+                    <span className="flex flex-col leading-tight">
+                      <span className="text-[11.5px] text-text-3">Sin IVA</span>
+                      <span className="text-base font-bold tabular-nums text-foreground">{formatearPrecioArticulo(BigInt(i.priceMinor), currency)}</span>
+                    </span>
+                    <span className="ml-auto flex flex-col items-end leading-tight">
+                      <span className="text-[11.5px] text-text-3">Existencia</span>
+                      <span className="flex items-center gap-1 text-base font-bold tabular-nums text-foreground">
+                        {estadoDeStock(i) !== "normal" && (
+                          <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", estadoDeStock(i) === "agotado" ? "text-danger-text" : "text-warning-text")} aria-hidden />
+                        )}
+                        {i.stock}
+                      </span>
+                    </span>
+                  </span>
                 </span>
               </div>
             </div>
           )}
         />
+        {/* Al pie: aparece con la primera selección sin mover ninguna tarjeta. */}
+        {haySeleccion && (
+          <BarraSeleccion
+            cantidad={seleccion.size}
+            ocupado={loteOcupado}
+            onDesactivar={() => void desactivarSeleccion()}
+            onExportar={exportarSeleccion}
+            onEliminar={() => setEliminando(items.filter((i) => seleccion.has(i.id)).map((i) => ({ id: i.id, name: i.name })))}
+            onCancelar={cancelarSeleccion}
+          />
+        )}
         </div>
         </div>
         {hojaAbierta && (

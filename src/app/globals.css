@@ -510,6 +510,13 @@
    * Ese separador mantiene el contraste incluso si el borde o el tinte de marca se parecen al anillo.
    * En reposo no hay sombra (`none`); con foco se conserva la sombra propia del estado.
    */
+  /* Un solo color de hover para tarjetas y filas de tabla: mezcla suave del tinte de marca con el fondo. Se declara
+     en cada elemento para que siga a `--accent-tint` y `--bg` del tema y de la marca que le toquen. */
+  .tarjeta-lista,
+  .tarjeta-eleccion,
+  .fila-lista {
+    --sobre-lista: color-mix(in srgb, var(--accent-tint) 50%, var(--bg));
+  }
   .tarjeta-lista {
     border-color: var(--border-card);
     box-shadow: var(--sombra-estado-lista, none);
@@ -517,6 +524,7 @@
   }
   @media (hover: hover) {
     .tarjeta-lista:hover {
+      background-color: var(--sobre-lista);
       border-color: var(--accent);
       --sombra-estado-lista: var(--shadow-sm);
     }
@@ -529,6 +537,11 @@
     background-color: var(--accent-tint);
     --sombra-estado-lista: inset 0 0 0 1px var(--accent);
   }
+  /* El detalle abierto NO es una selección: borde de marca y el color de hover, sin tinte ni anillo interior. */
+  .tarjeta-lista[data-abierta]:not([data-seleccionada]) {
+    border-color: var(--accent);
+    background-color: var(--sobre-lista);
+  }
   .tarjeta-lista:focus-visible,
   .tarjeta-lista:has(:focus-visible) {
     outline: 2px solid var(--text);
@@ -537,6 +550,44 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .tarjeta-lista { transition: none; }
+  }
+
+  /* Tarjetas de artículo (cajón de pedido y catálogo): los mismos colores que las de lista. */
+  .tarjeta-eleccion {
+    border-color: var(--border-card);
+    background-color: var(--bg);
+  }
+  @media (hover: hover) {
+    .tarjeta-eleccion[data-clicable]:hover {
+      border-color: var(--accent);
+      background-color: var(--sobre-lista);
+    }
+  }
+  .tarjeta-eleccion[data-seleccionada],
+  .tarjeta-eleccion[data-seleccionada]:hover {
+    border-color: var(--accent);
+    background-color: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  /* Filas de tabla de Envíos, Inventario y Pedidos. Fondos opacos: la celda fija de acciones los hereda. */
+  .fila-lista {
+    background-color: var(--bg);
+  }
+  @media (hover: hover) {
+    .fila-lista[data-interactiva]:hover {
+      background-color: var(--sobre-lista);
+    }
+  }
+  .fila-lista[data-abierta] {
+    background-color: var(--sobre-lista);
+  }
+  .fila-lista[data-seleccionada],
+  .fila-lista[data-seleccionada]:hover {
+    background-color: var(--accent-tint);
+  }
+  .fila-lista[data-seleccionada] > td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 
   /* 061 — Dentro de una burbuja se redeclaran los neutros, como hace .nav-dark
@@ -667,6 +718,54 @@
 .inv-area .inv-panel { display: none; }
 .inv-area .inv-alternar { display: none; }
 .inv-area .inv-filtros-hoja { display: inline-flex; }
+
+/*
+ * Barra de Artículos (issue #14): todos los controles miden 38 px, en píldora y con el mismo borde; 10 px entre
+ * controles y 12 entre filas. El área táctil llega a `--area-seleccion` con lo que sobresale arriba y abajo.
+ */
+.inv-barra { --inv-extra: calc((var(--area-seleccion) - 38px) / 2); }
+.inv-fila { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.inv-chips { flex-wrap: wrap; row-gap: 12px; }
+.inv-pildora {
+  position: relative; display: inline-flex; height: 38px; flex-shrink: 0; align-items: center; gap: 6px; white-space: nowrap;
+  border-width: 1px; border-radius: 9999px; padding: 0 14px; font-size: 13px; font-weight: 700;
+}
+:where(.inv-pildora) { border-color: var(--border-strong); background-color: var(--bg); color: var(--text); }
+:where(.inv-pildora):hover { background-color: var(--bg-hover); }
+/* El pseudo se mide desde dentro del borde: 1 px más por lado. */
+.inv-pildora::before { content: ""; position: absolute; inset: calc(-1px - var(--inv-extra)) -1px; }
+.inv-pildora:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* El buscador es `BarraListado` sin filtros: aquí crece sin tope y toma la forma de los demás. */
+.inv-barra .inv-buscar { min-width: 0; flex: 1 1 0; flex-wrap: nowrap; }
+.inv-barra .inv-buscar > div:empty { display: none; }
+.inv-barra .inv-buscar > div:first-of-type { max-width: none; flex: 1 1 0; border-radius: 9999px; border-color: var(--border-strong); }
+.inv-barra .inv-buscar input { height: var(--area-seleccion); }
+.inv-barra .inv-orden { width: 196px; flex: none; height: 38px; }
+/* El `<select>` mide el área táctil completa; lo visible (38 px) se pinta detrás. */
+.inv-barra .inv-orden::before {
+  content: ""; position: absolute; inset: 0; border: 1px solid var(--border-strong); border-radius: 9999px; background: var(--bg);
+}
+.inv-barra .inv-orden select {
+  position: relative; display: block; height: var(--area-seleccion); margin-top: calc(-1 * var(--inv-extra));
+  border-color: transparent; background: transparent; box-shadow: none; border-radius: 9999px; padding-left: 14px; font-size: 13px; font-weight: 700;
+}
+.inv-barra .inv-orden select:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.inv-barra [aria-label="Opciones de la tabla"] {
+  position: relative; width: 38px; height: 38px; flex-shrink: 0; border-color: var(--border-strong); background: var(--bg);
+}
+.inv-barra [aria-label="Opciones de la tabla"]::before { content: ""; position: absolute; inset: calc(-1px - var(--inv-extra)); }
+.inv-barra [role="radiogroup"] { border-color: var(--border-strong); }
+/* Filtros rápidos: se desplazan en horizontal si no caben; el relleno evita recortar el foco y el área táctil. */
+.inv-rapidos { display: flex; min-width: 0; gap: 10px; overflow-x: auto; margin: -4px; padding: 4px; scrollbar-width: none; }
+.inv-rapidos::-webkit-scrollbar { display: none; }
+.inv-contador {
+  margin-left: auto; flex-shrink: 0; white-space: nowrap; padding-right: 2px; font-size: 13px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--text-2);
+}
+@container inv-area (max-width: 599px) {
+  .inv-barra .inv-orden { width: auto; max-width: 196px; min-width: 0; flex: 1 1 0; }
+  .inv-barra .inv-pildora { padding: 0 12px; }
+}
 @container inv-area (min-width: 1100px) {
   .inv-area .inv-panel { display: block; }
   .inv-area .inv-alternar { display: inline-flex; }

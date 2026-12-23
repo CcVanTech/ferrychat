@@ -26,6 +26,8 @@ import {
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, conCantidad, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
 import { CatalogoPedido } from "./catalogo-articulos";
+import { alEscape } from "@/components/lista/barra-de-lote";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
@@ -205,7 +207,7 @@ export function PanelPedidosDetalle({
     return salida;
   }, [detalle, edicion, catalogo]);
   const lineasEfectivas: Renglon[] = lineasVista.map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
-  const { sel, alternar, limpiar } = useSeleccionRenglones(lineasVista.map((l) => l.inventoryItemId));
+  const { sel, alternar, limpiar, cancelar } = useSeleccionRenglones(lineasVista.map((l) => l.inventoryItemId));
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
   const [direccion, setDireccion] = useState("");
   /** 087 — Fecha de entrega (o retiro), dirección guardada elegida y dirección nueva en línea. */
@@ -215,6 +217,7 @@ export function PanelPedidosDetalle({
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
   const raizRef = useRef<HTMLDivElement>(null);
+  useEscapeSinFoco(sel.size > 0 && pestana === "pedido", limpiar, raizRef);
   const [accionEnCurso, setAccionEnCurso] = useState<AccionPedido | null>(null);
   const [guardandoYPreparando, setGuardandoYPreparando] = useState(false);
   /** 094 — confirmación explícita cuando el borrador lleva código de descuento. */
@@ -821,7 +824,13 @@ export function PanelPedidosDetalle({
   const abonosBloqueanBorrador = cobro.pagadoMinor > 0;
 
   return (
-    <div ref={raizRef} className="flex min-h-0 flex-1 flex-col">
+    <div ref={raizRef} className="flex min-h-0 flex-1 flex-col"
+      // El primer Escape limpia la selección y no llega al cajón.
+      onKeyDown={(ev) => {
+        // Desde la barra, que desaparece, el foco pasa antes a la casilla.
+        const salir = (ev.target as Element).closest("[data-barra-seleccion]") ? cancelar : limpiar;
+        if (alEscape(ev, pestana === "pedido" && permisos.articulos ? sel.size : 0, salir)) ev.nativeEvent.stopImmediatePropagation();
+      }}>
       {/* Cabecera y pista quedan fijas arriba, el medio se desplaza y el pie
           (Total + acción) queda fijo abajo, como en la maqueta. */}
       <div className="shrink-0">{cabecera}</div>
@@ -1026,7 +1035,7 @@ export function PanelPedidosDetalle({
       />
 
       {pestana === "pedido" && permisos.articulos && (
-        <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} deshabilitado={deshabilitado}
+        <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} onCancelar={cancelar} deshabilitado={deshabilitado}
           motivoBloqueo={seleccionaTodo ? "El pedido necesita al menos un artículo" : undefined} />
       )}
       <div

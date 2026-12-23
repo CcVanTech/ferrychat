@@ -144,6 +144,26 @@ describe("tarjetas de lista: contraste del foco", () => {
   });
 });
 
+describe("tarjetas y filas: el texto se lee sobre el hover y sobre la selección", () => {
+  // `--sobre-lista` = 50 % `--accent-tint` sobre `--bg`; la selección usa `--accent-tint` entero.
+  const mezcla = (a: string, b: string) => "#" + [1, 3, 5]
+    .map((i) => Math.round((parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, "0"))
+    .join("");
+
+  it.each(Object.entries(TEMAS))("tema %s: secundario y terciario ≥ 4.5:1 con la marca por defecto y los presets", (_id, tema) => {
+    const vars: Vars = { ...(tema.modo === "dark" ? oscuro : claro), ...tema.tokens };
+    for (const marca of [DEFAULT_BRANDING.accent, ...Object.keys(ACCENT_PRESETS)]) {
+      const { tint } = resolveAccentSet(marca, tema.modo);
+      for (const [donde, superficie] of [["hover", mezcla(tint, hex(vars, "--bg"))], ["selección", tint]] as const) {
+        for (const token of ["--text-2", "--text-3"]) {
+          const c = contraste(hex(vars, token), superficie);
+          expect(c, `${token} sobre ${donde} (${marca}): ${c.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+});
+
 describe("tema oscuro: escalera de superficies", () => {
   it("hueco < página < fila bajo el cursor ≈ lo que flota < chip < panel < hover", () => {
     arriba(oscuro, "--bg", "--bg-subtle");

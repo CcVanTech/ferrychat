@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EllipsisVertical } from "lucide-react";
 import { MenuFlotante, ITEM_MENU } from "@/components/inventory/menu-flotante";
 import { Badge } from "@/components/ui/badge";
+import { CLASE_ESQUINA, SeleccionEnEsquina } from "@/components/ui/casilla";
+import { alClicCuerpo } from "@/components/lista/clic-cuerpo";
 import type { Audiencia, Contacto } from "@/lib/campanas/tipos";
 import { cn } from "@/lib/utils";
-import { alClicCuerpo, CasillaEnEsquina, CLASE_ESQUINA } from "./seleccion-en-tarjeta";
 
 export type AccionContacto = { etiqueta: string; alElegir: () => void };
 
@@ -30,7 +31,12 @@ export function TarjetaContacto({ contacto, audiencias, marcado, enSeleccion, on
       data-seleccionada={marcado ? "" : undefined}
       onClick={(e) => alClicCuerpo(e, onAlternar)}
     >
-      <CasillaEnEsquina checked={marcado} onChange={onAlternar} etiqueta={`Marcar a ${contacto.nombre}`} visible={enSeleccion} />
+      <SeleccionEnEsquina
+        checked={marcado}
+        onChange={onAlternar}
+        etiqueta={`Marcar a ${contacto.nombre}`}
+        visible={enSeleccion}
+      />
       {!enSeleccion && acciones.length > 0 && <MenuContacto nombre={contacto.nombre} acciones={acciones} />}
       <div className="min-w-0">
         <p className="min-h-6 break-words pr-10 text-sm font-semibold">{contacto.nombre}</p>

@@ -330,28 +330,23 @@ export function HojaFiltros({
   );
 }
 
-/** Chips de filtros activos, «Limpiar filtros» y el contador «N de M artículos». */
+/** Fila de filtros activos: solo ocupa sitio si hay algo que quitar o limpiar. El contador vive en la barra. */
 export function BarraChips({
-  chips, onQuitar, onLimpiar, hayFiltros, visibles, total,
+  chips, onQuitar, onLimpiar, hayFiltros,
 }: {
   chips: readonly ChipFiltro[];
   onQuitar: (id: string) => void;
   onLimpiar: () => void;
   hayFiltros: boolean;
-  visibles: number;
-  total: number;
 }) {
+  if (chips.length === 0 && !hayFiltros) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 pt-2">
-      <p role="status" aria-live="polite" className="mr-1 whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
-        {visibles} de {total} {total === 1 ? "artículo" : "artículos"}
-      </p>
+    <div className="inv-fila inv-chips">
       {chips.length > 0 && (
         <ul aria-label="Filtros activos" className="contents">
           {chips.map((c) => (
             <li key={c.id} className="contents">
-              <button type="button" onClick={() => onQuitar(c.id)} aria-label={`Quitar filtro: ${c.etiqueta}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border bg-secondary pl-3 pr-2 text-[12.5px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft md:h-8">
+              <button type="button" onClick={() => onQuitar(c.id)} aria-label={`Quitar filtro: ${c.etiqueta}`} className="inv-pildora">
                 {c.etiqueta}
                 <X className="h-3.5 w-3.5 text-text-3" aria-hidden />
               </button>
@@ -360,8 +355,7 @@ export function BarraChips({
         </ul>
       )}
       {hayFiltros && (
-        <button type="button" onClick={onLimpiar}
-          className="h-9 rounded-md px-2 text-[12.5px] font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft md:h-8">
+        <button type="button" onClick={onLimpiar} className="inv-pildora border-transparent bg-transparent text-brand-ink hover:underline">
           Limpiar filtros
         </button>
       )}

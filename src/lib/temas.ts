@@ -237,7 +237,7 @@ export const TEMAS: Record<TemaId, Tema> = {
       "--cal-off": "#0a0b0d",
       "--text": "#ededef",
       "--text-2": "#b9bac2",
-      "--text-3": "#a3a4b1",
+      "--text-3": "#a6a7b4",
       "--text-4": "#727383",
       "--border": "#3c3e4a",
       "--border-strong": "#555764",

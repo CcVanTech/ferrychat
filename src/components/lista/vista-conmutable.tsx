@@ -11,11 +11,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-  CasillaSeleccion,
-  CLASE_SELECCION_SOBRE_IMAGEN,
-  SeleccionDeTarjeta,
-} from "@/components/ui/casilla";
+import { CasillaSeleccion, CLASE_ESQUINA, SeleccionEnEsquina } from "@/components/ui/casilla";
+import { alClicCuerpo } from "@/components/lista/clic-cuerpo";
 import { ConmutadorVista } from "@/components/lista/conmutador-vista";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
@@ -116,7 +113,9 @@ export function VistaConmutable<T>({
   onVista?: (vista: VistaPedidos) => void;
   /**
    * Columna de casillas al inicio de la TABLA (con casilla maestra de las filas
-   * visibles) y casilla arriba a la izquierda de cada tarjeta. Sin esto no hay casillas.
+   * visibles; tocar la fila sigue abriendo el detalle) y casilla arriba a la derecha de cada tarjeta, visible
+   * mientras haya selección; ahí tocar la tarjeta selecciona y el detalle se abre desde su menú. Sin esto no
+   * hay casillas.
    */
   seleccion?: {
     ids: ReadonlySet<string>;
@@ -126,8 +125,9 @@ export function VistaConmutable<T>({
     onVarios: (ids: string[], marcar: boolean) => void;
   };
   /**
-   * «⋯» por fila: columna final en la tabla y botón superpuesto (fuera del
+   * «⋮» por fila: columna final en la tabla y botón superpuesto (fuera del
    * botón de la fila) en Lista y Tarjetas; la pantalla reserva el hueco en su contenido.
+   * En Tarjetas va en la esquina y se aparta mientras hay selección.
    */
   accionFila?: (item: T, variante: "tabla" | "lista" | "tarjeta") => ReactNode;
   pantalla: PantallaConVista;
@@ -240,6 +240,7 @@ export function VistaConmutable<T>({
       )
     : [{ clave: "todos", etiqueta: titulo, items: servidor ? [...filas] : filas }];
   const interactivo = Boolean(onAbrir);
+  const haySeleccion = (seleccion?.ids.size ?? 0) > 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -321,17 +322,17 @@ export function VistaConmutable<T>({
                   return (
                     <tr
                       key={id}
+                      data-clave={id}
+                      data-interactiva={interactivo || undefined}
+                      data-abierta={(interactivo && seleccionadoId === id) || undefined}
+                      data-seleccionada={seleccion?.ids.has(id) || undefined}
+                      aria-current={interactivo && seleccionadoId === id ? "true" : undefined}
                       onClick={interactivo ? (e) => {
                         // La fila no es enfocable: el foco vuelve a su botón.
                         const boton = e.currentTarget.querySelector<HTMLElement>("[data-detalle-id]");
                         onAbrir?.(id, boton ?? e.currentTarget);
                       } : undefined}
-                      className={cn(
-                        "border-b bg-card last:border-0",
-                        interactivo && "cursor-pointer hover:bg-accent",
-                        interactivo && seleccionadoId === id && "bg-accent",
-                        seleccion?.ids.has(id) && "bg-accent"
-                      )}
+                      className={cn("fila-lista border-b last:border-0", interactivo && "cursor-pointer")}
                     >
                       {seleccion && (
                         <td className="w-10 px-2 py-1 align-middle" onClick={(e) => e.stopPropagation()}>
@@ -397,22 +398,47 @@ export function VistaConmutable<T>({
                     // su propio relleno debajo.
                     const clases =
                       "flex h-full flex-col overflow-hidden rounded-xl border bg-card text-left";
+                    const abierta = seleccionadoId === id || undefined;
+                    const acciones = accionFila && (
+                      // La esquina: casilla mientras hay selección, menú en reposo (y se aparta con el foco en la casilla).
+                      <span className={cn(CLASE_ESQUINA, "z-[1] flex",
+                        seleccion && "peer-has-[:focus-visible]:[&_[data-puntos]]:opacity-0",
+                        haySeleccion && "invisible")}>
+                        {accionFila(item, "tarjeta")}
+                      </span>
+                    );
+                    if (seleccion) {
+                      // Tocar la tarjeta selecciona; el teclado lo hace la casilla y el detalle se abre desde el menú.
+                      return (
+                        <li key={id} data-clave={id} className="min-w-0">
+                          <div
+                            data-seleccionada={seleccion.ids.has(id) || undefined}
+                            data-abierta={abierta}
+                            aria-current={abierta ? "true" : undefined}
+                            onClick={(e) => alClicCuerpo(e, () => seleccion.onAlternar(id))}
+                            className={cn(clases, "tarjeta-lista relative w-full cursor-pointer")}
+                          >
+                            <SeleccionEnEsquina
+                              visible={haySeleccion}
+                              etiqueta={seleccion.etiqueta(item)}
+                              checked={seleccion.ids.has(id)}
+                              onChange={() => seleccion.onAlternar(id)}
+                            />
+                            {acciones}
+                            {tarjetas(item)}
+                          </div>
+                        </li>
+                      );
+                    }
                     return (
-                      <li key={id} className="relative min-w-0">
-                        {seleccion && (
-                          <SeleccionDeTarjeta
-                            className={CLASE_SELECCION_SOBRE_IMAGEN}
-                            etiqueta={seleccion.etiqueta(item)}
-                            checked={seleccion.ids.has(id)}
-                            onChange={() => seleccion.onAlternar(id)}
-                          />
-                        )}
-                        {accionFila && <span className="absolute right-1.5 top-1.5 z-[1]">{accionFila(item, "tarjeta")}</span>}
+                      <li key={id} data-clave={id} className="relative min-w-0">
+                        {acciones}
                         {interactivo ? (
                           <button
                             type="button"
                             data-detalle-id={id}
-                            data-seleccionada={(seleccionadoId === id || seleccion?.ids.has(id)) || undefined}
+                            data-abierta={abierta}
+                            aria-current={abierta ? "true" : undefined}
                             onClick={(e) => onAbrir?.(id, e.currentTarget)}
                             className={cn(clases, "tarjeta-lista w-full")}
                           >

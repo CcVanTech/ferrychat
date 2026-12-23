@@ -47,3 +47,40 @@ export function resumenDesactivacion(resultados: readonly boolean[]): string {
 
 /** Texto de la barra: «1 seleccionado» / «3 seleccionados» (el formato común de `seleccion-listado`). */
 export { textoSeleccionados } from "@/lib/seleccion-listado";
+
+/** Interruptor «Selección múltiple» (Tarjetas y Tabla): preferencia de ese navegador, encendida por defecto. */
+export const CLAVE_SELECCION_MULTIPLE = "ferrychat-inventario-seleccion-multiple";
+
+/** Pura (almacén inyectado). Solo «no» la apaga: ausente, corrupta o sin almacenamiento es encendida. */
+export function leerSeleccionMultipleEn(almacen: Pick<Storage, "getItem">): boolean {
+  try {
+    return almacen.getItem(CLAVE_SELECCION_MULTIPLE) !== "no";
+  } catch {
+    return true;
+  }
+}
+
+export function guardarSeleccionMultipleEn(almacen: Pick<Storage, "setItem">, activa: boolean): void {
+  try {
+    almacen.setItem(CLAVE_SELECCION_MULTIPLE, activa ? "si" : "no");
+  } catch {
+    // Sin almacenamiento: la preferencia vive solo en esta pestaña.
+  }
+}
+
+/** Tolerante a SSR y a un `localStorage` que lanza al leerlo. */
+export function leerSeleccionMultiple(): boolean {
+  try {
+    return typeof window === "undefined" ? true : leerSeleccionMultipleEn(window.localStorage);
+  } catch {
+    return true;
+  }
+}
+
+export function guardarSeleccionMultiple(activa: boolean): void {
+  try {
+    if (typeof window !== "undefined") guardarSeleccionMultipleEn(window.localStorage, activa);
+  } catch {
+    // Igual que arriba.
+  }
+}

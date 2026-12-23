@@ -69,6 +69,19 @@ describe("tarjetas de lista: el contrato no mueve nada", () => {
     const inicio = css.indexOf(".tarjeta-lista:hover {");
     const hover = css.slice(inicio, css.indexOf("}", inicio) + 1);
     expect(hover).not.toMatch(/accent-tint|inset/);
+    expect(hover).toMatch(/background-color:\s*var\(--sobre-lista\)/);
+  });
+
+  it("tarjetas y filas de tabla comparten un solo color de hover, y la selección usa el tinte y la barra de 3 px", () => {
+    expect(css.match(/--sobre-lista:\s*color-mix\(in srgb, var\(--accent-tint\) 50%, var\(--bg\)\);/g)).toHaveLength(1);
+    expect(css).toMatch(/@media \(hover: hover\)\s*\{\s*\.fila-lista\[data-interactiva\]:hover\s*\{\s*background-color: var\(--sobre-lista\);/);
+    expect(css).toMatch(/\.fila-lista\[data-seleccionada\],\s*\.fila-lista\[data-seleccionada\]:hover\s*\{\s*background-color: var\(--accent-tint\);/);
+    expect(css).toMatch(/\.fila-lista\[data-seleccionada\] > td:first-child\s*\{\s*box-shadow: inset 3px 0 0 var\(--accent\);/);
+    for (const ruta of ["src/components/lista/vista-conmutable.tsx", "src/components/orders/envios-tab.tsx"]) {
+      expect(readFileSync(ruta, "utf8"), ruta).toContain("fila-lista");
+    }
+    // La celda fija de acciones hereda el fondo opaco de la fila.
+    expect(readFileSync("src/components/lista/vista-conmutable.tsx", "utf8")).toContain("sticky right-0 z-[1] w-12 border-l bg-inherit");
   });
 
   it("el hover solo aplica con puntero y el movimiento respeta reduced-motion", () => {

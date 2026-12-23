@@ -81,6 +81,10 @@ export function CajonDetalle({
             ? document.querySelector<HTMLElement>(`[data-detalle-id="${CSS.escape(detalleId)}"]`)
             : null;
       destino?.focus();
+      // El disparador puede haberse ocultado (el «⋮» de una tarjeta con selección): el foco va a su casilla.
+      if (destino && document.activeElement !== destino) {
+        destino.closest("li")?.querySelector<HTMLElement>('input[type="checkbox"]')?.focus();
+      }
     };
   }, [abierto, retorno]);
 

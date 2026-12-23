@@ -38,7 +38,9 @@
  */
 import { createHmac } from "node:crypto";
 import { chromium } from "playwright";
-import { abrirCatalogo, cerrarAvisoEsperando, recorridoCajones } from "./aux-pedidos-cajones.mjs";
+import {
+  abrirCatalogo, aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas, recorridoCajones,
+} from "./aux-pedidos-cajones.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -431,9 +433,11 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   await page.getByText(`Artículo ${RUN}`).first().waitFor({ timeout: 20000 });
   ok(
     "UI: Inventario avisa «Stock bajo» al llegar al mínimo",
-    (await page.locator(`button[data-detalle-id="${uiItemId}"]`).getByText("Stock bajo", { exact: true }).count()) > 0
+    (await page.locator(`li[data-clave="${uiItemId}"]`).getByText("Stock bajo", { exact: true }).count()) > 0
   );
   await recorridoListadoInventario(page, uiItemName);
+  await recorridoSeleccionInventario(page);
+  await recorridoBarraInventario(page);
   const preparandoId = await recorridoPedidoManual(page, uiItemName);
   await recorridoMovimientos(page);
   const ctxCajones = await browser.newContext({
@@ -726,6 +730,257 @@ async function movimientosDelUi(cajon) {
   return cajon.locator("tbody tr").count();
 }
 
+/**
+ * Issue #14 — Inventario en Tarjetas: tocar selecciona (solo quien administra), el detalle va en «⋮», seleccionar no
+ * mueve nada, y las áreas de cámara y «⋮» miden ≥ 44 px sin solaparse, también en tamaño «chico».
+ */
+async function recorridoSeleccionInventario(page) {
+  console.log("\n== UI: Inventario — selección en tarjetas ==");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.inventario.vista"));
+  await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+  const tarjetas = page.locator("li[data-clave]");
+  const casillas = tarjetas.locator('input[type="checkbox"]');
+  await casillas.nth(2).waitFor({ state: "attached", timeout: 20000 });
+  const nombre = (i) => tarjetas.nth(i).locator("span.line-clamp-2");
+  const marcadas = () => casillas.evaluateAll((cs) => cs.filter((c) => c.checked).length);
+  const barra = page.getByRole("toolbar", { name: "Acciones de la selección" });
+  const controles = tarjetas.getByRole("button", { name: /^(Opciones de|Agregar foto de) / });
+  const fotos = () => page.locator("li[data-clave] > div > div > div.relative").evaluateAll((els) => els.map((el) => el.outerHTML));
+
+  const reposo = await estadoDeCasillas(casillas);
+  ok("UI: en reposo ninguna casilla de tarjeta se ve ni recibe el puntero", reposo.every(enReposo), JSON.stringify(reposo[0]));
+  const [cajas, miniaturas, visibles] = [await cajasDe(tarjetas), await fotos(), await controles.count()];
+  await nombre(0).click();
+  await barra.waitFor();
+  ok("UI: tocar la tarjeta selecciona, un clic un cambio, sin abrir el detalle",
+    (await marcadas()) === 1 && (await page.getByRole("dialog").count()) === 0);
+  ok("UI: con una seleccionada todas enseñan su casilla", (await estadoDeCasillas(casillas)).every(aLaVista));
+  ok("UI: con selección se ocultan «⋮» y la cámara", visibles > 0 && (await controles.count()) === 0, String(await controles.count()));
+  ok("UI: seleccionar no mueve ni redimensiona ninguna tarjeta", JSON.stringify(await cajasDe(tarjetas)) === JSON.stringify(cajas),
+    JSON.stringify([cajas[0], (await cajasDe(tarjetas))[0]]));
+  const aire = await tarjetas.evaluateAll((lis) => lis.map((li) => {
+    const linea = li.querySelector(".border-t");
+    const anterior = linea.parentElement.previousElementSibling;
+    return linea.getBoundingClientRect().top - anterior.getBoundingClientRect().bottom;
+  }));
+  ok("UI: al menos 8 px entre la última línea de texto y el separador de cifras", aire.every((v) => v >= 7.9), String(Math.min(...aire)));
+  ok("UI: la miniatura no cambia al seleccionar", miniaturas.length > 0 && JSON.stringify(await fotos()) === JSON.stringify(miniaturas));
+  await nombre(1).click();
+  ok("UI: la segunda tarjeta suma una", (await marcadas()) === 2);
+  await casillas.nth(1).click();
+  ok("UI: la casilla alterna una sola vez", (await marcadas()) === 1);
+  await barra.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await barra.waitFor({ state: "detached" });
+  ok("UI: «Cancelar» limpia y deja el foco en la casilla",
+    (await marcadas()) === 0 && (await casillas.nth(0).evaluate((el) => el === document.activeElement)));
+  ok("UI: al soltar la última vuelven «⋮» y la cámara", (await controles.count()) === visibles);
+  await nombre(0).click();
+  await barra.waitFor();
+  await page.keyboard.press("Escape");
+  await barra.waitFor({ state: "detached" });
+  ok("UI: Escape limpia la selección", (await marcadas()) === 0);
+  await casillas.nth(0).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  ok("UI: la casilla en reposo se ve con el foco de teclado", aLaVista((await estadoDeCasillas(casillas.nth(0)))[0]));
+  // Con el foco, la casilla ocupa la esquina en lugar de «⋮»; Tab sigue a «⋮».
+  await page.keyboard.press("Tab");
+  ok("UI: Tab pasa de la casilla a «⋮», que vuelve a verse",
+    await tarjetas.nth(0).getByRole("button", { name: /^(Opciones de|Agregar foto de) / }).first().evaluate((el) => el === document.activeElement));
+  await page.evaluate(() => document.activeElement?.blur());
+
+  const puntos = tarjetas.nth(0).getByRole("button", { name: /^Opciones de / });
+  await puntos.click();
+  const opciones = await page.getByRole("menuitem").allInnerTexts();
+  ok("UI: «Ver detalle» es la primera opción de «⋮»", opciones[0]?.trim() === "Ver detalle", opciones.join("|"));
+  await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
+  const cajon = page.getByRole("dialog");
+  await cajon.waitFor({ timeout: 10000 });
+  ok("UI: «Ver detalle» no selecciona", (await marcadas()) === 0);
+  await page.keyboard.press("Escape");
+  await cajon.waitFor({ state: "detached", timeout: 5000 });
+  ok("UI: al cerrar el detalle el foco vuelve a «⋮»", await puntos.evaluate((el) => el === document.activeElement));
+
+  const sinFoto = tarjetas.filter({ has: page.getByRole("button", { name: /^Agregar foto de / }) }).first();
+  for (const [tamano, ancho] of [["normal", 1440], ["chico", 1440], ["chico", 390], ["normal", 390]]) {
+    await page.setViewportSize({ width: ancho, height: 900 });
+    await page.locator("html").evaluate((el, t) => { el.dataset.tamano = t; }, tamano);
+    await sinFoto.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const camara = await areaEfectiva(sinFoto.getByRole("button", { name: /^Agregar foto de / }));
+    const menu = await areaEfectiva(sinFoto.getByRole("button", { name: /^Opciones de / }));
+    ok(`UI: cámara y «⋮» con área ≥ 44 px y sin solaparse (${tamano}, ${ancho}px)`,
+      [camara.ancho, camara.alto, menu.ancho, menu.alto].every((v) => v >= 43) && camara.derecha <= menu.izquierda + 0.5,
+      JSON.stringify({ camara, menu }));
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator("html").evaluate((el) => { el.dataset.tamano = "normal"; });
+
+  // Una vista sin selección no conserva una selección invisible.
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  await page.locator("tbody").getByRole("checkbox").first().click();
+  await barra.waitFor();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
+  await barra.waitFor({ state: "detached" });
+  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
+  await casillas.nth(2).waitFor({ state: "attached" });
+  ok("UI: cambiar de vista descarta la selección", (await marcadas()) === 0 && (await barra.count()) === 0);
+
+  await probarInterruptorDeSeleccion(page);
+
+  // Un miembro sin permisos de configuración: tocar abre el detalle y no hay casillas.
+  const correo = `miembro-${RUN}@ferrychat.test`;
+  const clave = "password-e2e-miembro";
+  const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: clave }, headers: { origin: BASE } });
+  ok("se crea un miembro de prueba", alta.ok(), await alta.text());
+  const ctxMiembro = await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const entrada = await ctxMiembro.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: correo, password: clave }, headers: { origin: BASE } });
+    ok("el miembro inicia sesión", entrada.ok(), await entrada.text());
+    const miembro = await ctxMiembro.newPage();
+    await miembro.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+    const suyas = miembro.locator("li[data-clave]");
+    await suyas.nth(2).waitFor({ timeout: 20000 });
+    ok("UI: el miembro no tiene casillas en Inventario", (await suyas.locator('input[type="checkbox"]').count()) === 0);
+    await cerrarAvisoEsperando(miembro);
+    await suyas.first().locator("span.line-clamp-2").click();
+    await miembro.getByRole("dialog").waitFor({ timeout: 10000 });
+    ok("UI: al miembro tocar la tarjeta le abre el detalle", miembro.url().includes("#articulo="), miembro.url());
+    await miembro.keyboard.press("Escape");
+    await miembro.getByRole("dialog").waitFor({ state: "detached" });
+    await miembro.getByRole("button", { name: "Opciones de la tabla" }).click();
+    ok("UI: el miembro no tiene el interruptor «Selección múltiple»",
+      (await miembro.getByRole("menuitemcheckbox", { name: "Selección múltiple" }).count()) === 0);
+  } finally {
+    await ctxMiembro.close();
+  }
+}
+
+/** Issue #14 — «Selección múltiple»: encendida por defecto, un solo interruptor para Tarjetas y Tabla, y recordada. */
+async function probarInterruptorDeSeleccion(page) {
+  const tarjetas = page.locator("li[data-clave]");
+  const casillas = tarjetas.locator('input[type="checkbox"]');
+  const barra = page.getByRole("toolbar", { name: "Acciones de la selección" });
+  const interruptor = page.getByRole("menuitemcheckbox", { name: "Selección múltiple" });
+  const abrirMenu = () => page.getByRole("button", { name: "Opciones de la tabla" }).click();
+  const conmutar = async () => { await abrirMenu(); await interruptor.click(); };
+  await page.evaluate(() => localStorage.removeItem("ferrychat-inventario-seleccion-multiple"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await casillas.nth(2).waitFor({ state: "attached", timeout: 20000 });
+  await abrirMenu();
+  ok("UI: «Selección múltiple» viene encendida", (await interruptor.getAttribute("aria-checked")) === "true");
+  await page.keyboard.press("Escape");
+  await tarjetas.nth(0).locator("span.line-clamp-2").click();
+  await barra.waitFor();
+  await conmutar();
+  await barra.waitFor({ state: "detached" });
+  ok("UI: apagarla limpia la selección y quita las casillas de Tarjetas", (await casillas.count()) === 0);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await tarjetas.nth(2).waitFor({ timeout: 20000 });
+  await abrirMenu();
+  ok("UI: apagada se recuerda al recargar", (await interruptor.getAttribute("aria-checked")) === "false" && (await casillas.count()) === 0);
+  await page.keyboard.press("Escape");
+  await tarjetas.nth(0).locator("span.line-clamp-2").click();
+  await page.getByRole("dialog").waitFor({ timeout: 10000 });
+  ok("UI: apagada, tocar la tarjeta abre el detalle", page.url().includes("#articulo="), page.url());
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  await page.locator("tbody tr").first().waitFor();
+  ok("UI: apagada, la Tabla no tiene columna de casillas", (await page.getByRole("table").getByRole("checkbox").count()) === 0);
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
+  await abrirMenu();
+  ok("UI: en Lista el interruptor está deshabilitado y refleja lo guardado",
+    (await interruptor.getAttribute("aria-disabled")) === "true" && (await interruptor.getAttribute("aria-checked")) === "false");
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  await conmutar();
+  await page.locator("tbody").getByRole("checkbox").first().waitFor();
+  ok("UI: encendida, la Tabla recupera las casillas", (await page.locator("tbody").getByRole("checkbox").count()) > 0);
+  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
+  await casillas.nth(2).waitFor({ state: "attached" });
+  ok("UI: y Tarjetas también", (await casillas.count()) === (await tarjetas.count()));
+}
+
+/**
+ * Issue #14 — Barra de Artículos: píldoras de 38 px con área ≥ 44 sin solapes, bordes alineados con la lista, Tab en el
+ * orden que se ve, filas según el ancho del contenido y chips solo con filtros activos.
+ */
+async function recorridoBarraInventario(page) {
+  console.log("\n== UI: Inventario — barra de herramientas ==");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.inventario.vista"));
+  await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+  const barra = page.locator(".inv-barra");
+  await page.locator("li[data-clave]").nth(2).waitFor({ timeout: 20000 });
+  const medir = () => barra.evaluate((raiz) => {
+    const visibles = [...raiz.querySelectorAll('input[type="search"], select, button:not([tabindex="-1"])')]
+      .filter((el) => el.getClientRects().length > 0 && !el.closest("ul"));
+    const caja = (el) => {
+      // Lo que se ve: la píldora del buscador, del orden y del conmutador, o el propio botón.
+      const visible = el.matches("input") ? el.parentElement : el.matches("select") ? el.parentElement
+        : el.closest('[role="radiogroup"]') ?? el;
+      return visible.getBoundingClientRect();
+    };
+    const filas = [...raiz.querySelectorAll(":scope > .inv-fila")].map((f) => f.getBoundingClientRect());
+    const orden = visibles.map((el, i) => ({ i, r: el.getBoundingClientRect() }))
+      .sort((a, b) => (Math.abs((a.r.top + a.r.bottom) - (b.r.top + b.r.bottom)) > 20 ? a.r.top - b.r.top : a.r.left - b.r.left))
+      .map((x) => x.i);
+    // Con scroll horizontal, los filtros rápidos pueden quedar fuera: no cuentan para el borde derecho.
+    const rb = raiz.getBoundingClientRect();
+    const derechas = visibles.filter((el) => !el.closest(".inv-rapidos")).map((el) => caja(el).right);
+    const tarjetas = [...document.querySelectorAll("li[data-clave]")].map((li) => li.getBoundingClientRect());
+    return {
+      altos: [...new Set(visibles.map((el) => Math.round(caja(el).height)))],
+      nombres: visibles.map((el) => el.getAttribute("aria-label") ?? el.textContent.trim()),
+      orden, filas: filas.length,
+      separacion: filas.slice(1).map((f, i) => Math.round(f.top - filas[i].bottom)),
+      izquierda: Math.round(rb.left), derecha: Math.round(Math.max(...derechas)),
+      listaIzquierda: Math.round(Math.min(...tarjetas.map((r) => r.left))), listaDerecha: Math.round(Math.max(...tarjetas.map((r) => r.right))),
+      hastaLista: tarjetas.length ? Math.round(Math.min(...tarjetas.map((r) => r.top)) - filas.at(-1).bottom) : null,
+      desborde: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      contador: raiz.querySelector(".inv-contador").getClientRects().length,
+    };
+  });
+  for (const [ancho, filtrosActivos] of [[1440, false], [830, false], [390, false], [320, false], [1440, true], [390, true]]) {
+    await page.setViewportSize({ width: ancho, height: 900 });
+    await page.waitForTimeout(400);
+    if (filtrosActivos) await barra.getByRole("button", { name: /^Agotados/ }).click();
+    else if (await barra.getByRole("button", { name: "Limpiar filtros" }).count()) await barra.getByRole("button", { name: "Limpiar filtros" }).click();
+    await page.waitForTimeout(400);
+    const m = await medir();
+    const caso = `${ancho}px${filtrosActivos ? " con filtros" : ""}`;
+    ok(`UI: barra (${caso}): todos los controles miden 38 px`, m.altos.length === 1 && m.altos[0] === 38, JSON.stringify(m));
+    ok(`UI: barra (${caso}): Tab sigue el orden que se ve`, m.orden.every((v, i) => v === i), JSON.stringify([m.orden, m.nombres]));
+    const filas = (ancho < 600 ? 3 : 2) + (filtrosActivos ? 1 : 0);
+    ok(`UI: barra (${caso}): ${filas} filas separadas 12 px y sin desborde`,
+      m.filas === filas && m.separacion.every((v) => v === 12) && m.desborde === 0 && m.contador === 1, JSON.stringify(m));
+    if (!filtrosActivos) {
+      ok(`UI: barra (${caso}): bordes alineados con la lista y ~14 px hasta ella`,
+        Math.abs(m.izquierda - m.listaIzquierda) <= 1 && Math.abs(m.derecha - m.listaDerecha) <= 1 && m.hastaLista >= 13 && m.hastaLista <= 15, JSON.stringify(m));
+      const controles = barra.locator('input[type="search"], select, button:not([tabindex="-1"])').filter({ visible: true });
+      const areas = [];
+      for (let i = 0; i < await controles.count(); i++) {
+        const control = controles.nth(i);
+        await control.scrollIntoViewIfNeeded();
+        areas.push({ n: await control.getAttribute("aria-label") ?? await control.textContent(), ...await areaEfectiva(control) });
+        await barra.locator(".inv-rapidos").evaluate((el) => { el.scrollLeft = 0; });
+      }
+      // Los filtros rápidos parcialmente fuera del desplazamiento horizontal solo enseñan una parte.
+      const cortos = areas.filter((a) => a.alto < 43 || (ancho >= 390 && a.ancho < 36));
+      ok(`UI: barra (${caso}): áreas táctiles de 44 px de alto`, areas.every((a) => a.alto >= 43 || a.ancho === 0), JSON.stringify(cortos));
+    }
+  }
+  await barra.getByRole("button", { name: "Limpiar filtros" }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(400);
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  await page.locator("tbody tr").first().waitFor();
+  const t = await medir();
+  ok("UI: barra en Tabla: sin orden ni engranaje, mismas medidas y dos filas",
+    t.filas === 2 && t.altos.join() === "38" && !t.nombres.includes("Ordenar") && !t.nombres.includes("Opciones de la tabla"), JSON.stringify(t));
+  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
+}
+
 /** Búsqueda, tabla y trazabilidad del cajón de Inventario. */
 async function recorridoListadoInventario(page, nombre) {
   console.log("\n== UI: Inventario — búsqueda, tabla, cajón y trazabilidad ==");
@@ -754,10 +1009,13 @@ async function recorridoListadoInventario(page, nombre) {
   await botonTarjetas.click();
   await filas.nth(2).waitFor({ timeout: 10000 });
   ok("UI: la vista Tarjetas muestra varias tarjetas", (await filas.count()) >= 3, String(await filas.count()));
-  await filas.first().click();
+  // Para quien administra, tocar la tarjeta selecciona: el detalle se abre desde «⋮».
+  const puntos = page.getByRole("button", { name: /^Opciones de (?!la tabla)/ }).first();
+  await puntos.click();
+  await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
   const cajonTarjeta = page.getByRole("dialog");
   await cajonTarjeta.waitFor({ timeout: 10000 });
-  ok("UI: abrir una tarjeta abre el cajón del artículo", true);
+  ok("UI: «⋮ → Ver detalle» abre el cajón del artículo", true);
   await page.keyboard.press("Escape");
   await cajonTarjeta.waitFor({ state: "detached", timeout: 5000 });
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -777,7 +1035,7 @@ async function recorridoListadoInventario(page, nombre) {
   await page.getByRole("radio", { name: "Tabla", exact: true }).click();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Inventario",
-    ["Vista previa", "SKU", "Producto", "Categoría", "Promo", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),
+    ["", "Vista previa", "SKU", "Producto", "Categoría", "Promo", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),
     cabeceras.join(","));
   await page.getByRole("radio", { name: "Lista", exact: true }).click();
 
