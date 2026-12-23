@@ -9,10 +9,10 @@ import { isMockEnabled } from "@/lib/env";
  * Reutiliza el prototipo sin shell propio y sin mezclar datos reales: lee
  * solo el almacén ficticio del navegador y no llama a la API ni a Meta.
  *
- * Igual que `/demo/campanas`, solo existe con los mocks habilitados fuera de
- * producción; en cualquier otro caso responde 404. El layout de este segmento
- * comprueba el candado antes de autenticar, para que en producción o sin mocks
- * la ruta sea 404 incluso sin sesión.
+ * Solo existe con los mocks habilitados fuera de producción; en cualquier otro
+ * caso responde 404. El layout de este segmento comprueba el candado antes de
+ * autenticar, para que en producción o sin mocks la ruta sea 404 incluso sin
+ * sesión.
  */
 export const dynamic = "force-dynamic";
 

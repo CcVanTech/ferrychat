@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Spec 100 — `/campaigns` es la misma simulación dentro de AppShell: exige
- * sesión, respeta el candado de mocks fuera de producción y nunca llama a la
- * API. El prototipo público `/demo/campanas` sigue cubierto en
- * `campanas-simulacion.test.ts`.
+ * sesión y nunca llama a la API. El candado de mocks fuera de producción se
+ * comprueba aquí para la única ruta vigente, `/campaigns`.
  */
 
 const getSessionOrNull = vi.hoisted(() => vi.fn());
