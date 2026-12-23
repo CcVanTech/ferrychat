@@ -585,6 +585,28 @@
 }
 
 /*
+ * Barra de lote (ranura de la barra de herramientas, `reemplazo` de BarraListado): flota centrada sobre la barra, que sigue
+ * maquetada debajo (invisible), así que ocupa su mismo sitio y alto y no desplaza nada. Deja pasar el puntero (solo sus
+ * controles lo reciben) y reserva a la derecha el sitio del conmutador de vista (2 × 44 px + borde + 12 px).
+ * Estrecha: fila 1 (maestra, recuento, «Cancelar») y fila 2 (acciones) a la izquierda del conmutador; ancha (≥ 1100 px): una fila.
+ */
+.barra-pedidos .barra-lote { --bl-conmutador: 6.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; pointer-events: none; }
+.barra-pedidos .barra-lote > *, .barra-pedidos .barra-lote .bll-acciones > * { pointer-events: auto; }
+.barra-pedidos .barra-lote .bll-acciones { order: 3; flex-basis: 100%; padding-right: var(--bl-conmutador); pointer-events: none; }
+.barra-pedidos .barra-lote .bll-cancelar { margin-left: auto; }
+.barra-pedidos .barra-lote .bll-extra { display: none; }
+@container barra-pedidos (min-width: 1100px) {
+  .barra-pedidos .barra-lote { flex-wrap: nowrap; padding-right: var(--bl-conmutador); }
+  .barra-pedidos .barra-lote .bll-acciones { order: 0; flex-basis: auto; padding-right: 0; }
+  .barra-pedidos .barra-lote .bll-cancelar { margin-left: 0; }
+  .barra-pedidos .barra-lote .bll-extra { display: inline; }
+}
+/* Muy estrecho (320–349 px de contenido): «Imprimir» y «Más» pasan a solo icono (el nombre accesible no cambia). */
+@container barra-pedidos (max-width: 349px) {
+  .barra-pedidos .barra-lote .bll-texto { display: none; }
+}
+
+/*
  * Inventario (tanda 1): el panel lateral de filtros y su botón «Ocultar/Mostrar filtros» dependen del ANCHO
  * DEL ÁREA DE CONTENIDO (la fila que contiene panel y listado), no de la ventana. Mismo criterio que Pedidos:
  * ≥ 1100 px, panel en línea; por debajo, «Filtros · n» abre la hoja.

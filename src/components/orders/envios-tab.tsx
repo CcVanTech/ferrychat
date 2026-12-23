@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, LayoutGrid, Printer, Table2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CasillaSeleccion } from "@/components/ui/casilla";
-import { BarraDeLote, CasillaMaestra, alEscape } from "@/components/lista/barra-de-lote";
+import { AnuncioDeSeleccion, BarraDeLote, CasillaMaestra, alEscape } from "@/components/lista/barra-de-lote";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
@@ -123,8 +123,9 @@ export function EnviosTab({ onAbrir, version }: {
     });
   }, [clavesVisibles]);
 
-  // Al quedarse sin selección, «Más acciones» se cierra y la barra se vacía. Si el foco estaba en sus controles
-  // (o se perdió) pasa a la primera casilla de la lista: en la tabla es la maestra del encabezado.
+  // Al quedarse sin selección, «Más acciones» se cierra y la barra de lote cede su sitio a la de herramientas. Si el foco
+  // estaba en los controles de la barra de lote (o se perdió al desaparecer) vuelve al BUSCADOR, que ocupa su lugar y
+  // conserva su texto; si estaba en una casilla de la lista (p. ej. al quitar la última con el ratón) se queda donde está.
   useEffect(() => {
     const antes = seleccionAnterior.current;
     seleccionAnterior.current = n;
@@ -132,11 +133,8 @@ export function EnviosTab({ onAbrir, version }: {
     setMasAbierto(false);
     if (antes === 0) return;
     const activo = document.activeElement as HTMLElement | null;
-    const enControles = Boolean(
-      activo && (accionera.current?.contains(activo) || extras.current?.contains(activo) || barra.current?.contains(activo)),
-    );
-    if (!activo || activo === document.body || enControles) {
-      lista.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus({ preventScroll: true });
+    if (!activo || activo === document.body || extras.current?.contains(activo)) {
+      barra.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
     }
   }, [n]);
 
@@ -196,20 +194,13 @@ export function EnviosTab({ onAbrir, version }: {
 
   return (
     <>
-      {/* La barra tiene su propio espacio (fuera del desplazamiento): al desplazar la lista nunca cubre el foco. */}
+      {/* La barra tiene su propio espacio (fuera del desplazamiento): al desplazar la lista nunca cubre el foco.
+          Con ≥ 1 seleccionado la barra de lote SUSTITUYE a la de herramientas en su mismo sitio y alto (ranura `reemplazo`):
+          con 0 no hay hueco reservado y al seleccionar nada se desplaza. */}
       <div className="max-h-[60%] shrink-0 overflow-y-auto px-4 pb-2 pt-4 sm:px-6 sm:pt-6">
+        <AnuncioDeSeleccion seleccionados={n} />
         {envios.length > 0 && (
-          <BarraPedidos
-            texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
-            conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
-            visibles={visibles.length} total={envios.length}
-            hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
-            conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
-          />
-        )}
-        {envios.length > 0 && (
-          // Barra de lote (única, reutilizable): reserva su altura con 0 seleccionados y no empuja las tarjetas.
-          <div ref={barra} className="mt-2" onKeyDown={(ev) => {
+          <div ref={barra} onKeyDown={(ev) => {
             // Con «Más acciones» abierto, el primer Escape solo lo cierra; el siguiente cancela la selección.
             if (ev.key === "Escape" && !ev.defaultPrevented && masAbierto && n > 0) {
               ev.preventDefault();
@@ -219,14 +210,21 @@ export function EnviosTab({ onAbrir, version }: {
             }
             alEscape(ev, n, cancelarSeleccion);
           }}>
+            <BarraPedidos
+              texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
+              conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
+              visibles={visibles.length} total={envios.length}
+              hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
+              conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
+              reemplazo={n > 0 ? (
             <BarraDeLote seleccionados={n} visibles={ids.length} hayFiltros={hayFiltros}
               onMaestra={alMaestra} onSeleccionarTodos={() => setSeleccion(new Set(ids))} onCancelar={cancelarSeleccion}>
               <div ref={accionera} className="flex items-center gap-3">
-                <Button type="button" size="sm" disabled={n === 0} aria-label={etiquetaDeImpresion(n)} onClick={irAImprimir}
-                  className="h-11 gap-2 rounded-full px-[18px] text-[14.7px] font-bold">
+                <Button type="button" size="sm" aria-label={etiquetaDeImpresion(n)} onClick={irAImprimir}
+                  className="h-11 gap-2 rounded-full px-3 text-[14.7px] font-bold">
                   <Printer className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
-                  Imprimir
-                  <span aria-hidden className="grid min-w-[34px] justify-items-start">
+                  <span className="bll-texto">Imprimir</span>
+                  <span aria-hidden className="grid justify-items-start">
                     <span data-forma={badge.forma} aria-hidden
                       className={cn("grid h-[26px] place-items-center rounded-full bg-background text-[13px] font-extrabold leading-none tabular-nums text-brand-ink",
                         badge.forma === "capsula" ? "min-w-[26px] px-[7px]" : "w-[26px]")}>
@@ -234,16 +232,18 @@ export function EnviosTab({ onAbrir, version }: {
                     </span>
                   </span>
                 </Button>
-                <Button type="button" size="sm" variant="outline" disabled={n === 0}
-                  aria-expanded={masAbierto && n > 0} aria-controls={idExtras}
+                <Button type="button" size="sm" variant="outline" aria-label="Más acciones"
+                  aria-expanded={masAbierto} aria-controls={idExtras}
                   onClick={() => setMasAbierto((abierto) => !abierto)}
-                  className={cn("h-11 gap-2 rounded-full px-[18px] text-[14.7px] font-bold",
-                    masAbierto && n > 0 && "border-primary text-brand-ink")}>
-                  Más acciones
-                  <ChevronDown className={cn("h-4 w-4 transition-transform", masAbierto && n > 0 && "rotate-180")} aria-hidden />
+                  className={cn("h-11 min-w-11 gap-1.5 rounded-full px-3 text-[14.7px] font-bold",
+                    masAbierto && "border-primary text-brand-ink")}>
+                  <span className="bll-texto">Más<span className="bll-extra"> acciones</span></span>
+                  <ChevronDown className={cn("h-4 w-4 transition-transform", masAbierto && "rotate-180")} aria-hidden />
                 </Button>
               </div>
             </BarraDeLote>
+              ) : undefined}
+            />
             {masAbierto && n > 0 && (
               <div ref={extras} id={idExtras}
                 onKeyDown={(ev) => {
@@ -253,7 +253,7 @@ export function EnviosTab({ onAbrir, version }: {
                   setMasAbierto(false);
                   accionera.current?.querySelector<HTMLButtonElement>("button[aria-controls]")?.focus({ preventScroll: true });
                 }}
-                className="mt-1 space-y-2 border-t pb-2 pt-2">
+                className="mt-3 space-y-2 border-t pb-2 pt-2">
                 <p className="text-xs text-text-2">Los cambios solo afectan al envío de los pedidos elegidos.</p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" className="min-h-11" disabled={ocupado}

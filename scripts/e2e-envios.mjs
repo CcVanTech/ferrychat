@@ -62,6 +62,76 @@ const aVista = async (loc) => {
   return loc.boundingBox();
 };
 
+/** Con 0 seleccionadas NO hay barra de lote (ni hueco): la barra de herramientas ocupa su sitio. */
+const sinSeleccion = (panel) => panel.getByRole("toolbar", { name: "Acciones de la selección" }).waitFor({ state: "detached" });
+const interseccion = (a, b) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+/**
+ * Opción A: la barra de lote SUSTITUYE a la de herramientas en su mismo sitio. Con 0, 1 y 3 seleccionadas mide la zona de
+ * herramientas (alto), la primera cabecera de día, la primera tarjeta y el conmutador: nada se mueve (≤ 0,5 px) y el alto de la
+ * zona cambia ≤ 2 px; con 0 no hay hueco (la lista empieza 16 px bajo la zona: pb-2 + pt-2, como antes de la barra de lote);
+ * con ≥ 1 el buscador deja de estar disponible (visibility: hidden, fuera de Tab), la barra no se solapa con el conmutador
+ * y «Cancelar» devuelve el buscador con su texto y el foco. Debe llamarse con la vista Tarjetas y 0 seleccionadas.
+ */
+async function medirRanura(page, panel, ancho) {
+  const zona = panel.locator(".barra-pedidos");
+  const buscador = panel.locator('input[type="search"]'); // por tipo: con selección no está en el árbol de accesibilidad
+  const conmutador = panel.getByRole("radiogroup", { name: "Vista de envíos" });
+  const barraLote = panel.getByRole("toolbar", { name: "Acciones de la selección" });
+  const toma = async () => ({
+    zona: await zona.boundingBox(), cabecera: await panel.getByRole("heading", { level: 2 }).first().boundingBox(),
+    tarjeta: await panel.locator("li[data-envio]").first().boundingBox(), conmutador: await conmutador.boundingBox(),
+  });
+  await sinSeleccion(panel);
+  assert.equal(await panel.locator("[data-lote]").count(), 0, `${ancho}: con 0 no hay barra de lote en el DOM`);
+  assert.equal(await buscador.isVisible(), true, `${ancho}: con 0 el buscador se ve`);
+  const t0 = await toma();
+  const hueco = t0.cabecera.y - (t0.zona.y + t0.zona.height);
+  assert.ok(Math.abs(hueco - 16) <= 0.5, `${ancho}: sin hueco reservado: la lista empieza 16 px bajo la zona (pb-2 + pt-2), mide ${hueco}`);
+  const casillas = panel.locator('li[data-envio] input[type="checkbox"]');
+  const medidas = { ancho, altoZona0: t0.zona.height, huecoSinSeleccion: hueco };
+  for (const [cuantas, clave] of [[1, "con1"], [3, "con3"]]) {
+    for (let i = 0; i < cuantas; i++) if (!(await casillas.nth(i).isChecked())) await casillas.nth(i).evaluate((el) => el.click());
+    await barraLote.waitFor();
+    await page.waitForTimeout(120);
+    const t = await toma();
+    const dif = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width));
+    assert.ok(Math.abs(t.zona.height - t0.zona.height) <= 2, `${ancho} ${clave}: el alto de la zona cambia ≤ 2 px (${t0.zona.height} → ${t.zona.height})`);
+    for (const k of ["cabecera", "tarjeta", "conmutador", "zona"]) {
+      assert.ok(Math.abs(t[k].y - t0[k].y) <= 0.5 && Math.abs(t[k].x - t0[k].x) <= 0.5, `${ancho} ${clave}: ${k} no se desplaza (${JSON.stringify(t0[k])} → ${JSON.stringify(t[k])})`);
+    }
+    medidas[`altoZona${cuantas}`] = t.zona.height;
+    medidas[`desplazamiento${cuantas}`] = Math.max(dif(t.cabecera, t0.cabecera), dif(t.tarjeta, t0.tarjeta), dif(t.conmutador, t0.conmutador));
+    const caja = await barraLote.boundingBox();
+    assert.ok(caja.x >= t.zona.x - 0.5 && caja.x + caja.width <= t.zona.x + t.zona.width + 0.5, `${ancho} ${clave}: la barra cabe a lo ancho de la zona`);
+    medidas.sobresaleArriba = Math.round((t.zona.y - caja.y) * 10) / 10;
+    medidas.sobresaleAbajo = Math.round((caja.y + caja.height - (t.zona.y + t.zona.height)) * 10) / 10;
+    assert.ok(medidas.sobresaleArriba <= 8 && medidas.sobresaleAbajo <= 8, `${ancho}: la barra sobresale ≤ 8 px (queda dentro del relleno): ${JSON.stringify(medidas)}`);
+    // Ningún control de la barra tapa al conmutador y todos son alcanzables con el puntero.
+    const controles = await barraLote.locator("button, input").evaluateAll((els) => els.filter((el) => el.getClientRects().length > 0).map((el) => {
+      const r = el.getBoundingClientRect(); const c = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { r: { x: r.x, y: r.y, width: r.width, height: r.height }, alcanzable: el.contains(c) || c?.closest("label")?.contains(el) === true };
+    }));
+    for (const c of controles) {
+      assert.ok(interseccion(c.r, t.conmutador) < 1, `${ancho} ${clave}: un control de la barra solapa al conmutador ${JSON.stringify(c.r)}`);
+      assert.ok(c.alcanzable, `${ancho} ${clave}: control de la barra cubierto ${JSON.stringify(c.r)}`);
+    }
+    // El conmutador sigue visible y recibe el puntero.
+    assert.ok(await conmutador.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), `${ancho} ${clave}: el conmutador recibe el puntero`);
+    assert.equal(await buscador.isVisible(), false, `${ancho} ${clave}: el buscador no está disponible`);
+    assert.equal(await buscador.evaluate((el) => getComputedStyle(el).visibility), "hidden", `${ancho} ${clave}: buscador con visibility hidden (fuera de Tab)`);
+  }
+  // Cancelar: la barra de herramientas vuelve idéntica y el foco va al buscador.
+  await panel.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await sinSeleccion(panel);
+  const tF = await toma();
+  for (const k of ["cabecera", "tarjeta", "conmutador", "zona"]) assert.ok(Math.abs(tF[k].y - t0[k].y) <= 0.5, `${ancho}: al cancelar ${k} vuelve a su sitio`);
+  assert.equal(tF.zona.height, t0.zona.height, `${ancho}: la zona recupera su alto`);
+  assert.equal(await buscador.isVisible(), true, `${ancho}: al cancelar el buscador vuelve`);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("type")), "search", `${ancho}: «Cancelar» devuelve el foco al buscador`);
+  return medidas;
+}
+
 /**
  * Medidas de una tarjeta B3 (se ejecuta en el navegador): fila superior sin menú junto a la casilla, chips sin recortar,
  * dirección en su propia columna y botón «Acciones ›» a su derecha (44 px de alto, columna reservada).
@@ -87,6 +157,7 @@ const medidasB3 = (li) => {
   };
 };
 
+const medidasMoviles = [];
 async function visitarFocoMovil(ctx, ids) {
   for (const [ancho, alto] of [[390, 844], [360, 800], [320, 800]]) {
     const movil = await ctx.newPage();
@@ -97,16 +168,19 @@ async function visitarFocoMovil(ctx, ids) {
       const panel = movil.getByRole("tabpanel", { name: "Envíos" });
       const casillas = panel.getByRole("checkbox", { name: /^Seleccionar PED-/ });
       const primera = ids[0];
-      // La barra de lote reserva su altura: elegir una tarjeta no mueve ninguna (0 px) y la casilla de cada tarjeta ya se ve.
+      // La barra de lote sustituye a la de herramientas (sin hueco con 0): elegir una tarjeta no mueve ninguna (0 px) y la casilla de cada tarjeta ya se ve.
       const topPrimera = async () => (await panel.getByRole("listitem").filter({ hasText: folio(primera) }).boundingBox()).y;
       await panel.getByRole("checkbox", { name: `Seleccionar ${folio(primera)}` }).waitFor({ state: "visible" });
+      medidasMoviles.push(await medirRanura(movil, panel, ancho));
+      // La lista acumula pedidos: la tarjeta se lleva a la vista antes de medir (marcarla ya no puede desplazar la lista).
+      await panel.getByRole("listitem").filter({ hasText: folio(primera) }).scrollIntoViewIfNeeded();
       const topAntes = await topPrimera();
       await panel.getByRole("checkbox", { name: `Seleccionar ${folio(primera)}` }).check();
       await panel.getByText("1 seleccionado", { exact: true }).waitFor();
       await movil.waitForTimeout(350);
       assert.ok(Math.abs((await topPrimera()) - topAntes) <= 0.5, `${ancho}: la barra de lote no empuja las tarjetas (${topAntes} → ${await topPrimera()})`);
       assert.equal(await movil.evaluate(() => innerWidth), ancho);
-      const botonMas = panel.locator("button[aria-controls]").filter({ hasText: "Más acciones" });
+      const botonMas = panel.getByRole("button", { name: "Más acciones", exact: true });
       await botonMas.click();
       await panel.getByRole("button", { name: "Marcar En camino", exact: true }).waitFor();
       const geometria = await panel.evaluate((el) => {
@@ -131,10 +205,11 @@ async function visitarFocoMovil(ctx, ids) {
       // Deseleccionar el último con el foco en los controles cierra «Más acciones» y devuelve el foco a la casilla.
       await botonMas.focus();
       await panel.getByRole("checkbox", { name: `Seleccionar ${folio(primera)}` }).evaluate((el) => el.click());
-      await panel.getByText("0 seleccionados", { exact: true }).waitFor();
-      assert.equal(await botonMas.getAttribute("aria-expanded"), "false", `${ancho}: Más acciones se cierra`);
-      assert.match(await movil.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""),
-        /^Seleccionar PED-/, `${ancho}: el foco vuelve a una casilla de la lista`);
+      await sinSeleccion(panel);
+      assert.equal(await panel.getByRole("button", { name: "Marcar En camino", exact: true }).count(), 0, `${ancho}: Más acciones se cierra`);
+      assert.equal(await botonMas.count(), 0, `${ancho}: sin selección no hay «Más acciones»`);
+      assert.equal(await movil.evaluate(() => document.activeElement?.getAttribute("type")), "search",
+        `${ancho}: el foco, que estaba en la barra de lote, vuelve al buscador`);
       await panel.getByRole("checkbox", { name: `Seleccionar ${folio(primera)}` }).check();
       await panel.getByText("1 seleccionado", { exact: true }).waitFor();
       // Presupuesto: todos los controles del panel (barra, casillas, «Acciones ›») + margen.
@@ -475,8 +550,14 @@ try {
   assert.equal(await fila(sinTel).getByText("Falta la dirección", { exact: true }).count(), 1, "sin dirección: «Falta la dirección»");
   const colorFalta = await fila(sinTel).getByText("Falta la dirección", { exact: true }).evaluate((el) => getComputedStyle(el).color);
   assert.notEqual(colorFalta, await fila(sinTel).locator("span.truncate").evaluate((el) => getComputedStyle(el).color), "«Falta la dirección» va en ámbar");
+  // La lista acumula pedidos: la tarjeta se lleva a la vista y se espera a que termine el desplazamiento antes del clic
+  // (el menú se cierra con cualquier scroll; sin esto era intermitente con listas largas, ajeno a la barra de lote).
+  await fila(sinTel).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(800);
   await acciones(sinTel).click();
-  assert.deepEqual(await page.getByRole("menu").getByRole("menuitem").allInnerTexts(), ["Ver detalle", "Marcar En camino", "Sin teléfono"]);
+  await page.getByRole("menu").waitFor();
+  await page.getByRole("menu").getByRole("menuitem").nth(2).waitFor();
+  assert.deepEqual((await page.getByRole("menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim()), ["Ver detalle", "Marcar En camino", "Sin teléfono"]);
   await page.keyboard.press("Escape");
   const mSin = await fila(sinTel).evaluate(medidasB3);
   const mCon = await fila(a1).evaluate(medidasB3);
@@ -565,11 +646,46 @@ try {
   await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${M}\\s*$`) }).first().waitFor();
   assert.equal(await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).count(), 0, "sin filtros no hay «Limpiar»");
-  // Lo que el filtro oculta sale de la selección.
+  // Con texto de búsqueda y «Con saldo» activos, elegir una tarjeta cambia el buscador por la barra de lote (que lo sustituye
+  // en su sitio): la selección sigue, el buscador deja de estar disponible (ni se ve ni recibe Tab) y, al cancelar, vuelve con su
+  // texto, el filtro «Con saldo» y el foco.
+  await buscadorEnvios.fill(`Ana Envíos ${run}`);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAna} de ${M}\\s*$`) }).first().waitFor();
+  await chipSaldo.click();
+  const deAnaConSaldo = enviosApi.filter((o) => o.contactName === `Ana Envíos ${run}` && o.cobro.saldoMinor > 0).length;
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAnaConSaldo} de ${M}\\s*$`) }).first().waitFor();
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
   await panel.getByText("1 seleccionado", { exact: true }).waitFor();
-  await buscadorEnvios.fill(`Beto Envíos ${run}`);
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  assert.equal(await panel.getByRole("status").filter({ hasText: "Selección: 1 seleccionado" }).count(), 1, "región aria-live persistente: «Selección: 1 seleccionado»");
+  assert.equal(await panel.getByRole("status").filter({ hasText: "Selección: 1 seleccionado" }).getAttribute("aria-live"), "polite");
+  assert.equal(await buscadorEnvios.isVisible(), false, "con selección el buscador no está disponible");
+  assert.equal(await chipSaldo.isVisible(), false, "con selección «Con saldo» tampoco");
+  assert.equal(await panel.getByRole("status").filter({ hasText: /^\s*\d+ de \d+\s*$/ }).first().isVisible(), false, "ni el contador «N de M» (lo reemplaza «1 seleccionado»)");
+  // Tab (y Shift+Tab) nunca llegan al buscador oculto: se recorren los controles tabulables de la página.
+  await panel.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).focus();
+  const visitadosTab = new Set();
+  for (const tecla of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press(tecla);
+      visitadosTab.add(await page.evaluate(() => { const a = document.activeElement; return `${a?.tagName}:${a?.getAttribute("type") ?? ""}:${a?.getAttribute("aria-label") ?? ""}`; }));
+    }
+  }
+  assert.ok(![...visitadosTab].some((v) => v.includes(":search:")), `Tab no entra al buscador oculto: ${[...visitadosTab]}`);
+  await panel.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await sinSeleccion(panel);
+  assert.equal(await buscadorEnvios.inputValue(), `Ana Envíos ${run}`, "al cancelar, el buscador conserva su texto");
+  assert.equal(await chipSaldo.getAttribute("aria-pressed"), "true", "al cancelar, «Con saldo» sigue activo");
+  assert.equal(await buscadorEnvios.evaluate((el) => el === document.activeElement), true, "al cancelar, el foco vuelve al buscador");
+  // Escape con el foco en la barra de lote también devuelve el buscador (con texto) y el foco.
+  await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
+  await panel.getByText("1 seleccionado", { exact: true }).waitFor();
+  await panel.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).focus();
+  await page.keyboard.press("Escape");
+  await sinSeleccion(panel);
+  assert.equal(await buscadorEnvios.inputValue(), `Ana Envíos ${run}`, "Escape: el buscador conserva su texto");
+  assert.equal(await buscadorEnvios.evaluate((el) => el === document.activeElement), true, "Escape en la barra: el foco vuelve al buscador");
+  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${M}\\s*$`) }).first().waitFor();
   await buscadorEnvios.fill("zzz-sin-coincidencias");
   await panel.getByText("Ningún envío coincide").waitFor();
   await buscadorEnvios.fill("");
@@ -668,7 +784,7 @@ try {
   assert.equal(await maestraTabla.isChecked(), true, "maestra marcada con todos");
   assert.equal(await maestraTabla.evaluate((el) => el.indeterminate), false);
   await maestraTabla.click();
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
   assert.equal(await maestraTabla.isChecked(), false, "maestra vacía sin selección");
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(b1)}` }).check();
@@ -699,7 +815,8 @@ try {
   assert.equal(movilTabla.desborde, 0, "tabla a 390 px sin desborde horizontal");
   assert.ok(movilTabla.cabeceraOculta, "a 390 px la cabecera se oculta visualmente (sigue para lectores)");
   assert.equal(await tabla.locator("thead input").isVisible(), false, "a 390 px la maestra del encabezado no se ve ni recibe foco (la barra de lote tiene la suya)");
-  assert.equal(await panel.locator("[data-lote]").isVisible(), true, "a 390 px la barra de lote (reservada, vacía sin selección) sigue en su sitio");
+  assert.equal(await panel.locator("[data-lote]").count(), 0, "a 390 px, sin selección, no hay barra de lote ni hueco reservado");
+  assert.equal(await panel.getByRole("searchbox", { name: "Buscar por folio, cliente o dirección" }).isVisible(), true, "a 390 px el buscador ocupa su sitio");
   const primeraFila = await tabla.locator("tbody tr").first().boundingBox();
   assert.ok(primeraFila.width <= 390, `fila compacta ≤ 390 px (${primeraFila.width})`);
   if (capturas) await page.screenshot({ path: join(capturas, "envios-tabla-390.png") });
@@ -707,11 +824,11 @@ try {
   await page.waitForTimeout(350);
   await btnTarjetas.click();
   await panel.locator("li[data-envio]").first().waitFor();
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
 
-  // ── Barra: Imprimir y Más acciones siempre visibles, nativos deshabilitados con 0 y sin saltos ──
+  // ── Barra de lote en la ranura de la barra de herramientas: sin hueco con 0, sin desplazamientos, mismo alto ──
   const botonImprimir = panel.locator('button[aria-label^="Imprimir etiquetas:"]');
-  const botonMas = panel.locator("button[aria-controls]").filter({ hasText: "Más acciones" });
+  const botonMas = panel.getByRole("button", { name: "Más acciones", exact: true });
   const rectDe = (loc) => loc.evaluate((el) => {
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
@@ -720,26 +837,24 @@ try {
     for (const k of ["x", "y", "w", "h"]) assert.ok(Math.abs(a[k] - b[k]) <= 0.5, `${texto}: ${k} ${a[k]} → ${b[k]}`);
   };
   const badge = panel.locator("[data-forma]");
-  assert.equal(await badge.getAttribute("aria-hidden"), "true", "el badge es aria-hidden");
-  // Con 0 seleccionados «Imprimir» y «Más acciones» NO se ven (visibility: hidden) pero su espacio sigue
-  // reservado: la casilla y el conmutador no se mueven al aparecer.
-  await page.waitForTimeout(350); // termina la transición de 200 ms
-  assert.equal(await botonImprimir.isVisible(), false, "Imprimir no se ve con 0");
-  assert.equal(await botonMas.isVisible(), false, "Más acciones no se ve con 0");
-  assert.equal(await botonImprimir.isDisabled(), true, "Imprimir deshabilitado con 0");
-  assert.equal(await botonMas.isDisabled(), true, "Más acciones deshabilitado con 0");
-  assert.equal(await botonMas.getAttribute("aria-expanded"), "false");
   const conmutador = panel.getByRole("radiogroup", { name: "Vista de envíos" });
-  const grupoLote = panel.getByRole("group", { name: "Acciones de la selección" });
   const barraLote = panel.getByRole("toolbar", { name: "Acciones de la selección" });
   const maestraLote = panel.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" });
   const botonTodos = panel.getByRole("button", { name: /^Seleccionar (todos|los \d+)$/ });
   const botonCancelar = panel.getByRole("button", { name: "Cancelar", exact: true });
   const primeraTarjeta = panel.locator("li[data-envio]").first();
-  const rectImprimir0 = await rectDe(botonImprimir);
-  const rectMas0 = await rectDe(botonMas);
-  const rectVista0 = await rectDe(conmutador);
-  assert.ok(rectImprimir0.w > 100 && rectMas0.w > 100, "el espacio de los botones está reservado");
+  // Con 0 seleccionadas no existe NINGUNA barra de lote (ni hueco): se ve la barra de herramientas y nada más.
+  assert.equal(await barraLote.count(), 0, "con 0 no hay barra de lote (toolbar)");
+  assert.equal(await panel.locator("[data-lote]").count(), 0, "con 0 no hay barra de lote en el DOM");
+  assert.equal(await panel.getByRole("group", { name: "Acciones de la selección" }).count(), 0, "con 0 no queda un grupo vacío reservado");
+  for (const [nombre, loc] of [["Imprimir", botonImprimir], ["Más acciones", botonMas], ["Cancelar", botonCancelar], ["la maestra de la barra", maestraLote], ["Seleccionar todos", botonTodos]]) {
+    assert.equal(await loc.count(), 0, `con 0 no existe ${nombre}`);
+  }
+  assert.equal(await buscadorEnvios.isVisible(), true, "con 0 se ve el buscador");
+  assert.equal(await chipSaldo.isVisible(), true, "con 0 se ve «Con saldo»");
+  assert.equal(await panel.getByRole("status").filter({ hasText: /^\s*\d+ de \d+\s*$/ }).first().isVisible(), true, "con 0 se ve el contador «N de M»");
+  assert.equal(await panel.getByRole("status").filter({ hasText: "Sin selección" }).count(), 1, "región aria-live persistente: «Sin selección»");
+  assert.equal(await panel.locator('[aria-live="polite"]').filter({ hasText: "Sin selección" }).count() >= 1, true, "aria-live polite para el recuento");
   // Selección estilo correo: con 0, la casilla de CADA tarjeta se ve (hitbox 44 px) y no hay fila fija «Seleccionar todos».
   const casillasTarjetas = panel.locator('li[data-envio] input[type="checkbox"]');
   assert.equal(await casillasTarjetas.count(), M, "una casilla por tarjeta");
@@ -752,16 +867,21 @@ try {
   assert.ok(casillasVisibles.every((c) => c.hitbox[0] >= 43.5 && c.hitbox[1] >= 43.5), `hitbox de 44 px en cada casilla ${JSON.stringify(casillasVisibles[0])}`);
   assert.equal(await panel.getByRole("checkbox", { name: "Seleccionar todos", exact: true }).count(), 0, "sin fila fija «Seleccionar todos» (casilla)");
   assert.equal(await panel.locator("label").filter({ hasText: /Seleccionar todos/ }).count(), 0, "sin fila fija «Seleccionar todos» (etiqueta)");
-  assert.equal(await barraLote.count(), 0, "con 0 no hay barra de acciones (toolbar)");
-  assert.equal(await grupoLote.count(), 1, "pero su sitio está reservado (grupo vacío)");
-  assert.equal(await maestraLote.isVisible(), false, "con 0 la maestra de la barra no se ve");
-  assert.equal(await botonCancelar.count(), 0, "con 0 «Cancelar» no se ve ni se enfoca");
-  assert.equal(await panel.getByRole("status").filter({ hasText: "0 seleccionados" }).count(), 1, "el estado en vivo dice «0 seleccionados»");
-  assert.equal(await panel.locator('[aria-live="polite"]').filter({ hasText: "seleccionado" }).count() >= 1, true, "aria-live polite para el contador");
-  assert.equal(await panel.getByText("0 seleccionados", { exact: true }).evaluate((el) => getComputedStyle(el).opacity), "0", "con 0 el recuento no se ve");
-  const rectBarra0 = await rectDe(grupoLote);
+  // Medidas de la ranura a varios anchos de escritorio/tableta (los móviles se miden en visitarFocoMovil).
+  const medidasEscritorio = [];
+  for (const [ancho, alto] of [[1440, 900], [1100, 900], [768, 900]]) {
+    await page.setViewportSize({ width: ancho, height: alto });
+    await page.waitForTimeout(350);
+    medidasEscritorio.push(await medirRanura(page, panel, ancho));
+  }
+  console.log("(medidas) barra de lote en la ranura (escritorio):", JSON.stringify(medidasEscritorio));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(350);
+  await page.locator(".envios-lista").evaluate((el) => { el.scrollTop = 0; }); // la lista acumula pedidos: se mide desde arriba
+  await page.waitForTimeout(200);
+  const rectVista0 = await rectDe(conmutador);
   const rectTarjeta0 = await rectDe(primeraTarjeta);
-  assert.ok(rectBarra0.h >= 56 - 0.5, `la barra reserva ≥ 56 px con 0 (${rectBarra0.h})`);
+  const rectZona0 = await rectDe(panel.locator(".barra-pedidos"));
   const pintar = (loc) => loc.evaluate((el) => {
     const lienzo = document.createElement("canvas"); lienzo.width = lienzo.height = 1;
     const x = lienzo.getContext("2d");
@@ -770,24 +890,22 @@ try {
     return { fondo: como(cs.backgroundColor), texto: como(cs.color) };
   });
   const cromaticidad = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b);
-  await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
+  // Se marca por DOM (no con .check(), que desplazaría la lista): lo que se mide es el efecto de la barra de lote.
+  await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).evaluate((el) => el.click());
   await panel.getByText("1 seleccionado", { exact: true }).waitFor();
   await botonImprimir.waitFor({ state: "visible" });
   assert.equal(await botonImprimir.isDisabled(), false, "Imprimir habilitado con 1");
   assert.equal(await botonMas.isDisabled(), false, "Más acciones habilitado con 1");
   assert.equal(await botonImprimir.getAttribute("aria-label"), "Imprimir etiquetas: 1 pedido seleccionado");
   assert.equal(await badge.innerText(), "1");
-  await page.waitForTimeout(300);
   const imprimir1 = await pintar(botonImprimir);
   assert.ok(cromaticidad(imprimir1.fondo) >= 100, `con 1: Imprimir es la píldora primaria ${JSON.stringify(imprimir1.fondo)}`);
   assert.equal((await pintar(botonMas)).fondo[3], 0, "con 1: Más acciones es de contorno (fondo transparente)");
-  for (const [nombre, loc, antes] of [["Imprimir", botonImprimir, rectImprimir0], ["Más acciones", botonMas, rectMas0], ["el conmutador", conmutador, rectVista0]]) {
-    mismoRect(await rectDe(loc), antes, `${nombre} no se mueve al seleccionar`);
-  }
+  mismoRect(await rectDe(conmutador), rectVista0, "el conmutador no se mueve al seleccionar");
   const rectTarjeta1 = await rectDe(primeraTarjeta);
   mismoRect(rectTarjeta1, rectTarjeta0, "la primera tarjeta no se desplaza al aparecer la barra (0 px)");
-  mismoRect(await rectDe(barraLote), rectBarra0, "la barra de lote conserva su altura y su sitio al activarse");
-  console.log(`(medidas) barra de lote: alto ${rectBarra0.h} px, desplazamiento de tarjetas ${Math.abs(rectTarjeta1.y - rectTarjeta0.y)} px`);
+  assert.ok(Math.abs((await rectDe(panel.locator(".barra-pedidos"))).h - rectZona0.h) <= 2, "la zona de herramientas conserva su alto (±2 px)");
+  console.log(`(medidas) zona de herramientas: alto ${rectZona0.h} px (igual con la barra de lote), desplazamiento de tarjetas ${Math.abs(rectTarjeta1.y - rectTarjeta0.y)} px`);
   // Con 1 de M: toolbar, maestra parcial, recuento, «Seleccionar todos» y «Cancelar».
   await barraLote.waitFor();
   assert.equal(await maestraLote.evaluate((el) => ({ i: el.indeterminate, c: el.checked })).then((x) => `${x.i}/${x.c}`), "true/false", "con 1 de M la maestra está en estado parcial");
@@ -803,18 +921,19 @@ try {
   assert.equal(await fila(a1).evaluate((el) => getComputedStyle(el).borderTopColor), await botonImprimir.evaluate((el) => getComputedStyle(el).backgroundColor),
     "tarjeta elegida: el hover no cambia su borde primario");
   await page.mouse.move(0, 0);
-  // Deseleccionar el último con el foco en la barra: se cierra «Más acciones», se ocultan los botones y el foco va a la casilla.
+  // Deseleccionar el último con el foco en la barra: se cierra «Más acciones», la barra de lote desaparece y el foco va al buscador.
   await botonMas.click();
   await panel.getByRole("button", { name: "Marcar En camino", exact: true }).waitFor();
   await botonMas.focus();
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).evaluate((el) => el.click());
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
-  assert.equal(await botonMas.getAttribute("aria-expanded"), "false", "al vaciar la selección se cierra Más acciones");
-  assert.match(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""), /^Seleccionar PED-/, "el foco vuelve a una casilla de la lista");
+  await sinSeleccion(panel);
+  assert.equal(await panel.getByRole("button", { name: "Marcar En camino", exact: true }).count(), 0, "al vaciar la selección se cierra Más acciones");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("type")), "search", "el foco, que estaba en la barra, vuelve al buscador");
+  assert.equal(await botonImprimir.count(), 0, "al vaciar la selección Imprimir desaparece");
+  await page.locator(".envios-lista").evaluate((el) => { el.scrollTop = 0; }); // el hover de arriba desplazó la lista a propósito
   await page.waitForTimeout(300);
-  assert.equal(await botonImprimir.isVisible(), false, "al vaciar la selección Imprimir vuelve a ocultarse");
-  mismoRect(await rectDe(botonImprimir), rectImprimir0, "Imprimir conserva su espacio con 0");
-  mismoRect(await rectDe(primeraTarjeta), rectTarjeta0, "al vaciar la selección las tarjetas tampoco se mueven");
+  mismoRect(await rectDe(primeraTarjeta), rectTarjeta0, "al vaciar la selección las tarjetas vuelven a su sitio");
+  mismoRect(await rectDe(conmutador), rectVista0, "ni el conmutador");
 
   // ── Barra de lote: maestra (parcial → todos → quitar), «Seleccionar todos», «Cancelar» y Escape ──
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
@@ -825,28 +944,29 @@ try {
   assert.equal(await maestraLote.evaluate((el) => el.indeterminate), false);
   await botonTodos.waitFor({ state: "hidden" }); // con todo marcado «Seleccionar todos» se oculta (tras la transición de 200 ms)
   await maestraLote.click(); // marcada → quitar
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
   await botonTodos.click();
   await panel.getByText(`${M} seleccionados`, { exact: true }).waitFor();
   await botonCancelar.click();
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
   assert.equal(await casillasTarjetas.evaluateAll((cs) => cs.filter((c) => c.checked).length), 0, "«Cancelar» vacía la selección");
   // Escape con el foco en la lista y en la barra; con «Más acciones» abierto, el primer Escape solo lo cierra.
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
   await panel.getByText("1 seleccionado", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
   await botonMas.click();
   await panel.getByRole("button", { name: "Marcar En camino", exact: true }).waitFor();
   await botonMas.focus();
   await page.keyboard.press("Escape");
   assert.equal(await botonMas.getAttribute("aria-expanded"), "false", "Escape cierra primero «Más acciones»");
+  assert.equal(await panel.getByRole("button", { name: "Marcar En camino", exact: true }).count(), 0, "el panel de «Más acciones» se cierra");
   await panel.getByText("1 seleccionado", { exact: true }).waitFor();
   await maestraLote.focus();
   await page.keyboard.press("Escape");
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
   // Tab desde la casilla de una tarjeta llega al foco visible de los controles de la barra (maestra → Seleccionar todos → Imprimir → Más → Cancelar).
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
   await maestraLote.focus();
@@ -861,7 +981,7 @@ try {
   assert.deepEqual(ordenTab.map((t) => t.split("|")[0]).filter((t) => /Cancelar|Imprimir|Más acciones|Seleccionar o quitar/.test(t)).length >= 4, true, `Tab recorre la barra: ${ordenTab}`);
   await botonCancelar.focus();
   await page.keyboard.press("Enter");
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
 
   // ── Marcar En camino sin tocar el estado del pedido (desde Más acciones) ──
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
@@ -876,8 +996,9 @@ try {
   await panel.getByRole("status").filter({ hasText: "1 pedido vuelto a Pendiente." }).waitFor();
   await fila(a1).getByText("Pendiente", { exact: true }).last().waitFor();
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).uncheck();
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
-  assert.equal(await botonMas.getAttribute("aria-expanded"), "false", "sin selección, Más acciones queda plegado");
+  await sinSeleccion(panel);
+  assert.equal(await botonMas.count(), 0, "sin selección no hay «Más acciones» ni panel abierto");
+  assert.equal(await panel.getByRole("button", { name: "Marcar En camino", exact: true }).count(), 0, "sin selección, el panel de acciones queda plegado");
 
   // ── Editar el día de despacho en bloque: pasa de grupo ──
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(b1)}` }).check();
@@ -894,12 +1015,12 @@ try {
   const grupoPasado = panel.getByRole("region").filter({ has: page.getByRole("heading", { level: 2, name: new RegExp(`^${new Date(`${pasado}T00:00:00Z`).toLocaleDateString("es", { weekday: "long", timeZone: "UTC" })}`, "i") }) });
   assert.ok((await grupoPasado.count()) >= 1);
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(b1)}` }).uncheck();
-  await panel.getByText("0 seleccionados", { exact: true }).waitFor();
+  await sinSeleccion(panel);
 
   // ── En bloque: elegir dos y marcar En camino ──
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check();
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a2)}` }).check();
-  await panel.getByText("2 seleccionados").waitFor();
+  await panel.getByText("2 seleccionados", { exact: true }).waitFor();
   await botonMas.click();
   await panel.getByRole("button", { name: "Marcar En camino", exact: true }).click();
   await panel.getByRole("status").filter({ hasText: "2 pedidos marcados En camino." }).waitFor();
@@ -911,6 +1032,7 @@ try {
   await panel.getByRole("status").filter({ hasText: "2 pedidos vuelto" }).waitFor();
 
   await visitarFocoMovil(ctx, [a1, b1]);
+  console.log("(medidas) barra de lote en la ranura (móvil):", JSON.stringify(medidasMoviles));
 
   // ── Etiqueta individual desde el detalle ──
   assert.equal((await api("GET", `/api/orders/${a1}`, undefined, 200)).order.note, notaPrivada);
@@ -966,13 +1088,13 @@ try {
   const total = (await api("GET", "/api/orders/shipments", undefined, 200)).orders.length;
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).check(); // abre la barra de lote
   await panel2.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).check();
-  await panel2.getByText(`${total} ${total === 1 ? "seleccionado" : "seleccionados"}`).waitFor();
-  await panel2.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).uncheck();
-  await panel2.getByText("0 seleccionados").waitFor();
+  await panel2.getByText(`${total} ${total === 1 ? "seleccionado" : "seleccionados"}`, { exact: true }).waitFor();
+  await panel2.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).click(); // marcada → quitar: la barra desaparece (no se puede verificar el estado)
+  await sinSeleccion(panel2);
   // La instancia de prueba acumula pedidos de otras corridas: se eligen solo los de esta.
   const todos = 3;
   for (const id of [a1, a2, b1]) await page.getByRole("checkbox", { name: `Seleccionar ${folio(id)}` }).check();
-  await panel2.getByText("3 seleccionados").waitFor();
+  await panel2.getByText("3 seleccionados", { exact: true }).waitFor();
   await panel2.getByRole("button", { name: "Imprimir etiquetas: 3 pedidos seleccionados" }).click();
   await page.waitForURL(/\/imprimir\/etiquetas\?ids=[^&]+&volver=envios/);
   assert.equal(await page.getByRole("link", { name: "Volver a Envíos" }).getAttribute("href"), "/orders?vista=envios");

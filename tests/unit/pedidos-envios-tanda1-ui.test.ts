@@ -66,16 +66,36 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     expect(barra).toContain("textoSeleccionados(seleccionados)");
   });
 
-  it("la barra reserva su altura (visibility, no display) y respeta prefers-reduced-motion", () => {
+  it("la barra de lote SUSTITUYE a la de herramientas (ranura): sin hueco reservado con 0 y sin desplazamiento con ≥ 1", () => {
     const barra = fuente("src/components/lista/barra-de-lote.tsx");
-    expect(barra).toContain("min-h-14");
-    expect(barra).toContain('"invisible opacity-0"');
-    expect(barra).not.toMatch(/!activa && "hidden/);
-    expect(barra).toContain("motion-reduce:transition-none");
-    expect(barra).toContain('aria-live="polite"');
-    // El ancho del recuento se reserva y en móvil el enlace no se muestra: mismas filas con 0, 1 o N.
-    expect(barra).toContain("min-w-[8.5rem]");
-    expect(barra).toContain("max-md:hidden");
+    // Sin reserva de altura, sin versión «vacía» de la barra ni transiciones: con 0 no existe.
+    expect(barra).not.toContain("min-h-14");
+    expect(barra).not.toContain("invisible opacity-0");
+    expect(barra).not.toContain("min-w-[8.5rem]");
+    expect(barra).not.toContain('data-lote={activa ? "activa" : "vacia"}');
+    expect(barra).not.toContain("transition-");
+    expect(barra).toContain("max-md:hidden"); // «Seleccionar todos» no se muestra en móvil
+    // El listado se la entrega a su barra solo con selección; la barra de herramientas sigue maquetada (misma altura) pero invisible.
+    expect(tab).toContain("reemplazo={n > 0 ? (");
+    expect(tab).not.toMatch(/<div[^>]*ref=\{barra\}[^>]*className="mt-2"/);
+    const listado = fuente("src/components/lista/barra-listado.tsx");
+    expect(listado).toContain("reemplazo?: ReactNode");
+    expect(listado).toContain("[&>:not(.bl-conmutador):not(.bl-reemplazo)]:invisible");
+    expect(listado).toContain('className="bl-conmutador ml-auto flex shrink-0 items-center gap-2"'); // el conmutador no se mueve ni se oculta
+    expect(listado).toContain("absolute inset-x-0 top-1/2 z-10 -translate-y-1/2"); // flota centrada: no suma alto
+    expect(listado).toContain("if (sustituida.current) return;"); // «/» no enfoca el buscador oculto
+    const css = fuente("src/app/globals.css");
+    expect(css).toContain(".barra-pedidos .barra-lote");
+    expect(css).toMatch(/\.barra-lote \{[^}]*pointer-events: none/);
+    expect(css).toContain("--bl-conmutador");
+  });
+
+  it("el recuento se anuncia con una región aria-live persistente y el foco vuelve al buscador al cancelar", () => {
+    expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain('role="status" aria-live="polite" className="sr-only"');
+    expect(tab).toContain("<AnuncioDeSeleccion seleccionados={n} />");
+    expect(tab).toContain("input[type=\"search\"]");
+    // Los controles de la barra de herramientas no están disponibles mientras dura la selección (visibility: hidden); nada se desmonta, así que el texto se conserva.
+    expect(tab).toContain("hayFiltros={hayFiltros} onLimpiar");
   });
 
   it("Escape cancela la selección desde la lista y desde la barra", () => {
@@ -84,8 +104,10 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain('ev.key !== "Escape"');
   });
 
-  it("en móvil, con 0 seleccionados el espacio queda reservado y las acciones van en su propia fila", () => {
-    expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain("order-last flex basis-full items-center md:order-none md:ml-auto md:basis-auto");
+  it("en la forma estrecha las acciones van en su propia fila, a la izquierda del conmutador", () => {
+    const css = fuente("src/app/globals.css");
+    expect(css).toContain(".barra-pedidos .barra-lote .bll-acciones { order: 3; flex-basis: 100%; padding-right: var(--bl-conmutador); pointer-events: none; }");
+    expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain('className="bll-acciones"');
     // El conmutador ya no está en esta fila: sube a la barra de filtros.
     expect(tab).not.toContain('className="order-2 ml-auto md:order-3 md:ml-0"');
   });

@@ -54,6 +54,7 @@ export function BarraListado({
   buscadorLibre = false,
   conmutador,
   filaEstrecha,
+  reemplazo,
 }: {
   placeholder: string;
   valor: string;
@@ -87,8 +88,15 @@ export function BarraListado({
   conmutador?: ReactNode;
   /** Solo con `variante="contenedor"`: segunda fila de la forma estrecha (p. ej. «Con saldo» y los chips activos), a la izquierda del conmutador. */
   filaEstrecha?: ReactNode;
+  /**
+   * Ranura (p. ej. la barra de lote) que SUSTITUYE a la barra mientras exista: ocupa su mismo sitio sin cambiarle el alto
+   * (la barra sigue maquetada, solo `visibility: hidden`, así que no recibe foco ni se lee) y el conmutador de vista
+   * no se mueve. El texto del buscador y los filtros se conservan: nada se desmonta.
+   */
+  reemplazo?: ReactNode;
 }) {
   const contenedor = variante === "contenedor";
+  const reemplazado = reemplazo != null && reemplazo !== false;
   const [texto, setTexto] = useState(valor);
   const inputRef = useRef<HTMLInputElement>(null);
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -113,10 +121,14 @@ export function BarraListado({
     alCambiar.current("");
   }
 
+  const sustituida = useRef(reemplazado);
+  sustituida.current = reemplazado;
   useEffect(() => {
     const alTeclear = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       if (esEditable(e.target)) return;
+      // Con la ranura activa el buscador no está disponible: «/» no hace nada.
+      if (sustituida.current) return;
       e.preventDefault();
       inputRef.current?.focus();
     };
@@ -125,7 +137,12 @@ export function BarraListado({
   }, []);
 
   return (
-    <div className={cn("flex items-center", contenedor ? "bl-cont-raiz" : "flex-wrap gap-2.5", className)}>
+    <div data-reemplazada={reemplazado ? "true" : undefined}
+      className={cn("relative flex items-center", contenedor ? "bl-cont-raiz" : "flex-wrap gap-2.5",
+        reemplazado && "[&>:not(.bl-conmutador):not(.bl-reemplazo)]:invisible", className)}>
+      {/* Primero en el DOM (orden de Tab: la ranura, luego el conmutador); no ocupa sitio (absoluta) y deja pasar el puntero
+          hacia el conmutador: solo sus controles lo reciben (ver `.barra-lote` en globals.css). */}
+      {reemplazado && <div className="bl-reemplazo pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2">{reemplazo}</div>}
       <div className={cn("flex h-[38px] min-w-0 items-center rounded-md border border-input bg-background focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft",
         contenedor ? cn("bl-cont-buscar", buscadorLibre && "bl-cont-libre") : "flex-1 basis-[240px] sm:max-w-[340px]")}>
         <Search className="ml-2.5 h-[15px] w-[15px] shrink-0 text-text-3" aria-hidden />
@@ -210,7 +227,8 @@ export function BarraListado({
           )}
         </>
       )}
-      {conmutador && <div className="ml-auto flex shrink-0 items-center gap-2">{conmutador}</div>}
+      {conmutador && <div className="bl-conmutador ml-auto flex shrink-0 items-center gap-2">{conmutador}</div>}
+
     </div>
   );
 }
