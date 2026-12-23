@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, LayoutGrid, Printer, Table2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,21 +12,23 @@ import { AnuncioDeSeleccion, BarraDeLote, CasillaMaestra, alEscape } from "@/com
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
+import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { cn } from "@/lib/utils";
 import { estadoMaestra, alPulsarMaestra, type EstadoMaestra } from "@/lib/seleccion-listado";
 import { formatMoneyCents } from "@/lib/money";
 import {
-  FILTRO_TODOS, filtrarListado,
-} from "@/lib/listado";
-import {
   agruparPorDia, almacenDeSesion, badgeDeImpresion, consumirSeleccionEnvios, diaDeDespacho,
   etiquetaDeImpresion, fechaCortaDeDespacho, guardarSeleccionEnvios, tituloDeDia, type EstadoDeEnvio,
 } from "@/lib/envios";
+import {
+  ENVIOS_TABLA_POR_PAGINA, ENVIOS_TARJETAS_POR_PAGINA,
+} from "@/lib/pedidos-paginacion";
 import { esFechaValida } from "@/lib/pedidos-entrega";
 import { folioPedido } from "@/lib/pedidos-ui";
 import { guardarVistaPedidos, leerVistaPedidos } from "@/lib/pedidos-vista";
 import { BarraPedidos } from "./barra-pedidos";
 import { ChipsDeEnvio, MenuAcciones, direccionDeEnvio, saldoDeEnvio, type Envio } from "./envio-partes";
+import { useListaPaginada } from "./use-lista-paginada";
 
 /**
  * 092 — Pestaña «Envíos» de Pedidos: pedidos a domicilio en Confirmado o
@@ -51,8 +53,6 @@ export function EnviosTab({ onAbrir, version }: {
 }) {
   const router = useRouter();
   const idExtras = useId();
-  const [envios, setEnvios] = useState<Envio[]>([]);
-  const [cargado, setCargado] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
@@ -63,7 +63,7 @@ export function EnviosTab({ onAbrir, version }: {
   const [conSaldo, setConSaldo] = useState(false);
   const [vista, setVista] = useState<VistaDeEnvios>("tarjetas");
   const enVuelo = useRef(false);
-  const lectura = useRef(0);
+  const versionVista = useRef(version);
   /** La selección pendiente (regreso desde etiquetas) se restaura una sola vez. */
   const pendienteLeida = useRef(false);
   const lista = useRef<HTMLDivElement>(null);
@@ -79,52 +79,53 @@ export function EnviosTab({ onAbrir, version }: {
     guardarVistaPedidos(siguiente, "envios");
   }
 
-  const cargar = useCallback(async () => {
-    const turno = ++lectura.current;
-    const r = await fetch("/api/orders/shipments").catch(() => null);
-    if (turno !== lectura.current) return;
-    if (!r?.ok) { setError("No se pudieron cargar los envíos."); return; }
-    const { orders } = await r.json() as { orders: Envio[] };
-    if (turno !== lectura.current) return;
+  // 102 — Buscador, «Con saldo», grupos por día, totales y página se resuelven en el servidor.
+  const consulta = useMemo(() => {
+    const params = new URLSearchParams();
+    if (conSaldo) params.set("conSaldo", "true");
+    if (texto.trim()) params.set("q", texto.trim());
+    return params.toString();
+  }, [conSaldo, texto]);
+  const limite = vista === "tabla" ? ENVIOS_TABLA_POR_PAGINA : ENVIOS_TARJETAS_POR_PAGINA;
+  const {
+    datos: paginaEnvios, cargando, error: errorCarga, irA, recargar,
+  } = useListaPaginada<Envio>({
+    url: "/api/orders/shipments",
+    consulta,
+    limite,
+    onReferenciaVencida: () => setAviso("La consulta se actualizó. Vuelve a la página 1."),
+  });
+  const envios = paginaEnvios?.orders ?? [];
+  const visibles = envios;
+  const cargado = paginaEnvios !== null;
+  const totalFiltrado = paginaEnvios?.total ?? 0;
+  const totalGeneral = paginaEnvios?.totalGeneral ?? 0;
+  useEffect(() => {
+    if (versionVista.current === version) return;
+    versionVista.current = version;
+    recargar();
+  }, [version, recargar]);
+
+  // La selección se conserva al cambiar de vista mientras sus filas sigan en la página;
+  // lo que ya no es un envío (se entregó, se filtró, cambió de página…) sale de la selección.
+  useEffect(() => {
+    if (!paginaEnvios) return;
+    const vivos = new Set(paginaEnvios.orders.map((e) => e.id));
     const restaurados = pendienteLeida.current ? [] : consumirSeleccionEnvios(almacenDeSesion());
     pendienteLeida.current = true;
-    setEnvios(orders);
-    // Lo que ya no es un envío (se entregó, se canceló…) sale de la selección.
     setSeleccion((prev) => {
       const base = new Set([...prev, ...restaurados]);
-      return new Set([...base].filter((id) => orders.some((o) => o.id === id)));
+      const sig = new Set([...base].filter((id) => vivos.has(id)));
+      return sig.size === prev.size && [...sig].every((id) => prev.has(id)) ? prev : sig;
     });
-    setError("");
-    setCargado(true);
-  }, []);
+  }, [paginaEnvios]);
 
-  useEffect(() => { void cargar(); }, [cargar, version]);
-
-  // Buscar y «Con saldo» filtran en el cliente, sobre lo ya cargado: sin endpoints nuevos.
-  const visibles = useMemo(() => {
-    const porTexto = filtrarListado(envios, {
-      texto, filtro: FILTRO_TODOS,
-      textosDe: (e) => [e.id, folioPedido(e.id), e.contactName, direccionDeEnvio(e) ?? ""],
-      filtroDe: () => FILTRO_TODOS,
-    });
-    return conSaldo ? porTexto.filter((e) => e.cobro.saldoMinor > 0) : porTexto;
-  }, [envios, texto, conSaldo]);
   const grupos = useMemo(() => agruparPorDia(visibles), [visibles]);
   const ahora = new Date();
   const ids = visibles.map((e) => e.id);
   const n = seleccion.size;
   const badge = badgeDeImpresion(n);
   const hayFiltros = Boolean(texto) || conSaldo;
-
-  // Lo que el filtro oculta sale de la selección: «Imprimir» y «Más acciones» solo tocan lo que se ve.
-  const clavesVisibles = ids.join("|");
-  useEffect(() => {
-    const vivos = new Set(clavesVisibles ? clavesVisibles.split("|") : []);
-    setSeleccion((prev) => {
-      const sig = new Set([...prev].filter((id) => vivos.has(id)));
-      return sig.size === prev.size ? prev : sig;
-    });
-  }, [clavesVisibles]);
 
   // Al quedarse sin selección, «Más acciones» se cierra y la barra de lote cede su sitio a la de herramientas. Si el foco
   // estaba en los controles de la barra de lote (o se perdió al desaparecer) vuelve al BUSCADOR, que ocupa su lugar y
@@ -170,11 +171,11 @@ export function EnviosTab({ onAbrir, version }: {
       if (!r.ok) {
         const data = await r.json().catch(() => null) as { error?: { message?: string } } | null;
         setError(data?.error?.message ?? "No se pudo guardar el cambio.");
-        await cargar();
+        recargar();
         return;
       }
       setAviso(exito);
-      await cargar();
+      recargar();
     } catch {
       setError("No se pudo guardar el cambio. Vuelve a intentar.");
     } finally {
@@ -196,7 +197,7 @@ export function EnviosTab({ onAbrir, version }: {
   const marcarEnCamino = (id: string, estado: EstadoDeEnvio) => void cambiar([id], { shipmentState: estado },
     estado === "en_camino" ? "Pedido marcado En camino." : "Pedido vuelto a Por enviar.");
 
-  if (!cargado && !error) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
+  if (!cargado && !error && !errorCarga) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
 
   // La raíz es la ÚNICA medida de la pestaña (`.envios-raiz`, container query): conmutador, tabla y tarjetas se deciden con ella.
   return (
@@ -206,7 +207,7 @@ export function EnviosTab({ onAbrir, version }: {
           con 0 no hay hueco reservado y al seleccionar nada se desplaza. */}
       <div className="max-h-[60%] shrink-0 overflow-y-auto px-4 pb-2 pt-4 sm:px-6 sm:pt-6">
         <AnuncioDeSeleccion seleccionados={n} />
-        {envios.length > 0 && (
+        {totalGeneral > 0 && (
           <div ref={barra} onKeyDown={(ev) => {
             // Con «Más acciones» abierto, el primer Escape solo lo cierra; el siguiente cancela la selección.
             if (ev.key === "Escape" && !ev.defaultPrevented && masAbierto && n > 0) {
@@ -220,7 +221,7 @@ export function EnviosTab({ onAbrir, version }: {
             <BarraPedidos
               texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
               conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
-              visibles={visibles.length} total={envios.length}
+              visibles={totalFiltrado} total={totalGeneral}
               hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
               conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
               claseConmutador="envios-conmutador"
@@ -291,12 +292,14 @@ export function EnviosTab({ onAbrir, version }: {
       {/* `gap` (no `space-y`): el hueco solo cuenta lo que se ve; una vista oculta por el ancho no deja margen fantasma. */}
       <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} className="envios-lista flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
         {aviso && <p role="status" className="text-sm text-success-text">{aviso}</p>}
-        {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">{error}</p>}
-        {cargado && envios.length === 0 && (
+        {(error || errorCarga) && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">
+          {error || "No se pudieron cargar los envíos."}
+        </p>}
+        {cargado && totalGeneral === 0 && (
           <EmptyState icon={Truck} title="No hay envíos por despachar"
             description="Aquí aparecen los pedidos a domicilio que estén confirmados o en preparación." />
         )}
-        {cargado && envios.length > 0 && visibles.length === 0 && (
+        {cargado && totalGeneral > 0 && totalFiltrado === 0 && (
           <EmptyState icon={Truck} title="Ningún envío coincide"
             description="Cambia la búsqueda o quita «Con saldo»."
             action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setConSaldo(false); }}>Limpiar filtros</Button>} />
@@ -326,6 +329,20 @@ export function EnviosTab({ onAbrir, version }: {
             estadoMaestra={estadoLote} onMaestra={() => alMaestra(alPulsarMaestra(estadoLote))} onElegir={alternar} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
         )}
       </div>
+      <PiePaginacion
+        total={totalFiltrado}
+        pagina={paginaEnvios?.pagina ?? 1}
+        paginas={paginaEnvios?.paginas ?? 1}
+        cargando={cargando}
+        error={errorCarga}
+        onIr={irA}
+        onReintentar={recargar}
+        sustantivo={{ singular: "pedido", plural: "pedidos" }}
+        etiquetaNav="Paginación de envíos"
+        mostrando={paginaEnvios ? { desde: paginaEnvios.desde, hasta: paginaEnvios.hasta } : undefined}
+        totalGeneral={paginaEnvios?.totalGeneral}
+        className="shrink-0"
+      />
     </div>
   );
 }

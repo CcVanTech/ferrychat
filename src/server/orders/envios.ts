@@ -1,31 +1,51 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { resumenDeCobro } from "@/lib/cobro";
 import { ESTADOS_DE_DESPACHO, esEnvioElegible, type CambioDeEnvio } from "@/lib/envios";
-import { sumaDeAbonos } from "@/server/orders/pagos";
+import { paginaEfectiva, totalDePaginas } from "@/lib/movimientos-pagina";
+import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
+import { condicionesDeBusqueda, folioSql } from "@/server/orders/listado";
 
-/** 092 — Envíos: pedidos a domicilio por despachar y cambios de día / estado de envío. */
+/** 092 — Envíos: pedidos a domicilio por despachar y cambios de día / estado de envío. 102 — página en servidor. */
 
 const { customerOrder: pedido, contact } = schema;
 
-/**
- * Pedidos a domicilio en Confirmado o Preparando, del más próximo al más tardío
- * (día de despacho; sin día, al final) y luego por antigüedad. No pagina: son
- * los que están por salir. El cobro se informa, no se interpreta.
- */
-export async function listarEnvios(organizationId: string) {
-  const filas = await getDb().select({
-    order: pedido,
-    contactName: contact.name,
-    contactPhone: contact.phone,
-    pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
-  }).from(pedido)
-    .innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
-    .where(scoped(pedido.organizationId, organizationId,
-      eq(pedido.deliveryType, "domicilio"), inArray(pedido.status, [...ESTADOS_DE_DESPACHO])))
-    .orderBy(sql`coalesce(${pedido.shipDate}, ${pedido.deliveryDate}) asc nulls last`, asc(pedido.createdAt), asc(pedido.id));
-  return filas.map(({ order, contactName, contactPhone, pagadoMinor }) => ({
+export type FiltrosDeEnvio = { q?: string; conSaldo?: boolean };
+export type EnvioDto = {
+  id: string; contactId: string; contactName: string; contactPhone: string | null;
+  status: string; deliveryType: string; deliveryAddress: string | null;
+  deliveryDate: string | null; shipDate: string | null; shipmentState: "pendiente" | "en_camino";
+  currency: string; totalMinor: number; cobro: ReturnType<typeof resumenDeCobro>;
+};
+
+function textoDeBusquedaDeEnvio(): SQL {
+  const direccion = sql`replace(replace(coalesce(${pedido.deliveryAddress}, ''), E'\\n', ', '), E'\\r', '')`;
+  return sql`${pedido.id} || ' ' || ${folioSql(pedido.id)} || ' ' || coalesce(${contact.name}, '') || ' ' || ${direccion}`;
+}
+
+function condicionesBaseDeEnvio(): SQL[] {
+  return [
+    eq(pedido.deliveryType, "domicilio"),
+    inArray(pedido.status, [...ESTADOS_DE_DESPACHO]),
+  ];
+}
+
+function condicionesPropiasDeEnvio(organizationId: string, filtros: FiltrosDeEnvio): SQL[] {
+  const propias: SQL[] = [];
+  if (filtros.conSaldo) propias.push(pedidoConSaldo(organizationId)!);
+  if (filtros.q) propias.push(...condicionesDeBusqueda(textoDeBusquedaDeEnvio(), filtros.q));
+  return propias;
+}
+
+function hayFiltrosDeEnvio(filtros: FiltrosDeEnvio): boolean {
+  return Boolean(filtros.q || filtros.conSaldo);
+}
+
+function aEnvioDto({ order, contactName, contactPhone, pagadoMinor }: {
+  order: typeof pedido.$inferSelect; contactName: string; contactPhone: string | null; pagadoMinor: number;
+}): EnvioDto {
+  return {
     id: order.id,
     contactId: order.contactId,
     contactName,
@@ -39,7 +59,97 @@ export async function listarEnvios(organizationId: string) {
     currency: order.currency,
     totalMinor: order.totalMinor,
     cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),
-  }));
+  };
+}
+
+async function contarEnvios(organizationId: string, filtros: FiltrosDeEnvio, corte?: string, soloBase = false): Promise<number> {
+  const base = condicionesBaseDeEnvio();
+  if (corte) base.push(sql`${pedido.createdAt} <= ${corte}::timestamp`);
+  const propias = soloBase ? [] : condicionesPropiasDeEnvio(organizationId, filtros);
+  const [fila] = await getDb().select({ n: count() }).from(pedido)
+    .innerJoin(contact, and(
+      eq(pedido.contactId, contact.id),
+      eq(pedido.organizationId, contact.organizationId)
+    ))
+    .where(scoped(pedido.organizationId, organizationId, ...base, ...propias));
+  return Number(fila?.n ?? 0);
+}
+
+async function filasDeEnvios(organizationId: string, filtros: FiltrosDeEnvio, corte?: string, limite?: number, offset?: number) {
+  const base = condicionesBaseDeEnvio();
+  if (corte) base.push(sql`${pedido.createdAt} <= ${corte}::timestamp`);
+  const propias = condicionesPropiasDeEnvio(organizationId, filtros);
+  const consulta = getDb().select({
+    order: pedido,
+    contactName: contact.name,
+    contactPhone: contact.phone,
+    pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
+  }).from(pedido)
+    .innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
+    .where(scoped(pedido.organizationId, organizationId, ...base, ...propias))
+    .orderBy(sql`coalesce(${pedido.shipDate}, ${pedido.deliveryDate}) asc nulls last`, asc(pedido.createdAt), asc(pedido.id));
+  if (limite !== undefined) return consulta.limit(limite).offset(offset ?? 0);
+  return consulta;
+}
+
+/**
+ * Pedidos a domicilio en Confirmado o Preparando, del más próximo al más tardío
+ * (día de despacho; sin día, al final) y luego por antigüedad. Sin paginación
+ * conserva el contrato histórico (todos los envíos); el cobro se informa, no se interpreta.
+ */
+export async function listarEnvios(organizationId: string, filtros: FiltrosDeEnvio = {}): Promise<EnvioDto[]> {
+  const filas = await filasDeEnvios(organizationId, filtros);
+  return filas.map(aEnvioDto);
+}
+
+/** Total general de Envíos sin filtros de la persona (el de la pantalla). */
+export async function contarEnviosBase(organizationId: string): Promise<number> {
+  return contarEnvios(organizationId, {}, undefined, true);
+}
+
+/** Página numerada de Envíos; el corte y los totales son los de la pantalla, contando pedidos. */
+export async function listarEnviosPagina({
+  organizationId,
+  limite,
+  pagina,
+  filtros,
+  corte,
+}: {
+  organizationId: string;
+  limite: number;
+  pagina: number;
+  filtros: FiltrosDeEnvio;
+  corte: string;
+}): Promise<{
+  orders: EnvioDto[];
+  total: number;
+  totalGeneral: number;
+  pagina: number;
+  paginas: number;
+  desde: number;
+  hasta: number;
+}> {
+  const total = await contarEnvios(organizationId, filtros, corte);
+  const totalGeneral = hayFiltrosDeEnvio(filtros)
+    ? await contarEnvios(organizationId, filtros, corte, true)
+    : total;
+  const paginaServida = paginaEfectiva(pagina, total, limite);
+  const paginas = totalDePaginas(total, limite);
+  if (total === 0) {
+    return { orders: [], total: 0, totalGeneral, pagina: 1, paginas: 1, desde: 0, hasta: 0 };
+  }
+  const desdeIdx = (paginaServida - 1) * limite;
+  const filas = await filasDeEnvios(organizationId, filtros, corte, limite, desdeIdx);
+  const orders = filas.map(aEnvioDto);
+  return {
+    orders,
+    total,
+    totalGeneral,
+    pagina: paginaServida,
+    paginas,
+    desde: orders.length > 0 ? desdeIdx + 1 : 0,
+    hasta: orders.length > 0 ? desdeIdx + orders.length : 0,
+  };
 }
 
 export type ResultadoDeCambioDeEnvio =
