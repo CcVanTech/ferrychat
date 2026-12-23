@@ -7,6 +7,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const email = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
@@ -16,16 +17,19 @@ const pn = `PN-COB-${run}`;
 const nombre = `Cliente Cobro ${run}`;
 const capturas = process.env.CAPTURAS_T2;
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+const sesion = await obtenerSesion({ base, email, password, nombre: "Dueña QA Cobro" });
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { origin: base } });
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    extraHTTPHeaders: { origin: base },
+    storageState: estadoDesdeCookie(base, sesion.cookie),
+  });
   async function respuesta(metodo, ruta, datos, esperado) {
     const r = await ctx.request.fetch(`${base}${ruta}`, { method: metodo, data: datos });
     assert.equal(r.status(), esperado, `${metodo} ${ruta}: ${r.status()} ${r.ok() ? "" : await r.text()}`);
     return r.json();
   }
-  const sesion = await ctx.request.post(`${base}/api/auth/sign-in/email`, { data: { email, password } });
-  if (!sesion.ok()) await respuesta("POST", "/api/auth/sign-up/email", { email, password, name: "Dueña QA Cobro" }, 200);
   await respuesta("PUT", "/api/settings/whatsapp", { wabaId: `WABA-${run}`, phoneNumberId: pn, token: "tok-e2e-cobro" }, 200);
   const { item } = await respuesta("POST", "/api/inventory", {
     sku: `COB-${run}`, name: "Artículo de cobro", unit: "pieza", priceMinor: 1000, taxRateBps: null, stock: 10,

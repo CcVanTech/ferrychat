@@ -13,6 +13,7 @@
  */
 import { chromium } from "playwright";
 import { abrirCatalogo, cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
@@ -75,9 +76,13 @@ function fechaLocal(desplazar = 0) {
 }
 
 async function entrar() {
-  let r = await post("/api/auth/sign-up/email", { email: EMAIL, password: PASSWORD, name: "Dueña Entrega" });
-  if (!r.res.ok) r = await post("/api/auth/sign-in/email", { email: EMAIL, password: PASSWORD });
-  return r;
+  try {
+    const sesion = await obtenerSesion({ base: BASE, email: EMAIL, password: PASSWORD, nombre: "Dueña Entrega" });
+    cookie = sesion.cookie;
+    return { ok: true, error: null };
+  } catch (error) {
+    return { ok: false, error };
+  }
 }
 
 let vivaId = null;
@@ -86,7 +91,7 @@ let pedidoCopiaId = null;
 async function main() {
   console.log(`\n== E2E entrega (087) contra ${BASE} ==`);
   const sesion = await entrar();
-  if (!sesion.res.ok) morir(`No se pudo entrar (${sesion.status}): ${sesion.texto.slice(0, 200)}`);
+  if (!sesion.ok) morir(`No se pudo entrar: ${sesion.error.message}`);
 
   console.log("\n== Preparación ==");
   const conexion = await api("/api/settings/whatsapp", {
@@ -264,10 +269,11 @@ async function humoUi({ contactId, itemName, itemSku, vivaId, pedidoCopiaId, ent
     console.log(`  (se omite el smoke de UI: no hay navegador — ${String(error).slice(0, 120)})`);
     return;
   }
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    storageState: estadoDesdeCookie(BASE, cookie),
+  });
   try {
-    const entrada = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: EMAIL, password: PASSWORD }, headers: { origin: BASE } });
-    if (!entrada.ok()) throw new Error(`Entrar en el navegador: HTTP ${entrada.status()}`);
     const page = await ctx.newPage();
     await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Nuevo pedido", exact: true }).first().waitFor({ timeout: 20000 });

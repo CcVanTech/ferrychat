@@ -41,6 +41,7 @@ import { chromium } from "playwright";
 import {
   abrirCatalogo, aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas, recorridoCajones,
 } from "./aux-pedidos-cajones.mjs";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -115,18 +116,13 @@ async function hasta(cond, ms = 20000, paso = 300) {
 }
 
 async function entrar() {
-  let r = await api("/api/auth/sign-up/email", {
-    method: "POST",
-    body: JSON.stringify({ email: EMAIL, password: PASSWORD, name: "Dueña Pedidos" }),
-  });
-  if (!r.res.ok) {
-    // Re-corrida: el registro se cierra tras la primera organización.
-    r = await api("/api/auth/sign-in/email", {
-      method: "POST",
-      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
-    });
+  try {
+    const sesion = await obtenerSesion({ base: BASE, email: EMAIL, password: PASSWORD, nombre: "Dueña Pedidos" });
+    cookie = sesion.cookie;
+    return { ok: true, error: null };
+  } catch (error) {
+    return { ok: false, error };
   }
-  return r;
 }
 
 async function articulo(id) {
@@ -339,20 +335,19 @@ async function recorridoPedidoManual(page, nombreArticulo) {
 
 async function iniciarContextoUi(opciones = {}) {
   browser ??= await abrirNavegador();
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opciones });
-  const req = ctx.request;
-
-  let auth = await req.post(`${BASE}/api/auth/sign-in/email`, {
-    headers: { origin: BASE },
-    data: { email: EMAIL, password: PASSWORD },
-  });
-  if (!auth.ok()) {
-    auth = await req.post(`${BASE}/api/auth/sign-up/email`, {
-      headers: { origin: BASE },
-      data: { email: EMAIL, password: PASSWORD, name: "Dueña Pedidos" },
-    });
+  let sesion;
+  try {
+    sesion = await obtenerSesion({ base: BASE, email: EMAIL, password: PASSWORD, nombre: "Dueña Pedidos" });
+  } catch (error) {
+    ok("UI: sesión iniciada", false, error.message);
+    return null;
   }
-  if (!ok("UI: sesión iniciada", auth.ok(), `status=${auth.status()}`)) return null;
+  ok("UI: sesión iniciada", true);
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    ...opciones,
+    storageState: estadoDesdeCookie(BASE, sesion.cookie),
+  });
   return ctx;
 }
 
@@ -833,10 +828,19 @@ async function recorridoSeleccionInventario(page) {
   const clave = "password-e2e-miembro";
   const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: clave }, headers: { origin: BASE } });
   ok("se crea un miembro de prueba", alta.ok(), await alta.text());
-  const ctxMiembro = await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } });
+  let sesionMiembro = null;
+  let errorMiembro = null;
   try {
-    const entrada = await ctxMiembro.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: correo, password: clave }, headers: { origin: BASE } });
-    ok("el miembro inicia sesión", entrada.ok(), await entrada.text());
+    sesionMiembro = await obtenerSesion({ base: BASE, email: correo, password: clave, crear: false });
+  } catch (error) {
+    errorMiembro = error;
+  }
+  const ctxMiembro = await page.context().browser().newContext({
+    viewport: { width: 1440, height: 900 },
+    ...(sesionMiembro ? { storageState: estadoDesdeCookie(BASE, sesionMiembro.cookie) } : {}),
+  });
+  try {
+    ok("el miembro inicia sesión", Boolean(sesionMiembro), errorMiembro?.message);
     const miembro = await ctxMiembro.newPage();
     await miembro.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
     const suyas = miembro.locator("li[data-clave]");
@@ -1127,11 +1131,8 @@ async function main() {
   console.log(`== ${SOLO_CAJONES ? "082 · Solo cajones" : "080/082 · Pedidos e inventario"} — ${BASE} ==`);
 
   const sesion = await entrar();
-  if (!sesion.res.ok) {
-    morir(
-      `No se pudo registrar ni iniciar sesión con ${EMAIL} (${sesion.res.status}). ` +
-        `Configura E2E_EMAIL/E2E_PASSWORD. Respuesta: ${sesion.texto.slice(0, 300)}`
-    );
+  if (!sesion.ok) {
+    morir(`No se pudo registrar ni iniciar sesión con ${EMAIL}: ${sesion.error.message}`);
   }
   ok("sesión del operador", true);
 

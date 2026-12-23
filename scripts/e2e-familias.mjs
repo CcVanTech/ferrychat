@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const base = process.env.APP_BASE_URL;
 if (!base || !["127.0.0.1", "localhost", "[::1]"].includes(new URL(base).hostname) ||
@@ -23,22 +24,19 @@ const destino = `Destino ${sufijo}`;
 const articulo = `Bosque ${sufijo}`;
 const sku = `QA-${sufijo}`;
 const ruta = nombres.join(" › ");
+const sesion = await obtenerSesion({ base, email, password, nombre: "Dueña QA Familias" });
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    storageState: estadoDesdeCookie(base, sesion.cookie),
+  });
   const p = await ctx.newPage();
   p.setDefaultTimeout(15_000);
   const errores = [];
   p.on("pageerror", (e) => errores.push(e.message));
-  let login = await ctx.request.post(`${base}/api/auth/sign-in/email`, {
-    data: { email, password }, headers: { origin: base },
-  });
-  if (!login.ok()) {
-    login = await ctx.request.post(`${base}/api/auth/sign-up/email`, {
-      data: { email, password, name: "Dueña QA Familias" }, headers: { origin: base },
-    });
-  }
-  assert(login.ok(), `Ingreso a entorno QA: ${login.status()}`);
   const api = (camino) => `${base}/api/inventory${camino}`;
   const boton = (nombre, raiz = p) => raiz.getByRole("button", { name: nombre, exact: true });
   const tab = (name) => p.getByRole("tab", { name, exact: true });

@@ -11,6 +11,7 @@
  * (contra una instancia arrancada sin la bandera, sobre la misma base).
  */
 import { chromium } from "playwright";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
@@ -42,13 +43,16 @@ async function hasta(cond, ms = 15000) {
 }
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
-const sesion = await browser.newContext();
-const req = sesion.request;
 const headers = { origin: BASE };
-let auth = await req.post(`${BASE}/api/auth/sign-up/email`, { headers, data: { email: EMAIL, password: PASSWORD, name: "Dueña" } });
-if (!auth.ok()) auth = await req.post(`${BASE}/api/auth/sign-in/email`, { headers, data: { email: EMAIL, password: PASSWORD } });
-if (!auth.ok()) throw new Error(`Sin sesión: ${auth.status()}`);
-const estado = await sesion.storageState();
+let cookieSesion;
+try {
+  ({ cookie: cookieSesion } = await obtenerSesion({ base: BASE, email: EMAIL, password: PASSWORD, nombre: "Dueña" }));
+} catch (error) {
+  throw new Error(`Sin sesión: ${error.message}`);
+}
+const estado = estadoDesdeCookie(BASE, cookieSesion);
+const sesion = await browser.newContext({ storageState: estado });
+const req = sesion.request;
 
 async function api(path, method = "GET", data) {
   const r = await req.fetch(`${BASE}${path}`, { method, headers, data });

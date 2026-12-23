@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import postgres from "postgres";
 import { aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas } from "./aux-pedidos-cajones.mjs";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
 
 const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
@@ -316,14 +317,17 @@ async function visitarFocoMovil(ctx, ids) {
 }
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { origin: base } });
+  const { cookie: cookieSesion } = await obtenerSesion({ base, email, password, nombre: "Dueña QA Envíos" });
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    extraHTTPHeaders: { origin: base },
+    storageState: estadoDesdeCookie(base, cookieSesion),
+  });
   async function api(metodo, ruta, datos, esperado) {
     const r = await ctx.request.fetch(`${base}${ruta}`, { method: metodo, data: datos });
     assert.equal(r.status(), esperado, `${metodo} ${ruta}: ${r.status()} ${r.ok() ? "" : await r.text()}`);
     return r.json();
   }
-  const sesion = await ctx.request.post(`${base}/api/auth/sign-in/email`, { data: { email, password } });
-  if (!sesion.ok()) await api("POST", "/api/auth/sign-up/email", { email, password, name: "Dueña QA Envíos" }, 200);
   await api("PUT", "/api/settings/whatsapp", { wabaId: `WABA-${run}`, phoneNumberId: pn, token: "tok-e2e-envios" }, 200);
   const { item } = await api("POST", "/api/inventory", {
     sku: `ENV-${run}`, name: "Artículo de envío", unit: "pieza", priceMinor: 1000, taxRateBps: null, stock: 100,

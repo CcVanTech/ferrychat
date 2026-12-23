@@ -6,21 +6,27 @@
  */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const base = new URL(process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3104");
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(base.hostname), "Usa una instancia local de pruebas.");
 assert.ok(process.env.E2E_EMAIL && process.env.E2E_PASSWORD, "Faltan las credenciales de la instancia de pruebas.");
+const sesion = await obtenerSesion({
+  base: base.origin,
+  email: process.env.E2E_EMAIL,
+  password: process.env.E2E_PASSWORD,
+  crear: false,
+});
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 try {
-  const ctx = await browser.newContext({ baseURL: base.origin, viewport: { width: 1440, height: 920 } });
+  const ctx = await browser.newContext({
+    baseURL: base.origin,
+    viewport: { width: 1440, height: 920 },
+    storageState: estadoDesdeCookie(base.origin, sesion.cookie),
+  });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15_000);
-  const auth = await ctx.request.post("/api/auth/sign-in/email", {
-    headers: { origin: base.origin },
-    data: { email: process.env.E2E_EMAIL, password: process.env.E2E_PASSWORD },
-  });
-  assert.ok(auth.ok(), `No se pudo iniciar sesión: HTTP ${auth.status()}`);
 
   const sku = `REP-QA-${Date.now()}`;
   const nombre = `Tubo QA ${sku}`;
