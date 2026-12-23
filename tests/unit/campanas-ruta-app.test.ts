@@ -22,6 +22,7 @@ vi.mock("@/components/app-layout-server", () => ({
 }));
 
 import CampaignsPage from "@/app/campaigns/page";
+import { DemoCampanas } from "@/components/campanas/demo-campanas";
 import CampaignsLayout from "@/app/campaigns/layout";
 
 const sesion = { userId: "usr_1", organizationId: "org_1", role: "owner" };
@@ -54,12 +55,12 @@ describe("/campaigns autenticada y bajo candado de simulación", () => {
     await expect(CampaignsPage()).rejects.toThrow("redirect:/login");
   });
 
-  it("con mocks fuera de producción y sesión monta el prototipo dentro del shell", async () => {
+  it("con mocks fuera de producción y sesión monta la simulación", async () => {
     vi.stubEnv("WA_MOCK_ENABLED", "true");
     vi.stubEnv("NODE_ENV", "development");
     getSessionOrNull.mockResolvedValue(sesion);
-    const page = (await CampaignsPage()) as { props: { enShell?: boolean } };
-    expect(page.props.enShell).toBe(true);
+    const page = (await CampaignsPage()) as { type: unknown };
+    expect(page.type).toBe(DemoCampanas);
   });
 });
 

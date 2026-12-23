@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FlaskConical, Moon, Plus, RotateCcw, Sun } from "lucide-react";
+import { FlaskConical, Plus, RotateCcw } from "lucide-react";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Pestanas } from "@/components/ui/pestanas";
-import { useResolvedTheme } from "@/components/use-theme";
 import {
   campanasQueUsan, deshacerDe, duplicarAudiencia, duplicarCampana, eliminarAudiencia, eliminarCampana,
 } from "@/lib/campanas/acciones";
@@ -54,7 +53,8 @@ function rescatarFoco() {
   }));
 }
 
-export function DemoCampanas({ enShell = false }: { enShell?: boolean } = {}) {
+/** La simulación de `/campaigns`: vive dentro del AppShell, que pone el marco y el tema. */
+export function DemoCampanas() {
   const [estado, setEstado] = useState<EstadoDemo | null>(null);
   const [aviso, setAviso] = useState("");
   const [pestana, setPestana] = useState<Pestana>("campanas");
@@ -66,7 +66,6 @@ export function DemoCampanas({ enShell = false }: { enShell?: boolean } = {}) {
   /** Un solo nivel: la última acción. */
   const [deshacer, setDeshacer] = useState<{ clave: string; mensaje: string; revertir: () => void } | null>(null);
   const [confirmarReinicio, setConfirmarReinicio] = useState(false);
-  const tema = useResolvedTheme();
 
   // El almacén solo existe en el navegador: se lee tras montar.
   useEffect(() => {
@@ -91,16 +90,8 @@ export function DemoCampanas({ enShell = false }: { enShell?: boolean } = {}) {
     }
   }, [estado]);
 
-  function alternarTema() {
-    const raiz = document.documentElement;
-    const oscuro = tema === "dark";
-    raiz.dataset.theme = oscuro ? "light" : "dark";
-    raiz.dataset.tema = oscuro ? "menta" : "noche";
-  }
-
   if (!estado) {
-    const cargando = <p className="p-6 text-sm text-text-3" role="status">Cargando la simulación…</p>;
-    return enShell ? <div className="h-full">{cargando}</div> : cargando;
+    return <p className="p-6 text-sm text-text-3" role="status">Cargando la simulación…</p>;
   }
 
   const contactos = contactosConHistorial(CONTACTOS, estado.historial, new Date().toISOString());
@@ -183,11 +174,6 @@ export function DemoCampanas({ enShell = false }: { enShell?: boolean } = {}) {
           <p className="text-[13px] text-text-3">{SUBTITULO[pestana]}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!enShell && (
-            <Button variant="ghost" className="h-11 w-11 px-0" onClick={alternarTema} aria-label={tema === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}>
-              {tema === "dark" ? <Sun className="h-4 w-4" aria-hidden /> : <Moon className="h-4 w-4" aria-hidden />}
-            </Button>
-          )}
           <Button variant="ghost" className="h-11 max-sm:w-11 max-sm:px-0" onClick={() => setConfirmarReinicio(true)}>
             <RotateCcw className="h-4 w-4" aria-hidden /> <span className="max-sm:sr-only">Reiniciar demo</span>
           </Button>
@@ -324,27 +310,13 @@ export function DemoCampanas({ enShell = false }: { enShell?: boolean } = {}) {
     </ConfirmDialog>
   );
 
-  const clases = "flex h-full flex-col overflow-y-auto focus-visible:outline-none [&>*]:shrink-0";
-
-  if (enShell) {
-    return (
-      <>
-        <section id="contenido" tabIndex={-1} aria-label="Campañas" data-desplazable className={clases}>
-          {contenido}
-        </section>
-        {dialogoReinicio}
-      </>
-    );
-  }
-
   return (
-    <div className="app-marco min-h-dvh">
-      <div className="app-escala sm:p-4">
-        <main id="contenido" tabIndex={-1} data-desplazable className={`tarjeta mx-auto max-w-6xl max-sm:!rounded-none ${clases}`}>
-          {contenido}
-        </main>
-      </div>
+    <>
+      <section id="contenido" tabIndex={-1} aria-label="Campañas" data-desplazable
+        className="flex h-full flex-col overflow-y-auto focus-visible:outline-none [&>*]:shrink-0">
+        {contenido}
+      </section>
       {dialogoReinicio}
-    </div>
+    </>
   );
 }

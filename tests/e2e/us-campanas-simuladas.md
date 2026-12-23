@@ -5,9 +5,9 @@ Guion actualizado al rediseño aprobado. **Sin ejecutar.** Resultados en la fich
 
 ## Abrir
 
-- Si el 3147 está ocupado: `node scripts/demo-campanas.mjs <puerto>`.
-- Sin `.env` ni base de datos: `pnpm install && node scripts/demo-campanas.mjs` → <http://127.0.0.1:3147/demo/campanas>. Los avisos `[boot]`/`[webhooks] … falló` de la consola son esperables (no hay base).
-- Con un entorno de desarrollo ya configurado: `WA_MOCK_ENABLED=true pnpm dev` → `/demo/campanas` (independiente) y, con sesión, `/campaigns` dentro de la app.
+- Con una base migrada y un usuario, `WA_MOCK_ENABLED=true pnpm dev` (o `pnpm build && pnpm start` en desarrollo local) → iniciar sesión y abrir `/campaigns`.
+- `/demo/campanas` y `scripts/demo-campanas.mjs` se retiraron el 2026-12-23: no hay vista sin sesión.
+- El tema claro/oscuro se cambia en la app, no dentro de Campañas.
 
 Para empezar limpio: «Reiniciar demo». Los datos de partida son ficticios: 12 contactos,
 4 audiencias y la campaña «Reposición de fin de año» (8 personas en la campaña: 2 tu mensaje,
@@ -131,11 +131,11 @@ Para empezar limpio: «Reiniciar demo». Los datos de partida son ficticios: 12 
     la selección no mueve el contenido; a 1440 px la vista previa está visible junto al
     contenido.
 17. **Ruta `/campaigns` y candado de mocks.** Sin `WA_MOCK_ENABLED=true` o en producción,
-    `/demo/campanas` y `/campaigns` responden 404 (también `/campaigns` sin sesión por el
-    candado del layout). Con mocks fuera de producción y sin sesión, `/campaigns` redirige al
-    login. Con sesión y mocks, se ve la misma simulación dentro del `AppShell`, con un solo
-    cascarón, sin botón de tema propio y con el aviso de simulación. Navegar con el menú no
-    rompe el estado local.
+    `/campaigns` responde 404, también sin sesión (candado del layout). Con mocks fuera de
+    producción y sin sesión redirige al login. Con sesión se ve dentro del `AppShell`, con un
+    solo cascarón, sin botón de tema propio, con «Reiniciar demo» y el aviso de simulación.
+    `/demo/campanas` no existe (retirada el 2026-12-23). Navegar con el menú no rompe el estado
+    local.
 18. **Menú.** Escritorio (lateral y barra superior) y cajón móvil comparten orden y
     visibilidad: Bandeja, Contactos, Pipeline, Citas solo con `AGENDA`; Inventario y Pedidos
     solo con `PEDIDOS`; Campañas solo con la simulación habilitada (independiente de `PEDIDOS`

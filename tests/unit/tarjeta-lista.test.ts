@@ -27,6 +27,9 @@ const usuarios = archivos(raiz)
 describe("tarjetas de lista: quién usa la clase", () => {
   it("solo los listados seleccionables la usan (Envíos y la vista de Pedidos/Inventario)", () => {
     expect(usuarios).toEqual([
+      // spec 100: campañas y audiencias no se seleccionan, pero su tarjeta entera es pulsable y comparte el contrato.
+      "src/components/campanas/audiencias.tsx",
+      "src/components/campanas/lista-campanas.tsx",
       "src/components/campanas/tarjeta-contacto.tsx", // spec 100: contacto seleccionable
       "src/components/lista/vista-conmutable.tsx",
       "src/components/orders/envios-tab.tsx",

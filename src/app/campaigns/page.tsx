@@ -6,7 +6,7 @@ import { isMockEnabled } from "@/lib/env";
 
 /**
  * Spec 100 — Campañas simuladas dentro de la app autenticada y su AppShell.
- * Reutiliza el prototipo sin shell propio y sin mezclar datos reales: lee
+ * No mezcla datos reales: lee
  * solo el almacén ficticio del navegador y no llama a la API ni a Meta.
  *
  * Solo existe con los mocks habilitados fuera de producción; en cualquier otro
@@ -25,5 +25,5 @@ export default async function CampaignsPage() {
   if (!isMockEnabled()) notFound();
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
-  return <DemoCampanas enShell />;
+  return <DemoCampanas />;
 }

@@ -1,4 +1,4 @@
-# 100 — Campañas simuladas (prototipo e integración autenticada)
+# 100 — Campañas simuladas (simulación dentro de la app)
 
 - **Issue / criterios:** #14, épica C01, C02, C12, C13 y C14.
 - **Tipo:** spec ligera. No cambia el modelo de datos ni ningún contrato publicado.
@@ -12,10 +12,11 @@ poder abrirlas desde la app sin mezclar los datos ficticios con el CRM real.
 
 ## Qué hace
 
-- `/demo/campanas` sigue siendo el prototipo público e independiente, con datos ficticios.
-- `/campaigns` es la misma simulación dentro de la app autenticada y su `AppShell`, reutilizando
-  el prototipo sin duplicar el cascarón ni el selector de tema. No lee la base ni llama a la API.
-- En ambos casos, solo existe con `WA_MOCK_ENABLED=true` fuera de producción; en otro caso 404.
+- **`/demo/campanas` se retiró el 2026-12-23** (la ruta, `scripts/demo-campanas.mjs` y el modo
+  sin cascarón); responde como cualquier ruta inexistente. Solo existe `/campaigns`.
+- `/campaigns` es la simulación dentro de la app autenticada y su `AppShell`, sin cascarón ni
+  selector de tema propios. No lee la base ni llama a la API.
+- Solo existe con `WA_MOCK_ENABLED=true` fuera de producción; en otro caso 404.
 - En el menú, **Campañas** (icono `Megaphone`) aparece en **Gestión comercial**, antes de
   Resultados, solo si la simulación está habilitada. Es independiente de `PEDIDOS` y del
   interruptor de IA.
@@ -41,7 +42,8 @@ simulación y consultarla en un historial local.
 4. El texto del historial es idéntico al de la vista previa al confirmar.
    *(Precisado el 2026-12-23 por C19 y C25: «al confirmar» es pulsar «Simular» en el paso «Revisar»; el diálogo de confirmación desaparece.)*
 5. Nada sale del navegador hacia Meta, la API del CRM ni terceros.
-6. Sin `WA_MOCK_ENABLED=true`, o en producción, `/demo/campanas` y `/campaigns` responden 404, en `/campaigns` incluso antes de pedir sesión.
+6. Sin `WA_MOCK_ENABLED=true`, o en producción, `/campaigns` responde 404, incluso antes de pedir sesión.
+   *(2026-12-23: `/demo/campanas` se retiró.)*
 7. Marcar, cancelar o pulsar Escape no cambia destinatarios, audiencias, borrador ni filtros.
 8. En las tarjetas, «⋮» y casilla comparten la esquina superior derecha; área de 44 px; tocar el
    cuerpo alterna una vez.
@@ -114,7 +116,7 @@ reutiliza el prototipo simulado y lo aísla tras la bandera de mocks.
 
 ### Criterios nuevos (continúan la numeración)
 
-13. **Lista y cabecera.** En `/demo/campanas` y `/campaigns`, la cabecera muestra
+13. **Lista y cabecera.** En `/campaigns`, la cabecera muestra
     el título a la izquierda y, cuando existe, la acción principal a la derecha
     (como Pedidos); las pestañas usan la variante compartida `subrayada`,
     alineadas a la izquierda, y el aviso de simulación permanece visible en
