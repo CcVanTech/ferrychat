@@ -39,13 +39,14 @@ Evidencia y límites del avance: [cierre local de Fase 1](../../evaluacion/issue
 
 | Frente | Spec | Alcance en esta tanda | Estado / límite |
 |---|---|---|---|
-| A `permisos` | [098](../../../specs/098-permisos-por-perfiles/tasks.md) | Motor puro, puerto, diagnóstico, esquema y migraciones `0045`/`0046`, contratos, ADR 0005 y pruebas | Integrado parcial en `660f8cb`; ninguna ruta aplica permisos ni cambia accesos activos. Pendiente 2.1.4–2.1.10 y cambios activos de sesión/identidad que dependen de D-4/D-5/D-10 ([ficha](ramas/permisos.md#integración-en-la-tanda-1-2026-12-23)) |
-| B `impuestos` | [099](../../../specs/099-impuestos-por-articulo/spec.md) | Motor fiscal puro por artículo/línea, contrato y pruebas | Integrado como copia en `f32d488`, sin conectar a ventas ni cambiar política tributaria ([ficha](ramas/impuestos.md)) |
+| A `permisos` | [098](../../../specs/098-permisos-por-perfiles/tasks.md) | Motor puro, puerto, diagnóstico, esquema y migraciones `0045`/`0046`, contratos, ADR 0005 y pruebas; tanda 3A: migración 2.1.4, gestión owner-only, rutas `/api/settings/team/permisos/**`, panel de equipo y cargador 2.1.5 preparatorio con vista previa marcada «prevista» y aviso persistente | Integrado parcial en `660f8cb` y 3A local; **ninguna ruta de negocio aplica permisos ni cambia accesos activos** (no restringe ventas, cobros ni inventario). Pendientes: 2.1.5 real en rutas/filtrado, 2.1.6, 2.1.7, 2.1.8/2.1.9 en UI/E2E y 2.1.10; D-4/D-5/D-10 y cambios activos de sesión/identidad ([ficha](ramas/permisos.md#integración-en-la-tanda-1-2026-12-23)) |
+| B `impuestos` | [099](../../../specs/099-impuestos-por-articulo/spec.md) | Motor fiscal puro por artículo/línea, contrato y pruebas; adaptador puro `venta-fiscal` de 3.1 | Integrado como copia en `f32d488` y adaptador local sin consumidores; no conecta a ventas ni cambia la fiscalidad aplicada; ADR de fotografía y F-01–F-07 pendientes ([ficha](ramas/impuestos.md)) |
+| F `paginación Pedidos/Envíos` | [102](../../../specs/102-paginacion-pedidos-y-envios/spec.md) | 3.5a–b: filtros, orden y totales en servidor, `ref` con corte, pie compartido y compatibilidad de cursor/legado | Implementado en local (sin commit); PostgreSQL 16 aislado: `pedidos-paginacion` 2/2 con 551 pedidos, `paginacion-envios` 1/1 con 531 envíos, `envios` 10/10; **smoke UI/E2E pendiente** ([ficha](ramas/paginacion-pedidos-envios.md)) |
 | C `selección derecha` | Selección en esquina derecha | Selección en Inventario, Envíos, catálogo/cajón y reutilización en Campañas | Integrado en `63ef39e` desde instantánea aislada de `refactor/14-seleccion-esquina` ([ficha](ramas/seleccion-esquina.md)) |
 | D `campañas simuladas` | [100](../../../specs/100-campanas-simuladas/spec.md) | Prototipo público `/demo/campanas` y `/campaigns` autenticada en `AppShell`; menú Campañas condicionado a mocks | Integrado en `ee54d95`; candado antes del login corregido en `3014524`; solo simulación, cero envíos ([ficha](ramas/campanas.md)) |
 | E `navegación` | [101](../../../specs/101-navegacion-por-areas/spec.md) | Menú por áreas, IA por interruptor real del agente, Campañas solo con simulación, Administración con Ajustes al final y camino desde Ajustes | Integrado en `ee54d95`; pruebas de combinaciones y verificación viva en `/tmp/ferrychat-issue14-evidence` |
 
-**Límites y pendientes de la tanda:** la Fase 2.2 no está iniciada; los cambios activos de identidad/permisos se dejan fuera hasta resolver D-4, D-5 y D-10; impuestos no se conecta a ventas; Campañas es simulación sin envío real. La verificación final se hizo en copia aislada sin `.env` real con Postgres 16 Docker desechable (ver fichas e índices). No hay PR ni push.
+**Límites y pendientes de la tanda:** la Fase 2.2 no está iniciada; los cambios activos de identidad/permisos se dejan fuera hasta resolver D-4, D-5 y D-10; impuestos no se conecta a ventas ni cambia la fiscalidad aplicada; Campañas es simulación sin envío real; paginación 3.5a–b está en local con smoke UI/E2E pendiente. La verificación final se hizo en copia aislada sin `.env` real con Postgres 16 Docker desechable (ver [verificación tanda 3](../../evaluacion/issue-14-tanda-3.md) y fichas). No hay PR ni push.
 
 ## Fase 2 · Controles y operación [IN PROGRESS · solo 2.1 parcial]
 
@@ -63,12 +64,12 @@ Evidencia y límites del avance: [cierre local de Fase 1](../../evaluacion/issue
 
 | Paso / rama | Depende de | Entrega y prueba de salida |
 |---|---|---|
-| 3.1 `impuestos` | 1.2, 2.1 | Motor fiscal puro, contrato y pruebas integrados en `f32d488`; sin conexión a ventas ni UI. La conexión a pedidos queda pendiente tras permisos (2.1, C10). |
+| 3.1 `impuestos` | 1.2, 2.1 | Motor fiscal puro, contrato y pruebas integrados en `f32d488`; adaptador puro `venta-fiscal` añadido en local (sin consumidores). Sin conexión a ventas, UI ni cambio de fiscalidad aplicada. La conexión a pedidos queda pendiente tras permisos (2.1, C10). |
 | 3.2 `costos` | 3.1 | C06b: costo opcional y margen restringido. Sin costo no se inventa rentabilidad. |
 | 3.3 `promociones` | 3.2, revisión 1.4 | C06: ampliar 094 con alcance, exclusiones, compatibilidad y topes. Publicar la política junto al selector. |
 | 3.4 `resultados` | 2.3–2.5, 3.3 | C15: filtros de pago y saldo, indicadores, canjes y margen. Conciliar ejemplos contra líneas y movimientos. |
-| 3.5a `paginacion-pedidos` | 1.7 | O2: consulta y totales en servidor, pie compartido y pruebas con más de 500 pedidos. Independiente de 3.1–3.4. |
-| 3.5b `paginacion-envios` | 3.5a | Conservar grupos por día, selección y barra de lote existentes. |
+| 3.5a `paginacion-pedidos` | 1.7 | O2: consulta y totales en servidor, pie compartido y pruebas con más de 500 pedidos. Implementada en local sobre `0390a0e` (spec 102, 551 pedidos en Postgres aislado); smoke UI/E2E pendiente. Independiente de 3.1–3.4. |
+| 3.5b `paginacion-envios` | 3.5a | Conservar grupos por día, selección y barra de lote existentes. Implementada en local con Pedidos (531 envíos en Postgres aislado); smoke UI/E2E pendiente. |
 | 3.5c `paginacion-movimientos` | 3.5b | Comprobar filtros combinados, fechas y orden estable. |
 | 3.5d `paginacion-inventario` | 3.5c | Comprobar tabla, tarjetas, filtros y cambios de tamaño. |
 | 3.6 `lote-pedidos` | 3.5d, 2.1, 2.3 y cierre T3 | O1: selección entre páginas, etiquetas y exportación restringida. Sin cambios masivos de estado. |
