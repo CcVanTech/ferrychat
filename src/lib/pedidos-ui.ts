@@ -443,6 +443,7 @@ const TEXTO_CAMBIO: Record<string, string> = {
   direccion: "Dirección cambiada", fecha: "Fecha de entrega cambiada", nota: "Nota cambiada",
   tipo: "Tipo de entrega cambiado", lineas: "Artículos cambiados",
   abono_registrado: "Abono registrado", abono_anulado: "Abono anulado",
+  devolucion_registrada: "Devolución registrada", devolucion_anulada: "Devolución anulada",
 };
 
 /** Historial de estados + cambios de campos, el más reciente primero. */

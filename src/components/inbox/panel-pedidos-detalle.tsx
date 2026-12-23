@@ -51,6 +51,8 @@ import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { causaSinAbono, CAMBIO_DE_COBRO, MENSAJE_ABONOS_ACTIVOS, type AbonoDto, type ResumenDeCobro } from "@/lib/cobro";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
 import type { PromoPreviewDto, PromoRedemptionDto } from "@/lib/promos";
+import type { DevolucionRegistrada } from "@/components/orders/devoluciones";
+import type { ResumenDeDevolucion } from "@/lib/devoluciones";
 
 type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string; updatedAt: string;
@@ -62,6 +64,8 @@ type OrderDto = {
   contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
   /** 095 */
   paymentFollowUpDate?: string | null;
+  /** 109 — estado derivado de devolución; aditivo, ausente en respuestas viejas. */
+  devolucion?: ResumenDeDevolucion;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
@@ -73,6 +77,10 @@ type LineDto = {
 type DetalleDto = {
   order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[];
   payments: AbonoDto[]; paymentMethods: AjustesDePagos["methods"]; puedeAnular: boolean;
+  /** 109 — detalle de devoluciones solo para owner/admin; el resumen vive en `order.devolucion`. */
+  refunds?: DevolucionRegistrada[];
+  puedeRegistrarDevolucion?: boolean;
+  puedeAnularDevolucion?: boolean;
   /** 094 — vista previa del borrador y canjes históricos del pedido. */
   promo?: { preview: PromoPreviewDto | null; redemptions: PromoRedemptionDto[] };
 };
@@ -1026,6 +1034,9 @@ export function PanelPedidosDetalle({
             <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={promoValida ? promoValida.totalMinor : totales.totalMinor}
               estado={estado} paymentFollowUpDate={detalle.order.paymentFollowUpDate ?? null}
               cobro={cobro} abonos={detalle.payments} metodos={detalle.paymentMethods} puedeAnular={detalle.puedeAnular}
+              devolucion={detalle.order.devolucion} refunds={detalle.refunds}
+              puedeRegistrarDevolucion={detalle.puedeRegistrarDevolucion}
+              puedeAnularDevolucion={detalle.puedeAnularDevolucion}
               causaSinAbono={causaSinAbonar} registroAbierto={registroAbierto} cerrarRegistro={() => setRegistroAbierto(false)}
               alCambiar={async (r, aviso) => {
                 await aplicarRespuesta(r);

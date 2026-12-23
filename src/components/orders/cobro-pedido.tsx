@@ -14,6 +14,15 @@ import { formatMoneyCents } from "@/lib/money";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
 import { esFechaValida, etiquetaDeFecha, fechaDeHoy } from "@/lib/pedidos-entrega";
 import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR, seguimientoCobroElegible } from "@/lib/seguimiento-cobro";
+import {
+  SeccionDevoluciones,
+  type CampoDeError,
+  type DevolucionRegistrada,
+  type ResultadoOperacionDevolucion,
+  type SolicitudAnulacionDevolucion,
+  type SolicitudRegistroDevolucion,
+} from "@/components/orders/devoluciones";
+import type { ResumenDeDevolucion } from "@/lib/devoluciones";
 
 export function ChipCobro({ estado }: { estado: EstadoDeCobro }) {
   return <Chip tono={estado === "pagado" ? "success" : estado === "abonado" ? "info" : "warning"}>{ETIQUETA_COBRO[estado]}</Chip>;
@@ -28,6 +37,11 @@ type Props = {
   causaSinAbono: string | null;
   registroAbierto: boolean; cerrarRegistro: () => void;
   alCambiar: (r: Response, aviso: string) => Promise<void>;
+  /** 109 — datos y permisos de devoluciones; ausentes con backend sin migrar: la sección no se pinta. */
+  devolucion?: ResumenDeDevolucion;
+  refunds?: readonly DevolucionRegistrada[];
+  puedeRegistrarDevolucion?: boolean;
+  puedeAnularDevolucion?: boolean;
 };
 
 export function CobroPedido(p: Props) {
@@ -42,6 +56,43 @@ export function CobroPedido(p: Props) {
   };
   const dinero = (n: number) => formatMoneyCents(n, p.currency);
   const zona = useZonaNegocio();
+  const errorDeDevolucion = async (r: Response | null, fallback: string): Promise<ResultadoOperacionDevolucion> => {
+    if (!r) return { ok: false, error: fallback };
+    const data = await r.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
+    const code = data?.error?.code;
+    const mensaje = code === "invalid_body"
+      ? "Revisa el importe, el método y el motivo."
+      : data?.error?.message ?? fallback;
+    const campo: CampoDeError | undefined = code === "supera_por_devolver" || code === "importe_invalido"
+      ? "importe" : code === "metodo_inactivo" ? "metodo" : undefined;
+    return { ok: false, error: mensaje, ...(campo ? { campo } : {}) };
+  };
+  const registrarDevolucion = async (s: SolicitudRegistroDevolucion): Promise<ResultadoOperacionDevolucion> => {
+    const r = await fetch(`/api/orders/${encodeURIComponent(p.orderId)}/refunds`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": s.idempotencyKey },
+      body: JSON.stringify({
+        amountMinor: s.amountMinor, method: s.method, reason: s.reason,
+        ...(s.reference ? { reference: s.reference } : {}),
+      }),
+    }).catch(() => null);
+    if (!r?.ok) return errorDeDevolucion(r, "No se pudo registrar la devolución. Revisa tu conexión e inténtalo de nuevo.");
+    await p.alCambiar(r, "Devolución registrada.");
+    return { ok: true, mensaje: "Devolución registrada." };
+  };
+  const anularDevolucion = async (s: SolicitudAnulacionDevolucion): Promise<ResultadoOperacionDevolucion> => {
+    const r = await fetch(
+      `/api/orders/${encodeURIComponent(p.orderId)}/refunds/${encodeURIComponent(s.refundId)}/void`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": s.idempotencyKey },
+        body: JSON.stringify({ reason: s.reason }),
+      },
+    ).catch(() => null);
+    if (!r?.ok) return errorDeDevolucion(r, "No se pudo anular la devolución. Revisa tu conexión e inténtalo de nuevo.");
+    await p.alCambiar(r, "Devolución anulada.");
+    return { ok: true, mensaje: "Devolución anulada." };
+  };
   return (
     <div className="space-y-4">
       <section aria-label="Resumen del cobro" className="rounded-2xl border bg-card p-4">
@@ -84,6 +135,21 @@ export function CobroPedido(p: Props) {
           </ul>
         )}
       </section>
+      {p.devolucion && (
+        <SeccionDevoluciones
+          folio={p.folio}
+          estadoPedido={p.estado}
+          currency={p.currency}
+          abonos={p.abonos}
+          devoluciones={p.refunds ?? []}
+          resumen={p.devolucion}
+          metodos={p.metodos}
+          puedeRegistrar={p.puedeRegistrarDevolucion}
+          puedeAnular={p.puedeAnularDevolucion}
+          onRegistrar={registrarDevolucion}
+          onAnular={anularDevolucion}
+        />
+      )}
       {p.registroAbierto && (
         <FormularioAbono
           folio={p.folio} currency={p.currency} saldo={p.cobro.saldoMinor}

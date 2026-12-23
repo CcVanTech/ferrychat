@@ -4,7 +4,9 @@ import { scoped } from "@/lib/db/tenant";
 import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
 import { normalizeOrderId } from "@/lib/pedidos";
 import { puedeAnularAbono, resumenDeCobro } from "@/lib/cobro";
+import { puedeAnularDevolucion, puedeRegistrarDevolucion } from "@/lib/devoluciones";
 import { abonosDelPedido, leerAjustesDePagos } from "./pagos";
+import { datosDeDevolucionDePedido } from "./devoluciones";
 import { previewDeBorrador, redencionesDePedido } from "./promo";
 
 /**
@@ -50,9 +52,22 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
         : Promise.resolve(null),
       redencionesDePedido(tx, organizationId, orderId),
     ]);
+    const cobro = resumenDeCobro(record.order.totalMinor, payments);
+    const datosDevolucion = await datosDeDevolucionDePedido({
+      organizationId, orderId, estadoPedido: record.order.status,
+      abonadoMinor: cobro.pagadoMinor, role, db: tx,
+    });
+    const orderBase = { ...record.order, contactName: record.contactName, cobro };
     return {
-      order: { ...record.order, contactName: record.contactName, cobro: resumenDeCobro(record.order.totalMinor, payments) },
+      order: datosDevolucion
+        ? { ...orderBase, devolucion: datosDevolucion.resumen }
+        : orderBase,
       lines, history, changes, payments, paymentMethods: ajustes.methods, puedeAnular: puedeAnularAbono(role),
+      ...(datosDevolucion ? {
+        puedeRegistrarDevolucion: puedeRegistrarDevolucion(role),
+        puedeAnularDevolucion: puedeAnularDevolucion(role),
+        ...(datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
+      } : {}),
       promo: { preview: promoPreview, redemptions: promoRedemptions },
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });

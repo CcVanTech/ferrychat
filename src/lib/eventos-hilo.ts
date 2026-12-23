@@ -106,6 +106,8 @@ export function textoEventoPedido(e: {
   else if (e.estado) base = `Pedido ${e.folio} ${ESTADO_PEDIDO[e.estado] ?? e.estado}`;
   else if (e.cambio === "abono_registrado") return `Abono registrado en el pedido ${e.folio}`;
   else if (e.cambio === "abono_anulado") return `Abono anulado en el pedido ${e.folio}`;
+  else if (e.cambio === "devolucion_registrada") return `Devolución registrada en el pedido ${e.folio}`;
+  else if (e.cambio === "devolucion_anulada") return `Devolución anulada en el pedido ${e.folio}`;
   else if (e.cambio === "direccion") base = `Dirección del pedido ${e.folio} cambiada`;
   else if (e.cambio === "fecha") base = `Fecha de entrega del pedido ${e.folio} cambiada`;
   else if (e.cambio === "nota") base = `Nota del pedido ${e.folio} actualizada`;

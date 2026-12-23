@@ -24,6 +24,9 @@ export const ACCIONES_AUDITORIA = [
   "migracion.sin_asignar",
   "migracion.revision_confirmada",
   "autorizacion.denegada",
+  // 109 — devoluciones manuales (C05)
+  "devolucion.registrar",
+  "devolucion.anular",
 ] as const;
 
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];
@@ -34,7 +37,7 @@ export type TipoActorAuditoria = (typeof TIPOS_ACTOR_AUDITORIA)[number];
 export const RESULTADOS_AUDITORIA = ["permitido", "denegado"] as const;
 export type ResultadoAuditoria = (typeof RESULTADOS_AUDITORIA)[number];
 
-export const TIPOS_OBJETIVO_AUDITORIA = ["membresia", "perfil", "organizacion"] as const;
+export const TIPOS_OBJETIVO_AUDITORIA = ["membresia", "perfil", "organizacion", "pedido"] as const;
 export type TipoObjetivoAuditoria = (typeof TIPOS_OBJETIVO_AUDITORIA)[number];
 
 export const MOTIVOS_SIN_ASIGNAR = [
