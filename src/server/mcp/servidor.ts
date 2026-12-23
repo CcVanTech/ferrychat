@@ -19,6 +19,26 @@ import { CORS, origenInstancia } from "@/server/oauth/puerta";
 import { GUIA_CONFIGURAR } from "./guia";
 import { GUIA_PROBAR } from "./guia-probar";
 import { HERRAMIENTAS, herramientaPorNombre, permitidaPara, type Herramienta, type Llamada } from "./herramientas";
+import { moduloAgenteActivado } from "@/server/agent/estado";
+
+/**
+ * 2.2 — Herramientas de configuración del agente de IA. Con el módulo no
+ * activado no se listan ni se pueden llamar; las operativas del CRM (contactos,
+ * pipeline, notas, citas, respuestas rápidas) siguen disponibles.
+ */
+export const HERRAMIENTAS_MODULO_IA: ReadonlySet<string> = new Set([
+  "get_setup_status",
+  "get_agent_config",
+  "update_agent_config",
+  "load_role",
+  "simulate_conversation",
+  "list_knowledge",
+  "get_knowledge_size",
+  "add_knowledge",
+  "update_knowledge",
+  "delete_knowledge",
+  "get_brain",
+]);
 
 /** De la más nueva a la más vieja; si el cliente pide otra, se le ofrece la primera. */
 export const VERSIONES = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -79,10 +99,23 @@ async function ejecutar(req: Request, ll: Llamada): Promise<Response> {
   return ll.handler(interna, { params: Promise.resolve(ll.params ?? {}) });
 }
 
-async function llamarHerramienta(req: Request, scopes: readonly string[], params: unknown) {
+async function llamarHerramienta(
+  req: Request,
+  scopes: readonly string[],
+  moduloActivo: boolean,
+  params: unknown
+) {
   const p = (params ?? {}) as { name?: unknown; arguments?: unknown };
   const t = typeof p.name === "string" ? herramientaPorNombre(p.name) : undefined;
   if (!t) return { error: { code: -32602, message: `Herramienta desconocida: ${String(p.name)}` } };
+  if (!moduloActivo && HERRAMIENTAS_MODULO_IA.has(t.name)) {
+    return {
+      error: {
+        code: -32001,
+        message: "El módulo de agente de IA no está habilitado en esta instancia",
+      },
+    };
+  }
   const args = p.arguments && typeof p.arguments === "object" && !Array.isArray(p.arguments) ? (p.arguments as Record<string, unknown>) : {};
   for (const r of t.inputSchema.required ?? []) {
     if (args[r] === undefined || args[r] === null || args[r] === "") {
@@ -128,7 +161,12 @@ function textoDeError(json: unknown) {
   return { content: [{ type: "text", text: JSON.stringify(json) }], isError: true };
 }
 
-async function atender(req: Request, scopes: readonly string[], m: Mensaje) {
+async function atender(
+  req: Request,
+  scopes: readonly string[],
+  moduloActivo: boolean,
+  m: Mensaje
+) {
   const id = m.id ?? null;
   const esNotificacion = m.id === undefined;
   if (m.jsonrpc !== "2.0" || typeof m.method !== "string") {
@@ -144,14 +182,21 @@ async function atender(req: Request, scopes: readonly string[], m: Mensaje) {
         protocolVersion: version,
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: SERVIDOR,
-        instructions: INSTRUCCIONES,
+        instructions: moduloActivo
+          ? INSTRUCCIONES
+          : "Estás conectado al CRM FerryChat de UN negocio (llama a whoami para saber cuál). Puedes buscar contactos, leer conversaciones, mover leads, dejar notas internas, agendar citas y administrar etapas y respuestas rápidas. No puedes escribirle al cliente: eso se hace desde la Bandeja.",
       });
     }
     case "ping":
       return resultado(id, {});
     case "prompts/list":
-      return resultado(id, { prompts: PROMPTS.map(({ texto: _texto, ...p }) => p) });
+      return resultado(id, {
+        prompts: moduloActivo ? PROMPTS.map(({ texto: _texto, ...p }) => p) : [],
+      });
     case "prompts/get": {
+      if (!moduloActivo) {
+        return fallo(id, -32602, "El módulo de agente de IA no está habilitado en esta instancia");
+      }
       const nombre = (m.params as { name?: unknown } | undefined)?.name;
       const p = PROMPTS.find((x) => x.name === nombre);
       if (!p) return fallo(id, -32602, `Prompt desconocido: ${String(nombre)}`);
@@ -161,9 +206,15 @@ async function atender(req: Request, scopes: readonly string[], m: Mensaje) {
       });
     }
     case "tools/list":
-      return resultado(id, { tools: HERRAMIENTAS.filter((t) => permitidaPara(t, scopes)).map(descripcionPublica) });
+      return resultado(id, {
+        tools: HERRAMIENTAS.filter(
+          (t) =>
+            permitidaPara(t, scopes) &&
+            (moduloActivo || !HERRAMIENTAS_MODULO_IA.has(t.name))
+        ).map(descripcionPublica),
+      });
     case "tools/call": {
-      const r = await llamarHerramienta(req, scopes, m.params);
+      const r = await llamarHerramienta(req, scopes, moduloActivo, m.params);
       return "error" in r ? fallo(id, r.error!.code, r.error!.message) : resultado(id, r.result);
     }
     default:
@@ -194,7 +245,12 @@ export async function responderMcp(req: Request): Promise<Response> {
     }
     return auth;
   }
-  const { llave } = auth;
+  const { llave, ctx } = auth;
+  const organizationId =
+    (ctx as { organizationId?: string }).organizationId ?? llave.organizationId;
+  const moduloActivo = organizationId
+    ? await moduloAgenteActivado(organizationId)
+    : false;
 
   let cuerpo: unknown;
   try {
@@ -218,7 +274,7 @@ export async function responderMcp(req: Request): Promise<Response> {
   const respuestas = [];
   for (const m of mensajes) {
     try {
-      const r = await atender(req, llave.scopes, m);
+      const r = await atender(req, llave.scopes, moduloActivo, m);
       if (r) respuestas.push(r);
     } catch (err) {
       console.error("[mcp] error no controlado:", err);

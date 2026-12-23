@@ -118,6 +118,7 @@ export function ConversationList({
   onSeeded,
   onTogglePin,
   onOpenMessage,
+  agenteIa = false,
 }: {
   conversations: ConversationDto[] | null;
   /** Canales encendidos en esta instancia (ADR-001). */
@@ -129,6 +130,12 @@ export function ConversationList({
   onTogglePin?: (conversation: ConversationDto) => void;
   /** 079 — Abrir un mensaje encontrado por el buscador. Sin él, no se busca en mensajes. */
   onOpenMessage?: (r: { conversationId: string; messageId: string }) => void;
+  /**
+   * 2.2 — Módulo de agente de IA activado. En modo manual se oculta la marca
+   * de traspaso (`handoffAt`) de la fila; «Espera · …», «Esperando» y la
+   * ventana siguen siendo indicadores reales del cliente.
+   */
+  agenteIa?: boolean;
 }) {
   const zona = useZonaNegocio();
   const [query, setQuery] = useState("");
@@ -620,6 +627,7 @@ export function ConversationList({
                             Espera · {textoMinutos(minutos)}
                           </span>
                         ) : (
+                          agenteIa &&
                           c.handoffAt && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] text-warning-text">
                               <UserRound className="h-3 w-3" strokeWidth={1.7} />

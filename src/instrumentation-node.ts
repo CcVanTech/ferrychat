@@ -4,6 +4,7 @@ import { mediaDirStatus } from "@/server/media-dir";
 import { leerConfigDespacho } from "@/server/brains/config";
 import { iniciarWorker, tanda } from "@/server/dispatch/worker";
 import { iniciarRedDeSeguridad } from "@/server/dispatch/red-de-seguridad";
+import { cortarDespachosSinModulo } from "@/server/agent/corte";
 import { cifrarSecretosEnClaro } from "@/server/zernio/secreto-guardado";
 import { barrido, iniciarBarrido } from "@/server/webhooks/worker";
 
@@ -96,7 +97,24 @@ export async function encryptLegacySecrets(): Promise<void> {
  * mal configurado se dice aquí una vez, además de en la tarjeta «Quién
  * responde»: es el log que alguien mira cuando el agente no contesta.
  */
-export function resumeDispatch(): void {
+export async function resumeDispatch(): Promise<void> {
+  // 2.2 — Al arrancar se cortan los despachos de organizaciones sin módulo
+  // activado: pendientes/envuelo se descartan y lo entregado se marca revisado
+  // para que no se relance al volver. No se borra ningún mensaje.
+  try {
+    const corte = await cortarDespachosSinModulo();
+    if (corte.descartados > 0) {
+      console.info(
+        `[boot] módulo de agente de IA no activado: ${corte.descartados} despacho(s) pendiente(s) descartado(s) en ${corte.organizaciones} organización(es)`
+      );
+    }
+  } catch (err) {
+    console.error(
+      "[boot] no se pudieron cortar los despachos sin módulo:",
+      err instanceof Error ? err.message : "error desconocido"
+    );
+  }
+
   const config = leerConfigDespacho();
   if (config.active) {
     iniciarWorker();

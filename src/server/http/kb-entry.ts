@@ -1,4 +1,5 @@
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
@@ -15,6 +16,8 @@ const patchSchema = z.object({
 });
 
 export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
@@ -36,6 +39,8 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
 });
 
 export const DELETE = conSesion(async (session, _req: Request, ctx: Params) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const { id } = await ctx.params;
   const db = getDb();
   const deleted = await db

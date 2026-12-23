@@ -19,6 +19,7 @@ import {
   tomarPendientes,
   type FilaDespacho,
 } from "@/server/dispatch/outbox";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 021 — El worker del despachador.
@@ -151,6 +152,13 @@ export async function tanda(ahora: Date = new Date()): Promise<number> {
 }
 
 async function procesar(fila: FilaDespacho): Promise<void> {
+  // 2.2 — El módulo no activado corta la entrega, los reintentos y cualquier
+  // pendiente viejo: se descarta el turno (sin borrar mensajes). No se manda
+  // nada al cerebro aunque el outbox tuviera filas de antes.
+  if (!(await moduloAgenteActivado(fila.organizationId))) {
+    await descartarDespacho(fila, "módulo de agente de IA no habilitado");
+    return;
+  }
   const config = leerConfigDespacho();
   if (!config.active) {
     // Quedó de antes de que se quitara o se rompiera la configuración: ya no
@@ -210,10 +218,24 @@ async function procesar(fila: FilaDespacho): Promise<void> {
     return;
   }
 
+  // Se vuelve a mirar justo antes del POST: entre armar el evento y entregar
+  // pudo retirarse la habilitación comercial o desactivarse el módulo.
+  if (!(await moduloAgenteActivado(fila.organizationId))) {
+    await descartarDespacho(fila, "módulo de agente de IA no habilitado");
+    return;
+  }
+
   const resultado = await entregar(evento, config);
   // El lease pudo vencer mientras se esperaba al cerebro y otro pudo retomar
   // la fila: si ya no es nuestra, lo que hagamos aquí pisaría su trabajo.
   if (!(await renovarLease(fila))) return;
+
+  // 2.2 — Si el módulo se desactivó mientras el POST viajaba, no se marca
+  // entregado ni se encolan más turnos para el cerebro.
+  if (!(await moduloAgenteActivado(fila.organizationId))) {
+    await descartarDespacho(fila, "módulo de agente de IA no habilitado");
+    return;
+  }
 
   if (resultado.ok) {
     if (!(await marcarEntregado(fila))) return;

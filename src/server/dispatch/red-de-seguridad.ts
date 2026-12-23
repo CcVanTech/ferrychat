@@ -9,6 +9,7 @@ import { todoEsCierre } from "@/server/dispatch/cierres";
 import { encolarDespacho, type FilaDespacho } from "@/server/dispatch/outbox";
 import { programarTanda } from "@/server/dispatch/worker";
 import { publish } from "@/server/events/bus";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 075 — La red de seguridad del despacho: que nadie se quede sin respuesta.
@@ -89,6 +90,8 @@ export type EntradaDecision = {
   hayRespuesta: boolean;
   despachoActivo: boolean;
   agenteEncendido: boolean;
+  /** 2.2 — El módulo de agente de IA está activado para la organización. */
+  moduloActivo: boolean;
   conversacion: {
     isTest: boolean;
     aiEnabled: boolean;
@@ -108,6 +111,7 @@ export type EntradaDecision = {
  */
 export function decidir(e: EntradaDecision): Decision {
   const nada = (motivo: string): Decision => ({ accion: "nada", motivo });
+  if (!e.moduloActivo) return nada("módulo de agente de IA no habilitado");
   if (e.hayPosterior) return nada("el cliente volvió a escribir: lo contesta el despacho siguiente");
   if (e.hayRespuesta) return nada("ya salió una respuesta después de la entrega");
   const conv = e.conversacion;
@@ -240,6 +244,7 @@ async function leer(fila: FilaDespacho, ahora: Date) {
     .limit(1);
 
   const pendientes = conv ? await rafagaDe(org, conv.id, fila.messageIds ?? []) : [];
+  const moduloActivo = await moduloAgenteActivado(org);
   return {
     pendientes,
     decision: decidir({
@@ -248,6 +253,7 @@ async function leer(fila: FilaDespacho, ahora: Date) {
       hayRespuesta: Boolean(salida),
       despachoActivo: leerConfigDespacho().active,
       agenteEncendido: perfil?.enabled === true,
+      moduloActivo,
       conversacion: conv
         ? {
             isTest: conv.isTest,

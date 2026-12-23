@@ -1,5 +1,6 @@
 import { conSesion } from "@/server/http/compartido";
 import { apiError } from "@/lib/api";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { canConfigure } from "@/lib/auth/roles";
 import { guideFrom } from "@/server/onboarding/guide";
 import { onboardingStatus } from "@/server/onboarding/status";
@@ -11,6 +12,8 @@ import { onboardingStatus } from "@/server/onboarding/status";
  * igual que la pantalla. Ver `server/onboarding/`.
  */
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   if (!canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo el propietario configura la instancia");
   }

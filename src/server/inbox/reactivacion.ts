@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, todayInTz, tzOffsetMinutes, zonedWallClockToUtc } from "@/lib/time/slots";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 076 — La IA vuelve sola a una conversación en pausa.
@@ -174,6 +175,9 @@ export async function devolverALaIaSiToca(
   now: Date = new Date()
 ): Promise<Vuelta | null> {
   try {
+    // 2.2 — Sin módulo de agente activado la IA no vuelve sola: la conversación
+    // sigue en manos de una persona y no se escribe un evento de «volvió».
+    if (!(await moduloAgenteActivado(organizationId))) return null;
     const { horas, encendido } = await ajusteDeReactivacion(organizationId);
     if (!encendido) return null;
     const c = schema.conversation;

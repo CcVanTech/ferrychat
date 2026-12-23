@@ -7,6 +7,7 @@ import { avisarOlvido, type ResultadoOlvido } from "@/server/brains/deliver";
 import { publish } from "@/server/events/bus";
 import { eliminarConversacion } from "@/server/inbox/eliminar";
 import { serializeConversation, getConversation, updateConversation } from "@/server/inbox/queries";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { businessTimezone } from "@/server/analytics/period";
 import { formatearFecha } from "@/lib/fechas";
 
@@ -26,6 +27,18 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
+
+  // 2.2 — Las acciones de IA (pausar/reactivar) no existen con el módulo
+  // deshabilitado o sin activar; marcar leído sigue funcionando en la
+  // Bandeja manual. 404 para no revelar el módulo.
+  const tocaIa =
+    body.data.aiEnabled !== undefined ||
+    body.data.reactivate !== undefined ||
+    body.data.pauseFor !== undefined;
+  if (tocaIa) {
+    const bloqueo = await bloqueoModuloAgente(session.organizationId);
+    if (bloqueo) return bloqueo;
+  }
 
   const updated = await updateConversation(session.organizationId, id, body.data);
   if (!updated) return apiError(404, "not_found", "Conversación no encontrada");

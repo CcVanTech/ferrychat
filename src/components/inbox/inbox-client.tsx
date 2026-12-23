@@ -58,11 +58,14 @@ export function InboxClient({
   channels,
   canDelete = false,
   pedidos = false,
+  agenteIa = false,
 }: {
   channels: readonly Channel[];
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
   pedidos?: boolean;
+  /** 2.2 — Módulo de agente de IA activado (oculta tarjetas/acciones de IA). */
+  agenteIa?: boolean;
 }) {
   const multiChannel = channels.length > 1;
   const [conversations, setConversations] = useState<ConversationDto[] | null>(
@@ -526,6 +529,7 @@ export function InboxClient({
       reactivate?: boolean;
       pauseFor?: "1h" | "manana" | "indefinida";
     }) => {
+      if (!agenteIa) return;
       if (!selectedIdRef.current) return;
       await fetch(`/api/conversations/${selectedIdRef.current}`, {
         method: "PATCH",
@@ -534,7 +538,7 @@ export function InboxClient({
       }).catch(() => null);
       void refetchConversations();
     },
-    [refetchConversations]
+    [refetchConversations, agenteIa]
   );
 
   /** 026 — Devuelve el mensaje de error, o null si la conversación ya no existe. */
@@ -582,6 +586,7 @@ export function InboxClient({
           conversations={conversations}
           channels={channels}
           selectedId={selectedId}
+          agenteIa={agenteIa}
           onSelect={elegirConversacion}
           onTogglePin={(c) => void fijar.toggle(c)}
           onSeeded={() => void refetchConversations()}
@@ -667,6 +672,7 @@ export function InboxClient({
               // a él: el aviso «Imagen reenviada a…» no pasa a otra.
               key={selected.id}
               conversation={selected}
+              agenteIa={agenteIa}
               onSend={sendText}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
               onReplyChange={setReplyTo}
@@ -699,6 +705,7 @@ export function InboxClient({
                 messages={thread}
                 notas={notas}
                 eventos={eventos}
+                agenteIa={agenteIa}
                 onBorrarNota={async (n) => {
                   if (!window.confirm("¿Borrar esta nota interna?")) return;
                   const res = await fetch(`/api/conversations/${n.conversationId}/notes/${n.id}`, {
@@ -776,6 +783,9 @@ export function InboxClient({
                 cambio de chat, y guardar en ese instante escribía las notas
                 del contacto anterior en el nuevo. */}
             <ContactPanel
+              // 2.2 — Sin módulo de agente activado la Bandeja es manual: sin
+              // tarjetas ni acciones de IA en el panel.
+              agenteIa={agenteIa}
               key={selected.id}
               conversation={selected}
               refreshKey={detailRev}

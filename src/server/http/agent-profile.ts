@@ -1,4 +1,5 @@
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
@@ -17,6 +18,8 @@ import { HORAS_REACTIVACION_MAX } from "@/server/inbox/reactivacion";
 
 
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const db = getDb();
   const rows = await db
     .select()
@@ -75,6 +78,8 @@ const putSchema = z.object({
 });
 
 export const PUT = conSesion(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, putSchema);
   if (!body.ok) return body.response;
 
