@@ -33,7 +33,7 @@ type Vista =
  * panel (así comparte la relectura por eventos); aquí se pide recargarla.
  */
 export function PanelPedidos({
-  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto, saldos,
+  contactId, conversationId, pedidos, cargado, onRecargar: onRecargarLista, moneda, puedeCrear = true, solicitud, onPedidoAbierto, saldos, onDetalleVisible, onNavegacion,
 }: {
   contactId: string;
   /**
@@ -46,7 +46,11 @@ export function PanelPedidos({
   /** false en una conversación de prueba: no se ofrece «Nuevo pedido». */
   puedeCrear?: boolean;
   /** Pide abrir un pedido (`id`) o la lista (`id: null`); `n` crece con cada petición. */
-  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null;
+  solicitud?: { id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean; aviso?: string } | null;
+  /** 103 — Solo la Bandeja: qué detalle se ve (null = ninguno), para la dirección. */
+  onDetalleVisible?: (id: string | null) => void;
+  /** 103 — La persona navegó dentro de la pestaña. */
+  onNavegacion?: () => void;
   /** Saldos del contacto con su estado de lectura (error, desactualizado, más páginas). */
   saldos: SaldosVista;
   /** Registro del pedido abierto para el menú ⋮ del panel (null al cerrarse o dejar de ser cancelable). */
@@ -94,7 +98,7 @@ export function PanelPedidos({
     if (!solicitud || solicitud.n === solicitudAtendida.current) return;
     solicitudAtendida.current = solicitud.n;
     navegado.current = true;
-    setAviso("");
+    setAviso(solicitud.aviso ?? "");
     setVista(
       solicitud.nuevo && puedeCrear ? { tipo: "nuevo" }
       : solicitud.historial ? { tipo: "historial" }
@@ -104,7 +108,10 @@ export function PanelPedidos({
   }, [solicitud, puedeCrear]);
 
   /** Cualquier cambio de vista hecho por la persona frena la apertura directa. */
-  function ir(v: Vista) { navegado.current = true; setVista(v); }
+  function ir(v: Vista) { navegado.current = true; onNavegacion?.(); setVista(v); }
+
+  const detalleVisible = vista.tipo === "detalle" ? vista.id : null;
+  useEffect(() => { onDetalleVisible?.(detalleVisible); }, [detalleVisible, onDetalleVisible]);
 
   // Una sola carga del catálogo por montaje del panel: se descarta al montar
   // (un artículo editado en otra pantalla no llega viejo) y vale 60 s o hasta

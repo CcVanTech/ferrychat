@@ -160,7 +160,8 @@ try {
 
   console.log("\n== AC7 · celular ==");
   await pageA.setViewportSize({ width: 390, height: 844 });
-  await pageA.reload();
+  // 103: recargar reabre la conversación; para partir de la lista se entra de nuevo.
+  await pageA.goto(`${BASE}/inbox`);
   await pageA.getByText(NOMBRE).first().click();
   await pageA.getByRole("tab", { name: "Nota interna" }).waitFor();
   await pageA.getByRole("tab", { name: "Nota interna" }).click();

@@ -29,6 +29,7 @@ import {
 import { citaDe, PEDIR_EN_TEXTO } from "./helpers";
 import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-compartida";
 import { ContactPanel } from "./contact-panel";
+import { conversacionDeUrl, escribirUrlDeBandeja } from "@/lib/url-bandeja";
 
 /**
  * Texto que ya salió del compositor pero cuyo POST todavía viaja. Existe solo
@@ -118,19 +119,23 @@ export function InboxClient({
 
   const refetchConversations = useCallback(async () => {
     const res = await fetch("/api/conversations").catch(() => null);
-    if (!res?.ok) return;
+    if (!res?.ok) return null;
     const data = (await res.json()) as { conversations: ConversationDto[] };
     setConversations(data.conversations);
     lastFetchRef.current = new Date().toISOString();
     // 064 — El menú y Ctrl+K toman la lista de aquí en vez de pedir otra.
     publicarLista(data.conversations);
+    return data.conversations;
   }, []);
+  const releerLista = useCallback(async () => {
+    await refetchConversations();
+  }, [refetchConversations]);
   // 070 — Chats fijados (de cada usuario).
-  const fijar = useFijar(conversations, setConversations, refetchConversations);
+  const fijar = useFijar(conversations, setConversations, releerLista);
 
   // 064 — Los eventos en vivo recargan la lista juntos: una ráfaga de
   // mensajes es una petición, no una por evento, y nunca dos a la vez.
-  const refetchJunta = useMemo(() => unaALaVez(refetchConversations), [refetchConversations]);
+  const refetchJunta = useMemo(() => unaALaVez(releerLista), [releerLista]);
   useEffect(() => marcarBandejaMontada(), []);
 
   const refetchMessages = useCallback(async (conversationId: string) => {
@@ -170,6 +175,14 @@ export function InboxClient({
 
   const select = useCallback(
     (id: string) => {
+      // 103 — El pedido del hash es de la conversación que dice la dirección:
+      // al pasar a otra se quita; si se llega por el enlace, se conserva.
+      escribirUrlDeBandeja({
+        conversacion: id,
+        sinContacto: true,
+        ...(conversacionDeUrl(window.location.search) === id ? {} : { pedido: null }),
+      });
+      selectedIdRef.current = id;
       setSelectedId(id);
       setMessages([]);
       setNotas([]);
@@ -191,14 +204,18 @@ export function InboxClient({
   const [salto, setSalto] = useState<{ conversationId: string; messageId: string; nonce: number } | null>(null);
   const abrirMensaje = useCallback(
     (r: { conversationId: string; messageId: string }) => {
+      setPedida(null);
       setSalto({ conversationId: r.conversationId, messageId: r.messageId, nonce: Date.now() });
       if (selectedIdRef.current !== r.conversationId) select(r.conversationId);
     },
     [select]
   );
+  /** 103 — Lo que pidió la dirección o un aviso y aún no está en la lista. */
+  const [pedida, setPedida] = useState<string | null>(null);
   const elegirConversacion = useCallback(
     (id: string) => {
       setSalto(null);
+      setPedida(null);
       select(id);
     },
     [select]
@@ -208,7 +225,9 @@ export function InboxClient({
   const quitarConversacion = useCallback((id: string) => {
     setConversations((prev) => prev?.filter((c) => c.id !== id) ?? prev);
     setPending((prev) => prev.filter((p) => p.conversationId !== id));
+    setPedida((p) => (p === id ? null : p));
     if (selectedIdRef.current === id) {
+      escribirUrlDeBandeja({ conversacion: null, pedido: null });
       setSelectedId(null);
       setMessages([]);
       setNotas([]);
@@ -217,29 +236,62 @@ export function InboxClient({
     }
   }, []);
 
-  // Enlace directo desde Contactos/Pipeline: /inbox?contact=<id>
+  // 103 — La dirección manda: `?conversation=` (enlace, recarga o aviso) y
+  // `?contact=` (Contactos/Pipeline). `searchParams` solo avisa de que cambió:
+  // se lee `window.location`, que ya tiene lo último que escribimos.
   const searchParams = useSearchParams();
-  const contactParam = searchParams.get("contact");
-  // 056 — Al tocar un aviso del sistema: /inbox?conversation=<id>. Se aplica
-  // una vez por aviso; si no, cada refresco de la lista volvería a saltar ahí.
-  const conversationParam = searchParams.get("conversation");
-  const [pedida, setPedida] = useState<string | null>(null);
-  useEffect(() => setPedida(conversationParam), [conversationParam]);
+  const pedidaRef = useRef(pedida);
+  pedidaRef.current = pedida;
+  useEffect(() => {
+    const enUrl = conversacionDeUrl(window.location.search);
+    // Lo que escribimos nosotros ya está abierto: pedirlo otra vez pisaría un
+    // aviso que llegue antes de que Next termine de enterarse.
+    if (enUrl) {
+      if (enUrl !== selectedIdRef.current) setPedida(enUrl);
+    }
+    // Navegar a `/inbox` a secas no cierra el hilo: se vuelve a anotar.
+    else if (selectedIdRef.current && !searchParams.get("contact")) {
+      escribirUrlDeBandeja({ conversacion: selectedIdRef.current });
+    }
+  }, [searchParams]);
+  // 056 — Al tocar un aviso del sistema de la conversación que ya dice la URL.
   useEffect(() => {
     const alPedir = (e: Event) => setPedida((e as CustomEvent<string>).detail);
     window.addEventListener(EVENTO_ABRIR_CONVERSACION, alPedir);
     return () => window.removeEventListener(EVENTO_ABRIR_CONVERSACION, alPedir);
   }, []);
+  /** La conversación por la que ya se releyó la lista (una sola vez). */
+  const releida = useRef<string | null>(null);
   useEffect(() => {
-    if (!pedida || !conversations?.some((c) => c.id === pedida)) return;
-    setPedida(null);
-    if (selectedIdRef.current !== pedida) select(pedida);
-  }, [pedida, conversations, select]);
+    if (!pedida || !conversations) return;
+    if (conversations.some((c) => c.id === pedida)) {
+      releida.current = null;
+      setPedida(null);
+      if (selectedIdRef.current !== pedida) select(pedida);
+      return;
+    }
+    // Puede ser nueva: se relee la lista. Si tampoco está, no existe (o se
+    // eliminó) y se olvida, para que no salte más tarde.
+    if (releida.current === pedida) return;
+    releida.current = pedida;
+    void refetchConversations().then((lista) => {
+      releida.current = null;
+      if (!lista || pedidaRef.current !== pedida || lista.some((c) => c.id === pedida)) return;
+      setPedida(null);
+      if (conversacionDeUrl(window.location.search) === pedida) {
+        escribirUrlDeBandeja({ conversacion: selectedIdRef.current, pedido: null });
+      }
+    });
+  }, [pedida, conversations, select, refetchConversations]);
+  const contactParam = searchParams.get("contact");
   useEffect(() => {
-    if (!contactParam || selectedIdRef.current) return;
+    if (!contactParam || selectedIdRef.current || conversacionDeUrl(window.location.search)) return;
     const match = conversations?.find((c) => c.contact.id === contactParam);
     if (match) select(match.id);
   }, [contactParam, conversations, select]);
+
+  /** 103 — Un enlace a un pedido abre el panel sin tocar la preferencia guardada. */
+  const abrirPanelPorEnlace = useCallback(() => setPanelOpen(true), []);
 
   useEvents({
     // 050 — Se relee la lista: `puedeBorrar` depende de quién mira.
@@ -548,7 +600,10 @@ export function InboxClient({
             <header className="flex items-center justify-between gap-1 border-b bg-background px-2 py-2.5 md:px-4 lg:tarjeta lg:border-b-0 lg:px-5 lg:py-3">
               {/* Volver a la lista: en móvil el hilo ocupa toda la pantalla. */}
               <button
-                onClick={() => setSelectedId(null)}
+                onClick={() => {
+                  escribirUrlDeBandeja({ conversacion: null, pedido: null });
+                  setSelectedId(null);
+                }}
                 aria-label="Volver a las conversaciones"
                 className="shrink-0 rounded-md p-1.5 text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
               >
@@ -725,6 +780,8 @@ export function InboxClient({
               conversation={selected}
               refreshKey={detailRev}
               pedidos={pedidos}
+              panelAbierto={panelOpen}
+              onAbrirPanel={abrirPanelPorEnlace}
               onPatchConversation={patchConversation}
               onDeleteConversation={canDelete ? deleteConversation : undefined}
               onClose={() => togglePanel(false)}
