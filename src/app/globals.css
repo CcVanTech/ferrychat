@@ -549,6 +549,8 @@
 .envios-tabla { container: envios-tabla / inline-size; }
 @container envios-tabla (max-width: 759px) {
   .envios-tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* La maestra del encabezado no se ve a esta anchura: tampoco debe recibir foco (la barra de lote tiene la suya). */
+  .envios-tabla thead th { visibility: hidden; }
   .envios-tabla table, .envios-tabla tbody { display: block; }
   .envios-tabla tr {
     display: grid; align-items: center; gap: 4px 10px; padding: 10px 12px;

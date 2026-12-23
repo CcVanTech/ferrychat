@@ -50,21 +50,50 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     expect(partes).toContain("rounded-xl border border-border-strong bg-popover p-1 shadow-lg");
   });
 
-  it("la barra de selección no tiene caja: sin borde, fondo de tarjeta ni sombra", () => {
-    expect(tab).toContain('aria-label="Acciones sobre los envíos elegidos" className="mt-2 min-h-11"');
-    expect(tab).not.toMatch(/aria-label="Acciones sobre los envíos elegidos" className="[^"]*(border|bg-card|shadow)/);
+  it("quita el subtítulo «Pedidos a domicilio por día de despacho.»", () => {
+    expect(tab).not.toContain("Pedidos a domicilio por día de despacho");
   });
 
-  it("en móvil, con 0 seleccionados los botones no ocupan fila (sin hueco); en escritorio se reserva su espacio", () => {
-    expect(tab).toContain('n === 0 ? "hidden md:flex md:invisible md:opacity-0" : "flex basis-full"');
+  it("usa la barra de lote única (toolbar «Acciones de la selección») y ya no la fila fija «Seleccionar todos»", () => {
+    expect(tab).toContain("<BarraDeLote");
+    expect(tab).not.toContain('aria-label="Acciones sobre los envíos elegidos"');
+    expect(tab).not.toMatch(/<label[^>]*>\s*<CasillaSeleccion[^>]*etiqueta="Seleccionar todos"/);
+    expect(tab).not.toContain("casillaTodos");
+    const barra = fuente("src/components/lista/barra-de-lote.tsx");
+    expect(barra).toContain('aria-label="Acciones de la selección"');
+    expect(barra).toContain('"toolbar"');
+    expect(barra).toContain("Cancelar");
+    expect(barra).toContain("textoSeleccionados(seleccionados)");
+  });
+
+  it("la barra reserva su altura (visibility, no display) y respeta prefers-reduced-motion", () => {
+    const barra = fuente("src/components/lista/barra-de-lote.tsx");
+    expect(barra).toContain("min-h-14");
+    expect(barra).toContain('"invisible opacity-0"');
+    expect(barra).not.toMatch(/!activa && "hidden/);
+    expect(barra).toContain("motion-reduce:transition-none");
+    expect(barra).toContain('aria-live="polite"');
+    // El ancho del recuento se reserva y en móvil el enlace no se muestra: mismas filas con 0, 1 o N.
+    expect(barra).toContain("min-w-[8.5rem]");
+    expect(barra).toContain("max-md:hidden");
+  });
+
+  it("Escape cancela la selección desde la lista y desde la barra", () => {
+    expect(tab.match(/alEscape\(ev, n, cancelarSeleccion\)/g)).toHaveLength(2);
+    expect(tab).toContain("el primer Escape solo lo cierra");
+    expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain('ev.key !== "Escape"');
+  });
+
+  it("en móvil, con 0 seleccionados el espacio queda reservado y las acciones van en su propia fila", () => {
+    expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain("order-last flex basis-full items-center md:order-none md:ml-auto md:basis-auto");
     // El conmutador ya no está en esta fila: sube a la barra de filtros.
     expect(tab).not.toContain('className="order-2 ml-auto md:order-3 md:ml-0"');
   });
 
-  it("«Imprimir» y «Más acciones» se ocultan sin selección reservando su espacio, y se anuncia el cambio", () => {
-    expect(tab).toContain('aria-live="polite"');
-    expect(tab).toContain("textoSeleccionados(n)");
-    expect(tab).toContain("motion-reduce:transition-none");
+  it("«Imprimir» y «Más acciones» son hijos de la barra y su recuento se anuncia con textoSeleccionados", () => {
+    expect(tab).toContain("etiquetaDeImpresion(n)");
+    expect(tab).toContain("aria-controls={idExtras}");
+    expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain("textoSeleccionados(seleccionados)");
   });
 
   it("el conmutador es el único de la app: píldora de iconos, grupo de radios, tooltip y vista recordada", () => {
@@ -86,6 +115,7 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     // Solo el texto que ve o lee la persona («Elegir …», «>Elegir<»); los nombres de props (`onElegir`) no cuentan.
     expect(tab).not.toMatch(/Elegir \$\{|>Elegir</);
     expect(tab).not.toContain("Seleccionar todos los envíos");
+    expect(tab).toContain('etiqueta="Seleccionar todos"'); // maestra del encabezado de la tabla
     expect(fuente("src/components/lista/vista-conmutable.tsx")).toContain('etiqueta="Seleccionar todos"');
   });
 
@@ -93,6 +123,18 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     expect(tab).toContain('scope="col"');
     expect(tab).toContain("TablaDeEnvios");
     expect(tab).toContain("seleccion={seleccion}");
+  });
+
+  it("la tabla lleva la maestra en el encabezado (th scope=col de 44 px) y su estado parcial", () => {
+    expect(tab).toContain('<th scope="col" className="te-maestra w-11 p-0 font-bold">');
+    expect(tab).toContain("<CasillaMaestra estado={estadoDeLaMaestra}");
+    expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain("indeterminada={estado === \"parcial\"}");
+    expect(fuente("src/app/globals.css")).toContain(".envios-tabla thead th { visibility: hidden; }");
+  });
+
+  it("cada tarjeta conserva su casilla siempre visible con área táctil de 44 px", () => {
+    expect(tab).toContain("before:-inset-[13px]");
+    expect(tab).not.toMatch(/elegido \? "[^"]*" : "[^"]*invisible/);
   });
 
   it("la búsqueda es en el cliente: no hay endpoints nuevos", () => {

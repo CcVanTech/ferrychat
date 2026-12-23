@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, LayoutGrid, Printer, Table2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CasillaSeleccion } from "@/components/ui/casilla";
+import { BarraDeLote, CasillaMaestra, alEscape } from "@/components/lista/barra-de-lote";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
 import { cn } from "@/lib/utils";
-import { textoSeleccionados } from "@/lib/seleccion-listado";
+import { estadoMaestra, alPulsarMaestra, type EstadoMaestra } from "@/lib/seleccion-listado";
 import { formatMoneyCents } from "@/lib/money";
 import {
   FILTRO_TODOS, filtrarListado,
@@ -62,7 +63,8 @@ export function EnviosTab({ onAbrir, version }: {
   const lectura = useRef(0);
   /** La selección pendiente (regreso desde etiquetas) se restaura una sola vez. */
   const pendienteLeida = useRef(false);
-  const casillaTodos = useRef<HTMLLabelElement>(null);
+  const lista = useRef<HTMLDivElement>(null);
+  const barra = useRef<HTMLDivElement>(null);
   const accionera = useRef<HTMLDivElement>(null);
   const extras = useRef<HTMLDivElement>(null);
   const seleccionAnterior = useRef(0);
@@ -107,8 +109,6 @@ export function EnviosTab({ onAbrir, version }: {
   const grupos = useMemo(() => agruparPorDia(visibles), [visibles]);
   const ahora = new Date();
   const ids = visibles.map((e) => e.id);
-  const todos = ids.length > 0 && ids.every((id) => seleccion.has(id));
-  const algunos = seleccion.size > 0 && !todos;
   const n = seleccion.size;
   const badge = badgeDeImpresion(n);
   const hayFiltros = Boolean(texto) || conSaldo;
@@ -123,8 +123,8 @@ export function EnviosTab({ onAbrir, version }: {
     });
   }, [clavesVisibles]);
 
-  // Al quedarse sin selección, «Más acciones» se cierra y se ocultan sus botones. Si el foco estaba en
-  // sus controles vuelve a la casilla de seleccionar todos.
+  // Al quedarse sin selección, «Más acciones» se cierra y la barra se vacía. Si el foco estaba en sus controles
+  // (o se perdió) pasa a la primera casilla de la lista: en la tabla es la maestra del encabezado.
   useEffect(() => {
     const antes = seleccionAnterior.current;
     seleccionAnterior.current = n;
@@ -133,12 +133,18 @@ export function EnviosTab({ onAbrir, version }: {
     if (antes === 0) return;
     const activo = document.activeElement as HTMLElement | null;
     const enControles = Boolean(
-      activo && (accionera.current?.contains(activo) || extras.current?.contains(activo)),
+      activo && (accionera.current?.contains(activo) || extras.current?.contains(activo) || barra.current?.contains(activo)),
     );
     if (!activo || activo === document.body || enControles) {
-      casillaTodos.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+      lista.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus({ preventScroll: true });
     }
   }, [n]);
+
+  const cancelarSeleccion = () => setSeleccion(new Set());
+  function alMaestra(accion: ReturnType<typeof alPulsarMaestra>) {
+    setSeleccion(accion === "quitar" ? new Set() : new Set(ids));
+  }
+  const estadoLote = estadoMaestra(n, ids.length);
 
   function alternar(id: string) {
     setSeleccion((prev) => {
@@ -190,41 +196,32 @@ export function EnviosTab({ onAbrir, version }: {
 
   return (
     <>
-      {/* La barra tiene su propio espacio: al desplazar la lista nunca cubre el foco. */}
+      {/* La barra tiene su propio espacio (fuera del desplazamiento): al desplazar la lista nunca cubre el foco. */}
       <div className="max-h-[60%] shrink-0 overflow-y-auto px-4 pb-2 pt-4 sm:px-6 sm:pt-6">
-        <p className="text-sm text-text-2">
-          Pedidos a domicilio por día de despacho.
-        </p>
         {envios.length > 0 && (
-          <div className="mt-2">
-            <BarraPedidos
-              texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
-              conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
-              visibles={visibles.length} total={envios.length}
-              hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
-              conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
-            />
-          </div>
+          <BarraPedidos
+            texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
+            conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
+            visibles={visibles.length} total={envios.length}
+            hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
+            conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
+          />
         )}
         {envios.length > 0 && (
-          // Sin caja: una fila con la casilla a la izquierda (alineada con el borde de las tarjetas) y, al seleccionar, las acciones a la derecha.
-          // El conmutador de vista vive en la barra de arriba.
-          <div role="group" aria-label="Acciones sobre los envíos elegidos" className="mt-2 min-h-11">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <label ref={casillaTodos} className="flex min-h-11 items-center gap-2.5 text-[15px] font-semibold">
-                <CasillaSeleccion checked={todos} indeterminada={algunos} etiqueta="Seleccionar todos"
-                  onChange={() => setSeleccion(todos ? new Set() : new Set(ids))} />
-                Seleccionar todos
-              </label>
-              <span role="status" aria-live="polite" className="sr-only">
-                {textoSeleccionados(n)}
-              </span>
-              {/* «Imprimir» y «Más acciones» aparecen con la primera selección. En escritorio su espacio se reserva
-                  (visibility, no display) para que la casilla no se mueva. En móvil, con 0
-                  seleccionados no ocupan fila; con selección, van en su propia fila debajo. */}
-              <div ref={accionera}
-                className={cn("items-center justify-end gap-3 transition-[opacity,visibility] duration-200 motion-reduce:transition-none md:ml-auto md:basis-auto md:justify-start",
-                  n === 0 ? "hidden md:flex md:invisible md:opacity-0" : "flex basis-full")}>
+          // Barra de lote (única, reutilizable): reserva su altura con 0 seleccionados y no empuja las tarjetas.
+          <div ref={barra} className="mt-2" onKeyDown={(ev) => {
+            // Con «Más acciones» abierto, el primer Escape solo lo cierra; el siguiente cancela la selección.
+            if (ev.key === "Escape" && !ev.defaultPrevented && masAbierto && n > 0) {
+              ev.preventDefault();
+              setMasAbierto(false);
+              accionera.current?.querySelector<HTMLButtonElement>("button[aria-controls]")?.focus({ preventScroll: true });
+              return;
+            }
+            alEscape(ev, n, cancelarSeleccion);
+          }}>
+            <BarraDeLote seleccionados={n} visibles={ids.length} hayFiltros={hayFiltros}
+              onMaestra={alMaestra} onSeleccionarTodos={() => setSeleccion(new Set(ids))} onCancelar={cancelarSeleccion}>
+              <div ref={accionera} className="flex items-center gap-3">
                 <Button type="button" size="sm" disabled={n === 0} aria-label={etiquetaDeImpresion(n)} onClick={irAImprimir}
                   className="h-11 gap-2 rounded-full px-[18px] text-[14.7px] font-bold">
                   <Printer className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
@@ -246,7 +243,7 @@ export function EnviosTab({ onAbrir, version }: {
                   <ChevronDown className={cn("h-4 w-4 transition-transform", masAbierto && n > 0 && "rotate-180")} aria-hidden />
                 </Button>
               </div>
-            </div>
+            </BarraDeLote>
             {masAbierto && n > 0 && (
               <div ref={extras} id={idExtras}
                 onKeyDown={(ev) => {
@@ -283,7 +280,7 @@ export function EnviosTab({ onAbrir, version }: {
           </div>
         )}
       </div>
-      <div className="envios-lista min-h-0 flex-1 space-y-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
+      <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} className="envios-lista min-h-0 flex-1 space-y-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
         {aviso && <p role="status" className="text-sm text-success-text">{aviso}</p>}
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">{error}</p>}
         {cargado && envios.length === 0 && (
@@ -315,7 +312,7 @@ export function EnviosTab({ onAbrir, version }: {
         })}
         {vista === "tabla" && visibles.length > 0 && (
           <TablaDeEnvios envios={grupos.flatMap((g) => g.pedidos)} seleccion={seleccion} ocupado={ocupado}
-            onElegir={alternar} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
+            estadoMaestra={estadoLote} onMaestra={() => alMaestra(alPulsarMaestra(estadoLote))} onElegir={alternar} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
         )}
       </div>
     </>
@@ -388,8 +385,9 @@ function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarE
 }
 
 /** Vista Tabla: la selección es la misma que la de las tarjetas. Por debajo de 760 px de contenido, cada fila es una tarjeta compacta. */
-function TablaDeEnvios({ envios, seleccion, ocupado, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
+function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMaestra, onMaestra, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
   envios: Envio[]; seleccion: ReadonlySet<string>; onElegir: (id: string) => void;
+  estadoMaestra: EstadoMaestra; onMaestra: () => void;
 }) {
   return (
     <div className="envios-tabla overflow-x-auto rounded-xl border bg-card">
@@ -397,7 +395,10 @@ function TablaDeEnvios({ envios, seleccion, ocupado, onElegir, onAbrir, onCambia
         <caption className="sr-only">Envíos por despachar: elige con la casilla y abre el menú de acciones de cada fila.</caption>
         <thead className="bg-subtle text-[12px] text-text-3">
           <tr>
-            <th scope="col" className="w-10 px-2.5 py-2.5 font-bold"><span className="sr-only">Seleccionar</span></th>
+            {/* Maestra en el encabezado (44 px): marcada = todas, «−» = parcial. A < 760 px el encabezado se oculta (ver globals.css). */}
+            <th scope="col" className="te-maestra w-11 p-0 font-bold">
+              <CasillaMaestra estado={estadoDeLaMaestra} etiqueta="Seleccionar todos" onChange={onMaestra} />
+            </th>
             {["Pedido", "Cliente"].map((c) => <th key={c} scope="col" className="whitespace-nowrap px-2.5 py-2.5 font-bold">{c}</th>)}
             <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right font-bold">Saldo</th>
             {["Estados", "Dirección", "Día de despacho"].map((c) => <th key={c} scope="col" className="whitespace-nowrap px-2.5 py-2.5 font-bold">{c}</th>)}
@@ -414,8 +415,8 @@ function TablaDeEnvios({ envios, seleccion, ocupado, onElegir, onAbrir, onCambia
             return (
               <tr key={e.id} data-envio={e.id} onClick={(ev) => alClicCuerpo(ev, () => onElegir(e.id))}
                 className={cn("cursor-pointer hover:bg-subtle [&>td]:border-b", elegido && "bg-brand-tint hover:bg-brand-tint")}>
-                <td className="te-sel w-10 px-2.5 py-2">
-                  <label className="relative flex h-[18px] w-[18px] cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
+                <td className="te-sel w-11 px-0 py-2">
+                  <label className="relative mx-auto flex h-[18px] w-[18px] cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
                     <CasillaSeleccion checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={() => onElegir(e.id)} />
                   </label>
                 </td>
