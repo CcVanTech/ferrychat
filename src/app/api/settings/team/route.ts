@@ -22,6 +22,9 @@ export const GET = withAuth(async (session) => {
     .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
     .where(scoped(schema.member.organizationId, session.organizationId));
   return Response.json({
+    // Aditivo 098: la pantalla solo monta el panel de perfiles si el servidor
+    // ve rol propietario; las rutas nuevas vuelven a exigirlo por su cuenta.
+    puedeGestionarPermisos: session.role === "owner",
     members: members.map((m) => ({
       id: m.id,
       role: m.role,
