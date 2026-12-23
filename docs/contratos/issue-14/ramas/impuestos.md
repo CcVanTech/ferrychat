@@ -26,3 +26,19 @@ Comandos: `pnpm install --frozen-lockfile --prefer-offline`; `pnpm typecheck` �
 - Sin conexión a ventas, pedidos, inventario, API ni UI; no cambia la política tributaria ni añade migraciones. `specs/README.md` índice actualizado en el commit de documentación posterior.
 - Verificación real en copia aislada sin `.env` (commit de la tanda): suite completa 258 archivos, 2890 pruebas pasan y 6 omitidas (incluye `impuestos.test.ts`: 60); focalizadas de impuestos/promociones/fechas/guardarraíl: 87/87; `typecheck`, `lint` y `build` en verde.
 - Límites: sin E2E de impuestos porque el motor no está conectado a ninguna superficie; ADR de fotografía financiera y decisiones F-01–F-07 siguen pendientes.
+
+## Adaptación a ventas 3.1 (2026-12-23)
+
+- **Estado, base y alcance:** adaptador puro nuevo `src/lib/venta-fiscal.ts` con pruebas `tests/unit/venta-fiscal.test.ts`, sobre `feat/issue-14-tanda-1` base `0390a0e`; sin tocar pedidos, listados, tipos comunes, BD, esquema, índices, rutas, UI ni otros archivos. Sin consumidores en producción ni conexión a ventas.
+- **Qué hace:** adapta `LineaVentaFiscal` (campos de las líneas de pedido y clave fiscal explícita) y descuentos ya repartidos (snapshot `lineDiscountMinor` o `cotizarPromo` de 094) a `LineaFiscal` y llama a `calcularFiscal`. Previsualiza con `previsualizarVentaFiscal`, coteja contra importes registrados con `cotejarVentaFiscal` y detecta borradores desactualizados con `revisarBorradorVentaFiscal` reutilizando `fotografiaCuadra`/`requiereRevision`. No duplica el motor ni el reparto de promociones.
+- **Reglas explícitas:** `taxRateBps: null` no se infiere como `exento` ni como 0; la clasificación y los periodos son explícitos y no hay moneda, zona, fecha ni tarifa por defecto. No aplica los supuestos pendientes F-01–F-07. El descuento ausente en snapshot anterior a 094 se lee 0 como en el modelo existente.
+- **Pruebas:** `tests/unit/venta-fiscal.test.ts` cubre el ejemplo C07 (148,50 → 151,20), descuentos porcentuales y fijos prorrateados de 094, rechazo de mezclas y descuentos ajenos, tratamientos, entradas explícitas, cotejo de totales/líneas/moneda/foto corrupta, borrador desactualizado y conservación histórica.
+
+| Criterio de la adaptación | Dado / cuando / entonces | Prueba y evidencia | Resultado y fecha |
+|---|---|---|---|
+| Ejemplo y descuentos | Líneas 100/50 con 10 % repartido por `cotizarPromo` → 148,50; al 18 % → 151,20 | `tests/unit/venta-fiscal.test.ts` | ✓ 2026-12-23 |
+| Explícito vs. fiscal | `taxRateBps: null` con clave gravada calcula impuesto; sin clave o precio `null` se rechaza; sin contexto no hay defaults | ídem | ✓ 2026-12-23 |
+| Cotejo e inconsistencias | Snapshot confirmado coincide; totales, moneda, líneas alteradas/faltantes/sobrantes, duplicadas o foto corrupta se detectan | ídem | ✓ 2026-12-23 |
+| Borrador e histórico | Cambio de tarifa pide revisión; sin foto previa queda `sin_fotografia`; foto histórica serializada cuadra y conserva importes | ídem | ✓ 2026-12-23 |
+
+Comandos: `pnpm exec tsc --noEmit --pretty false` ✓; `pnpm exec eslint src/lib/venta-fiscal.ts tests/unit/venta-fiscal.test.ts` ✓; `pnpm exec vitest run tests/unit/venta-fiscal.test.ts tests/unit/impuestos.test.ts tests/unit/promociones.test.ts --minWorkers=1 --maxWorkers=2` → 91/91 ✓ (3 archivos; 16 de venta-fiscal). Sin `pnpm build`, suite completa, E2E, servicios ni `.env` real. Límites: el adaptador aún no tiene consumidor; conectar pedidos/UI y persistir la fotografía siguen pendientes, igual que el ADR de fotografía financiera y F-01–F-07.
