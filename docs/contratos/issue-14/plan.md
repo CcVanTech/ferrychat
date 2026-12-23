@@ -1,6 +1,6 @@
 ---
-status: paused
-phase: 1
+status: in-progress
+phase: 2
 updated: 2026-12-23
 ---
 
@@ -33,23 +33,37 @@ Evidencia y límites del avance: [cierre local de Fase 1](../../evaluacion/issue
 - [x] 1.7 `fix/14-foco-tarjetas`: medir alcance y contraste, probar anillo local y repetir la matriz antes de plantear cambios globales. Integrada con `2731e23` (vía `8734405`, que incluye `41700c8`). Matriz previa en copia combinada: 48 PNG de O5 y 72 de temas alternos con foco y selección; contraste mínimo medido 12.98:1 en temas predefinidos capturados; sin declarar conformidad WCAG.
 - [x] **1.8 Estandarizar las tarjetas con checkbox arriba a la izquierda, compartido y de 44 px, y verificarlo.** Integrada con `2731e23` (merge de `8734405`). Sin paso activo.
 
-**Orden del nuevo frente (1.5–1.8 cumplidos):** 1.5 y 1.6 → 1.7 → 1.8 → 3.5a–d → 3.6. **Estado:** Fase 1 cerrada localmente; plan general pausado a la espera de aprobación para iniciar la Fase 2. Ver [anexo de aceptación y decisiones abiertas](operacion-v1.md). No esperar a la paginación para cerrar la revisión visual de T3.
+**Orden del nuevo frente (1.5–1.8 cumplidos):** 1.5 y 1.6 → 1.7 → 1.8 → 3.5a–d → 3.6. **Estado:** Fase 1 cerrada localmente; tras aprobación se integró un bloque parcial de Fase 2/3 en la tanda 1 (commits `ee54d95`, `63ef39e`, `f32d488`, `660f8cb`, `3014524`). Ver [anexo de aceptación y decisiones abiertas](operacion-v1.md). No esperar a la paginación para cerrar la revisión visual de T3.
 
-## Fase 2 · Controles y operación [PENDING · no iniciada, a la espera de aprobación]
+## Coordinación en paralelo [IN PROGRESS · integración local parcial]
+
+| Frente | Spec | Alcance en esta tanda | Estado / límite |
+|---|---|---|---|
+| A `permisos` | [098](../../../specs/098-permisos-por-perfiles/tasks.md) | Motor puro, puerto, diagnóstico, esquema y migraciones `0045`/`0046`, contratos, ADR 0005 y pruebas | Integrado parcial en `660f8cb`; ninguna ruta aplica permisos ni cambia accesos activos. Pendiente 2.1.4–2.1.10 y cambios activos de sesión/identidad que dependen de D-4/D-5/D-10 ([ficha](ramas/permisos.md#integración-en-la-tanda-1-2026-12-23)) |
+| B `impuestos` | [099](../../../specs/099-impuestos-por-articulo/spec.md) | Motor fiscal puro por artículo/línea, contrato y pruebas | Integrado como copia en `f32d488`, sin conectar a ventas ni cambiar política tributaria ([ficha](ramas/impuestos.md)) |
+| C `selección derecha` | Selección en esquina derecha | Selección en Inventario, Envíos, catálogo/cajón y reutilización en Campañas | Integrado en `63ef39e` desde instantánea aislada de `refactor/14-seleccion-esquina` ([ficha](ramas/seleccion-esquina.md)) |
+| D `campañas simuladas` | [100](../../../specs/100-campanas-simuladas/spec.md) | Prototipo público `/demo/campanas` y `/campaigns` autenticada en `AppShell`; menú Campañas condicionado a mocks | Integrado en `ee54d95`; candado antes del login corregido en `3014524`; solo simulación, cero envíos ([ficha](ramas/campanas.md)) |
+| E `navegación` | [101](../../../specs/101-navegacion-por-areas/spec.md) | Menú por áreas, IA por interruptor real del agente, Campañas solo con simulación, Administración con Ajustes al final y camino desde Ajustes | Integrado en `ee54d95`; pruebas de combinaciones y verificación viva en `/tmp/ferrychat-issue14-evidence` |
+
+**Límites y pendientes de la tanda:** la Fase 2.2 no está iniciada; los cambios activos de identidad/permisos se dejan fuera hasta resolver D-4, D-5 y D-10; impuestos no se conecta a ventas; Campañas es simulación sin envío real. La verificación final se hizo en copia aislada sin `.env` real con Postgres 16 Docker desechable (ver fichas e índices). No hay PR ni push.
+
+## Fase 2 · Controles y operación [IN PROGRESS · solo 2.1 parcial]
 
 | Paso / rama | Depende de | Entrega y prueba de salida |
 |---|---|---|
-| 2.1 `permisos` | 1.2 | C10: perfiles, excepciones y auditoría. Probar acciones denegadas por API aunque se manipule la UI. |
+| 2.1 `permisos` | 1.2 | Motor, puerto, diagnóstico, esquema y migraciones integrados; 2.1.4–2.1.10 pendientes. Las rutas activas y el cierre HTTP de organización quedan fuera hasta decidir D-4/D-5/D-10. |
 | 2.2 `agente` | 2.1 | C04: habilitación local y visibilidad; probar migración con y sin cerebro y el apagado con despachos pendientes. |
 | 2.3 `privacidad` | 2.1 | C11: inventario de datos, cifrado selectivo, exportación y eliminación. Verificar agregados y ausencia de identificadores residuales. |
 | 2.4 `devoluciones` | 2.1 y cierre T3 | C05: devolución manual parcial y total; probar reintentos y concurrencia. |
 | 2.5 `cobro-entrega` | 2.4 | C08–09: modalidades, avisos internos y etiquetas; probar abono posterior a una vista previa. |
 
-## Fase 3 · Precios, resultados y operación de listas [PENDING]
+**Bloque de integración local (2026-12-23):** rama `feat/issue-14-tanda-1`; commits `ee54d95`, `63ef39e`, `f32d488`, `660f8cb` y `3014524`; documentación en el commit siguiente. Sin stage/commit ajeno; `codedb.snapshot` y `docs/evaluacion/cambios-html/` permanecen sin rastrear.
+
+## Fase 3 · Precios, resultados y operación de listas [PARCIAL: motor 3.1 integrado]
 
 | Paso / rama | Depende de | Entrega y prueba de salida |
 |---|---|---|
-| 3.1 `impuestos` | 1.2, 2.1 | C07: tarifas programadas por artículo y fotografía financiera. Verificar cambio de fecha, redondeo e histórico. |
+| 3.1 `impuestos` | 1.2, 2.1 | Motor fiscal puro, contrato y pruebas integrados en `f32d488`; sin conexión a ventas ni UI. La conexión a pedidos queda pendiente tras permisos (2.1, C10). |
 | 3.2 `costos` | 3.1 | C06b: costo opcional y margen restringido. Sin costo no se inventa rentabilidad. |
 | 3.3 `promociones` | 3.2, revisión 1.4 | C06: ampliar 094 con alcance, exclusiones, compatibilidad y topes. Publicar la política junto al selector. |
 | 3.4 `resultados` | 2.3–2.5, 3.3 | C15: filtros de pago y saldo, indicadores, canjes y margen. Conciliar ejemplos contra líneas y movimientos. |
@@ -59,10 +73,10 @@ Evidencia y límites del avance: [cierre local de Fase 1](../../evaluacion/issue
 | 3.5d `paginacion-inventario` | 3.5c | Comprobar tabla, tarjetas, filtros y cambios de tamaño. |
 | 3.6 `lote-pedidos` | 3.5d, 2.1, 2.3 y cierre T3 | O1: selección entre páginas, etiquetas y exportación restringida. Sin cambios masivos de estado. |
 
-## Fase 4 · Campañas [PENDING]
+## Fase 4 · Campañas [PARCIAL: simulación integrada]
 
-- [ ] 4.1 `feat/14-audiencias` tras 2.3: C14, múltiples segmentos manuales y exclusión de bajas.
-- [ ] 4.2 `feat/14-campanas` tras 4.1 y 2.2: C01–02 y C12–13, vista previa e historial simulado. Prueba obligatoria: cero tráfico a Meta.
+- [ ] 4.1 `feat/14-audiencias` tras 2.3: C14, múltiples segmentos manuales y exclusión de bajas. Prototipo simulado de audiencias integrado en `ee54d95` y `63ef39e`.
+- [ ] 4.2 `feat/14-campanas` tras 4.1 y 2.2: C01–02 y C12–13, vista previa e historial simulado. Prototipo simulado integrado en `/demo/campanas` y `/campaigns` (spec 100), sin envío real ni tráfico a Meta.
 - [ ] 4.3 Revisar resultados con negocio antes de proponer otra fase. Envío real, Backoffice y [geografía](../../evaluacion/geografia-futura.md) quedan fuera.
 
 ## Cómo cerrar cada rama

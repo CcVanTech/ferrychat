@@ -1,6 +1,6 @@
 # Spec 098 — Permisos por perfiles
 
-**Carril:** ciclo completo (modelo de datos y contratos publicados). **Estado:** 2.1.2–2.1.3 en la rama, sin integrar; ninguna ruta de negocio aplica aún los permisos. **Fecha:** 2026-12-23. **Base:** `350dd72`.
+**Carril:** ciclo completo (modelo de datos y contratos publicados). **Estado:** integración parcial en la tanda 1 (`660f8cb`): motor, puerto, diagnóstico, esquema y migraciones; ninguna ruta de negocio aplica aún los permisos y los cambios activos de rutas/identidad quedan pendientes de D-4/D-5/D-10. **Fecha:** 2026-12-23. **Base:** `350dd72`.
 
 Comportamiento, reglas y criterios C10-01–12: [contrato v1](../../docs/contratos/permisos/contrato-v1.md). Aquí solo se ordenan como historias y requisitos.
 

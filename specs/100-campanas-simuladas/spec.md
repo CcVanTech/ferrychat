@@ -34,7 +34,7 @@ simulación y consultarla en un historial local.
 3. Fuera de 24 h se muestra la plantilla simulada o se omite, según la elección.
 4. El texto del historial es idéntico al de la vista previa al confirmar.
 5. Nada sale del navegador hacia Meta, la API del CRM ni terceros.
-6. Sin `WA_MOCK_ENABLED=true`, o en producción, `/demo/campanas` y `/campaigns` responden 404.
+6. Sin `WA_MOCK_ENABLED=true`, o en producción, `/demo/campanas` y `/campaigns` responden 404, en `/campaigns` incluso antes de pedir sesión.
 7. Marcar, cancelar o pulsar Escape no cambia destinatarios, audiencias, borrador ni filtros.
 8. En las tarjetas, «⋮» y casilla comparten la esquina superior derecha; área de 44 px; tocar el
    cuerpo alterna una vez.

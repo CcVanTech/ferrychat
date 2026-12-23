@@ -48,3 +48,7 @@
 ## Cierre
 
 Cambios reales frente al plan: la casilla de tarjeta se mueve arriba a la izquierda con área compartida de 44 px y marca de 22 px; las filas y tablas no cambian; se añade la enmienda de la spec 082 y el comentario de `e2e-envios.mjs` queda al día con el zoom. Comandos y evidencia, arriba. Límites, arriba. Orden de integración: `test/14-fechas-envios` (`e8aa565`) y luego este commit (`2731e23`). SHA integrado: `2731e23`.
+
+## Nota posterior (2026-12-23, tanda 1)
+
+La posición **arriba a la izquierda** definida aquí para las casillas de tarjeta se sustituyó después, en las superficies de Envíos, Inventario, catálogo y cajón de pedido, por la **esquina superior derecha** de `refactor/14-seleccion-esquina` (integrada en `63ef39e`; ver [ficha de selección derecha](seleccion-esquina.md)). Se conservan el área efectiva de 44 × 44 px, la casilla de 22 px, la marca transitoria y el foco visible. Esta nota no reescribe el contrato histórico de la rama 1.8.

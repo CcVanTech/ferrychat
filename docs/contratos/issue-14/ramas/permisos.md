@@ -1,6 +1,6 @@
 # Rama: permisos · Autorización por perfiles (C10)
 
-- Estado: **integración parcial** en `feat/issue-14-tanda-1` (commits `ee54d95`, `63ef39e`, `f32d488` de la tanda 1): motor puro, puerto, diagnóstico, esquema y migraciones `0045`/`0046`; **sin aplicar a ninguna ruta ni tocar accesos activos**. Fecha: 23/12/2026. Responsable: `coder` (subagente de `orchestrator`). Base: `350dd72`; rama origen de solo lectura: `../14-permisos`.
+- Estado: **integración parcial** en `feat/issue-14-tanda-1` (commits `ee54d95`, `63ef39e`, `f32d488`, `660f8cb` y `3014524` de la tanda 1): motor puro, puerto, diagnóstico, esquema y migraciones `0045`/`0046`; **sin aplicar a ninguna ruta ni tocar accesos activos**. Fecha: 23/12/2026. Responsable: `coder` (subagente de `orchestrator`). Base: `350dd72`; rama origen de solo lectura: `../14-permisos`.
 - Issue #14 · [contrato v1](../contrato-v1.md) C10 · [contrato de permisos](../../permisos/contrato-v1.md), C10-01–12 · [spec 098](../../../../specs/098-permisos-por-perfiles/spec.md) · [ADR 0005](../../../adr/0005-autorizacion-por-perfiles.md) (propuesto).
 - Antes → después: tres roles y comprobaciones dispersas → perfiles, excepciones y un evaluador único en servidor. Alternativa descartada: ampliar los roles del plugin de organización (ver ADR).
 - Diferencias respecto de v1: C10 menciona devoluciones y campañas; sus permisos se añadirán con esas funciones (2.4 y 4.x). «Perfiles editables» se concreta como predefinidos clonables y personalizados editables [propuesto].
@@ -12,10 +12,10 @@
 | Criterio | Dado / cuando / entonces | Prueba y evidencia | Resultado y fecha |
 |---|---|---|---|
 | C10-01–04 | Matriz de permisos / petición directa / deniega o recorta | Unitarias del evaluador; faltan pruebas por ruta | Parcial: solo motor, 23/12 |
-| C10-05–07 | Admin, Vendedor o Supervisor / intentan exceder / 403 | Unitarias del motor y 404 de `/organization/*` | Parcial; último propietario y rutas sin ejecutar |
+| C10-05–07 | Admin, Vendedor o Supervisor / intentan exceder / 403 | Unitarias del motor; cierre HTTP de `/organization/*` y rutas activas pendientes (excluidos) | Parcial; último propietario y rutas sin ejecutar |
 | C10-08–09 | Bodega o revocado / lee o escucha / sin datos | E2E de SSE, API v1 y MCP | Sin ejecutar |
 | C10-10–11 | Cambio o actualización / se aplica / auditado e idempotente | Clasificación pura; migración de esquema en Postgres desechable | Parcial; asignación y auditoría sin escribir |
-| C10-12 | Proveedor sustituido / corre la batería / pasa | `permisos-identidad.test.ts` (doble y Better Auth) | Pasa, 23/12 |
+| C10-12 | Proveedor sustituido / corre la batería / pasa | `permisos-identidad.test.ts` (doble y Better Auth en Postgres aislado) | Pasa: 8/8 tramo puerto, 23/12 |
 
 ## Evidencia 2.1.2–2.1.3 (23/12/2026)
 
@@ -56,3 +56,12 @@ Pendiente.
 | `tests/unit/auth-organizacion-cerrada.test.ts`, `tests/unit/permisos-acceso.test.ts` | Pruebas del cierre HTTP y del acceso API v1 | Dependen de los dos cambios activos anteriores; no se alteran reglas para hacerlas pasar |
 
 Las decisiones D-3, D-4, D-5, D-7, D-8 y D-10 siguen abiertas. La Fase 2.1.4–2.1.10 no está iniciada. Mientras tanto los accesos actuales de la aplicación no cambian.
+
+
+## Verificación final de la integración (tanda 1)
+
+- Copia aislada sin `.env` real: `typecheck`, `lint`, `test` (258 archivos, 2888 pasan, 6 omitidas; incluye `permisos-evaluador` 29, `permisos-membresia` 7 y `permisos-identidad` 12 con 6 omitidas por depender de Postgres/API) y `build` en verde.
+- Con `PERMISOS_TEST_DATABASE_URL` sobre `ferry_permisos` (Postgres 16 Docker desechable, migraciones `0000`–`0046`): `permisos-identidad.test.ts -t "puerto de identidad"` → 8 pasan y 4 omitidas (el bloque de API v1/OAuth/aislamiento no se ejecuta porque depende de los cambios activos excluidos).
+- Migración desde cero: 47 migraciones aplicadas, 65 tablas; re-ejecución sin cambios. `drizzle-kit generate`: «No schema changes, nothing to migrate».
+- Actualización desde `0044` con datos sintéticos (2 organizaciones, 7 filas de `member` con `owner`, `admin`, `member`, `owner,admin`, membresía repetida y `member` duplicado): las 7 filas conservan su rol exacto; tablas nuevas vacías; re-ejecución idempotente. Restricciones probadas: nombre de perfil único por organización (mismo nombre en otra organización permitido), FK compuestas rechazan cruces entre organizaciones, `member_org_id_uq` rechaza id de membresía repetido, checks rechazan resultado/actor de auditoría inválidos.
+- No se ejecutaron E2E de permisos porque ninguna ruta los aplica todavía. Límites: los cambios activos de `session.ts`, `on-signup.ts`, `api-v1/acceso.ts`, `bot/auth.ts` y `auth/index.ts` siguen fuera hasta resolver D-4/D-5/D-10 y decidir la publicación; no se alteraron reglas para pruebas.
