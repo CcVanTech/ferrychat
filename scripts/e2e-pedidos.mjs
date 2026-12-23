@@ -608,9 +608,27 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*${total} de ${total}\\s*$`) }).waitFor({ timeout: 5000 });
   ok("UI: Esc limpia la búsqueda", (await buscador.inputValue()) === "");
 
-  // Filtro por estado.
-  await page.getByLabel("Filtrar por estado").selectOption("confirmado");
-  await page.waitForTimeout(100);
+  // Filtro por estado: la lista se resuelve en el servidor; se espera su
+  // respuesta y el contador ya cargado (no un tiempo fijo) antes de leerlo.
+  const [respuestaEstado] = await Promise.all([
+    page.waitForResponse((r) => {
+      try {
+        const u = new URL(r.url());
+        return u.pathname === "/api/orders" && u.searchParams.get("estado") === "confirmado" && r.ok();
+      } catch {
+        return false;
+      }
+    }),
+    page.getByLabel("Filtrar por estado").selectOption("confirmado"),
+  ]);
+  const cuerpoEstado = await respuestaEstado.json().catch(() => null);
+  if (Number.isInteger(cuerpoEstado?.total) && Number.isInteger(cuerpoEstado?.totalGeneral)) {
+    await page.getByRole("status")
+      .filter({ hasText: new RegExp(`^\\s*${cuerpoEstado.total} de ${cuerpoEstado.totalGeneral}\\s*$`) })
+      .first().waitFor({ timeout: 5000 });
+  } else {
+    await page.getByRole("status").filter({ hasText: /^\s*[1-9]\d* de \d+\s*$/ }).first().waitFor({ timeout: 5000 });
+  }
   const confirmados = Number(((await contador.textContent()) ?? "").match(/^\s*(\d+)/)?.[1] ?? "-1");
   ok("UI: el filtro por estado reduce el contador", confirmados >= 1 && confirmados <= total, await contador.textContent());
   await page.getByLabel("Filtrar por estado").selectOption("todos");
@@ -622,6 +640,8 @@ async function recorridoListadoPedidos(page, orderId) {
   ok("UI: por defecto la vista es Lista", (await botonLista.getAttribute("aria-checked")) === "true");
   await botonTabla.click();
   ok("UI: Tabla queda aria-checked", (await botonTabla.getAttribute("aria-checked")) === "true");
+  // La tabla se pinta en el siguiente render: se espera antes de leer sus cabeceras.
+  await page.locator("th[scope=col]").first().waitFor({ timeout: 5000 });
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Entrega", "Pago y saldo", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -933,13 +953,18 @@ async function recorridoBarraInventario(page) {
     const rb = raiz.getBoundingClientRect();
     const derechas = visibles.filter((el) => !el.closest(".inv-rapidos")).map((el) => caja(el).right);
     const tarjetas = [...document.querySelectorAll("li[data-clave]")].map((li) => li.getBoundingClientRect());
+    // El borde de la lista es el de su rejilla (`ul`), no el de la última tarjeta:
+    // con menos tarjetas que columnas, la última no llega al borde derecho.
+    const rejilla = document.querySelector("li[data-clave]")?.closest("ul")?.getBoundingClientRect();
+    const izquierdaLista = rejilla ? rejilla.left : Math.min(...tarjetas.map((r) => r.left));
+    const derechaLista = rejilla ? rejilla.right : Math.max(...tarjetas.map((r) => r.right));
     return {
       altos: [...new Set(visibles.map((el) => Math.round(caja(el).height)))],
       nombres: visibles.map((el) => el.getAttribute("aria-label") ?? el.textContent.trim()),
       orden, filas: filas.length,
       separacion: filas.slice(1).map((f, i) => Math.round(f.top - filas[i].bottom)),
       izquierda: Math.round(rb.left), derecha: Math.round(Math.max(...derechas)),
-      listaIzquierda: Math.round(Math.min(...tarjetas.map((r) => r.left))), listaDerecha: Math.round(Math.max(...tarjetas.map((r) => r.right))),
+      listaIzquierda: Math.round(izquierdaLista), listaDerecha: Math.round(derechaLista),
       hastaLista: tarjetas.length ? Math.round(Math.min(...tarjetas.map((r) => r.top)) - filas.at(-1).bottom) : null,
       desborde: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       contador: raiz.querySelector(".inv-contador").getClientRects().length,

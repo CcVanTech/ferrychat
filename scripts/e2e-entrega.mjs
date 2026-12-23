@@ -467,21 +467,26 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
   await selEntrega.selectOption("domicilio");
   const conSaldo = page.getByRole("button", { name: "Con saldo", exact: true });
   const conSaldoOrdenes = (await api("/api/orders?conSaldo=true")).json?.orders ?? [];
-  const conSaldoTotal = conSaldoOrdenes.length;
   const conSaldoConfDom = conSaldoOrdenes.filter((o) =>
     o.contactId === contactId && o.status === "confirmado" && tipoDe(o) === "domicilio").length;
-  await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/orders?conSaldo=true") && r.ok(), { timeout: 10000 }),
-    conSaldo.click(),
-  ]);
-  await esperarCuenta(conSaldoConfDom, conSaldoTotal);
+  const esperarRespuestaPedidos = (conSaldoActivo) => page.waitForResponse((r) => {
+    try {
+      const u = new URL(r.url());
+      if (u.pathname !== "/api/orders" || !r.ok()) return false;
+      const activo = u.searchParams.get("conSaldo") === "true" || u.searchParams.get("conSaldo") === "1";
+      return conSaldoActivo ? activo : !activo;
+    } catch {
+      return false;
+    }
+  }, { timeout: 10000 });
+  await Promise.all([esperarRespuestaPedidos(true), conSaldo.click()]);
+  // 102 — El denominador del contador es el total general de la pantalla (sin
+  // filtros de la persona), no solo los pedidos con saldo de la consulta API.
+  await esperarCuenta(conSaldoConfDom, total);
   ok("UI: entrega + estado + «Con saldo» siguen combinando",
     conSaldoConfDom >= 1 && (await filas.count()) === conSaldoConfDom
     && (await page.getByText(folioDe(domiConfirmadoId), { exact: true }).count()) === 1);
-  await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/api/orders") && r.ok(), { timeout: 10000 }),
-    conSaldo.click(),
-  ]);
+  await Promise.all([esperarRespuestaPedidos(false), conSaldo.click()]);
   await esperarCuenta(confDom, total);
 
   // Estado vacío y «Limpiar filtros» limpia búsqueda, estado y entrega.
@@ -557,8 +562,14 @@ async function detalleResumenEntrega(page, { retiroBorradorId, domiBorradorId, e
     Array.from(document.querySelectorAll('[role="tab"]')).some((el) => el.textContent?.trim() === nombre && el.getAttribute("aria-selected") === "true"),
   "Entrega", { timeout: 5000 });
   ok("UI: «Editar en Entrega» cambia a la pestaña Entrega", (await pestanaEntrega.getAttribute("aria-selected")) === "true");
-  ok("UI: al cambiar de pestaña el foco queda en la pestaña activa",
-    await pestanaEntrega.evaluate((el) => el === document.activeElement));
+  // El botón mueve el foco a la pestaña activa en el siguiente cuadro
+  // (requestAnimationFrame); se espera ese frame antes de leer el foco.
+  const focoEnPestana = await page.waitForFunction(() => {
+    const activa = Array.from(document.querySelectorAll('[role="tab"]'))
+      .find((el) => el.textContent?.trim() === "Entrega" && el.getAttribute("aria-selected") === "true");
+    return activa === document.activeElement;
+  }, null, { timeout: 2000 }).then(() => true, () => false);
+  ok("UI: al cambiar de pestaña el foco queda en la pestaña activa", focoEnPestana);
 
   // Domicilio con dirección guardada: tipo + fecha + dirección en una línea, sin duplicarla.
   ({ cajon, card } = await abrirCajon(domiBorradorId));
