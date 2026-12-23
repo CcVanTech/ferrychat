@@ -412,9 +412,23 @@ try {
   // Se espera a que el servidor responda la búsqueda antes de medir nada.
   const totalInicial = (await api("GET", "/api/orders/shipments", undefined, 200)).orders.length;
   const propiasInicial = (await api("GET", `/api/orders/shipments?q=${encodeURIComponent(run)}`, undefined, 200)).orders.length;
+  const cajaListaSinBuscar = await panel.getByRole("list").first().boundingBox();
+  const cajaPrimeraSinBuscar = await panel.locator("li[data-envio]").first().boundingBox();
   await buscadorEnvios.fill(run);
+  // «Limpiar filtros» aparece cuando el debounce aplica la búsqueda: esperarlo evita medir antes de tiempo.
+  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).waitFor();
   await panel.getByRole("status")
     .filter({ hasText: new RegExp(`^\\s*${propiasInicial} de ${totalInicial}\\s*$`) }).first().waitFor();
+  const cajaListaBuscando = await panel.getByRole("list").first().boundingBox();
+  const cajaPrimeraBuscando = await panel.locator("li[data-envio]").first().boundingBox();
+  assert.ok(
+    !!cajaListaSinBuscar && !!cajaListaBuscando && Math.abs(cajaListaBuscando.y - cajaListaSinBuscar.y) <= 0.5,
+    `buscar no desplaza la lista (${cajaListaSinBuscar?.y} → ${cajaListaBuscando?.y})`
+  );
+  assert.ok(
+    !!cajaPrimeraSinBuscar && !!cajaPrimeraBuscando && Math.abs(cajaPrimeraBuscando.y - cajaPrimeraSinBuscar.y) <= 0.5,
+    `buscar no desplaza las tarjetas (${cajaPrimeraSinBuscar?.y} → ${cajaPrimeraBuscando?.y})`
+  );
   const fila = (id) => panel.getByRole("listitem").filter({ hasText: folio(id) });
   for (const id of [a1, a2, a3, b1]) await fila(id).waitFor();
   assert.equal(await fila(retiro).count(), 0, "un pedido de retiro no aparece en Envíos");

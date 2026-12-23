@@ -34,7 +34,7 @@ function ChipConSaldo({ activo, onAlternar }: { activo: boolean; onAlternar: () 
 function EnlaceLimpiar({ onLimpiar }: { onLimpiar: () => void }) {
   return (
     <button type="button" onClick={onLimpiar}
-      className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-2 text-[13.5px] font-bold text-brand-ink underline underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      className="relative inline-flex h-9 items-center whitespace-nowrap rounded-md px-2 text-[13.5px] font-bold text-brand-ink underline underline-offset-[3px] before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       Limpiar filtros
     </button>
   );
