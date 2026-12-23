@@ -122,7 +122,7 @@ describe("Campañas simuladas — aislamiento", () => {
       "src/lib/campanas",
       "src/components/campanas",
       "src/app/demo/campanas",
-      "src/app/(app)/campaigns",
+      "src/app/campaigns",
     ].flatMap((dir) =>
       readdirSync(join(process.cwd(), dir)).map((f) => join(process.cwd(), dir, f)),
     );

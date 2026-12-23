@@ -18,8 +18,12 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect:${path}`);
   },
 }));
+vi.mock("@/components/app-layout-server", () => ({
+  AppLayout: ({ children }: { children: React.ReactNode }) => children,
+}));
 
-import CampaignsPage from "@/app/(app)/campaigns/page";
+import CampaignsPage from "@/app/campaigns/page";
+import CampaignsLayout from "@/app/campaigns/layout";
 
 const sesion = { userId: "usr_1", organizationId: "org_1", role: "owner" };
 
@@ -57,5 +61,23 @@ describe("/campaigns autenticada y bajo candado de simulación", () => {
     getSessionOrNull.mockResolvedValue(sesion);
     const page = (await CampaignsPage()) as { props: { enShell?: boolean } };
     expect(page.props.enShell).toBe(true);
+  });
+});
+
+
+describe("/campaigns: el candado del segmento va antes que el AppShell", () => {
+  it("sin mocks o en producción el layout responde 404 antes de autenticar", () => {
+    for (const [mock, entorno] of [["false", "development"], ["true", "production"]] as const) {
+      vi.stubEnv("WA_MOCK_ENABLED", mock);
+      vi.stubEnv("NODE_ENV", entorno);
+      expect(() => CampaignsLayout({ children: null })).toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
+    }
+  });
+
+  it("con mocks fuera de producción el layout envuelve en el AppShell común", () => {
+    vi.stubEnv("WA_MOCK_ENABLED", "true");
+    vi.stubEnv("NODE_ENV", "development");
+    const el = CampaignsLayout({ children: "contenido" }) as { props: { children: string } };
+    expect(el.props.children).toBe("contenido");
   });
 });
