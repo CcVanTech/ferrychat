@@ -14,7 +14,7 @@
 | Marcar ≠ incluir | Campañas / tocar tarjeta / «Marcados: 1» sin cambiar destinatarios; Escape en buscador no sale, en casilla sí; Cancelar limpia | verificación Playwright aislada final 26/26 checks | ✓ 2026-12-23 |
 | Adaptador provisional | `src/components/campanas/seleccion-en-tarjeta.tsx` / se busca / no existe; Campañas usa comunes | `campanas-seleccion-esquina.test.ts`, `tarjeta-lista.test.ts` | ✓ 2026-12-23 |
 | Envíos y cajones | Recorrido E2E con mocks / — / sin regresiones | `scripts/e2e-envios.mjs` salida 0; `scripts/e2e-pedidos.mjs --solo-cajones` 24/24 | ✓ 2026-12-23 |
-| Gates | Copia aislada sin `.env` / `typecheck`, `lint`, `test`, `build` / verdes | 258 archivos, 2888 pruebas pasan, 6 omitidas | ✓ 2026-12-23 |
+| Gates | Copia aislada sin `.env` / `typecheck`, `lint`, `test`, `build` / verdes | 258 archivos, 2890 pruebas pasan, 6 omitidas | ✓ 2026-12-23 |
 
 ## Cierre
 

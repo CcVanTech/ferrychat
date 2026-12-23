@@ -25,4 +25,4 @@
 
 ## Cierre
 
-Gates, límites y capturas: [guion](../../../../tests/e2e/us-campanas-simuladas.md). Sin PR ni push. En copia aislada sin `.env` real: `typecheck`, `lint`, `test` (258 archivos, 2888 pasan, 6 omitidas) y `build` en verde; verificación en vivo final 26/26 checks (`/tmp/ferrychat-issue14-evidence`) con Postgres 16 Docker efímero. El commit `3014524` movió `/campaigns` a segmento propio con layout que comprueba `isMockEnabled()` antes de pedir sesión, corrigiendo el 307 que el layout `(app)` producía en producción sin sesión.
+Gates, límites y capturas: [guion](../../../../tests/e2e/us-campanas-simuladas.md). Sin PR ni push. En copia aislada sin `.env` real: `typecheck`, `lint`, `test` (258 archivos, 2890 pasan, 6 omitidas) y `build` en verde; verificación en vivo final 26/26 checks (`/tmp/ferrychat-issue14-evidence`) con Postgres 16 Docker efímero. El commit `3014524` movió `/campaigns` a segmento propio con layout que comprueba `isMockEnabled()` antes de pedir sesión, corrigiendo el 307 que el layout `(app)` producía en producción sin sesión.

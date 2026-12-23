@@ -60,7 +60,7 @@ Las decisiones D-3, D-4, D-5, D-7, D-8 y D-10 siguen abiertas. La Fase 2.1.4–2
 
 ## Verificación final de la integración (tanda 1)
 
-- Copia aislada sin `.env` real: `typecheck`, `lint`, `test` (258 archivos, 2888 pasan, 6 omitidas; incluye `permisos-evaluador` 29, `permisos-membresia` 7 y `permisos-identidad` 12 con 6 omitidas por depender de Postgres/API) y `build` en verde.
+- Copia aislada sin `.env` real: `typecheck`, `lint`, `test` (258 archivos, 2890 pasan, 6 omitidas; incluye `permisos-evaluador` 29, `permisos-membresia` 7 y `permisos-identidad` 12 con 6 omitidas por depender de Postgres/API) y `build` en verde.
 - Con `PERMISOS_TEST_DATABASE_URL` sobre `ferry_permisos` (Postgres 16 Docker desechable, migraciones `0000`–`0046`): `permisos-identidad.test.ts -t "puerto de identidad"` → 8 pasan y 4 omitidas (el bloque de API v1/OAuth/aislamiento no se ejecuta porque depende de los cambios activos excluidos).
 - Migración desde cero: 47 migraciones aplicadas, 65 tablas; re-ejecución sin cambios. `drizzle-kit generate`: «No schema changes, nothing to migrate».
 - Actualización desde `0044` con datos sintéticos (2 organizaciones, 7 filas de `member` con `owner`, `admin`, `member`, `owner,admin`, membresía repetida y `member` duplicado): las 7 filas conservan su rol exacto; tablas nuevas vacías; re-ejecución idempotente. Restricciones probadas: nombre de perfil único por organización (mismo nombre en otra organización permitido), FK compuestas rechazan cruces entre organizaciones, `member_org_id_uq` rechaza id de membresía repetido, checks rechazan resultado/actor de auditoría inválidos.

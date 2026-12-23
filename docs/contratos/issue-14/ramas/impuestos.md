@@ -24,5 +24,5 @@ Comandos: `pnpm install --frozen-lockfile --prefer-offline`; `pnpm typecheck` �
 
 - Copia exacta de los 7 archivos de `../14-impuestos` (lectura) en `feat/issue-14-tanda-1`, commit `f32d488` (`feat(impuestos): portar el motor fiscal por artículo y su contrato`), previa verificación de hashes e identidad byte a byte de los archivos copiados.
 - Sin conexión a ventas, pedidos, inventario, API ni UI; no cambia la política tributaria ni añade migraciones. `specs/README.md` índice actualizado en el commit de documentación posterior.
-- Verificación real en copia aislada sin `.env` (commit de la tanda): suite completa 258 archivos, 2888 pruebas pasan y 6 omitidas (incluye `impuestos.test.ts`: 60); focalizadas de impuestos/promociones/fechas/guardarraíl: 87/87; `typecheck`, `lint` y `build` en verde.
+- Verificación real en copia aislada sin `.env` (commit de la tanda): suite completa 258 archivos, 2890 pruebas pasan y 6 omitidas (incluye `impuestos.test.ts`: 60); focalizadas de impuestos/promociones/fechas/guardarraíl: 87/87; `typecheck`, `lint` y `build` en verde.
 - Límites: sin E2E de impuestos porque el motor no está conectado a ninguna superficie; ADR de fotografía financiera y decisiones F-01–F-07 siguen pendientes.
