@@ -80,6 +80,13 @@ Evidencia y límites del avance: [cierre local de Fase 1](../../evaluacion/issue
 - [ ] 4.2 `feat/14-campanas` tras 4.1 y 2.2: C01–02 y C12–13, vista previa e historial simulado. Prototipo simulado integrado en `/demo/campanas` y `/campaigns` (spec 100), sin envío real ni tráfico a Meta.
 - [ ] 4.3 Revisar resultados con negocio antes de proponer otra fase. Envío real, Backoffice y [geografía](../../evaluacion/geografia-futura.md) quedan fuera.
 
+## Tanda 4 · Integración local [PARCIAL]
+
+- **108 `paginacion-inventario-movimientos`:** [spec](../../../specs/108-paginacion-inventario-movimientos/spec.md) (3.5c–d): paginación real de Inventario y Movimientos en servidor, filtros, orden, totales y referencia estable reutilizada de [102](../../../specs/102-paginacion-pedidos-y-envios/spec.md); sin migración. Pruebas Postgres aislado en local; smoke UI/E2E pendiente.
+- **109 `devoluciones`:** [spec](../../../specs/109-devoluciones-manuales/spec.md), [contrato](../devoluciones/contrato-v1.md) y [ficha de rama](ramas/devoluciones.md) (2.4/C05). Motor puro, tablas/DTO/API/UI, auditoría/eventos y guarda de `anularAbono`; migración aditiva [`0048_next_gabe_jones`](../../../drizzle/0048_next_gabe_jones.sql). C05 tiene pendiente el **E2E de C05 con app viva/mocks**; los **permisos efectivos** siguen en 2.1/098 (C05 usa owner/admin con `canConfigure`).
+- **110 `modulo-agente-ia`:** [spec](../../../specs/110-modulo-agente-ia/spec.md) (2.2/C04/P4): habilitación comercial local, activación y Bandeja manual; migración aditiva [`0047_agente_ia_modulo`](../../../drizzle/0047_agente_ia_modulo.sql) con backfill de instalaciones activas; [ADR 0006](../../adr/0006-habilitacion-local-agente-ia.md) **propuesto**, pendiente de aceptar. Verificación independiente pendiente.
+- **Límites de la tanda 4:** la demo 3100 tiene aplicada **0047** y **no** 0048; **0048 (devoluciones) solo se aplicó y verificó en PostgreSQL 16 efímero de pruebas**, nunca en la BD real ni en la demo. Mientras falte 0048, C05 detecta la tabla ausente y se mantiene oculta/404 sin romper la demo; aplicar 0048 exige autorización. Pendientes: E2E de C05, permisos efectivos en rutas y resto de 2.1/098, verificación independiente de 110. `codedb.snapshot` y `docs/evaluacion/cambios-html/` permanecen sin rastrear; sin push ni PR.
+
 ## Cómo cerrar cada rama
 
 1. Antes de programar, crear `docs/contratos/issue-14/ramas/<nombre-sin-prefijo>.md` desde la [plantilla](plantilla-rama.md). Registrar SHA base y diferencias respecto de v1. No reescribir un contrato aprobado: enlazar la nueva versión y su motivo.
