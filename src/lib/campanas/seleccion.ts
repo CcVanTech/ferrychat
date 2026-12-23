@@ -39,25 +39,37 @@ export function alternarAudiencia(campana: Campana, audiencia: Audiencia): Campa
   };
 }
 
-export type Inclusion =
-  | { tipo: "segmento"; nombres: string[] }
+export type Origen =
+  | { tipo: "audiencias"; nombres: string[] }
   | { tipo: "a_mano" }
-  | { tipo: "quitado" }
-  | { tipo: "fuera" };
+  /** `nombres`: sus audiencias (la campaña no lo incluye). */
+  | { tipo: "fuera"; nombres: string[] };
 
-/** Por qué un contacto está (o no) en la campaña. Pertenecer a un segmento no es lo mismo que añadirlo a mano. */
-export function inclusionDe(campana: Campana, contactoId: string, audiencias: readonly Audiencia[]): Inclusion {
-  if (campana.quitadosIds.includes(contactoId)) return { tipo: "quitado" };
-  const nombres = audiencias.filter((a) => campana.audienciaIds.includes(a.id) && a.contactoIds.includes(contactoId)).map((a) => a.nombre);
-  if (nombres.length) return { tipo: "segmento", nombres };
-  return { tipo: campana.agregadosIds.includes(contactoId) ? "a_mano" : "fuera" };
+/** Por qué un contacto está (o no) en la campaña. */
+export function origenDe(campana: Campana, contactoId: string, audiencias: readonly Audiencia[]): Origen {
+  const propias = audiencias.filter((a) => a.contactoIds.includes(contactoId));
+  const elegidas = propias.filter((a) => campana.audienciaIds.includes(a.id));
+  if (!campana.quitadosIds.includes(contactoId)) {
+    if (campana.agregadosIds.includes(contactoId)) return { tipo: "a_mano" };
+    if (elegidas.length) return { tipo: "audiencias", nombres: elegidas.map((a) => a.nombre) };
+  }
+  return { tipo: "fuera", nombres: propias.map((a) => a.nombre) };
 }
 
-/** Deja al contacto exactamente en esos segmentos; las audiencias que no cambian se devuelven tal cual. */
-export function asignarSegmentos(audiencias: readonly Audiencia[], contactoId: string, segmentoIds: readonly string[]): Audiencia[] {
+const unir = (nombres: readonly string[]) =>
+  nombres.length < 2 ? (nombres[0] ?? "") : `${nombres.slice(0, -1).join(", ")} y ${nombres.at(-1)}`;
+
+export function textoOrigen(origen: Origen): string {
+  if (origen.tipo === "a_mano") return "La agregaste tú";
+  if (origen.tipo === "audiencias") return `Por ${unir(origen.nombres)}`;
+  return origen.nombres.length ? origen.nombres.join(", ") : "Sin audiencia";
+}
+
+/** Mete o saca a UN contacto de UNA audiencia; las demás se devuelven tal cual. */
+export function alternarMiembro(audiencias: readonly Audiencia[], audienciaId: string, contactoId: string): Audiencia[] {
   return audiencias.map((a) => {
-    const debe = segmentoIds.includes(a.id);
-    if (debe === a.contactoIds.includes(contactoId)) return a;
-    return { ...a, contactoIds: debe ? [...a.contactoIds, contactoId] : a.contactoIds.filter((id) => id !== contactoId) };
+    if (a.id !== audienciaId) return a;
+    const esta = a.contactoIds.includes(contactoId);
+    return { ...a, contactoIds: esta ? a.contactoIds.filter((id) => id !== contactoId) : [...a.contactoIds, contactoId] };
   });
 }

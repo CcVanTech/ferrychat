@@ -51,7 +51,7 @@ export const PLANTILLAS: Plantilla[] = [
   {
     id: "tpl_reposicion",
     nombre: "Reposición de productos",
-    cuerpo: "Hola {{primer_nombre}}, volvimos a tener existencias para {{segmento}}. Escríbenos si quieres apartar tu pedido. Responde BAJA para no recibir más avisos.",
+    cuerpo: "Hola {{primer_nombre}}, volvimos a tener existencias de lo que sueles pedir. Escríbenos si quieres apartar tu pedido. Responde BAJA para no recibir más avisos.",
   },
   {
     id: "tpl_promo",
@@ -63,7 +63,7 @@ export const PLANTILLAS: Plantilla[] = [
 export const CAMPANA_INICIAL: Campana = {
   id: "cmp_demo",
   nombre: "Reposición de fin de año",
-  mensaje: "Hola {{primer_nombre}} 👋\nLlegó mercadería nueva para {{segmento}}. ¿Te la enviamos a {{ciudad}}?\nResponde BAJA para no recibir más avisos.",
+  mensaje: "Hola {{primer_nombre}} 👋\nLlegó mercadería nueva. ¿Te la enviamos a {{ciudad}}?\nResponde BAJA para no recibir más avisos.",
   audienciaIds: ["aud_mayoristas", "aud_guayaquil"],
   agregadosIds: [],
   quitadosIds: [],

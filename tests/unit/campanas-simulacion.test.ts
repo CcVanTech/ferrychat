@@ -64,13 +64,13 @@ describe("Campañas simuladas — reglas (C02, C12, C13)", () => {
     expect(evaluarDestinatario(contacto("c07"), { ...contexto, campana })).toMatchObject({ estado: "excluido", motivo: "fuera_de_ventana" });
   });
 
-  it("sustituye las cuatro variables y el segmento sale de una audiencia elegida", () => {
-    const campana = { ...CAMPANA_INICIAL, mensaje: "{{nombre}}|{{ primer_nombre }}|{{ciudad}}|{{segmento}}" };
-    expect(evaluarDestinatario(contacto("c01"), { ...contexto, campana }).texto).toBe("Ana Demo Paredes|Ana|Guayaquil|Mayoristas");
+  it("sustituye las tres variables", () => {
+    const campana = { ...CAMPANA_INICIAL, mensaje: "{{nombre}}|{{ primer_nombre }}|{{ciudad}}" };
+    expect(evaluarDestinatario(contacto("c01"), { ...contexto, campana }).texto).toBe("Ana Demo Paredes|Ana|Guayaquil");
   });
 
   it("si falta un dato excluye, en vez de dejar un hueco", () => {
-    expect(personalizar("Envío a {{ciudad}}", { nombre: "X", primer_nombre: "X", ciudad: null, segmento: null })).toBeNull();
+    expect(personalizar("Envío a {{ciudad}}", { nombre: "X", primer_nombre: "X", ciudad: null })).toBeNull();
     const campana = { ...CAMPANA_INICIAL, plantillaId: "tpl_promo" };
     expect(evaluarDestinatario(contacto("c08"), { ...contexto, campana }).motivo).toBe("dato_faltante");
   });
@@ -104,7 +104,7 @@ describe("Campañas simuladas — aislamiento", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("lo guardado inválido se descarta y se avisa", () => {
-    expect(leerEstado(null)).toEqual({ estado: estadoInicial(), descartado: false });
+    expect(leerEstado(null)).toEqual({ estado: estadoInicial(), descartado: false, migrado: false });
     expect(leerEstado("{roto").descartado).toBe(true);
     expect(leerEstado('{"campanas":1}').descartado).toBe(true);
     expect(leerEstado(JSON.stringify(estadoInicial())).descartado).toBe(false);

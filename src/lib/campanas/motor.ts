@@ -5,14 +5,14 @@
  */
 import type { Audiencia, Campana, Contacto, Motivo, Plantilla, Resultado, Simulacion } from "./tipos";
 
-export const VARIABLES = ["nombre", "primer_nombre", "ciudad", "segmento"] as const;
+export const VARIABLES = ["nombre", "primer_nombre", "ciudad"] as const;
 export type Variable = (typeof VARIABLES)[number];
 
 export const ETIQUETA_MOTIVO: Record<Motivo, string> = {
   baja: "Pidió la baja",
-  sin_consentimiento: "Sin consentimiento promocional",
-  frecuencia: "Superó la frecuencia permitida",
-  fuera_de_ventana: "Fuera de la ventana de 24 h",
+  sin_consentimiento: "No aceptó promociones",
+  frecuencia: "Superó el máximo del mes",
+  fuera_de_ventana: "No escribió en 24 horas",
   dato_faltante: "Falta un dato del mensaje",
 };
 
@@ -37,13 +37,6 @@ export function destinatariosDe(campana: Campana, audiencias: readonly Audiencia
   return contactos.filter((c) => elegidos.has(c.id));
 }
 
-/** `{{segmento}}`: primero las audiencias de la campaña; si se agregó a mano, las del contacto. */
-export function segmentoDe(contacto: Contacto, campana: Campana, audiencias: readonly Audiencia[]): string | null {
-  const propias = audiencias.filter((a) => a.contactoIds.includes(contacto.id));
-  const elegida = propias.find((a) => campana.audienciaIds.includes(a.id)) ?? propias[0];
-  return elegida?.nombre ?? null;
-}
-
 export function dentroDeVentana(contacto: Contacto, ahora: string): boolean {
   if (!contacto.ultimoEntranteEn) return false;
   return Date.parse(ahora) - Date.parse(contacto.ultimoEntranteEn) < VENTANA_MS;
@@ -62,7 +55,7 @@ export function personalizar(texto: string, datos: Record<Variable, string | nul
 
 type Contexto = { campana: Campana; audiencias: readonly Audiencia[]; plantillas: readonly Plantilla[]; ahora: string };
 
-export function evaluarDestinatario(contacto: Contacto, { campana, audiencias, plantillas, ahora }: Contexto): Resultado {
+export function evaluarDestinatario(contacto: Contacto, { campana, plantillas, ahora }: Omit<Contexto, "audiencias">): Resultado {
   const base = { contactoId: contacto.id, nombre: contacto.nombre };
   const excluir = (motivo: Motivo): Resultado => ({ ...base, estado: "excluido", motivo, texto: null });
 
@@ -80,7 +73,6 @@ export function evaluarDestinatario(contacto: Contacto, { campana, audiencias, p
     nombre: contacto.nombre,
     primer_nombre: contacto.nombre.split(/\s+/)[0] ?? null,
     ciudad: contacto.ciudad,
-    segmento: segmentoDe(contacto, campana, audiencias),
   });
   if (texto === null) return excluir("dato_faltante");
   return { ...base, estado: libre ? "texto_libre" : "plantilla", motivo: null, texto };

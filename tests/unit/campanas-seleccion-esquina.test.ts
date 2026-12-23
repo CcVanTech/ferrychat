@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { AUDIENCIAS_INICIALES, CAMPANA_INICIAL, CONTACTOS } from "@/lib/campanas/datos-ficticios";
 import { coincideContacto, desmarcarVisibles, marcarVisibles } from "@/lib/campanas/marcas";
 import { destinatariosDe } from "@/lib/campanas/motor";
-import { asignarSegmentos, inclusionDe, quitarContactos, seleccionarContactos } from "@/lib/campanas/seleccion";
+import { alternarMiembro, origenDe, quitarContactos, seleccionarContactos, textoOrigen } from "@/lib/campanas/seleccion";
 
 const ana = CONTACTOS[0]!;
-const fuente = (nombre: string) => readFileSync(`src/components/campanas/${nombre}.tsx`, "utf8");
+const fuente = (nombre: string) => readFileSync(`src/components/campanas/${nombre}`, "utf8");
+const origen = (campana: typeof CAMPANA_INICIAL, id: string) => textoOrigen(origenDe(campana, id, AUDIENCIAS_INICIALES));
 
 describe("Campañas — búsqueda y marcas transitorias", () => {
   it("busca por nombre y ciudad sin tildes y por teléfono con o sin espacios", () => {
@@ -21,50 +22,44 @@ describe("Campañas — búsqueda y marcas transitorias", () => {
     expect(desmarcarVisibles(["c12", "c01"], ["c01", "c02"])).toEqual(["c12"]);
   });
 
-  it("distingue pertenecer por segmento, añadido a mano, quitado y fuera", () => {
-    expect(inclusionDe(CAMPANA_INICIAL, "c01", AUDIENCIAS_INICIALES)).toEqual({ tipo: "segmento", nombres: ["Mayoristas", "Guayaquil"] });
+  it("dice el origen: por audiencias, agregado a mano o fuera", () => {
+    expect(origen(CAMPANA_INICIAL, "c01")).toBe("Por Mayoristas y Guayaquil");
     const conLuis = seleccionarContactos(CAMPANA_INICIAL, ["c12"], AUDIENCIAS_INICIALES);
-    expect(inclusionDe(conLuis, "c12", AUDIENCIAS_INICIALES).tipo).toBe("a_mano");
-    expect(inclusionDe(quitarContactos(conLuis, ["c01"], AUDIENCIAS_INICIALES), "c01", AUDIENCIAS_INICIALES).tipo).toBe("quitado");
-    expect(inclusionDe(CAMPANA_INICIAL, "c12", AUDIENCIAS_INICIALES).tipo).toBe("fuera");
+    expect(origen(conLuis, "c12")).toBe("La agregaste tú");
+    const sinAna = quitarContactos(conLuis, ["c01"], AUDIENCIAS_INICIALES);
+    expect(origenDe(sinAna, "c01", AUDIENCIAS_INICIALES).tipo).toBe("fuera");
+    expect(origen(CAMPANA_INICIAL, "c12")).toBe("Inactivos 90 días");
   });
 
-  it("editar los segmentos admite varios, no toca la campaña ni las audiencias sin cambio", () => {
+  it("«Sus audiencias» cambia solo la audiencia elegida y no toca la campaña", () => {
     const antes = JSON.stringify(CAMPANA_INICIAL);
-    const nuevas = asignarSegmentos(AUDIENCIAS_INICIALES, "c12", ["aud_mayoristas", "aud_guayaquil", "aud_inactivos"]);
-    expect(nuevas.filter((a) => a.contactoIds.includes("c12"))).toHaveLength(3);
-    expect(nuevas[1]).toBe(AUDIENCIAS_INICIALES[1]);
-    expect(nuevas[2]).toBe(AUDIENCIAS_INICIALES[2]);
+    const nuevas = alternarMiembro(AUDIENCIAS_INICIALES, "aud_mayoristas", "c12");
+    expect(nuevas[0]!.contactoIds).toContain("c12");
+    for (const i of [1, 2, 3]) expect(nuevas[i]).toBe(AUDIENCIAS_INICIALES[i]);
     expect(destinatariosDe(CAMPANA_INICIAL, nuevas, CONTACTOS).map((c) => c.id)).toContain("c12");
+    expect(alternarMiembro(nuevas, "aud_mayoristas", "c12")).toEqual(AUDIENCIAS_INICIALES);
     expect(JSON.stringify(CAMPANA_INICIAL)).toBe(antes);
   });
 });
 
 describe("Campañas — usa los componentes comunes de selección derecha", () => {
-  it("ya no hay adaptador provisional: casilla y clic salen de los comunes", () => {
-    expect(existsSync("src/components/campanas/seleccion-en-tarjeta.tsx")).toBe(false);
-    expect(fuente("tarjeta-contacto")).toContain('from "@/components/ui/casilla"');
-    expect(fuente("tarjeta-contacto")).toContain("<SeleccionEnEsquina");
-    expect(fuente("tarjeta-contacto")).toContain('from "@/components/lista/clic-cuerpo"');
-    expect(fuente("tarjeta-contacto")).not.toContain("SeleccionDeTarjeta");
-    for (const archivo of ["editor-campana", "audiencias"]) {
-      expect(fuente(archivo)).toContain('from "@/components/lista/use-escape-sin-foco"');
-      expect(fuente(archivo)).not.toContain("seleccion-en-tarjeta");
+  it("casilla, clic, barra de lote y Escape salen de los comunes", () => {
+    for (const viejo of ["seleccion-en-tarjeta.tsx", "barra-marcas.tsx", "segmentos-contacto.tsx"]) {
+      expect(existsSync(`src/components/campanas/${viejo}`), viejo).toBe(false);
     }
+    expect(fuente("tarjeta-contacto.tsx")).toContain("<SeleccionEnEsquina");
+    expect(fuente("tarjeta-contacto.tsx")).toContain('from "@/components/lista/clic-cuerpo"');
+    expect(fuente("franja-seleccion.tsx")).toContain('from "@/components/lista/barra-de-lote"');
+    expect(fuente("use-seleccion.ts")).toContain('from "@/components/lista/use-escape-sin-foco"');
   });
 
   it("marcar no escribe la campaña ni los miembros", () => {
-    expect(fuente("editor-campana")).toContain("onAlternar={() => setMarcados((m) => alternarValor(m, contacto.id))}");
-    expect(fuente("audiencias")).toContain("onAlternar={() => setMarcados((m) => alternarValor(m, c.id))}");
+    expect(fuente("paso-a-quien.tsx")).toContain("onAlternar={() => { alternar(c.id); onVer(c.id, false); }}");
+    expect(fuente("audiencias.tsx")).toContain("onAlternar={() => alternar(c.id)}");
   });
 
   it("Escape respeta diálogos, campos y menús", () => {
-    const comun = readFileSync("src/components/lista/use-escape-sin-foco.ts", "utf8");
-    expect(comun).toContain('[aria-modal="true"]');
-    for (const archivo of ["editor-campana", "audiencias"]) {
-      const code = fuente(archivo);
-      expect(code).toContain('[aria-modal="true"]');
-      expect(code).toContain('input:not([type="checkbox"]), select, textarea, [role="menu"]');
-    }
+    expect(fuente("use-seleccion.ts")).toContain('[aria-modal="true"]');
+    expect(fuente("use-seleccion.ts")).toContain('input:not([type="checkbox"]), select, textarea, [role="menu"]');
   });
 });
