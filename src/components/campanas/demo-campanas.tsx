@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FlaskConical, Plus, RotateCcw } from "lucide-react";
+import { FlaskConical, Plus } from "lucide-react";
 import { AvisoDeshacer } from "@/components/ui/aviso-deshacer";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -174,9 +174,6 @@ export function DemoCampanas() {
           <p className="text-[13px] text-text-3">{SUBTITULO[pestana]}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" className="h-11 max-sm:w-11 max-sm:px-0" onClick={() => setConfirmarReinicio(true)}>
-            <RotateCcw className="h-4 w-4" aria-hidden /> <span className="max-sm:sr-only">Reiniciar demo</span>
-          </Button>
           {pestana === "campanas" && (
             <Button className="h-11" onClick={() => abrirEditor(nuevaCampana(), null)}>
               <Plus className="h-4 w-4" aria-hidden /> Nueva campaña
@@ -266,9 +263,16 @@ export function DemoCampanas() {
           onCerrar={() => { setDeshacer(null); rescatarFoco(); }}
         />
       )}
-      <p data-campanas-simulacion className="sticky top-0 z-20 flex items-center justify-center gap-2 border-b border-warning-soft bg-warning-tint px-4 py-2 text-center text-[12.5px] text-warning-text">
+      <p data-campanas-simulacion className="sticky top-0 z-20 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-warning-soft bg-warning-tint px-4 py-2 text-center text-[12.5px] text-warning-text">
         <FlaskConical className="h-4 w-4 shrink-0" aria-hidden />
         <span><strong>Simulación:</strong> no se envía nada, los contactos son ficticios y el historial se guarda solo en este navegador.</span>
+        <button
+          type="button"
+          onClick={() => setConfirmarReinicio(true)}
+          className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-2 hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-text focus-visible:ring-offset-2 focus-visible:ring-offset-warning-tint sm:min-h-0"
+        >
+          Reiniciar datos
+        </button>
       </p>
       {edicion ? (
         <EditorCampana
@@ -292,8 +296,8 @@ export function DemoCampanas() {
 
   const dialogoReinicio = confirmarReinicio && (
     <ConfirmDialog
-      titulo="¿Reiniciar la demo?"
-      etiquetaConfirmar="Reiniciar"
+      titulo="¿Reiniciar los datos?"
+      etiquetaConfirmar="Reiniciar datos"
       destructivo
       onCancelar={() => setConfirmarReinicio(false)}
       onConfirmar={() => {
