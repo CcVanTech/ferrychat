@@ -159,9 +159,12 @@ async function probarTarjetaCompartida(articulo, control, a, ancho) {
   assert.deepEqual([miniatura.width, miniatura.height], [56, 56], "Miniatura de 56 × 56 px");
   assert(Math.abs(miniatura.y - texto.arriba) <= 2 && miniatura.x + miniatura.width <= texto.izquierda,
     "Miniatura a la izquierda del nombre en la misma fila");
-  assert.equal(cas.width, 22);
-  assert(cas.y >= miniatura.y && cas.y - miniatura.y <= 6 && Math.abs(caja.x + caja.width - cas.x - cas.width - 16) <= 2,
-    "Casilla arriba a la derecha de la tarjeta");
+  assert.deepEqual([Math.round(cas.width), Math.round(cas.height)], [44, 44], "Área de selección real de 44 × 44");
+  assert.equal(Math.round((await control.locator("span[aria-hidden]").boundingBox()).width), 22);
+  assert(cas.x >= caja.x && cas.x - caja.x <= 6 && cas.y >= caja.y && cas.y - caja.y <= 6,
+    `Casilla arriba a la izquierda de la tarjeta: ${JSON.stringify({ cas, caja })}`);
+  assert(cas.x + cas.width <= texto.izquierda && cas.y + cas.height <= stepper.y,
+    `El área de selección no pisa el nombre ni el stepper: ${JSON.stringify({ cas, texto, stepper })}`);
   assert(Math.abs(stepper.x - miniatura.x) <= 2 && stepper.width < caja.width && stepper.y >= miniatura.y + miniatura.height,
     `Stepper compacto alineado a la izquierda: ${JSON.stringify({ stepper, texto })}`);
   assert(await articulo.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "Tarjeta sin desborde");

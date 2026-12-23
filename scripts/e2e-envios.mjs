@@ -151,8 +151,8 @@ async function medirRanura(page, panel, ancho) {
 }
 
 /**
- * Medidas de una tarjeta B3 (se ejecuta en el navegador): fila superior sin menú junto a la casilla, chips sin recortar,
- * dirección en su propia columna y botón «Acciones ›» a su derecha (44 px de alto, columna reservada).
+ * Medidas de una tarjeta B3 (se ejecuta en el navegador): selección de 44×44 arriba a la izquierda, el nombre a su
+ * derecha, sin solaparse con nada; chips sin recortar, dirección en su propia columna y botón «Acciones ›» a su derecha (44 px de alto, columna reservada).
  */
 const medidasB3 = (li) => {
   const r = (el) => el.getBoundingClientRect();
@@ -162,10 +162,17 @@ const medidasB3 = (li) => {
   const dir = li.querySelector("span.line-clamp-2") ?? [...li.querySelectorAll("span")].find((s) => s.textContent.trim() === "Falta la dirección");
   const chips = [...li.querySelectorAll("span.rounded-full.border")];
   const rl = r(li);
+  const area = r(li.querySelector('input[type="checkbox"]').closest("label"));
+  const nombre = li.querySelector("span.truncate");
+  const pisa = (b) => area.left < b.right - 0.5 && area.right > b.left + 0.5 && area.top < b.bottom - 0.5 && area.bottom > b.top + 0.5;
   return {
+    areaAncho: area.width, areaAlto: area.height,
+    areaArribaIzquierda: area.left - rl.left >= 0 && area.left - rl.left <= 6 && area.top - rl.top >= 0 && area.top - rl.top <= 8,
+    nombreJunto: r(nombre).left - r(caja).right <= 20 && r(nombre).left > r(caja).right,
+    solapa: [nombre, saldo, acciones, dir, ...chips].filter(Boolean).some((el) => pisa(r(el))),
     botonesConMenu: li.querySelectorAll('button[aria-haspopup="menu"]').length,
     accionesBajoCasilla: r(acciones).top >= r(caja).bottom,
-    saldoACasilla: saldo ? Math.round((r(caja).left - r(saldo).right) * 10) / 10 : null,
+    nombreASaldo: saldo ? Math.round((r(saldo).left - r(nombre).right) * 10) / 10 : null,
     accionesAlto: Math.round(r(acciones).height * 10) / 10, accionesAncho: Math.round(r(acciones).width * 10) / 10,
     accionesALaDerecha: r(acciones).left >= r(dir).right - 0.5,
     accionesUnaLinea: r(acciones).height <= 46 && acciones.scrollHeight <= acciones.clientHeight + 1,
@@ -217,6 +224,8 @@ async function visitarFocoMovil(ctx, ids) {
       assert.ok(medidas.chipsCompletos, `${ancho}: los chips envuelven sin cortarse ${JSON.stringify(medidas)}`);
       assert.ok(medidas.accionesUnaLinea && medidas.accionesAlto >= 43 && medidas.accionesAncho >= 43, `${ancho}: «⋯» de 44×44 ${JSON.stringify(medidas)}`);
       assert.ok(medidas.accionesALaDerecha, `${ancho}: «Acciones ›» a la derecha de la dirección, no debajo`);
+      assert.ok(medidas.areaAncho >= 43.99 && medidas.areaAlto >= 43.99 && medidas.areaArribaIzquierda && medidas.nombreJunto && !medidas.solapa,
+        `${ancho}: selección arriba a la izquierda, nombre junto a ella y sin solapes ${JSON.stringify(medidas)}`);
       assert.ok(!medidas.desborda, `${ancho}: la tarjeta no desborda`);
       assert.equal(geometria.docScrollW, geometria.clientW, `${ancho}: sin scroll horizontal`);
       assert.ok(geometria.listaScrollW <= geometria.listaClientW + 1, `${ancho}: la lista no desborda en horizontal`);
@@ -364,8 +373,9 @@ try {
   assert.equal(await fila(a1).getByText(/Ver dirección completa|Agregar dirección/).count(), 0, "sin rótulos de dirección");
   assert.doesNotMatch(await panel.innerText(), /cobrar/i, "Envíos no dice «cobrar»");
 
-  // ── Tarjeta B3: fila superior (nombre, Saldo, casilla) sin menú junto a la casilla; chips con icono; «Acciones ›» ──
-  // La medida es proporcional al zoom de la app (data-tamano): 44 px a escala 1, 40.9 px a «chico».
+  // ── Tarjeta B3: fila superior (casilla, nombre, Saldo) sin menú junto a la casilla; chips con icono; «Acciones ›» ──
+  // El área de selección se mantiene ≥ 44 px en pantalla también en «chico» (globals.css compensa el zoom);
+  // la marca de 22 px sí escala con el zoom (≈ 20.5 px en «chico»).
   // elementFromPoint solo ve lo que está en pantalla: la tarjeta se lleva a la vista antes de medir.
   await fila(a1).scrollIntoViewIfNeeded();
   const geomCabecera = await fila(a1).evaluate((li) => {
@@ -374,14 +384,18 @@ try {
     const cx = caja.left + caja.width / 2; const cy = caja.top + caja.height / 2;
     const dentro = (x, y) => { const el = document.elementFromPoint(x, y); return Boolean(el && label.contains(el)); };
     const extension = (dx, dy) => { let d = 0; while (d < 60 && dentro(cx + dx * d, cy + dy * d)) d += 0.5; return d - 0.5; };
-    return { hitAncho: extension(-1, 0) + extension(1, 0), hitAlto: extension(0, -1) + extension(0, 1), escala: caja.width / 18 };
+    return { hitAncho: extension(-1, 0) + extension(1, 0), hitAlto: extension(0, -1) + extension(0, 1), escala: caja.width / 22 };
   });
-  assert.ok(geomCabecera.hitAncho >= 44 * geomCabecera.escala - 1 && geomCabecera.hitAlto >= 44 * geomCabecera.escala - 1,
+  assert.ok(geomCabecera.hitAncho >= 43 && geomCabecera.hitAlto >= 43, // el barrido avanza de 0.5 en 0.5 px
     `área táctil de la casilla ≥44×44 (medida por elementFromPoint): ${JSON.stringify(geomCabecera)}`);
   const m1 = await fila(a1).evaluate(medidasB3);
   assert.equal(m1.botonesConMenu, 1, "un solo botón con menú: «Acciones ›»");
   assert.ok(m1.accionesBajoCasilla, "sin ⋯ junto a la casilla: el botón de acciones está debajo de la fila superior");
-  assert.ok(m1.saldoACasilla >= 12, `Saldo ≥12 px de la casilla (${m1.saldoACasilla})`);
+  assert.ok(m1.areaAncho >= 43.99 && m1.areaAlto >= 43.99, // en cualquier escala, también «chico»
+    `área de selección real de 44×44 (${m1.areaAncho}×${m1.areaAlto})`);
+  assert.ok(m1.areaArribaIzquierda && m1.nombreJunto, `selección arriba a la izquierda y nombre junto a ella: ${JSON.stringify(m1)}`);
+  assert.ok(!m1.solapa, "el área de selección no pisa nombre, Saldo, chips, dirección ni «⋯»");
+  assert.ok(m1.nombreASaldo >= 11.5 * geomCabecera.escala, `Saldo ≥12 px del nombre (${m1.nombreASaldo})`);
   assert.ok(m1.chipsCompletos, `chips Pedido/Cobro/Envío completos: ${JSON.stringify(m1)}`);
   assert.ok(Math.abs(m1.accionesAlto - 44) <= 1.5 && Math.abs(m1.accionesAncho - 44) <= 1.5, `«⋯» de 44×44 (${m1.accionesAncho}×${m1.accionesAlto})`);
   assert.ok(m1.accionesALaDerecha && m1.accionesUnaLinea, "«Acciones ›» en la columna de la derecha, con el texto en una línea");
@@ -919,11 +933,11 @@ try {
   assert.equal(await casillasTarjetas.count(), M, "una casilla por tarjeta");
   const casillasVisibles = await casillasTarjetas.evaluateAll((cs) => cs.map((c) => {
     const caja = c.nextElementSibling.getBoundingClientRect(); const cs2 = getComputedStyle(c.nextElementSibling);
-    const area = getComputedStyle(c.closest("label"), "::before");
-    return { visible: caja.width >= 18 && cs2.visibility === "visible", hitbox: [parseFloat(area.width), parseFloat(area.height)] };
+    const area = c.closest("label").getBoundingClientRect();
+    return { visible: caja.width >= 18 && cs2.visibility === "visible", hitbox: [area.width, area.height] };
   }));
   assert.ok(casillasVisibles.every((c) => c.visible), "con 0 seleccionadas todas las casillas de tarjeta se ven");
-  assert.ok(casillasVisibles.every((c) => c.hitbox[0] >= 43.5 && c.hitbox[1] >= 43.5), `hitbox de 44 px en cada casilla ${JSON.stringify(casillasVisibles[0])}`);
+  assert.ok(casillasVisibles.every((c) => c.hitbox[0] >= 43.99 && c.hitbox[1] >= 43.99), `hitbox de 44 px en cada casilla ${JSON.stringify(casillasVisibles[0])}`);
   assert.equal(await panel.getByRole("checkbox", { name: "Seleccionar todos", exact: true }).count(), 0, "sin fila fija «Seleccionar todos» (casilla)");
   assert.equal(await panel.locator("label").filter({ hasText: /Seleccionar todos/ }).count(), 0, "sin fila fija «Seleccionar todos» (etiqueta)");
   // Medidas de la ranura a varios anchos de escritorio/tableta (los móviles se miden en visitarFocoMovil).

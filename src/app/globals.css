@@ -25,6 +25,8 @@
        data-densidad. */
     --escala: 1;
     --hueco: 12px;
+    /* Lado del área de selección de tarjetas; dentro de la app compensa el zoom. */
+    --area-seleccion: 44px;
 
     /* Neutros: papel frío de la landing */
     --bg: #ffffff;
@@ -577,6 +579,8 @@
   .app-escala {
     zoom: var(--escala);
     height: calc(100dvh / var(--escala));
+    /* ≥ 44 px en pantalla también en «chico»; los 0.02 px evitan que el redondeo del navegador baje de 44. */
+    --area-seleccion: calc(44px / min(var(--escala), 1) + 0.02px);
   }
 }
 

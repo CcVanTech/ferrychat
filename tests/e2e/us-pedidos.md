@@ -180,6 +180,12 @@ produce salida 1. El resultado de J1 no sustituye ni da por pasado J3.
 > `cantidadEnChip` comprueba el nombre accesible y el texto «N piezas» de la
 > fila cerrada; la altura de la fila compacta esperada es de ≈ 48–96 px.
 
+> **Casilla en tarjetas (issue #14, enmienda de la 082).** En «Tarjetas» del
+> cajón, del catálogo y de Inventario la casilla va **arriba a la izquierda**,
+> con área real de 44 × 44 px sobre la esquina de la imagen y la marca de 22 px;
+> no pisa el nombre, el stepper ni «⋯», y marcarla no abre el detalle ni alterna
+> dos veces. Probar a 320, 375, 390 px y escritorio. Las filas y tablas no cambian.
+
 Los localizadores usan los roles del spec y los textos actuales. Puntos de
 integración si cambia el marcado: `abrirCatalogo()` acepta un disparador
 «Agregar»/«Buscar en catálogo», pero el diálogo de búsqueda se sigue llamando

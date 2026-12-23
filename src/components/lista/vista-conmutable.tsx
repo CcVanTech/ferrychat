@@ -11,7 +11,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CasillaSeleccion } from "@/components/ui/casilla";
+import {
+  CasillaSeleccion,
+  CLASE_SELECCION_SOBRE_IMAGEN,
+  SeleccionDeTarjeta,
+} from "@/components/ui/casilla";
 import { ConmutadorVista } from "@/components/lista/conmutador-vista";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
 import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
@@ -396,13 +400,12 @@ export function VistaConmutable<T>({
                     return (
                       <li key={id} className="relative min-w-0">
                         {seleccion && (
-                          <label className="absolute left-1.5 top-1.5 z-[1] grid h-9 w-9 cursor-pointer place-items-center rounded-md bg-card md:h-8 md:w-8">
-                            <CasillaSeleccion
-                              etiqueta={seleccion.etiqueta(item)}
-                              checked={seleccion.ids.has(id)}
-                              onChange={() => seleccion.onAlternar(id)}
-                            />
-                          </label>
+                          <SeleccionDeTarjeta
+                            className={CLASE_SELECCION_SOBRE_IMAGEN}
+                            etiqueta={seleccion.etiqueta(item)}
+                            checked={seleccion.ids.has(id)}
+                            onChange={() => seleccion.onAlternar(id)}
+                          />
                         )}
                         {accionFila && <span className="absolute right-1.5 top-1.5 z-[1]">{accionFila(item, "tarjeta")}</span>}
                         {interactivo ? (

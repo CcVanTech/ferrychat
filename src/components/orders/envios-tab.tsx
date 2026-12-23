@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEve
 import { useRouter } from "next/navigation";
 import { ChevronDown, LayoutGrid, Printer, Table2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CasillaSeleccion } from "@/components/ui/casilla";
+import { CasillaSeleccion, SeleccionDeTarjeta } from "@/components/ui/casilla";
 import { AnuncioDeSeleccion, BarraDeLote, CasillaMaestra, alEscape } from "@/components/lista/barra-de-lote";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -358,9 +358,11 @@ function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarE
     <li onClick={(ev) => alClicCuerpo(ev, onElegir)} data-envio={e.id} data-seleccionada={elegido || undefined}
       className="tarjeta-lista relative flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card">
 
-      <div className="flex flex-1 flex-col gap-1.5 px-3 py-2.5">
-        {/* Fila superior: nombre, Saldo y casilla (≥ 12 px entre cada cosa). */}
-        <div className="flex min-h-[30px] items-center gap-3">
+      <div className="flex flex-1 flex-col gap-1.5 px-3 pb-2.5 pt-1">
+        {/* Fila superior: selección, nombre junto a ella y Saldo a la derecha. */}
+        <div className="flex min-h-11 items-center gap-3">
+          {/* Los márgenes acercan el área al borde y al nombre sin encoger sus 44 px. */}
+          <SeleccionDeTarjeta className="-ml-2.5 -mr-2" checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={onElegir} />
           <span className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-foreground">
             {e.contactName}
             <span className="sr-only">, {folio}</span>
@@ -371,10 +373,6 @@ function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarE
               {formatMoneyCents(saldo, e.currency)}
             </span>
           )}
-          {/* Área táctil de 44 px (13 px a cada lado de la casilla de 18) sin ocupar columna. */}
-          <label className="relative flex h-[18px] w-[18px] shrink-0 cursor-pointer before:absolute before:-inset-[13px] before:content-['']">
-            <CasillaSeleccion checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={onElegir} />
-          </label>
         </div>
         <ChipsDeEnvio envio={e} />
         {/* La dirección recupera todo el ancho que deja el botón «⋯» de 44 px. */}
