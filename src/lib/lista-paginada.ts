@@ -9,8 +9,12 @@
  * otra está en vuelo reutiliza lo servido e invalida la solicitud anterior.
  */
 
+export type CampoDeLista = "orders" | "items";
+
 export type RespuestaPaginada<T> = {
   orders: T[];
+  /** Algunos listados (Movimientos, Inventario) llaman `items` a las filas. */
+  items?: T[];
   total: number;
   totalGeneral: number;
   pagina: number;
@@ -20,6 +24,8 @@ export type RespuestaPaginada<T> = {
   ref?: string | null;
   /** Moneda de la organización, presente en Pedidos. */
   currency?: string;
+  /** Facetas del servidor, presentes en Inventario. */
+  facetas?: unknown;
 };
 
 export type DatosPaginados<T> = RespuestaPaginada<T> & { clave: string };
@@ -61,7 +67,15 @@ export class CoordinadorDeLista<T> {
   private servida = "";
   private referencia: { clave: string; ref: string } | null = null;
 
-  constructor(private readonly fetchFn: FetchLike) {}
+  /**
+   * `campo` permite reutilizar el coordinador en listados cuya respuesta llama
+   * `items` a las filas (Movimientos, Inventario) sin cambiar el contrato de
+   * Pedidos y Envíos, que siguen usando `orders`.
+   */
+  constructor(
+    private readonly fetchFn: FetchLike,
+    private readonly campo: CampoDeLista = "orders"
+  ) {}
 
   /** Cancela cualquier respuesta en vuelo (navegar, recargar o desmontar). */
   invalidar(): void {
@@ -114,7 +128,12 @@ export class CoordinadorDeLista<T> {
         ? await r.json().catch(() => null) as RespuestaPaginada<T> | null
         : await r?.json().catch(() => null) as { error?: { code?: string } } | null;
       if (mia !== this.generacion) return { tipo: "descartada" };
-      if (!r?.ok || !cuerpo || !Array.isArray((cuerpo as RespuestaPaginada<T>).orders)) {
+      const lista = cuerpo
+        ? (this.campo === "items"
+          ? (cuerpo as { items?: unknown }).items
+          : (cuerpo as { orders?: unknown }).orders)
+        : undefined;
+      if (!r?.ok || !cuerpo || !Array.isArray(lista)) {
         const codigo = (cuerpo as { error?: { code?: string } } | null)?.error?.code;
         if (r?.status === 410 || codigo === "referencia_vencida" || codigo === "invalid_ref") {
           this.referencia = null;
@@ -122,7 +141,7 @@ export class CoordinadorDeLista<T> {
         }
         return { tipo: "error" };
       }
-      const respuesta = cuerpo as RespuestaPaginada<T>;
+      const respuesta = { ...cuerpo, orders: lista as T[] } as RespuestaPaginada<T>;
       const servida = huellaDeSolicitud(clave, respuesta.pagina, version);
       this.servida = servida;
       this.referencia = respuesta.ref ? { clave, ref: respuesta.ref } : null;

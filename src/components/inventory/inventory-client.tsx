@@ -34,10 +34,10 @@ import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { BotonAgregarFoto } from "@/components/inventory/foto-articulo";
 import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/panel-filtros";
 import {
-  FILTRO_SIN_FAMILIA, FILTROS_INICIALES, PARAMETRO_CATEGORIA, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
+  FILTRO_SIN_FAMILIA, FILTROS_INICIALES, PARAMETRO_CATEGORIA, cantidadFiltrosActivos, chipsActivos,
   depurarCategorias, guardarPanelVisible, hayFiltros as hayFiltrosActivos, leerCategoriasDeUrl, leerPanelVisible,
   limpiarTodo, quitarChip, valorUrlDeCategorias,
-  type FiltrosInventario,
+  type ConteosInventario, type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 import { Categorias, type EstadoCategorias } from "@/components/inventory/categorias";
 import { Organizacion } from "@/components/inventory/organizacion";
@@ -46,13 +46,19 @@ import { cargarCategoriasApi } from "@/components/inventory/acciones-categoria";
 import { MosaicoCategoria } from "@/components/inventory/selector-icono";
 import { nombreDeCategoria, type CategoriaDto } from "@/lib/inventario-categorias-ui";
 import {
-  OPCIONES_ORDEN, ORDEN_POR_DEFECTO, esOrdenInventario, guardarOrden, leerOrden, ordenarArticulos,
+  OPCIONES_ORDEN, ORDEN_POR_DEFECTO, esOrdenInventario, guardarOrden, leerOrden,
   type OrdenInventario,
 } from "@/lib/inventario-orden";
+import {
+  INVENTARIO_LISTA_POR_PAGINA, INVENTARIO_TARJETAS_POR_PAGINA, consultaInventario,
+  direccionDeOrdenLista, type OrdenDeInventario,
+} from "@/lib/inventario-listado";
+import { useListaPaginadaInventario } from "@/components/inventory/use-lista-paginada-inventario";
+import { useOrdenUrl } from "@/components/lista/use-orden-url";
 import { fijarActivo, fijarActivoDetallado } from "@/components/inventory/acciones-articulo";
 import { MENSAJE_SOLO_ADMIN_ACTIVO } from "@/server/orders/permisos";
 import { MovimientosGlobal } from "@/components/inventory/movimientos";
-import type { FiltroFecha } from "@/lib/filtro-fechas";
+import { rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha, type VistaPedidos } from "@/lib/pedidos-vista";
 import {
   alternarColumna, guardarColumnas, leerColumnas, COLUMNAS_INVENTARIO_POR_DEFECTO,
@@ -91,12 +97,24 @@ function FechaReposicion({ fecha }: { fecha: string | null | undefined }) {
 
 const ivaDe = (item: Articulo) => precioConIva(item.priceMinor, item.taxRateBps);
 
+/** Columnas de la Tabla que ordena el servidor (mismo `id` que `ColumnaVista`). */
+const COLUMNAS_ORDENABLES = [
+  "sku", "producto", "categoria", "promo", "existencia", "minimo",
+  "estado", "precio", "precioConIva", "iva", "actualizado",
+] as const;
+
+const CONTEOS_VACIOS: ConteosInventario = {
+  disponibilidad: { normal: 0, bajo: 0, agotado: 0 },
+  estado: { activos: 0, inactivos: 0, todos: 0 },
+  iva: { con: 0, sin: 0 },
+  categoria: {},
+  sinCategoria: 0,
+};
+
 type Pestana = "articulos" | "movimientos" | "organizacion" | "categorias";
 
 export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
   const zona = useZonaNegocio();
-  const [items, setItems] = useState<Articulo[]>([]);
-  const [cargado, setCargado] = useState(false);
   // 081 — las categorías se cargan una vez por pantalla y las comparten pestaña, selectores y filtro.
   const [categorias, setCategorias] = useState<CategoriaDto[]>([]);
   const [sinCategoria, setSinCategoria] = useState(0);
@@ -112,13 +130,17 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const [importando, setImportando] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [filtros, setFiltros] = useState<FiltrosInventario>(FILTROS_INICIALES);
-  const [orden, setOrden] = useState<OrdenInventario>(ORDEN_POR_DEFECTO);
+  const [ordenLista, setOrdenLista] = useState<OrdenInventario>(ORDEN_POR_DEFECTO);
+  const { orden: ordenTabla, alternar: alternarOrdenTabla } = useOrdenUrl(COLUMNAS_ORDENABLES);
   const [panelVisible, setPanelVisible] = useState(true);
   const [hojaAbierta, setHojaAbierta] = useState(false);
   const [columnasVis, setColumnasVis] = useState<ColumnaInventarioId[]>([...COLUMNAS_INVENTARIO_POR_DEFECTO]);
   const [vista, setVista] = useState<VistaPedidos>("lista");
   const [seleccionMultiple, setSeleccionMultiple] = useState(true);
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
+  // Copia de las filas ya vistas para recordar nombre/CSV de seleccionados en
+  // otras páginas y el artículo abierto en el cajón aunque su página cambie.
+  const vistosRef = useRef<Map<string, Articulo>>(new Map());
   const [loteOcupado, setLoteOcupado] = useState(false);
   const [eliminando, setEliminando] = useState<ArticuloAEliminar[] | null>(null);
   const [reponiendo, setReponiendo] = useState<Articulo | null>(null);
@@ -166,24 +188,49 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     setEstadoFamilias("ok");
   }, []);
 
-  const load = useCallback(async () => {
-    const response = await fetch("/api/inventory").catch(() => null);
-    if (!response?.ok) {
-      setFeedback("No se pudo cargar el inventario.");
-      return;
-    }
-    const data = await response.json() as { items: Articulo[] };
-    setItems(data.items);
-    setCargado(true);
+  // 108 — filtros, orden, totales, facetas y página se resuelven en el servidor.
+  const rangoActualizado = useMemo(() => rangoDeFiltro(filtros.fecha.tipo, {
+    ahora: new Date(), desde: filtros.fecha.desde, hasta: filtros.fecha.hasta,
+  }), [filtros.fecha]);
+  const ordenEfectivo = ordenTabla
+    ? { id: ordenTabla.id as OrdenDeInventario, dir: ordenTabla.dir }
+    : { id: ordenLista as OrdenDeInventario, dir: direccionDeOrdenLista(ordenLista) };
+  const limiteInventario = vista === "tarjetas"
+    ? INVENTARIO_TARJETAS_POR_PAGINA
+    : INVENTARIO_LISTA_POR_PAGINA;
+  const consulta = useMemo(() => consultaInventario({
+    filtros, rangoActualizado, orden: ordenEfectivo.id, dir: ordenEfectivo.dir,
+  }), [filtros, rangoActualizado, ordenEfectivo.id, ordenEfectivo.dir]);
+  const {
+    datos: pagina, cargando, error: errorCarga, irA, recargar, reiniciar,
+  } = useListaPaginadaInventario<Articulo>({
+    url: "/api/inventory",
+    consulta,
+    limite: limiteInventario,
+    onReferenciaVencida: () => setFeedback("La consulta se actualizó. Vuelve a la página 1."),
+  });
+  const items = useMemo(() => pagina?.items ?? [], [pagina]);
+  const cargado = pagina !== null;
+  const totalFiltrado = pagina?.total ?? 0;
+  const totalGeneral = pagina?.totalGeneral ?? 0;
+  const conteos = (pagina?.facetas as ConteosInventario | undefined) ?? CONTEOS_VACIOS;
+
+  const load = useCallback(() => {
+    // Altas, ediciones y borrados renuevan el corte para verse de inmediato.
+    reiniciar();
     void cargarCategorias();
     void cargarFamilias();
-  }, [cargarCategorias, cargarFamilias]);
+  }, [reiniciar, cargarCategorias, cargarFamilias]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void cargarCategorias(); void cargarFamilias(); }, [cargarCategorias, cargarFamilias]);
+  useEffect(() => { if (errorCarga) setFeedback("No se pudo cargar el inventario."); }, [errorCarga]);
+  useEffect(() => {
+    for (const articulo of items) vistosRef.current.set(articulo.id, articulo);
+  }, [items]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
   useEffect(() => { setFiltros((f) => ({ ...f, fecha: leerFiltroFecha("inventario") })); }, []);
   // El orden y el panel también son preferencias del navegador.
-  useEffect(() => { setOrden(leerOrden()); setPanelVisible(leerPanelVisible()); }, []);
+  useEffect(() => { setOrdenLista(leerOrden()); setPanelVisible(leerPanelVisible()); }, []);
   // Las columnas elegidas son del navegador: llegan tras montar.
   useEffect(() => { setColumnasVis(leerColumnas()); }, []);
   useEffect(() => { setSeleccionMultiple(leerSeleccionMultiple()); }, []);
@@ -251,7 +298,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     const ids = new Set((eliminando ?? []).map((a) => a.id));
     setEliminando(null);
     if (selectedId && ids.has(selectedId)) cerrarDetalle();
-    setSeleccion(new Set());
+    limpiarSeleccion();
     setFeedback(mensaje);
     void load();
   }
@@ -261,12 +308,19 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     const resultados = await Promise.allSettled([...seleccion].map((id) => fijarActivo(id, false)));
     setLoteOcupado(false);
     setFeedback(`${resumenDesactivacion(resultados.map((r) => r.status === "fulfilled" && r.value))}`);
-    setSeleccion(new Set());
+    limpiarSeleccion();
     void load();
   }
 
+  function limpiarSeleccion() {
+    setSeleccion(new Set());
+  }
+
   function exportarSeleccion() {
-    const csv = csvDeSeleccion(items, seleccion);
+    const elegidos = [...seleccion]
+      .map((id) => vistosRef.current.get(id))
+      .filter((i): i is Articulo => Boolean(i));
+    const csv = csvDeSeleccion(elegidos, seleccion);
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const enlace = document.createElement("a");
     enlace.href = url;
@@ -278,6 +332,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   }
 
   function alternarSeleccion(id: string) {
+    const articulo = items.find((i) => i.id === id);
+    if (articulo) vistosRef.current.set(id, articulo);
     setSeleccion((prev) => {
       const siguiente = new Set(prev);
       if (!siguiente.delete(id)) siguiente.add(id);
@@ -286,6 +342,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   }
 
   function seleccionarVarios(ids: string[], marcar: boolean) {
+    if (marcar) for (const i of items) vistosRef.current.set(i.id, i);
     setSeleccion((prev) => {
       const siguiente = new Set(prev);
       for (const id of ids) { if (marcar) siguiente.add(id); else siguiente.delete(id); }
@@ -317,7 +374,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
 
   function cambiarOrden(siguiente: string) {
     if (!esOrdenInventario(siguiente)) return;
-    setOrden(siguiente);
+    setOrdenLista(siguiente);
     guardarOrden(siguiente);
   }
 
@@ -327,20 +384,14 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
 
   const indiceFamilias = useMemo(() => indexarFamilias(familias), [familias]);
   const familiasSelector = estadoFamilias === "ok" ? indiceFamilias : null;
-  const rama = useMemo(() => indiceFamilias.rama(filtros.familia), [indiceFamilias, filtros.familia]);
   useEffect(() => {
     if (estadoFamilias !== "ok") return;
     setFiltros((f) => f.familia && f.familia !== FILTRO_SIN_FAMILIA && !indiceFamilias.porId.has(f.familia)
       ? { ...f, familia: "" } : f);
   }, [indiceFamilias, estadoFamilias]);
 
-  // Lo filtrado ya viene en el orden elegido: Lista y Tarjetas no se agrupan por día
-  // y la Tabla parte de él hasta que se ordene por una columna.
-  const visibles = useMemo(
-    () => ordenarArticulos(aplicarFiltros(items, filtros, { ahora: new Date(), rama }), orden),
-    [items, filtros, orden, rama]
-  );
-  const conteos = useMemo(() => contarFacetas(items, filtros, new Date(), rama), [items, filtros, rama]);
+  // El servidor ya filtró y ordenó: Lista y Tarjetas reciben esta página tal cual.
+  const visibles = items;
   const formatearPrecio = (c: number) => formatMoneyCents(c, currency) ?? "";
   const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id, indiceFamilias.nombreRuta, { zona, hoy: new Date() });
   // Con la carga fallida no hay sección «Categoría» en el panel.
@@ -348,18 +399,12 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const categoriasSelector = estadoCategorias === "ok" ? categorias : null;
   const nFiltros = cantidadFiltrosActivos(filtros);
   const hayFiltros = hayFiltrosActivos(filtros);
-  const seleccionado = items.find((i) => i.id === selectedId) ?? null;
+  const seleccionado = items.find((i) => i.id === selectedId)
+    ?? (selectedId ? vistosRef.current.get(selectedId) ?? null : null);
 
-  // Cambiar de pestaña, filtro, búsqueda, fecha o vista descarta la selección.
-  useEffect(() => { setSeleccion(new Set()); }, [pestana, filtros, vista]);
-  // Lo que ya no existe (eliminado, otra carga) no cuenta como seleccionado.
-  useEffect(() => {
-    setSeleccion((prev) => {
-      if (prev.size === 0) return prev;
-      const vivos = new Set(items.filter((i) => prev.has(i.id)).map((i) => i.id));
-      return vivos.size === prev.size ? prev : vivos;
-    });
-  }, [items]);
+  // Cambiar de pestaña, filtro, búsqueda, fecha, orden o vista descarta la
+  // selección (la página no: navegar conserva lo marcado en otras páginas).
+  useEffect(() => { limpiarSeleccion(); }, [pestana, filtros, vista, ordenEfectivo.id, ordenEfectivo.dir]);
 
   const todasLasColumnas: ColumnaVista<Articulo>[] = [
     // El SKU no se parte en guiones (CAB-12-100 entero): la columna toma el ancho del código.
@@ -599,7 +644,21 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           }}
           vacio={vacio}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
-          reinicio={`${JSON.stringify(filtros)}|${orden}`}
+          reinicio={`${JSON.stringify(filtros)}|${ordenEfectivo.id}|${ordenEfectivo.dir}|${limiteInventario}`}
+          servidor={{
+            total: totalFiltrado,
+            pagina: pagina?.pagina ?? 1,
+            paginas: pagina?.paginas ?? 1,
+            desde: pagina?.desde,
+            hasta: pagina?.hasta,
+            totalGeneral,
+            cargando,
+            error: errorCarga,
+            onIr: irA,
+            onReintentar: recargar,
+          }}
+          ordenControlado={ordenTabla}
+          onCambiarOrden={alternarOrdenTabla}
           barra={({ conmutador }) => (
             <BarraInventario
               sobreTabla={vista === "tabla"}
@@ -612,7 +671,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 />
               )}
               orden={vista === "tabla" ? null : (
-                <Select aria-label="Ordenar" value={orden} onChange={(e) => cambiarOrden(e.target.value)} className="inv-orden">
+                <Select aria-label="Ordenar" value={ordenLista} onChange={(e) => cambiarOrden(e.target.value)} className="inv-orden">
                   {OPCIONES_ORDEN.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
                 </Select>
               )}
@@ -646,7 +705,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               )}
               contador={(
                 <p role="status" aria-live="polite" className="inv-contador">
-                  {visibles.length} de {items.length}<span className="sr-only"> {items.length === 1 ? "artículo" : "artículos"}</span>
+                  {totalFiltrado} de {totalGeneral}<span className="sr-only"> {totalGeneral === 1 ? "artículo" : "artículos"}</span>
                 </p>
               )}
               engranaje={vista === "tabla" ? null : menuTabla}
@@ -718,10 +777,15 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         {haySeleccion && (
           <BarraSeleccion
             cantidad={seleccion.size}
+            fueraDePagina={seleccion.size - items.filter((i) => seleccion.has(i.id)).length}
+            totalResultados={totalFiltrado}
             ocupado={loteOcupado}
             onDesactivar={() => void desactivarSeleccion()}
             onExportar={exportarSeleccion}
-            onEliminar={() => setEliminando(items.filter((i) => seleccion.has(i.id)).map((i) => ({ id: i.id, name: i.name })))}
+            onEliminar={() => setEliminando([...seleccion].map((id) => {
+              const articulo = vistosRef.current.get(id);
+              return { id, name: articulo?.name ?? id };
+            }))}
             onCancelar={cancelarSeleccion}
           />
         )}
@@ -738,7 +802,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             onFecha={cambiarFecha}
             hayFiltros={hayFiltros}
             onLimpiar={limpiarFiltros}
-            resultados={visibles.length}
+            resultados={totalFiltrado}
             onCerrar={() => setHojaAbierta(false)}
           />
         )}

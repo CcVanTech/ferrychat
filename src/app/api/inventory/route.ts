@@ -1,8 +1,5 @@
 import { withAuth } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
-import { getDb, schema } from "@/lib/db";
-import { scoped } from "@/lib/db/tenant";
-import { and, asc, eq } from "drizzle-orm";
 import { apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
 import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
@@ -14,37 +11,186 @@ import { FamiliaInvalidaError } from "@/server/orders/familias";
 import { idFamiliaSchema } from "@/server/orders/familia-id";
 import { getBranding } from "@/server/branding";
 import { promosPorArticulo } from "@/server/promos";
+import {
+  crearReferencia, huellaDeConsulta, leerReferencia,
+} from "@/lib/pedidos-paginacion";
+import { corteDeConsulta } from "@/server/orders/listado";
+import {
+  listarInventarioCompleto, listarInventarioPagina, type FilaInventario,
+} from "@/server/orders/inventario-listado";
+import {
+  DISPONIBILIDADES_VALIDAS, ESTADOS_VALIDOS, INVENTARIO_LIMITE_MAXIMO,
+  INVENTARIO_TARJETAS_POR_PAGINA, IVAS_VALIDOS, ORDENES_DE_INVENTARIO,
+  type FiltrosInventarioServidor, type OrdenDeInventario,
+} from "@/lib/inventario-listado";
+import type { Direccion } from "@/lib/orden-listado";
+import { esFechaValida } from "@/lib/pedidos-entrega";
 
 export const dynamic = "force-dynamic";
 
-export const GET = withAuth(async (session) => {
+const consultaInventarioSchema = z.object({
+  pagina: z.coerce.number().int().min(1).max(1_000_000).optional(),
+  limit: z.coerce.number().int().min(1).max(INVENTARIO_LIMITE_MAXIMO).optional(),
+  ref: z.string().min(1).max(2000).optional(),
+  q: z.string().trim().min(1).max(120).optional(),
+  disponibilidad: z.string().max(120).optional(),
+  estado: z.enum(ESTADOS_VALIDOS as unknown as [string, ...string[]]).optional(),
+  iva: z.string().max(40).optional(),
+  precioMin: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  precioMax: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  desde: z.coerce.date().optional(),
+  hasta: z.coerce.date().optional(),
+  reposicion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  categorias: z.string().max(4000).optional(),
+  sinCategoria: z.enum(["true", "false", "1", "0"]).optional(),
+  familia: z.string().min(1).max(64).optional(),
+  orden: z.enum(ORDENES_DE_INVENTARIO as unknown as [string, ...string[]]).optional(),
+  dir: z.enum(["asc", "desc"]).optional(),
+}).strict();
+
+function esVerdadero(valor: string | undefined): boolean {
+  return valor === "true" || valor === "1";
+}
+
+function listaValida<T extends string>(valor: string | undefined, validos: readonly T[]): T[] | null {
+  if (!valor) return [];
+  const partes = valor.split(",").map((v) => v.trim()).filter(Boolean);
+  if (partes.some((v) => !(validos as readonly string[]).includes(v))) return null;
+  return [...new Set(partes)] as T[];
+}
+
+function listaCategorias(valor: string | undefined): string[] | null {
+  if (!valor) return [];
+  const partes = valor.split(",").map((v) => v.trim()).filter(Boolean);
+  if (partes.length > 50 || partes.some((v) => !/^[A-Za-z0-9_-]{1,64}$/.test(v))) return null;
+  return [...new Set(partes)];
+}
+
+function filasAItems(
+  filas: FilaInventario[],
+  promos: Map<string, string[]>
+) {
+  return filas.map(({ item: fila, categoria }) => ({
+    ...fila,
+    category: categoria,
+    imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),
+    promoCodes: promos.get(fila.id) ?? [],
+  }));
+}
+
+export const GET = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  const item = schema.inventoryItem;
-  const cat = schema.inventoryCategory;
-  const rows = await getDb().select({
-    item,
-    categoria: { id: cat.id, name: cat.name, icon: cat.icon, active: cat.active },
-  }).from(item)
-    .leftJoin(cat, and(eq(cat.id, item.categoryId), eq(cat.organizationId, item.organizationId)))
-    .where(scoped(item.organizationId, session.organizationId))
-    .orderBy(asc(item.name));
-  // 094 — columna informativa Promo: códigos activos/vigentes/con cupo que cubren cada artículo
-  // (no reserva cupo, no elige ni aplica ninguno, no cambia precios).
+  const params = Object.fromEntries(new URL(request.url).searchParams);
+  const parsed = consultaInventarioSchema.safeParse(params);
+  if (!parsed.success) {
+    return apiError(422, "invalid_query", parsed.error.issues
+      .map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+  }
+  const datos = parsed.data;
+  const disponibilidad = listaValida(datos.disponibilidad, DISPONIBILIDADES_VALIDAS);
+  const iva = listaValida(datos.iva, IVAS_VALIDOS);
+  const categorias = listaCategorias(datos.categorias);
+  if (!disponibilidad || !iva || !categorias) {
+    return apiError(422, "invalid_query", "Hay filtros de inventario inválidos");
+  }
+  if (datos.desde && datos.hasta && datos.desde.getTime() >= datos.hasta.getTime()) {
+    return apiError(422, "invalid_query", "El rango de fechas debe empezar antes de terminar");
+  }
+  if (datos.reposicion && !esFechaValida(datos.reposicion)) {
+    return apiError(422, "invalid_query", "La fecha de reposición no es válida");
+  }
+  const filtros: FiltrosInventarioServidor = {
+    q: datos.q,
+    disponibilidad: disponibilidad.length > 0 ? disponibilidad : undefined,
+    estado: (datos.estado as FiltrosInventarioServidor["estado"]) ?? "todos",
+    iva: iva.length > 0 ? iva : undefined,
+    precioMin: datos.precioMin,
+    precioMax: datos.precioMax,
+    desde: datos.desde,
+    hasta: datos.hasta,
+    reposicion: datos.reposicion,
+    categorias: categorias.length > 0 ? categorias : undefined,
+    sinCategoria: esVerdadero(datos.sinCategoria),
+    familia: datos.familia,
+  };
+  const orden = (datos.orden as OrdenDeInventario | undefined) ?? "nombre";
+  const dir: Direccion = (datos.dir as Direccion | undefined) ?? "asc";
+  const paginado = datos.pagina !== undefined || datos.limit !== undefined || datos.ref !== undefined;
   const { currency } = await getBranding(session.organizationId);
+
+  if (!paginado) {
+    const filas = await listarInventarioCompleto({
+      organizationId: session.organizationId, filtros, orden, dir, currency,
+    });
+    const promos = await promosPorArticulo(
+      session.organizationId,
+      filas.map(({ item: fila }) => ({ id: fila.id, familyId: fila.familyId })),
+      currency,
+      new Date(),
+    );
+    return Response.json({ items: filasAItems(filas, promos) });
+  }
+
+  const limite = datos.limit ?? INVENTARIO_TARJETAS_POR_PAGINA;
+  const consulta = huellaDeConsulta([
+    ["pantalla", "inventario"],
+    ["q", datos.q],
+    ["disponibilidad", [...disponibilidad].sort().join(",")],
+    ["estado", filtros.estado],
+    ["iva", [...iva].sort().join(",")],
+    ["precioMin", datos.precioMin],
+    ["precioMax", datos.precioMax],
+    ["desde", datos.desde?.toISOString()],
+    ["hasta", datos.hasta?.toISOString()],
+    ["reposicion", datos.reposicion],
+    ["categorias", [...categorias].sort().join(",")],
+    ["sinCategoria", filtros.sinCategoria],
+    ["familia", datos.familia],
+    ["orden", orden],
+    ["dir", dir],
+    ["limit", limite],
+  ]);
+  let corte: string;
+  let referencia: string;
+  if (datos.ref) {
+    const leida = leerReferencia(datos.ref, { consulta });
+    if (!leida.ok) {
+      return leida.motivo === "expirada"
+        ? apiError(410, "referencia_vencida", "La consulta quedó vencida. Vuelve a la página 1.")
+        : apiError(422, "invalid_ref", "La referencia no corresponde a esta consulta. Vuelve a la página 1.");
+    }
+    corte = leida.corte;
+    referencia = datos.ref;
+  } else {
+    corte = await corteDeConsulta();
+    referencia = crearReferencia({ consulta, corte });
+  }
+  const resultado = await listarInventarioPagina({
+    organizationId: session.organizationId,
+    limite,
+    pagina: datos.pagina ?? 1,
+    filtros,
+    corte,
+    orden,
+    dir,
+    currency,
+  });
   const promos = await promosPorArticulo(
     session.organizationId,
-    rows.map(({ item: fila }) => ({ id: fila.id, familyId: fila.familyId })),
+    resultado.filas.map(({ item: fila }) => ({ id: fila.id, familyId: fila.familyId })),
     currency,
     new Date(),
   );
-  // Se conservan todos los campos de la fila (080) y se añaden los de 081 y 094.
   return Response.json({
-    items: rows.map(({ item: fila, categoria }) => ({
-      ...fila,
-      category: categoria?.id ? categoria : null,
-      imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),
-      promoCodes: promos.get(fila.id) ?? [],
-    })),
+    items: filasAItems(resultado.filas, promos),
+    total: resultado.total,
+    totalGeneral: resultado.totalGeneral,
+    pagina: resultado.pagina,
+    paginas: resultado.paginas,
+    desde: resultado.desde,
+    hasta: resultado.hasta,
+    ref: referencia,
+    facetas: resultado.facetas,
   });
 });
 
