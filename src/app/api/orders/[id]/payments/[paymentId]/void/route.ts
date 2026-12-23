@@ -24,6 +24,7 @@ export const POST = withAuth(async (session, request: Request, context: { params
       case "forbidden": return apiError(403, result.reason, "No puedes anular abonos.");
       case "not_found": return apiError(404, result.reason, "Abono no encontrado.");
       case "abono_anulado": return apiError(409, result.reason, "Este abono ya fue anulado.");
+      case "devolucion_activa": return apiError(409, result.reason, "No se puede anular el abono: hay devoluciones activas que quedarían por encima de lo abonado.");
     }
   }
   const detalle = await detalleDePedido(session.organizationId, id, session.role);

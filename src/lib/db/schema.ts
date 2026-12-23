@@ -811,6 +811,44 @@ export const agentProfile = pgTable(
   (t) => [uniqueIndex("agent_profile_org_uq").on(t.organizationId)]
 );
 
+/**
+ * 2.2 — Habilitación local del módulo de agente de IA (C04/P4).
+ *
+ * Son DOS llaves distintas y ninguna es el interruptor de respuestas
+ * automáticas (`agent_profile.enabled`):
+ *  · `commercial_enabled`: la enciende SOLO el operador de la instancia
+ *    (CLI local, sin servidor central ni licencias).
+ *  · `activated`: la activa SOLO el responsable del negocio desde Ajustes,
+ *    después de que la habilitación comercial esté puesta.
+ *
+ * Sin fila, la organización no tiene el módulo. Una instalación que ya tenía
+ * `agent_profile.enabled = true` al actualizar recibe la migración con las
+ * dos llaves en true para no desconectarla; nadie más se activa.
+ */
+export const agentModule = pgTable(
+  "agent_module",
+  {
+    organizationId: text("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    commercialEnabled: boolean("commercial_enabled").notNull().default(false),
+    commercialEnabledAt: timestamp("commercial_enabled_at"),
+    activated: boolean("activated").notNull().default(false),
+    activatedAt: timestamp("activated_at"),
+    activatedByUserId: text("activated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "agent_module_activada_requiere_comercial",
+      sql`not ${t.activated} or ${t.commercialEnabled}`
+    ),
+  ]
+);
+
 export const kbEntry = pgTable(
   "kb_entry",
   {
@@ -1964,7 +2002,7 @@ export const orderChangeEvent = pgTable(
     id: text("id").primaryKey(),
     organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
     orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas", "abono_registrado", "abono_anulado"] }).notNull(),
+    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas", "abono_registrado", "abono_anulado", "devolucion_registrada", "devolucion_anulada"] }).notNull(),
     actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },
@@ -2006,6 +2044,49 @@ export const orderPayment = pgTable(
       .on(t.orderId, t.idempotencyKey)
       .where(sql`${t.idempotencyKey} IS NOT NULL`),
     check("order_payment_amount_positive", sql`${t.amountMinor} > 0`),
+  ]
+);
+
+/**
+ * 109 — Devoluciones manuales de un pedido (C05). Solo cancelados con abonos
+ * activos; no borra abonos ni toca `order_payment`, stock ni inventario.
+ * Una fila no se edita ni se borra: se anula conservando motivo, actor y fecha.
+ *
+ * INVARIANTE (no la fuerza la base): la suma de devoluciones activas no supera
+ * la suma de abonos activos. La sostienen el bloqueo `FOR NO KEY UPDATE` del
+ * pedido en `registrarDevolucion`/`anularDevolucion` y la guarda de
+ * `anularAbono` (src/server/orders/devoluciones.ts y pagos.ts), más los
+ * índices únicos parciales de idempotencia de alta y anulación.
+ */
+export const orderRefund = pgTable(
+  "order_refund",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /** Clave corta del método con que el negocio devolvió el dinero por fuera; no exige método activo en Pagos. */
+    method: text("method").notNull(),
+    reference: text("reference"),
+    reason: text("reason").notNull(),
+    paidAt: timestamp("paid_at").notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    idempotencyKey: text("idempotency_key"),
+    voidedAt: timestamp("voided_at"),
+    voidedByUserId: text("voided_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    voidReason: text("void_reason"),
+    voidIdempotencyKey: text("void_idempotency_key"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("order_refund_org_order_idx").on(t.organizationId, t.orderId, t.paidAt),
+    uniqueIndex("order_refund_order_idempotency_uq")
+      .on(t.orderId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    uniqueIndex("order_refund_order_void_idempotency_uq")
+      .on(t.orderId, t.voidIdempotencyKey)
+      .where(sql`${t.voidIdempotencyKey} IS NOT NULL`),
+    check("order_refund_amount_positive", sql`${t.amountMinor} > 0`),
   ]
 );
 

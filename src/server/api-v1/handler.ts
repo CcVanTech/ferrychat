@@ -5,6 +5,7 @@ import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { resolveInstanceOrg } from "@/server/bot/auth";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 import { accesoPorValor, registrarUsoGrant } from "@/server/oauth/servidor";
 import { rolPuede, rolVigente, type Capacidad } from "./acceso";
 import { apiV1DisabledResponse, apiV1Enabled } from "./flag";
@@ -77,6 +78,16 @@ export async function credencialPorValor(valor: string): Promise<Credencial | nu
 
 type Llave = Credencial;
 
+/** Rutas de la v1 que pertenecen al módulo de agente de IA (2.2). */
+function esRutaModuloIa(req: Request): boolean {
+  try {
+    const path = new URL(req.url).pathname;
+    return /^\/api\/v1\/(?:agent|ai|brain|knowledge)(?:\/|$)/.test(path);
+  } catch {
+    return false;
+  }
+}
+
 function capacidadesDe(scopes: readonly string[]): Capacidad[] {
   const caps: Capacidad[] = ["read"];
   if (scopes.includes("operate")) caps.push("operate");
@@ -108,6 +119,19 @@ export async function autenticarLlave(
 ): Promise<{ ctx: ApiSession; llave: Llave } | Response> {
   // Con la API apagada no existe, ni siquiera para decir que falta la llave.
   if (!apiV1Enabled()) return apiV1DisabledResponse();
+
+  // 2.2 — Las rutas v1 del módulo de agente de IA no existen sin el módulo
+  // activado: 404 antes de autenticar, igual que la bandera API_V1 apagada.
+  if (esRutaModuloIa(req)) {
+    const instancia = await resolveInstanceOrg();
+    if (!instancia || !(await moduloAgenteActivado(instancia))) {
+      return apiError(
+        404,
+        "module_disabled",
+        "El módulo de agente de IA no está habilitado en esta instancia"
+      );
+    }
+  }
 
   const auth = req.headers.get("authorization") ?? "";
   const valor = /^Bearer\s+(\S+)$/i.exec(auth)?.[1];

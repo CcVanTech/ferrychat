@@ -11,10 +11,13 @@ import { Button } from "@/components/ui/button";
  */
 export function DeleteConversationDialog({
   contactName,
+  agenteIa = true,
   onCancel,
   onConfirm,
 }: {
   contactName: string;
+  /** 2.2 — Sin módulo de agente activado no se habla de lo que recuerda un agente. */
+  agenteIa?: boolean;
   onCancel: () => void;
   /** Devuelve el mensaje de error, o null si se eliminó. */
   onConfirm: (alsoContact: boolean) => Promise<string | null>;
@@ -58,9 +61,18 @@ export function DeleteConversationDialog({
       >
         <h3 className="mb-1 font-semibold">¿Eliminar esta conversación?</h3>
         <p className="mb-3 text-[13px] leading-relaxed text-text-2">
-          Se borran los mensajes con {contactName}, sus adjuntos, la ficha y lo
-          que el agente recuerda de esta conversación. Si vuelve a escribir, el
-          agente empieza de cero.
+          {agenteIa ? (
+            <>
+              Se borran los mensajes con {contactName}, sus adjuntos, la ficha y lo
+              que el agente recuerda de esta conversación. Si vuelve a escribir, el
+              agente empieza de cero.
+            </>
+          ) : (
+            <>
+              Se borran los mensajes con {contactName}, sus adjuntos y la ficha.
+              Si vuelve a escribir, la conversación empieza de cero.
+            </>
+          )}
         </p>
 
         <label className="flex cursor-pointer items-start gap-2.5 rounded-md border bg-subtle p-3">

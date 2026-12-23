@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Check, EllipsisVertical } from "lucide-react";
 import { ITEM_MENU, MenuFlotante } from "@/components/inventory/menu-flotante";
 import { CLASE_BOTON_PUNTOS } from "@/components/ui/boton-puntos";
@@ -15,17 +15,8 @@ export function MenuPuntos({ etiqueta, ancho = 260, onAbierto, children }: {
 }) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
   const cambiar = (v: boolean) => { setAbierto(v); onAbierto?.(v); };
   const cerrar = () => { boton.current?.focus({ preventScroll: true }); cambiar(false); };
-
-  // `MenuFlotante` enfoca antes de hacerse visible y el foco no entra: se repite en el siguiente cuadro.
-  useEffect(() => {
-    if (!abierto) return;
-    const cuadro = requestAnimationFrame(() =>
-      panel.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus({ preventScroll: true }));
-    return () => cancelAnimationFrame(cuadro);
-  }, [abierto]);
 
   return (
     <>
@@ -42,7 +33,7 @@ export function MenuPuntos({ etiqueta, ancho = 260, onAbierto, children }: {
       </button>
       {abierto && (
         <MenuFlotante ancla={boton.current} etiqueta={etiqueta} ancho={ancho} onCerrar={() => cambiar(false)}>
-          <div ref={panel} className="max-h-[60dvh] overflow-y-auto">{children(cerrar)}</div>
+          <div className="max-h-[60dvh] overflow-y-auto">{children(cerrar)}</div>
         </MenuFlotante>
       )}
     </>

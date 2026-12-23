@@ -4,6 +4,7 @@ import { encolarDespacho, ventanaCoalesceMs, ventanaLargaMs } from "@/server/dis
 import { ventanaParaMensaje } from "@/server/dispatch/ventana";
 import { mostrarEscribiendo } from "@/server/whatsapp/escribiendo";
 import { iniciarWorker, programarTanda } from "@/server/dispatch/worker";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 021 — El enganche de la ingesta: un mensaje entrante real ya está en la
@@ -24,6 +25,9 @@ export async function despacharAlCerebro(
   messageId: string
 ): Promise<void> {
   try {
+    // 2.2 — Con el módulo de agente de IA no activado no se encola nada: la
+    // recepción y la atención manual siguen, el cerebro no recibe turnos.
+    if (!(await moduloAgenteActivado(organizationId))) return;
     const [conv] = await getDb()
       .select({
         aiEnabled: schema.conversation.aiEnabled,

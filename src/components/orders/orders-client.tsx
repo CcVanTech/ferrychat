@@ -6,6 +6,7 @@ import { ClipboardList, Plus, Search, Store, Truck } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { TONO_ESTADO, esEstado, folioPedido } from "@/lib/pedidos-ui";
 import { ETIQUETA_COBRO } from "@/lib/cobro";
+import { ETIQUETA_ESTADO_DE_DEVOLUCION, type EstadoDeDevolucion } from "@/lib/devoluciones";
 import { ChipConIcono, ICONO_COBRO, ICONO_ESTADO, TONO_COBRO } from "./chip-con-icono";
 import { Package } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -50,6 +51,8 @@ type Order = {
   /** 095 — fecha civil de seguimiento de cobro (`AAAA-MM-DD`) o null. */
   paymentFollowUpDate?: string | null;
   cobro: ResumenDeCobro;
+  /** 109 — resumen derivado de devolución (aditivo; ausente en respuestas viejas). */
+  devolucion?: { estado: EstadoDeDevolucion; abonadoMinor: number; devueltoMinor: number; porDevolverMinor: number };
 };
 const STATUS_LABEL: Record<string, string> = {
   borrador: "Borrador", confirmado: "Confirmado", preparando: "Preparando",
@@ -78,7 +81,23 @@ function PagoEnLista({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean
   // Borrador (o cancelado sin abonos): no hay nada que cobrar ni que conciliar.
   if (!pago) return null;
   if (pago.tipo === "cancelado") {
-    return <span className="text-xs tabular-nums text-text-2">Cancelado · {formatMoneyCents(pago.pagadoMinor, order.currency)} registrados</span>;
+    const dev = order.devolucion;
+    const etiquetaDev = dev && dev.estado !== "sin_devolucion"
+      ? ETIQUETA_ESTADO_DE_DEVOLUCION[dev.estado] : null;
+    return (
+      <span className="flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums text-text-2">
+        <span>Cancelado · {formatMoneyCents(pago.pagadoMinor, order.currency)} registrados</span>
+        {etiquetaDev && (
+          <>
+            <span aria-hidden>·</span>
+            <span>{etiquetaDev}</span>
+            {dev!.porDevolverMinor > 0 && (
+              <span>· Por devolver {formatMoneyCents(dev!.porDevolverMinor, order.currency)}</span>
+            )}
+          </>
+        )}
+      </span>
+    );
   }
   // 095 — el distintivo solo se pide en Pedidos → Con saldo y con la fecha ya llegada.
   const revisar = conSaldo && cobroPorRevisar({

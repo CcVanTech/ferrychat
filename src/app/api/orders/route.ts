@@ -11,6 +11,7 @@ import { fechaEntregaSchema } from "@/server/orders/entrega";
 import { respuestaDeErrorDePedido } from "@/server/orders/errores";
 import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
 import { resumenDeCobro } from "@/lib/cobro";
+import { datosDeDevolucionDePedidos } from "@/server/orders/devoluciones";
 import {
   ESTADOS_DE_PEDIDO, ORDENES_DE_PEDIDO, condicionesDePedido, contarPedidos, corteDeConsulta,
   listarPedidosPagina, type DireccionOrden, type EstadoPedidoFiltro, type FiltrosDePedido,
@@ -110,6 +111,13 @@ export const GET = withAuth(async (session, request: Request) => {
       organizationId: session.organizationId, limite: limit, pagina, filtros, corte,
     });
     const resumen = await resumenDeLineas(session.organizationId, resultado.filas.map(({ order }) => order.id));
+    const datosDevolucion = await datosDeDevolucionDePedidos({
+      organizationId: session.organizationId,
+      pedidos: resultado.filas.map(({ order, pagadoMinor }) => ({
+        id: order.id, status: order.status, pagadoMinor,
+      })),
+      role: session.role,
+    });
     return Response.json({
       currency,
       nextCursor: null,
@@ -120,12 +128,19 @@ export const GET = withAuth(async (session, request: Request) => {
       paginas: resultado.paginas,
       desde: resultado.desde,
       hasta: resultado.hasta,
-      orders: resultado.filas.map(({ order, contactName, pagadoMinor }) => ({
-        ...order, contactName,
-        cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),
-        lines: resumen.get(order.id)?.lines ?? [],
-        lineCount: resumen.get(order.id)?.lineCount ?? 0,
-      })),
+      orders: resultado.filas.map(({ order, contactName, pagadoMinor }) => {
+        const datos = datosDevolucion?.get(order.id);
+        return {
+          ...order, contactName,
+          cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),
+          lines: resumen.get(order.id)?.lines ?? [],
+          lineCount: resumen.get(order.id)?.lineCount ?? 0,
+          ...(datos ? {
+            devolucion: datos.resumen,
+            ...(datos.refunds !== undefined ? { refunds: datos.refunds } : {}),
+          } : {}),
+        };
+      }),
     });
   }
 
@@ -164,6 +179,13 @@ export const GET = withAuth(async (session, request: Request) => {
   const hasMore = orders.length > limit;
   orders.length = Math.min(orders.length, limit);
   const resumen = await resumenDeLineas(session.organizationId, orders.map(({ order }) => order.id));
+  const datosDevolucion = await datosDeDevolucionDePedidos({
+    organizationId: session.organizationId,
+    pedidos: orders.map(({ order, pagadoMinor }) => ({
+      id: order.id, status: order.status, pagadoMinor,
+    })),
+    role: session.role,
+  });
   const total = await contarPedidos({
     organizationId: session.organizationId, filtros, soloPropios: true,
   });
@@ -179,12 +201,19 @@ export const GET = withAuth(async (session, request: Request) => {
     nextCursor,
     total,
     totalGeneral,
-    orders: orders.map(({ order, contactName, pagadoMinor }) => ({
-      ...order, contactName,
-      cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),
-      lines: resumen.get(order.id)?.lines ?? [],
-      lineCount: resumen.get(order.id)?.lineCount ?? 0,
-    })),
+    orders: orders.map(({ order, contactName, pagadoMinor }) => {
+      const datos = datosDevolucion?.get(order.id);
+      return {
+        ...order, contactName,
+        cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),
+        lines: resumen.get(order.id)?.lines ?? [],
+        lineCount: resumen.get(order.id)?.lineCount ?? 0,
+        ...(datos ? {
+          devolucion: datos.resumen,
+          ...(datos.refunds !== undefined ? { refunds: datos.refunds } : {}),
+        } : {}),
+      };
+    }),
   });
 });
 

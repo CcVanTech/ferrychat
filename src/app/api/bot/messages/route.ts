@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import {
   cuerpoRespuesta,
   MENSAJE_SUPERADO,
@@ -29,6 +29,8 @@ export const dynamic = "force-dynamic";
  * (075: solo si el cerebro mandó `dispatchId` y `dropIfSuperseded`).
  */
 export async function POST(req: Request) {
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return moduleDenied;
   const denied = requireBotKey(req);
   if (denied) return denied;
 

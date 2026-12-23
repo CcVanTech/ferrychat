@@ -1,4 +1,5 @@
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { asc } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -12,6 +13,8 @@ import { renderKb } from "@/server/ai/prompts";
 const WARN_CHARS = 24_000;
 
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const db = getDb();
   const entries = await db
     .select()

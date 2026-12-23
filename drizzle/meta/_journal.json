@@ -330,6 +330,20 @@
       "when": 1798043026603,
       "tag": "0046_permisos_por_perfiles",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798054063680,
+      "tag": "0047_agente_ia_modulo",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798056229719,
+      "tag": "0048_next_gabe_jones",
+      "breakpoints": true
     }
   ]
 }

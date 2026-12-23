@@ -15,7 +15,7 @@ import { avisoIaDe } from "@/server/ai/aviso";
 import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
 import { AvisoModoPrueba } from "@/components/avisos/modo-prueba";
 import { isMockEnabled } from "@/lib/env";
-import { agenteEncendido } from "@/server/agent/estado";
+import { politicaModuloAgente } from "@/server/agent/estado";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
 import { businessTimezone } from "@/server/analytics/period";
 import { ZonaNegocioProvider } from "@/components/zona-negocio";
@@ -29,19 +29,19 @@ export async function AppLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
-  const [branding, zonaNegocio, agente] = await Promise.all([
+  const [branding, zonaNegocio, moduloAgente] = await Promise.all([
     getBranding(session.organizationId),
     businessTimezone(session.organizationId),
-    agenteEncendido(session.organizationId),
+    politicaModuloAgente(session.organizationId),
   ]);
+  const agente = moduloAgente.estado === "activado";
   const mockActivo = isMockEnabled();
   const authSession = await leerSesion(await headers());
   // 062 — Para el botón de sol y luna: salta a la pareja del tema actual.
   const { apariencia } = await aparienciaActual(session.organizationId);
-  // El agente encendido y sin con qué pensar se ve desde fuera igual que un
-  // bot roto. Se resuelve en el servidor y en el layout para que se vea desde
-  // CUALQUIER pantalla, no solo desde el panel de un contacto (#85).
-  const aviso = await avisoIaDe(session.organizationId);
+  // Con el módulo de agente de IA no activado no se consulta el proveedor ni
+  // se pinta ninguna franja que hable del agente (2.2).
+  const aviso = agente ? await avisoIaDe(session.organizationId) : null;
   // 077 — Qué ve esta persona de «Esperando» (cintillo, aviso, sonido) se
   // resuelve aquí para que el primer pintado ya lo sepa. Vive en su cookie,
   // como la apariencia; sin ella, lo de siempre: cintillo y aviso con sonido.

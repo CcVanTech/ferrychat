@@ -84,6 +84,7 @@ export function ContactPanel({
   conversation,
   refreshKey = 0,
   pedidos = false,
+  agenteIa = false,
   panelAbierto,
   onAbrirPanel,
   onPatchConversation,
@@ -91,6 +92,8 @@ export function ContactPanel({
   onClose,
 }: {
   conversation: ConversationDto;
+  /** 2.2 — Módulo de agente de IA activado. Con false no hay tarjetas ni acciones de IA. */
+  agenteIa?: boolean;
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
   pedidos?: boolean;
@@ -199,13 +202,15 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   const sinAgente = brain !== null && !externalActive;
 
   // Aparte del resto: consultar el /health del cerebro externo puede tardar
-  // hasta 2 s, y eso no debe demorar la etapa ni la ficha.
+  // hasta 2 s, y eso no debe demorar la etapa ni la ficha. Sin módulo de IA
+  // activado no se llama a ninguna API del agente.
   const loadBrain = useCallback(async () => {
+    if (!agenteIa) return;
     const b = await fetch("/api/agent/brain-status")
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (b) setBrain(b);
-  }, []);
+  }, [agenteIa]);
 
   // Carga inicial (incluye notas): se re-ejecuta al cambiar de contacto.
   const refetch = useCallback(async () => {
@@ -360,7 +365,11 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </div>
           </div>
 
-          {conversation.handoffAt && (
+          {/* 2.2 · A — En modo manual no queda ninguna etiqueta de traspaso
+              por `handoffAt`: las dos tarjetas de IA y su rastro desaparecen;
+              la espera real del cliente se ve en la lista y «Esperando». */}
+
+          {agenteIa && conversation.handoffAt && (
             <div className="mt-3 rounded-md border border-warning-soft bg-warning-tint p-3">
               <p className="flex items-center gap-1.5 text-[13px] font-medium text-warning-text">
                 <UserRound className="h-4 w-4" strokeWidth={1.7} /> Atención humana
@@ -380,6 +389,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </div>
           )}
 
+          {agenteIa && (
           <div className="mt-3 rounded-md border bg-subtle px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -507,6 +517,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
               </p>
             ) : null}
           </div>
+          )}
 
           {anuncio && (
             <div className="mt-3">
@@ -757,6 +768,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
       {confirmingDelete && onDeleteConversation && (
         <DeleteConversationDialog
           contactName={conversation.contact.name}
+          agenteIa={agenteIa}
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={onDeleteConversation}
         />

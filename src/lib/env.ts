@@ -91,6 +91,13 @@ export const envSchema = z.object({
   AGENDA: z.string().optional(),
   // 080 — Pedidos e inventario no se exponen salvo habilitación explícita.
   PEDIDOS: z.string().optional(),
+  // 2.2 (C04/P4) — Módulo de agente de IA. `off` lo veta siempre; `on` lo
+  // habilita y deja pasar a la habilitación comercial local por organización
+  // (CLI del operador) y la activación del responsable en Ajustes. Ausente:
+  // modo de actualización; conserva las instalaciones que ya lo tenían activo
+  // (`agent_profile.enabled = true` al migrar) y no expone el módulo a nadie
+  // más. Cualquier valor desconocido se trata como `off`.
+  AGENTE_IA: z.string().optional(),
   // 016: atribucion de anuncios y reporte a la Conversions API de Meta.
   // Apagada por defecto: sin ella no se captura de que anuncio vino una
   // conversacion, no se le reporta nada a Meta y la superficie da 404.

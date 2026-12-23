@@ -23,8 +23,15 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 vi.mock("@/server/bot/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/bot/auth")>();
-  return { ...actual, resolveInstanceOrg: async () => "org_1" };
+  return {
+    ...actual,
+    resolveInstanceOrg: async () => "org_1",
+    requireBotModule: async () => null,
+  };
 });
+vi.mock("@/server/agent/estado", () => ({
+  politicaModuloAgente: async () => ({ estado: "activado" }),
+}));
 
 /** Perfil del agente + knowledge base vía la API de servicio `/api/bot/*`. */
 

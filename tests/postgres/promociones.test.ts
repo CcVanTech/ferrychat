@@ -265,7 +265,7 @@ describe("094 — elegibilidad, alcance dinámico y administración", () => {
     vi.stubEnv("PEDIDOS", "");
     expect((await crearPromoRuta(req("promos", "POST", datosPromo({ code: "APAGADO" })))).status).toBe(404);
     expect((await listarPromosRuta()).status).toBe(404);
-    expect((await inventarioRuta()).status).toBe(404);
+    expect((await inventarioRuta(new Request("http://localhost/api/inventory"))).status).toBe(404);
     expect((await aplicar(pedido, "OBRA10")).status).toBe(404);
     expect((await confirmar(pedido, "token")).status).toBe(404);
     vi.stubEnv("PEDIDOS", "on");
@@ -688,7 +688,7 @@ describe("094 — columna Promo en Inventario", () => {
     expect((await confirmar(pAgotado, tAgotado)).status).toBe(200);
 
     sesion("member");
-    const r = await inventarioRuta();
+    const r = await inventarioRuta(new Request("http://localhost/api/inventory"));
     expect(r.status).toBe(200);
     const data = await r.json() as { items: Array<{ id: string; promoCodes: string[] }> };
     const fila = data.items.find((i) => i.id === item)!;
@@ -699,10 +699,10 @@ describe("094 — columna Promo en Inventario", () => {
     const p1 = await borrador([{ inventoryItemId: item, quantity: 1 }]);
     const t1 = await tokenDePreviewAplicada(p1, "ALFA");
     expect((await confirmar(p1, t1)).status).toBe(200);
-    const trasUso = await (await inventarioRuta()).json() as { items: Array<{ id: string; promoCodes: string[] }> };
+    const trasUso = await (await inventarioRuta(new Request("http://localhost/api/inventory"))).json() as { items: Array<{ id: string; promoCodes: string[] }> };
     expect(trasUso.items.find((i) => i.id === item)!.promoCodes).toEqual(["ZETA"]);
     expect((await cambiarEstado(p1, { status: "cancelado" })).status).toBe(200);
-    const trasCancelar = await (await inventarioRuta()).json() as { items: Array<{ id: string; promoCodes: string[] }> };
+    const trasCancelar = await (await inventarioRuta(new Request("http://localhost/api/inventory"))).json() as { items: Array<{ id: string; promoCodes: string[] }> };
     expect(trasCancelar.items.find((i) => i.id === item)!.promoCodes).toEqual(["ALFA", "ZETA"]);
     // El artículo con código no tiene ningún canje ni modificación por aparecer en la columna.
     expect((await detalle(p1)).order.status).toBe("cancelado");

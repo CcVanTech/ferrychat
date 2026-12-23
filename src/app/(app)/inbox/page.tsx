@@ -4,6 +4,7 @@ import { getSessionOrNull } from "@/lib/auth/session";
 import { CHANNEL_ORDER } from "@/lib/channels";
 import { enabledChannels } from "@/server/channels/enabled";
 import { pedidosEnabled } from "@/server/orders/flag";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,16 @@ export default async function InboxPage() {
   // 026 — Eliminar una conversación es de quien administra el negocio. El
   // servidor lo exige en la ruta; esto solo decide si la opción se enseña.
   const session = await getSessionOrNull();
+  // 2.2 — La Bandeja manual con el módulo de agente de IA no activado no
+  // pinta tarjetas ni acciones de IA; los indicadores humanos siguen.
+  const agenteIa = session ? await moduloAgenteActivado(session.organizationId) : false;
 
-  return <InboxClient channels={channels} canDelete={canConfigure(session?.role)} pedidos={pedidosEnabled()} />;
+  return (
+    <InboxClient
+      channels={channels}
+      canDelete={canConfigure(session?.role)}
+      pedidos={pedidosEnabled()}
+      agenteIa={agenteIa}
+    />
+  );
 }

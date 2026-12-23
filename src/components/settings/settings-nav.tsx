@@ -25,6 +25,8 @@ export function SettingsNav({
   pagos = false,
   envios = false,
   role = null,
+  agente = false,
+  activarAgente = false,
 }: {
   agenda?: boolean;
   atribucion?: boolean;
@@ -35,9 +37,13 @@ export function SettingsNav({
   pagos?: boolean;
   envios?: boolean;
   role?: string | null;
+  /** 2.2 — Módulo de agente de IA activado para esta organización. */
+  agente?: boolean;
+  /** 2.2 — Habilitado sin activar y quien mira es el responsable. */
+  activarAgente?: boolean;
 }) {
   const pathname = usePathname();
-  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, api, pagos, envios, role });
+  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, api, pagos, envios, role, agente, activarAgente });
   return (
     <nav
       aria-label="Ajustes"

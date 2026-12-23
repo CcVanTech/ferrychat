@@ -26,6 +26,7 @@
     "db:migrate": "drizzle-kit migrate",
     "seed": "node scripts/run-ts.mjs scripts/seed/demo.ts",
     "db:reset": "node scripts/reset-instancia.mjs --yes",
+    "agente:ia": "node scripts/run-ts.mjs scripts/agente-ia.ts",
     "init-env": "node scripts/run-ts.mjs scripts/init-env.ts",
     "doctor": "node scripts/run-ts.mjs scripts/doctor.ts",
     "rebrand": "node scripts/rebrand.mjs",

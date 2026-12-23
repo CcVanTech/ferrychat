@@ -77,6 +77,8 @@ const prefixes = {
   // 086 — direcciones de contacto y abonos de pedido
   contactAddress: "cad",
   orderPayment: "pay",
+  // 109 — devoluciones manuales de un pedido
+  orderRefund: "rfd",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

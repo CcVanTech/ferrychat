@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { admiteCobro, ESTADOS_CON_COBRO, TOLERANCIA_RELOJ_MS, puedeAnularAbono, resumenDeCobro, type AbonoDto, type registrarAbonoSchema } from "@/lib/cobro";
+import { puedeAnularAbonoConDevoluciones } from "@/lib/devoluciones";
 import { pagosSchema, type AjustesDePagos } from "@/lib/negocio-ajustes";
 import { folioPedido } from "@/lib/eventos-hilo";
 
@@ -118,6 +119,12 @@ function bloquearPedido(tx: Transaccion, { organizationId, orderId }: Accion) {
     .where(scoped(pedido.organizationId, organizationId, eq(pedido.id, orderId))).for("no key update");
 }
 
+async function existeTablaDevoluciones(tx: Transaccion): Promise<boolean> {
+  const filas = await tx.execute(sql`select to_regclass('public.order_refund') is not null as existe`);
+  const fila = (filas as unknown as Array<{ existe?: boolean | string }>)[0];
+  return fila?.existe === true || fila?.existe === "t";
+}
+
 async function registrarEvento(tx: Transaccion, input: Accion, kind: "abono_registrado" | "abono_anulado") {
   await tx.insert(schema.orderChangeEvent).values({
     id: newId("orderChangeEvent"), organizationId: input.organizationId, orderId: input.orderId,
@@ -169,9 +176,26 @@ export async function anularAbono(input: Accion & { paymentId: string; reason: s
   return getDb().transaction(async (tx) => {
     if (!(await bloquearPedido(tx, input)).length) return { ok: false, reason: "not_found" } as const;
     const filtro = scoped(pago.organizationId, organizationId, eq(pago.orderId, orderId), eq(pago.id, paymentId));
-    const [actual] = await tx.select({ voidedAt: pago.voidedAt }).from(pago).where(filtro);
+    const [actual] = await tx.select({ voidedAt: pago.voidedAt, amountMinor: pago.amountMinor }).from(pago).where(filtro);
     if (!actual) return { ok: false, reason: "not_found" } as const;
     if (actual.voidedAt) return { ok: false, reason: "abono_anulado" } as const;
+    // 109 — una devolución activa no puede quedar por encima de los abonos activos restantes.
+    // Si la migración 0048 aún no está aplicada (demo con BD anterior), se omite la guarda.
+    if (await existeTablaDevoluciones(tx)) {
+      const abonado = await totalAbonado(tx, organizationId, orderId);
+      const [devuelto] = await tx.select({ total: sql`coalesce(sum(${schema.orderRefund.amountMinor}), 0)`.mapWith(Number) })
+        .from(schema.orderRefund).where(scoped(
+          schema.orderRefund.organizationId, organizationId,
+          eq(schema.orderRefund.orderId, orderId),
+          isNull(schema.orderRefund.voidedAt),
+        ));
+      const guarda = puedeAnularAbonoConDevoluciones({
+        abonos: [{ amountMinor: abonado }],
+        abonoAmountMinor: actual.amountMinor,
+        devoluciones: [{ amountMinor: devuelto?.total ?? 0 }],
+      });
+      if (!guarda.ok) return { ok: false, reason: guarda.reason } as const;
+    }
     const [anulado] = await tx.update(pago).set({
       voidedAt: sql`clock_timestamp()`, voidedByUserId: actorUserId, voidReason: reason,
     }).where(and(filtro, isNull(pago.voidedAt))).returning();

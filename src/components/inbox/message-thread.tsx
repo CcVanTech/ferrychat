@@ -349,14 +349,14 @@ function GestosBurbuja({
  * 054 — Un evento en el hilo (cambio de etapa, traspaso a una persona): una
  * línea discreta y centrada, no una burbuja. No se responde ni se reenvía.
  */
-function EventoHilo({ evento }: { evento: EventoHiloDto }) {
+function EventoHilo({ evento, agenteIa = false }: { evento: EventoHiloDto; agenteIa?: boolean }) {
   const zona = useZonaNegocio();
   const Icono =
     evento.tipo === "etapa"
       ? ArrowRightLeft
       : evento.tipo === "pedido"
         ? Package
-        : evento.tipo === "vuelta"
+        : evento.tipo === "vuelta" && agenteIa
           ? Bot
           : UserRoundCheck;
   return (
@@ -392,9 +392,12 @@ export function MessageThread({
   reaccionBloqueada = null,
   onAskPlainText,
   irA = null,
+  agenteIa = false,
 }: {
   /** 079 — Mensaje al que saltar (buscador de la Bandeja). `nonce` distingue dos saltos al mismo. */
   irA?: { messageId: string; nonce: number } | null;
+  /** 2.2 — Módulo de agente de IA activado: solo entonces se pinta la marca «IA». */
+  agenteIa?: boolean;
   messages: MessageDto[];
   /**
    * 074 — Escribe en la caja «¿Me lo puedes mandar en texto?» (sin enviarlo).
@@ -572,7 +575,7 @@ export function MessageThread({
           x.clase === "nota" ? (
             <NotaInterna key={`n-${x.id}`} nota={x} onBorrar={onBorrarNota} />
           ) : (
-            <EventoHilo key={`e-${x.id}`} evento={x} />
+            <EventoHilo key={`e-${x.id}`} evento={x} agenteIa={agenteIa} />
           );
         return (
           <>
@@ -680,7 +683,7 @@ export function MessageThread({
                   </span>
                 )}
                 <span className="float-right ml-2 mt-1 flex items-center gap-1">
-                  {m.aiGenerated && (
+                  {m.aiGenerated && agenteIa && (
                     <span
                       className="inline-flex items-center gap-0.5 text-[10px] font-medium text-brand-ink"
                       title="Respuesta generada por IA"
