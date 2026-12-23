@@ -52,7 +52,7 @@ describe("tarjetas de lista: quién usa la clase", () => {
 });
 
 describe("tarjetas de lista: el contrato no mueve nada", () => {
-  // Hover, selección y foco cambian color y sombra; el grosor y las medidas no.
+  // Hover, selección y foco cambian la pintura, no las medidas de la tarjeta.
   const bloques = [...css.matchAll(/\.tarjeta-lista[^{]*\{([^}]*)\}/g)].map((m) => m[1]!);
 
   it("ninguna regla cambia el grosor del borde ni el tamaño", () => {
@@ -73,5 +73,14 @@ describe("tarjetas de lista: el contrato no mueve nada", () => {
   it("el hover solo aplica con puntero y el movimiento respeta reduced-motion", () => {
     expect(css).toMatch(/@media \(hover: hover\)\s*\{\s*\.tarjeta-lista:hover/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.tarjeta-lista\s*\{\s*transition: none/);
+  });
+
+  it("el foco de la tarjeta o un control interno usa dos tonos del tema sin borrar la sombra del estado", () => {
+    const foco = css.match(/\.tarjeta-lista:focus-visible,\s*\.tarjeta-lista:has\(:focus-visible\)\s*\{([^}]+)\}/)?.[1];
+    expect(foco).toMatch(/outline:\s*2px solid var\(--text\);/);
+    expect(foco).toMatch(/outline-offset:\s*2px;/);
+    expect(foco).toMatch(/box-shadow:\s*0 0 0 2px var\(--bg\), var\(--sombra-estado-lista, 0 0 transparent\);/);
+    expect(css).toMatch(/\.tarjeta-lista\s*\{[^}]+box-shadow:\s*var\(--sombra-estado-lista, none\);/);
+    expect(css).toMatch(/\.tarjeta-lista\[data-seleccionada\]:hover\s*\{\s*--sombra-estado-lista:\s*inset 0 0 0 1px var\(--accent\), var\(--shadow-sm\);/);
   });
 });

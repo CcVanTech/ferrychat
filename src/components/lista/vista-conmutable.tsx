@@ -244,7 +244,12 @@ export function VistaConmutable<T>({
           {barra({ conmutador: <ConmutadorVista opciones={opciones} valor={vista} onCambio={cambiar} />, controles })}
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* Cuatro píxeles de pintura para el foco fuera de la tarjeta. El
+          margen negativo mantiene alineados los elementos con la barra. */}
+      <div className={cn(
+        "min-h-0 flex-1 overflow-auto",
+        interactivo && vista !== "tabla" && items.length > 0 && "-mx-1 px-1 pt-1 scroll-p-1"
+      )}>
         {items.length === 0 ? (
           <div className="rounded-xl border bg-card">{vacio}</div>
         ) : vista === "tabla" ? (

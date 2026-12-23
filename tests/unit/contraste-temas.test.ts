@@ -6,6 +6,7 @@ import {
   resolveAccentSet,
   resolveNavAccentSet,
 } from "@/lib/branding";
+import { TEMAS, temaPropio } from "@/lib/temas";
 
 /**
  * R8 — Pisos de contraste de los dos temas, medidos sobre los tokens REALES de
@@ -24,7 +25,7 @@ type Vars = Record<string, string>;
 function luminancia(hex: string): number {
   const ch = [1, 3, 5]
     .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
 }
 
@@ -120,6 +121,26 @@ describe("tarjetas de lista: el borde en reposo se ve sin esperar al cursor", ()
   it("la burbuja redeclara su propio --border-card (no hereda el del tema claro)", () => {
     const burbuja = css.slice(css.indexOf(".burbuja-in {"), css.indexOf("}", css.indexOf(".burbuja-in {")));
     expect(burbuja).toMatch(/--border-card:\s*var\(--bubble-in-line\)/);
+  });
+});
+
+describe("tarjetas de lista: contraste del foco", () => {
+  it("la tinta del anillo contrasta con su separador y el fondo del listado en cada tema", () => {
+    for (const [id, tema] of Object.entries(TEMAS)) {
+      const vars = { ...(tema.modo === "dark" ? oscuro : claro), ...tema.tokens };
+      expect(contraste(hex(vars, "--text"), hex(vars, "--bg")), id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each([
+    ["#969696", "#000000", "#ffee88"],
+    ["#595959", "#ffffff", "#0d5bff"],
+  ])("un fondo propio %s con texto %s rechaza el anillo de marca %s como garantía", (fondo, texto, marca) => {
+    const tema = temaPropio({ fondo, texto, marco: fondo });
+    if (!tema.ok) throw new Error(tema.error);
+    const acento = resolveAccentSet(marca, tema.modo);
+    expect(contraste(acento.accent, fondo)).toBeLessThan(3);
+    piso(tema.tokens, "--text", "--bg", 3);
   });
 });
 

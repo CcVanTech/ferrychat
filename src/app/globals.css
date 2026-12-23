@@ -504,33 +504,34 @@
    *  - Hover (solo con puntero): borde de marca y sombra suave.
    *  - Seleccionada (`data-seleccionada`): borde de marca, tinte de marca y un anillo interior de 1 px. Es más intensa
    *    que el hover: el tinte y el anillo no aparecen al pasar el cursor.
-   *  - Foco con teclado (la tarjeta o algo dentro): el anillo de foco de siempre.
-   * En reposo no hay sombra (`none`). El foco va en `outline`, que no compite con la sombra del hover ni con el
-   * anillo interior de la selección.
+   *  - Foco con teclado (la tarjeta o algo dentro): 2 px de tinta separados por 2 px del fondo del tema.
+   * Ese separador mantiene el contraste incluso si el borde o el tinte de marca se parecen al anillo.
+   * En reposo no hay sombra (`none`); con foco se conserva la sombra propia del estado.
    */
   .tarjeta-lista {
     border-color: var(--border-card);
-    box-shadow: none;
+    box-shadow: var(--sombra-estado-lista, none);
     transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
   }
   @media (hover: hover) {
     .tarjeta-lista:hover {
       border-color: var(--accent);
-      box-shadow: var(--shadow-sm);
+      --sombra-estado-lista: var(--shadow-sm);
     }
     .tarjeta-lista[data-seleccionada]:hover {
-      box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-sm);
+      --sombra-estado-lista: inset 0 0 0 1px var(--accent), var(--shadow-sm);
     }
   }
   .tarjeta-lista[data-seleccionada] {
     border-color: var(--accent);
     background-color: var(--accent-tint);
-    box-shadow: inset 0 0 0 1px var(--accent);
+    --sombra-estado-lista: inset 0 0 0 1px var(--accent);
   }
   .tarjeta-lista:focus-visible,
   .tarjeta-lista:has(:focus-visible) {
-    outline: 2px solid var(--accent-soft);
-    outline-offset: 0;
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--bg), var(--sombra-estado-lista, 0 0 transparent);
   }
   @media (prefers-reduced-motion: reduce) {
     .tarjeta-lista { transition: none; }
