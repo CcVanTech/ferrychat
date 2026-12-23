@@ -505,31 +505,32 @@
    *  - Seleccionada (`data-seleccionada`): borde de marca, tinte de marca y un anillo interior de 1 px. Es más intensa
    *    que el hover: el tinte y el anillo no aparecen al pasar el cursor.
    *  - Foco con teclado (la tarjeta o algo dentro): el anillo de foco de siempre.
-   * Las sombras van por capas (variables) para que el foco, el hover y la selección convivan sin pisarse.
+   * En reposo no hay sombra (`none`). El foco va en `outline`, que no compite con la sombra del hover ni con el
+   * anillo interior de la selección.
    */
   .tarjeta-lista {
-    --tl-marca: 0 0 #0000;
-    --tl-sombra: 0 0 #0000;
-    --tl-foco: 0 0 #0000;
     border-color: var(--border-card);
-    box-shadow: var(--tl-marca), var(--tl-sombra), var(--tl-foco);
+    box-shadow: none;
     transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
   }
   @media (hover: hover) {
     .tarjeta-lista:hover {
-      --tl-sombra: var(--shadow-sm);
       border-color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+    .tarjeta-lista[data-seleccionada]:hover {
+      box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-sm);
     }
   }
   .tarjeta-lista[data-seleccionada] {
     border-color: var(--accent);
     background-color: var(--accent-tint);
-    --tl-marca: inset 0 0 0 1px var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .tarjeta-lista:focus-visible,
   .tarjeta-lista:has(:focus-visible) {
-    outline: none;
-    --tl-foco: 0 0 0 2px var(--accent-soft);
+    outline: 2px solid var(--accent-soft);
+    outline-offset: 0;
   }
   @media (prefers-reduced-motion: reduce) {
     .tarjeta-lista { transition: none; }

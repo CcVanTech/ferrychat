@@ -62,10 +62,11 @@ describe("tarjetas de lista: el contrato no mueve nada", () => {
   });
 
   it("la selección tiene un anillo interior y tinte que el hover no tiene", () => {
-    const seleccionada = css.slice(css.indexOf(".tarjeta-lista[data-seleccionada]"));
+    const seleccionada = css.slice(css.indexOf(".tarjeta-lista[data-seleccionada] {"));
     expect(seleccionada.slice(0, 300)).toMatch(/background-color:\s*var\(--accent-tint\)/);
     expect(seleccionada.slice(0, 300)).toMatch(/inset 0 0 0 1px var\(--accent\)/);
-    const hover = css.slice(css.indexOf(".tarjeta-lista:hover"), css.indexOf(".tarjeta-lista:hover") + 200);
+    const inicio = css.indexOf(".tarjeta-lista:hover {");
+    const hover = css.slice(inicio, css.indexOf("}", inicio) + 1);
     expect(hover).not.toMatch(/accent-tint|inset/);
   });
 
