@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { BarraListado, type OpcionFiltro } from "@/components/lista/barra-listado";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
@@ -11,9 +11,9 @@ import type { FiltroFecha } from "@/lib/filtro-fechas";
 /**
  * Barra de Pedidos. Su forma la decide el ANCHO DEL CONTENIDO (container query `barra-pedidos`
  * de `globals.css`), no el de la ventana:
- *  - ≥ 1100 px: buscador, filtros, «Con saldo» y contador en una fila.
- *  - Por debajo: buscador a todo el ancho + «Filtros (n)» a 12 px a su derecha, que abre los filtros;
- *    debajo, «Con saldo» como botón-chip, «Limpiar» (solo con filtros activos) y el contador.
+ *  - ≥ 1100 px: una fila: buscador, filtros, «Con saldo» y contador, y el conmutador de vista al extremo derecho.
+ *  - Por debajo: fila 1, buscador a todo el ancho + «Filtros (n)» a su derecha (abre los filtros); fila 2,
+ *    «Con saldo» y «Limpiar» (solo con filtros activos) a la izquierda y, a la derecha, el contador y el conmutador.
  */
 
 /** Cuántos filtros distintos del valor por defecto hay (sin contar «Con saldo», que se ve aparte). */
@@ -42,7 +42,7 @@ function EnlaceLimpiar({ onLimpiar }: { onLimpiar: () => void }) {
 
 export function BarraPedidos({
   texto, onTexto, placeholder = "Buscar por ID o cliente", filtros, filtro, onFiltro, filtrosEntrega, filtroEntrega, onFiltroEntrega,
-  fecha, onFecha, conSaldo, onConSaldo, visibles, total, hayFiltros, onLimpiar, nFiltros = 0, buscadorLibre = false,
+  fecha, onFecha, conSaldo, onConSaldo, visibles, total, hayFiltros, onLimpiar, nFiltros = 0, buscadorLibre = false, conmutador,
 }: {
   texto: string; onTexto: (t: string) => void;
   placeholder?: string;
@@ -58,6 +58,8 @@ export function BarraPedidos({
   nFiltros?: number;
   /** El buscador crece sin tope (flex 1 1 0, mínimo 240 px) en la fila ancha. */
   buscadorLibre?: boolean;
+  /** El conmutador de vista: extremo derecho de la fila ancha y derecha de la segunda fila en la estrecha. */
+  conmutador?: ReactNode;
 }) {
   const conFiltros = Boolean(filtros && onFiltro && filtrosEntrega && onFiltroEntrega && fecha && onFecha);
   const [abierto, setAbierto] = useState(false);
@@ -118,17 +120,14 @@ export function BarraPedidos({
           </>
         )}
         botonFiltros={botonFiltros}
+        conmutador={conmutador}
+        filaEstrecha={(
+          <>
+            <ChipConSaldo activo={conSaldo} onAlternar={onConSaldo} />
+            {hayFiltros && <EnlaceLimpiar onLimpiar={onLimpiar} />}
+          </>
+        )}
       />
-      {/* Estrecho: «Con saldo» como botón-chip, «Limpiar» solo con filtros activos y el contador. */}
-      <div className="bp-solo-estrecha mt-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <div className="flex flex-wrap items-center gap-x-2">
-          <ChipConSaldo activo={conSaldo} onAlternar={onConSaldo} />
-          {hayFiltros && <EnlaceLimpiar onLimpiar={onLimpiar} />}
-        </div>
-        <p role="status" aria-live="polite" className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
-          {visibles} de {total}
-        </p>
-      </div>
       {conFiltros && abierto && (
         <div id={idPanel} role="dialog" aria-label="Filtros"
           className="bp-solo-estrecha absolute right-0 top-[46px] z-30 w-[min(360px,100%)] flex-col gap-2.5 rounded-2xl border bg-popover p-3 shadow-lg">

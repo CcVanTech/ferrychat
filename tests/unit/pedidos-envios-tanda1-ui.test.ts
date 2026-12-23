@@ -57,7 +57,8 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
 
   it("en móvil, con 0 seleccionados los botones no ocupan fila (sin hueco); en escritorio se reserva su espacio", () => {
     expect(tab).toContain('n === 0 ? "hidden md:flex md:invisible md:opacity-0" : "flex basis-full"');
-    expect(tab).toContain('className="order-2 ml-auto md:order-3 md:ml-0"');
+    // El conmutador ya no está en esta fila: sube a la barra de filtros.
+    expect(tab).not.toContain('className="order-2 ml-auto md:order-3 md:ml-0"');
   });
 
   it("«Imprimir» y «Más acciones» se ocultan sin selección reservando su espacio, y se anuncia el cambio", () => {
@@ -153,5 +154,40 @@ describe("Envíos: vista recordada", () => {
   it("abre en tarjetas por defecto y admite la tabla", () => {
     expect(vistaPorDefecto("envios")).toBe("tarjetas");
     expect(vistaPermitida("tabla", true)).toBe("tabla");
+  });
+});
+
+/**
+ * Barra de listado estándar: sin fila superior ni pista «/ para buscar»; el conmutador vive dentro de la barra
+ * (una sola implementación, `BarraListado`) y el atajo «/» sigue enfocando el buscador.
+ */
+describe("Barra de listado: conmutador en la barra y atajo «/» sin pista", () => {
+  const lista = fuente("src/components/lista/vista-conmutable.tsx");
+  const barra = fuente("src/components/lista/barra-listado.tsx");
+  const atajos = fuente("src/lib/atajos.ts");
+
+  it("no hay pista «para buscar» ni fila superior con borde en ningún listado", () => {
+    for (const ruta of [
+      "src/components/lista/vista-conmutable.tsx", "src/components/lista/barra-listado.tsx",
+      "src/components/orders/barra-pedidos.tsx", "src/components/orders/envios-tab.tsx",
+      "src/components/inventory/inventory-client.tsx", "src/components/inventory/movimientos.tsx",
+    ]) expect(fuente(ruta)).not.toMatch(/para buscar/);
+    expect(lista).not.toContain("justify-between gap-2 border-b bg-background pb-2");
+  });
+
+  it("el conmutador llega a la barra como slot y se pinta una sola vez", () => {
+    expect(lista.match(/<ConmutadorVista/g)).toHaveLength(1);
+    expect(lista).toContain("barra({ conmutador:");
+    expect(barra).toContain("{conmutador &&");
+    expect(fuente("src/components/orders/barra-pedidos.tsx")).toContain("conmutador={conmutador}");
+    expect(fuente("src/components/orders/envios-tab.tsx")).toMatch(/conmutador=\{<ConmutadorVista etiqueta="Vista de envíos"/);
+  });
+
+  it("«/» enfoca el buscador (salvo escribiendo en un campo) y la hoja del «?» lo enseña", () => {
+    expect(barra).toContain('e.key !== "/"');
+    expect(barra).toContain("esEditable(e.target)");
+    expect(barra).toContain("inputRef.current?.focus()");
+    expect(atajos).toContain('que: "Buscar en la lista", donde: "Listados"');
+    expect(fuente("src/components/atajos-globales.tsx")).toContain('"Listados"');
   });
 });

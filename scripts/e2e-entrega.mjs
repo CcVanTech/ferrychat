@@ -482,8 +482,9 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
   await selEstado.selectOption("cancelado");
   await esperarCuenta(0, total);
   await page.getByText("Sin resultados").waitFor({ timeout: 5000 });
-  const limpiar = page.getByRole("button", { name: "Limpiar filtros", exact: true });
-  ok("UI: el estado vacío ofrece «Limpiar filtros»", (await limpiar.count()) === 1);
+  // Con filtros activos el enlace de la barra también se llama «Limpiar filtros»: el del estado vacío es el último del DOM.
+  const limpiar = page.getByRole("button", { name: "Limpiar filtros", exact: true }).last();
+  ok("UI: el estado vacío ofrece «Limpiar filtros»", (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) >= 1);
   await limpiar.click();
   await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*${todos.length} de ${todos.length}\\s*$`) }).waitFor({ timeout: 10000 });
   ok("UI: «Limpiar filtros» limpia la búsqueda, el estado y el tipo de entrega",

@@ -343,8 +343,9 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
           onIr: irA,
           onReintentar: recargar,
         }}
-        barra={
+        barra={({ conmutador }) => (
           <BarraListado
+            conmutador={conmutador}
             placeholder="Buscar por artículo, motivo o pedido"
             valor={texto}
             onCambio={setTexto}
@@ -355,7 +356,7 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
             conteo={{ visibles: datos?.total ?? 0, total: totalGeneral ?? datos?.total ?? 0 }}
             fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
           />
-        }
+        )}
       />
     </div>
   );

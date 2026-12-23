@@ -568,13 +568,13 @@
  * una fila. Por debajo: buscador a todo el ancho (flex 1) + botón «Filtros (n)» a 12 px.
  */
 .barra-pedidos { container: barra-pedidos / inline-size; }
-.barra-pedidos .bl-cont-raiz { flex-wrap: nowrap; gap: 12px; }
+.barra-pedidos .bl-cont-raiz { flex-wrap: wrap; gap: 4px 12px; }
 .barra-pedidos .bl-cont-buscar { flex: 1 1 0; min-width: 0; }
 .barra-pedidos .bl-cont-controles { display: none; }
 .barra-pedidos .bp-solo-ancha { display: none; }
 .barra-pedidos .bp-solo-estrecha { display: flex; }
 @container barra-pedidos (min-width: 1100px) {
-  .barra-pedidos .bl-cont-raiz { flex-wrap: wrap; justify-content: space-between; gap: 0.625rem; }
+  .barra-pedidos .bl-cont-raiz { gap: 0.625rem; }
   .barra-pedidos .bl-cont-buscar { flex: 1 1 240px; max-width: 340px; }
   .barra-pedidos .bl-cont-buscar.bl-cont-libre { flex: 1 1 0; min-width: 240px; max-width: none; }
   .barra-pedidos .bl-cont-controles { display: flex; }

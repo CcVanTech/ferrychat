@@ -202,14 +202,16 @@ export function EnviosTab({ onAbrir, version }: {
               conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
               visibles={visibles.length} total={envios.length}
               hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
+              conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
             />
           </div>
         )}
         {envios.length > 0 && (
-          // Sin caja: una fila con la casilla a la izquierda (alineada con el borde de las tarjetas) y el conmutador a la derecha.
+          // Sin caja: una fila con la casilla a la izquierda (alineada con el borde de las tarjetas) y, al seleccionar, las acciones a la derecha.
+          // El conmutador de vista vive en la barra de arriba.
           <div role="group" aria-label="Acciones sobre los envíos elegidos" className="mt-2 min-h-11">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <label ref={casillaTodos} className="order-1 flex min-h-11 items-center gap-2.5 text-[15px] font-semibold">
+              <label ref={casillaTodos} className="flex min-h-11 items-center gap-2.5 text-[15px] font-semibold">
                 <CasillaSeleccion checked={todos} indeterminada={algunos} etiqueta="Seleccionar todos"
                   onChange={() => setSeleccion(todos ? new Set() : new Set(ids))} />
                 Seleccionar todos
@@ -218,11 +220,10 @@ export function EnviosTab({ onAbrir, version }: {
                 {textoSeleccionados(n)}
               </span>
               {/* «Imprimir» y «Más acciones» aparecen con la primera selección. En escritorio su espacio se reserva
-                  (visibility, no display) para que ni la casilla ni el conmutador se muevan. En móvil, con 0
-                  seleccionados no ocupan fila: así el conmutador no baja a una segunda línea vacía. Con selección,
-                  en móvil van en su propia fila debajo. */}
+                  (visibility, no display) para que la casilla no se mueva. En móvil, con 0
+                  seleccionados no ocupan fila; con selección, van en su propia fila debajo. */}
               <div ref={accionera}
-                className={cn("order-3 items-center justify-end gap-3 transition-[opacity,visibility] duration-200 motion-reduce:transition-none md:order-2 md:ml-auto md:basis-auto md:justify-start",
+                className={cn("items-center justify-end gap-3 transition-[opacity,visibility] duration-200 motion-reduce:transition-none md:ml-auto md:basis-auto md:justify-start",
                   n === 0 ? "hidden md:flex md:invisible md:opacity-0" : "flex basis-full")}>
                 <Button type="button" size="sm" disabled={n === 0} aria-label={etiquetaDeImpresion(n)} onClick={irAImprimir}
                   className="h-11 gap-2 rounded-full px-[18px] text-[14.7px] font-bold">
@@ -245,8 +246,6 @@ export function EnviosTab({ onAbrir, version }: {
                   <ChevronDown className={cn("h-4 w-4 transition-transform", masAbierto && n > 0 && "rotate-180")} aria-hidden />
                 </Button>
               </div>
-              <ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA}
-                valor={vista} onCambio={cambiarVista} className="order-2 ml-auto md:order-3 md:ml-0" />
             </div>
             {masAbierto && n > 0 && (
               <div ref={extras} id={idExtras}

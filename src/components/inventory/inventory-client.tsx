@@ -577,7 +577,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           vacio={vacio}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
           reinicio={`${JSON.stringify(filtros)}|${orden}`}
-          barra={
+          barra={({ conmutador, controles }) => (
             <>
               <BarraListado
                 placeholder="Buscar por SKU o producto"
@@ -591,7 +591,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                   </button>
                 )}
               />
-              <div role="group" aria-label="Filtros rápidos de stock" className="flex flex-wrap gap-2 pb-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-2 pb-2">
+              <div role="group" aria-label="Filtros rápidos de stock" className="flex flex-wrap gap-2">
                 {([["todos", "Todos"], ["bajo", `Bajo stock · ${conteos.disponibilidad.bajo}`],
                   ["agotado", `Agotados · ${conteos.disponibilidad.agotado}`]] as const).map(([estado, etiqueta]) => {
                   const marcado = estado === "todos" ? filtros.disponibilidad.length === 0
@@ -605,6 +606,12 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                     </Button>
                   );
                 })}
+              </div>
+              {/* Orden, panel y conmutador de vista: al final de esta fila, sin fila propia encima. */}
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                {controles}
+                {conmutador}
+              </div>
               </div>
               <BarraChips
                 chips={chips}
@@ -625,7 +632,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 />
               )}
             </>
-          }
+          )}
           fila={(i) => (
             <>
               <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} apariencia={i} tamano="sm" className={cn(!i.active && "opacity-60")} />

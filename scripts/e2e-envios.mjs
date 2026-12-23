@@ -1065,7 +1065,7 @@ try {
   await tabPedidos.getByRole("button", { name: "Con saldo", exact: true }).click();
   const vistas = tabPedidos.getByRole("radiogroup", { name: "Vista del listado" });
   assert.ok((await vistas.getByRole("radio").count()) >= 2, "la vista del listado es conmutable");
-  await vistas.getByRole("button").nth(1).click();
+  await vistas.getByRole("radio").nth(1).click();
   await tabPedidos.getByText(folio(a1)).first().waitFor();
   await page.getByRole("button", { name: "Nuevo pedido" }).first().waitFor();
   await tabPedidos.getByText(folio(a1)).first().click();

@@ -223,7 +223,7 @@ function AyudaAtajos({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const grupos = ["Cualquier pantalla", "Bandeja"] as const;
+  const grupos = ["Cualquier pantalla", "Bandeja", "Listados"] as const;
   return (
     <Velo onClose={onClose}>
       <div

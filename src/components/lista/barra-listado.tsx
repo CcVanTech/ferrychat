@@ -52,6 +52,8 @@ export function BarraListado({
   variante = "estandar",
   botonFiltros,
   buscadorLibre = false,
+  conmutador,
+  filaEstrecha,
 }: {
   placeholder: string;
   valor: string;
@@ -78,6 +80,13 @@ export function BarraListado({
   botonFiltros?: ReactNode;
   /** Solo con `variante="contenedor"`: el buscador crece sin tope (`flex: 1 1 0`, mínimo 240 px) en la fila ancha. */
   buscadorLibre?: boolean;
+  /**
+   * El conmutador de vista del listado. Una sola instancia: con `variante="contenedor"` va al extremo derecho
+   * de la fila ancha y, en la estrecha, a la derecha de la segunda fila; con `"estandar"`, al final de la fila.
+   */
+  conmutador?: ReactNode;
+  /** Solo con `variante="contenedor"`: segunda fila de la forma estrecha (p. ej. «Con saldo» y los chips activos), a la izquierda del conmutador. */
+  filaEstrecha?: ReactNode;
 }) {
   const contenedor = variante === "contenedor";
   const [texto, setTexto] = useState(valor);
@@ -116,7 +125,7 @@ export function BarraListado({
   }, []);
 
   return (
-    <div className={cn("flex items-center", contenedor ? "bl-cont-raiz" : "flex-wrap justify-between gap-2.5", className)}>
+    <div className={cn("flex items-center", contenedor ? "bl-cont-raiz" : "flex-wrap gap-2.5", className)}>
       <div className={cn("flex h-[38px] min-w-0 items-center rounded-md border border-input bg-background focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft",
         contenedor ? cn("bl-cont-buscar", buscadorLibre && "bl-cont-libre") : "flex-1 basis-[240px] sm:max-w-[340px]")}>
         <Search className="ml-2.5 h-[15px] w-[15px] shrink-0 text-text-3" aria-hidden />
@@ -187,6 +196,21 @@ export function BarraListado({
           </p>
         )}
       </div>
+      {contenedor && (
+        <>
+          {/* Forma estrecha: salto de fila, «Con saldo» y chips a la izquierda y el contador junto al conmutador. */}
+          <span aria-hidden className="bp-solo-estrecha h-0 basis-full" />
+          {filaEstrecha && (
+            <div className="bp-solo-estrecha min-w-0 flex-[1_1_0] flex-wrap items-center gap-x-2">{filaEstrecha}</div>
+          )}
+          {conteo && (
+            <p role="status" aria-live="polite" className="bp-solo-estrecha ml-auto whitespace-nowrap text-[12.5px] font-semibold tabular-nums text-text-3">
+              {conteo.visibles} de {conteo.total}
+            </p>
+          )}
+        </>
+      )}
+      {conmutador && <div className="ml-auto flex shrink-0 items-center gap-2">{conmutador}</div>}
     </div>
   );
 }

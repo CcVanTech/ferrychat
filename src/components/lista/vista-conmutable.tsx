@@ -39,7 +39,8 @@ import {
  * del contenedor, siempre visible.
  *
  * - Conmutador: `ConmutadorVista`, una píldora de 38 px solo con iconos (grupo de radios, área
- *   táctil de 44 px). La preferencia se guarda por pantalla.
+ *   táctil de 44 px). La preferencia se guarda por pantalla. No hay fila propia: va dentro de la barra
+ *   (`barra({ conmutador })`); `/` enfoca el buscador sin pista visible.
  * - Lista: el encabezado del día queda FUERA de las tarjetas y cada fila es
  *   una tarjeta-botón. Tabla: `scope="col"` y encabezado pegajoso.
  * - Cada pantalla aporta items, instante de agrupación, columnas y fila.
@@ -100,7 +101,7 @@ export function VistaConmutable<T>({
    * lo decide); la Tabla sigue ordenando por clic en sus columnas.
    */
   agrupar?: boolean;
-  /** Controles extra junto al conmutador de vista (p. ej. un engranaje de opciones). */
+  /** Controles extra que la barra coloca junto al conmutador de vista (p. ej. el orden o un engranaje de opciones). */
   controles?: ReactNode;
   /**
    * Contenido del encabezado de la columna «⋯» en la vista Tabla (p. ej. el
@@ -149,8 +150,11 @@ export function VistaConmutable<T>({
   onAbrir?: (id: string, disparador: HTMLElement) => void;
   /** Id de la columna cuyo contenido abre el detalle con un botón. */
   idColumna?: string;
-  /** Va entre el conmutador y el listado (la barra de búsqueda). */
-  barra?: ReactNode;
+  /**
+   * La barra de búsqueda, sobre el listado. Recibe el conmutador de vista (una sola instancia) y los `controles`
+   * extra para colocarlos donde encajen en su fila; el listado no pinta una fila aparte para ellos.
+   */
+  barra?: (slots: { conmutador: ReactNode; controles: ReactNode }) => ReactNode;
   /** Se pinta cuando `items` está vacío (sin resultados o sin datos). */
   vacio: ReactNode;
   /** Nombre accesible del listado. */
@@ -235,17 +239,11 @@ export function VistaConmutable<T>({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-background pb-2">
-        <p className="hidden items-center gap-1.5 text-xs text-text-3 sm:inline-flex">
-          <kbd className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">/</kbd>
-          para buscar
-        </p>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-        {controles}
-        <ConmutadorVista opciones={opciones} valor={vista} onCambio={cambiar} />
+      {barra && (
+        <div className="shrink-0 bg-background pb-2.5">
+          {barra({ conmutador: <ConmutadorVista opciones={opciones} valor={vista} onCambio={cambiar} />, controles })}
         </div>
-      </div>
-      {barra && <div className="shrink-0 bg-background pb-2.5 pt-2">{barra}</div>}
+      )}
       <div className="min-h-0 flex-1 overflow-auto">
         {items.length === 0 ? (
           <div className="rounded-xl border bg-card">{vacio}</div>

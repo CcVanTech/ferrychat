@@ -351,8 +351,9 @@ export function OrdersClient() {
           vacio={vacio}
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
           reinicio={`${texto}|${filtro}|${filtroEntrega}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}`}
-          barra={
+          barra={({ conmutador }) => (
             <BarraPedidos
+              conmutador={conmutador}
               texto={texto} onTexto={setTexto}
               filtros={FILTROS} filtro={filtro} onFiltro={setFiltro}
               filtrosEntrega={FILTROS_ENTREGA} filtroEntrega={filtroEntrega}
@@ -364,7 +365,7 @@ export function OrdersClient() {
               hayFiltros={Boolean(texto) || filtro !== FILTRO_TODOS || filtroEntrega !== FILTRO_ENTREGA_TODOS || fecha.tipo !== "todas" || conSaldo}
               onLimpiar={limpiarFiltros}
             />
-          }
+          )}
           claseFila="h-[72px] flex-nowrap gap-x-0 py-0"
           fila={(o) => <FilaPedido order={o} conSaldo={conSaldo} hoy={hoy} />}
         />
