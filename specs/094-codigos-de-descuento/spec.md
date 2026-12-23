@@ -1,7 +1,7 @@
 # 094 — Códigos de descuento en pedidos
 
 - **Rama**: `feat/094-codigos-de-descuento` · **Base de referencia**: `feat/issue-14-tanda-1` @ `75df5af`
-- **Fecha**: 2026-12-21 · **Estado**: borrador para revisión, previo al código
+- **Fecha**: 2026-12-21 · **Estado**: implementado en la rama `feat/issue-14-tanda-1`; reglas finales pendientes de las preguntas 6 y 7
 - **Entrada**: issue #14, códigos y columna Promo; PR #11 local @ `bd681ee` como referencia, no como implementación.
 - **Carril constitucional**: ciclo completo, porque promociones, canjes e histórico requieren persistencia nueva. Esta entrega cubre solo `specify`; no autoriza `plan`, `tasks` ni `implement`.
 

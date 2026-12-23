@@ -16,9 +16,9 @@ Reglas aplicables mientras se reciben respuestas de Christian. Revisar cada una 
 
 | Tema | Pregunta | Qué NO se implementa por ahora |
 |---|---|---|
-| Recordatorio de cobro | 9 | No se implementan avisos al vendedor ni al cliente cuando vence. |
-| Códigos de descuento y columna Promo | 6 y 7 | No se implementan códigos, su columna ni reglas de uso, vigencia o cálculo tributario. |
-| Familias/subfamilias y Organización | 15 | No se implementa la clasificación por familias/subfamilias ni la pantalla Organización. |
+| Avisos del recordatorio de cobro | 9 | El seguimiento interno de cobro YA existe (spec 095: fecha y nota). No se implementan avisos al vendedor ni al cliente cuando vence. |
+| Reglas finales de códigos de descuento | 6 y 7 | Los códigos y la columna Promo YA están en la rama (spec 094, implementada). Lo aplazado es confirmar reglas de uso, vigencia y cálculo tributario; pueden cambiar al responder. |
+| Clasificación única (familias vs categorías) | 15 | Familias recursivas, íconos y pantalla Organización YA están en la rama (specs 093 y 096). Lo aplazado es decidir si una clasificación reemplaza a la otra. |
 | Contadores «Por enviar»/«Entregados hoy» y Resultados nuevos | 15 | No se añaden contadores ni cambios de métricas de Resultados dependientes de la respuesta. |
 | Cédula/RUC y exportar contactos | 3, 10, 11 | No se añaden cédula/RUC ni exportación de contactos. |
 | Permisos del Miembro | 10 | No se amplían ni configuran permisos del Miembro. |
