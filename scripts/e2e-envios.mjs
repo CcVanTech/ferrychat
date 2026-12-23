@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import postgres from "postgres";
 import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
+import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
 
 const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const email = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
@@ -22,11 +23,6 @@ if (capturas) await mkdir(capturas, { recursive: true });
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 const folio = (x) => `PED-${x.slice(x.indexOf("_") + 1).toUpperCase()}`;
-const iso = (dias) => {
-  const d = new Date(); d.setDate(d.getDate() + dias);
-  const dos = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
-};
 const contarPaginas = (pdf) => (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
 const datosPrivados = /INTERNA-QA|cobrar al entregar|USD\s*23[.,]45/i;
 const avisoImpreso = "No se pudieron imprimir las etiquetas.";
@@ -307,8 +303,15 @@ try {
     if (confirmar) await api("POST", `/api/orders/${order.id}/confirm`, undefined, 200);
     return order.id;
   }
-  const manana = iso(1);
-  const pasado = iso(2);
+  const zona = await zonaNegocioDeContacto(sql, ana.contact.id);
+  const ahora = new Date();
+  const enDias = (dias) => {
+    const fecha = fechaCivilDelNegocio(ahora, zona, dias);
+    assert.ok(fecha, `fecha civil inválida para la zona ${zona}`);
+    return fecha;
+  };
+  const manana = enDias(1);
+  const pasado = enDias(2);
   const dirA = `Av. 9 de Octubre 123\nGuayaquil ${run}`;
   // Dos pedidos de Ana (varios por cliente) y uno de Beto, a domicilio; uno de retiro; un borrador a domicilio.
   const notaPrivada = "INTERNA-QA: revisión financiera; cobrar al entregar USD 23.45.";
@@ -321,7 +324,7 @@ try {
   const borrador = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Borrador ${run}` }, { confirmar: false });
   // Tres envíos de un día propio de esta corrida (dirección corta, larga y ausente) para medir una misma fila.
   // Un día propio de CADA corrida (no fijo): con una base reutilizada, corridas anteriores no cuentan en la fila.
-  const diaTrio = iso(30 + (Date.now() % 3000));
+  const diaTrio = enDias(30 + (Date.now() % 3000));
   const corta = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Km 2 ${run}`, deliveryDate: diaTrio });
   const larga = await crear(beto, { deliveryType: "domicilio", deliveryAddress: dirLargaTarjeta, deliveryDate: diaTrio });
   const sinDireccion = await crear(ana, { deliveryType: "domicilio", deliveryAddress: `Provisional ${run}`, deliveryDate: diaTrio });

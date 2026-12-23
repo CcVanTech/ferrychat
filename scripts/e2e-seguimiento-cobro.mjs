@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import postgres from "postgres";
 import { cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
+import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
 
 const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 // Misma dueña que cobro, entrega y envíos: un registro nuevo no es dueño si la
@@ -19,16 +21,7 @@ const pn = `PN-SEG-${run}`;
 const nombre = `Cliente Seguimiento ${run}`;
 const capturas = process.env.CAPTURAS_095;
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
-
-const dos = (n) => String(n).padStart(2, "0");
-const fechaLocalISO = (desplazar = 0) => {
-  const d = new Date();
-  const f = new Date(d.getFullYear(), d.getMonth(), d.getDate() + desplazar);
-  return `${f.getFullYear()}-${dos(f.getMonth() + 1)}-${dos(f.getDate())}`;
-};
-const AYER = fechaLocalISO(-1);
-const HOY = fechaLocalISO(0);
-const MANANA = fechaLocalISO(1);
+const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { origin: base } });
@@ -55,6 +48,16 @@ try {
     if (!chat) await new Promise((r) => setTimeout(r, 300));
   }
   assert.ok(chat, "la conversación simulada debe aparecer");
+  const zona = await zonaNegocioDeContacto(sql, chat.contact.id);
+  const ahora = new Date();
+  const enDias = (dias) => {
+    const fecha = fechaCivilDelNegocio(ahora, zona, dias);
+    assert.ok(fecha, `fecha civil inválida para la zona ${zona}`);
+    return fecha;
+  };
+  const AYER = enDias(-1);
+  const HOY = enDias(0);
+  const MANANA = enDias(1);
 
   async function crearPedido({ confirmar = true } = {}) {
     const { order } = await respuesta("POST", "/api/orders", {
@@ -276,5 +279,6 @@ try {
   }
   console.log("E2E 095 en verde");
 } finally {
+  await sql.end({ timeout: 2 }).catch(() => {});
   await browser.close();
 }
