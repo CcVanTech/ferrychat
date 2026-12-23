@@ -118,7 +118,12 @@ describe("Campañas simuladas — aislamiento", () => {
   });
 
   it("el prototipo no llama a la red, a la base ni al envío", () => {
-    const archivos = ["src/lib/campanas", "src/components/campanas", "src/app/demo/campanas"].flatMap((dir) =>
+    const archivos = [
+      "src/lib/campanas",
+      "src/components/campanas",
+      "src/app/demo/campanas",
+      "src/app/(app)/campaigns",
+    ].flatMap((dir) =>
       readdirSync(join(process.cwd(), dir)).map((f) => join(process.cwd(), dir, f)),
     );
     expect(archivos.length).toBeGreaterThan(8);

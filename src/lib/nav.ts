@@ -6,6 +6,7 @@ import {
   Inbox,
   Kanban,
   ListChecks,
+  Megaphone,
   Settings,
   Sparkles,
   Users,
@@ -46,49 +47,87 @@ export const SETTINGS_ITEM: NavItem = {
 };
 
 /**
- * Grupos de la barra lateral, en el orden en que se leen: lo que se atiende
- * cada día, lo que configura al agente y, al final, cómo va el negocio.
+ * Grupos de la barra lateral, en el orden en que se leen: lo que se opera
+ * cada día, lo comercial, la inteligencia artificial (solo si el interruptor
+ * real del agente está encendido) y la administración, con Ajustes al final.
  */
 export function appNavGroups({
   agenda = false,
   pedidos = false,
+  campanas = false,
+  agente = false,
+  simulacion,
+  ia,
   role,
 }: {
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
   pedidos?: boolean;
+  /** Campañas simuladas: solo si los mocks están habilitados fuera de producción. */
+  campanas?: boolean;
+  /**
+   * Interruptor real del agente (`agent_profile.enabled`), resuelto por el
+   * servidor. No confundir con tener proveedor de IA configurado ni con la
+   * pausa de una conversación concreta.
+   */
+  agente?: boolean;
+  /** Sinónimos admitidos por el modelo puro; la UI pasa `campanas` y `agente`. */
+  simulacion?: boolean;
+  ia?: boolean;
   /** #86 — La guía de inicio solo para quien puede configurar. */
   role?: string | null;
 }): NavGroup[] {
-  const trabajo: NavItem[] = [
+  const conSimulacion = campanas || simulacion === true;
+  const conIa = agente || ia === true;
+
+  const operacion: NavItem[] = [
     { href: "/inbox", label: "Bandeja", icon: Inbox, badge: true },
-    { href: "/pipeline", label: "Pipeline", icon: Kanban },
     { href: "/contacts", label: "Contactos", icon: Users },
+    { href: "/pipeline", label: "Pipeline", icon: Kanban },
   ];
-  // Citas va después de Contactos: es el paso siguiente de un trato, no una
+  // Citas va después de Pipeline: es el paso siguiente de un trato, no una
   // sección aparte.
-  if (agenda) trabajo.push({ href: "/bookings", label: "Citas", icon: CalendarDays });
+  if (agenda) operacion.push({ href: "/bookings", label: "Citas", icon: CalendarDays });
+
+  const comercial: NavItem[] = [];
   if (pedidos) {
-    trabajo.push({ href: "/inventory", label: "Inventario", icon: Package });
-    trabajo.push({ href: "/orders", label: "Pedidos", icon: ClipboardList, badge: "saldos" });
+    comercial.push({ href: "/inventory", label: "Inventario", icon: Package });
+    comercial.push({ href: "/orders", label: "Pedidos", icon: ClipboardList, badge: "saldos" });
+  }
+  // Campañas es simulación independiente de IA y de PEDIDOS: solo depende de
+  // que los mocks estén habilitados fuera de producción.
+  if (conSimulacion) {
+    comercial.push({ href: "/campaigns", label: "Campañas", icon: Megaphone });
+  }
+  // 019 — Se mide al final de lo comercial: primero se atiende y se organiza.
+  comercial.push({ href: "/results", label: "Resultados", icon: ChartColumn });
+
+  const inteligencia: NavItem[] = [];
+  if (conIa) {
+    inteligencia.push(
+      { href: "/agent", label: "Agente", icon: Sparkles },
+      { href: "/lab", label: "Laboratorio", icon: FlaskConical }
+    );
   }
 
-  const agente: NavItem[] = [];
+  const administracion: NavItem[] = [];
   // Un miembro del equipo no puede hacer ninguno de los pasos de la guía.
   if (canConfigure(role)) {
-    agente.push({ href: "/onboarding", label: "Guía de inicio", icon: ListChecks });
+    administracion.push({ href: "/onboarding", label: "Guía de inicio", icon: ListChecks });
   }
-  agente.push(
-    { href: "/agent", label: "Agente", icon: Sparkles },
-    { href: "/lab", label: "Laboratorio", icon: FlaskConical }
-  );
+  // Ajustes siempre está y cierra la administración: nunca se duplica.
+  administracion.push(SETTINGS_ITEM);
 
-  return [
-    { title: "Trabajo", items: trabajo },
-    { title: "Agente", items: agente },
-    // 019 — Se mide al final: primero se atiende y se organiza.
-    { items: [{ href: "/results", label: "Resultados", icon: ChartColumn }] },
+  const groups: NavGroup[] = [
+    { title: "Operación", items: operacion },
+    { title: "Gestión comercial", items: comercial },
   ];
+  // Un grupo sin entradas no existe: nada de encabezados huérfanos.
+  if (inteligencia.length > 0) {
+    groups.push({ title: "Inteligencia artificial", items: inteligencia });
+  }
+  groups.push({ title: "Administración", items: administracion });
+  return groups;
 }
 
 export type SettingsLink = { href: string; label: string };
@@ -116,6 +155,8 @@ export function settingsSections({
   api = false,
   pagos = false,
   envios = false,
+  role,
+  configura,
 }: {
   agenda?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
@@ -131,7 +172,11 @@ export function settingsSections({
   pagos?: boolean;
   /** 092 — «Empresa» e «Impresión» (remitente y formato de las etiquetas): con PEDIDOS y para quien configura. */
   envios?: boolean;
+  /** Quien configura ve el camino claro a Agente aunque el menú de IA esté oculto. */
+  role?: string | null;
+  configura?: boolean;
 }): SettingsSection[] {
+  const puedeConfigurar = configura ?? canConfigure(role);
   const canales: SettingsLink[] = [];
   // 023 — "Estado" reúne todos los canales; con WhatsApp solo no aporta nada
   // que su pantalla no diga, así que no existe (ADR-001).
@@ -144,7 +189,12 @@ export function settingsSections({
   if (tiktok) canales.push({ href: "/settings/tiktok", label: "TikTok" });
 
   // #85 — el proveedor de IA se configura aquí; el entorno queda de respaldo.
-  const agente: SettingsLink[] = [{ href: "/settings/ai", label: "IA" }];
+  // Si el interruptor del agente está apagado, su grupo no aparece en el menú
+  // principal: desde Ajustes quien configura conserva el camino para
+  // encenderlo y volver a apagarlo.
+  const agente: SettingsLink[] = [];
+  if (puedeConfigurar) agente.push({ href: "/agent", label: "Agente" });
+  agente.push({ href: "/settings/ai", label: "IA" });
   if (agenda) agente.push({ href: "/settings/calendar", label: "Agenda" });
 
   const negocio: SettingsLink[] = [

@@ -16,7 +16,10 @@ export default async function SettingsLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   // 069 — Ajustes → API solo existe con la bandera y para quien configura.
-  const configura = (apiV1Enabled() || pedidosEnabled()) && canConfigure((await getSessionOrNull())?.role);
+  // El rol baja también a la navegación: quien configura conserva el enlace
+  // a Agente aunque el grupo «Inteligencia artificial» esté oculto.
+  const sesion = await getSessionOrNull();
+  const configura = (apiV1Enabled() || pedidosEnabled()) && canConfigure(sesion?.role);
   const api = apiV1Enabled() && configura;
   return (
     <div className="flex h-full flex-col">
@@ -34,6 +37,7 @@ export default async function SettingsLayout({
           api={api}
           pagos={pedidosEnabled() && configura}
           envios={pedidosEnabled() && configura}
+          role={sesion?.role}
         />
         <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
       </div>

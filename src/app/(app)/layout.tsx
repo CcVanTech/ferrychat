@@ -15,6 +15,7 @@ import { avisoIaDe } from "@/server/ai/aviso";
 import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
 import { AvisoModoPrueba } from "@/components/avisos/modo-prueba";
 import { isMockEnabled } from "@/lib/env";
+import { agenteEncendido } from "@/server/agent/estado";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
 import { businessTimezone } from "@/server/analytics/period";
 import { ZonaNegocioProvider } from "@/components/zona-negocio";
@@ -28,10 +29,12 @@ export default async function AppLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
-  const [branding, zonaNegocio] = await Promise.all([
+  const [branding, zonaNegocio, agente] = await Promise.all([
     getBranding(session.organizationId),
     businessTimezone(session.organizationId),
+    agenteEncendido(session.organizationId),
   ]);
+  const mockActivo = isMockEnabled();
   const authSession = await leerSesion(await headers());
   // 062 — Para el botón de sol y luna: salta a la pareja del tema actual.
   const { apariencia } = await aparienciaActual(session.organizationId);
@@ -66,11 +69,13 @@ export default async function AppLayout({
       // cliente: no puede —ni debe— leer variables de entorno.
       agenda={agendaEnabled()}
       pedidos={pedidosEnabled()}
+      campanas={mockActivo}
+      agente={agente}
       kicker={navKicker([...enabledChannels()])}
       aviso={(
         <>
           {/* 087 — Solo con los mocks activos (WA_MOCK_ENABLED, fuera de producción). */}
-          <AvisoModoPrueba activo={isMockEnabled()} />
+          <AvisoModoPrueba activo={mockActivo} />
           <AvisoIaBanner aviso={aviso} />
         </>
       )}

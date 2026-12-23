@@ -51,7 +51,7 @@ async function hasta(fn, ms = 15000, paso = 250) {
   }
 }
 
-const CORE_HREFS = ["/inbox", "/pipeline", "/contacts", "/agent", "/lab", "/results"];
+const CORE_HREFS = ["/inbox", "/contacts", "/pipeline", "/results"];
 const SUPERIOR = { name: "ferrychat-nav-escritorio", value: "superior" };
 
 const browser = await chromium.launch();

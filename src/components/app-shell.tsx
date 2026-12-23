@@ -41,6 +41,8 @@ export function AppShell({
   commit,
   agenda = false,
   pedidos = false,
+  campanas = false,
+  agente = false,
   kicker,
   aviso = null,
   esperando = null,
@@ -61,6 +63,10 @@ export function AppShell({
   /** 015 — ¿esta instancia tiene agenda? Lo decide el servidor. */
   agenda?: boolean;
   pedidos?: boolean;
+  /** Campañas simuladas: la bandera de mocks se resuelve en el servidor. */
+  campanas?: boolean;
+  /** Interruptor real del agente (`agent_profile.enabled`), resuelto en servidor. */
+  agente?: boolean;
   /** 028 — La etiqueta bajo el logo (`navKicker`). */
   kicker?: string;
   /**
@@ -133,6 +139,8 @@ export function AppShell({
         apariencia={apariencia}
         agenda={agenda}
         pedidos={pedidos}
+        campanas={campanas}
+        agente={agente}
         kicker={kicker}
         open={navOpen}
         onClose={() => setNavOpen(false)}
@@ -168,7 +176,7 @@ export function AppShell({
         {/* 056 — El tiempo real caído se ve desde cualquier pantalla. */}
         <BandaSinConexion />
         {/* 055 — Ctrl+K y «?» desde cualquier pantalla. */}
-        <AtajosGlobales agenda={agenda} pedidos={pedidos} role={role} />
+        <AtajosGlobales agenda={agenda} pedidos={pedidos} campanas={campanas} agente={agente} role={role} />
 
         {/* La Bandeja trae sus propias tarjetas (lista, hilo, panel); el resto
             de las pantallas vive en una sola. */}

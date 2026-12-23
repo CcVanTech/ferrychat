@@ -21,7 +21,7 @@ import type { Branding } from "@/lib/branding";
 import type { Apariencia } from "@/lib/temas";
 import type { NavegacionEscritorio } from "@/lib/nav-escritorio";
 import { cn, initials } from "@/lib/utils";
-import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { appNavGroups, isNavActive, type NavItem } from "@/lib/nav";
 import { signOut } from "@/lib/auth/client";
 import { vaciarCachesCliente } from "@/lib/cache-cliente";
 import { useEvents } from "@/components/use-events";
@@ -108,6 +108,8 @@ export function AppNav({
   commit,
   agenda = false,
   pedidos = false,
+  campanas = false,
+  agente = false,
   kicker = "CRM · WhatsApp",
   open = false,
   onClose,
@@ -134,6 +136,8 @@ export function AppNav({
    */
   agenda?: boolean;
   pedidos?: boolean;
+  campanas?: boolean;
+  agente?: boolean;
   /** Solo aplica por debajo de `lg`: en escritorio el lateral es fijo. */
   open?: boolean;
   onClose?: () => void;
@@ -269,7 +273,7 @@ export function AppNav({
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };
   // #87 — Qué hay en el menú y en qué grupo lo decide `appNavGroups`; aquí
   // solo se pinta.
-  const groups = appNavGroups({ agenda, pedidos, role });
+  const groups = appNavGroups({ agenda, pedidos, campanas, agente, role });
 
   const contadorDe = (item: NavItem) =>
     item.badge === "saldos" ? saldos : item.badge ? unread : 0;
@@ -374,9 +378,8 @@ export function AppNav({
       <BotonActivarAvisos className={navItemClass(false)} />
       <BotonInstalar className={navItemClass(false)} />
 
-      {/* Ajustes va abajo, solo: no es trabajo del día. */}
-      {renderItem(SETTINGS_ITEM)}
-
+      {/* Administración (Guía de inicio y Ajustes) ya viene en los grupos:
+          Ajustes cierra el menú sin pintarse dos veces. */}
       <div className="mt-1 flex items-center gap-2.5 rounded-sm px-2.5 py-2 hover:bg-accent">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-text">
           {initials(userName)}
@@ -765,7 +768,6 @@ function BarraSuperior({
       </nav>
 
       <div className="flex shrink-0 items-center gap-1">
-        {itemBarra(SETTINGS_ITEM)}
         {campana}
         <ThemeToggle initial={apariencia} />
         <div ref={cuentaRef} className="relative shrink-0">
@@ -966,7 +968,6 @@ function Riel({
         <Tip texto="Sonido de mensajes">
           <span className="flex h-11 w-11 items-center justify-center">{campana}</span>
         </Tip>
-        {boton(SETTINGS_ITEM)}
         <div ref={cuentaRef} className="relative">
           <Tip texto={userName} desactivado={cuenta}>
           <button
