@@ -22,9 +22,12 @@ type Result = { created: number; existing: number; paused: number };
 export function ImportContactsDialog({
   onClose,
   onImported,
+  agenteIa = false,
 }: {
   onClose: () => void;
   onImported: () => void;
+  /** 2.2 — Solo con el módulo de agente de IA activado se ofrece la pausa de IA. */
+  agenteIa?: boolean;
 }) {
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -54,7 +57,7 @@ export function ImportContactsDialog({
     const res = await fetch("/api/contacts/import", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ contacts: preview.valid, aiPaused }),
+      body: JSON.stringify({ contacts: preview.valid, aiPaused: agenteIa ? aiPaused : false }),
     }).catch(() => null);
     setSaving(false);
     const data = (await res?.json().catch(() => null)) as
@@ -165,22 +168,24 @@ export function ImportContactsDialog({
                   </details>
                 )}
 
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={aiPaused}
-                    onChange={(e) => setAiPaused(e.target.checked)}
-                    className="mt-0.5 accent-primary"
-                  />
-                  <span>
-                    El agente no les responde
-                    <span className="block text-[11px] text-text-3">
-                      Para clientes o miembros que quieres atender tú. Sus
-                      mensajes llegan a la Bandeja sin que el agente conteste.
-                      Aplica también a los que ya existían.
+                {agenteIa && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={aiPaused}
+                      onChange={(e) => setAiPaused(e.target.checked)}
+                      className="mt-0.5 accent-primary"
+                    />
+                    <span>
+                      El agente no les responde
+                      <span className="block text-[11px] text-text-3">
+                        Para clientes o miembros que quieres atender tú. Sus
+                        mensajes llegan a la Bandeja sin que el agente conteste.
+                        Aplica también a los que ya existían.
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+                )}
               </div>
             )}
           </>

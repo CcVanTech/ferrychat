@@ -24,8 +24,9 @@ type PestanaContacto = "detalles" | "pedidos";
  * el contacto tenga conversación.
  */
 export function ContactoPanel({
-  contacto, currency, retorno, pestanaInicial = "detalles", onCerrar, onEditar,
+  contacto, currency, retorno, pestanaInicial = "detalles", onCerrar, onEditar, agenteIa = false,
 }: {
+  agenteIa?: boolean;
   contacto: ContactDto;
   /** Moneda de la organización (para formatear el saldo). */
   currency: string;
@@ -48,7 +49,7 @@ export function ContactoPanel({
         {contacto.priority && <PriorityBadge value={contacto.priority} />}
         {contacto.stageName && <Badge variant="outline">{contacto.stageName}</Badge>}
         {contacto.archivedAt && <Badge variant="secondary">Archivado</Badge>}
-        {contacto.aiPaused && (
+        {agenteIa && contacto.aiPaused && (
           <Badge variant="warning" title="El agente no le responde a este contacto: lo atiendes tú">
             <BotOff className="mr-1 h-3 w-3" strokeWidth={1.8} /> Sin agente
           </Badge>

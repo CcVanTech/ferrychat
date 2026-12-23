@@ -57,10 +57,27 @@ describe("categorías de inventario — aislamiento por organización", () => {
     }
   });
 
-  it("el listado de artículos une las categorías por id y por organización", () => {
-    const codigo = leer("src/app/api/inventory/route.ts");
-    expect(codigo).toContain(".leftJoin(cat, and(eq(cat.id, item.categoryId), eq(cat.organizationId, item.organizationId)))");
-    expect(codigo).toMatch(/scoped\(item\.organizationId/);
+  it("el listado de artículos une las categorías por id y por organización en la ruta paginada y la legado", () => {
+    const listado = leer("src/server/orders/inventario-listado.ts");
+    const join = ".leftJoin(cat, and(eq(cat.id, item.categoryId), eq(cat.organizationId, item.organizationId)))";
+    const inicioPaginada = listado.indexOf("export async function listarInventarioPagina");
+    const inicioLegado = listado.indexOf("export async function listarInventarioCompleto");
+    expect(inicioPaginada).toBeGreaterThanOrEqual(0);
+    expect(inicioLegado).toBeGreaterThan(inicioPaginada);
+    const bloques = {
+      paginada: listado.slice(inicioPaginada, inicioLegado),
+      legado: listado.slice(inicioLegado),
+    };
+    for (const [nombre, bloque] of Object.entries(bloques)) {
+      expect(bloque, `${nombre}: join por id y organización`).toContain(join);
+      expect(bloque, `${nombre}: scoped por organización del artículo`).toMatch(/scoped\(\s*item\.organizationId\s*,\s*organizationId/);
+    }
+    expect((listado.match(/\.leftJoin\(cat,/g) ?? []).length, "solo los dos listados unen categorías").toBe(2);
+    // La ruta delega en el módulo de listado; no vuelve a consultar categorías por su cuenta.
+    const ruta = leer("src/app/api/inventory/route.ts");
+    expect(ruta).not.toContain(".leftJoin(cat");
+    expect(ruta).toContain("listarInventarioPagina");
+    expect(ruta).toContain("listarInventarioCompleto");
   });
 
   it("solo el servicio de categorías escribe inventory_category", () => {

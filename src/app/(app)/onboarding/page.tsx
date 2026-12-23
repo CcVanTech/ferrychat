@@ -1,10 +1,11 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { OnboardingClient } from "@/components/onboarding/onboarding-client";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { canConfigure } from "@/lib/auth/roles";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { guideStatus } from "@/server/onboarding/guide";
+import { politicaModuloAgente } from "@/server/agent/estado";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,11 @@ export default async function OnboardingPage() {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
   if (!canConfigure(session.role)) redirect("/inbox");
+  // 2.2 — La guía configura el agente de IA: con el módulo no activado no
+  // existe (404) y no se pinta ninguna referencia a IA.
+  if ((await politicaModuloAgente(session.organizationId)).estado !== "activado") {
+    notFound();
+  }
   const [guide, [profile]] = await Promise.all([
     guideStatus(session.organizationId),
     getDb()

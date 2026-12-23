@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import { moverEtapaPorElCerebro } from "@/server/bot/stage";
 import { publish } from "@/server/events/bus";
 
@@ -22,6 +22,8 @@ const bodySchema = z.object({
  * para que el modelo se corrija en el mismo turno.
  */
 export async function POST(req: Request) {
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return moduleDenied;
   const denied = requireBotKey(req);
   if (denied) return denied;
 

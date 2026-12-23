@@ -33,7 +33,14 @@ import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
 import { ContactoPanel } from "./contacto-panel";
 
-export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
+export function ContactsClient({
+  pedidos = false,
+  agenteIa = false,
+}: {
+  pedidos?: boolean;
+  /** 2.2 — Módulo de agente de IA activado: sin él no hay «Sin agente» ni pausa de IA. */
+  agenteIa?: boolean;
+}) {
   const router = useRouter();
   const [contacts, setContacts] = useState<ContactDto[]>([]);
   const [currency, setCurrency] = useState<string>("USD");
@@ -225,7 +232,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
                     {c.archivedAt && (
                       <Badge variant="secondary">Archivado</Badge>
                     )}
-                    {c.aiPaused && (
+                    {agenteIa && c.aiPaused && (
                       <Badge
                         variant="warning"
                         title="El agente no le responde a este contacto: lo atiendes tú"
@@ -310,6 +317,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
       {pedidos && panel && contactoAbierto && (
         <ContactoPanel
           key={`${panel.contactoId}:${panel.pestana}`}
+          agenteIa={agenteIa}
           contacto={contactoAbierto}
           currency={currency}
           pestanaInicial={panel.pestana}
@@ -323,6 +331,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
       {editing && (
         <EditDialog
           contact={editing}
+          agenteIa={agenteIa}
           onClose={() => setEditing(null)}
           onSave={async (patchBody) => {
             await patch(editing.id, patchBody);
@@ -363,6 +372,7 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
 
       {importando && (
         <ImportContactsDialog
+          agenteIa={agenteIa}
           onClose={() => setImportando(false)}
           onImported={() => void refetch()}
         />
@@ -387,10 +397,12 @@ export function ContactsClient({ pedidos = false }: { pedidos?: boolean }) {
 
 function EditDialog({
   contact,
+  agenteIa = false,
   onClose,
   onSave,
 }: {
   contact: ContactDto;
+  agenteIa?: boolean;
   onClose: () => void;
   onSave: (patch: { name: string; notes: string; aiPaused?: boolean }) => Promise<void>;
 }) {
@@ -430,7 +442,8 @@ function EditDialog({
               onChange={(e) => setNotes(e.target.value)}
             />
           </div>
-          {/* 027 */}
+          {/* 027 · 2.2 — Solo con el módulo de agente de IA activado. */}
+          {agenteIa && (
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"
@@ -445,6 +458,7 @@ function EditDialog({
               </span>
             </span>
           </label>
+        )}
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>

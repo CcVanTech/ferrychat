@@ -20,6 +20,7 @@ import type { FilaDespacho } from "@/server/dispatch/outbox";
 import { isWindowOpen, windowExpiresAt } from "@/server/inbox/window";
 import { windowMsFor } from "@/server/channels/capabilities";
 import { atencionHumanaPara } from "@/server/brains/atencion-humana";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 021 — Entrega de un despacho al cerebro: leer la ráfaga, armar el evento y
@@ -364,6 +365,12 @@ export async function avisarOlvido(
     fetchImpl?: typeof fetch;
   } = {}
 ): Promise<ResultadoOlvido> {
+  // 2.2 — Sin módulo activado no hay cerebro al que avisar. El borrado en el
+  // CRM ya ocurrió; no se hace ninguna llamada de red. Los tests con destino
+  // explícito conservan el camino de contrato.
+  if (opts.destino === undefined && !(await moduloAgenteActivado(evento.organization.id))) {
+    return "no_aplica";
+  }
   const config = leerConfigDespacho();
   const destino =
     opts.destino !== undefined

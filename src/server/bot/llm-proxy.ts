@@ -1,6 +1,7 @@
 import { apiRoot } from "@/lib/ai/presets";
 import { resolveAiProvider } from "@/lib/ai/provider";
 import { marcarEstadoPorRespuesta } from "@/server/ai/credentials";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 036 — El CRM piensa por el cerebro (`POST /api/bot/llm/{ruta}`).
@@ -36,6 +37,14 @@ export async function pensarPorElCerebro(input: {
   cuerpoCrudo: string;
   contentType: string | null;
 }): Promise<ResultadoProxy> {
+  if (!(await moduloAgenteActivado(input.organizationId))) {
+    return {
+      ok: false,
+      status: 404,
+      code: "module_disabled",
+      message: "El módulo de agente de IA no está habilitado en esta instancia",
+    };
+  }
   const r = await resolveAiProvider(input.organizationId);
   if (!r.ok) {
     return {

@@ -811,6 +811,44 @@ export const agentProfile = pgTable(
   (t) => [uniqueIndex("agent_profile_org_uq").on(t.organizationId)]
 );
 
+/**
+ * 2.2 — Habilitación local del módulo de agente de IA (C04/P4).
+ *
+ * Son DOS llaves distintas y ninguna es el interruptor de respuestas
+ * automáticas (`agent_profile.enabled`):
+ *  · `commercial_enabled`: la enciende SOLO el operador de la instancia
+ *    (CLI local, sin servidor central ni licencias).
+ *  · `activated`: la activa SOLO el responsable del negocio desde Ajustes,
+ *    después de que la habilitación comercial esté puesta.
+ *
+ * Sin fila, la organización no tiene el módulo. Una instalación que ya tenía
+ * `agent_profile.enabled = true` al actualizar recibe la migración con las
+ * dos llaves en true para no desconectarla; nadie más se activa.
+ */
+export const agentModule = pgTable(
+  "agent_module",
+  {
+    organizationId: text("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    commercialEnabled: boolean("commercial_enabled").notNull().default(false),
+    commercialEnabledAt: timestamp("commercial_enabled_at"),
+    activated: boolean("activated").notNull().default(false),
+    activatedAt: timestamp("activated_at"),
+    activatedByUserId: text("activated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "agent_module_activada_requiere_comercial",
+      sql`not ${t.activated} or ${t.commercialEnabled}`
+    ),
+  ]
+);
+
 export const kbEntry = pgTable(
   "kb_entry",
   {

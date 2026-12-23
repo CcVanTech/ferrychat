@@ -1,5 +1,6 @@
 import type { SessionContext } from "@/lib/auth/session";
 import { canConfigure } from "@/lib/auth/roles";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 import {
   onboardingStatus,
   type OnboardingStatus,
@@ -146,6 +147,9 @@ export async function guideFirst(
   session: Pick<SessionContext, "organizationId" | "role">
 ): Promise<boolean> {
   if (!canConfigure(session.role)) return false;
+  // 2.2 — Con el módulo de agente de IA no activado no hay guía que mostrar:
+  // la instancia es una bandeja manual y se entra directo a la Bandeja.
+  if (!(await moduloAgenteActivado(session.organizationId))) return false;
   const guide = await guideStatus(session.organizationId);
   // 036 — Una bandeja manual (sin cerebro) no se queda atrapada en la guía.
   return !guide.complete || (guide.brainConnected && !guide.enabled);

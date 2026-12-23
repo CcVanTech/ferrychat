@@ -19,7 +19,9 @@ vi.mock("@/server/ai/credentials", () => ({ marcarEstadoPorRespuesta }));
 vi.mock("@/server/bot/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/bot/auth")>()),
   resolveInstanceOrg: async () => "org_1",
+  requireBotModule: async () => null,
 }));
+vi.mock("@/server/agent/estado", () => ({ moduloAgenteActivado: async () => true }));
 
 import { POST } from "@/app/api/bot/llm/[...ruta]/route";
 import { resetRateLimit } from "@/lib/rate-limit";

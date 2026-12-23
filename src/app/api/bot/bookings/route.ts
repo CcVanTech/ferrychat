@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import {
   createSessionBooking,
@@ -84,6 +84,8 @@ type Gate = { organizationId: string } | { response: Response };
 
 async function guard(req: Request): Promise<Gate> {
   if (!agendaEnabled()) return { response: agendaDisabledResponse() };
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return { response: moduleDenied };
   const denied = requireBotKey(req);
   if (denied) return { response: denied };
   const organizationId = await resolveInstanceOrg();

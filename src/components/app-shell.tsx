@@ -65,7 +65,7 @@ export function AppShell({
   pedidos?: boolean;
   /** Campañas simuladas: la bandera de mocks se resuelve en el servidor. */
   campanas?: boolean;
-  /** Interruptor real del agente (`agent_profile.enabled`), resuelto en servidor. */
+  /** 2.2 — El módulo de agente de IA está activado (política de servidor). */
   agente?: boolean;
   /** 028 — La etiqueta bajo el logo (`navKicker`). */
   kicker?: string;

@@ -1,4 +1,5 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { listModels } from "@/lib/ai/probe";
 import {
   aiModelsSchema,
@@ -14,6 +15,8 @@ export const dynamic = "force-dynamic";
  * (`soportado: false`) y el modelo se escribe a mano.
  */
 export const POST = withAuth(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, aiModelsSchema);
   if (!body.ok) return body.response;
 

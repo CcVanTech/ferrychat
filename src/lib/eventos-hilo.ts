@@ -26,13 +26,17 @@ export const HANDOFF_LABELS: Record<string, string> = {
 };
 
 /** D1 — «Pasó a Interesado · por Ana», «Entró al embudo en Nuevo»… */
-export function textoEventoEtapa(e: {
-  fromStageName: string | null;
-  toStageName: string;
-  lossReason: LossReason | string | null;
-  source: StageChangeSource | string;
-  actorNombre: string | null;
-}): string {
+export function textoEventoEtapa(
+  e: {
+    fromStageName: string | null;
+    toStageName: string;
+    lossReason: LossReason | string | null;
+    source: StageChangeSource | string;
+    actorNombre: string | null;
+  },
+  /** 2.2 — Con el módulo de agente sin activar no se menciona «el agente». */
+  agenteIa = true
+): string {
   const base = e.fromStageName === null ? `Entró al embudo en ${e.toStageName}` : `Pasó a ${e.toStageName}`;
   const motivo =
     e.lossReason && e.lossReason in LOSS_REASON_LABEL
@@ -40,14 +44,19 @@ export function textoEventoEtapa(e: {
       : "";
   const quien = e.actorNombre
     ? ` · por ${e.actorNombre}`
-    : e.source === "bot"
+    : e.source === "bot" && agenteIa
       ? " · por el agente"
       : "";
   return `${base}${motivo}${quien}`;
 }
 
 /** D1 — «La IA se pausó: el cliente pidió un humano». */
-export function textoTraspaso(motivo: string | null): string {
+export function textoTraspaso(motivo: string | null, agenteIa = true): string {
+  if (!agenteIa) {
+    if (motivo === "cliente") return "El cliente pidió una persona";
+    if (motivo === "manual_reply") return "Respondió una persona del equipo";
+    return "La conversación pasó a una persona";
+  }
   const etiqueta = motivo ? HANDOFF_LABELS[motivo] : undefined;
   if (!etiqueta) return "La IA se pausó";
   return `La IA se pausó: ${etiqueta.charAt(0).toLowerCase()}${etiqueta.slice(1)}`;
@@ -57,7 +66,8 @@ export function textoTraspaso(motivo: string | null): string {
  * 076 — «La IA volvió a atender (24 h sin respuesta del equipo)» o
  * «… (terminó la pausa)». Lo que el dueño necesita leer es POR QUÉ volvió sola.
  */
-export function textoVuelta(motivo: string, horas: number | null): string {
+export function textoVuelta(motivo: string, horas: number | null, agenteIa = true): string {
+  if (!agenteIa) return "La conversación se reabrió";
   if (motivo === "sin_equipo" && horas) {
     return `La IA volvió a atender (${horas} h sin respuesta del equipo)`;
   }

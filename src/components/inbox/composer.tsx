@@ -54,7 +54,10 @@ export function Composer({
   children,
   onNota,
   draft = null,
+  agenteIa = false,
 }: {
+  /** 2.2 — Con el módulo de agente de IA sin activar no se menciona al agente. */
+  agenteIa?: boolean;
   /**
    * 074 — Texto sugerido que se escribe en la caja (no se envía): la persona
    * lo revisa y lo manda. `nonce` permite pedir el mismo texto otra vez.
@@ -664,7 +667,7 @@ export function Composer({
           <p>
             <span className="font-semibold">Solo puede contestar una persona.</span>{" "}
             Pasaron más de 24 horas desde el último mensaje del cliente: {canal}{" "}
-            te deja responder a ti hasta 7 días, al agente ya no.
+            te deja responder a ti hasta 7 días{agenteIa ? ", al agente ya no" : ""}.
           </p>
         </div>
       )}

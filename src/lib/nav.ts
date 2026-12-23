@@ -48,8 +48,8 @@ export const SETTINGS_ITEM: NavItem = {
 
 /**
  * Grupos de la barra lateral, en el orden en que se leen: lo que se opera
- * cada día, lo comercial, la inteligencia artificial (solo si el interruptor
- * real del agente está encendido) y la administración, con Ajustes al final.
+ * cada día, lo comercial, la inteligencia artificial (solo con el módulo de
+ * agente de IA activado, 2.2) y la administración, con Ajustes al final.
  */
 export function appNavGroups({
   agenda = false,
@@ -66,15 +66,16 @@ export function appNavGroups({
   /** Campañas simuladas: solo si los mocks están habilitados fuera de producción. */
   campanas?: boolean;
   /**
-   * Interruptor real del agente (`agent_profile.enabled`), resuelto por el
-   * servidor. No confundir con tener proveedor de IA configurado ni con la
-   * pausa de una conversación concreta.
+   * 2.2 — El módulo de agente de IA está ACTIVADO para esta organización
+   * (política de servidor; no confundir con `agent_profile.enabled`, que solo
+   * decide si hay respuestas automáticas). Con el módulo activado los
+   * controles de gestión siguen visibles aunque las respuestas estén en pausa.
    */
   agente?: boolean;
   /** Sinónimos admitidos por el modelo puro; la UI pasa `campanas` y `agente`. */
   simulacion?: boolean;
   ia?: boolean;
-  /** #86 — La guía de inicio solo para quien puede configurar. */
+  /** #86 — La guía de inicio solo para quien puede configurar (y con IA activa). */
   role?: string | null;
 }): NavGroup[] {
   const conSimulacion = campanas || simulacion === true;
@@ -111,8 +112,10 @@ export function appNavGroups({
   }
 
   const administracion: NavItem[] = [];
-  // Un miembro del equipo no puede hacer ninguno de los pasos de la guía.
-  if (canConfigure(role)) {
+  // Un miembro del equipo no puede hacer ninguno de los pasos de la guía. Y la
+  // guía solo existe con el módulo de agente de IA activado (2.2): con el
+  // módulo deshabilitado no se menciona al agente ni se pide proveedor de IA.
+  if (conIa && canConfigure(role)) {
     administracion.push({ href: "/onboarding", label: "Guía de inicio", icon: ListChecks });
   }
   // Ajustes siempre está y cierra la administración: nunca se duplica.
@@ -157,6 +160,8 @@ export function settingsSections({
   envios = false,
   role,
   configura,
+  agente = false,
+  activarAgente = false,
 }: {
   agenda?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
@@ -175,6 +180,17 @@ export function settingsSections({
   /** Quien configura ve el camino claro a Agente aunque el menú de IA esté oculto. */
   role?: string | null;
   configura?: boolean;
+  /**
+   * 2.2 — El módulo de agente de IA está ACTIVADO en esta organización
+   * (política de servidor, no `agent_profile.enabled`). Sin él, Ajustes no
+   * menciona Agente, IA ni la guía de inicio.
+   */
+  agente?: boolean;
+  /**
+   * 2.2 — El módulo está habilitado comercialmente pero sin activar, y quien
+   * mira es el responsable: se le ofrece el camino a Ajustes → activar.
+   */
+  activarAgente?: boolean;
 }): SettingsSection[] {
   const puedeConfigurar = configura ?? canConfigure(role);
   const canales: SettingsLink[] = [];
@@ -188,14 +204,19 @@ export function settingsSections({
   if (messenger) canales.push({ href: "/settings/messenger", label: "Messenger" });
   if (tiktok) canales.push({ href: "/settings/tiktok", label: "TikTok" });
 
-  // #85 — el proveedor de IA se configura aquí; el entorno queda de respaldo.
-  // Si el interruptor del agente está apagado, su grupo no aparece en el menú
-  // principal: desde Ajustes quien configura conserva el camino para
-  // encenderlo y volver a apagarlo.
-  const agente: SettingsLink[] = [];
-  if (puedeConfigurar) agente.push({ href: "/agent", label: "Agente" });
-  agente.push({ href: "/settings/ai", label: "IA" });
-  if (agenda) agente.push({ href: "/settings/calendar", label: "Agenda" });
+  // 2.2 — Con el módulo de agente de IA activado, Ajustes → Agente mantiene
+  // sus controles de gestión aunque las respuestas automáticas estén
+  // apagadas. Sin activar, el responsable ve solo el camino a activarlo;
+  // deshabilitado, ni sección ni enlaces. Agenda es un módulo aparte: si la
+  // bandera está encendida conserva su enlace aunque el agente no exista.
+  const enlacesAgente: SettingsLink[] = [];
+  if (agente) {
+    if (puedeConfigurar) enlacesAgente.push({ href: "/agent", label: "Agente" });
+    enlacesAgente.push({ href: "/settings/ai", label: "IA" });
+  } else if (activarAgente && role === "owner") {
+    enlacesAgente.push({ href: "/settings/agent", label: "Activar agente" });
+  }
+  if (agenda) enlacesAgente.push({ href: "/settings/calendar", label: "Agenda" });
 
   const negocio: SettingsLink[] = [
     { href: "/settings/branding", label: "Marca" },
@@ -215,11 +236,15 @@ export function settingsSections({
   // 069 — llaves de la API, el MCP y las apps conectadas (claude.ai, ChatGPT…).
   if (api) negocio.push({ href: "/settings/api", label: "API y MCP" });
 
-  return [
-    { title: "Canales", links: canales },
-    { title: "Agente", links: agente },
-    { title: "Negocio", links: negocio },
-  ];
+  const secciones: SettingsSection[] = [{ title: "Canales", links: canales }];
+  if (enlacesAgente.length > 0) {
+    secciones.push({
+      title: !agente && !activarAgente && agenda ? "Agenda" : "Agente",
+      links: enlacesAgente,
+    });
+  }
+  secciones.push({ title: "Negocio", links: negocio });
+  return secciones;
 }
 
 /** Activa si la ruta es la entrada o cuelga de ella (`/inbox/cv_123`). */
