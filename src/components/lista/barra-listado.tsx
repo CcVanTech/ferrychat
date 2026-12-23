@@ -53,6 +53,7 @@ export function BarraListado({
   botonFiltros,
   buscadorLibre = false,
   conmutador,
+  claseConmutador,
   filaEstrecha,
   reemplazo,
 }: {
@@ -86,6 +87,8 @@ export function BarraListado({
    * de la fila ancha y, en la estrecha, a la derecha de la segunda fila; con `"estandar"`, al final de la fila.
    */
   conmutador?: ReactNode;
+  /** Clase del contenedor del conmutador (p. ej. para ocultarlo por el ancho de la pestaña: sin hueco ni foco). */
+  claseConmutador?: string;
   /** Solo con `variante="contenedor"`: segunda fila de la forma estrecha (p. ej. «Con saldo» y los chips activos), a la izquierda del conmutador. */
   filaEstrecha?: ReactNode;
   /**
@@ -227,7 +230,7 @@ export function BarraListado({
           )}
         </>
       )}
-      {conmutador && <div className="bl-conmutador ml-auto flex shrink-0 items-center gap-2">{conmutador}</div>}
+      {conmutador && <div className={cn("bl-conmutador ml-auto flex shrink-0 items-center gap-2", claseConmutador)}>{conmutador}</div>}
 
     </div>
   );

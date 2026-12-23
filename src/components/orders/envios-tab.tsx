@@ -192,8 +192,9 @@ export function EnviosTab({ onAbrir, version }: {
 
   if (!cargado && !error) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
 
+  // La raíz es la ÚNICA medida de la pestaña (`.envios-raiz`, container query): conmutador, tabla y tarjetas se deciden con ella.
   return (
-    <>
+    <div className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col">
       {/* La barra tiene su propio espacio (fuera del desplazamiento): al desplazar la lista nunca cubre el foco.
           Con ≥ 1 seleccionado la barra de lote SUSTITUYE a la de herramientas en su mismo sitio y alto (ranura `reemplazo`):
           con 0 no hay hueco reservado y al seleccionar nada se desplaza. */}
@@ -216,6 +217,7 @@ export function EnviosTab({ onAbrir, version }: {
               visibles={visibles.length} total={envios.length}
               hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
               conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
+              claseConmutador="envios-conmutador"
               reemplazo={n > 0 ? (
             <BarraDeLote seleccionados={n} visibles={ids.length} hayFiltros={hayFiltros}
               onMaestra={alMaestra} onSeleccionarTodos={() => setSeleccion(new Set(ids))} onCancelar={cancelarSeleccion}>
@@ -280,7 +282,8 @@ export function EnviosTab({ onAbrir, version }: {
           </div>
         )}
       </div>
-      <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} className="envios-lista min-h-0 flex-1 space-y-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
+      {/* `gap` (no `space-y`): el hueco solo cuenta lo que se ve; una vista oculta por el ancho no deja margen fantasma. */}
+      <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} className="envios-lista flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
         {aviso && <p role="status" className="text-sm text-success-text">{aviso}</p>}
         {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">{error}</p>}
         {cargado && envios.length === 0 && (
@@ -292,11 +295,13 @@ export function EnviosTab({ onAbrir, version }: {
             description="Cambia la búsqueda o quita «Con saldo»."
             action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setConSaldo(false); }}>Limpiar filtros</Button>} />
         )}
-        {vista === "tarjetas" && grupos.map((grupo) => {
+        {/* Las tarjetas están siempre: con la preferencia «tabla» cede su sitio a la tabla desde 760 px (`.envios-cedida`),
+            y por debajo de 760 px son la única vista. */}
+        {grupos.map((grupo) => {
           const titulo = tituloDeDia(grupo.dia, ahora);
           const idTitulo = `envios-dia-${grupo.dia ?? "sin-fecha"}`;
           return (
-            <section key={grupo.dia ?? "sin-fecha"} aria-labelledby={idTitulo} className="space-y-1.5">
+            <section key={grupo.dia ?? "sin-fecha"} aria-labelledby={idTitulo} className={cn("space-y-1.5", vista === "tabla" && "envios-cedida")}>
               <h2 id={idTitulo} className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
                 <span className="first-letter:uppercase">{titulo}</span>
                 <span className="text-xs font-medium text-text-3">{plural(grupo.pedidos.length)}</span>
@@ -315,7 +320,7 @@ export function EnviosTab({ onAbrir, version }: {
             estadoMaestra={estadoLote} onMaestra={() => alMaestra(alPulsarMaestra(estadoLote))} onElegir={alternar} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -384,7 +389,7 @@ function FilaDeEnvio({ envio: e, elegido, ocupado, onElegir, onAbrir, onCambiarE
   );
 }
 
-/** Vista Tabla: la selección es la misma que la de las tarjetas. Por debajo de 760 px de contenido, cada fila es una tarjeta compacta. */
+/** Vista Tabla: la selección es la misma que la de las tarjetas. Solo se ve desde 760 px del área de contenido (`.envios-tabla`, ver globals.css). */
 function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMaestra, onMaestra, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
   envios: Envio[]; seleccion: ReadonlySet<string>; onElegir: (id: string) => void;
   estadoMaestra: EstadoMaestra; onMaestra: () => void;
@@ -395,7 +400,7 @@ function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMa
         <caption className="sr-only">Envíos por despachar: elige con la casilla y abre el menú de acciones de cada fila.</caption>
         <thead className="bg-subtle text-[12px] text-text-3">
           <tr>
-            {/* Maestra en el encabezado (44 px): marcada = todas, «−» = parcial. A < 760 px el encabezado se oculta (ver globals.css). */}
+            {/* Maestra en el encabezado (44 px): marcada = todas, «−» = parcial. */}
             <th scope="col" className="te-maestra w-11 p-0 font-bold">
               <CasillaMaestra estado={estadoDeLaMaestra} etiqueta="Seleccionar todos" onChange={onMaestra} />
             </th>

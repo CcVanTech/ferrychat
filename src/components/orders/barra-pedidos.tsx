@@ -42,7 +42,7 @@ function EnlaceLimpiar({ onLimpiar }: { onLimpiar: () => void }) {
 
 export function BarraPedidos({
   texto, onTexto, placeholder = "Buscar por ID o cliente", filtros, filtro, onFiltro, filtrosEntrega, filtroEntrega, onFiltroEntrega,
-  fecha, onFecha, conSaldo, onConSaldo, visibles, total, hayFiltros, onLimpiar, nFiltros = 0, buscadorLibre = false, conmutador, reemplazo,
+  fecha, onFecha, conSaldo, onConSaldo, visibles, total, hayFiltros, onLimpiar, nFiltros = 0, buscadorLibre = false, conmutador, claseConmutador, reemplazo,
 }: {
   texto: string; onTexto: (t: string) => void;
   placeholder?: string;
@@ -60,6 +60,8 @@ export function BarraPedidos({
   buscadorLibre?: boolean;
   /** El conmutador de vista: extremo derecho de la fila ancha y derecha de la segunda fila en la estrecha. */
   conmutador?: ReactNode;
+  /** Clase del contenedor del conmutador (Envíos la oculta por debajo de 760 px del área de contenido). */
+  claseConmutador?: string;
   /** Ranura que sustituye a la barra en su mismo sitio y alto (la barra de lote de Envíos); el conmutador no se mueve. */
   reemplazo?: ReactNode;
 }) {
@@ -123,6 +125,7 @@ export function BarraPedidos({
         )}
         botonFiltros={botonFiltros}
         conmutador={conmutador}
+        claseConmutador={claseConmutador}
         reemplazo={reemplazo}
         filaEstrecha={(
           <>

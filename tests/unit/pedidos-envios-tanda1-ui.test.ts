@@ -81,7 +81,7 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     const listado = fuente("src/components/lista/barra-listado.tsx");
     expect(listado).toContain("reemplazo?: ReactNode");
     expect(listado).toContain("[&>:not(.bl-conmutador):not(.bl-reemplazo)]:invisible");
-    expect(listado).toContain('className="bl-conmutador ml-auto flex shrink-0 items-center gap-2"'); // el conmutador no se mueve ni se oculta
+    expect(listado).toContain('className={cn("bl-conmutador ml-auto flex shrink-0 items-center gap-2", claseConmutador)}'); // el conmutador no se mueve (la pestaña decide si se oculta)
     expect(listado).toContain("absolute inset-x-0 top-1/2 z-10 -translate-y-1/2"); // flota centrada: no suma alto
     expect(listado).toContain("if (sustituida.current) return;"); // «/» no enfoca el buscador oculto
     const css = fuente("src/app/globals.css");
@@ -151,7 +151,8 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     expect(tab).toContain('<th scope="col" className="te-maestra w-11 p-0 font-bold">');
     expect(tab).toContain("<CasillaMaestra estado={estadoDeLaMaestra}");
     expect(fuente("src/components/lista/barra-de-lote.tsx")).toContain("indeterminada={estado === \"parcial\"}");
-    expect(fuente("src/app/globals.css")).toContain(".envios-tabla thead th { visibility: hidden; }");
+    // La maestra del encabezado solo existe con la tabla visible (≥ 760 px); ya no hay versión de tarjetas de la tabla.
+    expect(fuente("src/app/globals.css")).not.toContain(".envios-tabla thead th");
   });
 
   it("cada tarjeta conserva su casilla siempre visible con área táctil de 44 px", () => {
@@ -218,6 +219,53 @@ describe("Envíos: vista recordada", () => {
   it("abre en tarjetas por defecto y admite la tabla", () => {
     expect(vistaPorDefecto("envios")).toBe("tarjetas");
     expect(vistaPermitida("tabla", true)).toBe("tabla");
+  });
+});
+
+/**
+ * Tanda 1 (Envíos): una sola medida decide la forma de la pestaña, el área de contenido de `.envios-raiz`.
+ * ≥ 760 px: conmutador y tabla. < 760 px: solo tarjetas, el conmutador sale del árbol (display: none) y la
+ * preferencia «tabla» se conserva guardada. Las dos reglas usan el mismo `@container` (complementarias).
+ * La medida real (ventana, 759 y 760) se comprueba en `pnpm e2e envios`.
+ */
+describe("Envíos: conmutador y tabla por el ancho del área de contenido (760 px)", () => {
+  const tab = fuente("src/components/orders/envios-tab.tsx");
+  const css = fuente("src/app/globals.css");
+
+  it("una sola raíz medible (container inline-size con nombre) y el resto la consulta", () => {
+    expect(css).toContain(".envios-raiz { container: envios-raiz / inline-size; }");
+    expect(tab).toContain('<div className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col">');
+    // La tabla ya no mide por su propio contenedor (dos medidas podían discrepar).
+    expect(css).not.toContain("container: envios-tabla");
+    expect(css).not.toContain("@container envios-tabla");
+  });
+
+  it("por debajo de 760 px oculta el conmutador y la tabla con el mismo @container que la complementaria", () => {
+    expect(css).toContain("@container envios-raiz (max-width: 759px) {");
+    expect(css).toContain("@container envios-raiz not (max-width: 759px) {");
+    expect(css).toContain(".envios-raiz .envios-conmutador { display: none; }");
+    expect(css).toContain(".envios-raiz .envios-tabla { display: none; }");
+    expect(css).toContain(".envios-raiz .envios-cedida { display: none; }");
+  });
+
+  it("sin conmutador la barra de lote no reserva el sitio de la píldora", () => {
+    expect(css).toContain(".envios-raiz .barra-pedidos .barra-lote { --bl-conmutador: 0rem; }");
+  });
+
+  it("el conmutador lleva la clase que la pestaña oculta y la tabla no se monta sin preferencia «tabla»", () => {
+    expect(tab).toContain('claseConmutador="envios-conmutador"');
+    expect(tab).toContain('{vista === "tabla" && visibles.length > 0 && (');
+  });
+
+  it("con preferencia «tabla» las tarjetas siguen montadas (cede la tabla desde 760 px) y la preferencia no se borra", () => {
+    expect(tab).toContain('className={cn("space-y-1.5", vista === "tabla" && "envios-cedida")}');
+    expect(tab).toContain('guardarVistaPedidos(siguiente, "envios")');
+    expect(tab).not.toContain("removeItem");
+  });
+
+  it("la lista se espacia con gap (no space-y): una vista oculta no deja margen fantasma", () => {
+    expect(tab).toContain("envios-lista flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto");
+    expect(tab).not.toContain("envios-lista min-h-0 flex-1 space-y-3");
   });
 });
 

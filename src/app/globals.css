@@ -545,23 +545,24 @@
   align-items: stretch;
   gap: 10px;
 }
-/* Tabla de Envíos: por debajo de 760 px de contenido cada fila pasa a ser una tarjeta compacta. */
-.envios-tabla { container: envios-tabla / inline-size; }
-@container envios-tabla (max-width: 759px) {
-  .envios-tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  /* La maestra del encabezado no se ve a esta anchura: tampoco debe recibir foco (la barra de lote tiene la suya). */
-  .envios-tabla thead th { visibility: hidden; }
-  .envios-tabla table, .envios-tabla tbody { display: block; }
-  .envios-tabla tr {
-    display: grid; align-items: center; gap: 4px 10px; padding: 10px 12px;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "sel cli acc" "sel ped saldo" ". est est" ". dir dir" ". dia dia";
-  }
-  .envios-tabla td { display: block; border: 0; padding: 0; white-space: normal; min-width: 0; }
-  .envios-tabla .te-sel { grid-area: sel; } .envios-tabla .te-cli { grid-area: cli; }
-  .envios-tabla .te-ped { grid-area: ped; } .envios-tabla .te-saldo { grid-area: saldo; text-align: right; }
-  .envios-tabla .te-est { grid-area: est; } .envios-tabla .te-dir { grid-area: dir; max-width: none; }
-  .envios-tabla .te-dia { grid-area: dia; } .envios-tabla .te-acc { grid-area: acc; justify-self: end; }
+/*
+ * Envíos (tanda 1): UNA sola medida decide la forma de la pestaña, el ÁREA DE CONTENIDO de `.envios-raiz`
+ * (no la ventana ni la tabla), y las dos reglas usan el mismo `@container`:
+ *  - ≥ 760 px: el conmutador Tarjetas | Tabla está disponible y la tabla se puede elegir (y se recuerda).
+ *  - < 760 px: solo tarjetas. El conmutador sale del árbol visual y de Tab (display: none, sin hueco; el contador
+ *    «N de M» queda a la derecha por su propio `ml-auto`) y la preferencia «tabla» se conserva guardada, pero se
+ *    muestran tarjetas: al ensanchar vuelve la tabla.
+ * Las tarjetas que cede la preferencia «tabla» (`.envios-cedida`) se ocultan desde 760 px; la tabla, por debajo.
+ */
+.envios-raiz { container: envios-raiz / inline-size; }
+@container envios-raiz (max-width: 759px) {
+  .envios-raiz .envios-conmutador { display: none; }
+  .envios-raiz .envios-tabla { display: none; }
+  /* Sin conmutador la barra de lote no reserva el sitio de la píldora (ni a la derecha ni en la fila de acciones). */
+  .envios-raiz .barra-pedidos .barra-lote { --bl-conmutador: 0rem; }
+}
+@container envios-raiz not (max-width: 759px) {
+  .envios-raiz .envios-cedida { display: none; }
 }
 
 /*

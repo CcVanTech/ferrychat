@@ -65,6 +65,8 @@ const aVista = async (loc) => {
 /** Con 0 seleccionadas NO hay barra de lote (ni hueco): la barra de herramientas ocupa su sitio. */
 const sinSeleccion = (panel) => panel.getByRole("toolbar", { name: "Acciones de la selección" }).waitFor({ state: "detached" });
 const interseccion = (a, b) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+/** Área de contenido de Envíos (tanda 1): el ancho de `.envios-raiz`, la misma medida de la que depende el conmutador y la tabla. */
+const areaDeContenido = (panel) => panel.locator(".envios-raiz").evaluate((el) => el.getBoundingClientRect().width);
 
 /**
  * Opción A: la barra de lote SUSTITUYE a la de herramientas en su mismo sitio. Con 0, 1 y 3 seleccionadas mide la zona de
@@ -78,18 +80,22 @@ async function medirRanura(page, panel, ancho) {
   const buscador = panel.locator('input[type="search"]'); // por tipo: con selección no está en el árbol de accesibilidad
   const conmutador = panel.getByRole("radiogroup", { name: "Vista de envíos" });
   const barraLote = panel.getByRole("toolbar", { name: "Acciones de la selección" });
+  // Tanda 1: el conmutador existe solo con el área de contenido ≥ 760 px (una sola medida: `.envios-raiz`).
+  const conConmutador = (await areaDeContenido(panel)) >= 760;
   const toma = async () => ({
     zona: await zona.boundingBox(), cabecera: await panel.getByRole("heading", { level: 2 }).first().boundingBox(),
-    tarjeta: await panel.locator("li[data-envio]").first().boundingBox(), conmutador: await conmutador.boundingBox(),
+    tarjeta: await panel.locator("li[data-envio]:visible").first().boundingBox(),
+    conmutador: conConmutador ? await conmutador.boundingBox() : null,
   });
+  const clavesMedidas = conConmutador ? ["cabecera", "tarjeta", "conmutador", "zona"] : ["cabecera", "tarjeta", "zona"];
   await sinSeleccion(panel);
   assert.equal(await panel.locator("[data-lote]").count(), 0, `${ancho}: con 0 no hay barra de lote en el DOM`);
   assert.equal(await buscador.isVisible(), true, `${ancho}: con 0 el buscador se ve`);
   const t0 = await toma();
   const hueco = t0.cabecera.y - (t0.zona.y + t0.zona.height);
   assert.ok(Math.abs(hueco - 16) <= 0.5, `${ancho}: sin hueco reservado: la lista empieza 16 px bajo la zona (pb-2 + pt-2), mide ${hueco}`);
-  const casillas = panel.locator('li[data-envio] input[type="checkbox"]');
-  const medidas = { ancho, altoZona0: t0.zona.height, huecoSinSeleccion: hueco };
+  const casillas = panel.locator('li[data-envio]:visible input[type="checkbox"]');
+  const medidas = { ancho, areaContenido: Math.round(await areaDeContenido(panel)), conConmutador, altoZona0: t0.zona.height, huecoSinSeleccion: hueco };
   for (const [cuantas, clave] of [[1, "con1"], [3, "con3"]]) {
     for (let i = 0; i < cuantas; i++) if (!(await casillas.nth(i).isChecked())) await casillas.nth(i).evaluate((el) => el.click());
     await barraLote.waitFor();
@@ -97,11 +103,11 @@ async function medirRanura(page, panel, ancho) {
     const t = await toma();
     const dif = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width));
     assert.ok(Math.abs(t.zona.height - t0.zona.height) <= 2, `${ancho} ${clave}: el alto de la zona cambia ≤ 2 px (${t0.zona.height} → ${t.zona.height})`);
-    for (const k of ["cabecera", "tarjeta", "conmutador", "zona"]) {
+    for (const k of clavesMedidas) {
       assert.ok(Math.abs(t[k].y - t0[k].y) <= 0.5 && Math.abs(t[k].x - t0[k].x) <= 0.5, `${ancho} ${clave}: ${k} no se desplaza (${JSON.stringify(t0[k])} → ${JSON.stringify(t[k])})`);
     }
     medidas[`altoZona${cuantas}`] = t.zona.height;
-    medidas[`desplazamiento${cuantas}`] = Math.max(dif(t.cabecera, t0.cabecera), dif(t.tarjeta, t0.tarjeta), dif(t.conmutador, t0.conmutador));
+    medidas[`desplazamiento${cuantas}`] = Math.max(dif(t.cabecera, t0.cabecera), dif(t.tarjeta, t0.tarjeta), conConmutador ? dif(t.conmutador, t0.conmutador) : 0);
     const caja = await barraLote.boundingBox();
     assert.ok(caja.x >= t.zona.x - 0.5 && caja.x + caja.width <= t.zona.x + t.zona.width + 0.5, `${ancho} ${clave}: la barra cabe a lo ancho de la zona`);
     medidas.sobresaleArriba = Math.round((t.zona.y - caja.y) * 10) / 10;
@@ -113,19 +119,31 @@ async function medirRanura(page, panel, ancho) {
       return { r: { x: r.x, y: r.y, width: r.width, height: r.height }, alcanzable: el.contains(c) || c?.closest("label")?.contains(el) === true };
     }));
     for (const c of controles) {
-      assert.ok(interseccion(c.r, t.conmutador) < 1, `${ancho} ${clave}: un control de la barra solapa al conmutador ${JSON.stringify(c.r)}`);
+      if (conConmutador) assert.ok(interseccion(c.r, t.conmutador) < 1, `${ancho} ${clave}: un control de la barra solapa al conmutador ${JSON.stringify(c.r)}`);
       assert.ok(c.alcanzable, `${ancho} ${clave}: control de la barra cubierto ${JSON.stringify(c.r)}`);
     }
-    // El conmutador sigue visible y recibe el puntero.
-    assert.ok(await conmutador.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), `${ancho} ${clave}: el conmutador recibe el puntero`);
+    // Con conmutador: visible y recibe el puntero. Sin él (< 760 px): no existe en el árbol de accesibilidad ni se ve.
+    if (conConmutador) {
+      assert.ok(await conmutador.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), `${ancho} ${clave}: el conmutador recibe el puntero`);
+    } else {
+      assert.equal(await conmutador.count(), 0, `${ancho} ${clave}: sin conmutador en el árbol de accesibilidad`);
+      assert.equal(await panel.locator(".envios-conmutador").evaluate((el) => getComputedStyle(el).display), "none", `${ancho} ${clave}: el conmutador oculto (display: none)`);
+    }
     assert.equal(await buscador.isVisible(), false, `${ancho} ${clave}: el buscador no está disponible`);
     assert.equal(await buscador.evaluate((el) => getComputedStyle(el).visibility), "hidden", `${ancho} ${clave}: buscador con visibility hidden (fuera de Tab)`);
+    // La barra de lote solo reserva el sitio de la píldora cuando esta existe. Ancha: en la propia barra (.barra-lote);
+    // estrecha: en la fila de acciones (.bll-acciones, a la izquierda del conmutador). Se mide el máximo de ambas.
+    const reserva = await barraLote.evaluate((el) => Math.max(
+      parseFloat(getComputedStyle(el).paddingRight),
+      parseFloat(getComputedStyle(el.querySelector(".bll-acciones") ?? el).paddingRight),
+    ));
+    assert.ok(conConmutador ? reserva > 0 : reserva === 0, `${ancho} ${clave}: reserva de la píldora ${reserva} px (con conmutador: ${conConmutador})`);
   }
   // Cancelar: la barra de herramientas vuelve idéntica y el foco va al buscador.
   await panel.getByRole("button", { name: "Cancelar", exact: true }).click();
   await sinSeleccion(panel);
   const tF = await toma();
-  for (const k of ["cabecera", "tarjeta", "conmutador", "zona"]) assert.ok(Math.abs(tF[k].y - t0[k].y) <= 0.5, `${ancho}: al cancelar ${k} vuelve a su sitio`);
+  for (const k of clavesMedidas) assert.ok(Math.abs(tF[k].y - t0[k].y) <= 0.5, `${ancho}: al cancelar ${k} vuelve a su sitio`);
   assert.equal(tF.zona.height, t0.zona.height, `${ancho}: la zona recupera su alto`);
   assert.equal(await buscador.isVisible(), true, `${ancho}: al cancelar el buscador vuelve`);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("type")), "search", `${ancho}: «Cancelar» devuelve el foco al buscador`);
@@ -768,7 +786,7 @@ try {
     ["", "Pedido", "Cliente", "Saldo", "Estados", "Dirección", "Día de despacho", "Acciones"], "columnas de la tabla (la primera es la casilla maestra)");
   assert.equal(await tabla.locator("tbody tr").count(), M, "una fila por envío");
   assert.equal(await page.getByRole("checkbox", { name: `Seleccionar ${folio(a1)}` }).isChecked(), true, "la selección se conserva al cambiar de vista");
-  assert.equal(await panel.locator("li[data-envio]").count(), 0, "en la tabla no quedan tarjetas");
+  assert.equal(await panel.locator("li[data-envio]:visible").count(), 0, "en la tabla no se ven tarjetas (las ocultas por la preferencia siguen en el DOM)");
   await page.getByRole("checkbox", { name: `Seleccionar ${folio(b1)}` }).check();
   await panel.getByText("2 seleccionados", { exact: true }).waitFor();
   // Maestra del encabezado: th scope=col de 44 px, «Seleccionar todos», parcial con 2 de M; la barra de lote va encima.
@@ -804,27 +822,68 @@ try {
   await cerrarAvisoEsperando(page);
   await panel.getByRole("table").waitFor();
   assert.equal(await btnTabla.getAttribute("aria-checked"), "true", "la vista Tabla se recuerda tras recargar");
-  // Móvil: filas compactas y sin desborde.
+  // ── Umbral de 760 px del ÁREA DE CONTENIDO (`.envios-raiz`): conmutador, tabla y tarjetas se deciden con la misma medida ──
+  // Con la preferencia «tabla» guardada: ≥ 760 px se ve la tabla; por debajo, solo tarjetas, sin conmutador (ni en el árbol
+  // de accesibilidad ni en Tab), sin desborde y con el contador «N de M» a la derecha. La preferencia no se borra.
+  const ajustarArea = async (objetivo) => {
+    let ventana = objetivo + (page.viewportSize().width - (await areaDeContenido(panel)));
+    for (let i = 0; i < 6; i++) {
+      await page.setViewportSize({ width: Math.round(ventana), height: 900 });
+      await page.waitForTimeout(300);
+      const area = await areaDeContenido(panel);
+      if (Math.abs(area - objetivo) < 1) return { ventana: Math.round(ventana), area };
+      ventana += objetivo - area;
+    }
+    throw new Error(`No se pudo fijar el área de contenido en ${objetivo} px`);
+  };
+  const umbral = [];
+  for (const objetivo of [1000, 800, 760, 759]) {
+    const { ventana, area } = await ajustarArea(objetivo);
+    const estado = { area_px: Math.round(area * 10) / 10, ventana, conmutador: false, tabla: false, tarjetas: 0 };
+    estado.conmutador = await conmutadorVista.isVisible();
+    estado.tabla = await tabla.isVisible();
+    estado.tarjetas = await panel.locator("li[data-envio]:visible").count();
+    if (area >= 760) {
+      assert.equal(estado.conmutador, true, `área ${area}: el conmutador está`);
+      assert.equal(estado.tabla, true, `área ${area}: la tabla se ve`);
+      assert.equal(estado.tarjetas, 0, `área ${area}: las tarjetas que cede la tabla están ocultas`);
+    } else {
+      assert.equal(await conmutadorVista.count(), 0, `área ${area}: sin conmutador en el árbol de accesibilidad`);
+      assert.equal(await panel.locator(".envios-conmutador").evaluate((el) => getComputedStyle(el).display), "none", `área ${area}: conmutador con display none`);
+      // getByRole omite lo oculto: aquí se mide el botón en el DOM (sigue montado, con display: none).
+      assert.equal(await panel.locator('.envios-conmutador [role="radio"][aria-label="Tabla"]').evaluate((el) => el.getClientRects().length), 0, `área ${area}: «Tabla» no es enfocable`);
+      assert.equal(estado.tabla, false, `área ${area}: no hay tabla`);
+      assert.equal(estado.tarjetas, M, `área ${area}: se ven las ${M} tarjetas`);
+      assert.equal(await page.evaluate(() => localStorage.getItem("ferrychat.envios.vista")), "tabla", "la preferencia «tabla» sigue guardada");
+      const contador = await panel.locator(".barra-pedidos p.bp-solo-estrecha").evaluate((p) => ({
+        derecha: p.getBoundingClientRect().right, barra: p.closest(".barra-pedidos").getBoundingClientRect().right,
+      }));
+      assert.ok(Math.abs(contador.derecha - contador.barra) <= 1.5, `área ${area}: el contador queda a la derecha (${JSON.stringify(contador)})`);
+      estado.contadorADerecha = Math.round((contador.barra - contador.derecha) * 10) / 10;
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `área ${area}: sin desborde horizontal`);
+    }
+    if (capturas) await page.screenshot({ path: join(capturas, `envios-area-${objetivo}-${area >= 760 ? "tabla" : "tarjetas"}.png`) });
+    umbral.push(estado);
+  }
+  console.log("(medidas) umbral de 760 px del área de contenido de Envíos:", JSON.stringify(umbral));
+  // 390 px de ventana: solo tarjetas, con la preferencia «tabla» guardada.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(350);
-  const movilTabla = await panel.getByRole("table").evaluate((t) => ({
-    display: getComputedStyle(t.querySelector("tr:nth-child(1)") ?? t).display, filas: t.querySelectorAll("tbody tr").length,
-    desborde: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    cabeceraOculta: t.querySelector("thead").getBoundingClientRect().height <= 1,
-  }));
-  assert.equal(movilTabla.desborde, 0, "tabla a 390 px sin desborde horizontal");
-  assert.ok(movilTabla.cabeceraOculta, "a 390 px la cabecera se oculta visualmente (sigue para lectores)");
-  assert.equal(await tabla.locator("thead input").isVisible(), false, "a 390 px la maestra del encabezado no se ve ni recibe foco (la barra de lote tiene la suya)");
-  assert.equal(await panel.locator("[data-lote]").count(), 0, "a 390 px, sin selección, no hay barra de lote ni hueco reservado");
-  assert.equal(await panel.getByRole("searchbox", { name: "Buscar por folio, cliente o dirección" }).isVisible(), true, "a 390 px el buscador ocupa su sitio");
-  const primeraFila = await tabla.locator("tbody tr").first().boundingBox();
-  assert.ok(primeraFila.width <= 390, `fila compacta ≤ 390 px (${primeraFila.width})`);
-  if (capturas) await page.screenshot({ path: join(capturas, "envios-tabla-390.png") });
+  assert.equal(await conmutadorVista.count(), 0, "390 px: sin conmutador");
+  assert.equal(await panel.getByRole("table").count(), 0, "390 px: sin tabla");
+  assert.equal(await panel.locator("li[data-envio]:visible").count(), M, "390 px: tarjetas");
+  assert.equal(await panel.locator("[data-lote]").count(), 0, "390 px, sin selección, no hay barra de lote ni hueco reservado");
+  assert.equal(await panel.getByRole("searchbox", { name: "Buscar por folio, cliente o dirección" }).isVisible(), true, "390 px el buscador ocupa su sitio");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, "390 px sin desborde horizontal");
+  if (capturas) await page.screenshot({ path: join(capturas, "envios-390-tarjetas-con-preferencia-tabla.png") });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(350);
+  // Al ensanchar vuelve la tabla (la preferencia nunca se borró).
+  assert.equal(await tabla.isVisible(), true, "al volver a 1440 px la tabla vuelve");
   await btnTarjetas.click();
   await panel.locator("li[data-envio]").first().waitFor();
   await sinSeleccion(panel);
+  if (capturas) await page.screenshot({ path: join(capturas, "envios-1440-tarjetas-conmutador-visible.png") });
 
   // ── Barra de lote en la ranura de la barra de herramientas: sin hueco con 0, sin desplazamientos, mismo alto ──
   const botonImprimir = panel.locator('button[aria-label^="Imprimir etiquetas:"]');
