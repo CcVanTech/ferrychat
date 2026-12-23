@@ -481,10 +481,11 @@ async function recorridoMovimientos(page) {
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiBusqueda.total} movimientos · Página 1 de ${apiBusqueda.paginas}`) }).waitFor({ timeout: 10000 });
   ok("UI: la búsqueda de movimientos por SKU filtra y vuelve a la página 1", true, `${apiBusqueda.total} movimientos`);
   await buscador.press("Escape");
-  await pie.filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 2 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
-  ok("UI: Esc limpia la búsqueda y recupera la página sin filtros", (await buscador.inputValue()) === "");
-  await nav.getByRole("button", { name: "Página 1", exact: true }).click();
-  await pie.filter({ hasText: new RegExp(`Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
+  await pie.filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
+  const textoPieEsc = ((await pie.textContent()) ?? "").trim();
+  ok("UI: Esc limpia la búsqueda y vuelve a la página 1 sin filtros",
+    (await buscador.inputValue()) === "" && textoPieEsc === `${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`,
+    textoPieEsc);
 
   // Filtro de fecha (días locales): «Hoy» no rompe el pie.
   ok("UI: Movimientos ofrece el filtro por fecha", (await page.getByLabel("Filtrar por fecha").count()) === 1);
