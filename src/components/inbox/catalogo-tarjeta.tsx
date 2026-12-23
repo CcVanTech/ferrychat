@@ -211,12 +211,14 @@ export function TarjetaCatalogo({
         clicable && "cursor-pointer",
         sinStock && "opacity-80",
       )}>
-      {/* El hueco de la esquina está siempre reservado: el nombre no pasa por debajo de la casilla. */}
-      <div className="flex min-h-[var(--area-seleccion)] min-w-0 items-center gap-2 pr-[calc(var(--area-seleccion)-6px)]">
+      <div className="flex min-h-[var(--area-seleccion)] min-w-0 items-center gap-2">
         <MiniaturaArticulo nombre={articulo.nombre} imagenUrl={articulo.imagenUrl} icono={articulo.iconoCategoria}
           apariencia={{ icon: articulo.icono ?? null, imageFit: articulo.imageFit ?? null, imageBg: articulo.imageBg ?? null }}
           tamano="sm" className="rounded-[10px]" />
         <div className="min-w-0 flex-1">
+          {/* El hueco de la casilla está siempre reservado, pero solo en las primeras líneas: el nombre no pasa por
+              debajo y en tarjetas estrechas las siguientes usan todo el ancho. */}
+          <span aria-hidden data-hueco-casilla className="float-right h-7 w-[calc(var(--area-seleccion)-14px)]" />
           <TextoArticulo articulo={articulo} prefijoSr={prefijoSr} envolver />
         </div>
       </div>
