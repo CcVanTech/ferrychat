@@ -1,7 +1,7 @@
 # Campañas simuladas (spec 100, rediseño 2026-12-23)
 
-Guion actualizado al rediseño aprobado. **Sin ejecutar.** Resultados en la ficha
-[campanas-rediseno](../../docs/contratos/issue-14/ramas/campanas-rediseno.md): todas las filas quedan «Sin ejecutar».
+Guion actualizado al rediseño aprobado. **No se ejecutó entero**: lo comprobado y lo que falta
+está en la ficha [campanas-rediseno](../../docs/contratos/issue-14/ramas/campanas-rediseno.md).
 
 ## Abrir
 
@@ -152,7 +152,7 @@ Nada sale del navegador; el historial y los datos de la simulación viven solo e
 
 ## Límites
 
-Guion sin ejecutar (ficha con «Sin ejecutar»). No se probó en dispositivo táctil real, ni en
+Guion no ejecutado entero (ver ficha). No se probó en dispositivo táctil real, ni en
 Safari/Firefox, ni con lector de pantalla, ni con temas distintos de Menta y Noche. Dos
 pestañas abiertas se pisan el guardado. Las decisiones de la sesión coordinadora (2026-12-23)
 son revisables por el dueño y este guion las comprueba en su redacción actual. `plan.md` y
