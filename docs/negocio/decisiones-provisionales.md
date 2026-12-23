@@ -1,6 +1,6 @@
 # Decisiones provisionales — issue #14
 
-Reglas aplicables mientras se reciben respuestas de Christian. Revisar cada una al responder la pregunta correspondiente.
+Registro histórico de la primera tanda. Las [decisiones del 23/12/2026](../contratos/issue-14/decisiones.md) definen el objetivo actualizado; no implican que ya se haya desplegado. Consultar el [plan por ramas](../contratos/issue-14/plan.md).
 
 ## Reglas provisionales
 

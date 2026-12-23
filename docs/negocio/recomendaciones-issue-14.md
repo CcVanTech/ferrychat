@@ -1,5 +1,7 @@
 # Issue #14 — Preguntas y recomendaciones
 
+> Actualización 23/12/2026: esta es la propuesta inicial. Consultar las [respuestas y decisiones](../contratos/issue-14/decisiones.md), el [contrato funcional](../contratos/issue-14/contrato-v1.md) y el [plan por ramas](../contratos/issue-14/plan.md).
+
 **Fecha:** 22 de diciembre de 2026  
 **Estado:** propuesta para revisión; las recomendaciones no sustituyen decisiones del negocio.
 

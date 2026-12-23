@@ -1,5 +1,7 @@
 # Informe de brechas — Issue #14, tanda 1 (2026-12-22)
 
+> **Actualización posterior (2026-12-23):** ver el [cierre documental parcial de Fase 1](issue-14-fase-1.md) sobre la base `6ac14f3`. Este informe se conserva como histórico del 2026-12-22.
+
 Verificado contra el código de `feat/issue-14-tanda-1`. `pnpm typecheck` y `vitest` (2686 pruebas) pasan; lint, build y e2e no se corrieron.
 
 ## Implementado en la rama
