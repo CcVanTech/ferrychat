@@ -41,7 +41,7 @@ simulación y consultarla en un historial local.
 4. El texto del historial es idéntico al de la vista previa al confirmar.
    *(Precisado el 2026-12-23 por C19 y C25: «al confirmar» es pulsar «Simular» en el paso «Revisar»; el diálogo de confirmación desaparece.)*
 5. Nada sale del navegador hacia Meta, la API del CRM ni terceros.
-6. Sin `WA_MOCK_ENABLED=true`, o en producción, `/demo/campanas` y `/campaigns` responden 404.
+6. Sin `WA_MOCK_ENABLED=true`, o en producción, `/demo/campanas` y `/campaigns` responden 404, en `/campaigns` incluso antes de pedir sesión.
 7. Marcar, cancelar o pulsar Escape no cambia destinatarios, audiencias, borrador ni filtros.
 8. En las tarjetas, «⋮» y casilla comparten la esquina superior derecha; área de 44 px; tocar el
    cuerpo alterna una vez.

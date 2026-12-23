@@ -1,6 +1,6 @@
 # Spec 098 — Permisos por perfiles
 
-**Carril:** ciclo completo (modelo de datos y contratos publicados). **Estado:** 2.1.2–2.1.3 en la rama, sin integrar; ninguna ruta de negocio aplica aún los permisos. **Fecha:** 2026-12-23. **Base:** `350dd72`.
+**Carril:** ciclo completo (modelo de datos y contratos publicados). **Estado:** integración parcial en la tanda 1 (`660f8cb`: motor, puerto, diagnóstico, esquema y migraciones), tanda 3A (2.1.4: migración con preflight diagnóstico por defecto y aplicación transaccional; gestión owner-only de perfiles/excepciones/revisión/consulta de auditoría en servidor, rutas nuevas y pantalla de equipo) y 2.1.5 preparatorio (cargador de permisos efectivos por petición sin caché, contexto validado, módulos y recorte de credencial; vista previa owner-only marcada como prevista; aviso persistente de que las reglas aún no controlan operaciones comerciales). **Ninguna ruta de negocio aplica aún los permisos**; los accesos de producción no cambian y los cambios activos de rutas/identidad quedan pendientes de D-4/D-5/D-10. **Fecha:** 2026-12-23. **Base:** `350dd72` (tanda 3A sobre `0390a0e`).
 
 Comportamiento, reglas y criterios C10-01–12: [contrato v1](../../docs/contratos/permisos/contrato-v1.md). Aquí solo se ordenan como historias y requisitos.
 
@@ -41,4 +41,4 @@ Multi-tenant: una instalación es un negocio. Alcances Asignados/Equipo, proveed
 
 ## Supuestos y decisiones abiertas
 
-D-1 y D-2 resueltas y D-9 aplicada; D-3 a D-8 y D-10 abiertas en el [contrato](../../docs/contratos/permisos/contrato-v1.md#7-decisiones-antes-del-código).
+D-1 y D-2 resueltas y D-9 aplicada; D-3 a D-8 y D-10 abiertas en el [contrato](../../docs/contratos/permisos/contrato-v1.md#7-decisiones-antes-del-código). En la tanda 3A no se resuelve automáticamente ninguna: D-3 usa el default propuesto solo al aplicar de forma explícita; D-4 deja roles ilegibles bloqueados con motivo; D-5 no asigna con varias organizaciones o sin propietario; D-10 impide que personalizados, Vendedor o Bodega reciban `abonos.anular`. D-7 mantiene la auditoría sin purga automática.

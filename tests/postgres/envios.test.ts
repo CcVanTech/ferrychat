@@ -130,10 +130,10 @@ it("un pedido de otra organización se trata como inexistente y no cambia", asyn
   expect(await fila(ajeno)).toMatchObject({ shipmentState: "pendiente" });
   expect(await fila(propio)).toMatchObject({ shipmentState: "pendiente" });
 
-  const mios = (await (await listarEnvios()).json()).orders.map((o: { id: string }) => o.id);
+  const mios = (await (await listarEnvios(req("orders/shipments"))).json()).orders.map((o: { id: string }) => o.id);
   expect(mios).toEqual([propio]);
   sesion("owner", otra);
-  expect((await (await listarEnvios()).json()).orders.map((o: { id: string }) => o.id)).toEqual([ajeno]);
+  expect((await (await listarEnvios(req("orders/shipments"))).json()).orders.map((o: { id: string }) => o.id)).toEqual([ajeno]);
   const prueba = await (await etiquetas(req(`orders/labels?ids=${propio},${ajeno}`))).json();
   expect(prueba.noEncontrados).toEqual([propio]);
   expect(prueba.etiquetas.map((e: { orderId: string }) => e.orderId)).toEqual([ajeno]);
@@ -147,7 +147,7 @@ it("lista solo domicilio en Confirmado/Preparando, ordenado por día de despacho
   await crear(organizationId, contactId, itemId, { estado: "borrador" });
   await crear(organizationId, contactId, itemId, { estado: "cancelado" });
   await cambiarEnvios(req("orders/shipments", "PATCH", { orderIds: [porDespacho], shipDate: "2026-12-21" }));
-  const { orders } = await (await listarEnvios()).json();
+  const { orders } = await (await listarEnvios(req("orders/shipments"))).json();
   expect(orders.map((o: { id: string }) => o.id)).toEqual([porDespacho, porEntrega, sinFecha]);
   expect(orders[0]).toMatchObject({ contactName: "Cliente de prueba", shipDate: "2026-12-21", cobro: { estado: "pendiente", saldoMinor: 1000 } });
 });
@@ -241,7 +241,7 @@ it("Empresa e Impresión: defaults, guardado, filas inválidas, permisos y aisla
 it("con PEDIDOS apagado todo responde 404", async () => {
   vi.stubEnv("PEDIDOS", "");
   try {
-    for (const r of [await listarEnvios(), await cambiarEnvios(req("orders/shipments", "PATCH", {})), await etiquetas(req("orders/labels?ids=x")),
+    for (const r of [await listarEnvios(req("orders/shipments")), await cambiarEnvios(req("orders/shipments", "PATCH", {})), await etiquetas(req("orders/labels?ids=x")),
       await leerEmpresa(), await leerImpresion()]) expect(r.status).toBe(404);
   } finally {
     vi.stubEnv("PEDIDOS", "on");

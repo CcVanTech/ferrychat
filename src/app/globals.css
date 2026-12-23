@@ -764,6 +764,7 @@
 }
 @container inv-area (max-width: 599px) {
   .inv-barra .inv-orden { width: auto; max-width: 196px; min-width: 0; flex: 1 1 0; }
+  .inv-barra .inv-orden select { padding-left: 12px; padding-right: 26px; font-size: 12px; text-overflow: ellipsis; }
   .inv-barra .inv-pildora { padding: 0 12px; }
 }
 @container inv-area (min-width: 1100px) {

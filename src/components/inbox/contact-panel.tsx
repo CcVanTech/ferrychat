@@ -50,6 +50,7 @@ import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { resumenNotas } from "@/lib/resumen-panel";
 import { PanelPedidos } from "./panel-pedidos";
+import { usePedidoUrl } from "./use-pedido-url";
 import { PedidosActuales } from "./pedidos-actuales";
 import { saldosVistaSinDeuda, useSaldosContacto } from "@/components/orders/use-saldos-contacto";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
@@ -83,6 +84,8 @@ export function ContactPanel({
   conversation,
   refreshKey = 0,
   pedidos = false,
+  panelAbierto,
+  onAbrirPanel,
   onPatchConversation,
   onDeleteConversation,
   onClose,
@@ -91,6 +94,9 @@ export function ContactPanel({
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
   pedidos?: boolean;
+  /** 103 — Si el panel está a la vista: solo entonces el pedido va en la dirección. */
+  panelAbierto: boolean;
+  onAbrirPanel: () => void;
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
@@ -126,13 +132,23 @@ export function ContactPanel({
   const [pestana, setPestana] = useState<PestanaPanel>("detalles");
 const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>(null);
   // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
-  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean } | null>(null);
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean; aviso?: string } | null>(null);
 
   // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
   useEffect(() => {
     try { setPestana(leerPestana(localStorage.getItem(CLAVE_PESTANA))); } catch { /* sin storage */ }
   }, []);
+  // 103 — Declarado después de leer la preferencia: el enlace manda sobre ella.
+  const urlPedido = usePedidoUrl({
+    activo: pedidos,
+    contactId: conversation.contact.id,
+    pestana,
+    panelAbierto,
+    onPedir: () => { setPestana("pedidos"); onAbrirPanel(); },
+    onAbrir: (id, aviso) => setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, aviso })),
+  });
   function elegirPestana(p: PestanaPanel) {
+    urlPedido.cancelar();
     setPestana(p);
     try { localStorage.setItem(CLAVE_PESTANA, p); } catch { /* modo privado */ }
   }
@@ -717,6 +733,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   puedeCrear={!conversation.isTest}
                   solicitud={solicitud}
                   onPedidoAbierto={setPedidoAbierto}
+                  onDetalleVisible={urlPedido.onDetalle}
+                  onNavegacion={urlPedido.cancelar}
                 />
               ),
             },

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TeamPermisosPanel } from "@/components/settings/team-permisos-client";
 
 type Member = {
   id: string;
@@ -25,12 +26,14 @@ export function TeamClient() {
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [puedeGestionarPermisos, setPuedeGestionarPermisos] = useState(false);
 
   const refetch = useCallback(async () => {
     const res = await fetch("/api/settings/team").catch(() => null);
     if (!res?.ok) return;
-    const data = (await res.json()) as { members: Member[] };
+    const data = (await res.json()) as { members: Member[]; puedeGestionarPermisos?: boolean };
     setMembers(data.members);
+    setPuedeGestionarPermisos(data.puedeGestionarPermisos === true);
   }, []);
 
   useEffect(() => {
@@ -159,6 +162,8 @@ export function TeamClient() {
           </div>
         ))}
       </div>
+
+      {puedeGestionarPermisos && <TeamPermisosPanel />}
     </div>
   );
 }

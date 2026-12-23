@@ -15,7 +15,7 @@ import { CasillaSeleccion, CLASE_ESQUINA, SeleccionEnEsquina } from "@/component
 import { alClicCuerpo } from "@/components/lista/clic-cuerpo";
 import { ConmutadorVista } from "@/components/lista/conmutador-vista";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
-import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
+import { ariaSortDe, ordenarPor, type EstadoOrden } from "@/lib/orden-listado";
 import { cortarPagina } from "@/lib/paginacion-local";
 import { useOrdenUrl } from "@/components/lista/use-orden-url";
 import { useZonaNegocio } from "@/components/zona-negocio";
@@ -69,6 +69,10 @@ export type PaginaServidor = {
   error: boolean;
   onIr: (pagina: number) => void;
   onReintentar: () => void;
+  /** 102 — rango visible y total general para el pie compartido. */
+  desde?: number;
+  hasta?: number;
+  totalGeneral?: number;
 };
 
 export function VistaConmutable<T>({
@@ -95,6 +99,8 @@ export function VistaConmutable<T>({
   seleccion,
   accionFila,
   agrupar = true,
+  ordenControlado,
+  onCambiarOrden,
 }: {
   /**
    * Agrupa Lista y Tarjetas por día (con su encabezado). Con `false` va una sola
@@ -175,6 +181,9 @@ export function VistaConmutable<T>({
    * botones vienen de fuera. Sin él, el listado se pagina aquí de 20 en 20.
    */
   servidor?: PaginaServidor;
+  /** 102 — orden leído por la pantalla para consultarlo al servidor; sin esto se lee aquí de la URL. */
+  ordenControlado?: EstadoOrden | null;
+  onCambiarOrden?: (id: string) => void;
 }) {
   const zona = useZonaNegocio();
   const permiteTarjetas = Boolean(tarjetas);
@@ -208,9 +217,11 @@ export function VistaConmutable<T>({
   useEffect(() => { setPagina(1); }, [reinicio]);
 
   const ahora = new Date();
-  const { orden, alternar } = useOrdenUrl(
+  const ordenUrl = useOrdenUrl(
     columnas.filter((c) => c.orden).map((c) => c.id)
   );
+  const orden = ordenControlado !== undefined ? ordenControlado : ordenUrl.orden;
+  const alternar = onCambiarOrden ?? ordenUrl.alternar;
   const comparar = orden ? columnas.find((c) => c.id === orden.id)?.orden : undefined;
   // Sin orden elegido manda el de la pantalla (lo más reciente primero, o el
   // que traigan los items sin agrupar). Con él, la lista se ordena dentro de
@@ -506,6 +517,10 @@ export function VistaConmutable<T>({
         onReintentar={servidor ? servidor.onReintentar : () => setPagina(1)}
         sustantivo={sustantivo}
         etiquetaNav={`Paginación de ${sustantivo?.plural ?? "elementos"}`}
+        mostrando={servidor?.desde !== undefined && servidor?.hasta !== undefined
+          ? { desde: servidor.desde, hasta: servidor.hasta }
+          : undefined}
+        totalGeneral={servidor?.totalGeneral}
         className="shrink-0 bg-background"
       />
     </div>

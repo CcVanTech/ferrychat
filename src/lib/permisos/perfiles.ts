@@ -84,3 +84,11 @@ export function clonarPerfil(clave: ClavePerfil): Concesion[] {
     .filter((p) => !definicionDe(p).soloPredefinidos)
     .map((permiso) => ({ permiso, alcance: ALCANCE_VIGENTE }));
 }
+
+/** Permisos que un personalizado puede combinar y la UI de perfiles ofrece. */
+export function permisosDelegables(): Permiso[] {
+  return PERMISOS.filter((p) => {
+    const d = definicionDe(p);
+    return !d.protegido && !d.soloPorExcepcionEn && !d.soloPredefinidos;
+  });
+}

@@ -33,6 +33,14 @@ Propuesta, 23/12/2026. Complementa el [contrato](contrato-v1.md); no sustituye l
 - Retención: sin purga automática hasta decidir D-7; no se afirma cumplimiento legal.
 - La eliminación de personas o contactos no borra el registro; como no guarda PII, quedan solo IDs sin referente.
 
+## Implementación (tanda 3A, 23/12/2026)
+
+- `src/lib/permisos/auditoria.ts`: catálogo cerrado de acciones (`acceso.*`, `migracion.*`, `autorizacion.denegada`), tipos de actor/objetivo y `sanearDetalle`, que solo admite `perfilId`, `perfilSistema`, `permisos` (claves del catálogo), `efecto` y `motivo` (catálogo cerrado). Cualquier otra clave o valor lanza `ErrorAuditoria` sin repetir el valor recibido.
+- `src/server/permisos/auditoria.ts`: `registrarAuditoria` inserta en la misma transacción que el cambio (si la auditoría falla, la transacción revierte el cambio). `registrarDenegacion` solo acepta permisos protegidos y limita a `LIMITE_DENEGACIONES_POR_MINUTO` (10) por actor, permiso y minuto. `consultarAuditoria` pagina por organización (orden descendente) y solo se expone tras exigir `auditoria.ver` (Propietario).
+- Escrituras de esta tanda: creación/edición/borrado de perfil, asignación/desasignación de perfil, creación/cambio/retiro de excepción, resultado de migración por membresía (asignada o bloqueada con motivo), confirmación de revisión y denegaciones de permisos protegidos. Los cambios de credenciales y acciones sensibles de otros módulos siguen pendientes de 2.1.6/2.1.7.
+- Consulta y confirmación de revisión en `GET /api/settings/team/permisos/auditoria` y `POST /api/settings/team/permisos/revision` (solo Propietario; Admin recibe 403 y su intento se audita con límite). La pantalla de equipo muestra la auditoría paginada y el aviso de revisión.
+- No hay purga automática (D-7 sigue abierta); no se afirma cumplimiento legal ni evidencia inviolable.
+
 ## Pruebas
 
-Atomicidad (fallo al auditar revierte el cambio), ausencia de campos prohibidos con datos centinela, aislamiento entre organizaciones, 403 para Admin, reintento sin duplicado y límite de denegaciones.
+Atomicidad (fallo al auditar revierte el cambio, probado con un trigger que rechaza la inserción en `authorization_audit`), ausencia de campos prohibidos con datos centinela (unitarias y sobre Postgres), aislamiento entre organizaciones, 403 para Admin, reintento sin duplicado y límite de denegaciones. Evidencia: `tests/unit/permisos-auditoria.test.ts`, `tests/unit/permisos-gestion-http.test.ts`, `tests/unit/permisos-gestion-postgres.test.ts` y `tests/unit/permisos-migracion-postgres.test.ts` (estas dos últimas con `PERMISOS_TEST_DATABASE_URL` o `node scripts/test-permisos-postgres.mjs`).

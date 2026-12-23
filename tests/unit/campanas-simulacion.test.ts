@@ -1,7 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import PaginaDemoCampanas from "@/app/demo/campanas/page";
+import { describe, expect, it } from "vitest";
 import { estadoInicial, leerEstado } from "@/lib/campanas/almacen";
 import { AHORA_DEMO, AUDIENCIAS_INICIALES, CAMPANA_INICIAL, CONTACTOS, PLANTILLAS } from "@/lib/campanas/datos-ficticios";
 import {
@@ -101,8 +100,6 @@ describe("Campañas simuladas — reglas (C02, C12, C13)", () => {
 });
 
 describe("Campañas simuladas — aislamiento", () => {
-  afterEach(() => vi.unstubAllEnvs());
-
   it("lo guardado inválido se descarta y se avisa", () => {
     expect(leerEstado(null)).toEqual({ estado: estadoInicial(), descartado: false, migrado: false });
     expect(leerEstado("{roto").descartado).toBe(true);
@@ -121,7 +118,6 @@ describe("Campañas simuladas — aislamiento", () => {
     const archivos = [
       "src/lib/campanas",
       "src/components/campanas",
-      "src/app/demo/campanas",
       "src/app/campaigns",
     ].flatMap((dir) =>
       readdirSync(join(process.cwd(), dir)).map((f) => join(process.cwd(), dir, f)),
@@ -134,18 +130,7 @@ describe("Campañas simuladas — aislamiento", () => {
     }
   });
 
-  it.each([
-    ["false", "development"],
-    ["true", "production"],
-  ])("la página responde 404 con WA_MOCK_ENABLED=%s en %s", (mock, entorno) => {
-    vi.stubEnv("WA_MOCK_ENABLED", mock);
-    vi.stubEnv("NODE_ENV", entorno);
-    expect(() => PaginaDemoCampanas()).toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
-  });
-
-  it("con mocks y fuera de producción la página existe", () => {
-    vi.stubEnv("WA_MOCK_ENABLED", "true");
-    vi.stubEnv("NODE_ENV", "development");
-    expect(() => PaginaDemoCampanas()).not.toThrow();
+  it("la ruta de demostración ya no existe; la única es /campaigns", () => {
+    expect(existsSync(join(process.cwd(), "src/app/demo/campanas"))).toBe(false);
   });
 });

@@ -11,6 +11,14 @@ import { fechaEntregaSchema } from "@/server/orders/entrega";
 import { respuestaDeErrorDePedido } from "@/server/orders/errores";
 import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
 import { resumenDeCobro } from "@/lib/cobro";
+import {
+  ESTADOS_DE_PEDIDO, ORDENES_DE_PEDIDO, condicionesDePedido, contarPedidos, corteDeConsulta,
+  listarPedidosPagina, type DireccionOrden, type EstadoPedidoFiltro, type FiltrosDePedido,
+  type OrdenPedido,
+} from "@/server/orders/listado";
+import {
+  crearReferencia, huellaDeConsulta, leerReferencia,
+} from "@/lib/pedidos-paginacion";
 
 export const dynamic = "force-dynamic";
 
@@ -34,14 +42,93 @@ const listaSchema = z.object({
   cursor: z.string().min(1).optional(),
   before: z.string().min(1).optional(),
   conSaldo: z.enum(["true", "false", "1", "0"]).optional(),
+  /** 102 — página numerada (sin `pagina`, el cliente histórico recorre con `cursor`/`before`). */
+  pagina: z.coerce.number().int().min(1).max(1_000_000).optional(),
+  q: z.string().trim().min(1).max(120).optional(),
+  estado: z.enum(ESTADOS_DE_PEDIDO as [EstadoPedidoFiltro, ...EstadoPedidoFiltro[]]).optional(),
+  entrega: z.enum(["retiro", "domicilio"]).optional(),
+  desde: z.coerce.date().optional(),
+  hasta: z.coerce.date().optional(),
+  orden: z.enum(ORDENES_DE_PEDIDO as [OrdenPedido, ...OrdenPedido[]]).optional(),
+  dir: z.enum(["asc", "desc"]).optional(),
+  ref: z.string().min(1).max(2000).optional(),
 }).strict();
+
+function esVerdadero(valor: string | undefined): boolean {
+  return valor === "true" || valor === "1";
+}
 
 export const GET = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const params = Object.fromEntries(new URL(request.url).searchParams);
   const parsed = listaSchema.safeParse(params);
   if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de pedidos inválidos");
-  const { contactId, limit, conSaldo } = parsed.data;
+  const { contactId, limit, conSaldo, pagina, q, estado, entrega, desde, hasta, orden, ref } = parsed.data;
+  const dir: DireccionOrden | undefined = orden ? parsed.data.dir ?? "asc" : undefined;
+  if (desde && hasta && desde.getTime() >= hasta.getTime()) {
+    return apiError(422, "invalid_query", "El rango de fechas debe empezar antes de terminar");
+  }
+  const filtros: FiltrosDePedido = {
+    contactId, q, estado, entrega, desde, hasta, conSaldo: esVerdadero(conSaldo),
+    ...(orden && { orden, dir }),
+  };
+  const { currency } = await getBranding(session.organizationId);
+
+  if (pagina !== undefined) {
+    if (parsed.data.cursor || parsed.data.before) {
+      return apiError(422, "invalid_query", "Usa pagina o cursor, no ambos");
+    }
+    const consulta = huellaDeConsulta([
+      ["pantalla", "pedidos"],
+      ["contactId", contactId],
+      ["q", q],
+      ["estado", estado],
+      ["entrega", entrega],
+      ["conSaldo", esVerdadero(conSaldo)],
+      ["desde", desde?.toISOString()],
+      ["hasta", hasta?.toISOString()],
+      ["orden", orden],
+      ["dir", dir],
+      ["limit", limit],
+    ]);
+    let corte: string;
+    let referencia: string;
+    if (ref) {
+      const leida = leerReferencia(ref, { consulta });
+      if (!leida.ok) {
+        return leida.motivo === "expirada"
+          ? apiError(410, "referencia_vencida", "La consulta quedó vencida. Vuelve a la página 1.")
+          : apiError(422, "invalid_ref", "La referencia no corresponde a esta consulta. Vuelve a la página 1.");
+      }
+      corte = leida.corte;
+      referencia = ref;
+    } else {
+      corte = await corteDeConsulta();
+      referencia = crearReferencia({ consulta, corte });
+    }
+    const resultado = await listarPedidosPagina({
+      organizationId: session.organizationId, limite: limit, pagina, filtros, corte,
+    });
+    const resumen = await resumenDeLineas(session.organizationId, resultado.filas.map(({ order }) => order.id));
+    return Response.json({
+      currency,
+      nextCursor: null,
+      ref: referencia,
+      total: resultado.total,
+      totalGeneral: resultado.totalGeneral,
+      pagina: resultado.pagina,
+      paginas: resultado.paginas,
+      desde: resultado.desde,
+      hasta: resultado.hasta,
+      orders: resultado.filas.map(({ order, contactName, pagadoMinor }) => ({
+        ...order, contactName,
+        cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),
+        lines: resumen.get(order.id)?.lines ?? [],
+        lineCount: resumen.get(order.id)?.lineCount ?? 0,
+      })),
+    });
+  }
+
   let cursor: { createdAt: string; id: string } | undefined;
   const token = parsed.data.cursor ?? parsed.data.before;
   if (token) {
@@ -56,6 +143,7 @@ export const GET = withAuth(async (session, request: Request) => {
       return apiError(422, "invalid_query", "Cursor inválido");
     }
   }
+  const condiciones = condicionesDePedido(session.organizationId, { ...filtros, conSaldo: false });
   const orders = await getDb().select({
     order: schema.customerOrder,
     contactName: schema.contact.name,
@@ -67,16 +155,21 @@ export const GET = withAuth(async (session, request: Request) => {
       eq(schema.customerOrder.organizationId, schema.contact.organizationId)
     ))
     .where(scoped(schema.customerOrder.organizationId, session.organizationId,
-      contactId ? eq(schema.customerOrder.contactId, contactId) : undefined,
-      conSaldo === "true" || conSaldo === "1" ? pedidoConSaldo(session.organizationId) : undefined,
+      ...condiciones.base,
+      ...condiciones.propios,
+      esVerdadero(conSaldo) ? pedidoConSaldo(session.organizationId) : undefined,
       cursor ? or(sql`${schema.customerOrder.createdAt} < ${cursor.createdAt}::timestamp`,
         and(sql`${schema.customerOrder.createdAt} = ${cursor.createdAt}::timestamp`, lt(schema.customerOrder.id, cursor.id))) : undefined))
     .orderBy(desc(schema.customerOrder.createdAt), desc(schema.customerOrder.id)).limit(limit + 1);
   const hasMore = orders.length > limit;
   orders.length = Math.min(orders.length, limit);
   const resumen = await resumenDeLineas(session.organizationId, orders.map(({ order }) => order.id));
-  // Aditivo: la moneda de la organización (la misma con que POST guarda el borrador).
-  const { currency } = await getBranding(session.organizationId);
+  const total = await contarPedidos({
+    organizationId: session.organizationId, filtros, soloPropios: true,
+  });
+  const totalGeneral = await contarPedidos({
+    organizationId: session.organizationId, filtros: { contactId },
+  });
   const ultimo = orders.at(-1);
   const nextCursor = hasMore && ultimo
     ? Buffer.from(JSON.stringify({ createdAt: ultimo.cursorFecha, id: ultimo.order.id })).toString("base64url")
@@ -84,6 +177,8 @@ export const GET = withAuth(async (session, request: Request) => {
   return Response.json({
     currency,
     nextCursor,
+    total,
+    totalGeneral,
     orders: orders.map(({ order, contactName, pagadoMinor }) => ({
       ...order, contactName,
       cobro: resumenDeCobro(order.totalMinor, [{ amountMinor: pagadoMinor }]),

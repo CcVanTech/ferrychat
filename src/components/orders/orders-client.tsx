@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
 import {
-  FILTRO_ENTREGA_TODOS, FILTRO_TODOS, FILTROS_ENTREGA, esFiltroEntrega, filtrarListado, filtrarPorEntrega,
+  FILTRO_ENTREGA_TODOS, FILTRO_TODOS, FILTROS_ENTREGA, esFiltroEntrega,
   tipoEntregaDe, type FiltroEntrega,
 } from "@/lib/listado";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
@@ -22,7 +22,10 @@ import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { BarraPedidos, filtrosActivos } from "./barra-pedidos";
 import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
-import { dentroDeRango, rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
+import { rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
+import { useOrdenUrl } from "@/components/lista/use-orden-url";
+import { PEDIDOS_POR_PAGINA } from "@/lib/pedidos-paginacion";
+import { useListaPaginada } from "./use-lista-paginada";
 import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
 import { pestanaDeVuelta, type PestanaDeVuelta } from "@/lib/envios";
 import { PanelPedidosDetalle } from "@/components/inbox/panel-pedidos-detalle";
@@ -149,16 +152,13 @@ function FilaPedido({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean;
 }
 
 type VistaDePedidos = "pedidos" | "envios";
+const COLUMNAS_ORDENABLES = ["id", "cliente", "fecha", "estado", "entrega", "pago", "total"] as const;
 
 export function OrdersClient() {
   const zona = useZonaNegocio();
   // 092 — «Pedidos» | «Envíos». `?vista=envios` abre Envíos (y vuelve a ella tras imprimir etiquetas).
   const [vista, setVista] = useState<VistaDePedidos>("pedidos");
   const [versionEnvios, setVersionEnvios] = useState(0);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [cargado, setCargado] = useState(false);
-  /** Moneda de la organización (viaja con la lista, aunque no haya pedidos). */
-  const [moneda, setMoneda] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState(FILTRO_TODOS);
@@ -168,6 +168,7 @@ export function OrdersClient() {
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [repitiendo, setRepitiendo] = useState(false);
   const { id: selectedId, abrir: abrirHash, cerrar, retorno } = useDetalleHash("pedido");
+  const { orden, alternar: alternarOrden } = useOrdenUrl(COLUMNAS_ORDENABLES);
   /** Pestaña en la que entra el cajón: la dirección de Envíos abre directo en Entrega. */
   const pestanaInicialDetalle = useRef<PestanaDeVuelta>("pedido");
   const abrir = useCallback((id: string, origen?: HTMLElement | null, pestana: PestanaDeVuelta = "pedido") => {
@@ -179,24 +180,44 @@ export function OrdersClient() {
     abrirHash(id, origen);
   }, [abrirHash]);
   const retornoNuevo = useRef<HTMLElement | null>(null);
-  const lectura = useRef(0);
 
-  const loadOrders = useCallback(async () => {
-    const turno = ++lectura.current;
-    const response = await fetch(conSaldo ? "/api/orders?conSaldo=true" : "/api/orders").catch(() => null);
-    if (turno !== lectura.current) return;
-    if (!response?.ok) {
-      setFeedback("No se pudieron cargar los pedidos.");
-      return;
+  const ahora = new Date();
+  const rangoFecha = useMemo(() => rangoDeFiltro(fecha.tipo, {
+    ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
+  }), [fecha]);
+  const consulta = useMemo(() => {
+    const params = new URLSearchParams();
+    // 102 — Los filtros y la búsqueda se resuelven en el servidor antes de paginar.
+    if (conSaldo) params.set("conSaldo", "true");
+    if (texto.trim()) params.set("q", texto.trim());
+    if (filtro !== FILTRO_TODOS) params.set("estado", filtro);
+    if (filtroEntrega !== FILTRO_ENTREGA_TODOS) params.set("entrega", filtroEntrega);
+    if (rangoFecha) {
+      if (Number.isFinite(rangoFecha.desde)) params.set("desde", new Date(rangoFecha.desde).toISOString());
+      if (Number.isFinite(rangoFecha.hasta)) params.set("hasta", new Date(rangoFecha.hasta).toISOString());
     }
-    const data = await response.json() as { orders: Order[]; currency?: string };
-    if (turno !== lectura.current) return;
-    setOrders(data.orders);
-    setMoneda(data.currency ?? null);
-    setCargado(true);
-  }, [conSaldo]);
-
-  useEffect(() => { void loadOrders(); }, [loadOrders]);
+    if (orden) {
+      params.set("orden", orden.id);
+      params.set("dir", orden.dir);
+    }
+    return params.toString();
+  }, [conSaldo, texto, filtro, filtroEntrega, rangoFecha, orden]);
+  const {
+    datos: paginaPedidos, cargando, error: errorCarga, irA, recargar, reiniciar,
+  } = useListaPaginada<Order>({
+    url: "/api/orders",
+    consulta,
+    limite: PEDIDOS_POR_PAGINA,
+    onReferenciaVencida: () => setFeedback("La consulta se actualizó. Vuelve a la página 1."),
+  });
+  const orders = paginaPedidos?.orders ?? [];
+  const moneda = paginaPedidos?.currency ?? null;
+  const cargado = paginaPedidos !== null;
+  const totalFiltrado = paginaPedidos?.total ?? 0;
+  const totalGeneral = paginaPedidos?.totalGeneral ?? 0;
+  useEffect(() => {
+    if (errorCarga) setFeedback("No se pudieron cargar los pedidos.");
+  }, [errorCarga]);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("vista") === "envios") setVista("envios");
   }, []);
@@ -219,8 +240,8 @@ export function OrdersClient() {
   const alCambiar = useCallback(() => {
     cacheCatalogoPedidos.invalidar();
     setVersionEnvios((v) => v + 1);
-    void loadOrders();
-  }, [loadOrders]);
+    recargar();
+  }, [recargar]);
 
   function cambiarVista(siguiente: VistaDePedidos) {
     setVista(siguiente);
@@ -240,7 +261,7 @@ export function OrdersClient() {
       setFeedback(r.aviso);
       if (!r.ok) return;
       cacheCatalogoPedidos.invalidar();
-      await loadOrders();
+      reiniciar();
       abrir(r.id);
     } finally {
       setRepitiendo(false);
@@ -256,7 +277,7 @@ export function OrdersClient() {
   async function alCrear(id: string) {
     setNuevoAbierto(false);
     setFeedback(`Borrador creado: ${folioPedido(id)}`);
-    await loadOrders();
+    reiniciar();
     // El nuevo borrador se abre en el mismo cajón de detalle (con su enlace #pedido=…).
     abrir(id, retornoNuevo.current);
   }
@@ -271,20 +292,6 @@ export function OrdersClient() {
     cambiarFecha({ tipo: "todas" });
   }
 
-  const visibles = useMemo(() => {
-    const porTextoYEstado = filtrarListado(orders, {
-      texto, filtro,
-      textosDe: (o) => [o.id, folioPedido(o.id), o.contactName],
-      filtroDe: (o) => o.status,
-    });
-    const conEntrega = filtrarPorEntrega(porTextoYEstado, filtroEntrega);
-    const rango = rangoDeFiltro(fecha.tipo, {
-      ahora: new Date(), desde: fecha.desde, hasta: fecha.hasta,
-    });
-    return rango ? conEntrega.filter((o) => dentroDeRango(o.createdAt, rango)) : conEntrega;
-  }, [orders, texto, filtro, filtroEntrega, fecha]);
-
-  const ahora = new Date();
   const hoy = fechaDeHoy(ahora, zona);
   const columnas: ColumnaVista<Order>[] = [
     { id: "id", titulo: "Pedido", orden: (a, b) => compararTexto(a.id, b.id), celda: (o) => <span className="font-mono text-xs">{folioPedido(o.id)}</span> },
@@ -303,7 +310,7 @@ export function OrdersClient() {
     { id: "total", titulo: "Total", alinear: "derecha", orden: (a, b) => compararNumero(a.totalMinor, b.totalMinor), celda: (o) => <span className="text-foreground">{textoTotal(o)}</span> },
   ];
 
-  const sinPedidos = orders.length === 0;
+  const sinPedidos = totalGeneral === 0;
   const puedeCrear = cargado && moneda !== null;
   const vacio = sinPedidos && !conSaldo ? (
     <EmptyState icon={ClipboardList} title={cargado ? "Todavía no hay pedidos" : "Cargando pedidos…"}
@@ -341,7 +348,7 @@ export function OrdersClient() {
         <VistaConmutable
           pantalla="pedidos"
           titulo="Pedidos"
-          items={visibles}
+          items={orders}
           claveDe={(o) => o.id}
           instantDe={(o) => o.createdAt}
           columnas={columnas}
@@ -350,7 +357,21 @@ export function OrdersClient() {
           onAbrir={abrir}
           vacio={vacio}
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
-          reinicio={`${texto}|${filtro}|${filtroEntrega}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}`}
+          reinicio={`${texto}|${filtro}|${filtroEntrega}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}|${orden?.id ?? ""}|${orden?.dir ?? ""}`}
+          servidor={{
+            total: totalFiltrado,
+            totalGeneral,
+            pagina: paginaPedidos?.pagina ?? 1,
+            paginas: paginaPedidos?.paginas ?? 1,
+            desde: paginaPedidos?.desde,
+            hasta: paginaPedidos?.hasta,
+            cargando,
+            error: errorCarga,
+            onIr: irA,
+            onReintentar: recargar,
+          }}
+          ordenControlado={orden}
+          onCambiarOrden={alternarOrden}
           barra={({ conmutador }) => (
             <BarraPedidos
               conmutador={conmutador}
@@ -360,7 +381,7 @@ export function OrdersClient() {
               onFiltroEntrega={(valor) => { if (esFiltroEntrega(valor)) setFiltroEntrega(valor); }}
               fecha={fecha} onFecha={cambiarFecha}
               conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
-              visibles={visibles.length} total={orders.length}
+              visibles={totalFiltrado} total={totalGeneral}
               nFiltros={filtrosActivos({ filtro, filtroEntrega, fecha, valorTodos: FILTRO_TODOS, entregaTodos: FILTRO_ENTREGA_TODOS })}
               hayFiltros={Boolean(texto) || filtro !== FILTRO_TODOS || filtroEntrega !== FILTRO_ENTREGA_TODOS || fecha.tipo !== "todas" || conSaldo}
               onLimpiar={limpiarFiltros}

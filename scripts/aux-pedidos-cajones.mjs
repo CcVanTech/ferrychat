@@ -201,8 +201,17 @@ async function probarTarjetaCompartida(articulo, control, a, ancho) {
   assert.equal(Math.round((await control.locator("span[aria-hidden]").boundingBox()).width), 22);
   assert(cas.x + cas.width <= caja.x + caja.width && caja.x + caja.width - (cas.x + cas.width) <= 6 && cas.y >= caja.y && cas.y - caja.y <= 6,
     `Casilla arriba a la derecha de la tarjeta: ${JSON.stringify({ cas, caja })}`);
-  assert(texto.izquierda + texto.ancho <= cas.x + 0.5 && cas.y + cas.height <= stepper.y + 0.5,
-    `El área de selección no pisa el nombre ni el stepper: ${JSON.stringify({ cas, texto, stepper })}`);
+  // Las líneas de texto (no la caja del párrafo) respetan la casilla visible de 22 px.
+  const marca = await control.locator("span[aria-hidden]").boundingBox();
+  const lineas = await articulo.locator("p[title]").evaluate((el) => {
+    // Solo el nombre visible: el prefijo para lector de pantalla («En el pedido: ») no se pinta.
+    return [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).flatMap((n) => {
+      const rango = document.createRange(); rango.selectNodeContents(n);
+      return [...rango.getClientRects()].map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
+    });
+  });
+  assert(lineas.every((l) => l.x + l.width <= marca.x + 0.5 || l.y >= marca.y + marca.height - 0.5) && cas.y + cas.height <= stepper.y + 0.5,
+    `La casilla no pisa el nombre ni el stepper: ${JSON.stringify({ marca, lineas, stepper })}`);
   assert(Math.abs(stepper.x - miniatura.x) <= 2 && stepper.width < caja.width && stepper.y >= miniatura.y + miniatura.height,
     `Stepper compacto alineado con el borde de la foto: ${JSON.stringify({ stepper, miniatura })}`);
   assert(await articulo.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "Tarjeta sin desborde");

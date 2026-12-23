@@ -1,6 +1,6 @@
 # Rama: `feat/14-campanas` · Campañas simuladas (prototipo visible)
 
-- Estado, fecha, responsable, SHA base y rama destino: implementado en el checkout `feat/issue-14-tanda-1` sobre `08b9088`, sin stage, commit, push ni integración publicados; 2026-12-23; equipo `coder`; destino `feat/issue-14-tanda-1`. Integración transversal de navegación: [spec 101](../../../../specs/101-navegacion-por-areas/spec.md).
+- Estado, fecha, responsable, SHA base y rama destino: integrado localmente en `feat/issue-14-tanda-1` sobre `08b9088` (commits `ee54d95`, `63ef39e` y `3014524`), sin push ni PR; 2026-12-23; equipo `coder`; destino `feat/issue-14-tanda-1`. Integración transversal de navegación: [spec 101](../../../../specs/101-navegacion-por-areas/spec.md).
 - Issue, contrato y versión, IDs de criterios, spec y ADR: #14; [Campañas v1](../../campanas/contrato-v1.md); C01, C02, C12, C13, C14; [spec 100](../../../../specs/100-campanas-simuladas/spec.md); sin ADR.
 - Antes → después; motivo y alternativa descartada: sin módulo → prototipo navegable en `/demo/campanas` (público independiente) y la misma simulación autenticada en `/campaigns` dentro de `AppShell`, con **Campañas** en Gestión comercial solo si `isMockEnabled()`. Descartado montar el prototipo con base de datos o duplicar el cascarón/tema.
 - Desviación del plan: el plan pone `feat/14-campanas` tras 4.1 y 2.2; aquí se adelantó solo la simulación, sin esquema ni permisos. 4.1 y 4.2 siguen pendientes como producto. `plan.md` no se tocó.
@@ -17,12 +17,12 @@
 | C12 | Baja, sin consentimiento o frecuencia / se evalúa / excluido con motivo | unitarias | Pasa 2026-12-23 |
 | C13 | Fuera de 24 h / plantilla u omitir / lo declarado | unitarias | Pasa 2026-12-23 |
 | Sin envío | Recorrido completo / — / 0 peticiones a `/api` y 0 externas | smoke | Pasa 2026-12-23 |
-| 404 | Sin mocks o producción / GET `/demo/campanas` y `/campaigns` / 404 | `campanas-simulacion.test.ts`, `campanas-ruta-app.test.ts` | Pasa 2026-12-23 (unitarias; HTTP en la verificación final) |
+| 404 | Sin mocks o producción / GET `/demo/campanas` y `/campaigns` / 404 | `campanas-simulacion.test.ts`, `campanas-ruta-app.test.ts` y HTTP en copia aislada (`next start` con `WA_MOCK_ENABLED=true`: `/campaigns` 404, `/demo/campanas` 404, `/login` 200) | Pasa 2026-12-23 |
 | Esquina derecha | Marcar y salir / Cancelar o Escape / nada persistido cambia | `campanas-seleccion-esquina.test.ts` y smoke | Pasa 2026-12-23 |
 | 44 px y sin mover | 1440, 390 y 320 px / marcar / misma geometría | smoke | Pasa 2026-12-23 |
-| Ruta en app | Con sesión y mocks / `/campaigns` / dentro de `AppShell`, sin shell duplicado, con aviso de simulación | `campanas-ruta-app.test.ts` y verificación en vivo (19/19 checks, 1440/390, lateral/superior/móvil) | Pasa 2026-12-23 |
+| Ruta en app | Con sesión y mocks / `/campaigns` / dentro de `AppShell`, sin shell duplicado, con aviso de simulación | `campanas-ruta-app.test.ts` y verificación en vivo (26/26 checks, 1440/390, lateral/superior/móvil; incluye editor y Escape) | Pasa 2026-12-23 |
 | Menú | Combinaciones de flags, IA y rol / orden y visibilidad / sin duplicar ni vaciar grupos | `nav.test.ts` | Pasa 2026-12-23 |
 
 ## Cierre
 
-Gates, límites y capturas: [guion](../../../../tests/e2e/us-campanas-simuladas.md). Sin PR ni SHA integrado. En copia aislada sin `.env`: `typecheck`, `lint`, `test` (254 archivos, 2770 pruebas) y `build` en verde; verificación en vivo 19/19 checks (`/tmp/ferrychat-issue14-evidence`), con Postgres 16 Docker efímero. La verificación final de la tanda se registra al cerrar la integración.
+Gates, límites y capturas: [guion](../../../../tests/e2e/us-campanas-simuladas.md). Sin PR ni push. En copia aislada sin `.env` real: `typecheck`, `lint`, `test` (258 archivos, 2890 pasan, 6 omitidas) y `build` en verde; verificación en vivo final 26/26 checks (`/tmp/ferrychat-issue14-evidence`) con Postgres 16 Docker efímero. El commit `3014524` movió `/campaigns` a segmento propio con layout que comprueba `isMockEnabled()` antes de pedir sesión, corrigiendo el 307 que el layout `(app)` producía en producción sin sesión.

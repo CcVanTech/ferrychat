@@ -1,0 +1,21 @@
+# Rama: `feat/14-audiencias` · Audiencias reales: segmentos múltiples, bajas y supresión (4.1, C01–02 y C12–14)
+
+- Estado, fecha, responsable, SHA base y rama destino: **propuesta, sin rama ni código**; 2026-12-23; responsable pendiente de asignar; base `0390a0eff21ba28aaf82c42731514b761337d384`; destino `feat/issue-14-tanda-1` (paso 4.1 del [plan](../plan.md)).
+- Issue, contrato y versión, IDs de criterios, spec y ADR: #14; [contrato funcional v1](../contrato-v1.md) C01–02 y C12–14 y [decisiones](../decisiones.md) P12–P14; [contrato de audiencias](../../audiencias/contrato-v1.md); criterios A-01…A-12; spec pendiente de crear; sin ADR nuevo (no hay envío).
+- Antes → después; motivo y alternativa descartada: hoy Audiencias solo existe en la simulación local con datos ficticios (`src/lib/campanas/`, spec 100), ventana fija de 24 h y consentimiento/baja ficticios. Después se propone persistencia real mínima (audiencias y miembros muchos-a-muchos por ID), evaluación pura compartida con ventana por canal (`windowMsFor`), consentimiento/baja/supresión reales de 2.3, plantillas aprobadas reales y vista previa sin envío. Descartado: copiar PII en audiencias, ventana fija de 24 h, reglas automáticas o envío real dentro de 4.1.
+- Alcance excluido y decisiones pendientes: D-1 (permisos/perfiles), D-2 (canales sin plantilla fuera de ventana), D-3 (mapeo de variables a plantillas Meta), D-4 (archivados/`ai_paused`), D-5 (nombre de bandera), D-6 (quitados manuales frente a 4.2), D-7 (tope de frecuencia), D-8 (vista previa guardada), D-9 (volumen/lotes), D-10 (borrado de audiencias con historial). Depende de 2.3 (consentimiento, baja y supresión; bloqueante) y 2.1 (permisos; hoy parcial). Envío real y simulación de envío quedan para 4.2.
+- Datos y migración: tablas nuevas `audience` y `audience_member` con `organization_id`, unicidad por audiencia+contacto y cascada al borrar contacto; migración aditiva generada con Drizzle; sin tocar `contact`, `conversation` ni el prototipo simulado. Reversión: borrar la rama; tablas nuevas vacías.
+- Entradas, salidas, errores, permisos, eventos y consumidores afectados: rutas propuestas `/api/audiences*` y evaluación de solo lectura con bandera `AUDIENCIAS=on` (propuesta, apagada ⇒ 404); permisos nuevos propuestos `audiencias.ver`/`audiencias.gestionar` (catálogo 098 aún sin claves); sin eventos SSE de envío ni cambios en `/api/bot/*`; UI en Campañas; 4.2 consumirá la misma evaluación e historial de frecuencia. Frecuencia en 4.1 = 0 (sin historial real).
+
+| Criterio | Dado / cuando / entonces | Prueba y evidencia | Resultado y fecha |
+|---|---|---|---|
+| A-01, A-06 | Contacto en dos audiencias elegidas / aparece una vez; agregados ∪ audiencias − quitados sin duplicados | Unitarias puras (por escribir) | Sin ejecutar |
+| A-02, A-09 | Baja prevalece sobre consentimiento; retirado = sin consentimiento; supresión impide readmitir tras borrado/reimportación | Unitarias/Postgres aislado (por escribir) | Sin ejecutar |
+| A-03, A-04 | Frecuencia real solo con historial de 4.2; ventana por canal: TikTok 48 h abierta a 25 h y WhatsApp 24 h cerrada; sin entrante cerrada | Unitarias puras (por escribir) | Sin ejecutar |
+| A-05, A-07 | Fuera de ventana: plantilla aprobada u omitir; `{{nombre}}`, `{{primer_nombre}}`, `{{ciudad}}`, `{{segmento}}`; dato faltante excluye y variable desconocida bloquea | Unitarias puras (por escribir) | Sin ejecutar |
+| A-08, A-12 | Archivados, Laboratorio y otra organización nunca entran ni se agregan; borrar contacto con pedidos lo saca sin huérfanos | Postgres aislado (por escribir) | Sin ejecutar |
+| A-10, A-11 | Vista previa = evaluación y 0 llamadas a Meta/Zernio/estado de mensajes; bandera apagada 404, sin permiso 403, otra organización 404, altas idempotentes | E2E/UI con mocks + Postgres aislado (por escribir) | Sin ejecutar |
+
+## Cierre
+
+Sin implementación: rama no creada, cero cambios de código, esquema, migraciones, rutas, pruebas o BD. Requiere aprobar el [contrato](../../audiencias/contrato-v1.md), resolver D-1…D-10 y esperar 2.3 (consentimiento/baja/supresión) y 2.1 (permisos) antes de programar; luego `spec.md → plan.md → tasks.md → implementación` por tocar el modelo de datos. No se modificó `plan.md`, `specs/README.md`, la simulación de Campañas ni archivos de otras ramas.

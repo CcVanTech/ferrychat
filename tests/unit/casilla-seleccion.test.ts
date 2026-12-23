@@ -75,8 +75,9 @@ describe("casilla de selección estándar", () => {
     // La foto queda libre y el orden de Tab sigue al visual: nombre, casilla arriba a la derecha, stepper abajo.
     expect(tarjeta.indexOf("<MiniaturaArticulo")).toBeLessThan(tarjeta.indexOf("<CasillaCatalogo"));
     expect(tarjeta.indexOf("<CasillaCatalogo")).toBeLessThan(tarjeta.indexOf("<Stepper"));
-    // El hueco de la esquina está siempre reservado y el borde es de 1 px.
-    expect(tarjeta).toContain("pr-[calc(var(--area-seleccion)-6px)]");
+    // El hueco de la casilla está siempre reservado (solo en las primeras líneas) y el borde es de 1 px.
+    expect(tarjeta).toContain("float-right h-7 w-[calc(var(--area-seleccion)-14px)]");
+    expect(tarjeta.indexOf("data-hueco-casilla")).toBeLessThan(tarjeta.indexOf("<TextoArticulo"));
     expect(tarjeta).not.toContain("border-2");
   });
 

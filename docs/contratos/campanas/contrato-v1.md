@@ -15,7 +15,7 @@
 ## Acceso
 
 - `GET /demo/campanas` es el prototipo público independiente. Existe solo con `WA_MOCK_ENABLED=true` y `NODE_ENV≠production`; en otro caso 404. Sin sesión: no hay datos que proteger.
-- `GET /campaigns` es la misma simulación dentro de la app autenticada y su `AppShell`. Exige sesión (sin ella va al login), reutiliza el prototipo sin shell ni selector de tema propios y tampoco mezcla datos reales. Igual que `/demo/campanas`, solo existe con `WA_MOCK_ENABLED=true` fuera de producción; en otro caso 404.
+- `GET /campaigns` es la misma simulación dentro de la app autenticada y su `AppShell`. Exige sesión (sin ella va al login), reutiliza el prototipo sin shell ni selector de tema propios y tampoco mezcla datos reales. Igual que `/demo/campanas`, solo existe con `WA_MOCK_ENABLED=true` fuera de producción; en otro caso 404, antes de pedir sesión (el layout del segmento comprueba el candado).
 - La entrada **Campañas** (icono `Megaphone`) vive en **Gestión comercial**, antes de Resultados, y solo aparece si la simulación está habilitada. No depende de `PEDIDOS` ni del interruptor de IA. El orden completo del menú está en [spec 101](../../../specs/101-navegacion-por-areas/spec.md).
 - Ambas rutas muestran la señal clara **Simulación**: no envía mensajes, no se conecta con WhatsApp ni usa clientes reales; el historial se guarda solo en este navegador. (2026-12-23: el aviso queda visible en todas las pestañas y en el editor.)
 

@@ -1033,6 +1033,8 @@ async function recorridoListadoInventario(page, nombre) {
   await unArticulo.waitFor({ timeout: 5000 });
 
   await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  // La columna de casillas llega un instante después que la tabla (la pantalla se entera de la vista al pintarse).
+  await page.locator("thead").getByRole("checkbox", { name: "Seleccionar todos" }).waitFor();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Inventario",
     ["", "Vista previa", "SKU", "Producto", "Categoría", "Promo", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),

@@ -1,0 +1,30 @@
+# Rama: `paginacion-pedidos` + `paginacion-envios` · Paginación real en servidor
+
+- **Estado, fecha, responsable, SHA base y rama destino:** en curso, 2026-12-23, `coder` (subagente de `orchestrator`), base `0390a0e` en `feat/issue-14-tanda-1`. Sin commit, stage, PR ni push.
+- **Issue, contrato y versión, IDs de criterios, spec y ADR:** issue #14, pasos 3.5a/3.5b, O2 de `docs/contratos/issue-14/operacion-v1.md`; spec [102](../../../../specs/102-paginacion-pedidos-y-envios/spec.md). Sin ADR.
+- **Antes → después; motivo y alternativa descartada:** Pedidos cargaba hasta 200 pedidos y filtraba/paginaba en cliente; Envíos traía todos. Ahora filtros, búsqueda, totales (filtrado y general) y orden se calculan en SQL antes de paginar; Pedidos 25 y Envíos 24/25 según vista, con pie compartido. Se descartó un cursor simple (no permite saltos numerados) y el offset sin corte (duplicaba al insertar): se usa offset con orden total y `ref` de consulta + corte `created_at <= corte`.
+- **Alcance excluido y decisiones pendientes:** sin esquema, migraciones, permisos, impuestos, índices, movimientos 3.5c, inventario 3.5d ni selección entre páginas/exportación/lotes de 3.6 (la selección de Envíos se conserva en la página; al cambiar filtro/página sale lo que ya no está). No se tocó el plan común ni otros worktrees.
+- **Datos y migración:** ninguno. Compatibilidad: `GET /api/orders` sin `pagina` conserva `limit=200` máximo 500, cursor/`nextCursor` y filas; `GET /api/orders/shipments` sin `pagina`/`limit` sigue devolviendo todos los envíos. Totales nuevos son aditivos.
+- **Entradas, salidas, errores, permisos, eventos y consumidores afectados:** query estricta de Pedidos (`pagina`, `q`, `estado`, `entrega`, `desde`, `hasta`, `orden`, `dir`, `ref`) y Envíos (`pagina`, `limit`, `q`, `conSaldo`, `ref`); respuesta paginada con `orders`, `total`, `totalGeneral`, `pagina`, `paginas`, `desde`, `hasta`, `ref` (Pedidos conserva `currency` y `nextCursor: null` en modo página). Errores nuevos `422 invalid_ref` y `410 referencia_vencida`; `422 invalid_query` para parámetros o rango inválidos. Misma sesión/organización y `PEDIDOS=on`. Sin eventos. Clientes afectados: UI de Pedidos/Envíos, `VistaConmutable` (orden controlado y metadatos del pie) y `PiePaginacion` (props opcionales); `tests/postgres/envios.test.ts` ajusta sus llamadas a `GET` para pasar la petición.
+
+| Criterio | Dado / cuando / entonces | Prueba y evidencia | Resultado y fecha |
+|---|---|---|---|
+| Pedidos >500 | 551 pedidos con empates / páginas de 25 con `ref` / unión idéntica al orden esperado, sin duplicados ni omisiones; última página incompleta y fuera de rango sirve la última | `tests/postgres/pedidos-paginacion.test.ts` | ✓ 2026-12-23 |
+| Filtros y totales globales | Búsqueda por folio/cliente sin acentos y por dirección; estado, entrega, fechas, saldo y orden por 7 columnas / filtran antes de paginar / `total` y `totalGeneral` correctos; cero filas = página 1 de 1 | `tests/postgres/pedidos-paginacion.test.ts`, `tests/postgres/paginacion-envios.test.ts` | ✓ 2026-12-23 |
+| Inserción en recorrido y referencias | Insertar fila durante el recorrido / mismas páginas con la `ref` inicial; `ref` de otra consulta 422, vencida 410; recorrido nuevo la ve | mismas pruebas Postgres | ✓ 2026-12-23 |
+| Envíos y compatibilidad | 531 envíos en 24, empates y días; búsqueda por dirección con salto de línea, saldo; legado sin página devuelve todos | `tests/postgres/paginacion-envios.test.ts`, `tests/postgres/envios.test.ts` (10) | ✓ 2026-12-23 |
+| Pie compartido | Texto histórico de Movimientos intacto; rango + total general en Pedidos/Envíos; vacío y última página | `tests/unit/paginacion-pedidos-envios.test.ts` (10), unitarios de listados (140) | ✓ 2026-12-23 |
+| Regresiones cercanas | Rutas de pedidos y cobro sobre Postgres aislado / sin cambios de contrato | `tests/postgres/panel-pedidos.test.ts` (22), `cobro.test.ts` (15), `seguimiento-cobro.test.ts` (4) | ✓ 2026-12-23 |
+| Gates focalizados | `pnpm typecheck` y `eslint` sobre los archivos tocados | salida 0 | ✓ 2026-12-23 |
+
+## Seguimiento 102 — carreras del hook (2026-12-23)
+
+Se extrajo el coordinador puro `src/lib/lista-paginada.ts` y `use-lista-paginada.ts` lo usa:
+- **A servida, B en vuelo y regreso a A:** `preparar` reutiliza A (sin pedir red), incrementa la generación para descartar B y el hook limpia `cargando`/`error`; la respuesta tardía de B no pisa filas ni totales.
+- **Navegación por clave:** al cambiar de `clave` la navegación se normaliza a página 1 (ajuste en render y `normalizarNavegacion`), así volver al filtro original no resucita su página 2; `irA`, `recargar`, `reiniciar` y el desmontaje invalidan solicitudes en vuelo.
+- **Referencia:** dentro de un mismo recorrido se conserva `ref` también al retroceder a página 1; `reiniciar` (y la respuesta 410/422 de referencia) limpia la referencia y abre un recorrido nuevo. Un error normal conserva `ref` para el reintento.
+- **Pruebas:** `tests/unit/lista-paginada.test.ts` (5 casos con respuestas fuera de orden y regreso rápido, filtros, ref, error/reintento y vencimiento); verificación real en navegador con Playwright + esbuild en directorio temporal fuera del repo (sin `.env`, sin build de la app, sin 3100): **5/5** escenarios, incluyendo totales coherentes tras respuestas tardías y error/retry; temporal eliminado y navegador cerrado. Sin procesos residuales.
+
+## Cierre
+
+Pendiente: E2E de la app completa en instancia aislada y actualizar `scripts/e2e-envios.mjs` si se quiere validar paginación con insumos de más de una página. Límites: sin impresión ni revisión humana; la BD de verificación fue un Postgres 16 Docker efímero propio (puerto 56431, sin `.env` real), eliminado al terminar; la verificación de navegador fue un harness mínimo del hook, no la app entera; los cambios ajenos ya presentes en el checkout (`team-client`, `permisos`, docs/contratos de otras ramas) no se tocaron. El prop `ordenControlado` de `VistaConmutable` y los props `mostrando`/`totalGeneral` de `PiePaginacion` son puntos de integración para 3.5c/d y 3.6.
