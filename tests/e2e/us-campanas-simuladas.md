@@ -9,7 +9,7 @@ está en la ficha [campanas-rediseno](../../docs/contratos/issue-14/ramas/campan
 - `/demo/campanas` y `scripts/demo-campanas.mjs` se retiraron el 2026-12-23: no hay vista sin sesión.
 - El tema claro/oscuro se cambia en la app, no dentro de Campañas.
 
-Para empezar limpio: «Reiniciar demo». Los datos de partida son ficticios: 12 contactos,
+Para empezar limpio: «Reiniciar datos» en la franja de simulación. Los datos de partida son ficticios: 12 contactos,
 4 audiencias y la campaña «Reposición de fin de año» (8 personas en la campaña: 2 tu mensaje,
 3 plantilla y 3 no reciben; «5 de 8 la recibirían»). El reloj de demo es fijo.
 
@@ -133,7 +133,8 @@ Para empezar limpio: «Reiniciar demo». Los datos de partida son ficticios: 12 
 17. **Ruta `/campaigns` y candado de mocks.** Sin `WA_MOCK_ENABLED=true` o en producción,
     `/campaigns` responde 404, también sin sesión (candado del layout). Con mocks fuera de
     producción y sin sesión redirige al login. Con sesión se ve dentro del `AppShell`, con un
-    solo cascarón, sin botón de tema propio, con «Reiniciar demo» y el aviso de simulación.
+    solo cascarón, sin botón de tema propio, con «Reiniciar datos» en la franja de simulación
+    (no en la cabecera: allí solo queda «Nueva campaña») y el aviso de simulación.
     `/demo/campanas` no existe (retirada el 2026-12-23). Navegar con el menú no rompe el estado
     local.
 18. **Menú.** Escritorio (lateral y barra superior) y cajón móvil comparten orden y
