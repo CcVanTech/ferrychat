@@ -2,7 +2,8 @@ name: Docker Build & Publish
 
 # La imagen Docker de la instancia.
 #
-# - En cada PR y en cada push a main se CONSTRUYE sin publicar. Atrapa lo que
+# - En cada push a main, y en los PR que tocan lo que arma la imagen (ver
+#   `paths`), se CONSTRUYE sin publicar. Atrapa lo que
 #   `pnpm build` no ve: el Dockerfile, el entrypoint y la etapa runner. Hasta
 #   ahora el CI nunca construía la imagen, y el primero en enterarse de un
 #   Dockerfile roto era quien desplegaba.
@@ -26,7 +27,24 @@ on:
         description: Rama a construir y desplegar en la preview
         required: true
         default: main
+  # Solo si el PR toca dependencias, configuración o la propia imagen; el resto
+  # del código ya lo cubre `CI / verify` y se construye al llegar a `main`.
   pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - ferrychat-entrypoint.sh
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .npmrc
+      - next.config.ts
+      - tsconfig.json
+      - tailwind.config.ts
+      - postcss.config.mjs
+      - scripts/migrate.mjs
+      - scripts/seed/**
+      - .github/workflows/docker-build-publish.yml
   push:
     branches: [main]
     tags: ["v*"]

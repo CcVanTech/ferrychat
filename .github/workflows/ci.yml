@@ -1,7 +1,7 @@
 name: CI
 
-# Los gates del proyecto, corridos por una máquina en cada PR, en un solo job
-# (`verify`): primero los tipos y luego todo lo demás a la vez.
+# Los gates del proyecto, corridos por una máquina en cada PR, cada uno en su
+# job y todos a la vez.
 #
 # Existe sobre todo por los PRs de fuera: quien manda uno no tiene la base de
 # datos ni el `.env` de nadie, así que hoy la única forma de saber si su cambio
@@ -27,55 +27,66 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  typecheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      # Antes que setup-node, porque su caché necesita pnpm ya instalado.
-      # La versión sale de `packageManager` en package.json.
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/preparar
+      - uses: actions/cache@v6
         with:
-          node-version: 22
-          cache: pnpm
+          path: tsconfig.tsbuildinfo
+          key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm typecheck
 
-      - name: install
-        run: pnpm install --frozen-lockfile
-
-      # Va solo y antes: `next build` escribe en `.next`, que `tsc` también lee.
-      - name: typecheck
-        run: pnpm typecheck
-
-      # Todo a la vez y esperando a todos: una sola corrida entrega la lista
-      # completa de fallos. Las pruebas corren en las dos configuraciones de
-      # los módulos opcionales: apagados (`default`) y encendidos (`completo`).
-      # El build va con los módulos encendidos: la configuración por defecto ya la
-      # construye `docker build`. Sin lint, que corre aparte.
-      - name: lint · rebrand · test · build
+  # La caché de ESLint va por contenido: cada checkout cambia las fechas.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: eslint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm lint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/
+      # La deriva de marca es un fallo más.
+      - run: pnpm rebrand:check
         if: ${{ !cancelled() }}
-        run: |
-          declare -A pids
-          lanzar() {
-            local nombre=$1; shift
-            "$@" > "$RUNNER_TEMP/$nombre.log" 2>&1 &
-            pids[$nombre]=$!
-          }
-          lanzar lint pnpm lint
-          lanzar rebrand pnpm rebrand:check
-          lanzar test-default pnpm test
-          lanzar test-completo env CHANNELS=whatsapp,instagram,messenger,tiktok AGENDA=on pnpm test
-          lanzar build env CHANNELS=whatsapp,instagram,messenger,tiktok AGENDA=on pnpm build --no-lint
 
-          fallos=()
-          for nombre in lint rebrand test-default test-completo build; do
-            if wait "${pids[$nombre]}"; then estado=ok; else estado=FALLÓ; fallos+=("$nombre"); fi
-            echo "::group::$nombre · $estado"
-            cat "$RUNNER_TEMP/$nombre.log"
-            echo "::endgroup::"
-          done
-          if (( ${#fallos[@]} )); then
-            echo "::error::Fallaron: ${fallos[*]}"
-            exit 1
-          fi
+  # Las pruebas corren con los módulos opcionales apagados y encendidos.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - run: pnpm test
+
+  test-completo:
+    runs-on: ubuntu-latest
+    env:
+      CHANNELS: whatsapp,instagram,messenger,tiktok
+      AGENDA: "on"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - run: pnpm test
+
+  # Con los módulos encendidos y sin lint, que corre aparte. La configuración por
+  # defecto la construye `docker build`: en un PR solo si toca dependencias o
+  # configuración, y siempre al llegar a `main`.
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CHANNELS: whatsapp,instagram,messenger,tiktok
+      AGENDA: "on"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm build --no-lint
