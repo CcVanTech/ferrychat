@@ -1,1 +1,0 @@
-CREATE INDEX "conversation_org_orden_idx" ON "conversation" USING btree ("organization_id",coalesce("last_message_at", "created_at") DESC,"id" DESC) WHERE "conversation"."is_test" = false;
