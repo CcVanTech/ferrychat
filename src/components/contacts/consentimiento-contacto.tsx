@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  ORIGENES_CONSENTIMIENTO, type EstadoEventoConsentimiento, type HistorialConsentimiento, type OrigenConsentimiento,
+  ORIGENES_CONSENTIMIENTO, type EstadoConsentimiento, type EstadoEventoConsentimiento, type HistorialConsentimiento, type OrigenConsentimiento,
 } from "@/lib/consentimiento";
 import { formatearFechaYHora } from "@/lib/fechas";
 import { useZonaNegocio } from "@/components/zona-negocio";
@@ -28,6 +28,15 @@ const ESTADO = {
 } as const;
 
 const ACCION = { otorgado: "Registrar consentimiento", retirado: "Registrar baja" } as const;
+
+/**
+ * Acciones que se ofrecen según el estado actual. En «baja» no se repite
+ * «Registrar baja»: ya está en baja y volver a pedirla solo confunde.
+ */
+export function accionesDeConsentimiento(estado: EstadoConsentimiento | null): EstadoEventoConsentimiento[] {
+  if (!estado) return [];
+  return estado === "baja" ? ["otorgado"] : ["otorgado", "retirado"];
+}
 
 export function ConsentimientoContacto({ contactoId, puedeEditar }: { contactoId: string; puedeEditar: boolean }) {
   const titulo = useId();
@@ -72,10 +81,10 @@ export function ConsentimientoContacto({ contactoId, puedeEditar }: { contactoId
           <p className="text-sm text-muted-foreground">{estado?.detalle}</p>
           {puedeEditar && (
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" className="min-h-11"
-                onClick={() => { setAviso(""); setAccion("otorgado"); }}>{ACCION.otorgado}</Button>
-              <Button type="button" variant="outline" size="sm" className="min-h-11"
-                onClick={() => { setAviso(""); setAccion("retirado"); }}>{ACCION.retirado}</Button>
+              {accionesDeConsentimiento(lectura.estado).map((opcion) => (
+                <Button key={opcion} type="button" variant="outline" size="sm" className="min-h-11"
+                  onClick={() => { setAviso(""); setAccion(opcion); }}>{ACCION[opcion]}</Button>
+              ))}
             </div>
           )}
           {lectura.eventos.length > 0 && (
