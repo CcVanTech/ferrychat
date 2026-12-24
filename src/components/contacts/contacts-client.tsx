@@ -38,7 +38,7 @@ import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
 import { ContactoPanel } from "./contacto-panel";
 import { MenuContacto, type AccionesDeContacto } from "./menu-contacto";
-import { DialogoPrivacidad, type ModoPrivacidad } from "@/components/privacidad/dialogo-privacidad";
+import { DialogoPrivacidad } from "@/components/privacidad/dialogo-privacidad";
 import { cn } from "@/lib/utils";
 
 type ContactoDirectorio = ContactDto & { ciudad?: string | null; pedidos?: number };
@@ -136,7 +136,7 @@ function DirectorioContactos({
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactoDirectorio | null>(null);
   const [panel, setPanel] = useState<{ contacto: ContactoDirectorio; pestana: "detalles" | "pedidos" } | null>(null);
-  const [privacidad, setPrivacidad] = useState<{ contactoId: string; modo: ModoPrivacidad } | null>(null);
+  const [privacidad, setPrivacidad] = useState<string | null>(null);
   const retornoPanel = useRef<HTMLElement | null>(null);
   const secuencia = useRef(0);
   const esqueletoVisible = useDiferido(datos === null && cargando);
@@ -296,8 +296,7 @@ function DirectorioContactos({
     ...(puedePrivacidad
       ? {
           puedePrivacidad: true,
-          onExportarDatos: () => setPrivacidad({ contactoId: c.id, modo: "exportar" }),
-          onEliminarDatos: () => setPrivacidad({ contactoId: c.id, modo: "eliminar" }),
+          onPrivacidad: () => setPrivacidad(c.id),
         }
       : {}),
   });
@@ -675,9 +674,6 @@ function DirectorioContactos({
           consentimiento={consentimiento}
           pestanaInicial={panel.pestana}
           retorno={retornoPanel}
-          puedePrivacidad={puedePrivacidad}
-          onExportarDatos={() => setPrivacidad({ contactoId: panel.contacto.id, modo: "exportar" })}
-          onEliminarDatos={() => setPrivacidad({ contactoId: panel.contacto.id, modo: "eliminar" })}
           onCerrar={() => setPanel(null)}
           onEditar={(c) => { setPanel(null); setEditing(c as ContactoDirectorio); }}
         />
@@ -685,8 +681,7 @@ function DirectorioContactos({
 
       {privacidad && (
         <DialogoPrivacidad
-          contactId={privacidad.contactoId}
-          modoInicial={privacidad.modo}
+          contactId={privacidad}
           onCerrar={() => setPrivacidad(null)}
         />
       )}

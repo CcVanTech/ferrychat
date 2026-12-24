@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { withAuth } from "@/lib/api";
+import { parseBody, withAuth } from "@/lib/api";
+import { esquemaSolicitudCopia } from "@/lib/privacidad-exportacion";
+import { mismoOrigen } from "@/server/oauth/puerta";
 import { exportarDatosPersonales } from "@/server/privacidad/datos";
 import {
+  cabecerasNoStore,
   errorPrivacidad,
-  jsonPrivacidad,
   puedeUsarPrivacidad,
   registrarDenegacionPrivacidad,
 } from "@/server/privacidad/guardia";
@@ -17,30 +19,50 @@ const idSchema = z
 type Params = { params: Promise<{ id: string }> };
 
 /**
- * 118 — Exportación individual y acotada en JSON descargable.
- * Solo Propietario/Administrador; identidad y organización salen de la sesión,
- * se audita sin PII y el archivo no se guarda en el servidor.
+ * 118 — Copia parcial de datos personales. Solo POST de sesión con origen de
+ * la instancia, guardia Propietario/Administrador, cuerpo estricto y auditoría
+ * obligatoria antes de entregar. El antiguo GET quedó eliminado (sin bypass):
+ * la ruta solo exporta POST y no se amplía a v1, bot ni MCP.
  */
-export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
+export const POST = withAuth(async (session, req: Request, ctx: Params) => {
+  if (!mismoOrigen(req)) {
+    return errorPrivacidad(403, "invalid_origin", "Origen no autorizado");
+  }
   if (!puedeUsarPrivacidad(session)) {
     await registrarDenegacionPrivacidad(session, "privacidad.exportar");
     return errorPrivacidad(403, "forbidden", "No tienes permiso para esta operación");
   }
   const { id } = await ctx.params;
-  const parsed = idSchema.safeParse(id);
-  if (!parsed.success) {
+  const parsedId = idSchema.safeParse(id);
+  if (!parsedId.success) {
     return errorPrivacidad(404, "not_found", "Contacto no encontrado");
   }
+  const body = await parseBody(req, esquemaSolicitudCopia);
+  if (!body.ok) return body.response;
   try {
-    const resultado = await exportarDatosPersonales(session, parsed.data);
+    const resultado = await exportarDatosPersonales(session, parsedId.data, {
+      formato: body.data.formato,
+      motivo: body.data.motivo,
+    });
     if (!resultado.ok) {
       if (resultado.motivo === "no_autorizado") {
         return errorPrivacidad(403, "forbidden", "No tienes permiso para esta operación");
       }
+      if (resultado.motivo === "pdf_caracter_no_soportado") {
+        return errorPrivacidad(
+          422,
+          "pdf_caracter_no_soportado",
+          "El PDF no puede representar todos los caracteres de este contacto sin cambiarlos. Genera la copia en formato JSON."
+        );
+      }
       return errorPrivacidad(404, "not_found", "Contacto no encontrado");
     }
-    return jsonPrivacidad(resultado.datos, 200, {
-      "Content-Disposition": 'attachment; filename="datos-personales.json"',
+    return new Response(resultado.contenido, {
+      status: 200,
+      headers: cabecerasNoStore({
+        "Content-Type": resultado.contentType,
+        "Content-Disposition": `attachment; filename="${resultado.nombreArchivo}"`,
+      }),
     });
   } catch {
     return errorPrivacidad(500, "internal", "Error interno");

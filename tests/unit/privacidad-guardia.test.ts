@@ -129,7 +129,7 @@ describe("118 — exportación acotada sin volcar filas completas", () => {
 
     for (const sentinela of [
       "NOTA_INTERNA_SENTINELA", "PROMO_SENTINELA", "u_empleado_sentinela",
-      "Nota propia del contacto", "pintura", "Baja por chat",
+      "Nota propia del contacto", "pintura", "Baja por chat", "Portón azul",
       "clave_idem_sentinela", "unitCostMinor", "99999", "REF_SENTINELA",
       "MOTIVO_SENTINELA", "IDEM_SENTINELA", "REF_DEV_SENTINELA", "RAZON_SENTINELA",
       "IDEM_DEV_SENTINELA", "VOID_SENTINELA", "VOID_IDEM_SENTINELA",

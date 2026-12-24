@@ -13,40 +13,44 @@ import {
   type HechosParaBorrado,
 } from "./evaluar-borrado";
 import { puedeUsarPrivacidad } from "./guardia";
+import { CaracterNoRepresentablePdf, renderizarPdfCopia } from "./pdf";
+import type { FormatoCopia, MotivoCopia } from "@/lib/privacidad-exportacion";
 
 /**
- * 118 — Datos propios del titular que salen en la exportación acotada.
- * Lista positiva: solo se copian estas claves; nunca filas completas.
- * No es una exportación legal completa (D-6 abierta) ni incluye respaldos.
+ * 118 — Copia parcial acotada: datos propios del titular con lista positiva.
+ * No es una exportación legal completa ni una certificación; no incluye
+ * texto libre no verificable, mensajes, notas, costos, secretos ni copias de
+ * direcciones de pedidos o referencias que puedan afectar a terceros.
  */
 export const ALCANCE_EXPORTACION = {
   version: "ferrychat-datos-personales-v1",
   descripcion:
-    "Exportación acotada de los datos personales y del historial comercial propio que guarda este CRM.",
+    "Copia parcial de los datos personales y del historial comercial propio que guarda este CRM.",
   incluye: [
-    "perfil_del_contacto",
-    "vias_de_contacto_e_identidad_de_canal",
-    "direcciones_de_entrega",
-    "consentimientos_y_bajas_registrados",
-    "pedidos_con_importes_abonos_y_devoluciones",
-    "lineas_de_pedido_sin_costos",
+    "Perfil del contacto (nombre, canal, origen y fechas).",
+    "Teléfono, identidad de canal y BSUID si existe.",
+    "Direcciones de entrega del contacto (sin referencias libres).",
+    "Consentimientos y bajas registrados (sin nota libre).",
+    "Pedidos propios: folio, estado, fechas, importes, abonos y devoluciones.",
+    "Líneas de pedido (SKU, nombre, cantidad, precio e impuesto), sin costos.",
   ],
   excluye: [
-    "mensajes_y_conversaciones",
-    "notas_internas_del_equipo",
-    "notas_y_ficha_libre_del_contacto",
-    "nota_libre_de_consentimiento",
-    "notas_y_motivos_libres_de_pedidos_pagos_y_devoluciones",
-    "referencias_de_pago_y_claves_de_idempotencia",
-    "costos_margenes_y_autorizaciones_internas",
-    "datos_de_terceros_empleados_y_otros_contactos",
-    "adjuntos_y_medios_privados",
-    "secretos_tokens_y_payloads_crudos",
-    "respaldos_instantaneas_y_sistemas_externos",
-    "canjes_y_promociones",
+    "Mensajes y conversaciones.",
+    "Notas internas del equipo.",
+    "Notas y ficha libre del contacto (texto no verificable).",
+    "Nota libre del consentimiento (texto no verificable).",
+    "Notas, referencias y motivos libres de pedidos, pagos y devoluciones.",
+    "Direcciones copiadas en pedidos y referencias de dirección.",
+    "Referencias de pago y claves de idempotencia.",
+    "Costos, márgenes y autorizaciones internas.",
+    "Datos de terceros, empleados y otros contactos.",
+    "Adjuntos y medios privados.",
+    "Secretos, tokens y payloads crudos.",
+    "Respaldos, instantáneas y sistemas externos.",
+    "Canjes y promociones.",
   ],
   advertencia:
-    "Es una exportación acotada, no una exportación legal completa: no incluye texto libre no verificable (notas, ficha del contacto ni nota del consentimiento), mensajes, adjuntos, respaldos del operador, Meta/Zernio, calendarios, cerebro/proveedor LLM ni impresiones o archivos ya descargados. Tampoco es asesoría legal.",
+    "Es una copia parcial, no una exportación legal completa ni una certificación: no incluye texto libre no verificable (notas, ficha del contacto ni nota del consentimiento), mensajes, adjuntos, direcciones copiadas en pedidos, respaldos del operador, Meta/Zernio, calendarios, cerebro/proveedor LLM ni impresiones o archivos ya descargados. Mensajes, adjuntos y otros datos pueden requerir revisión separada para proteger a terceros.",
 } as const;
 
 type ContactoFila = typeof schema.contact.$inferSelect;
@@ -87,6 +91,7 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
   }
 
   return {
+    etiqueta: "Copia parcial",
     formato: ALCANCE_EXPORTACION.version,
     generadoEn: new Date().toISOString(),
     alcance: {
@@ -95,6 +100,12 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
       excluye: [...ALCANCE_EXPORTACION.excluye],
       advertencia: ALCANCE_EXPORTACION.advertencia,
       esExportacionLegalCompleta: false,
+      esCopiaParcial: true,
+      comoLeer: {
+        importes: "Todos los importes están en unidades menores de la moneda indicada (centavos).",
+        moneda: "Cada pedido indica su moneda ISO-4217 (por ejemplo, MXN o USD).",
+        fechas: "Las fechas y horas están en formato ISO 8601 UTC.",
+      },
     },
     contacto: {
       nombre: contacto.name,
@@ -113,7 +124,6 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
       calle: d.street,
       ciudad: d.city,
       sector: d.sector,
-      referencia: d.reference,
       principal: d.isPrimary,
       creadaEn: d.createdAt.toISOString(),
       actualizadaEn: d.updatedAt.toISOString(),
@@ -134,7 +144,6 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
       impuestoMinor: o.taxMinor,
       totalMinor: o.totalMinor,
       tipoEntrega: o.deliveryType,
-      direccionEntrega: o.deliveryAddress,
       fechaEntrega: o.deliveryDate,
       fechaEnvio: o.shipDate,
       creadoEn: o.createdAt.toISOString(),
@@ -167,8 +176,18 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
 }
 
 type ResultadoExportacion =
-  | { ok: true; datos: ReturnType<typeof armarExportacionContacto> }
-  | { ok: false; motivo: "no_autorizado" | "no_encontrado" };
+  | {
+      ok: true;
+      formato: FormatoCopia;
+      contenido: ArrayBuffer;
+      contentType: string;
+      nombreArchivo: string;
+      datos: ReturnType<typeof armarExportacionContacto>;
+    }
+  | {
+      ok: false;
+      motivo: "no_autorizado" | "no_encontrado" | "pdf_caracter_no_soportado";
+    };
 
 async function leerExportacion(
   tx: Transaccion,
@@ -258,14 +277,32 @@ async function leerExportacion(
 
 export async function exportarDatosPersonales(
   session: Pick<SessionContext, "userId" | "organizationId" | "role" | "efectivos">,
-  contactId: string
+  contactId: string,
+  opciones: { formato: FormatoCopia; motivo: MotivoCopia }
 ): Promise<ResultadoExportacion> {
   if (!puedeUsarPrivacidad(session)) return { ok: false, motivo: "no_autorizado" };
   const db = getDb();
   const entrada = await db.transaction((tx) => leerExportacion(tx, session.organizationId, contactId));
   if (!entrada) return { ok: false, motivo: "no_encontrado" };
   const datos = armarExportacionContacto(entrada);
-  // La auditoría es obligatoria: si no se puede escribir, no se entrega.
+  let bytes: Uint8Array;
+  if (opciones.formato === "pdf") {
+    try {
+      bytes = new Uint8Array(renderizarPdfCopia(datos));
+    } catch (error) {
+      // Sin sustituciones silenciosas: si el PDF no puede representar un
+      // carácter, no se entrega ni se audita copia; se indica JSON.
+      if (error instanceof CaracterNoRepresentablePdf) {
+        return { ok: false, motivo: "pdf_caracter_no_soportado" };
+      }
+      throw error;
+    }
+  } else {
+    bytes = new TextEncoder().encode(JSON.stringify(datos));
+  }
+  const contenido = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  // La auditoría es obligatoria y ocurre antes de entregar: si no se puede
+  // escribir, no se devuelve la copia. Solo formato y motivo estructurado.
   await db.transaction((tx) =>
     registrarAuditoria(tx, {
       organizationId: session.organizationId,
@@ -274,9 +311,22 @@ export async function exportarDatosPersonales(
       resultado: "permitido",
       objetivoTipo: "contacto",
       objetivoId: contactId,
+      despues: {
+        formato: opciones.formato,
+        motivoOperativo: opciones.motivo,
+      },
     })
   );
-  return { ok: true, datos };
+  return {
+    ok: true,
+    formato: opciones.formato,
+    contenido,
+    contentType: opciones.formato === "pdf"
+      ? "application/pdf"
+      : "application/json; charset=utf-8",
+    nombreArchivo: opciones.formato === "pdf" ? "datos-personales.pdf" : "datos-personales.json",
+    datos,
+  };
 }
 
 const ETIQUETAS_FUENTES: Record<string, string> = {

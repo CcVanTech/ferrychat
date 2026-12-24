@@ -2,6 +2,26 @@ import { esPermiso } from "./catalogo";
 import { esPerfilSistema } from "./perfiles";
 
 /**
+ * 118 — Copia cerrada de los formatos y motivos internos de la copia parcial.
+ * El motor de permisos solo importa módulos relativos de `lib/permisos`; una
+ * prueba unitaria verifica que ambos catálogos coinciden con
+ * `@/lib/privacidad-exportacion`.
+ */
+const FORMATOS_COPIA = ["pdf", "json"] as const;
+type FormatoCopia = (typeof FORMATOS_COPIA)[number];
+const MOTIVOS_COPIA = [
+  "solicitud_cliente",
+  "requerimiento_legal",
+  "revision_administrativa",
+  "otro_autorizado",
+] as const;
+type MotivoCopia = (typeof MOTIVOS_COPIA)[number];
+const esFormatoCopia = (valor: unknown): valor is FormatoCopia =>
+  typeof valor === "string" && (FORMATOS_COPIA as readonly string[]).includes(valor);
+const esMotivoCopia = (valor: unknown): valor is MotivoCopia =>
+  typeof valor === "string" && (MOTIVOS_COPIA as readonly string[]).includes(valor);
+
+/**
  * 098 — Auditoría de autorización. Puro: define el catálogo cerrado de
  * acciones y la forma estricta de `antes` / `despues`, que solo admite IDs de
  * perfil, claves de permiso, efectos y motivos de catálogo cerrado. Nunca
@@ -73,6 +93,9 @@ export type DetalleAuditoria = {
   permisos?: readonly string[];
   efecto?: string;
   motivo?: string;
+  /** 118 — Formato y motivo interno estructurado de una copia parcial; sin texto libre. */
+  formato?: FormatoCopia;
+  motivoOperativo?: MotivoCopia;
 };
 
 export type MotivoAuditoriaInvalida =
@@ -87,7 +110,15 @@ export class ErrorAuditoria extends Error {
   }
 }
 
-const CLAVES_DETALLE = ["perfilId", "perfilSistema", "permisos", "efecto", "motivo"] as const;
+const CLAVES_DETALLE = [
+  "perfilId",
+  "perfilSistema",
+  "permisos",
+  "efecto",
+  "motivo",
+  "formato",
+  "motivoOperativo",
+] as const;
 const ID_OPACO = /^[A-Za-z0-9_.:-]{1,160}$/;
 
 export function esAccionAuditoria(valor: string): valor is AccionAuditoria {
@@ -158,6 +189,14 @@ export function sanearDetalle(valor: unknown): DetalleAuditoria | null {
       case "motivo":
         if (typeof bruto !== "string" || !esMotivoSinAsignar(bruto)) throw new ErrorAuditoria("valor_no_permitido");
         salida.motivo = bruto;
+        break;
+      case "formato":
+        if (!esFormatoCopia(bruto)) throw new ErrorAuditoria("valor_no_permitido");
+        salida.formato = bruto;
+        break;
+      case "motivoOperativo":
+        if (!esMotivoCopia(bruto)) throw new ErrorAuditoria("valor_no_permitido");
+        salida.motivoOperativo = bruto;
         break;
     }
   }

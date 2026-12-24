@@ -7,15 +7,21 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  ShieldAlert,
+  Shield,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { formatMoneyCents } from "@/lib/money";
 import { formatearFecha } from "@/lib/fechas";
-
-export type ModoPrivacidad = "exportar" | "eliminar";
+import {
+  CONFIRMACION_COPIA,
+  MOTIVOS_COPIA,
+  MOTIVOS_COPIA_ETIQUETAS,
+  TEXTO_CONFIRMACION_COPIA,
+  type FormatoCopia,
+  type MotivoCopia,
+} from "@/lib/privacidad-exportacion";
 
 type Bloqueo = { motivo: string; fuente?: string };
 type PedidoBloqueante = {
@@ -31,7 +37,7 @@ type PedidoBloqueante = {
   devolucionPendienteMinor: number | null;
   enlace: string | null;
 };
-type Vista = {
+export type VistaPrivacidad = {
   ejecucionDisponible: false;
   mensajeEjecucion: string;
   evaluacion: {
@@ -50,139 +56,528 @@ type Vista = {
   consentimiento: { eventos: number; bajaVigente: boolean };
   fuentes: Array<{ fuente: string; etiqueta: string; revision: string; conocido: boolean; conteo: number | null }>;
   retencion: { estado: string; respaldos: string };
-  propuesta: {
-    eliminar: string[];
-    desvincular: string[];
-    conservar: string[];
-    sinGarantia: string[];
+  alcanceExportacion: {
+    descripcion: string;
+    incluye: string[];
+    excluye: string[];
+    advertencia: string;
+    esCopiaParcial?: boolean;
+    comoLeer?: { importes: string; moneda: string; fechas: string };
   };
-  alcanceExportacion: { descripcion: string; incluye: string[]; excluye: string[]; advertencia: string };
 };
 
-const MOTIVOS: Record<string, string> = {
-  pedido_abierto: "Pedido en curso (confirmado o preparando)",
-  envio_pendiente: "Envío pendiente",
-  cobro_pendiente: "Saldo pendiente de cobro",
+export type FormularioCopia = {
+  formato: FormatoCopia;
+  motivo: MotivoCopia | "";
+  confirmacion: boolean;
+};
+
+export type ErrorDescargaCopia = "ninguno" | "generico" | "caracteres_pdf";
+
+const FORMULARIO_INICIAL: FormularioCopia = {
+  formato: "pdf",
+  motivo: "",
+  confirmacion: false,
+};
+
+const MOTIVO_PEDIDO: Record<string, string> = {
+  pedido_en_curso: "Pedido en curso",
+  saldo_pendiente: "Saldo por cobrar",
   devolucion_pendiente: "Devolución pendiente",
-  situacion_operativa_sin_revisar: "Situación operativa sin revisar (desconocido)",
-  otra_operacion_pendiente: "Otra operación abierta",
-  cita_pendiente: "Cita real agendada",
-  retencion_por_determinar: "Retención pendiente de decisión",
-  retencion_impide_el_borrado: "La retención impide el borrado",
-  baja_sin_continuidad: "Baja vigente sin supresión duradera aprobada",
-  baja_sin_revisar: "Baja promocional sin revisar",
 };
 
-const ELIMINAR: Record<string, string> = {
-  identidad_ficha_direcciones_y_notas_del_contacto:
-    "Nombre, teléfono, identidad de canal, notas, ficha y direcciones del contacto.",
-  leads_e_historial_identificable: "Leads e historial identificable.",
-  chats_medios_propios_y_datos_de_atribucion:
-    "Conversaciones, mensajes, adjuntos, notas internas y atribución propios.",
-  citas_cerradas_datos_personales_y_ofertas_de_agenda: "Citas personales y ofertas de agenda.",
-  historial_identificable_de_consentimiento_sin_perder_bajas:
-    "Historial identificable de consentimiento (sin perder bajas).",
-  copias_locales_identificables_con_tratamiento_verificado:
-    "Copias locales identificables con tratamiento verificado.",
-  copias_de_direccion_y_notas_de_pedidos: "Copias de dirección y notas dentro de pedidos.",
-  referencias_y_motivos_personales_en_pagos_y_devoluciones:
-    "Referencias y motivos libres en pagos y devoluciones.",
+const ESTADO_PEDIDO: Record<string, string> = {
+  borrador: "Borrador",
+  confirmado: "Confirmado",
+  preparando: "Preparando",
+  entregado: "Entregado",
+  cancelado: "Cancelado",
 };
 
-const CONSERVAR: Record<string, string> = {
-  auditoria_existente_sujeta_a_revision_de_enlaces:
-    "Auditoría existente (sujeta a revisión de enlaces).",
-  exclusion_promocional_sin_historial_identificable:
-    "Exclusión promocional sin historial identificable.",
-  pedidos_y_hechos_comerciales_permitidos: "Pedidos y hechos comerciales permitidos.",
-  importes_lineas_costos_impuestos_y_descuentos_permitidos:
-    "Importes, líneas, costos, impuestos y descuentos permitidos (no se declara anónimo).",
-  movimientos_abonos_y_devoluciones_sin_datos_personales:
-    "Movimientos, abonos y devoluciones sin datos personales.",
-};
-
-const SIN_GARANTIA: Record<string, string> = {
-  respaldos_y_restauraciones_del_operador: "Respaldos y restauraciones del operador (hasta caducar).",
-  impresiones_y_archivos_descargados: "Impresiones y archivos ya descargados.",
-  canales_y_transportistas: "Meta/Zernio y transportistas.",
-  calendarios_externos: "Calendarios externos.",
-  cerebro_y_proveedor_llm: "Cerebro conectado y proveedor LLM.",
-};
-
-const INCLUYE: Record<string, string> = {
-  perfil_del_contacto: "Perfil del contacto (nombre, canal, origen y fechas).",
-  vias_de_contacto_e_identidad_de_canal: "Teléfono, identidad de canal y BSUID si existe.",
-  direcciones_de_entrega: "Direcciones de entrega del contacto.",
-  consentimientos_y_bajas_registrados: "Consentimientos y bajas registrados.",
-  pedidos_con_importes_abonos_y_devoluciones:
-    "Pedidos propios: folio, estado, fechas, importes, abonos y devoluciones.",
-  lineas_de_pedido_sin_costos: "Líneas de pedido (SKU, nombre, cantidad, precio e impuesto), sin costos.",
-};
-
-const EXCLUYE: Record<string, string> = {
-  mensajes_y_conversaciones: "Mensajes y conversaciones.",
-  notas_internas_del_equipo: "Notas internas del equipo.",
-  notas_y_ficha_libre_del_contacto: "Notas y ficha libre del contacto (texto no verificable).",
-  nota_libre_de_consentimiento: "Nota libre del consentimiento (texto no verificable).",
-  notas_y_motivos_libres_de_pedidos_pagos_y_devoluciones:
-    "Notas y motivos libres de pedidos, pagos y devoluciones.",
-  referencias_de_pago_y_claves_de_idempotencia: "Referencias de pago y claves de idempotencia.",
-  costos_margenes_y_autorizaciones_internas: "Costos, márgenes y autorizaciones internas.",
-  datos_de_terceros_empleados_y_otros_contactos:
-    "Datos de terceros, empleados y otros contactos.",
-  adjuntos_y_medios_privados: "Adjuntos y medios privados.",
-  secretos_tokens_y_payloads_crudos: "Secretos, tokens y payloads crudos.",
-  respaldos_instantaneas_y_sistemas_externos: "Respaldos, instantáneas y sistemas externos.",
-  canjes_y_promociones: "Canjes y promociones.",
-};
-
-const REVISION: Record<string, string> = {
-  sin_rastros: "Sin rastros",
-  tratamiento_verificado: "Tratamiento verificado",
-  sin_revisar: "Sin revisar (desconocido)",
-  rastro_sin_resolver: "Rastro pendiente de tratar",
-};
+const MOTIVOS_DE_PEDIDO = new Set([
+  "pedido_abierto",
+  "envio_pendiente",
+  "cobro_pendiente",
+  "devolucion_pendiente",
+]);
 
 function fecha(iso: string | null): string {
   if (!iso) return "—";
   return formatearFecha(iso) || "—";
 }
 
-function motivoPedido(m: string): string {
-  if (m === "pedido_en_curso") return "Pedido en curso";
-  if (m === "saldo_pendiente") return "Saldo pendiente de cobro";
-  if (m === "devolucion_pendiente") return "Devolución pendiente";
-  return m;
+function numeroConocido(valor: unknown): valor is number {
+  return typeof valor === "number" && Number.isFinite(valor) && valor >= 0;
 }
 
-function textoBloqueo(b: Bloqueo): string {
-  if (b.motivo === "fuente_sin_revisar") return `Fuente sin revisar: ${b.fuente ?? ""}`;
-  if (b.motivo === "riesgo_de_identificacion_o_reingreso") {
-    return `Rastro o riesgo de reingreso pendiente: ${b.fuente ?? ""}`;
+function importeDisponible(
+  minor: number | null | undefined,
+  moneda: string | null | undefined,
+  permitido: boolean
+): string | null {
+  if (!permitido || !moneda || !/^[A-Z]{3}$/.test(moneda) || !numeroConocido(minor)) {
+    return null;
   }
-  return MOTIVOS[b.motivo] ?? b.motivo;
+  return formatMoneyCents(minor, moneda);
+}
+
+function textoPendiente(b: Bloqueo): string {
+  switch (b.motivo) {
+    case "cita_pendiente":
+      return "Cita agendada pendiente";
+    case "situacion_operativa_sin_revisar":
+      return "Hay situaciones operativas por revisar";
+    case "otra_operacion_pendiente":
+      return "Otra operación pendiente";
+    case "retencion_por_determinar":
+      return "Falta definir cuánto tiempo conservar los datos";
+    case "retencion_impide_el_borrado":
+      return "La conservación de datos impide eliminar por ahora";
+    case "baja_sin_continuidad":
+      return "Hay una baja promocional vigente por revisar";
+    case "baja_sin_revisar":
+      return "Hay una baja promocional por revisar";
+    case "fuente_sin_revisar":
+      return "Hay información pendiente de revisar";
+    case "riesgo_de_identificacion_o_reingreso":
+      return "Hay información que podría permitir identificar al cliente o volver a introducir sus datos";
+    default:
+      return "Hay una revisión pendiente";
+  }
+}
+
+function textoTamano(valor: unknown): string {
+  if (!numeroConocido(valor)) return "No disponible";
+  return new Intl.NumberFormat("es-MX").format(valor);
+}
+
+export function ContenidoPrivacidad({
+  vista,
+  idBase,
+  formulario = FORMULARIO_INICIAL,
+  onCambiarFormulario,
+  cargando = false,
+  error = false,
+  generando = false,
+  descargado = false,
+  errorDescarga = "ninguno",
+  onCerrar,
+  onEnviar,
+}: {
+  vista: VistaPrivacidad | null;
+  idBase: string;
+  formulario?: FormularioCopia;
+  onCambiarFormulario?: (cambio: Partial<FormularioCopia>) => void;
+  cargando?: boolean;
+  error?: boolean;
+  generando?: boolean;
+  descargado?: boolean;
+  errorDescarga?: ErrorDescargaCopia;
+  onCerrar: () => void;
+  onEnviar: () => void;
+}) {
+  const verPedidos = Boolean(vista?.pedidos.puedeVerPedidos);
+  const pedidosBloqueantes = vista?.pedidos.bloqueantes ?? [];
+
+  const clavesDePedido = new Set(
+    (vista?.evaluacion.bloqueos ?? [])
+      .map((b) => b.motivo)
+      .filter((m) => MOTIVOS_DE_PEDIDO.has(m))
+  );
+  const pendientesGenerales = Array.from(
+    new Set(
+      (vista?.evaluacion.bloqueos ?? [])
+        .filter((b) => !MOTIVOS_DE_PEDIDO.has(b.motivo))
+        .map(textoPendiente)
+    )
+  );
+  if (clavesDePedido.size > 0 && pedidosBloqueantes.length === 0) {
+    pendientesGenerales.push("Hay pedidos pendientes por revisar");
+  }
+  const hayPendientes = pedidosBloqueantes.length > 0 || pendientesGenerales.length > 0;
+  const datosIncompletos = vista
+    ? vista.fuentes.some(
+        (f) => !f.conocido || f.revision === "sin_revisar" || f.revision === "rastro_sin_resolver"
+      )
+    : true;
+  const hayBorradores =
+    Boolean(vista?.pedidos.advertenciaBorrador) || (vista?.pedidos.borradores.length ?? 0) > 0;
+
+  const filasDatos: Array<{ etiqueta: string; valor: unknown }> = vista
+    ? [
+        { etiqueta: "Direcciones", valor: vista.conteos.direcciones },
+        { etiqueta: "Mensajes", valor: vista.conteos.mensajes },
+        { etiqueta: "Archivos adjuntos", valor: vista.conteos.medios },
+        { etiqueta: "Conversaciones", valor: vista.conteos.conversaciones },
+        { etiqueta: "Pedidos", valor: vista.pedidos.total },
+        { etiqueta: "Productos en pedidos", valor: vista.conteos.lineasDePedido },
+        { etiqueta: "Pagos", valor: vista.conteos.pagos },
+        { etiqueta: "Devoluciones", valor: vista.conteos.devoluciones },
+        { etiqueta: "Consentimientos", valor: vista.conteos.consentimientos },
+      ]
+    : [];
+
+  const puedeGenerar = Boolean(
+    vista && formulario.motivo && formulario.confirmacion && !generando
+  );
+
+  function cambiar(cambio: Partial<FormularioCopia>) {
+    onCambiarFormulario?.(cambio);
+  }
+
+  return (
+    <>
+      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
+        <div className="min-w-0">
+          <p className="kicker text-text-3">Privacidad</p>
+          <h2 id={idBase} className="mt-1 text-xl font-bold tracking-[-0.02em] text-foreground">
+            Privacidad y datos
+          </h2>
+          <p className="mt-1 text-[13px] text-text-2">
+            Información almacenada, copia parcial y situación de eliminación.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onCerrar}
+          aria-label="Cerrar privacidad y datos"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-border-strong bg-background text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <X className="h-5 w-5" aria-hidden />
+        </button>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {cargando && !vista && !error && (
+          <p role="status" aria-live="polite" className="text-sm text-text-2">
+            Cargando datos de privacidad…
+          </p>
+        )}
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-danger-soft bg-danger-tint p-4 text-sm text-danger-text"
+          >
+            No se pudieron cargar los datos de privacidad. Inténtalo de nuevo más tarde.
+          </div>
+        )}
+        {vista && (
+          <div className="flex flex-col gap-4">
+            <div
+              role="note"
+              className="flex gap-2.5 rounded-xl border border-warning-soft bg-warning-tint p-3.5 text-sm text-foreground"
+            >
+              <AlertTriangle className="mt-0.5 h-[18px] w-[18px] shrink-0 text-warning-text" aria-hidden />
+              <div className="min-w-0">
+                <p className="font-semibold">La eliminación completa aún no está disponible</p>
+                <p className="mt-1 text-text-2">
+                  Aquí puedes revisar la información almacenada, generar una copia parcial y
+                  consultar las solicitudes pendientes. Las solicitudes adicionales requieren revisión.
+                </p>
+              </div>
+            </div>
+
+            <section aria-labelledby={`${idBase}-info`} className="rounded-xl border border-border bg-card p-4">
+              <h3 id={`${idBase}-info`} className="text-base font-bold text-foreground">
+                Información almacenada
+              </h3>
+              <h4 className="mt-3 text-sm font-bold text-foreground">Qué tiene pendiente</h4>
+              {pedidosBloqueantes.length > 0 && (
+                <ul className="mt-2 flex list-none flex-col gap-2.5 p-0">
+                  {pedidosBloqueantes.map((p, i) => {
+                    const motivos = Array.from(new Set(p.motivos));
+                    const total = importeDisponible(p.totalMinor, p.moneda, verPedidos);
+                    const estado = verPedidos && p.estado ? ESTADO_PEDIDO[p.estado] : null;
+                    return (
+                      <li key={i} className="rounded-xl border border-border-strong p-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[13px] font-bold text-foreground">
+                            {verPedidos && p.folio ? p.folio : "Pedido"}
+                          </span>
+                          {estado && (
+                            <span className="rounded-full border border-warning-soft bg-warning-tint px-2.5 py-0.5 text-xs font-semibold text-warning-text">
+                              {estado}
+                            </span>
+                          )}
+                          {verPedidos && p.fecha && (
+                            <span className="text-xs text-text-2">{fecha(p.fecha)}</span>
+                          )}
+                          {total && <span className="text-xs text-text-2">{total}</span>}
+                        </div>
+                        <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
+                          {motivos.map((m) => {
+                            const etiqueta = MOTIVO_PEDIDO[m] ?? "Pendiente por revisar";
+                            const importe =
+                              m === "saldo_pendiente"
+                                ? importeDisponible(p.saldoMinor, p.moneda, verPedidos)
+                                : m === "devolucion_pendiente"
+                                  ? importeDisponible(p.devolucionPendienteMinor, p.moneda, verPedidos)
+                                  : null;
+                            const sinImporte =
+                              m === "saldo_pendiente" || m === "devolucion_pendiente";
+                            return (
+                              <li key={m}>
+                                {etiqueta}
+                                {importe && <> · {importe}</>}
+                                {sinImporte && !importe && <> · Importe no disponible</>}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {verPedidos && p.enlace && (
+                          <Link
+                            href={p.enlace}
+                            className="mt-2 inline-flex min-h-8 items-center gap-1.5 text-[13px] font-bold text-brand-text underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            Ver pedido{p.folio ? ` ${p.folio}` : ""}
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                          </Link>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {!verPedidos && pedidosBloqueantes.length > 0 && (
+                <p className="mt-2 text-[13px] text-text-2">
+                  No tienes permiso para ver el detalle ni abrir los pedidos.
+                </p>
+              )}
+              {pendientesGenerales.length > 0 && (
+                <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
+                  {pendientesGenerales.map((texto, i) => (
+                    <li key={`${texto}-${i}`}>{texto}</li>
+                  ))}
+                </ul>
+              )}
+              {hayBorradores && (
+                <p className="mt-2 rounded-lg border border-border-strong bg-subtle p-3 text-[13px] text-text-2">
+                  Hay pedidos en borrador. Solo se muestran como aviso; no bloquean ni se modifican.
+                </p>
+              )}
+              {!hayPendientes && (
+                <p className="mt-2 text-[13px] text-text-2">
+                  {datosIncompletos
+                    ? "No aparece nada pendiente en lo que ya se pudo revisar. Aún falta información por revisar, así que no se puede confirmar que no haya otros pendientes."
+                    : "No aparece nada pendiente en los datos revisados. Aun así, la eliminación de datos todavía no está disponible."}
+                </p>
+              )}
+
+              <h4 className="mt-4 text-sm font-bold text-foreground">Datos del cliente</h4>
+              <dl className="mt-2 grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-2">
+                {filasDatos.map((fila) => (
+                  <div key={fila.etiqueta} className="flex items-baseline justify-between gap-3 border-b border-border pb-1.5">
+                    <dt className="text-text-2">{fila.etiqueta}</dt>
+                    <dd className="font-semibold text-foreground">{textoTamano(fila.valor)}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-2 text-xs text-text-2">
+                Recuentos de los datos disponibles. Lo que aún no se puede revisar se muestra como «No disponible», no como cero.
+              </p>
+            </section>
+
+            <section aria-labelledby={`${idBase}-copia`} className="rounded-xl border border-border bg-card p-4">
+              <p className="kicker text-text-3">Copia parcial</p>
+              <h3 id={`${idBase}-copia`} className="mt-1 text-base font-bold text-foreground">
+                Generar copia de datos
+              </h3>
+              <p className="mt-1 text-[13px] text-text-2">
+                {vista.alcanceExportacion.descripcion} Mensajes, adjuntos y otros datos pueden
+                requerir revisión separada para proteger a terceros.
+              </p>
+              <div className="mt-2 rounded-lg border border-border-strong bg-subtle p-3 text-[12.5px] text-text-2">
+                <p>
+                  Incluye perfil, direcciones del contacto, consentimientos y pedidos propios
+                  (folio, fechas, importes, abonos y devoluciones). No incluye mensajes, notas,
+                  adjuntos, direcciones copiadas en pedidos, terceros, secretos, costes ni respaldos.
+                </p>
+                <p className="mt-1.5">
+                  Las solicitudes adicionales requieren revisión. PDF y JSON son formatos de
+                  archivo: no son certificación ni cierre de una solicitud, y esta copia no
+                  sustituye los derechos que correspondan.
+                </p>
+                {vista.alcanceExportacion.comoLeer && (
+                  <p className="mt-1.5">
+                    El JSON usa importes en unidades menores (centavos), moneda ISO-4217 en cada
+                    pedido y fechas ISO 8601 UTC.
+                  </p>
+                )}
+                <p className="mt-1.5">
+                  Entrega la copia por un canal seguro y verifica que la recibe la persona
+                  destinataria. No se envía automáticamente.
+                </p>
+                <details className="mt-2">
+                  <summary className="cursor-pointer font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Detalle de qué incluye y qué omite
+                  </summary>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <p className="font-semibold text-foreground">Incluye</p>
+                      <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
+                        {vista.alcanceExportacion.incluye.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-foreground">Omite</p>
+                      <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
+                        {vista.alcanceExportacion.excluye.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              <form
+                className="mt-3 flex flex-col gap-3"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  if (puedeGenerar) onEnviar();
+                }}
+              >
+                <fieldset>
+                  <legend className="text-[13px] font-bold text-foreground">Formato de archivo</legend>
+                  <div className="mt-1.5 flex flex-wrap gap-4 text-[13px] text-foreground">
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2">
+                      <input
+                        type="radio"
+                        name={`${idBase}-formato`}
+                        value="pdf"
+                        checked={formulario.formato === "pdf"}
+                        onChange={() => cambiar({ formato: "pdf" })}
+                      />
+                      PDF legible
+                    </label>
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2">
+                      <input
+                        type="radio"
+                        name={`${idBase}-formato`}
+                        value="json"
+                        checked={formulario.formato === "json"}
+                        onChange={() => cambiar({ formato: "json" })}
+                      />
+                      JSON estructurado
+                    </label>
+                  </div>
+                </fieldset>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${idBase}-motivo`} className="text-[13px] font-bold text-foreground">
+                    Motivo interno del equipo
+                  </label>
+                  <select
+                    id={`${idBase}-motivo`}
+                    required
+                    value={formulario.motivo}
+                    onChange={(ev) =>
+                      cambiar({ motivo: ev.target.value as MotivoCopia | "" })
+                    }
+                    className="min-h-11 w-full rounded-lg border border-border-strong bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="" disabled>
+                      Elige un motivo interno
+                    </option>
+                    {MOTIVOS_COPIA.map((m) => (
+                      <option key={m} value={m}>
+                        {MOTIVOS_COPIA_ETIQUETAS[m]}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-text-2">
+                    Es una clasificación interna del negocio. No se pide a la persona solicitante
+                    que justifique su petición.
+                  </p>
+                </div>
+
+                <label className="flex items-start gap-2.5 rounded-lg border border-border-strong bg-background p-3 text-[13px] text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={formulario.confirmacion}
+                    onChange={(ev) => cambiar({ confirmacion: ev.target.checked })}
+                    className="mt-1 h-4 w-4 shrink-0"
+                  />
+                  <span>{TEXTO_CONFIRMACION_COPIA}</span>
+                </label>
+                <p className="text-xs text-text-2">
+                  Esta declaración la haces tú: el sistema no verifica automáticamente la identidad,
+                  la representación ni la autorización. No necesitas adjuntar documentos de
+                  identidad y el CRM no guarda identificadores adicionales.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="submit" disabled={!puedeGenerar}>
+                    <Download className="h-4 w-4" aria-hidden />
+                    {generando ? "Generando…" : "Generar y descargar copia parcial"}
+                  </Button>
+                  {descargado && (
+                    <p role="status" className="flex items-center gap-1.5 text-xs font-semibold text-success-text">
+                      <CheckCircle2 className="h-4 w-4" aria-hidden />
+                      Copia parcial descargada en este dispositivo; no se envió automáticamente.
+                    </p>
+                  )}
+                  {errorDescarga !== "ninguno" && (
+                    <p role="alert" className="text-xs font-semibold text-danger-text">
+                      {errorDescarga === "caracteres_pdf"
+                        ? "Este contacto tiene caracteres que el PDF no puede mostrar sin cambiarlos. Elige JSON estructurado para descargar la copia."
+                        : "No se pudo generar la copia. Inténtalo de nuevo."}
+                    </p>
+                  )}
+                </div>
+              </form>
+            </section>
+
+            <section aria-labelledby={`${idBase}-eliminacion`} className="rounded-xl border border-border bg-card p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Shield className="h-4 w-4 text-text-3" aria-hidden />
+                <h3 id={`${idBase}-eliminacion`} className="text-base font-bold text-foreground">
+                  Eliminación de datos
+                </h3>
+                <span
+                  role="status"
+                  className="rounded-full border border-border-strong bg-subtle px-2.5 py-0.5 text-xs font-semibold text-text-2"
+                >
+                  No disponible
+                </span>
+              </div>
+              <p className="mt-2 text-[13px] text-text-2">
+                La eliminación completa de los datos de un cliente todavía no está disponible.
+                No se ejecutó ningún borrado y no hay envío ni borrado automático.
+              </p>
+            </section>
+          </div>
+        )}
+      </div>
+
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-5 py-3">
+        <Button variant="ghost" onClick={onCerrar}>Cerrar</Button>
+      </footer>
+    </>
+  );
 }
 
 export function DialogoPrivacidad({
   contactId,
-  modoInicial,
   onCerrar,
 }: {
   contactId: string;
-  modoInicial: ModoPrivacidad;
   onCerrar: () => void;
 }) {
   const idTitulo = useId();
-  const [vista, setVista] = useState<Vista | null>(null);
+  const [vista, setVista] = useState<VistaPrivacidad | null>(null);
   const [error, setError] = useState(false);
-  const [descargando, setDescargando] = useState(false);
+  const [formulario, setFormulario] = useState<FormularioCopia>(FORMULARIO_INICIAL);
+  const [generando, setGenerando] = useState(false);
   const [descargado, setDescargado] = useState(false);
-  const [errorDescarga, setErrorDescarga] = useState(false);
+  const [errorDescarga, setErrorDescarga] = useState<ErrorDescargaCopia>("ninguno");
 
   useEffect(() => {
     let vigente = true;
     fetch(`/api/contacts/${encodeURIComponent(contactId)}/privacidad`, { cache: "no-store" })
-      .then(async (r) => (r.ok ? ((await r.json()) as Vista) : null))
+      .then(async (r) => (r.ok ? ((await r.json()) as VistaPrivacidad) : null))
       .then((v) => {
         if (!vigente) return;
         if (v) setVista(v);
@@ -192,36 +587,49 @@ export function DialogoPrivacidad({
     return () => { vigente = false; };
   }, [contactId]);
 
-  async function descargar() {
-    if (descargando) return;
-    setDescargando(true);
-    setErrorDescarga(false);
+  async function generar() {
+    if (!formulario.motivo || !formulario.confirmacion || generando) return;
+    setGenerando(true);
+    setDescargado(false);
+    setErrorDescarga("ninguno");
     try {
       const r = await fetch(`/api/contacts/${encodeURIComponent(contactId)}/privacidad/export`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
         cache: "no-store",
+        body: JSON.stringify({
+          formato: formulario.formato,
+          motivo: formulario.motivo,
+          confirmacion: CONFIRMACION_COPIA,
+        }),
       });
       if (!r.ok) {
-        setErrorDescarga(true);
+        let codigo: unknown = null;
+        try {
+          const cuerpo = (await r.json()) as { error?: { code?: unknown } };
+          codigo = cuerpo?.error?.code ?? null;
+        } catch {
+          codigo = null;
+        }
+        setErrorDescarga(codigo === "pdf_caracter_no_soportado" ? "caracteres_pdf" : "generico");
         return;
       }
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "datos-personales.json";
+      a.download = formulario.formato === "pdf" ? "datos-personales.pdf" : "datos-personales.json";
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
       setDescargado(true);
     } catch {
-      setErrorDescarga(true);
+      setErrorDescarga("generico");
     } finally {
-      setDescargando(false);
+      setGenerando(false);
     }
   }
-
-  const modo: ModoPrivacidad = modoInicial;
 
   return (
     <DialogoModal
@@ -230,297 +638,19 @@ export function DialogoPrivacidad({
       scrollEnPanel={false}
       className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden"
     >
-      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
-        <div className="min-w-0">
-          <p className="kicker text-text-3">Privacidad · datos personales</p>
-          <h2 id={idTitulo} className="mt-1 text-xl font-bold tracking-[-0.02em] text-foreground">
-            {modo === "exportar" ? "Exportar datos personales" : "Eliminar datos personales"}
-          </h2>
-          <p className="mt-1 text-[13px] text-text-2">
-            Vista previa real conectada a los datos del servidor. Sin caché y sin ejecutar borrados.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onCerrar}
-          aria-label="Cerrar privacidad y datos personales"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-border-strong bg-background text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="h-5 w-5" aria-hidden />
-        </button>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {!vista && !error && (
-          <p role="status" aria-live="polite" className="text-sm text-text-2">
-            Cargando evaluación de privacidad…
-          </p>
-        )}
-        {error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-danger-soft bg-danger-tint p-4 text-sm text-danger-text"
-          >
-            No se pudo cargar la evaluación de privacidad. Inténtalo de nuevo más tarde.
-          </div>
-        )}
-        {vista && (
-          <div className="flex flex-col gap-4">
-            <div
-              role="note"
-              className={modo === "eliminar"
-                ? "flex gap-2.5 rounded-xl border border-danger-soft bg-danger-tint p-3.5 text-sm text-foreground"
-                : "flex gap-2.5 rounded-xl border border-warning-soft bg-warning-tint p-3.5 text-sm text-foreground"}
-            >
-              <AlertTriangle className="mt-0.5 h-[18px] w-[18px] shrink-0 text-warning-text" aria-hidden />
-              <div className="min-w-0">
-                <p className="font-semibold">
-                  {modo === "eliminar"
-                    ? "La eliminación todavía no se puede completar"
-                    : "Exportación acotada, no es una exportación legal completa"}
-                </p>
-                <p className="mt-1 text-text-2">
-                  {modo === "eliminar" ? vista.mensajeEjecucion : vista.alcanceExportacion.advertencia}
-                </p>
-              </div>
-            </div>
-
-            <section aria-labelledby={`${idTitulo}-evaluacion`} className="rounded-xl border border-border bg-card p-4">
-              <h3 id={`${idTitulo}-evaluacion`} className="text-base font-bold text-foreground">
-                Evaluación previa
-              </h3>
-              <p className="mt-1 text-sm text-text-2">
-                {vista.evaluacion.resultado === "bloqueado"
-                  ? "Hay bloqueos acumulados. Ninguno se puede omitir ni saltar."
-                  : "Sin bloqueos operativos en esta evaluación; aun así no hay ejecutor de borrado y la retención sigue pendiente de decisión."}
-              </p>
-              {vista.evaluacion.bloqueos.length > 0 && (
-                <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-[13.5px] text-foreground">
-                  {vista.evaluacion.bloqueos.map((b, i) => (
-                    <li key={`${b.motivo}-${b.fuente ?? ""}-${i}`}>{textoBloqueo(b)}</li>
-                  ))}
-                </ul>
-              )}
-              {vista.pedidos.advertenciaBorrador && (
-                <div className="mt-3 rounded-lg border border-warning-soft bg-warning-tint p-3 text-[13px] text-text-2">
-                  <p className="font-semibold text-warning-text">Advertencia de pedido en borrador (no bloquea)</p>
-                  <p className="mt-1">
-                    Un borrador por sí solo solo advierte. No se decide ni se ejecuta su descarte en esta vista previa.
-                  </p>
-                  {vista.pedidos.borradores.length > 0 && (
-                    <ul className="mt-2 flex flex-wrap gap-2">
-                      {vista.pedidos.borradores.map((b, i) => (
-                        <li key={i} className="rounded-full border border-border-strong bg-background px-2.5 py-1 font-mono text-xs font-semibold text-foreground">
-                          {b.folio ?? "Borrador"}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </section>
-
-            <section aria-labelledby={`${idTitulo}-pedidos`} className="rounded-xl border border-border bg-card p-4">
-              <h3 id={`${idTitulo}-pedidos`} className="text-base font-bold text-foreground">
-                Pedidos bloqueantes
-              </h3>
-              <p className="mt-1 text-[13px] text-text-2">
-                {vista.pedidos.total === 0
-                  ? "Este contacto no tiene pedidos registrados."
-                  : `${vista.pedidos.total} ${vista.pedidos.total === 1 ? "pedido registrado" : "pedidos registrados"}; ${vista.pedidos.bloqueantes.length} ${vista.pedidos.bloqueantes.length === 1 ? "bloquea" : "bloquean"}.`}
-                {!vista.pedidos.puedeVerPedidos && vista.pedidos.bloqueantes.length > 0 && (
-                  <> No tienes permiso para ver el detalle ni abrir los pedidos.</>
-                )}
-              </p>
-              {vista.pedidos.bloqueantes.length > 0 && (
-                <ul className="mt-3 flex list-none flex-col gap-2.5 p-0">
-                  {vista.pedidos.bloqueantes.map((p, i) => (
-                    <li key={i} className="rounded-xl border border-border-strong p-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[13px] font-bold text-foreground">
-                          {p.folio ?? "Pedido"}
-                        </span>
-                        {p.estado && (
-                          <span className="rounded-full border border-danger-soft bg-danger-tint px-2.5 py-0.5 text-xs font-semibold text-danger-text">
-                            {p.estado}
-                          </span>
-                        )}
-                        {p.fecha && <span className="text-xs text-text-2">{fecha(p.fecha)}</span>}
-                        {p.moneda && p.totalMinor != null && (
-                          <span className="text-xs text-text-2">
-                            {formatMoneyCents(p.totalMinor, p.moneda)}
-                          </span>
-                        )}
-                      </div>
-                      <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
-                        {p.motivos.map((m) => (
-                          <li key={m}>
-                            {motivoPedido(m)}
-                            {m === "saldo_pendiente" && p.saldoMinor != null && p.moneda && (
-                              <> · {formatMoneyCents(p.saldoMinor, p.moneda)}</>
-                            )}
-                            {m === "devolucion_pendiente" && p.devolucionPendienteMinor != null && p.moneda && (
-                              <> · {formatMoneyCents(p.devolucionPendienteMinor, p.moneda)}</>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                      {p.enlace && (
-                        <Link
-                          href={p.enlace}
-                          className="mt-2 inline-flex min-h-8 items-center gap-1.5 text-[13px] font-bold text-brand-text underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          Ver pedido {p.folio}
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                        </Link>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            {modo === "exportar" && (
-              <section aria-labelledby={`${idTitulo}-alcance`} className="rounded-xl border border-border bg-card p-4">
-                <h3 id={`${idTitulo}-alcance`} className="text-base font-bold text-foreground">
-                  Qué incluye y qué omite la exportación
-                </h3>
-                <p className="mt-1 text-[13px] text-text-2">{vista.alcanceExportacion.descripcion}</p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg border border-success-soft bg-success-tint p-3">
-                    <h4 className="text-[13px] font-bold text-success-text">Incluye</h4>
-                    <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 text-[13px] text-text-2">
-                      {vista.alcanceExportacion.incluye.map((k) => (
-                        <li key={k}>{INCLUYE[k] ?? k}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="rounded-lg border border-border-strong bg-subtle p-3">
-                    <h4 className="text-[13px] font-bold text-foreground">Omite</h4>
-                    <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 text-[13px] text-text-2">
-                      {vista.alcanceExportacion.excluye.map((k) => (
-                        <li key={k}>{EXCLUYE[k] ?? k}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-                <p className="mt-3 text-xs text-text-2">
-                  El archivo JSON se genera al momento y no se guarda en el servidor.
-                </p>
-              </section>
-            )}
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <section aria-labelledby={`${idTitulo}-retirar`} className="rounded-xl border border-danger-soft bg-danger-tint p-4">
-                <h3 id={`${idTitulo}-retirar`} className="text-sm font-bold text-foreground">
-                  Datos a retirar (propuesta)
-                </h3>
-                <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-[13px] text-text-2">
-                  {vista.propuesta.eliminar.map((k) => (
-                    <li key={k}>{ELIMINAR[k] ?? k}</li>
-                  ))}
-                </ul>
-                {vista.propuesta.desvincular.length > 0 && (
-                  <p className="mt-2 text-[12.5px] text-text-2">
-                    Se propone desvincular los pedidos de contacto, hilo y dirección guardada; los pedidos no se borran.
-                  </p>
-                )}
-              </section>
-              <section aria-labelledby={`${idTitulo}-conservar`} className="rounded-xl border border-success-soft bg-success-tint p-4">
-                <h3 id={`${idTitulo}-conservar`} className="text-sm font-bold text-foreground">
-                  Datos a conservar (propuesta)
-                </h3>
-                <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-[13px] text-text-2">
-                  {vista.propuesta.conservar.map((k) => (
-                    <li key={k}>{CONSERVAR[k] ?? k}</li>
-                  ))}
-                </ul>
-                <p className="mt-2 text-[12.5px] text-text-2">
-                  No se promete anonimización: folios o combinaciones de hechos pueden seguir identificando.
-                </p>
-              </section>
-            </div>
-
-            <section aria-labelledby={`${idTitulo}-limites`} className="rounded-xl border border-border bg-card p-4">
-              <h3 id={`${idTitulo}-limites`} className="text-base font-bold text-foreground">
-                Respaldos, terceros y límites
-              </h3>
-              <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-[13px] text-text-2">
-                <li>{vista.retencion.respaldos}</li>
-                <li>
-                  {vista.consentimiento.bajaVigente
-                    ? "Hay una baja promocional vigente sin continuidad aprobada: bloquea y sigue pendiente."
-                    : "No hay baja promocional vigente registrada."}
-                </li>
-                <li>
-                  Reingesta, adjuntos y copias locales en otros hilos quedan pendientes de tratamiento; esta vista no ejecuta nada.
-                </li>
-                <li>
-                  Quedan fuera de garantía: {vista.propuesta.sinGarantia.map((k) => SIN_GARANTIA[k] ?? k).join(" · ")}
-                </li>
-              </ul>
-            </section>
-
-            <section aria-labelledby={`${idTitulo}-fuentes`} className="rounded-xl border border-border bg-card p-4">
-              <h3 id={`${idTitulo}-fuentes`} className="text-base font-bold text-foreground">
-                Fuentes revisadas (0 conocido ≠ desconocido)
-              </h3>
-              <ul className="mt-2 grid gap-1.5 text-[13px] text-text-2 sm:grid-cols-2">
-                {vista.fuentes.map((f) => (
-                  <li key={f.fuente} className="flex flex-wrap items-baseline gap-1.5">
-                    <span className="font-semibold text-foreground">{f.etiqueta}:</span>
-                    <span>{REVISION[f.revision] ?? f.revision}</span>
-                    <span className="text-text-3">
-                      · {f.conocido ? `${f.conteo ?? 0} ${f.conteo === 1 ? "registro" : "registros"}` : "recuento desconocido"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
-        )}
-      </div>
-
-      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-5 py-3">
-        {modo === "exportar" ? (
-          <>
-            {descargado && (
-              <p role="status" className="mr-auto flex items-center gap-1.5 text-xs font-semibold text-success-text">
-                <CheckCircle2 className="h-4 w-4" aria-hidden /> Descarga iniciada; no se guardó en el servidor.
-              </p>
-            )}
-            {errorDescarga && (
-              <p role="alert" className="mr-auto text-xs font-semibold text-danger-text">
-                No se pudo generar la exportación.
-              </p>
-            )}
-            <Button variant="ghost" onClick={onCerrar}>Cerrar</Button>
-            <Button
-              variant="default"
-              disabled={!vista || descargando}
-              onClick={() => void descargar()}
-            >
-              <Download className="h-4 w-4" aria-hidden />
-              {descargando ? "Generando…" : "Descargar JSON"}
-            </Button>
-          </>
-        ) : (
-          <>
-            <p id={`${idTitulo}-no-disponible`} className="mr-auto flex items-center gap-1.5 text-xs font-semibold text-text-2">
-              <ShieldAlert className="h-4 w-4 text-warning-text" aria-hidden />
-              No se puede completar: aún no hay ejecutor de borrado. No se ejecutó nada.
-            </p>
-            <Button variant="ghost" onClick={onCerrar}>Cerrar</Button>
-            <Button
-              variant="destructive"
-              disabled
-              aria-describedby={`${idTitulo}-no-disponible`}
-            >
-              Eliminar datos personales (no disponible)
-            </Button>
-          </>
-        )}
-      </footer>
+      <ContenidoPrivacidad
+        vista={vista}
+        idBase={idTitulo}
+        formulario={formulario}
+        onCambiarFormulario={(cambio) => setFormulario((prev) => ({ ...prev, ...cambio }))}
+        cargando={!vista && !error}
+        error={error}
+        generando={generando}
+        descargado={descargado}
+        errorDescarga={errorDescarga}
+        onCerrar={onCerrar}
+        onEnviar={() => void generar()}
+      />
     </DialogoModal>
   );
 }

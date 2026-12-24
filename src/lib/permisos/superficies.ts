@@ -41,7 +41,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   // 118 — Privacidad: la guardia de servidor (`puedeUsarPrivacidad`) decide en
   // ambos modos; "gestion" solo deja pasar a sesión autenticada hacia ella.
   "contacts/:id/privacidad": { GET: "gestion" },
-  "contacts/:id/privacidad/export": { GET: "gestion" },
+  "contacts/:id/privacidad/export": { POST: "gestion" },
   "contacts/import": { POST: "contactos.importar" },
   "pipeline/board": { GET: ventas },
   "pipeline/leads": { POST: ventas },

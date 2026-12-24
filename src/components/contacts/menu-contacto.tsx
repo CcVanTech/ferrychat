@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  Archive, ArchiveRestore, ChevronRight, ClipboardList, Download, EllipsisVertical, Pencil, Send,
-  ShieldAlert,
+  Archive, ArchiveRestore, ChevronRight, ClipboardList, EllipsisVertical, Pencil, Send,
+  Shield,
 } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { CLASE_BOTON_PUNTOS } from "@/components/ui/boton-puntos";
@@ -26,8 +26,7 @@ export type AccionesDeContacto = {
   onArchivar?: () => void;
   /** 118 — Solo Propietario/Administrador; el servidor lo exige igual. */
   puedePrivacidad?: boolean;
-  onExportarDatos?: () => void;
-  onEliminarDatos?: () => void;
+  onPrivacidad?: () => void;
 };
 
 /**
@@ -57,7 +56,7 @@ export function MenuContacto({
     if (!r) return;
     const n = (acciones.puedeVerDetalle ? 1 : 0) + (acciones.puedeEditar ? 2 : 0)
       + (acciones.pedidos ? 1 : 0) + (acciones.puedeEnviarPlantilla ? 1 : 0)
-      + (acciones.puedePrivacidad ? 2 : 0);
+      + (acciones.puedePrivacidad && acciones.onPrivacidad ? 1 : 0);
     const alto = ALTO_ITEM * Math.max(1, n) + 16;
     const caeAbajo = window.innerHeight - r.bottom >= alto + 8 || r.top < alto + 8;
     setPuntero(porRaton);
@@ -116,8 +115,7 @@ export function MenuContacto({
   const pedidos = acciones.pedidos && acciones.onPedidos;
   const plantilla = acciones.puedeEnviarPlantilla && acciones.onEnviarPlantilla;
   const archivar = acciones.puedeEditar && acciones.onArchivar;
-  const exportar = acciones.puedePrivacidad && acciones.onExportarDatos;
-  const eliminarDatos = acciones.puedePrivacidad && acciones.onEliminarDatos;
+  const privacidad = acciones.puedePrivacidad && acciones.onPrivacidad;
 
   return (
     <span className="relative inline-flex">
@@ -189,22 +187,13 @@ export function MenuContacto({
               </button>
             </>
           )}
-          {(exportar || eliminarDatos) && (
+          {privacidad && (
             <>
               <div role="separator" className="my-1 border-t" />
-              {exportar && (
-                <button type="button" role="menuitem" className={CLASE_ITEM}
-                  onClick={() => { cerrar(false); acciones.onExportarDatos!(); }}>
-                  <Download className="h-4 w-4 shrink-0" aria-hidden /> Exportar datos personales
-                </button>
-              )}
-              {eliminarDatos && (
-                <button type="button" role="menuitem"
-                  className={`${CLASE_ITEM} text-danger-text`}
-                  onClick={() => { cerrar(false); acciones.onEliminarDatos!(); }}>
-                  <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden /> Eliminar datos personales
-                </button>
-              )}
+              <button type="button" role="menuitem" className={CLASE_ITEM}
+                onClick={() => { cerrar(false); acciones.onPrivacidad!(); }}>
+                <Shield className="h-4 w-4 shrink-0" aria-hidden /> Privacidad y datos
+              </button>
             </>
           )}
         </div>,
