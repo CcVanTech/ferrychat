@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { cambioDeEnvioSchema } from "@/lib/envios";
+import { MENSAJE_DESPACHO_CON_SALDO } from "@/lib/modalidades-cobro";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import {
   cambiarEnvios, contarEnviosBase, listarEnvios, listarEnviosPagina, type FiltrosDeEnvio,
@@ -93,6 +94,9 @@ export const PATCH = withAuth(async (session, request: Request) => {
   if (resultado.ok) return Response.json({ orders: resultado.orders });
   if (resultado.reason === "not_found") {
     return apiError(404, "not_found", "Algún pedido no existe. No se cambió ninguno.", { orderIds: resultado.orderIds });
+  }
+  if (resultado.reason === "pago_anticipado_pendiente") {
+    return apiError(409, "pago_anticipado_pendiente", MENSAJE_DESPACHO_CON_SALDO, { orderIds: resultado.orderIds });
   }
   return apiError(409, "envio_no_elegible",
     "Solo se pueden programar pedidos a domicilio confirmados o en preparación. No se cambió ninguno.",

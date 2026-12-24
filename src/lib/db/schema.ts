@@ -1915,12 +1915,18 @@ export const customerOrder = pgTable(
     shipmentState: text("shipment_state", { enum: ["pendiente", "en_camino"] }).notNull().default("pendiente"),
     /** 095 — fecha civil (`AAAA-MM-DD`) de seguimiento interno de cobro. NULL = sin seguimiento. */
     paymentFollowUpDate: date("payment_follow_up_date", { mode: "string" }),
+    /** 111 — modalidad de cobro copiada al crear el pedido. NULL = legado sin restricciones nuevas. */
+    collectionMode: text("collection_mode", { enum: ["anticipado", "credito", "contraentrega"] }),
+    /** 111 — responsable interno del aviso de crédito. NULL = sin responsable; nunca se infiere. */
+    collectionResponsibleMemberId: text("collection_responsible_member_id").references(() => member.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
     index("customer_order_org_ship_date_idx").on(t.organizationId, t.shipDate),
     check("customer_order_shipment_state_check", sql`${t.shipmentState} IN ('pendiente', 'en_camino')`),
+    check("customer_order_collection_mode_check", sql`${t.collectionMode} IN ('anticipado', 'credito', 'contraentrega')`),
+    index("customer_order_org_collection_responsible_idx").on(t.organizationId, t.collectionResponsibleMemberId),
     index("customer_order_org_status_idx").on(t.organizationId, t.status),
     index("customer_order_org_conversation_idx").on(t.organizationId, t.conversationId),
     index("customer_order_org_contact_created_idx").on(t.organizationId, t.contactId, t.createdAt.desc(), t.id.desc()),
@@ -2009,7 +2015,7 @@ export const orderChangeEvent = pgTable(
     id: text("id").primaryKey(),
     organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
     orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas", "abono_registrado", "abono_anulado", "devolucion_registrada", "devolucion_anulada"] }).notNull(),
+    kind: text("kind", { enum: ["direccion", "fecha", "nota", "tipo", "lineas", "modalidad", "abono_registrado", "abono_anulado", "devolucion_registrada", "devolucion_anulada"] }).notNull(),
     actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },
@@ -2266,8 +2272,12 @@ export const businessSetting = pgTable("business_setting", {
   company: jsonb("company").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   printing: jsonb("printing").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   zonaFiscal: text("zona_fiscal"),
+  /** 111 — modalidad predeterminada para pedidos nuevos. NULL = sin configurar. */
+  defaultCollectionMode: text("default_collection_mode", { enum: ["anticipado", "credito", "contraentrega"] }),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => [
+  check("business_setting_default_collection_mode_check", sql`${t.defaultCollectionMode} IN ('anticipado', 'credito', 'contraentrega')`),
+]);
 
 /* ============================================================
  * 098 — Permisos por perfiles. Los predefinidos y el catálogo viven en código

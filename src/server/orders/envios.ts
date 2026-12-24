@@ -3,8 +3,9 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { resumenDeCobro } from "@/lib/cobro";
 import { ESTADOS_DE_DESPACHO, esEnvioElegible, type CambioDeEnvio } from "@/lib/envios";
+import { bloqueoAlDespachar } from "@/lib/modalidades-cobro";
 import { paginaEfectiva, totalDePaginas } from "@/lib/movimientos-pagina";
-import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
+import { pedidoConSaldo, sumaDeAbonos, totalAbonado } from "@/server/orders/pagos";
 import { condicionesDeBusqueda, folioSql } from "@/server/orders/listado";
 
 /** 092 — Envíos: pedidos a domicilio por despachar y cambios de día / estado de envío. 102 — página en servidor. */
@@ -154,7 +155,7 @@ export async function listarEnviosPagina({
 
 export type ResultadoDeCambioDeEnvio =
   | { ok: true; orders: Array<{ id: string; shipDate: string | null; shipmentState: "pendiente" | "en_camino"; status: string }> }
-  | { ok: false; reason: "not_found" | "no_elegible"; orderIds: string[] };
+  | { ok: false; reason: "not_found" | "no_elegible" | "pago_anticipado_pendiente"; orderIds: string[] };
 
 /**
  * Fija el día de despacho y/o el estado de envío de uno o varios pedidos, todo
@@ -167,7 +168,11 @@ export async function cambiarEnvios(
   const { organizationId, orderIds, shipDate, shipmentState } = input;
   return getDb().transaction(async (tx) => {
     // Bloqueo en orden estable: dos cambios en bloque que se cruzan no se interbloquean.
-    const filas = await tx.select({ id: pedido.id, status: pedido.status, deliveryType: pedido.deliveryType })
+    const filas = await tx.select({
+      id: pedido.id, status: pedido.status, deliveryType: pedido.deliveryType,
+      shipmentState: pedido.shipmentState, collectionMode: pedido.collectionMode,
+      totalMinor: pedido.totalMinor,
+    })
       .from(pedido)
       .where(scoped(pedido.organizationId, organizationId, inArray(pedido.id, orderIds)))
       .orderBy(sql`${pedido.id} collate "C"`)
@@ -177,6 +182,24 @@ export async function cambiarEnvios(
     if (faltan.length > 0) return { ok: false, reason: "not_found", orderIds: faltan } as const;
     const noElegibles = filas.filter((f) => !esEnvioElegible(f)).map((f) => f.id);
     if (noElegibles.length > 0) return { ok: false, reason: "no_elegible", orderIds: noElegibles } as const;
+    // 111 — Despacho de un anticipado con saldo: el abono se lee DESPUÉS del bloqueo
+    // (READ COMMITTED ve al escritor que iba primero), así un abono simultáneo o
+    // posterior decide el resultado sin ventana de saldo viejo.
+    if (shipmentState === "en_camino") {
+      const pendientes: string[] = [];
+      for (const fila of filas) {
+        if (fila.collectionMode !== "anticipado" || fila.shipmentState === "en_camino") continue;
+        const abonado = await totalAbonado(tx, organizationId, fila.id);
+        const saldoMinor = resumenDeCobro(fila.totalMinor, [{ amountMinor: abonado }]).saldoMinor;
+        if (bloqueoAlDespachar({
+          status: fila.status, deliveryType: fila.deliveryType, shipmentState: fila.shipmentState,
+          modalidad: fila.collectionMode, saldoMinor,
+        }, shipmentState)) pendientes.push(fila.id);
+      }
+      if (pendientes.length > 0) {
+        return { ok: false, reason: "pago_anticipado_pendiente", orderIds: pendientes } as const;
+      }
+    }
     const actualizados = await tx.update(pedido).set({
       ...(shipDate !== undefined && { shipDate }),
       ...(shipmentState !== undefined && { shipmentState }),

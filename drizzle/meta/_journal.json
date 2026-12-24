@@ -351,6 +351,13 @@
       "when": 1798071439904,
       "tag": "0049_impuestos_por_articulo",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798072916095,
+      "tag": "0050_busy_alex_wilder",
+      "breakpoints": true
     }
   ]
 }

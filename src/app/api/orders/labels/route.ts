@@ -20,5 +20,7 @@ export const GET = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const parsed = consultaSchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parsed.success) return apiError(422, "invalid_query", `Indica de 1 a ${TOPE_DE_ETIQUETAS} pedidos en «ids».`);
-  return Response.json(await datosParaEtiquetas(session.organizationId, parsed.data.ids));
+  return Response.json(await datosParaEtiquetas(session.organizationId, parsed.data.ids), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 });

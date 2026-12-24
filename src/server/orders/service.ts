@@ -10,6 +10,7 @@ import { descartarFotoDeArticulo } from "@/server/orders/imagen";
 import { aparienciaInvalida } from "@/lib/inventario-apariencia";
 import { claveSku } from "@/lib/inventario-csv";
 import { DireccionGuardadaInvalidaError, DireccionRequeridaError, PedidoEnPruebaError } from "@/server/orders/errores";
+import { modalidadAlCrearPedido, type ModalidadDeCobro } from "@/lib/modalidades-cobro";
 import { direccionParaCopiar, esDireccionBorrada } from "@/server/orders/entrega";
 import { totalAbonado } from "@/server/orders/pagos";
 import { bloquearFamilias, validarAsignacionFamilia } from "@/server/orders/familias";
@@ -299,6 +300,8 @@ export async function createDraftOrder(input: {
   /** 087 — `AAAA-MM-DD`; con retiro es la fecha de retiro. */
   deliveryDate?: string; deliveryAddressId?: string;
   deliveryType?: "retiro" | "domicilio"; note?: string;
+  /** 111 — modalidad explícita; sin ella se copia la predeterminada del negocio. */
+  modalidad?: ModalidadDeCobro;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
 }): Promise<{ id: string } | null> {
   /**
@@ -331,6 +334,8 @@ async function crearBorradorDePedido(input: {
   /** 087 — `AAAA-MM-DD`; con retiro es la fecha de retiro. */
   deliveryDate?: string; deliveryAddressId?: string;
   deliveryType?: "retiro" | "domicilio"; note?: string;
+  /** 111 — modalidad explícita; sin ella se copia la predeterminada del negocio. */
+  modalidad?: ModalidadDeCobro;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
 }): Promise<{ id: string } | null> {
   return getDb().transaction(async (tx) => {
@@ -365,6 +370,12 @@ async function crearBorradorDePedido(input: {
     const direccion = guardada?.texto || input.deliveryAddress?.trim() || null;
     const deliveryType = input.deliveryType ?? (direccion ? "domicilio" : "retiro");
     if (deliveryType === "domicilio" && !direccion) throw new DireccionRequeridaError();
+    const [ajusteCobro] = await tx.select({
+      modalidadPredeterminada: schema.businessSetting.defaultCollectionMode,
+    }).from(schema.businessSetting).where(scoped(
+      schema.businessSetting.organizationId, input.organizationId
+    )).limit(1);
+    const modalidad = modalidadAlCrearPedido(input.modalidad, ajusteCobro?.modalidadPredeterminada ?? null);
     const orderId = newOrderId();
     await tx.insert(schema.customerOrder).values({
       id: orderId, organizationId: input.organizationId, contactId: input.contactId,
@@ -373,6 +384,7 @@ async function crearBorradorDePedido(input: {
       deliveryAddressId: deliveryType === "domicilio" ? (guardada?.id ?? null) : null,
       deliveryDate: input.deliveryDate ?? null,
       note: input.note?.trim() || null,
+      collectionMode: modalidad,
     });
     const byId = new Map(items.map((item) => [item.id, item]));
     await tx.insert(schema.customerOrderLine).values(input.lines.map((line) => {
@@ -404,6 +416,8 @@ export type EditOrderPatch = {
   /** 087 — Dirección guardada: su texto se copia a `deliveryAddress`; null suelta solo el vínculo. */
   deliveryAddressId?: string | null;
   note?: string | null;
+  /** 111 — reemplaza explícitamente la modalidad copiada; solo antes del despacho. */
+  modalidad?: ModalidadDeCobro;
   lines?: Array<{ inventoryItemId: string; quantity: number }>;
 };
 
@@ -447,6 +461,10 @@ async function editarEnTransaccion(
     const pedidos = (["deliveryType", "deliveryAddress", "deliveryDate", "deliveryAddressId", "note", "lines"] as const)
       .filter((c): c is CampoEditable => patch[c] !== undefined);
     if (camposNoPermitidos(order.status, pedidos).length) return { ok: false, reason: "field_locked" };
+    // 111 — La modalidad se cambia solo antes del despacho; ya «En camino» queda fija.
+    if (patch.modalidad !== undefined && order.shipmentState === "en_camino") {
+      return { ok: false, reason: "field_locked" };
+    }
 
     const tipo = patch.deliveryType ?? order.deliveryType;
     // 087 — Elegir una dirección guardada copia su texto; escribir texto a mano suelta el vínculo.
@@ -466,12 +484,14 @@ async function editarEnTransaccion(
         ? null : order.deliveryAddressId;
     const fecha = patch.deliveryDate === undefined ? order.deliveryDate : patch.deliveryDate;
     const nota = patch.note === undefined ? order.note : (patch.note?.trim() || null);
+    const modalidad = patch.modalidad === undefined ? order.collectionMode : patch.modalidad;
 
-    const kinds: Array<"direccion" | "fecha" | "nota" | "tipo" | "lineas"> = [];
+    const kinds: Array<"direccion" | "fecha" | "nota" | "tipo" | "lineas" | "modalidad"> = [];
     if (tipo !== order.deliveryType) kinds.push("tipo");
     if (tipo === "domicilio" && direccion !== order.deliveryAddress) kinds.push("direccion");
     if (fecha !== order.deliveryDate) kinds.push("fecha");
     if (nota !== order.note) kinds.push("nota");
+    if (modalidad !== order.collectionMode) kinds.push("modalidad");
 
     if (patch.lines !== undefined) {
       const lines = patch.lines;
@@ -509,7 +529,7 @@ async function editarEnTransaccion(
     if (!kinds.length && !soloVinculo) return { ok: true, orderId: order.id, changed: false };
     await tx.update(schema.customerOrder).set({
       deliveryType: tipo, deliveryAddress: direccion, deliveryAddressId: direccionId,
-      deliveryDate: fecha, note: nota, updatedAt: new Date(),
+      deliveryDate: fecha, note: nota, collectionMode: modalidad, updatedAt: new Date(),
     }).where(scoped(schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, order.id)));
     if (kinds.length) await tx.insert(schema.orderChangeEvent).values(kinds.map((kind) => ({
       id: newId("orderChangeEvent"), organizationId: input.organizationId,
