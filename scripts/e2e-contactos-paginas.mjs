@@ -303,6 +303,117 @@ async function main() {
   await page.keyboard.press("Escape");
   await cajon.waitFor({ state: "detached" }).catch(() => {});
 
+
+  console.log("\n== Cajón ajustable ==");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const anchoCajon = () => page.locator("[data-cajon]").evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  const medirDrawer = () => page.evaluate(() => {
+    const panel = document.querySelector("[data-cajon]");
+    const pr = panel.getBoundingClientRect();
+    const vis = [...document.querySelectorAll("main [data-detalle-id], main [data-contacto-id]")]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+      });
+    const maxRight = vis.length ? Math.max(...vis.map((el) => el.getBoundingClientRect().right)) : 0;
+    const desborde = panel.scrollWidth > panel.clientWidth + 1 ||
+      [...panel.querySelectorAll("*")].some((el) => {
+        const st = getComputedStyle(el);
+        return el.clientWidth > 0 && st.overflowX === "visible" && el.scrollWidth > el.clientWidth + 1;
+      });
+    return { ancho: Math.round(pr.width), left: Math.round(pr.left), maxRight: Math.round(maxRight), desborde };
+  });
+  const abrirContacto = async () => {
+    await page.locator("main tbody tr").filter({ hasText: contactos[0].nombre }).getByRole("button", { name: contactos[0].nombre, exact: true }).click();
+    await page.getByRole("dialog", { name: contactos[0].nombre }).waitFor();
+  };
+  const divisor = page.locator("[data-divisor-cajon]");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));
+  await abrirContacto();
+  ok("el cajón abre a 480 px con el foco en Cerrar", await anchoCajon() === 480 && await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Cerrar detalle"));
+  ok("el divisor es accesible e indica su rango", await divisor.getAttribute("role") === "separator" &&
+    await divisor.getAttribute("aria-orientation") === "vertical" &&
+    await divisor.getAttribute("aria-label") === "Ancho del panel" &&
+    await divisor.getAttribute("aria-valuenow") === "480" &&
+    await divisor.getAttribute("aria-valuemin") === "400" &&
+    await divisor.getAttribute("aria-valuemax") === "760");
+  await divisor.hover();
+  ok("el divisor muestra su tooltip al pasar el puntero", await hasta(() => tooltipVisible("Arrastra para ajustar · doble clic para restablecer"), 3000));
+  await divisor.focus();
+  ok("y también al enfocarlo con teclado", await hasta(() => tooltipVisible("Arrastra para ajustar · doble clic para restablecer"), 3000));
+  await page.keyboard.press("ArrowLeft");
+  ok("← ensancha 16 px", await anchoCajon() === 496);
+  await page.keyboard.press("ArrowRight");
+  ok("→ estrecha 16 px", await anchoCajon() === 480);
+  await page.keyboard.press("Home");
+  ok("Inicio va al mínimo (400)", await anchoCajon() === 400);
+  await page.keyboard.press("End");
+  ok("Fin va al máximo (760)", await anchoCajon() === 760);
+  await divisor.dblclick();
+  ok("doble clic restablece a 480", await anchoCajon() === 480);
+  const cajaDivisor = await divisor.boundingBox();
+  await page.mouse.move(cajaDivisor.x + cajaDivisor.width / 2, cajaDivisor.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(cajaDivisor.x + cajaDivisor.width / 2 - 80, cajaDivisor.y + 200, { steps: 4 });
+  await page.mouse.up();
+  ok("arrastrar 80 px a la izquierda ensancha a 560", await anchoCajon() === 560 && await divisor.getAttribute("aria-valuenow") === "560");
+  const canal = await page.evaluate(() => ({
+    variable: getComputedStyle(document.documentElement).getPropertyValue("--cajon-ancho").trim(),
+    relleno: getComputedStyle(document.querySelector(".contactos-raiz")).paddingRight,
+  }));
+  ok("la variable CSS y el relleno del contenido siguen el ancho real", canal.variable === "560px" && canal.relleno === "584px", JSON.stringify(canal));
+  const con560 = await medirDrawer();
+  ok("el contenido no queda tapado a 560", con560.maxRight <= con560.left - 1 && !con560.desborde, JSON.stringify(con560));
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("main tbody tr").first().waitFor();
+  await abrirContacto();
+  ok("el ancho 560 se recuerda tras recargar", await anchoCajon() === 560);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.waitForTimeout(150);
+  const en1024 = await medirDrawer();
+  ok("a 1024 se ajusta al máximo que deja 480 de contenido (520)", en1024.ancho === 520 && 1024 - en1024.ancho >= 480 && en1024.maxRight <= en1024.left - 1, JSON.stringify(en1024));
+  await page.setViewportSize({ width: 1023, height: 900 });
+  await page.waitForTimeout(150);
+  const divisorVisible1023 = await divisor.isVisible().catch(() => false);
+  ok("a 1023 no hay divisor y el cajón vuelve a 420", !divisorVisible1023 && (await anchoCajon()) <= 420);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("main tbody tr").first().waitFor();
+
+  async function probarDrawer(ruta, etiqueta) {
+    await page.goto(`${BASE}/${ruta}`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-detalle-id]").first().waitFor({ timeout: 20000 });
+    if (ruta === "inventory") {
+      const lista = page.getByRole("radio", { name: "Lista", exact: true });
+      if (await lista.count()) await lista.click().catch(() => {});
+      await page.waitForTimeout(250);
+      await page.locator("[data-detalle-id]").first().waitFor({ timeout: 20000 });
+    }
+    await page.locator("[data-detalle-id]").first().click();
+    const dialogo = page.getByRole("dialog");
+    await dialogo.waitFor({ timeout: 10000 });
+    const div = page.locator("[data-divisor-cajon]");
+    await div.focus();
+    await page.keyboard.press("Home");
+    await page.waitForTimeout(100);
+    const a400 = await medirDrawer();
+    ok(`${etiqueta} a 400: sin cortes ni solape con la lista`, a400.ancho === 400 && !a400.desborde && (a400.maxRight === 0 || a400.maxRight <= a400.left), JSON.stringify(a400));
+    await div.focus();
+    await page.keyboard.press("End");
+    await page.waitForTimeout(100);
+    const a760 = await medirDrawer();
+    ok(`${etiqueta} a 760: sin cortes ni solape con la lista`, a760.ancho === 760 && !a760.desborde && (a760.maxRight === 0 || a760.maxRight <= a760.left), JSON.stringify(a760));
+    await page.keyboard.press("Escape");
+    await dialogo.waitFor({ state: "detached" }).catch(() => {});
+  }
+  await probarDrawer("orders", "Detalle de pedido");
+  await probarDrawer("inventory", "Detalle de artículo");
+
   console.log("\n== Tarjetas: altos iguales y columnas que llenan ==");
   for (const tema of ["light", "dark"]) {
     await fijarTema(ctx, tema);
@@ -344,7 +455,38 @@ async function main() {
       await captura(page, `contactos-${ancho}-${tema}-tarjetas.png`);
     }
   }
+  // Capturas del cajón: 1440 a 400/480/760 y 1024, claro y oscuro.
   await page.setViewportSize({ width: 1440, height: 900 });
+  for (const tema of ["light", "dark"]) {
+    await fijarTema(ctx, tema);
+    await page.evaluate(() => localStorage.setItem("ferrychat.contactos.vista", "tabla"));
+    await Promise.all([page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()), page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" })]);
+    await page.locator("main tbody tr").first().waitFor();
+    await abrirContacto();
+    for (const ancho of [400, 480, 760]) {
+      await page.evaluate((w) => document.documentElement.style.setProperty("--cajon-ancho", `${w}px`), ancho);
+      await page.waitForTimeout(80);
+      ok(`captura cajón 1440 ${ancho} ${tema}`, await anchoCajon() === ancho);
+      await captura(page, `cajon-1440-${ancho}-${tema}.png`);
+    }
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.evaluate(() => localStorage.setItem("ferrychat.contactos.vista", "tabla"));
+    await Promise.all([page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()), page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" })]);
+    await page.locator("main tbody tr").first().waitFor();
+    await abrirContacto();
+    await page.evaluate(() => document.documentElement.style.setProperty("--cajon-ancho", "480px"));
+    await page.waitForTimeout(80);
+    await captura(page, `cajon-1024-${tema}.png`);
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await page.evaluate(() => {
+    localStorage.removeItem("ferrychat.cajon.ancho");
+    document.documentElement.style.setProperty("--cajon-ancho", "480px");
+  });
   await fijarTema(ctx, "light");
   await ctx.close();
   fallo = false;

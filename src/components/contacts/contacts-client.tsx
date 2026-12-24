@@ -500,7 +500,7 @@ function DirectorioContactos({
     </ul>
   );
   return (
-    <div className="contactos-raiz flex h-full min-h-0 flex-col">
+    <div className={cn("contactos-raiz flex h-full min-h-0 flex-col", panel && "lg:pr-[calc(var(--cajon-ancho)+24px)]")}>
       {header}
       {barra}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2 sm:px-6 sm:pb-6">

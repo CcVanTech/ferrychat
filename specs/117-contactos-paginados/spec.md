@@ -42,3 +42,23 @@ contactos en `tests/postgres/contactos-paginas.test.ts` (suite
 `contactos-paginas`); guion `scripts/e2e-contactos-paginas.mjs` y ajuste de
 `contactos` y `saldo-contactos`; capturas locales en
 `docs/evidencia/contactos-paginas/`.
+
+## Cajón de detalle ajustable (componente compartido)
+
+`CajonDetalle` mide desde 1024 px un ancho inicial de 480 px, ajustable por
+divisor en el borde izquierdo entre 400 y 760 px, dejando siempre al menos
+480 px de contenido detrás (máximo efectivo `min(760, ventana - 24 - 480)`).
+Por debajo de 1024 px queda como antes (hasta 420 px, sin divisor). El ancho
+vive en `--cajon-ancho` (fuente única), se recuerda por navegador en
+`ferrychat.cajon.ancho`, se corrige al cambiar la ventana y lo consumen
+Contactos, Pedidos e Inventario con `lg:pr-[calc(var(--cajon-ancho)+24px)]`.
+Divisor accesible (`role=separator`, `aria-orientation=vertical`,
+`aria-label="Ancho del panel"`, `aria-valuenow/min/max`), flechas de 16 px,
+Inicio/Fin, doble clic a 480, Pointer Events con captura, sin seleccionar
+texto ni re-renderizar la lista por movimiento, respetando
+`prefers-reduced-motion` y cancelando limpio con cancelación, Escape o cierre.
+Se conservan foco inicial/retorno, trampa de foco <1024, `sinCabecera`,
+`sinDesplazamiento` y pie; el cuerpo de Contactos pasa a dos columnas con
+`@container cajon (min-width: 560px)`. Lógica pura en `src/lib/cajon-ancho.ts`
+y `tests/unit/cajon-ancho.test.ts`; recorrido y capturas en
+`e2e-contactos-paginas` (400/480/760 a 1440 y 1024, claro y oscuro).

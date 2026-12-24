@@ -832,3 +832,15 @@
 @container contactos-raiz (min-width: 760px) {
   .contactos-raiz .contactos-cedida { display: none; }
 }
+
+/* 118 — Cajón de detalle ajustable: variable común y cuerpo de Contactos a dos columnas. */
+:root { --cajon-ancho: 480px; }
+.cajon-panel { container: cajon / inline-size; }
+@container cajon (min-width: 560px) {
+  .cajon-panel .contacto-datos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+  }
+  .cajon-panel .contacto-datos > div { min-width: 0; }
+}

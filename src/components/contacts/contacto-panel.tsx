@@ -61,7 +61,7 @@ export function ContactoPanel({
           <Badge variant="secondary">{SOURCE_LABELS[contacto.source.value]}</Badge>
         )}
       </div>
-      <dl className="space-y-3 text-sm">
+      <dl className="contacto-datos space-y-3 text-sm">
         <div>
           <dt className="kicker">Teléfono</dt>
           <dd className="mt-0.5">{contacto.phone ? formatPhone(contacto.phone) : "Sin teléfono"}</dd>
