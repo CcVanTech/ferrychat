@@ -31,7 +31,7 @@ export function ContactoPanel({
   abierto?: boolean;
   onSalida?: () => void;
   puedePrivacidad?: boolean;
-  onPrivacidad?: () => void;
+  onPrivacidad?: (disparador?: HTMLElement | null) => void;
   agenteIa?: boolean;
   contacto: ContactDto;
   pedidos: boolean;
@@ -98,7 +98,7 @@ export function ContactoPanel({
       {puedePrivacidad && onPrivacidad && (
         <div className="border-t pt-3">
           <p className="kicker text-text-3">Privacidad</p>
-          <Button variant="outline" size="sm" className="mt-2" onClick={() => onPrivacidad()}>
+          <Button variant="outline" size="sm" className="mt-2" onClick={(e) => onPrivacidad(e.currentTarget)}>
             <Shield className="mr-1.5 h-4 w-4" aria-hidden /> Privacidad y datos
           </Button>
         </div>

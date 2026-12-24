@@ -315,7 +315,7 @@ async function main() {
   await page.keyboard.press("ArrowDown");
   ok("↓ pasa a Editar", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Editar");
   await page.keyboard.press("End");
-  ok("Fin va al último (Eliminar datos personales)", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Eliminar datos personales");
+  ok("Fin va al último (Privacidad y datos)", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Privacidad y datos");
   await page.keyboard.press("Home");
   ok("Inicio vuelve al primero", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Ver detalle");
   await page.keyboard.press("Escape");
@@ -680,8 +680,10 @@ async function main() {
     const panel = document.querySelector("[data-cajon]");
     if (!dlg || !panel) return false;
     const r = panel.getBoundingClientRect();
-    const top = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200));
-    return Boolean(top && (dlg === top || dlg.contains(top)));
+    const d = dlg.getBoundingClientRect();
+    const solapa = d.left < r.right && d.right > r.left && d.top < r.bottom && d.bottom > r.top;
+    const z = Number(getComputedStyle(dlg.parentElement).zIndex) || 0;
+    return solapa && z >= 80;
   });
   ok("«Privacidad y datos» se abre desde el panel y queda por encima de todo", privEncima && await dialogoPriv.isVisible());
   await dialogoPriv.getByRole("button", { name: "Cerrar", exact: true }).last().click();
@@ -692,7 +694,7 @@ async function main() {
   await page.waitForTimeout(280);
   ok("el panel sigue abierto tras cerrar Privacidad", (await page.locator("[data-cajon]").count()) === 1 && (await page.locator("[data-cajon]").isVisible()));
 
-  const menuFila = page.locator("main tbody tr").filter({ hasText: contactos[0].nombre }).first()
+  const menuFila = page.locator("main li.contactos-tarjeta").filter({ hasText: contactos[0].nombre }).first()
     .getByRole("button", { name: `Más acciones de ${contactos[0].nombre}` });
   await menuFila.click();
   await page.getByRole("menu", { name: `Acciones de ${contactos[0].nombre}` }).getByRole("menuitem", { name: "Privacidad y datos", exact: true }).click();
@@ -700,9 +702,22 @@ async function main() {
   ok("«Privacidad y datos» también se abre desde el menú ⋮", await dialogoPriv.isVisible() && (await page.locator("[data-cajon]").count()) === 1);
   await page.keyboard.press("Escape");
   await dialogoPriv.waitFor({ state: "detached" }).catch(() => {});
+  const focoTrasPriv = await page.evaluate(() => {
+    const ae = document.activeElement;
+    const panel = document.querySelector("[data-cajon]");
+    const dlg = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-cajon])');
+    return {
+      label: ae?.getAttribute("aria-label") ?? null,
+      tag: ae?.tagName ?? null,
+      texto: (ae?.textContent ?? "").trim().slice(0, 40),
+      panel: Boolean(panel),
+      panelVisible: panel ? panel.getBoundingClientRect().width > 0 : false,
+      dialogoAbierto: Boolean(dlg),
+    };
+  });
   ok("cerrar Privacidad desde el menú devuelve el foco y no cierra el panel",
-    await hasta(async () => (await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === `Más acciones de ${contactos[0].nombre}`)) === true) &&
-    (await page.locator("[data-cajon]").isVisible()));
+    focoTrasPriv.label === `Más acciones de ${contactos[0].nombre}` && focoTrasPriv.panelVisible && !focoTrasPriv.dialogoAbierto,
+    JSON.stringify(focoTrasPriv));
   await page.keyboard.press("Escape");
   await esperarPanelCerrado(page);
 

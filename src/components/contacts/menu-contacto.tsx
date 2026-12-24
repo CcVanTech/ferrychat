@@ -26,7 +26,7 @@ export type AccionesDeContacto = {
   onArchivar?: () => void;
   /** 118 — Solo Propietario/Administrador; el servidor lo exige igual. */
   puedePrivacidad?: boolean;
-  onPrivacidad?: () => void;
+  onPrivacidad?: (disparador?: HTMLElement | null) => void;
 };
 
 /**
@@ -191,7 +191,7 @@ export function MenuContacto({
             <>
               <div role="separator" className="my-1 border-t" />
               <button type="button" role="menuitem" className={CLASE_ITEM}
-                onClick={() => { cerrar(true); acciones.onPrivacidad!(); }}>
+                onClick={() => { const b = disparador.current; cerrar(true); acciones.onPrivacidad!(b); }}>
                 <Shield className="h-4 w-4 shrink-0" aria-hidden /> Privacidad y datos
               </button>
             </>

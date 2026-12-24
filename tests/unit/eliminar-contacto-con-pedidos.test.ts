@@ -53,7 +53,7 @@ describe("cierre 026 de eliminación completa de persona (opción A)", () => {
     expect(menu).toContain("Privacidad y datos");
     expect(menu).not.toContain("Exportar datos personales");
     expect(menu).not.toContain("Eliminar datos personales");
-    expect(ficha).not.toContain("Privacidad y datos");
+    expect(ficha).toContain("Privacidad y datos");
     expect(ficha).not.toContain("Exportar datos personales");
     expect(ficha).not.toContain("Eliminar datos personales");
     expect(panel).toContain("Eliminar conversación…");

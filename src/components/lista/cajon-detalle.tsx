@@ -141,6 +141,7 @@ export function CajonDetalle({
   const [rango, setRango] = useState(() => rangoDeCajon(1024, CAJON_MARGEN));
   const [arrastrando, setArrastrando] = useState(false);
   const anchoRef = useRef(CAJON_ANCHO_INICIAL);
+  const sinAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arrastre = useRef<{
     pointerId: number; startX: number; startAncho: number; ultimo: number;
   } | null>(null);
@@ -235,6 +236,7 @@ export function CajonDetalle({
     if (!abierto && arrastre.current) terminarArrastre(false);
   }, [abierto, terminarArrastre]);
   useEffect(() => () => {
+    if (sinAnimTimer.current) clearTimeout(sinAnimTimer.current);
     if (arrastre.current) {
       document.body.style.userSelect = "";
       document.body.style.cursor = "";
@@ -278,9 +280,11 @@ export function CajonDetalle({
     const slot = ranuraDom();
     if (slot) slot.dataset.arrastrando = "true";
     aplicarAncho(valor);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (sinAnimTimer.current) clearTimeout(sinAnimTimer.current);
+    sinAnimTimer.current = setTimeout(() => {
+      sinAnimTimer.current = null;
       if (!arrastre.current) delete ranuraDom()?.dataset.arrastrando;
-    }));
+    }, 350);
   }
 
   function restablecerAncho() {
@@ -327,6 +331,8 @@ export function CajonDetalle({
     if (!abierto) return;
     const alTeclear = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // Un diálogo modal abierto encima (p. ej. Privacidad y datos) consume su Escape.
+        if (document.querySelector('[role="dialog"][aria-modal="true"]:not([data-cajon])')) return;
         e.preventDefault();
         alCerrar.current();
         return;

@@ -142,6 +142,7 @@ function DirectorioContactos({
     setPanelVisible(true);
   }
   const [privacidad, setPrivacidad] = useState<string | null>(null);
+  const retornoPrivacidad = useRef<HTMLElement | null>(null);
   const retornoPanel = useRef<HTMLElement | null>(null);
   const secuencia = useRef(0);
   const esqueletoVisible = useDiferido(datos === null && cargando);
@@ -301,7 +302,10 @@ function DirectorioContactos({
     ...(puedePrivacidad
       ? {
           puedePrivacidad: true,
-          onPrivacidad: () => setPrivacidad(c.id),
+          onPrivacidad: (disparador) => {
+            retornoPrivacidad.current = disparador ?? (document.activeElement as HTMLElement | null);
+            setPrivacidad(c.id);
+          },
         }
       : {}),
   });
@@ -674,6 +678,11 @@ function DirectorioContactos({
           key={`${panel.contacto.id}:${panel.pestana}`}
           abierto={panelVisible}
           onSalida={() => setPanel(null)}
+          puedePrivacidad={puedePrivacidad}
+          onPrivacidad={(disparador) => {
+            retornoPrivacidad.current = disparador ?? (document.activeElement as HTMLElement | null);
+            setPrivacidad(panel.contacto.id);
+          }}
           agenteIa={agenteIa}
           contacto={contactoAbierto as ContactDto}
           currency={datos?.currency ?? "USD"}
@@ -689,7 +698,11 @@ function DirectorioContactos({
       {privacidad && (
         <DialogoPrivacidad
           contactId={privacidad}
-          onCerrar={() => setPrivacidad(null)}
+          onCerrar={() => {
+            const destino = retornoPrivacidad.current;
+            setPrivacidad(null);
+            requestAnimationFrame(() => { if (destino?.isConnected) destino.focus(); });
+          }}
         />
       )}
 
