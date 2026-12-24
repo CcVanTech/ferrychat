@@ -58,3 +58,44 @@ anterior) y, con `AGENDA`, citas de cada desenlace más una de prueba.
 
 La responsividad de `/results` (sin recorte a lo ancho en teléfono, tableta y
 escritorio) la cubre `scripts/e2e-responsive.mjs`.
+
+## Pantalla `/results` (issue 14)
+
+La API y los números no cambian; lo que sigue es lo observable en la pantalla
+con sesión:
+
+1. **Cabecera**: «Resultados» y una sola píldora de periodo
+   («Últimos 30 días · 24 nov – 23 dic»); al lado, «Comparar con el periodo
+   anterior». La píldora abre el menú con los cinco atajos, «Desde» y «Hasta»
+   con fecha legible («24 nov 2026») y «Días en <zona>».
+2. **Calendario**: tocar «Desde» abre el mes en español (lunes primero, hoy
+   marcado, posteriores a hoy deshabilitados). Elegir un día actualiza el
+   inicio y pasa el foco a «Hasta»; al elegir el fin se piden los datos una
+   sola vez. Si el fin queda antes del inicio, se intercambian. Un rango de
+   más de 366 días se rechaza con aviso. Esc cierra primero el calendario
+   (foco al botón de fecha) y luego el menú (foco a la píldora). Un atajo
+   aplica y cierra.
+3. **Para atender hoy** es lo primero: tres avisos como máximo (ventanas por
+   cerrarse, clientes en silencio, mensajes que no llegaron) con su número y
+   un botón que despliega la lista; las personas enlazan a
+   `/inbox?contact=<id>`. Solo «en silencio» muestra dinero en riesgo
+   (`silentAmountCents`); los mensajes fallidos no tienen enlace. Sin
+   pendientes: una línea verde.
+4. **Cifras**: Dinero ganado (principal), Tratos ganados, Prospectos nuevos y
+   Tasa de cierre (con «N ganados · M perdidos»). Con base previa:
+   «12 % más · antes $…»; sin base previa no aparece comparación. Cada una
+   pinta su mini serie si hay al menos dos días con datos.
+5. **Gráfica**: selector Dinero ganado / Prospectos / Tratos ganados; con
+   «Comparar» activo pide el periodo anterior a `/api/analytics/sales` y lo
+   pinta discontinuo; si falla o no hay base, no se muestra. Puntero y
+   teclado (`← →`, Inicio, Fin, Esc); «Ver tabla» la despliega.
+6. **Embudo**: una fila por etapa con barra, número, «Pasan a la siguiente»
+   con su muestra y «Días aquí»; una sola marca «Mayor caída» si hay tasas
+   fiables. En móvil cada etapa ocupa dos líneas. Debajo, motivos de pérdida
+   y «Del primer contacto al cierre: N días».
+7. **De dónde llegan**: una tabla con origen y anuncio juntos, filtro
+   Todos / Con anuncio / Sin anuncio, barras en la celda, columna «Hoy en
+   Ganado» (distinta de «Tratos ganados») y notas en «ⓘ».
+8. **Sin base previa** (negocio recién creado): sin textos de comparación, sin
+   línea anterior, avisos limpios en una línea y embudo con la línea «Aún no
+   hay tratos perdidos ni tiempos que medir» si no hay motivos ni tiempos.

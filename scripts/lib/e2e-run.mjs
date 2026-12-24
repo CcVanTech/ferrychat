@@ -364,3 +364,101 @@ export function rutaFallidos(raiz, tmp = os.tmpdir()) {
   const huella = createHash("sha256").update(String(raiz)).digest("hex").slice(0, 12);
   return path.join(tmp, `ferrychat-e2e-fallidos-${huella}.json`);
 }
+
+/**
+ * Variables que pide cualquier guion contra la app con mocks
+ * (`.env.e2e.example` es la configuración lista para copiar).
+ */
+export const ENTORNO_BASE = [
+  "APP_BASE_URL",
+  "DATABASE_URL",
+  "BETTER_AUTH_SECRET",
+  "ENCRYPTION_KEY",
+  "META_WEBHOOK_VERIFY_TOKEN",
+  "META_GRAPH_BASE_URL",
+  "BOT_API_KEY",
+  "WA_MOCK_ENABLED",
+  "E2E_EMAIL",
+  "E2E_PASSWORD",
+];
+
+/** El cerebro falso compartido (`scripts/lib/cerebro-falso.mjs`) y su proxy. */
+const ENTORNO_CEREBRO = [
+  "BRAIN_DISPATCH_URL",
+  "AGENT_COALESCE_LARGO_MS",
+  "OPENROUTER_BASE_URL",
+  "OPENROUTER_API_TOKEN",
+  "OPENROUTER_MODEL",
+];
+
+const GUIONES_PEDIDOS = [
+  "cobro",
+  "contactos",
+  "entrega",
+  "envios",
+  "fechas",
+  "inventario-reposicion",
+  "navegacion-escritorio",
+  "pedidos",
+  "saldo-contactos",
+  "seguimiento-cobro",
+  "url-bandeja",
+];
+
+/**
+ * Variables extra que pide cada guion además de `ENTORNO_BASE` (lo que su
+ * recorrido lee y sin lo cual falla). Los guiones no listados solo necesitan
+ * la base.
+ */
+export const ENTORNO_POR_GUION = {
+  "adjunto-perdido": ["MEDIA_DIR"],
+  almacenamiento: ["MEDIA_DIR"],
+  "anuncio-origen-ui": ["ATRIBUCION"],
+  "api-mcp": ENTORNO_CEREBRO,
+  calendario: ["AGENDA"],
+  canales: ["CHANNELS", "ZERNIO_BASE_URL"],
+  despacho: [...ENTORNO_CEREBRO, "CHANNELS", "ZERNIO_BASE_URL"],
+  eliminar: [...ENTORNO_CEREBRO, "AGENDA", "MEDIA_DIR"],
+  "embedded-signup": ["META_APP_SECRET", "META_APP_ID", "META_EMBEDDED_CONFIG_ID"],
+  esperando: ENTORNO_CEREBRO,
+  etapa: ENTORNO_CEREBRO,
+  importar: ENTORNO_CEREBRO,
+  "la-ia-vuelve": ENTORNO_CEREBRO,
+  messenger: ["CHANNELS", "ZERNIO_BASE_URL"],
+  pedidos: ["PEDIDOS", "CHANNELS", "META_APP_SECRET", "IG_GRAPH_BASE_URL"],
+  "que-no-se-pierda-nada": [
+    ...ENTORNO_CEREBRO,
+    "CHANNELS",
+    "ZERNIO_BASE_URL",
+    "META_APP_SECRET",
+    "IG_GRAPH_BASE_URL",
+    "MEDIA_DIR",
+  ],
+  rafaga: ENTORNO_CEREBRO,
+  resultados: [...ENTORNO_CEREBRO, "AGENDA"],
+  selftest: [...ENTORNO_CEREBRO, "AGENDA", "ATRIBUCION"],
+  tiktok: [...ENTORNO_CEREBRO, "CHANNELS", "ZERNIO_BASE_URL"],
+  "una-respuesta": ENTORNO_CEREBRO,
+  "ventana-social": [...ENTORNO_CEREBRO, "CHANNELS", "ZERNIO_BASE_URL"],
+  "webhook-fallos": ["META_APP_SECRET", "CHANNELS", "ZERNIO_BASE_URL", "WEBHOOK_RETRY_FAST"],
+  ...Object.fromEntries(GUIONES_PEDIDOS.filter((n) => n !== "pedidos").map((n) => [n, ["PEDIDOS"]])),
+};
+
+/** Nombres de variables necesarias para correr esos guiones (sin repetir). */
+export function requisitosEntorno(
+  nombres = [],
+  { base = ENTORNO_BASE, porGuion = ENTORNO_POR_GUION } = {}
+) {
+  const vistos = new Set(base);
+  for (const nombre of nombres) {
+    for (const variable of porGuion[nombre] ?? []) vistos.add(variable);
+  }
+  return [...vistos];
+}
+
+/** Variables que faltan (ausentes o vacías) para correr esos guiones. */
+export function variablesFaltantes(nombres = [], env = {}, opciones = {}) {
+  return requisitosEntorno(nombres, opciones).filter(
+    (variable) => String(env[variable] ?? "").trim() === ""
+  );
+}

@@ -1,0 +1,304 @@
+import { delta, type AdRowDto, type AdsBlockDto, type Comparable, type FunnelStepDto, type RateDto, type SourceRowDto } from "@/lib/analytics";
+import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
+import { MESES_CORTOS } from "@/lib/fechas";
+
+/**
+ * #14 — Lógica pura de la pantalla Resultados (se prueba sin navegador).
+ *
+ * Aquí viven las decisiones que la UI no debe redecidir en cada componente:
+ * cómo se lee una variación, cuál es la mayor caída del embudo, qué marcas
+ * caben en el eje de la gráfica, cómo se juntan origen y anuncio en una sola
+ * tabla y cómo se dibuja la mini gráfica de cada cifra.
+ */
+
+/* ── Comparación en palabras ─────────────────────────────────────── */
+
+export type Tono = "mejor" | "peor" | "neutro";
+export type Direccion = "sube" | "baja" | "igual";
+
+export type Comparacion = {
+  /** «12 % más · antes $132,400.00» */
+  texto: string;
+  /** La dirección va también en icono y palabra: nunca solo en color. */
+  direccion: Direccion;
+  tono: Tono;
+  variacion: number;
+};
+
+/**
+ * El color de mejor/peor nunca es el único indicador (el texto ya dice «más»
+ * o «menos» y la UI añade flecha). `invertir` es para las medidas donde bajar
+ * es bueno (tratos perdidos, saldo por cobrar…): ahí un «menos» es «mejor».
+ */
+export function tonoDeDelta(d: number, invertir = false): Tono {
+  if (d === 0) return "neutro";
+  return (d > 0) !== invertir ? "mejor" : "peor";
+}
+
+/**
+ * Una variación legible con su valor anterior real. Sin base previa
+ * (`previous === 0`) devuelve `null`: la UI no pinta nada en vez de un
+ * «sin base previa» repetido.
+ */
+export function comparacionEnPalabras(
+  c: Comparable | null | undefined,
+  opts: { formatoAnterior?: (n: number) => string; invertir?: boolean } = {}
+): Comparacion | null {
+  if (!c || c.previous === 0) return null;
+  const d = delta(c);
+  if (d === null) return null;
+  const antes = opts.formatoAnterior ? opts.formatoAnterior(c.previous) : String(c.previous);
+  const variacion = d;
+  if (variacion === 0) {
+    return { texto: `igual · antes ${antes}`, direccion: "igual", tono: "neutro", variacion };
+  }
+  const palabra = variacion > 0 ? "más" : "menos";
+  return {
+    texto: `${Math.abs(variacion)} % ${palabra} · antes ${antes}`,
+    direccion: variacion > 0 ? "sube" : "baja",
+    tono: tonoDeDelta(variacion, opts.invertir),
+    variacion,
+  };
+}
+
+/* ── Textos y formatos ───────────────────────────────────────────── */
+
+/** «0,5 días», «1 día», «3,2 días». Coma decimal, sin depender del locale cargado. */
+export function formatearDias(n: number): string {
+  const redondeado = Math.round(n * 10) / 10;
+  return `${String(redondeado).replace(".", ",")} ${redondeado === 1 ? "día" : "días"}`;
+}
+
+/** La muestra siempre acompaña a la tasa; con muestra chica se marca, no se calla. */
+export function textoMuestra(rate: RateDto, unidad: string, unidadUno?: string): string {
+  const u = rate.sample === 1 && unidadUno ? unidadUno : unidad;
+  return `de ${rate.sample} ${u}${rate.reliable ? "" : " · muestra chica"}`;
+}
+
+/** Etiqueta corta de un bucket para el eje, según la granularidad del periodo. */
+export function etiquetaBucket(
+  bucket: string,
+  granularity: "day" | "month",
+  anioHoy: number
+): string {
+  if (granularity === "month" || /^\d{4}-\d{2}$/.test(bucket)) {
+    const [anio, mes] = bucket.split("-");
+    const m = Number(mes);
+    return `${MESES_CORTOS[m - 1] ?? ""} ${(anio ?? "").slice(2)}`;
+  }
+  const [anio, mes, dia] = bucket.split("-");
+  const m = Number(mes);
+  const base = `${Number(dia)} ${MESES_CORTOS[m - 1] ?? ""}`;
+  return Number(anio) === anioHoy ? base : `${base} ${(anio ?? "").slice(2)}`;
+}
+
+/* ── Marcas del eje ──────────────────────────────────────────────── */
+
+/**
+ * Qué etiquetas del eje caben sin tocarse, a intervalos REGULARES.
+ *
+ * Prueba pasos crecientes (1, 2, 3…) y devuelve los índices 0, paso, 2·paso…
+ * del primer paso cuyas etiquetas no se montan entre sí. `ancho` es el ancho
+ * útil del eje en píxeles; cada etiqueta mide ~6,3 px por carácter (la fuente
+ * de las marcas es mono de 10,5 px).
+ */
+export function indicesDeMarcas(labels: string[], ancho: number, minimoPx = 10): number[] {
+  const n = labels.length;
+  if (n === 0) return [];
+  if (n === 1) return [0];
+  const anchoDe = (s: string) => s.length * 6.3;
+  const x = (i: number) => (i / (n - 1)) * ancho;
+  const caja = (i: number) => {
+    const w = anchoDe(labels[i] ?? "");
+    const xi = x(i);
+    // Las marcas de las orillas se recargan hacia adentro (inicio/fin).
+    if (i === 0) return { izq: xi, der: xi + w };
+    if (i === n - 1) return { izq: xi - w, der: xi };
+    return { izq: xi - w / 2, der: xi + w / 2 };
+  };
+  const choca = (a: number, b: number) => caja(a).der + minimoPx > caja(b).izq;
+
+  for (let paso = 1; paso < n; paso += 1) {
+    const indices: number[] = [];
+    for (let i = 0; i < n; i += paso) indices.push(i);
+    const cabe = indices.every(
+      (i, k) => k === 0 || (!choca(indices[k - 1]!, i) && (k !== indices.length - 1 || i !== n - 1 || caja(i).der <= ancho + 0.5))
+    );
+    if (cabe) return indices;
+  }
+  return [n - 1];
+}
+
+/* ── Embudo ──────────────────────────────────────────────────────── */
+
+/**
+ * Fila de la mayor caída: la tasa más baja de «pasan a la siguiente» que
+ * tenga muestra fiable. Sin ninguna tasa fiable no se marca nada.
+ */
+export function mayorCaida(steps: FunnelStepDto[]): number | null {
+  let mejor: number | null = null;
+  let minimo = Infinity;
+  steps.forEach((step, i) => {
+    const r = step.advanceRate;
+    if (!r || r.value === null || !r.reliable) return;
+    if (r.value < minimo) {
+      minimo = r.value;
+      mejor = i;
+    }
+  });
+  return mejor;
+}
+
+/* ── Serie / mini gráfica ────────────────────────────────────────── */
+
+/** Menos de dos días con datos no es una serie: no se dibuja. */
+export function haySerie(valores: number[]): boolean {
+  let dias = 0;
+  for (const v of valores) if (Number.isFinite(v) && v > 0) dias += 1;
+  return dias >= 2;
+}
+
+export type Punto = { x: number; y: number };
+
+/**
+ * Trazo de la mini gráfica (sin ejes): valores en porcentaje del alto y del
+ * ancho, alineados abajo. Devuelve `null` si no hay serie que dibujar.
+ */
+export function trazoMini(
+  valores: number[],
+  ancho = 100,
+  alto = 36,
+  margen = 3
+): { linea: string; area: string; puntos: Punto[] } | null {
+  if (!haySerie(valores)) return null;
+  const max = Math.max(...valores);
+  if (max <= 0) return null;
+  const n = valores.length;
+  const utiles = alto - margen * 2;
+  const puntos = valores.map((v, i) => ({
+    x: n === 1 ? ancho : (i / (n - 1)) * ancho,
+    y: margen + utiles - (Math.max(0, v) / max) * utiles,
+  }));
+  const linea = puntos
+    .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(" ");
+  const base = alto - margen / 2;
+  const area = `${linea} L${ancho},${base} L0,${base} Z`;
+  return { linea, area, puntos };
+}
+
+/* ── De dónde llegan: origen y anuncio en una sola tabla ─────────── */
+
+export type FilaOrigen = {
+  key: string;
+  tipo: "anuncio" | "origen";
+  /** Titular del anuncio o nombre del origen: es lo que se lee primero. */
+  titulo: string;
+  /** «Anuncio», «Publicación» o «Sin anuncio». */
+  etiqueta: string;
+  conversations: number;
+  leads: number;
+  won: number;
+  winRate: RateDto;
+  sourceId: string | null;
+  sourceType: string | null;
+  imageAssetId: string | null;
+};
+
+export type FiltroOrigen = "todos" | "anuncio" | "origen";
+
+/**
+ * Una fila por origen sin anuncio y una por anuncio. La fila agregada
+ * «Anuncio» de `sources` solo se usa si `ads` viene vacío: sumarla aparte
+ * contaría dos veces a quienes llegaron por un anuncio.
+ */
+export function filasDeOrigen(data: AdsBlockDto): FilaOrigen[] {
+  const filas: FilaOrigen[] = [];
+  // Una publicación (sourceType "post") cuenta como origen sin anuncio («Sin
+  // identificar» u otro), igual que en `sources`: no se pinta dos veces.
+  const anuncios = data.ads.filter((a) => a.sourceType !== "post");
+  const hayAnuncios = anuncios.length > 0;
+
+  for (const s of data.sources) {
+    if (s.value === "anuncio" && hayAnuncios) continue;
+    filas.push({
+      key: `origen:${s.value}`,
+      tipo: s.value === "anuncio" ? "anuncio" : "origen",
+      titulo: s.label,
+      etiqueta: s.value === "anuncio" ? "Anuncio" : "Sin anuncio",
+      conversations: s.conversations,
+      leads: s.leads,
+      won: s.won,
+      winRate: s.winRate,
+      sourceId: null,
+      sourceType: null,
+      imageAssetId: null,
+    });
+  }
+  for (const a of anuncios) {
+    filas.push({
+      key: `anuncio:${a.key}`,
+      tipo: "anuncio",
+      titulo: titularDeOrigen(a.headline, a.sourceType),
+      etiqueta: etiquetaDeOrigen(a.sourceType),
+      conversations: a.conversations,
+      leads: a.leads,
+      won: a.won,
+      winRate: a.winRate,
+      sourceId: a.sourceId,
+      sourceType: a.sourceType,
+      imageAssetId: a.imageAssetId,
+    });
+  }
+  return filas.sort(
+    (a, b) =>
+      b.conversations - a.conversations ||
+      b.leads - a.leads ||
+      a.titulo.localeCompare(b.titulo, "es")
+  );
+}
+
+export function filtrarOrigen(filas: FilaOrigen[], filtro: FiltroOrigen): FilaOrigen[] {
+  if (filtro === "todos") return filas;
+  return filas.filter((f) => f.tipo === filtro);
+}
+
+/** Cuántas conversaciones hay de cada tipo, para los contadores del filtro. */
+export function conteosOrigen(filas: FilaOrigen[]): { todos: number; anuncio: number; origen: number } {
+  let anuncio = 0;
+  let origen = 0;
+  for (const f of filas) {
+    if (f.tipo === "anuncio") anuncio += f.conversations;
+    else origen += f.conversations;
+  }
+  return { todos: anuncio + origen, anuncio, origen };
+}
+
+// Re-export de tipos que suelen acompañar a las filas en los componentes.
+export type { AdRowDto, SourceRowDto };
+
+/* ── Escala de la gráfica ────────────────────────────────────────── */
+
+/** Tope redondeado en 4 pasos limpios (1, 2, 2.5, 5 × 10ⁿ) que cubre `max`. */
+export function techoBonito(max: number): number {
+  if (!Number.isFinite(max) || max <= 0) return 4;
+  const crudo = Math.max(max / 4, 1);
+  const potencia = 10 ** Math.floor(Math.log10(crudo));
+  const m = crudo / potencia;
+  const paso = (m <= 1.1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * potencia;
+  return paso * 4;
+}
+
+/** Valor del eje en compacto: «$0», «$5k», «$1.2M» (dinero en centavos). */
+export function ejeCompacto(valor: number, esDinero: boolean): string {
+  if (!esDinero) {
+    if (valor >= 1_000_000) return `${Math.round((valor / 1_000_000) * 10) / 10}M`;
+    if (valor >= 1_000) return `${Math.round((valor / 1_000) * 10) / 10}k`;
+    return String(Math.round(valor));
+  }
+  const unidades = valor / 100;
+  if (unidades === 0) return "$0";
+  if (Math.abs(unidades) >= 1_000_000) return `$${Math.round((unidades / 1_000_000) * 10) / 10}M`;
+  if (Math.abs(unidades) >= 1_000) return `$${Math.round((unidades / 1_000) * 10) / 10}k`;
+  return `$${Math.round(unidades)}`;
+}
