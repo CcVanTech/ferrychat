@@ -7,10 +7,9 @@ del **hilo**, del menú/contadores y de la **lista de chats** implementada. Nadi
 pide ya `GET /api/conversations` completa desde la interfaz.
 
 **Carril**: ligero. Aditivo: no cambia respuestas ni orden sin parámetros
-nuevos; **sin migración en esta entrega**: el índice de conversación queda
-pendiente y documentado en §4 para generarse después de integrar las
-migraciones de impuestos y entrega; sin cambios en `/api/bot/*` ni en
-componentes de la UI.
+nuevos; incluye la migración aditiva `0053_common_hydra.sql` (solo el índice
+`conversation_org_orden_idx`, §4); sin cambios en `/api/bot/*` ni en
+componentes de la UI fuera de la Fase B.
 
 ## Problema
 
@@ -23,8 +22,8 @@ pestañas sobre esa lista completa.
 ## Alcance de esta fase (Fase A)
 
 Solo servidor y lógica pura: parámetros, cursores, consultas, resumen, pruebas
-y este spec. El índice queda pendiente (§4) y no condiciona el funcionamiento.
-**No se edita `src/components/**`** (la fase B los adapta).
+y este spec. El índice de la Fase A se añadió después con la migración 0053
+(§4). **No se edita `src/components/**`** (la fase B los adapta).
 
 ## Contrato
 
@@ -127,61 +126,56 @@ Para el menú y «Esperando», sin bajar la lista:
   libre en el canal. `masAntiguoDesde` = `clientes[0].desde` o null.
 - Ruta de UI con `withAuth` (no se añade a `/api/v1` en esta fase).
 
-### 4. Índice pendiente (sin migración en esta entrega)
+### 4. Índice `conversation_org_orden_idx` (migración 0053)
 
-**No se incluye migración.** El código funciona igual (página con orden por
-`coalesce` + top-N sort, aceptable con los volúmenes medidos) y las pruebas de
-Postgres no la exigen.
+**Migración `0053_common_hydra.sql`** (generada con `pnpm db:generate`, `when =
+1798084871699` > `0052_yellow_nebula` `1798077387342`): solo crea el índice y
+se probó aplicada desde 0052 y desde una base vacía. Es aditiva y el código
+funciona igual sin ella (página con orden por `coalesce` + top-N sort,
+aceptable con los volúmenes medidos); las pruebas de Postgres no la exigen.
 
-**Por qué queda pendiente.** Drizzle solo aplica migraciones cuyo `when` es
-mayor que el de la última aplicada (`drizzle-orm/pg-core/dialect.js:62`). La
-migración de este índice se había generado con `when = 1798072476069`, posterior
-a `0049_impuestos_por_articulo` (`when = 1798071439904`, rama
-`feat/14-t5-impuestos`, aún sin integrar). Una base que aplicara la nuestra
-primero se saltaría la de impuestos **sin avisar**. Por eso se retiró
-`0050_bandeja_por_cursor.sql`, su entrada en `_journal.json`, su snapshot y la
-definición del índice en `src/lib/db/schema.ts`.
+Antes se había retirado una `0050` con el mismo índice porque su `when` era
+anterior a `0049_impuestos_por_articulo` y una base se habría saltado la de
+impuestos sin avisar; ya integradas impuestos y entrega, la migración tiene su
+número y `when` posterior a 0052 sin choque con ninguna rama.
 
-**Cuándo generarla.** **DESPUÉS de integrar las migraciones de impuestos y de
-entrega** en la rama principal, para que el `when` de nuestro índice sea mayor
-que el de todas ellas. Entonces ejecutar `pnpm db:generate` con el índice de
-nuevo en `schema.ts` y comprobar que el número de migración resultante no choca
-con ninguna rama.
-
-**SQL exacto que se generará** (aditivo; `schema.ts` debe volver a declararlo):
+**SQL exacto** (aditivo; también declarado en `src/lib/db/schema.ts`):
 
 ```sql
 CREATE INDEX "conversation_org_orden_idx" ON "conversation" USING btree ("organization_id",coalesce("last_message_at", "created_at") DESC,"id" DESC) WHERE "conversation"."is_test" = false;
 ```
 
-Declaración equivalente en `schema.ts` (dentro de los índices de `conversation`):
+Declaración en `schema.ts` (dentro de los índices de `conversation`):
 
 ```ts
-index("conversation_org_orden_idx").on(
-  t.organizationId,
-  sql`coalesce(${t.lastMessageAt}, ${t.createdAt}) DESC`,
-  sql`${t.id} DESC`
-).where(sql`${t.isTest} = false`),
+index("conversation_org_orden_idx")
+  .on(
+    t.organizationId,
+    sql`coalesce(${t.lastMessageAt}, ${t.createdAt}) DESC`,
+    sql`${t.id} DESC`
+  )
+  .where(sql`${t.isTest} = false`),
 ```
 
-**Medidas que lo justifican** (base nueva propia del contenedor
-`ferrychat-14-esquina-pg`, 127.0.0.1:55914, sembrada con **5.000 conversaciones,
-5.000 contactos, 5.000 leads, 2 etapas y 200.000 mensajes**, borrada al
-terminar; el índice se probó en esa base antes de retirar la migración):
+**Medidas que lo justifican** (base propia `ferry_14_bandeja_idx52` del
+contenedor `ferrychat-14-esquina-pg`, 127.0.0.1:55914, migrada desde 0052 y
+sembrada con **3.000 conversaciones, 3.000 contactos, 3.000 leads, 2 etapas y
+60.000 mensajes**; borrada al terminar):
 
 - **`conversation_org_orden_idx`**: índice parcial
   `(organization_id, coalesce(last_message_at, created_at) DESC, id DESC) WHERE is_test = false`.
-  Antes, la página de 30 conversaciones era `Seq Scan` de 5.000 filas + top-N
-  heapsort (~1,4 ms en frío/quieto; hasta ~34 ms con carga) y coste creciente
-  con el número de conversaciones; con el índice es `Index Scan` que lee 31
-  filas (~0,2–0,8 ms en el nodo; consulta con join ~0,98 ms y `Buffers` ~94).
-  El índice viejo `(organization_id, last_message_at)` no sirve para `coalesce`
-  ni para el desempate `id`. Tamaño: ~304 kB sobre 63 MB de base.
+  `EXPLAIN (ANALYZE, BUFFERS)` de la consulta actual (`de460c1`) con `limit=31`:
+  **primera página** sin índice `Seq Scan` + `top-N heapsort` (7,60 ms, 3000
+  filas); con índice `Index Scan using conversation_org_orden_idx` (1,03 ms,
+  31 filas). **Página con cursor** `(coalesce, id) < (t, id)`: sin índice 6,96
+  ms; con índice `Index Scan` con `Index Cond` del row comparison (0,61 ms, 31
+  filas). El índice viejo `(organization_id, last_message_at)` no sirve para
+  `coalesce` ni para el desempate `id`.
 - **Sin índice nuevo de mensajes**: `message_org_conv_idx`
   `(organization_id, conversation_id, created_at)` ya resuelve las páginas y
-  `alrededor`; añadir `id` eliminaría el `Incremental Sort` (0,29 → 0,08 ms por
-  consulta) pero duplicaría un índice de **13 MB** sobre 200.000 mensajes y
-  costaría en cada alta. La medida no lo justifica.
+  `alrededor`; añadir `id` eliminaría el `Incremental Sort` pero duplicaría un
+  índice grande sobre los mensajes y costaría en cada alta. La medida no lo
+  justifica.
 
 **Tamaño de la respuesta y tiempos con esos datos**:
 - Lista completa de conversaciones: **2.477.247 bytes** (~2,4 MB) y ~164–394 ms

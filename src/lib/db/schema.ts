@@ -490,6 +490,14 @@ export const conversation = pgTable(
       .on(t.organizationId, t.contactId)
       .where(sql`${t.isTest} = false`),
     index("conversation_org_last_idx").on(t.organizationId, t.lastMessageAt),
+    // 113 — Orden de la Bandeja: cubre la página por cursor y el top-N.
+    index("conversation_org_orden_idx")
+      .on(
+        t.organizationId,
+        sql`coalesce(${t.lastMessageAt}, ${t.createdAt}) DESC`,
+        sql`${t.id} DESC`
+      )
+      .where(sql`${t.isTest} = false`),
   ]
 );
 
