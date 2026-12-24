@@ -34,7 +34,9 @@ on:
 # Tres pushes seguidos a un PR no necesitan tres builds: manda el último. En
 # main y en los tags no se cancela nada.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # La preview a mano tiene grupo propio: no espera al build de `main`, y dos
+  # previews no se pisan la etiqueta `:preview`.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'preview' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
