@@ -37,6 +37,7 @@ function mensaje(code: string): { status: number; code: string; message: string 
     case "seleccion_invalida": return { status: 422, code, message: "Algún producto o familia seleccionada no existe en este negocio" };
     case "con_historial": return { status: 409, code, message: "El código tiene canjes históricos: pausa el código en vez de eliminarlo" };
     case "fechas_invalidas": return { status: 422, code, message: "La vigencia no puede terminar antes de empezar" };
+    case "fechas_obligatorias": return { status: 422, code, message: "Las promociones nuevas exigen fecha de inicio y de fin" };
     case "zona_invalida": return { status: 422, code, message: "La zona horaria no es IANA válida" };
     default: return { status: 422, code: "datos_invalidos", message: "Los datos del código no son válidos" };
   }
@@ -322,12 +323,35 @@ function codigoDeErrorDb(error: unknown): string | undefined {
   return (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
 }
 
+type ConfiguracionPromoParaNueva = Pick<
+  PromoDto,
+  | "origin" | "fixedScope" | "perCustomerLimit" | "minimumEligibleMinor"
+  | "categoryIds" | "exclusionItemIds" | "exclusionFamilyIds" | "exclusionCategoryIds"
+>;
+
+/** 117 — ¿la promoción usa configuración nueva (no heredada de 094)? */
+function usaConfiguracionNueva(d: ConfiguracionPromoParaNueva): boolean {
+  return d.origin === "automatica"
+    || d.fixedScope === "linea"
+    || (d.perCustomerLimit !== undefined && d.perCustomerLimit !== null)
+    || (d.minimumEligibleMinor !== undefined && d.minimumEligibleMinor !== null)
+    || (d.categoryIds?.length ?? 0) > 0
+    || (d.exclusionItemIds?.length ?? 0) > 0
+    || (d.exclusionFamilyIds?.length ?? 0) > 0
+    || (d.exclusionCategoryIds?.length ?? 0) > 0;
+}
+
 function desdeEntrada(d: PromoEntrada): PromoDto {
   const ahora = new Date().toISOString();
   const seleccion = normalizarSeleccion(d, d.itemIds, d.familyIds, d.categoryIds);
+  const id = newId("promoCode");
+  // Las automáticas no se teclean: su clave es interna y estable, fuera de la UI.
+  const code = d.code
+    ? normalizarCodigo(d.code)
+    : `AUT-${id.replace(/[^a-z0-9]/gi, "").slice(-12).toUpperCase()}`;
   return {
-    id: newId("promoCode"),
-    code: normalizarCodigo(d.code),
+    id,
+    code,
     description: d.description?.trim() || null,
     network: d.network?.trim() || null,
     kind: d.kind,
@@ -363,6 +387,9 @@ export async function crearPromo(
   const dto = desdeEntrada(entrada);
   const invalido = validarDatos(dto);
   if (invalido) return { ok: false, ...mensaje(invalido) };
+  if (usaConfiguracionNueva(dto) && (!dto.validFrom || !dto.validTo)) {
+    return { ok: false, ...mensaje("fechas_obligatorias") };
+  }
   try {
     return await getDb().transaction(async (tx): Promise<ResultadoAdminPromo> => {
       await bloquearFamilias(tx, organizationId);
@@ -449,6 +476,11 @@ export async function editarPromo(
       };
       const invalido = validarDatos(dto);
       if (invalido) return { ok: false, ...mensaje(invalido) };
+      // Cualquier resultado con configuración nueva exige ambas fechas; un
+      // heredado sin configuración nueva conserva su vigencia abierta.
+      if (usaConfiguracionNueva(dto) && (!dto.validFrom || !dto.validTo)) {
+        return { ok: false, ...mensaje("fechas_obligatorias") };
+      }
       if (dto.maxUses !== null && dto.maxUses < actual.uses) return { ok: false, ...mensaje("cupo_menor_usos") };
       if (codigoPedido !== actual.code) {
         const [choque] = await tx.select({ id: p.id }).from(p).where(scoped(

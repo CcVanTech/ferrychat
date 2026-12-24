@@ -21,7 +21,8 @@ const textoNullable = (max: number) => z.string().trim().max(max).nullable().opt
 export const idPromoSchema = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, "ID de código inválido");
 
 export const crearPromoSchema = z.object({
-  code: codigo,
+  /** 117 — opcional en automáticas: el servidor genera una clave interna que nunca se muestra. */
+  code: codigo.optional(),
   description: textoNullable(200),
   network: textoNullable(40),
   kind: z.enum(["percent", "fixed"]),
@@ -44,9 +45,13 @@ export const crearPromoSchema = z.object({
   validTo: fecha.optional(),
   timeZone: z.string().trim().max(64).refine(zonaHorariaValida, "Zona horaria IANA inválida").optional(),
   maxUses: z.number().int().min(1).max(2_000_000_000).nullable().optional(),
-}).strict().refine((v) => !v.validFrom || !v.validTo || v.validFrom <= v.validTo, {
-  message: "La vigencia no puede terminar antes de empezar",
-});
+}).strict()
+  .refine((v) => v.origin === "automatica" || Boolean(v.code), {
+    message: "Escribe el código", path: ["code"],
+  })
+  .refine((v) => !v.validFrom || !v.validTo || v.validFrom <= v.validTo, {
+    message: "La vigencia no puede terminar antes de empezar",
+  });
 
 export const editarPromoSchema = z.object({
   code: codigo.optional(),

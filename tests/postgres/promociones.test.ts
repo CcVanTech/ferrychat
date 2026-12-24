@@ -710,3 +710,52 @@ describe("094 — columna Promo en Inventario", () => {
     vi.stubEnv("PEDIDOS", "on");
   });
 });
+
+describe("117 — validación de configuración nueva, fechas y claves internas", () => {
+  it("rechaza alta solo con exclusiones sin fechas; acepta automática sin code y rechaza código sin code", async () => {
+    const item = await crearItem(org1, "SKU-EXC", 1000, null);
+    await jsonError(await crearPromoApi({
+      code: "SOLO-EXC", excludeItemIds: [item],
+    }), 422, "fechas_obligatorias");
+    await jsonError(await crearPromoApi({
+      code: "SOLO-EXC-FAM", excludeFamilyIds: ["ifam_x"], validFrom: "2026-12-01",
+    }), 422, "fechas_obligatorias");
+
+    // Código sin `code`: rechazo de validación.
+    const { code: _codigo, ...sinCode } = datosPromo();
+    await jsonError(await crearPromoRuta(req("promos", "POST", sinCode)), 422, "invalid_body");
+
+    // Automática sin `code`: se genera una clave interna válida y no se muestra al cliente.
+    const rAuto = await crearPromoRuta(req("promos", "POST", {
+      ...sinCode, origin: "automatica", description: "Auto sin código",
+      validFrom: "2026-12-01", validTo: "2027-01-31", perCustomerLimit: null,
+    }));
+    expect(rAuto.status).toBe(201);
+    const { promo } = await rAuto.json() as { promo: { code: string; origin: string; perCustomerLimit: number | null } };
+    expect(promo.origin).toBe("automatica");
+    expect(promo.code).toMatch(/^AUT-[A-Z0-9]+$/);
+    expect(promo.perCustomerLimit).toBeNull();
+  });
+
+  it("rechaza PATCH que borra fechas de una automática o convierte un código sin fechas; el heredado sigue intacto", async () => {
+    const rAuto = await crearPromoRuta(req("promos", "POST", {
+      origin: "automatica", description: "Auto con fechas", kind: "percent", percentBps: 1000,
+      appliesToAll: true, itemIds: [], familyIds: [], timeZone: "UTC",
+      validFrom: "2026-12-01", validTo: "2027-01-31",
+    }));
+    expect(rAuto.status).toBe(201);
+    const auto = (await rAuto.json() as { promo: { id: string } }).promo;
+    await jsonError(await editarPromoRuta(req(`promos/${auto.id}`, "PATCH", { validFrom: null, validTo: null }), params(auto.id)), 422, "fechas_obligatorias");
+    await jsonError(await editarPromoRuta(req(`promos/${auto.id}`, "PATCH", { validTo: null }), params(auto.id)), 422, "fechas_obligatorias");
+
+    // Un heredado sin configuración nueva puede conservar vigencia abierta al editarse.
+    const heredado = await promoOk({ code: "HEREDADO-ABIERTO" });
+    const editado = await editarPromoRuta(req(`promos/${heredado.id}`, "PATCH", { description: "Sigue abierto" }), params(heredado.id));
+    expect(editado.status).toBe(200);
+    expect((await editado.json() as { promo: { validFrom: string | null; validTo: string | null; perCustomerLimit: number | null; origin: string } }).promo).toMatchObject({
+      validFrom: null, validTo: null, perCustomerLimit: null, origin: "codigo",
+    });
+    // Convertirlo a automática sin fechas sí exige fechas.
+    await jsonError(await editarPromoRuta(req(`promos/${heredado.id}`, "PATCH", { origin: "automatica" }), params(heredado.id)), 422, "fechas_obligatorias");
+  });
+});
