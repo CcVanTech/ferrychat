@@ -144,10 +144,13 @@ async function main() {
   ok("reintentar el alta con los mismos datos devuelve la existente (200), no una copia",
     repetida.status === 200 && repetida.json?.address?.id === a1.json.address.id && repetida.json?.created === false
     && ((await api(base)).json?.addresses ?? []).length === 2, repetida.texto);
-  ok("identificadores inválidos en la ruta: 422 estable",
-    (await api("/api/contacts/mal%20id/addresses")).status === 422
-    && (await patch(`${base}/mal%20id`, { street: "x" })).status === 422
-    && (await api(`${base}/mal%20id`, { method: "DELETE" })).status === 422);
+  ok("identificadores inválidos: 422 con id sin codificar y 403 con alias codificado",
+    (await api("/api/contacts/mal.id/addresses")).status === 422
+    && (await patch(`${base}/mal.id`, { street: "x" })).status === 422
+    && (await api(`${base}/mal.id`, { method: "DELETE" })).status === 422
+    && (await api("/api/contacts/mal%20id/addresses")).status === 403
+    && (await patch(`${base}/mal%20id`, { street: "x" })).status === 403
+    && (await api(`${base}/mal%20id`, { method: "DELETE" })).status === 403);
 
   console.log("\n== Pedido con entrega ==");
   const manana = fechaLocal(1);
