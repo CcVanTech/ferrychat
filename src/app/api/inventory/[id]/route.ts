@@ -33,7 +33,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   let item;
   try {
     item = await updateInventoryItem({
-      organizationId: session.organizationId, itemId: id, patch: parsed.data,
+      organizationId: session.organizationId, itemId: id, patch: parsed.data, actorUserId: session.userId,
     });
   } catch (error) {
     if (error instanceof FamiliaInvalidaError) return apiError(422, "familia_invalida", error.message);

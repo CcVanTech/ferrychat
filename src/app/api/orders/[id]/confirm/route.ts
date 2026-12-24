@@ -2,7 +2,7 @@ import { z } from "zod";
 import { withAuth, apiError } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
-import { veCostos } from "@/server/permisos/datos";
+import { puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
 import { confirmOrder } from "@/server/orders/service";
 
 type Context = { params: Promise<{ id: string }> };
@@ -38,7 +38,8 @@ export const POST = withAuth(async (session, request: Request, context: Context)
   const { id } = await context.params;
   const result = await confirmOrder({
     organizationId: session.organizationId, orderId: id, actorUserId: session.userId,
-    actorRole: session.role, motivoAutorizacion: datos.motivoAutorizacion,
+    puedeAutorizarBajoCosto: puedeAutorizarBajoCosto(session, session.role),
+    motivoAutorizacion: datos.motivoAutorizacion,
     promoToken: datos.promoToken, fiscalToken: datos.fiscalToken,
   });
   if (!result.ok) {
@@ -48,13 +49,16 @@ export const POST = withAuth(async (session, request: Request, context: Context)
     if (result.reason === "motivo_autorizacion_requerido") {
       return apiError(422, result.reason, result.message);
     }
+    if (result.reason === "precio_requiere_autorizacion") {
+      return apiError(409, result.reason, "Este pedido necesita autorización antes de confirmarse.");
+    }
     if (result.reason === "promo_invalida" || result.reason === "promo_requiere_revision" || result.reason === "promo_requiere_autorizacion") {
       return apiError(
         409, result.reason,
         result.reason === "promo_requiere_revision"
           ? "El descuento cambió o falta revisar la vista previa. Revísala y confirma de nuevo."
           : result.reason === "promo_requiere_autorizacion"
-            ? "Este pedido necesita que el propietario o un administrador lo confirme."
+            ? "Este pedido necesita que una persona autorizada lo confirme."
             : "El código ya no es válido para este pedido. Corrígelo o quítalo antes de confirmar.",
         {
           promo: result.promo,
@@ -69,6 +73,6 @@ export const POST = withAuth(async (session, request: Request, context: Context)
     );
   }
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.
-  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role));
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role), puedeAutorizarBajoCosto(session, session.role));
   return Response.json({ orderId: result.orderId, changed: result.changed, ...(detalle ? { detalle } : {}) });
 });

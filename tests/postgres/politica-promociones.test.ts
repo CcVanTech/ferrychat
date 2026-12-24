@@ -290,18 +290,18 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     expect(JSON.stringify(preview)).not.toContain("9000");
 
     const vendedor = await confirmOrder({
-      organizationId: org, orderId, actorUserId: actor, actorRole: "member", promoToken: preview.previewToken,
+      organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: preview.previewToken,
     });
     expect(vendedor).toMatchObject({ ok: false, reason: "promo_requiere_autorizacion" });
     expect(JSON.stringify(vendedor)).not.toMatch(/9000|margen|costo/i);
 
     const sinMotivo = await confirmOrder({
-      organizationId: org, orderId, actorUserId: actor, actorRole: "admin", promoToken: preview.previewToken,
+      organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: true, promoToken: preview.previewToken,
     });
     expect(sinMotivo).toMatchObject({ ok: false, reason: "motivo_autorizacion_requerido" });
 
     const ok = await confirmOrder({
-      organizationId: org, orderId, actorUserId: actor, actorRole: "admin",
+      organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: true,
       motivoAutorizacion: "Liquidación aprobada por gerencia", promoToken: preview.previewToken,
     });
     expect(ok).toMatchObject({ ok: true, changed: true });
@@ -319,7 +319,7 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     expect(auditoria).toHaveLength(1);
 
     const reintento = await confirmOrder({
-      organizationId: org, orderId, actorUserId: actor, actorRole: "admin",
+      organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: true,
       motivoAutorizacion: "Otro motivo", promoToken: preview.previewToken,
     });
     expect(reintento).toMatchObject({ ok: true, changed: false });
@@ -334,7 +334,7 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     const { itemId, orderId, preview } = await bajoCosto();
     await db().update(schema.inventoryItem).set({ costMinor: 9500 }).where(eq(schema.inventoryItem.id, itemId));
     const r = await confirmOrder({
-      organizationId: org, orderId, actorUserId: actor, actorRole: "owner",
+      organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: true,
       motivoAutorizacion: "Motivo válido", promoToken: preview.previewToken,
     });
     expect(r).toMatchObject({ ok: false, reason: "promo_requiere_revision" });
@@ -361,24 +361,24 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     expect(preview.requiereAutorizacion).toBe(true);
     expect(JSON.stringify(preview)).not.toContain("9000");
     expect(await confirmOrder({
-      organizationId: org, orderId, actorUserId: actor, actorRole: "member", promoToken: preview.previewToken,
+      organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: preview.previewToken,
     })).toMatchObject({ ok: false, reason: "promo_requiere_autorizacion" });
     expect(await confirmOrder({
-      organizationId: org, orderId, actorUserId: actor, actorRole: "owner",
+      organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: true,
       motivoAutorizacion: "Autorizado mostrador", promoToken: preview.previewToken,
     })).toMatchObject({ ok: true, changed: true });
     expect(await db().select().from(schema.promoRedemption).where(eq(schema.promoRedemption.orderId, orderId))).toHaveLength(1);
     expect(await db().select().from(schema.orderCostAuthorization).where(eq(schema.orderCostAuthorization.orderId, orderId))).toHaveLength(1);
   });
 
-  it("venta sin descuento no bloquea; costo null no bloquea; costo 0 conocido no bloquea", async () => {
+  it("venta normal bajo costo exige autorización de precio; costo null y costo 0 no bloquean", async () => {
     const sinDesc = await item("BC-SIN", 8000, 9500);
     const p1 = (await createDraftOrder({
       organizationId: org, contactId: contact, currency: "MXN",
       lines: [{ inventoryItemId: sinDesc, quantity: 1 }],
     }))!.id;
-    expect(await confirmOrder({ organizationId: org, orderId: p1, actorUserId: actor, actorRole: "member" }))
-      .toMatchObject({ ok: true, changed: true });
+    expect(await confirmOrder({ organizationId: org, orderId: p1, actorUserId: actor, puedeAutorizarBajoCosto: false }))
+      .toMatchObject({ ok: false, reason: "precio_requiere_autorizacion" });
 
     const nulo = await item("BC-NULL", 10000, null);
     await automatica({ code: "AUTO-NULL", percentBps: 2000, itemId: nulo });
@@ -389,7 +389,7 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     const prev2 = await previewDeBorrador(db(), org, { id: p2, promoCode: null, currency: "MXN", contactId: contact }, new Date());
     if (!prev2 || prev2.status !== "valida") throw new Error("Preview nula esperada");
     expect(await confirmOrder({
-      organizationId: org, orderId: p2, actorUserId: actor, actorRole: "member", promoToken: prev2.previewToken,
+      organizationId: org, orderId: p2, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prev2.previewToken,
     })).toMatchObject({ ok: true, changed: true });
 
     const cero = await item("BC-CERO", 10000, 0);
@@ -401,7 +401,7 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     const prev3 = await previewDeBorrador(db(), org, { id: p3, promoCode: null, currency: "MXN", contactId: contact }, new Date());
     if (!prev3 || prev3.status !== "valida") throw new Error("Preview cero esperada");
     expect(await confirmOrder({
-      organizationId: org, orderId: p3, actorUserId: actor, actorRole: "member", promoToken: prev3.previewToken,
+      organizationId: org, orderId: p3, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prev3.previewToken,
     })).toMatchObject({ ok: true, changed: true });
   });
 
@@ -410,7 +410,7 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     const org2 = await organizacion();
     const outro = await usuario();
     const r = await confirmOrder({
-      organizationId: org2, orderId, actorUserId: outro, actorRole: "owner",
+      organizationId: org2, orderId, actorUserId: outro, puedeAutorizarBajoCosto: true,
       motivoAutorizacion: "Intento ajeno", promoToken: preview.previewToken,
     });
     expect(r).toMatchObject({ ok: false, reason: "not_found" });
@@ -432,8 +432,8 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     const prevB = await previewDeBorrador(db(), org, { id: b, promoCode: null, currency: "MXN", contactId: contact }, new Date());
     if (!prevA || prevA.status !== "valida" || !prevB || prevB.status !== "valida") throw new Error("Previews esperadas");
     const [rA, rB] = await Promise.all([
-      confirmOrder({ organizationId: org, orderId: a, actorUserId: actor, actorRole: "member", promoToken: prevA.previewToken }),
-      confirmOrder({ organizationId: org, orderId: b, actorUserId: actor, actorRole: "member", promoToken: prevB.previewToken }),
+      confirmOrder({ organizationId: org, orderId: a, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prevA.previewToken }),
+      confirmOrder({ organizationId: org, orderId: b, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prevB.previewToken }),
     ]);
     expect([rA, rB].filter((r) => r.ok && r.changed)).toHaveLength(1);
     expect([rA, rB].filter((r) => !r.ok && r.reason === "promo_requiere_revision")).toHaveLength(1);
@@ -468,9 +468,10 @@ describe("117 — la señal de costo solo cuenta líneas con descuento > 0", () 
     const prevLegacy = await previewDeBorrador(db(), org, { id: ordenLegacy, promoCode: "LEG-MIX", currency: "MXN", contactId: contact }, new Date());
     if (!prevLegacy || prevLegacy.status !== "valida") throw new Error("Preview heredada esperada");
     expect(prevLegacy.requiereAutorizacion).toBe(false);
+    // B (sin descuento) está bajo costo: exige autorización de precio, no la del descuento.
     expect(await confirmOrder({
-      organizationId: org, orderId: ordenLegacy, actorUserId: actor, actorRole: "member", promoToken: prevLegacy.previewToken,
-    })).toMatchObject({ ok: true, changed: true });
+      organizationId: org, orderId: ordenLegacy, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prevLegacy.previewToken,
+    })).toMatchObject({ ok: false, reason: "precio_requiere_autorizacion" });
 
     // Camino 117: automática alcanza solo A.
     await automatica({ code: "AUTO-MIX-A", percentBps: 3000, itemId: a });
@@ -482,8 +483,8 @@ describe("117 — la señal de costo solo cuenta líneas con descuento > 0", () 
     if (!prev117 || prev117.status !== "valida") throw new Error("Preview 117 esperada");
     expect(prev117.requiereAutorizacion).toBe(false);
     expect(await confirmOrder({
-      organizationId: org, orderId: orden117, actorUserId: actor, actorRole: "member", promoToken: prev117.previewToken,
-    })).toMatchObject({ ok: true, changed: true });
+      organizationId: org, orderId: orden117, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prev117.previewToken,
+    })).toMatchObject({ ok: false, reason: "precio_requiere_autorizacion" });
 
     // Al descontar también B (automática para todo), sí exige autorización.
     await automatica({ code: "AUTO-MIX-TODO", percentBps: 3000, itemId: b });
@@ -495,7 +496,7 @@ describe("117 — la señal de costo solo cuenta líneas con descuento > 0", () 
     if (!prevBajo || prevBajo.status !== "valida") throw new Error("Preview bajo costo esperada");
     expect(prevBajo.requiereAutorizacion).toBe(true);
     expect(await confirmOrder({
-      organizationId: org, orderId: ordenBajo, actorUserId: actor, actorRole: "member", promoToken: prevBajo.previewToken,
+      organizationId: org, orderId: ordenBajo, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prevBajo.previewToken,
     })).toMatchObject({ ok: false, reason: "promo_requiere_autorizacion" });
   });
 });

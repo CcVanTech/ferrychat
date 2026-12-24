@@ -73,6 +73,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "inventory": { GET: "inventario.ver", POST: [catalogo, "inventario.precios"] },
   "inventory/:id": { PATCH: "campos", DELETE: catalogo },
   "inventory/:id/image": { PUT: catalogo, DELETE: catalogo },
+  "inventory/:id/price-authorization": { POST: "pedidos.autorizar_bajo_costo" },
   "inventory/:id/adjust": { POST: existencias },
   "inventory/:id/restock": { POST: existencias },
   "inventory/:id/impuestos": { GET: "inventario.precios", PUT: "inventario.precios" },

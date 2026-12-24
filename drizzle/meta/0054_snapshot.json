@@ -1,5 +1,5 @@
 {
-  "id": "d8de5c45-8578-4b45-9c59-9098e87ea8e1",
+  "id": "bec17d28-aacd-4151-ab83-76b100661b5e",
   "prevId": "7a7af086-faeb-4de9-b795-b7b0ae5f016b",
   "version": "7",
   "dialect": "postgresql",
@@ -8440,6 +8440,198 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.price_cost_authorization": {
+      "name": "price_cost_authorization",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inventory_item_id": {
+          "name": "inventory_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "price_minor": {
+          "name": "price_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_minor": {
+          "name": "cost_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_reason": {
+          "name": "revoked_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_by_user_id": {
+          "name": "revoked_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "price_cost_authorization_org_item_created_idx": {
+          "name": "price_cost_authorization_org_item_created_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "inventory_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "price_cost_authorization_active_item_uq": {
+          "name": "price_cost_authorization_active_item_uq",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "inventory_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"price_cost_authorization\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "price_cost_authorization_organization_id_organization_id_fk": {
+          "name": "price_cost_authorization_organization_id_organization_id_fk",
+          "tableFrom": "price_cost_authorization",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "price_cost_authorization_inventory_item_id_inventory_item_id_fk": {
+          "name": "price_cost_authorization_inventory_item_id_inventory_item_id_fk",
+          "tableFrom": "price_cost_authorization",
+          "tableTo": "inventory_item",
+          "columnsFrom": [
+            "inventory_item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "price_cost_authorization_actor_user_id_user_id_fk": {
+          "name": "price_cost_authorization_actor_user_id_user_id_fk",
+          "tableFrom": "price_cost_authorization",
+          "tableTo": "user",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "price_cost_authorization_revoked_by_user_id_user_id_fk": {
+          "name": "price_cost_authorization_revoked_by_user_id_user_id_fk",
+          "tableFrom": "price_cost_authorization",
+          "tableTo": "user",
+          "columnsFrom": [
+            "revoked_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "price_cost_authorization_nonnegative": {
+          "name": "price_cost_authorization_nonnegative",
+          "value": "\"price_cost_authorization\".\"price_minor\" >= 0 AND \"price_cost_authorization\".\"cost_minor\" >= 0"
+        },
+        "price_cost_authorization_reason_length": {
+          "name": "price_cost_authorization_reason_length",
+          "value": "char_length(\"price_cost_authorization\".\"reason\") BETWEEN 1 AND 200"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.promo_award": {

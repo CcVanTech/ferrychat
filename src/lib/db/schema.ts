@@ -2608,6 +2608,35 @@ export const orderCostAuthorization = pgTable(
   ],
 );
 
+/**
+ * 117 — Autorización de venta a precio normal por debajo del costo, por artículo.
+ * Solo inserción; al cambiar precio/costo se marca `revoked_at` y nunca revive.
+ * El índice único parcial garantiza una sola autorización vigente por artículo.
+ */
+export const priceCostAuthorization = pgTable(
+  "price_cost_authorization",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id").notNull().references(() => inventoryItem.id, { onDelete: "cascade" }),
+    priceMinor: bigint("price_minor", { mode: "number" }).notNull(),
+    costMinor: bigint("cost_minor", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at"),
+    revokedReason: text("revoked_reason"),
+    revokedByUserId: text("revoked_by_user_id").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    index("price_cost_authorization_org_item_created_idx").on(t.organizationId, t.inventoryItemId, t.createdAt),
+    uniqueIndex("price_cost_authorization_active_item_uq").on(t.organizationId, t.inventoryItemId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    check("price_cost_authorization_nonnegative", sql`${t.priceMinor} >= 0 AND ${t.costMinor} >= 0`),
+    check("price_cost_authorization_reason_length", sql`char_length(${t.reason}) BETWEEN 1 AND 200`),
+  ],
+);
+
 /** Solo inserción y sin PII (docs/contratos/permisos/auditoria.md). Los actores y objetivos no llevan FK. */
 export const authorizationAudit = pgTable(
   "authorization_audit",

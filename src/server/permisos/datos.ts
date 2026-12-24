@@ -7,6 +7,12 @@ import type { ArticuloPatch } from "@/server/orders/articulo-patch";
 import type { EnvioDto } from "@/server/orders/envios";
 import { permite, type Autorizacion } from "./politica";
 
+/** 117 — Autorizar ventas por debajo del costo: propietario siempre; nadie más sin concesión explícita, tampoco sin política. */
+export function puedeAutorizarBajoCosto(actor: Autorizacion, role: string | null | undefined): boolean {
+  if (role === "owner") return true;
+  return permite(actor, "pedidos.autorizar_bajo_costo", false);
+}
+
 export function permiteCambiarArticulo(actor: Autorizacion, cambios: ArticuloPatch): boolean {
   return Object.keys(cambios).every((campo) => permite(actor,
     campo === "priceMinor" || campo === "taxRateBps"

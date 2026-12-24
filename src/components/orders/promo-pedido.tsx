@@ -110,14 +110,14 @@ export function DetallePromocionesPreview({
           <p className="font-semibold">
             {revelaCausa
               ? "Con este descuento, algún artículo se vende por debajo de su costo."
-              : "Este pedido necesita que el propietario o un administrador lo confirme. Queda guardado en borrador."}
+              : "Este pedido necesita que una persona autorizada lo confirme. Queda guardado en borrador."}
           </p>
           <p className="mt-0.5 text-xs">
             {puedeAutorizarCosto
               ? (revelaCausa
                 ? "Escribe el motivo para autorizarlo."
                 : "Escribe el motivo para autorizarlo; queda registrado con tu nombre, la fecha y el motivo.")
-              : "Pide a un propietario o administrador que lo confirme."}
+              : "Pide a una persona autorizada que lo confirme."}
           </p>
         </div>
       )}

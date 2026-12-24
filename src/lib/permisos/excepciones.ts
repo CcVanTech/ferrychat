@@ -1,4 +1,4 @@
-import { definicionDe, esPermiso } from "./catalogo";
+import { definicionDe, esPermiso, permiteExcepcionEn } from "./catalogo";
 import { esPerfilSistema, type Perfil } from "./perfiles";
 
 /**
@@ -43,7 +43,7 @@ export function validarExcepcion(
     return { ok: false, motivo: "perfil_desconocido" };
   }
 
-  if (def.soloPorExcepcionEn && clave !== def.soloPorExcepcionEn) return { ok: false, motivo: "solo_por_excepcion" };
+  if (!permiteExcepcionEn(permiso, clave)) return { ok: false, motivo: "solo_por_excepcion" };
   if (clave && (def.nuncaPorExcepcionEn as readonly string[] | undefined)?.includes(clave)) {
     return { ok: false, motivo: "nunca_en_perfil" };
   }

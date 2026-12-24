@@ -8,6 +8,22 @@ CREATE TABLE "order_cost_authorization" (
 	CONSTRAINT "order_cost_authorization_reason_length" CHECK (char_length("order_cost_authorization"."reason") BETWEEN 1 AND 200)
 );
 --> statement-breakpoint
+CREATE TABLE "price_cost_authorization" (
+	"id" text PRIMARY KEY NOT NULL,
+	"organization_id" text NOT NULL,
+	"inventory_item_id" text NOT NULL,
+	"price_minor" bigint NOT NULL,
+	"cost_minor" bigint NOT NULL,
+	"reason" text NOT NULL,
+	"actor_user_id" text,
+	"created_at" timestamp DEFAULT now() NOT NULL,
+	"revoked_at" timestamp,
+	"revoked_reason" text,
+	"revoked_by_user_id" text,
+	CONSTRAINT "price_cost_authorization_nonnegative" CHECK ("price_cost_authorization"."price_minor" >= 0 AND "price_cost_authorization"."cost_minor" >= 0),
+	CONSTRAINT "price_cost_authorization_reason_length" CHECK (char_length("price_cost_authorization"."reason") BETWEEN 1 AND 200)
+);
+--> statement-breakpoint
 CREATE TABLE "promo_award" (
 	"id" text PRIMARY KEY NOT NULL,
 	"organization_id" text NOT NULL,
@@ -77,6 +93,10 @@ ALTER TABLE "promo_code" ADD COLUMN "minimum_eligible_minor" bigint;--> statemen
 ALTER TABLE "order_cost_authorization" ADD CONSTRAINT "order_cost_authorization_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "order_cost_authorization" ADD CONSTRAINT "order_cost_authorization_order_id_customer_order_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."customer_order"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "order_cost_authorization" ADD CONSTRAINT "order_cost_authorization_actor_user_id_user_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "price_cost_authorization" ADD CONSTRAINT "price_cost_authorization_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "price_cost_authorization" ADD CONSTRAINT "price_cost_authorization_inventory_item_id_inventory_item_id_fk" FOREIGN KEY ("inventory_item_id") REFERENCES "public"."inventory_item"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "price_cost_authorization" ADD CONSTRAINT "price_cost_authorization_actor_user_id_user_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "price_cost_authorization" ADD CONSTRAINT "price_cost_authorization_revoked_by_user_id_user_id_fk" FOREIGN KEY ("revoked_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "promo_award" ADD CONSTRAINT "promo_award_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "promo_award" ADD CONSTRAINT "promo_award_order_id_customer_order_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."customer_order"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "promo_award" ADD CONSTRAINT "promo_award_created_by_user_id_user_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
@@ -95,6 +115,8 @@ ALTER TABLE "promo_code_exclusion_item" ADD CONSTRAINT "promo_code_exclusion_ite
 ALTER TABLE "promo_code_exclusion_item" ADD CONSTRAINT "promo_code_exclusion_item_inventory_item_id_inventory_item_id_fk" FOREIGN KEY ("inventory_item_id") REFERENCES "public"."inventory_item"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "promo_code_exclusion_item" ADD CONSTRAINT "promo_code_exclusion_item_promo_fk" FOREIGN KEY ("organization_id","promo_id") REFERENCES "public"."promo_code"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "order_cost_authorization_org_order_idx" ON "order_cost_authorization" USING btree ("organization_id","order_id","created_at");--> statement-breakpoint
+CREATE INDEX "price_cost_authorization_org_item_created_idx" ON "price_cost_authorization" USING btree ("organization_id","inventory_item_id","created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "price_cost_authorization_active_item_uq" ON "price_cost_authorization" USING btree ("organization_id","inventory_item_id") WHERE "price_cost_authorization"."revoked_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "promo_award_org_order_idx" ON "promo_award" USING btree ("organization_id","order_id","created_at");--> statement-breakpoint
 CREATE INDEX "promo_award_org_promo_status_idx" ON "promo_award" USING btree ("organization_id","promo_id","status");--> statement-breakpoint
 CREATE UNIQUE INDEX "promo_award_active_promo_order_uq" ON "promo_award" USING btree ("organization_id","order_id","promo_id") WHERE "promo_award"."status" = 'activo';--> statement-breakpoint

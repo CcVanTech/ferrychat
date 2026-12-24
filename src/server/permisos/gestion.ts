@@ -551,7 +551,7 @@ export async function fijarExcepcion(
         solo_por_excepcion: {
           status: 422,
           code: "excepcion_no_permitida",
-          message: "Este permiso solo puede aplicarse como excepción sobre el perfil Admin",
+          message: "Este permiso solo puede concederse por excepción en Admin o Supervisor",
         },
         nunca_en_perfil: {
           status: 422,

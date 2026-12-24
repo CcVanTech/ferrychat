@@ -27,7 +27,7 @@ import {
   registrarCanje, requiereAutorizacionLegacy,
   evaluarPoliticaDelPedido, previewDtoDePolitica, registrarGanadoresPolitica, usaPolitica117,
 } from "@/server/orders/promo";
-import { puedeAutorizarCosto } from "@/lib/auth/roles";
+import { revocarAutorizacionPrecioPorCambio, tieneAutorizacionPrecioVigente } from "@/server/orders/autorizacion-precio";
 import { registrarAuditoria } from "@/server/permisos/auditoria";
 import type { PromoPreviewDto as PromoPreview } from "@/lib/promos";
 
@@ -52,6 +52,7 @@ export type OrderResult =
       promo: PromoPreview;
     }
   | { ok: false; reason: "motivo_autorizacion_requerido"; message: string }
+  | { ok: false; reason: "precio_requiere_autorizacion" }
   | {
       ok: false;
       reason: "fiscal_incoherente" | "fiscal_requiere_revision";
@@ -94,7 +95,7 @@ export async function confirmOrder(input: {
   promoToken?: string;
   fiscalToken?: string;
   /** 117 — rol de la sesión y motivo corto para autorizar venta bajo costo. */
-  actorRole?: string | null;
+  puedeAutorizarBajoCosto?: boolean;
   motivoAutorizacion?: string;
 }): Promise<OrderResult> {
   try {
@@ -198,7 +199,7 @@ export async function confirmOrder(input: {
     let previewPoliticaConfirmada: PromoPreview | null = null;
     let motivoAutorizado: string | null = null;
     const exigirAutorizacion = () => {
-      if (!puedeAutorizarCosto(input.actorRole)) {
+      if (!input.puedeAutorizarBajoCosto) {
         throw new OrderAbort({
           ok: false, reason: "promo_requiere_autorizacion",
           promo: previewPoliticaConfirmada ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
@@ -310,6 +311,30 @@ export async function confirmOrder(input: {
       sumarSinPromo();
     }
     if (![subtotal, discount, tax, total].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+
+    // Revalidación por línea: descuento bajo costo exige autorización puntual de
+    // esa cotización; precio normal bajo costo exige autorización vigente del
+    // artículo por sus condiciones actuales. Margen cero avisa; costo null no bloquea.
+    for (const s of snapshots) {
+      const actualItem = itemsPorLinea.get(s.id)?.item;
+      if (!actualItem || actualItem.costMinor === null) continue;
+      const neto = s.lineSubtotal - s.lineDiscount;
+      const costoTotal = actualItem.costMinor * s.qty;
+      if (neto >= costoTotal) continue;
+      if (s.lineDiscount > 0) {
+        if (!motivoAutorizado) {
+          throw new OrderAbort({
+            ok: false, reason: "promo_requiere_autorizacion",
+            promo: previewPoliticaConfirmada ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
+          });
+        }
+      } else {
+        const vigente = await tieneAutorizacionPrecioVigente(
+          tx, input.organizationId, s.itemId, actualItem.priceMinor, actualItem.costMinor,
+        );
+        if (!vigente) throw new OrderAbort({ ok: false, reason: "precio_requiere_autorizacion" });
+      }
+    }
 
     const lineasFiscales = lineasCotizacion.map((l) => ({
       ...l, periodosFiscales: itemsPorLinea.get(l.lineId)!.item.periodosFiscales ?? null,
@@ -817,10 +842,9 @@ export class SkuDuplicadoError extends Error {
  * Devuelve `null` si el artículo no existe en esta organización.
  */
 export async function updateInventoryItem(input: {
-  organizationId: string; itemId: string; patch: ArticuloPatch;
+  organizationId: string; itemId: string; patch: ArticuloPatch; actorUserId?: string | null;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
   const { name, sku, description, priceMinor, costMinor, taxRateBps, minimumStock, active, categoryId, familyId, icon, imageFit, imageBg } = input.patch;
-  // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const cambios = {
     ...(name !== undefined && { name }),
@@ -842,18 +866,12 @@ export async function updateInventoryItem(input: {
     schema.inventoryItem.organizationId, input.organizationId,
     eq(schema.inventoryItem.id, input.itemId)
   );
-  if (sku === undefined && familyId === undefined) {
-    const [item] = await getDb().update(schema.inventoryItem).set(cambios).where(donde).returning();
-    return item ?? null;
-  }
   try {
     return await getDb().transaction(async (tx) => {
       if (familyId !== undefined) {
         await bloquearFamilias(tx, input.organizationId);
         await validarAsignacionFamilia(tx, input.organizationId, familyId);
       }
-      // La importación CSV compara el SKU sin mayúsculas ni espacios repetidos (`claveSku`): se
-      // rechaza lo que ahí chocaría con otro artículo, no solo la igualdad exacta del índice.
       if (sku !== undefined) {
         const [choque] = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
           schema.inventoryItem.organizationId, input.organizationId,
@@ -864,29 +882,32 @@ export async function updateInventoryItem(input: {
         )).limit(1);
         if (choque) throw new SkuDuplicadoError();
       }
+      const [actual] = await tx.select({
+        priceMinor: schema.inventoryItem.priceMinor, costMinor: schema.inventoryItem.costMinor,
+      }).from(schema.inventoryItem).where(donde).limit(1).for("update");
+      if (!actual) return null;
       const [item] = await tx.update(schema.inventoryItem).set(cambios).where(donde).returning();
-      return item ?? null;
+      if (!item) return null;
+      await revocarAutorizacionPrecioPorCambio(tx, {
+        organizationId: input.organizationId, itemId: input.itemId, actorUserId: input.actorUserId,
+        priceMinorAnterior: actual.priceMinor, costMinorAnterior: actual.costMinor,
+        priceMinorNuevo: item.priceMinor, costMinorNuevo: item.costMinor,
+      });
+      return item;
     });
   } catch (error) {
+    if (error instanceof SkuDuplicadoError) throw error;
     const code = (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
-    // El índice único es la defensa final ante una carrera.
     if (code === "23505") throw new SkuDuplicadoError();
     throw error;
   }
 }
 
 export type BorrarArticuloResultado =
-  | { status: "deleted" }
   | { status: "not_found" }
-  | { status: "tiene_historial" };
+  | { status: "tiene_historial" }
+  | { status: "deleted" };
 
-/**
- * Borra un artículo sin historial. Con movimientos o líneas de pedido no borra
- * nada: devuelve `tiene_historial` y quien llama ofrece desactivarlo. El
- * artículo se bloquea mientras se decide, para que un pedido que lo tome a la
- * vez no deje una FK colgando; si aun así la base lo rechaza (23503), también
- * es `tiene_historial`.
- */
 export async function deleteInventoryItem(input: {
   organizationId: string; itemId: string;
 }): Promise<BorrarArticuloResultado> {

@@ -10,7 +10,7 @@
 - [ ] Pruebas de integración ampliadas de concurrencia por cupo/cliente y E2E; ejecutar al cierre del flujo completo cuando exista UI.
 
 - [x] Ampliación 24/12/2026 · Tramo 1: análisis de costo previo en el diálogo de promoción (endpoint paginado `/api/promos/analisis`, doble permiso, scoped, Zod, avisos estimados y exclusión/reinclusión individual).
-- [ ] Siguiente tramo: permiso «Autorizar ventas por debajo del costo» (Propietario siempre; Admin/Supervisor solo concesión explícita; Vendedor/Bodega no por defecto; ningún no propietario implícito).
-- [ ] Siguiente tramo: costo junto al precio en Inventario, autorización única con motivo vinculada a precio+costo, invalidación al cambiar y no revivir al revertir, filtro «Se venden a pérdida».
-- [ ] Siguiente tramo: descuento que aumente la pérdida exige nueva autorización; revalidación de todas las confirmaciones (094, 117 y venta normal) en la transacción.
-- [ ] Siguiente tramo: regenerar una sola `0054` aditiva con persistencia propuesta, pruebas de concurrencia y revisión de API v1/bot; no crear `0055` ni tocar esquema antes de coordinación.
+- [x] Tramo 2: permiso «Autorizar ventas por debajo del costo» (Propietario siempre; Admin/Supervisor solo concesión explícita; Vendedor/Bodega no por defecto; ningún no propietario implícito; sin acceso ampliado v1/MCP/bot).
+- [x] Tramo 2: autorización única de precio normal con motivo vinculada a precio+costo, invalidación al cambiar y no revivir al revertir (API/servidor); [ ] UI Inventario y filtro «Se venden a pérdida».
+- [x] Tramo 2: descuento que aumente la pérdida exige nueva autorización; revalidación de confirmaciones 094, 117 y venta normal en la transacción.
+- [x] Tramo 2: una sola `0054` aditiva regenerada con `price_cost_authorization`; [ ] ejecutar pruebas PostgreSQL de concurrencia/permisos/invalidación y revisar API v1/bot antes de integrar.

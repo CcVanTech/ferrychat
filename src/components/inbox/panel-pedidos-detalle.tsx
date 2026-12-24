@@ -660,7 +660,7 @@ export function PanelPedidosDetalle({
     if (!r?.ok) {
       const { code, items, message } = await leerError(r);
       if (code === "promo_requiere_revision" || code === "promo_invalida" ||
-          code === "promo_requiere_autorizacion" ||
+          code === "promo_requiere_autorizacion" || code === "precio_requiere_autorizacion" ||
           code === "fiscal_incoherente" || code === "fiscal_requiere_revision") {
         // El descuento cambió o ya no es válido: se queda en borrador y se muestra la vista nueva.
         setError(message ?? "La vista previa cambió; revísala antes de confirmar.");
@@ -1199,7 +1199,7 @@ export function PanelPedidosDetalle({
               <p className="mt-1 text-[13px] leading-relaxed text-text-2">
                 {puedeAutorizarPreview && puedeVerCostoPreview
                   ? "Con este descuento, algún artículo se vende por debajo de su costo."
-                  : "Este pedido necesita que el propietario o un administrador lo confirme. Queda guardado en borrador."}
+                  : "Este pedido necesita que una persona autorizada lo confirme. Queda guardado en borrador."}
               </p>
               <div className="mt-3">
                 <DetallePromocionesPreview preview={promoPreview}

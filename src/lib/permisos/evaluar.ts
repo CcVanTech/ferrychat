@@ -2,6 +2,7 @@ import {
   ALCANCE_VIGENTE,
   definicionDe,
   esPermiso,
+  permiteExcepcionEn,
   PERMISOS,
   type AlcanceCredencial,
   type Modulo,
@@ -109,7 +110,7 @@ function porPerfilYExcepciones(sujeto: Sujeto, permiso: Permiso): Exclude<Motivo
   if (efectos.length === 0) return loIncluye ? null : "sin_permiso";
 
   const def = definicionDe(permiso);
-  if (def.soloPorExcepcionEn && clave !== def.soloPorExcepcionEn) return "excepcion_invalida";
+  if (!permiteExcepcionEn(permiso, clave)) return "excepcion_invalida";
   if (clave && (def.nuncaPorExcepcionEn as readonly string[] | undefined)?.includes(clave)) return "excepcion_invalida";
   return null;
 }

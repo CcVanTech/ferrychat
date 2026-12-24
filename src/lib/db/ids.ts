@@ -65,6 +65,7 @@ const prefixes = {
   promoRedemption: "pcan",
   promoAward: "paw",
   orderCostAuthorization: "oca",
+  priceCostAuthorization: "pca",
   // 081 — categorías del catálogo
   inventoryCategory: "icat",
   inventoryFamily: "ifam",
