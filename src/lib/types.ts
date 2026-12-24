@@ -114,7 +114,14 @@ export type MessageDto = {
   editedAt?: string | null;
   /** 074 — Lo que decía antes de la primera edición. */
   originalText?: string | null;
+  /** Hora visible: la de WhatsApp si la trae; si no, la del servidor. */
   createdAt: string;
+  /**
+   * 113 — Aditivo: `created_at` del servidor (la clave de orden de la
+   * paginación). Puede no coincidir con `createdAt` si el mensaje llegó tarde
+   * con una hora antigua; no se muestra.
+   */
+  serverCreatedAt?: string;
 };
 
 /**

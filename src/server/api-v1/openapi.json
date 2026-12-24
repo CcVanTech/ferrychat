@@ -386,7 +386,7 @@
       ],
       "get": {
         "summary": "Mensajes de una conversación",
-        "description": "Permiso: read. 113: `limit` (1–100; por defecto 50) devuelve los últimos N en orden ascendente con `hayAnteriores`, `cursorAnterior`, `hayPosteriores` y `cursorSiguiente`. `antes=<cursor>` trae la página previa, `despues=<cursor>` la siguiente y `alrededor=<messageId>` una ventana centrada en ese mensaje (404 si no es de la conversación u organización). Cursor opaco sobre `(created_at, id)` con microsegundos. Sin parámetros nuevos, `{ messages }` y el orden son los de siempre.",
+        "description": "Permiso: read. 113: `limit` (1–100; por defecto 50) devuelve los últimos N en orden ascendente con `hayAnteriores`, `cursorAnterior`, `hayPosteriores` y `cursorSiguiente`. `antes=<cursor>` trae la página previa, `despues=<cursor>` la siguiente y `alrededor=<messageId>` una ventana centrada en ese mensaje (404 si no es de la conversación u organización). Cursor opaco sobre `(created_at, id)` con microsegundos. Sin parámetros nuevos, `{ messages }` y el orden son los de siempre. Cada mensaje incluye además el campo aditivo `serverCreatedAt` (el `created_at` del servidor, que es la clave de orden aunque `createdAt` —la hora visible de WhatsApp— no coincida).",
         "parameters": [
           {
             "name": "since",
