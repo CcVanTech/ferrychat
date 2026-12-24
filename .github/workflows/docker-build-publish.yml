@@ -2,11 +2,8 @@ name: Docker Build & Publish
 
 # La imagen Docker de la instancia.
 #
-# - En cada push a main, y en los PR que tocan lo que arma la imagen (ver
-#   `paths`), se CONSTRUYE sin publicar. Atrapa lo que
-#   `pnpm build` no ve: el Dockerfile, el entrypoint y la etapa runner. Hasta
-#   ahora el CI nunca construía la imagen, y el primero en enterarse de un
-#   Dockerfile roto era quien desplegaba.
+# - En un PR o en main, si cambió lo que arma la imagen, la construye sin
+#   publicar el job `Docker` de `ci.yml`.
 # - Al crear un tag `vX.Y.Z` se PUBLICA en GitHub Container Registry:
 #   ghcr.io/ccvantech/ferrychat:X.Y.Z (y X.Y, y `latest` si no es
 #   prerelease). Es lo que instala el starter: Coolify descarga la imagen en
@@ -27,40 +24,19 @@ on:
         description: Rama a construir y desplegar en la preview
         required: true
         default: main
-  # Solo si el PR toca dependencias, configuración o la propia imagen; el resto
-  # del código ya lo cubre `CI / verify` y se construye al llegar a `main`.
-  pull_request:
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - ferrychat-entrypoint.sh
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .npmrc
-      - next.config.ts
-      - tsconfig.json
-      - tailwind.config.ts
-      - postcss.config.mjs
-      - scripts/migrate.mjs
-      - scripts/seed/**
-      - .github/workflows/docker-build-publish.yml
   push:
-    branches: [main]
     tags: ["v*"]
 
-# Tres pushes seguidos a un PR no necesitan tres builds: manda el último. En
-# main y en los tags no se cancela nada.
+# En los tags no se cancela nada.
 concurrency:
-  # La preview a mano tiene grupo propio: no espera al build de `main`, y dos
+  # La preview a mano tiene grupo propio: no espera a la de un tag, y dos
   # previews no se pisan la etiqueta `:preview`.
   group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'preview' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
-  # Solo se usa al publicar (tags). En un PR desde un fork GitHub lo baja a
-  # lectura por su cuenta.
+  # Solo se usa al publicar (tags y preview).
   packages: write
 
 jobs:
@@ -98,7 +74,6 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=ref,event=pr
             type=raw,value=sha-${{ steps.commit.outputs.corto }}
             type=raw,value=preview,enable=${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
 
