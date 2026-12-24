@@ -21,6 +21,7 @@ const POR_PAGINA = 25;
 await mkdir(SALIDA, { recursive: true });
 let browser;
 let fallo = true;
+let itemCostoId = "";
 let checks = 0;
 
 function ok(nombre, cond, extra = "") {
@@ -211,6 +212,12 @@ async function prepararDatos(ctx) {
   }
   const archivo = await api(ctx, `/api/contacts/${contactos[1].id}`, "PATCH", { archived: true });
   assert.equal(archivo.status, 200, JSON.stringify(archivo.json));
+  const costo = await api(ctx, "/api/inventory", "POST", {
+    sku: `CP-COST-${RUN}`, name: "Compresor con autorización de precio", unit: "pieza",
+    priceMinor: 8000, taxRateBps: 1600, stock: 5, minimumStock: 0, costMinor: 9000,
+  });
+  assert.equal(costo.status, 201, JSON.stringify(costo.json));
+  itemCostoId = costo.json.item.id;
   for (const { contacto, precio, nombre } of SALDOS) {
     const articulo = await api(ctx, "/api/inventory", "POST", {
       sku: `CP-${RUN}-${contacto}`, name: nombre, unit: "pieza", priceMinor: precio,
@@ -561,13 +568,25 @@ async function main() {
         ok(`390 ${tema}: sin conmutador y solo tarjetas`, !(await page.locator(".contactos-conmutador").isVisible()) && !(await page.locator(".contactos-tabla").isVisible().catch(() => false)));
         await page.locator("main li.contactos-tarjeta").first().waitFor();
       } else if (tema === "light" && ancho === 1440) {
+        const radioTabla = page.getByRole("radio", { name: "Tabla" });
+        ok("1440 light tabla: Tabla marcada antes de capturar", await radioTabla.getAttribute("aria-checked") === "true");
+        await page.waitForTimeout(250);
         await captura(page, `contactos-1440-${tema}-tabla.png`);
         await page.getByRole("radio", { name: "Tarjetas" }).click();
         await page.locator("main li.contactos-tarjeta").first().waitFor();
       } else {
         const tarjetas = page.getByRole("radio", { name: "Tarjetas" });
-        if (await tarjetas.count()) await tarjetas.click();
+        if (await tarjetas.count() && await tarjetas.isVisible()) {
+          if (await tarjetas.getAttribute("aria-checked") !== "true") await tarjetas.click();
+        }
         await page.locator("main li.contactos-tarjeta").first().waitFor();
+      }
+      if (ancho !== 390) {
+        const rTarjetas = page.getByRole("radio", { name: "Tarjetas" });
+        const rTabla = page.getByRole("radio", { name: "Tabla" });
+        ok(`${ancho} ${tema}: Tarjetas queda marcada (aria-checked)`, await rTarjetas.getAttribute("aria-checked") === "true" && await rTabla.getAttribute("aria-checked") === "false");
+        // Espera a que termine la transición de color del conmutador (150 ms) antes de medir/capturar.
+        await page.waitForTimeout(300);
       }
       const medidas = await page.evaluate(() => {
         const cards = [...document.querySelectorAll("main li.contactos-tarjeta")].filter((el) => el.getBoundingClientRect().width > 0);
@@ -590,6 +609,45 @@ async function main() {
       await captura(page, `contactos-${ancho}-${tema}-tarjetas.png`);
     }
   }
+  // Cajón de Inventario con autorización de precio y costo a 400, 480 y 760 px.
+  console.log("\n== Cajón de Inventario con autorización de precio y costo ==");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  for (const tema of ["light", "dark"]) {
+    await fijarTema(ctx, tema);
+    await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-detalle-id]").first().waitFor({ timeout: 20000 });
+    const lista = page.getByRole("radio", { name: "Lista", exact: true });
+    if (await lista.count() && await lista.isVisible()) {
+      if (await lista.getAttribute("aria-checked") !== "true") await lista.click();
+      await page.waitForTimeout(200);
+    }
+    const buscador = page.getByRole("searchbox").first();
+    await buscador.fill(`CP-COST-${RUN}`.toLowerCase());
+    await page.locator(`[data-detalle-id="${itemCostoId}"]`).first().waitFor({ timeout: 12000 });
+    await page.locator(`[data-detalle-id="${itemCostoId}"]`).first().click();
+    const dialogo = page.getByRole("dialog");
+    await dialogo.waitFor();
+    ok(`${tema}: el cajón muestra Costo y margen`, await dialogo.getByText("Costo y margen", { exact: true }).isVisible());
+    ok(`${tema}: el cajón muestra Autorización de precio`, await dialogo.getByText("Autorización de precio", { exact: true }).isVisible());
+    const divisor = page.locator("[data-divisor-cajon]");
+    await divisor.focus();
+    const anchos = [
+      { ancho: 400, aplicar: async () => { await page.keyboard.press("Home"); } },
+      { ancho: 480, aplicar: async () => { await divisor.dblclick(); } },
+      { ancho: 760, aplicar: async () => { await page.keyboard.press("End"); } },
+    ];
+    for (const { ancho, aplicar } of anchos) {
+      await aplicar();
+      await page.waitForTimeout(120);
+      const m = await medirDrawer();
+      ok(`Inventario ${ancho} ${tema}: ancho, sin cortes ni solape con la lista`, m.ancho === ancho && !m.desborde && (m.maxRight === 0 || m.maxRight <= m.left), JSON.stringify(m));
+      await verificarRecortes(page, `Inventario ${ancho} ${tema}`);
+      await captura(page, `cajon-inventario-${ancho}-${tema}.png`);
+    }
+    await page.keyboard.press("Escape");
+    await dialogo.waitFor({ state: "detached" }).catch(() => {});
+  }
+
   // Capturas del cajón: 1440 a 400/480/760 y 1024, claro y oscuro.
   await page.setViewportSize({ width: 1440, height: 900 });
   for (const tema of ["light", "dark"]) {
