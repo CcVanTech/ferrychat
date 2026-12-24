@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { esRangoMensual } from "@/lib/analytics";
 import { armarPedidosPorMoneda, armarSeriePedidos, sumarSerie } from "@/server/analytics/pedidos";
-import { comparacionEnPalabras, ejeCompacto, trazoMini } from "@/components/results/resultados";
+import { comparacionEnPalabras, ejeCompacto, tamanoImporteImportante, trazoMini } from "@/components/results/resultados";
 
 describe("#14 · Resultados — aritmética de pedidos por moneda", () => {
   it("calcula Vendido y Cobrado, deja la moneda del negocio primero y no suma monedas", () => {
@@ -104,6 +104,19 @@ describe("#14 · Resultados — aritmética de pedidos por moneda", () => {
     const cruza = comparacionEnPalabras({ current: -10, previous: 100 }, { formatoAnterior: (v) => `$${v}` });
     expect(cruza?.texto).toBe("antes $100");
     expect(cruza?.texto).not.toContain("%");
+    expect(cruza?.direccion).toBe("sin");
+    const p999 = comparacionEnPalabras({ current: 1099, previous: 100 }, { formatoAnterior: (v) => `$${v}` });
+    expect(p999?.texto).toBe("999 % más · antes $100");
+    const p1000 = comparacionEnPalabras({ current: 1100, previous: 100 }, { formatoAnterior: (v) => `$${v}` });
+    expect(p1000?.texto).toBe("antes $100");
+    expect(p1000?.texto).not.toContain("%");
+    expect(p1000?.direccion).toBe("sin");
+    const negativo = comparacionEnPalabras({ current: -50, previous: 100 }, { formatoAnterior: (v) => `$${v}` });
+    expect(negativo?.texto).toBe("antes $100");
+    expect(negativo?.texto).not.toContain("%");
+    expect(tamanoImporteImportante(7)).toBe("text-[24px]");
+    expect(tamanoImporteImportante(10)).toBe("text-[21px]");
+    expect(tamanoImporteImportante(13)).toBe("text-[16px]");
     expect(ejeCompacto(-12_000, true)).toBe("-$120");
     expect(ejeCompacto(12_000, true)).toBe("$120");
     const mini = trazoMini([-10, 5, -5]);

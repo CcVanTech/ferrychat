@@ -99,9 +99,10 @@ export function Marco({
   lateral,
   children,
   className,
-}: TarjetaBase & { lateral?: React.ReactNode; children?: React.ReactNode; compacto?: boolean; className?: string }) {
+  claseValor: claseValorFija,
+}: TarjetaBase & { lateral?: React.ReactNode; children?: React.ReactNode; compacto?: boolean; className?: string; claseValor?: string }) {
   const largo = valor.length;
-  const claseValor = compacto
+  const claseValor = claseValorFija ?? (compacto
     ? largo <= 10
       ? "text-[20px]"
       : largo <= 13
@@ -117,7 +118,7 @@ export function Marco({
         ? "text-[24px]"
         : largo <= 11
           ? "text-[21px]"
-          : "text-[19px]";
+          : "text-[19px]");
   return (
     <article
       className={cn(
@@ -202,7 +203,7 @@ export function ComparacionLinea({ c }: { c: ReturnType<typeof comparacionEnPala
   const Icono = c.direccion === "sube" ? ArrowUpRight : c.direccion === "baja" ? ArrowDownRight : ArrowRight;
   return (
     <p className={cn("mt-2 flex items-center gap-1 text-[11.5px] font-medium", color[c.tono])}>
-      <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      {c.direccion !== "sin" && <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />}
       <span className="whitespace-nowrap">{c.texto}</span>
     </p>
   );

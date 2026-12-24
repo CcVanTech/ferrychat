@@ -14,7 +14,7 @@ import { MESES_CORTOS } from "@/lib/fechas";
 /* ── Comparación en palabras ─────────────────────────────────────── */
 
 export type Tono = "mejor" | "peor" | "neutro";
-export type Direccion = "sube" | "baja" | "igual";
+export type Direccion = "sube" | "baja" | "igual" | "sin";
 
 export type Comparacion = {
   /** «12 % más · antes $132,400.00» */
@@ -49,13 +49,18 @@ export function comparacionEnPalabras(
   if (d === null) return null;
   const antes = opts.formatoAnterior ? opts.formatoAnterior(c.previous) : String(c.previous);
   // Pasar de positivo a negativo no se resume con un porcentaje: un -150 %
-  // engaña. Se muestra el valor anterior sin porcentaje, en tono neutro/peor.
+  // engaña. Se muestra el valor anterior sin porcentaje ni flecha.
   if (c.current < 0) {
-    return { texto: `antes ${antes}`, direccion: "baja", tono: "peor", variacion: 0 };
+    return { texto: `antes ${antes}`, direccion: "sin", tono: "peor", variacion: 0 };
   }
   const variacion = d;
   if (variacion === 0) {
     return { texto: `igual · antes ${antes}`, direccion: "igual", tono: "neutro", variacion };
+  }
+  // Un 1000 % o más (o su simétrico) es más ruido que información: se muestra
+  // solo el valor anterior, sin porcentaje ni flecha.
+  if (Math.abs(variacion) >= 1000) {
+    return { texto: `antes ${antes}`, direccion: "sin", tono: "neutro", variacion };
   }
   const palabra = variacion > 0 ? "más" : "menos";
   return {
@@ -67,6 +72,14 @@ export function comparacionEnPalabras(
 }
 
 /* ── Textos y formatos ───────────────────────────────────────────── */
+
+/** Tamaño de las cifras principales de pedidos, igual para toda la fila. */
+export function tamanoImporteImportante(maxLongitud: number): string {
+  if (maxLongitud <= 9) return "text-[24px]";
+  if (maxLongitud <= 11) return "text-[21px]";
+  if (maxLongitud <= 12) return "text-[19px]";
+  return "text-[16px]";
+}
 
 /** «0,5 días», «1 día», «3,2 días». Coma decimal, sin depender del locale cargado. */
 export function formatearDias(n: number): string {

@@ -5,7 +5,7 @@ import { esRangoMensual } from "@/lib/analytics";
 import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ComparacionLinea, Marco, TrazoLateral } from "./kpis";
-import { comparacionEnPalabras } from "./resultados";
+import { comparacionEnPalabras, tamanoImporteImportante } from "./resultados";
 import { PedidosSkeleton } from "./skeleton";
 
 /**
@@ -98,6 +98,12 @@ function MonedaBloque({
   const cobrado = money(moneda.cobradoMinor);
   const porCobrar = money(moneda.porCobrarMinor);
   const porDevolver = money(moneda.porDevolverMinor);
+  // Toda la fila comparte el tamaño de la cifra más larga: «$200.00» no puede
+  // salir más grande que «$13,560.00».
+  const valores = mostrarDevolver
+    ? [vendido, cobrado, porCobrar, porDevolver]
+    : [vendido, cobrado, porCobrar];
+  const claseValor = tamanoImporteImportante(Math.max(...valores.map((v) => v.length)));
   // En móvil, Por cobrar y Por devolver van en dos columnas solo si los
   // importes caben sin recortarse; si no, se apilan.
   const cabenDosColumnas = Math.max(porCobrar.length, porDevolver.length) <= 11;
@@ -121,7 +127,7 @@ function MonedaBloque({
         <Marco
           label="Vendido"
           valor={vendido}
-          lateral={series ? <TrazoLateral serie={series.vendido} valor={vendido} /> : null}
+          claseValor={claseValor}
           className="col-span-full sm:col-span-1"
         >
           <ComparacionLinea
@@ -131,33 +137,33 @@ function MonedaBloque({
             )}
           />
           {moneda.canceladoMinor > 0 && (
-            <>
-              <p className="mt-2 text-[11.5px] text-text-3">
-                Confirmado{" "}
-                <span className="font-medium text-text-2 tabular-nums">
-                  {money(moneda.confirmadoMinor)}
-                </span>{" "}
-                · Cancelado{" "}
-                <span className="font-medium text-text-2 tabular-nums">
-                  {money(moneda.canceladoMinor)}
-                </span>
-              </p>
+            <Desglose
+              filas={[
+                ["Confirmado", money(moneda.confirmadoMinor)],
+                ["Cancelado", `−${money(moneda.canceladoMinor)}`],
+              ]}
+            >
               {moneda.canceladoAntesMinor > 0 && (
-                <p className="mt-0.5 text-[11.5px] text-text-3">
+                <p className="mt-1 whitespace-nowrap text-[11.5px] leading-snug text-text-3">
                   <span className="font-medium text-text-2 tabular-nums">
                     {money(moneda.canceladoAntesMinor)}
                   </span>{" "}
                   {mensual ? "de meses anteriores" : "de antes del periodo"}
                 </p>
               )}
-            </>
+            </Desglose>
+          )}
+          {series && (
+            <div className="mt-2 flex justify-end">
+              <TrazoLateral serie={series.vendido} valor={vendido} />
+            </div>
           )}
         </Marco>
 
         <Marco
           label="Cobrado"
           valor={cobrado}
-          lateral={series ? <TrazoLateral serie={series.cobrado} valor={cobrado} /> : null}
+          claseValor={claseValor}
           className="col-span-full sm:col-span-1"
         >
           <ComparacionLinea
@@ -167,22 +173,24 @@ function MonedaBloque({
             )}
           />
           {moneda.devueltoMinor > 0 && (
-            <p className="mt-2 text-[11.5px] text-text-3">
-              Recibido{" "}
-              <span className="font-medium text-text-2 tabular-nums">
-                {money(moneda.recibidoMinor)}
-              </span>{" "}
-              · Devuelto{" "}
-              <span className="font-medium text-text-2 tabular-nums">
-                {money(moneda.devueltoMinor)}
-              </span>
-            </p>
+            <Desglose
+              filas={[
+                ["Recibido", money(moneda.recibidoMinor)],
+                ["Devuelto", `−${money(moneda.devueltoMinor)}`],
+              ]}
+            />
+          )}
+          {series && (
+            <div className="mt-2 flex justify-end">
+              <TrazoLateral serie={series.cobrado} valor={cobrado} />
+            </div>
           )}
         </Marco>
 
         <Marco
           label="Por cobrar hoy"
           valor={porCobrar}
+          claseValor={claseValor}
           className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
         />
 
@@ -190,10 +198,34 @@ function MonedaBloque({
           <Marco
             label="Por devolver hoy"
             valor={porDevolver}
+            claseValor={claseValor}
             className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
           />
         )}
       </div>
     </div>
+  );
+}
+
+/** Confirmado/Cancelado y Recibido/Devuelto: etiqueta izquierda, importe derecha. */
+function Desglose({
+  filas,
+  children,
+}: {
+  filas: [string, string][];
+  children?: React.ReactNode;
+}) {
+  return (
+    <>
+      <dl className="mt-2 space-y-0.5 text-[11.5px]">
+        {filas.map(([etiqueta, importe]) => (
+          <div key={etiqueta} className="flex items-baseline justify-between gap-3">
+            <dt className="text-text-3">{etiqueta}</dt>
+            <dd className="whitespace-nowrap font-medium text-text-2 tabular-nums">{importe}</dd>
+          </div>
+        ))}
+      </dl>
+      {children}
+    </>
   );
 }
