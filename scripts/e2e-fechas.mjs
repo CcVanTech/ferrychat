@@ -181,9 +181,9 @@ try {
   // Móvil 390: sin desborde horizontal y botón táctil ≥44.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: "domcontentloaded" });
-  // A 390 px los filtros viven en el panel de «Filtros (n)»: se abre antes de tocar el de fecha.
+  // A 390 px los filtros viven en el panel de «Filtros»: se abre antes de tocar el de fecha.
   await page.waitForTimeout(1500); // hidratación: antes, el clic no abre el panel
-  await page.getByRole("button", { name: /^Filtros \(\d+\)$/ }).click();
+  await page.getByRole("button", { name: /^Filtros(, \d+ activos)?$/ }).click();
   const filtroMovil = page.getByRole("dialog", { name: "Filtros", exact: true }).getByLabel("Filtrar por fecha");
   await filtroMovil.waitFor();
   await page.waitForTimeout(1200);

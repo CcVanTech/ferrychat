@@ -712,7 +712,7 @@
 /*
  * Inventario (tanda 1): el panel lateral de filtros y su botón «Ocultar/Mostrar filtros» dependen del ANCHO
  * DEL ÁREA DE CONTENIDO (la fila que contiene panel y listado), no de la ventana. Mismo criterio que Pedidos:
- * ≥ 1100 px, panel en línea; por debajo, «Filtros · n» abre la hoja.
+ * ≥ 1100 px, panel en línea; por debajo, «Filtros» (con la insignia del número de activos) abre la hoja.
  */
 .inv-area { container: inv-area / inline-size; }
 .inv-area .inv-panel { display: none; }

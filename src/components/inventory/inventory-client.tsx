@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, SlidersHorizontal, Upload } from "lucide-react";
+import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip, type TonoChip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -24,6 +24,7 @@ import { ConfirmarDescartarDialog } from "@/components/inventory/confirmar-desca
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
 import { BarraInventario } from "@/components/inventory/barra-inventario";
+import { BotonFiltros } from "@/components/lista/boton-filtros";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
@@ -677,10 +678,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               )}
               filtros={(
                 <>
-                  <button type="button" onClick={() => setHojaAbierta(true)} aria-haspopup="dialog" className="inv-filtros-hoja inv-pildora">
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden />
-                    {nFiltros > 0 ? `Filtros · ${nFiltros}` : "Filtros"}
-                  </button>
+                  <BotonFiltros activos={nFiltros} abierto={hojaAbierta} onClick={() => setHojaAbierta(true)} aria-haspopup="dialog"
+                    className="inv-filtros-hoja text-[13px]" />
                   <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros" className="inv-alternar inv-pildora">
                     {panelVisible ? <PanelLeftClose className="h-4 w-4" aria-hidden /> : <PanelLeftOpen className="h-4 w-4" aria-hidden />}
                     {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}

@@ -673,7 +673,7 @@ async function recorridoBarraYFilaPedidos(page) {
       await page.locator(".barra-pedidos").waitFor({ timeout: 20000 });
       await page.waitForTimeout(300);
       const caja = await page.locator(".barra-pedidos").evaluate((el) => el.clientWidth);
-      const filtros = page.getByRole("button", { name: /^Filtros \(\d+\)$/ });
+      const filtros = page.getByRole("button", { name: /^Filtros(, \d+ activos)?$/ });
       const compacta = (await filtros.count()) === 1;
       ok(`UI: a ${ancho} px de ventana (contenido ${caja} px) la barra es ${esperaCompacta ? "compacta" : "de una fila"}`,
         compacta === esperaCompacta && compacta === (caja < 1100), `compacta=${compacta}`);
@@ -684,20 +684,23 @@ async function recorridoBarraYFilaPedidos(page) {
         const r = await page.evaluate(() => {
           const caja = document.querySelector(".barra-pedidos");
           const buscador = caja.querySelector('input[type="search"]').parentElement.getBoundingClientRect();
-          const boton = [...caja.querySelectorAll("button")].find((b) => /^Filtros \(/.test(b.textContent.trim())).getBoundingClientRect();
+          const boton = [...caja.querySelectorAll("button")].find((b) => /^Filtros/.test(b.getAttribute("aria-label") ?? "")).getBoundingClientRect();
           return { hueco: boton.left - buscador.right, derecha: caja.getBoundingClientRect().right - boton.right, ancho: buscador.width };
         });
-        ok("UI: «Filtros (n)» queda a 12 px del buscador y al borde derecho", Math.abs(r.hueco - 12) <= 1.5 && r.derecha <= 1.5, JSON.stringify(r));
+        ok("UI: «Filtros» queda a 12 px del buscador y al borde derecho", Math.abs(r.hueco - 12) <= 1.5 && r.derecha <= 1.5, JSON.stringify(r));
         await filtros.click();
         const panel = page.getByRole("dialog", { name: "Filtros" });
         await panel.waitFor();
         await panel.getByLabel("Filtrar por estado").selectOption("confirmado");
         await page.keyboard.press("Escape");
         ok("UI: Escape cierra los filtros y devuelve el foco al botón", await filtros.evaluate((el) => el === document.activeElement));
-        ok("UI: con un filtro activo, «Filtros (1)» y aparece «Limpiar»",
-          (await filtros.textContent())?.includes("(1)") && (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) === 1);
+        ok("UI: con un filtro activo, «Filtros, 1 activos» con insignia «1» y aparece «Limpiar»",
+          (await filtros.getAttribute("aria-label")) === "Filtros, 1 activos"
+          && (await filtros.locator("[data-forma]").textContent()) === "1"
+          && (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) === 1);
         await page.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
-        ok("UI: «Limpiar» deja los filtros en cero", (await filtros.textContent())?.includes("(0)"));
+        ok("UI: «Limpiar» deja los filtros en cero (sin insignia)",
+          (await filtros.getAttribute("aria-label")) === "Filtros" && (await filtros.locator("[data-forma]").count()) === 0);
       }
     }
     // Fila R2-b (a 1920 px la caja supera los 640 px).

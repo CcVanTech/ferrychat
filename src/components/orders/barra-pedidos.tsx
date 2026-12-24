@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { BotonFiltros } from "@/components/lista/boton-filtros";
 import { BarraListado, type OpcionFiltro } from "@/components/lista/barra-listado";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { Select } from "@/components/ui/select";
@@ -88,13 +88,10 @@ export function BarraPedidos({
   }, [abierto]);
 
   const botonFiltros = conFiltros ? (
-    <button ref={boton} type="button" aria-haspopup="dialog" aria-expanded={abierto} aria-controls={abierto ? idPanel : undefined}
+    <BotonFiltros ref={boton} activos={nFiltros} abierto={abierto}
+      aria-haspopup="dialog" aria-expanded={abierto} aria-controls={abierto ? idPanel : undefined}
       onClick={() => setAbierto((v) => !v)}
-      className={cn("bp-solo-estrecha h-[38px] shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 text-[13.5px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11",
-        abierto || nFiltros > 0 ? "border-primary bg-brand-tint text-brand-ink" : "border-input bg-background text-foreground hover:bg-accent")}>
-      <SlidersHorizontal className="h-4 w-4" aria-hidden />
-      Filtros ({nFiltros})
-    </button>
+      className="bp-solo-estrecha" />
   ) : undefined;
 
   return (

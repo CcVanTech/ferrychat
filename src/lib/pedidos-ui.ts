@@ -103,7 +103,7 @@ export const filtrosPorDefecto = (): FiltrosPedidos => ({
 const mismoConjunto = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x) => b.includes(x));
 
-/** Cuántos filtros difieren del valor por defecto (el número de «Filtros · N»). */
+/** Cuántos filtros difieren del valor por defecto (la insignia del botón «Filtros»). */
 export function filtrosActivos(f: FiltrosPedidos): number {
   return (mismoConjunto(f.estados, FILTROS_DEFECTO.estados) ? 0 : 1)
     + (f.tipo !== FILTROS_DEFECTO.tipo ? 1 : 0)
