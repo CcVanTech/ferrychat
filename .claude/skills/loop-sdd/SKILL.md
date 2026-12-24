@@ -1,13 +1,7 @@
 ---
 name: loop-sdd
-description: >
-  Ejecuta un OBJETIVO de punta a punta en modo loop autónomo adaptado al Spec-Driven
-  Development de este proyecto. Úsalo cuando el dueño dé una META o resultado esperado en
-  lugar de instrucciones paso a paso ("logra que…", "quiero que el sistema…", "implementa
-  la feature X y déjala funcionando"), o diga explícitamente /loop-sdd. El agente recorre
-  Discover → Plan → Execute → Verify → Iterate, se autocorrige con sus herramientas, y
-  vuelve al dueño SOLO cuando el objetivo está verificado en vivo o hay un bloqueo real. No
-  para a pedir permiso por cada paso reversible ni delega la prueba.
+description: Ejecuta un OBJETIVO de punta a punta en loop autónomo con Spec-Driven Development (Discover → Plan → Execute → Verify → Iterate), autocorrigiéndose y volviendo al dueño solo al verificar en vivo o ante bloqueo real. Úsalo cuando el dueño dé una META («logra que…», «quiero que el sistema…», «implementa X y déjala funcionando») o /loop-sdd.
+
 ---
 
 # Loop SDD — ejecutar objetivos, no prompts

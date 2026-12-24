@@ -1,0 +1,21 @@
+# Pruebas: Vitest y E2E con mocks
+
+> Referencia de AGENTS.md. Léela antes de escribir o correr pruebas, arneses E2E o depurar un fallo de verificación; conserva el detalle de opciones, aislamiento y capturas.
+
+## Comandos de pruebas
+
+| Comando | Qué hace |
+|---|---|
+| `pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm build` | Los cuatro gates del CI, **una vez al terminar** (no tras cada ajuste). Mientras programas: `pnpm typecheck` y `pnpm test:cambios [base]`. `pnpm lint` usa caché en `node_modules/.cache/eslint/`; `pnpm test` es `vitest run` (`pnpm test:watch` para iterar). `pnpm build` en local solo si el CI no lo corre para la rama o si tocas configuración, dependencias, rutas o el build |
+| `pnpm test:cambios [base]` | `vitest run --changed`: solo las pruebas afectadas por lo cambiado (sin commit y desde la base, p. ej. `pnpm test:cambios main` o `feat`) |
+| `pnpm e2e <nombre> [args…]` | Corre `scripts/e2e-<nombre>.mjs` con `node --env-file=.env` contra la app viva con mocks (`pnpm e2e selftest` es el arnés general). Alias de nombres cortos: `fijar`, `no-se-pierda`. `--sin-ui` equivale a `E2E_SIN_UI=1` (omite el smoke de UI, p. ej. en `pedidos`). Desconocido → sugerencias y salida 2. La sesión se guarda por (URL base + correo) en `os.tmpdir()` con permisos 600 vía `scripts/aux-sesion.mjs`, se valida con `get-session` antes de reutilizarla y un 429 falla al momento sin dormir |
+| `pnpm e2e <nombre> <nombre>… [--paralelo=N]` · `pnpm e2e --fallidos` | Varios guiones a la vez (`--paralelo=1` por defecto; solo acelera guiones independientes: sin `--aislado` estos nueve no, porque seis comparten ajustes y se turnan); con `N>1` cada uno escribe su log y cierra con tabla ✓/✗ y duración. Los del grupo `whatsapp` (`pedidos`, `envios`, `entrega`, `cobro`, `seguimiento-cobro`, `url-bandeja`) se turnan aunque haya paralelismo. `--fallidos` relanza solo los que fallaron la última vez contra la base de `.env` |
+| `pnpm e2e … --aislado --paralelo=N` | Máximo 3 trabajadores; cada uno levanta su `next dev` en un puerto libre, con su `distDir` (`.next-e2e-*`), su `MEDIA_DIR` y su base `ferry_e2e_w_*` clonada de una plantilla migrada (`CREATE DATABASE … TEMPLATE`, solo en localhost/127.0.0.1). Con bases propias desaparecen los turnos del grupo `whatsapp`; al salir, con error o con Ctrl+C se matan las apps y se borran solo las bases y directorios de esa corrida |
+| `pnpm e2e … --ver` · capturas de fallo | `--ver` solo con `--paralelo=1`: Chromium con ventana y `slowMo` (`headless:false`, `E2E_SLOWMO_MS`, por defecto 120 ms) en el ayudante común `scripts/aux-navegador.mjs` que usan los nueve guiones. Si un guion falla, se guarda una captura de cada página abierta en una carpeta temporal (`os.tmpdir()`) y su ruta sale en la tabla final; nada se escribe en el repositorio |
+| `pnpm e2e --list` · `pnpm e2e --all [--yes] [--excluir=a,b]` | Lista los e2e y alias · corre todos en serie sin parar al primer fallo y cierra con tabla ✓/✗ (sale 1 si alguno falló). Crean datos de prueba en la base de `.env`: piden confirmación interactiva salvo `--yes`; sin TTY y sin `--yes` abortan |
+| `pnpm test:pedidos:postgres --suite=orders\|movimientos\|import\|all` | Pruebas de 080 contra un Postgres aislado con migraciones. No usa `DATABASE_URL`: pasa `--db=<url>` o `ORDERS_TEST_DATABASE_URL`; `--list` enumera las suites |
+
+- E2E `--aislado`: Turbopack, `--max-old-space-size=1536` y tope de RSS 3 GB (reinicia la app entre guiones); topes de 5 min por guion y 90 s de arranque (`E2E_TIMEOUT_GUION_MS`, `E2E_TIMEOUT_APP_MS`, `E2E_APP_RSS_MB`, `E2E_APP_HEAP_MB`). Una sola corrida E2E a la vez entre worktrees (bloqueo en `os.tmpdir()`, `E2E_BLOQUEO_ESPERA_MS`; `--sin-espera` falla al momento); con memoria libre < 4 GB o carga alta baja a `--paralelo=1` y el pico de RSS por trabajador sale en la tabla.
+- `pnpm test` limita a `maxWorkers` 4 en local (`VITEST_MAX_WORKERS` para cambiarlo); en CI no hay límite.
+
+- Mientras programas: `pnpm typecheck` y las pruebas de lo tocado (`pnpm test:cambios [base]`). Al terminar: una vez typecheck, lint y pruebas completas (ver «Verificación proporcional» en `AGENTS.md` o en `~/.config/opencode-profiles/Basic/AGENTS.md` si trabajas con OpenCode).

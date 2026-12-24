@@ -1,6 +1,7 @@
 ---
 name: whatsapp-meta-app-review
-description: Prepare, debug, and resubmit Meta App Review for a WhatsApp SaaS using Embedded Signup, whatsapp_business_management, and whatsapp_business_messaging. Use when drafting permission usage notes, writing screencast scripts, reviewing rejection reasons, building a review-only flow, or turning a partially working WhatsApp SaaS into an approval-ready product.
+description: Prepare, debug and resubmit Meta App Review for a WhatsApp SaaS with Embedded Signup, whatsapp_business_management and whatsapp_business_messaging: permission usage notes, screencast scripts, rejection analysis and review-only flows.
+
 ---
 
 # WhatsApp Meta App Review
