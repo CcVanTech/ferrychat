@@ -144,8 +144,10 @@ describe("119 — Contactos paginados contra Postgres con 450 contactos", () => 
     expect((await GET(req("?page=abc"))).status).toBe(422);
     expect((await GET(req("?priority=urgente"))).status).toBe(422);
 
-    // Contrato v1/MCP: la misma ruta con sesión de llave de lectura (capabilities/alcances)
-    // conserva el modo antiguo exacto, incluido saldoMinor, aunque su rol recortado no tenga pedidos.ver.
+    // Con política aplicada, una credencial v1/MCP (la misma sesión que arma
+    // autenticarLlave) sigue la regla de pedidos.ver: sin permiso no recibe
+    // saldoMinor y conSaldo responde 403 con y sin page. El MCP usa el mismo
+    // handler (contacts.GET) vía /api/v1/contacts, así que hereda la regla.
     const apiKey = {
       organizationId: org1, userId: "u_cp_key", role: "member",
       efectivos: { permitidos: ["contactos.ver"] },
@@ -153,13 +155,39 @@ describe("119 — Contactos paginados contra Postgres con 450 contactos", () => 
     };
     vi.mocked(requireSession).mockResolvedValue(apiKey as never);
     const antiguoApi = await GET(req("?q=Base%20442"));
+    expect(antiguoApi.status).toBe(200);
     const cuerpoApi = await antiguoApi.json();
     expect(Object.keys(cuerpoApi).sort()).toEqual(["contacts", "currency"]);
-    expect(cuerpoApi.contacts.find((c: { id: string }) => c.id === base(442))?.saldoMinor).toBe(4000);
+    expect(JSON.stringify(cuerpoApi)).not.toContain("saldoMinor");
+    const apiPagina = await (await GET(req("?page=1&q=Base%20442"))).json();
+    expect(apiPagina.contacts).toHaveLength(1);
+    expect(JSON.stringify(apiPagina)).not.toContain("saldoMinor");
+    for (const consulta of ["?conSaldo=true", "?conSaldo=true&page=1", "?conSaldo=1&page=1"]) {
+      const negado = await GET(req(consulta));
+      expect(negado.status, consulta).toBe(403);
+      expect((await negado.json()).error.code).toBe("forbidden");
+    }
     const antiguoApiLleno = await (await GET(req(""))).json();
     expect(antiguoApiLleno.contacts).toHaveLength(200);
-    // El MCP usa el mismo handler (contacts.GET) con la misma sesión de llave.
-    expect(JSON.stringify(cuerpoApi)).toContain("saldoMinor");
+    expect(JSON.stringify(antiguoApiLleno)).not.toContain("saldoMinor");
+
+    // Sin política aplicada (efectivos ausente) se conserva exactamente la
+    // respuesta histórica de la API v1/MCP, incluido saldoMinor y conSaldo.
+    const apiKeySinPolitica = {
+      organizationId: org1, userId: "u_cp_key_legacy", role: "member",
+      capabilities: ["read"], alcances: ["read"],
+    };
+    vi.mocked(requireSession).mockResolvedValue(apiKeySinPolitica as never);
+    const antiguoSinPolitica = await GET(req("?q=Base%20442"));
+    expect(antiguoSinPolitica.status).toBe(200);
+    const cuerpoSinPolitica = await antiguoSinPolitica.json();
+    expect(Object.keys(cuerpoSinPolitica).sort()).toEqual(["contacts", "currency"]);
+    expect(cuerpoSinPolitica.contacts.find((c: { id: string }) => c.id === base(442))?.saldoMinor).toBe(4000);
+    const conSaldoSinPolitica = await GET(req("?conSaldo=true&page=1"));
+    expect(conSaldoSinPolitica.status).toBe(200);
+    const cuerpoConSaldoSinPolitica = await conSaldoSinPolitica.json();
+    expect(cuerpoConSaldoSinPolitica.total).toBe(3);
+    expect(cuerpoConSaldoSinPolitica.contacts.find((c: { id: string }) => c.id === base(0)).saldoMinor).toBe(7000);
 
     vi.mocked(requireSession).mockResolvedValue(owner as never);
     const paginaConSaldo = await (await GET(req("?page=1&conSaldo=true"))).json();

@@ -12,7 +12,9 @@ el lead de `updatedAt` más reciente y `id` mayor (hoy el esquema garantiza uno
 por `lead_contact_uq`). Los archivados se filtran en SQL también en el modo
 antiguo (antes se quitaban después del tope de 200). El filtro y el importe de
 saldo requieren `pedidos.ver`: sin permiso el filtro responde 403 y
-`saldoMinor` no viaja. `totalGeneral` sigue la misma regla de archivados que la
+`saldoMinor` (opcional) no viaja. Con política aplicada `pedidos.ver` decide
+igual para sesión, API v1 y MCP (ninguna llave lo obtiene: el catálogo no le
+declara alcance); sin política aplicada se conserva la respuesta histórica. `totalGeneral` sigue la misma regla de archivados que la
 lista (excluye archivados salvo `archived=true`) y no depende de los demás
 filtros.
 
