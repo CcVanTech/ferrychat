@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   CAJON_ANCHO_INICIAL, CAJON_ANCHO_MAX, CAJON_ANCHO_MIN,
-  anchoAlArrastrar, desplazamientoDeCajon, guardarAnchoCajonEn, leerAnchoCajonEn,
-  limitarAnchoCajon, moverCajonConTecla, parsearAnchoGuardado, rangoDeCajon,
+  anchoAlArrastrar, anchoEfectivoDeCajon, anchoEfectivoDeCajonEn, desplazamientoDeCajon,
+  guardarAnchoCajonEn, leerAnchoCajonEn, limitarAnchoCajon, moverCajonConTecla,
+  parsearAnchoGuardado, rangoDeCajon,
 } from "@/lib/cajon-ancho";
 
 function memoria() {
@@ -46,6 +47,28 @@ describe("119 — límites del cajón ajustable", () => {
     };
     expect(leerAnchoCajonEn(roto)).toBe(480);
     expect(() => guardarAnchoCajonEn(roto, 500)).not.toThrow();
+  });
+
+  it("el recorte por ventana es solo efectivo: no pisa el 700 guardado y se restaura a 1440", () => {
+    const a = memoria();
+    guardarAnchoCajonEn(a, 700);
+    expect(anchoEfectivoDeCajonEn(a, 900)).toBe(400);
+    expect(leerAnchoCajonEn(a)).toBe(700);
+    expect(a.datos.get("ferrychat.cajon.ancho")).toBe("700");
+    expect(anchoEfectivoDeCajonEn(a, 1440)).toBe(700);
+    // Sin valor guardado, 447 no escribe nada; a 1440 abre a 480.
+    const vacio = memoria();
+    expect(anchoEfectivoDeCajonEn(vacio, 447)).toBe(400);
+    expect(vacio.datos.size).toBe(0);
+    expect(anchoEfectivoDeCajonEn(vacio, 1440)).toBe(CAJON_ANCHO_INICIAL);
+    // Inválido se ignora sin reescribir; fuera de 400–760 se limita al leer.
+    expect(anchoEfectivoDeCajon("abc", 1440)).toBe(480);
+    const raro = memoria();
+    raro.datos.set("ferrychat.cajon.ancho", "abc");
+    expect(anchoEfectivoDeCajonEn(raro, 1440)).toBe(480);
+    expect(raro.datos.get("ferrychat.cajon.ancho")).toBe("abc");
+    expect(anchoEfectivoDeCajon("900", 1440)).toBe(760);
+    expect(anchoEfectivoDeCajon("300", 1440)).toBe(400);
   });
 
   it("arrastre y teclado respetan los límites y los extremos", () => {

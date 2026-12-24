@@ -762,9 +762,11 @@ function SegundaLineaTabla({ c }: { c: ContactoDirectorio }) {
       <span className="solo-replegado repliegue-etapa shrink-0">
         {c.stageName ? <Badge variant="outline">{c.stageName}</Badge> : <span className="text-text-3">—</span>}
       </span>
-      <span className="solo-replegado repliegue-prioridad shrink-0">
-        {c.priority ? <PriorityBadge value={c.priority} /> : <span className="text-text-3">—</span>}
-      </span>
+      {c.priority && (
+        <span className="solo-replegado repliegue-prioridad shrink-0">
+          <PriorityBadge value={c.priority} />
+        </span>
+      )}
     </>
   );
   if (partes.length === 0) {

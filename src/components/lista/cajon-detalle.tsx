@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 import { hashDeDetalle, leerParametroHash } from "@/lib/listado";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
-  CAJON_ANCHO_INICIAL, anchoAlArrastrar, guardarAnchoCajonEn, leerAnchoCajonEn,
-  limitarAnchoCajon, moverCajonConTecla, rangoDeCajon,
+  CAJON_ANCHO_INICIAL, anchoAlArrastrar, anchoEfectivoDeCajon, anchoEfectivoDeCajonEn,
+  guardarAnchoCajonEn, limitarAnchoCajon, moverCajonConTecla, rangoDeCajon,
 } from "@/lib/cajon-ancho";
 
 function almacenLocal(): Pick<Storage, "getItem" | "setItem"> | null {
@@ -127,9 +127,10 @@ export function CajonDetalle({
       const limites = rangoDeCajon(ventana);
       setRango(limites);
       const almacen = almacenLocal();
-      const guardado = almacen ? leerAnchoCajonEn(almacen) : CAJON_ANCHO_INICIAL;
-      const efectivo = limitarAnchoCajon(guardado, ventana);
-      if (almacen && efectivo !== guardado) guardarAnchoCajonEn(almacen, efectivo);
+      // El recorte por ventana es solo EFECTIVO: nunca pisa la preferencia guardada.
+      const efectivo = almacen
+        ? anchoEfectivoDeCajonEn(almacen, ventana)
+        : anchoEfectivoDeCajon(null, ventana);
       if (!arrastre.current) {
         anchoRef.current = efectivo;
         setAncho(efectivo);
