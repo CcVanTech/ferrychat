@@ -7,6 +7,7 @@ import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abi
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
+import { MENSAJE_MOTIVO_AUTORIZACION, motivoAutorizacionValido, normalizarMotivoAutorizacion } from "@/lib/motivo-autorizacion";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { useZonaNegocio } from "@/components/zona-negocio";
@@ -668,7 +669,7 @@ export function PanelPedidosDetalle({
         return;
       }
       if (code === "motivo_autorizacion_requerido") {
-        setErrorMotivo(message ?? "Escribe un motivo breve para autorizar la venta.");
+        setErrorMotivo(message ?? MENSAJE_MOTIVO_AUTORIZACION);
         requestAnimationFrame(() => document.getElementById(`ped-motivo-${id}`)?.focus());
         return;
       }
@@ -685,9 +686,9 @@ export function PanelPedidosDetalle({
   async function ejecutarConfirmacionPromo(motivo?: string) {
     if (enVuelo.current) return;
     if (requiereAutorizacionPreview && puedeAutorizarPreview) {
-      const limpio = (motivo ?? "").trim();
-      if (limpio.length < 3) {
-        setErrorMotivo("Escribe un motivo breve (3 a 200 caracteres) para autorizar la venta.");
+      const limpio = normalizarMotivoAutorizacion(motivo);
+      if (!motivoAutorizacionValido(limpio)) {
+        setErrorMotivo(MENSAJE_MOTIVO_AUTORIZACION);
         requestAnimationFrame(() => document.getElementById(motivoId)?.focus());
         return;
       }

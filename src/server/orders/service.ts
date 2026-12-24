@@ -25,10 +25,14 @@ import { bloquearConfiguracionFiscal, contextoFiscalDelNegocio, tokenRevisionFis
 import {
   familiasDeLaOrganizacion, liberarCanjeActivo, previewDtoDeCotizacion, previewInvalida,
   registrarCanje, requiereAutorizacionLegacy,
-  evaluarPoliticaDelPedido, previewDtoDePolitica, registrarGanadoresPolitica, usaPolitica117,
+  bloquearPromocionesAutomaticas, evaluarPoliticaDelPedido, previewDtoDePolitica,
+  registrarGanadoresPolitica, usaPolitica117,
 } from "@/server/orders/promo";
 import { revocarAutorizacionPrecioPorCambio, tieneAutorizacionPrecioVigente } from "@/server/orders/autorizacion-precio";
 import { registrarAuditoria } from "@/server/permisos/auditoria";
+import {
+  MENSAJE_MOTIVO_AUTORIZACION, motivoAutorizacionValido, normalizarMotivoAutorizacion,
+} from "@/lib/motivo-autorizacion";
 import type { PromoPreviewDto as PromoPreview } from "@/lib/promos";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
@@ -134,10 +138,21 @@ export async function confirmOrder(input: {
         ok: false, reason: "promo_invalida", promo: previewInvalida(codigoAplicado, "no_existe"),
       });
     }
-    const politicaCtx = usaPolitica
-      ? await evaluarPoliticaDelPedido(tx, input.organizationId, order, ahora, true)
-      : null;
+    // Mismo orden de bloqueos que cancelar/volver a borrador: pedido → familias →
+    // promo (cupón y automáticas) → fiscal → artículos (por id). Las promociones
+    // se bloquean antes de evaluar y los artículos antes de leer precio/IVA/costo:
+    // así el cálculo, la validación del token y el snapshot usan los mismos datos
+    // vigentes aunque otro proceso cambie precio o IVA al mismo tiempo.
+    if (usaPolitica) await bloquearPromocionesAutomaticas(tx, input.organizationId);
     await bloquearConfiguracionFiscal(tx, input.organizationId);
+    const articulosBloqueados = await tx.select().from(schema.inventoryItem).where(scoped(
+      schema.inventoryItem.organizationId, input.organizationId,
+      inArray(schema.inventoryItem.id, [...new Set(ordered.map((line) => line.inventoryItemId))]),
+    )).orderBy(ordenDeArticulos()).for("update");
+    const articuloPorId = new Map(articulosBloqueados.map((item) => [item.id, item]));
+    const politicaCtx = usaPolitica
+      ? await evaluarPoliticaDelPedido(tx, input.organizationId, order, ahora, false)
+      : null;
 
     // Ciclo: cuántas veces se confirmó antes de volver a borrador o reabrir.
     const [{ n: ciclo = 0 } = {}] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orderStatusEvent).where(scoped(
@@ -159,8 +174,9 @@ export async function confirmOrder(input: {
           and(eq(schema.inventoryItem.id, line.inventoryItemId), eq(schema.inventoryItem.active, true),
             sql`${schema.inventoryItem.stock} >= ${line.quantity}`)
         )).returning();
-      const item = changed[0];
-      if (!item) {
+      const actualizado = changed[0];
+      const item = articuloPorId.get(line.inventoryItemId);
+      if (!actualizado || !item) {
         const [actual] = await tx.select({
           sku: schema.inventoryItem.sku, name: schema.inventoryItem.name,
           stock: schema.inventoryItem.stock, active: schema.inventoryItem.active,
@@ -176,6 +192,8 @@ export async function confirmOrder(input: {
           },
         });
       }
+      // El artículo bloqueado es la única fuente de precio/IVA/costo/familia para
+      // la cotización y el snapshot; el UPDATE solo descuenta existencia.
       itemsPorLinea.set(line.id, { item, line });
       lineasCotizacion.push({
         lineId: line.id, inventoryItemId: item.id, quantity: line.quantity,
@@ -185,7 +203,7 @@ export async function confirmOrder(input: {
       await tx.insert(schema.inventoryMovement).values({
         id: newId("inventoryMovement"), organizationId: input.organizationId,
         inventoryItemId: item.id, orderId: order.id, kind: "confirmacion",
-        quantityDelta: -line.quantity, stockAfter: item.stock, reason: `Pedido ${order.id}`,
+        quantityDelta: -line.quantity, stockAfter: actualizado.stock, reason: `Pedido ${order.id}`,
         idempotencyKey: claveDeCiclo(`order:${order.id}:confirm:${item.id}`, ciclo), actorUserId: input.actorUserId,
         createdAt: sql`clock_timestamp()`,
       });
@@ -205,11 +223,11 @@ export async function confirmOrder(input: {
           promo: previewPoliticaConfirmada ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
         });
       }
-      const motivo = (input.motivoAutorizacion ?? "").trim();
-      if (motivo.length < 3 || motivo.length > 200) {
+      const motivo = normalizarMotivoAutorizacion(input.motivoAutorizacion);
+      if (!motivoAutorizacionValido(motivo)) {
         throw new OrderAbort({
           ok: false, reason: "motivo_autorizacion_requerido",
-          message: "Escribe un motivo breve (3 a 200 caracteres) para autorizar la venta con descuento bajo costo.",
+          message: MENSAJE_MOTIVO_AUTORIZACION,
         });
       }
       motivoAutorizado = motivo;
@@ -775,6 +793,12 @@ async function reponerStockDePedido(tx: Transaccion, input: AccionSobrePedido, d
     eq(schema.orderStatusEvent.orderId, orderId), eq(schema.orderStatusEvent.toStatus, destino),
     aBorrador ? eq(schema.orderStatusEvent.fromStatus, "confirmado") : undefined,
   ));
+  // Bloqueo común por id (collate C) con confirmar: evita interbloqueos entre
+  // confirmación y cancelación/volver a borrador con los mismos artículos.
+  await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
+    schema.inventoryItem.organizationId, organizationId,
+    inArray(schema.inventoryItem.id, [...new Set(lineas.map((l) => l.inventoryItemId))]),
+  )).orderBy(ordenDeArticulos()).for("update");
   for (const linea of lineas.sort(porArticulo)) {
     const articulo = scoped(
       schema.inventoryItem.organizationId, organizationId, eq(schema.inventoryItem.id, linea.inventoryItemId),
@@ -845,6 +869,7 @@ export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch; actorUserId?: string | null;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
   const { name, sku, description, priceMinor, costMinor, taxRateBps, minimumStock, active, categoryId, familyId, icon, imageFit, imageBg } = input.patch;
+  // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const cambios = {
     ...(name !== undefined && { name }),
@@ -872,6 +897,8 @@ export async function updateInventoryItem(input: {
         await bloquearFamilias(tx, input.organizationId);
         await validarAsignacionFamilia(tx, input.organizationId, familyId);
       }
+      // La importación CSV compara el SKU sin mayúsculas ni espacios repetidos (`claveSku`): se
+      // rechaza lo que ahí chocaría con otro artículo, no solo la igualdad exacta del índice.
       if (sku !== undefined) {
         const [choque] = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
           schema.inventoryItem.organizationId, input.organizationId,
@@ -898,6 +925,7 @@ export async function updateInventoryItem(input: {
   } catch (error) {
     if (error instanceof SkuDuplicadoError) throw error;
     const code = (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
+    // El índice único es la defensa final ante una carrera.
     if (code === "23505") throw new SkuDuplicadoError();
     throw error;
   }
@@ -908,6 +936,13 @@ export type BorrarArticuloResultado =
   | { status: "tiene_historial" }
   | { status: "deleted" };
 
+/**
+ * Borra un artículo sin historial. Con movimientos o líneas de pedido no borra
+ * nada: devuelve `tiene_historial` y quien llama ofrece desactivarlo. El
+ * artículo se bloquea mientras se decide, para que un pedido que lo tome a la
+ * vez no deje una FK colgando; si aun así la base lo rechaza (23503), también
+ * es `tiene_historial`.
+ */
 export async function deleteInventoryItem(input: {
   organizationId: string; itemId: string;
 }): Promise<BorrarArticuloResultado> {

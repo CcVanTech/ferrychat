@@ -24,6 +24,7 @@ vi.mock("@/lib/auth/session", () => {
   return { UnauthorizedError, requireSession: async () => m.sesion, sesionDeCabeceras: async () => m.sesion };
 });
 import { POST as autorizarRuta } from "@/app/api/inventory/[id]/price-authorization/route";
+import { POST as confirmarRuta } from "@/app/api/orders/[id]/confirm/route";
 import { GET as listarInventario } from "@/app/api/inventory/route";
 
 const { db, organizacion, contacto, usuario } = usarPostgresDePedidos();
@@ -64,6 +65,9 @@ describe("117 — autorización de precio normal bajo costo", () => {
     expect((await autorizarRuta(req(id, { motivo: "x", referencia: ref(id, 8000, 9000) }), params(id))).status).toBe(403);
     m.sesion = { organizationId: org, userId: actor, role: "owner", efectivos: null };
     expect((await autorizarRuta(req(id, { motivo: "", referencia: ref(id, 8000, 9000) }), params(id))).status).toBe(422);
+    expect((await autorizarRuta(req(id, { motivo: "ab", referencia: ref(id, 8000, 9000) }), params(id))).status).toBe(422);
+    expect(await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: " ab ", reference: ref(id, 8000, 9000) }))
+      .toMatchObject({ ok: false, reason: "motivo_invalido" });
     const ruta = await autorizarRuta(req(id, { motivo: "Reintento ruta", referencia: ref(id, 8000, 9000) }), params(id));
     expect(ruta.status).toBe(200);
     const cuerpo = await ruta.json();
@@ -125,6 +129,14 @@ describe("117 — autorización de precio normal bajo costo", () => {
     const orderId = (await createDraftOrder({ organizationId: org, contactId: contact, currency: "MXN", lines: [{ inventoryItemId: id, quantity: 1 }] }))!.id;
     const fallo = await confirmOrder({ organizationId: org, orderId, actorUserId: actor });
     expect(fallo).toMatchObject({ ok: false, reason: "precio_requiere_autorizacion" });
+    const rutaFallo = await confirmarRuta(new Request(`http://localhost/api/orders/${orderId}/confirm`, {
+      method: "POST",
+    }), { params: Promise.resolve({ id: orderId }) });
+    expect(rutaFallo.status).toBe(409);
+    const cuerpoFallo = await rutaFallo.json() as { error: { code: string; message: string } };
+    expect(cuerpoFallo.error.code).toBe("precio_requiere_autorizacion");
+    expect(cuerpoFallo.error.message).toMatch(/autorizacion|autorización/i);
+    expect(cuerpoFallo.error.message).not.toMatch(/costo|margen|9000|8000|l[ií]nea|importe/i);
     const [orden] = await db().select().from(schema.customerOrder).where(eq(schema.customerOrder.id, orderId));
     expect(orden?.status).toBe("borrador");
     expect(await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, orderId))).toHaveLength(0);

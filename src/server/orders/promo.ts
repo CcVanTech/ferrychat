@@ -305,6 +305,15 @@ export function tokenDePoliticaPura(resultado: ResultadoPolitica, lineas: readon
   return tokenDeHuella(JSON.stringify(material));
 }
 
+/** Bloquea las automáticas en orden estable antes de tocar artículos (evita deadlock con confirmar/reponer). */
+export async function bloquearPromocionesAutomaticas(
+  db: Lector, organizationId: string,
+): Promise<void> {
+  await db.select({ id: schema.promoCode.id }).from(schema.promoCode)
+    .where(scoped(schema.promoCode.organizationId, organizationId, eq(schema.promoCode.origin, "automatica")))
+    .orderBy(schema.promoCode.id).for("update");
+}
+
 /** Evalúa la política 117 sobre el pedido con precio/IVA/familia/categoría/costo actuales. */
 export async function evaluarPoliticaDelPedido(
   db: Lector,
@@ -315,11 +324,7 @@ export async function evaluarPoliticaDelPedido(
 ): Promise<ContextoPoliticaPedido> {
   const code = order.promoCode ? normalizarCodigo(order.promoCode) : null;
   const coupon = code ? await promoParaCotizarPorCodigo(db, organizationId, code, bloquear) : null;
-  if (bloquear) {
-    await db.select({ id: schema.promoCode.id }).from(schema.promoCode)
-      .where(scoped(schema.promoCode.organizationId, organizationId, eq(schema.promoCode.origin, "automatica")))
-      .orderBy(schema.promoCode.id).for("update");
-  }
+  if (bloquear) await bloquearPromocionesAutomaticas(db, organizationId);
   const automaticas = await promocionesAutomaticasParaPolitica(db, organizationId);
   const [lineasFuente, familias] = await Promise.all([
     lineasDePedidoParaPromo(db, organizationId, order.id) as Promise<LineaPedidoCompleta[]>,

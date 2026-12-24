@@ -4,6 +4,7 @@ import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
 import { puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
 import { confirmOrder } from "@/server/orders/service";
+import { MOTIVO_AUTORIZACION_MAX, MOTIVO_AUTORIZACION_MIN, MENSAJE_MOTIVO_AUTORIZACION } from "@/lib/motivo-autorizacion";
 
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ const confirmarSchema = z.strictObject({
   promoToken: z.string().min(1).max(200).optional(),
   fiscalToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
   /** 117 — motivo corto obligatorio si la venta con descuento queda bajo costo. */
-  motivoAutorizacion: z.string().trim().min(1).max(200).optional(),
+  motivoAutorizacion: z.string().trim().min(MOTIVO_AUTORIZACION_MIN, MENSAJE_MOTIVO_AUTORIZACION).max(MOTIVO_AUTORIZACION_MAX).optional(),
 });
 
 export const POST = withAuth(async (session, request: Request, context: Context) => {
@@ -50,7 +51,8 @@ export const POST = withAuth(async (session, request: Request, context: Context)
       return apiError(422, result.reason, result.message);
     }
     if (result.reason === "precio_requiere_autorizacion") {
-      return apiError(409, result.reason, "Este pedido necesita autorización antes de confirmarse.");
+      return apiError(409, result.reason,
+        "El pedido sigue en borrador: necesita una autorización de precio vigente en Inventario. Pide a una persona autorizada que revise el artículo y vuelva a intentar.");
     }
     if (result.reason === "promo_invalida" || result.reason === "promo_requiere_revision" || result.reason === "promo_requiere_autorizacion") {
       return apiError(
@@ -58,7 +60,7 @@ export const POST = withAuth(async (session, request: Request, context: Context)
         result.reason === "promo_requiere_revision"
           ? "El descuento cambió o falta revisar la vista previa. Revísala y confirma de nuevo."
           : result.reason === "promo_requiere_autorizacion"
-            ? "Este pedido necesita que una persona autorizada lo confirme."
+            ? "El pedido sigue en borrador: necesita que una persona autorizada lo confirme con un motivo."
             : "El código ya no es válido para este pedido. Corrígelo o quítalo antes de confirmar.",
         {
           promo: result.promo,

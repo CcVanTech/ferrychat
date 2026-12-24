@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Chip } from "@/components/ui/chip";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { AyudaCampo } from "@/components/inventory/ayuda-campo";
+import { MENSAJE_MOTIVO_AUTORIZACION, motivoAutorizacionValido, normalizarMotivoAutorizacion } from "@/lib/motivo-autorizacion";
+import { formatearFecha } from "@/lib/fechas";
 
 /**
  * 117 — Autorización de precio normal bajo costo.
@@ -42,9 +44,9 @@ export function AutorizacionPrecio({
   async function autorizar(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (enviando || !estado) return;
-    const limpio = motivo.trim();
-    if (!limpio) {
-      setError("Escribe un motivo breve.");
+    const limpio = normalizarMotivoAutorizacion(motivo);
+    if (!motivoAutorizacionValido(limpio)) {
+      setError(MENSAJE_MOTIVO_AUTORIZACION);
       return;
     }
     setEnviando(true);
@@ -113,7 +115,7 @@ export function AutorizacionPrecio({
           )}
           {puedeVerCostos && estado.autorizadaEn && (
             <p className="text-text-3">
-              Registrada el {new Date(estado.autorizadaEn).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" })}
+              Registrada el {formatearFecha(estado.autorizadaEn)}
             </p>
           )}
         </div>

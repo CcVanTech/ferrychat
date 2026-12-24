@@ -4,6 +4,7 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { registrarAuditoria } from "@/server/permisos/auditoria";
 import { tokenDeHuella } from "@/server/orders/promo";
+import { motivoAutorizacionValido, normalizarMotivoAutorizacion } from "@/lib/motivo-autorizacion";
 
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Lector = ReturnType<typeof getDb> | Transaccion;
@@ -92,8 +93,8 @@ export async function autorizarPrecioBajoCosto(input: {
   organizationId: string; itemId: string; actorUserId: string;
   reason: string; reference: string;
 }): Promise<ResultadoAutorizarPrecio> {
-  const reason = input.reason.trim();
-  if (!reason || reason.length > 200) return { ok: false, reason: "motivo_invalido" };
+  const reason = normalizarMotivoAutorizacion(input.reason);
+  if (!motivoAutorizacionValido(reason)) return { ok: false, reason: "motivo_invalido" };
   return getDb().transaction(async (tx): Promise<ResultadoAutorizarPrecio> => {
     const [item] = await tx.select({
       id: schema.inventoryItem.id, priceMinor: schema.inventoryItem.priceMinor,

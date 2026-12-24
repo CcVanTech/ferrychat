@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import postgres from "postgres";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -444,6 +445,87 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     expect(await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, org))).toHaveLength(1);
     const [it] = await db().select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, c));
     expect(it?.stock).toBe(19);
+  });
+});
+
+describe("117 — concurrencia de precio/IVA con la confirmación", () => {
+  it("dos conexiones: cambio concurrente de precio e IVA se rechaza por token sin efectos parciales; la nueva vista confirma con totales íntegros", async () => {
+    const c = await item("RACE-IVA", 10000, null);
+    await automatica({ code: "AUTO-RACE", percentBps: 2000, itemId: c });
+    const orderId = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: c, quantity: 1 }],
+    }))!.id;
+    const prev = await previewDeBorrador(db(), org, { id: orderId, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!prev || prev.status !== "valida") throw new Error("Preview esperada");
+    expect(prev).toMatchObject({ subtotalMinor: 10000, discountMinor: 2000, taxMinor: 1280, totalMinor: 9280 });
+
+    const url = process.env.ORDERS_TEST_DATABASE_URL!;
+    const cambiador = postgres(url, { max: 1, connection: { TimeZone: "UTC" } });
+    const observador = postgres(url, { max: 1 });
+    try {
+      let confirmacion: ReturnType<typeof confirmOrder> | undefined;
+      let bloqueado = false;
+      await cambiador.begin(async (tx) => {
+        const cambiadas = await tx`update inventory_item set price_minor = 12000, tax_rate_bps = 800 where id = ${c} returning id`;
+        expect(cambiadas).toHaveLength(1);
+        confirmacion = confirmOrder({
+          organizationId: org, orderId, actorUserId: actor, promoToken: prev.previewToken,
+        });
+        for (let intento = 0; intento < 200 && !bloqueado; intento++) {
+          const [fila] = await observador`
+            select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock' and pid <> pg_backend_pid()`;
+          bloqueado = (fila?.n ?? 0) > 0;
+          if (!bloqueado) await new Promise((r) => setTimeout(r, 25));
+        }
+      });
+      const r = await confirmacion!;
+      expect(bloqueado).toBe(true);
+      expect(r).toMatchObject({ ok: false, reason: "promo_requiere_revision" });
+      const [orden] = await db().select().from(schema.customerOrder).where(eq(schema.customerOrder.id, orderId));
+      expect(orden).toMatchObject({ status: "borrador", subtotalMinor: 0, discountMinor: 0, taxMinor: 0, totalMinor: 0 });
+      expect(await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, orderId))).toHaveLength(0);
+      expect(await db().select().from(schema.promoAward).where(eq(schema.promoAward.orderId, orderId))).toHaveLength(0);
+      const [articulo] = await db().select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, c));
+      expect(articulo).toMatchObject({ stock: 20, priceMinor: 12000, taxRateBps: 800 });
+
+      const prev2 = await previewDeBorrador(db(), org, { id: orderId, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+      expect(prev2).toMatchObject({ status: "valida", subtotalMinor: 12000, discountMinor: 2400, taxMinor: 768, totalMinor: 10368 });
+      if (!prev2 || prev2.status !== "valida") return;
+      expect(await confirmOrder({
+        organizationId: org, orderId, actorUserId: actor, promoToken: prev2.previewToken,
+      })).toMatchObject({ ok: true, changed: true });
+      const [final] = await db().select().from(schema.customerOrder).where(eq(schema.customerOrder.id, orderId));
+      expect(final).toMatchObject({ status: "confirmado", subtotalMinor: 12000, discountMinor: 2400, taxMinor: 768, totalMinor: 10368 });
+      const lineas = await db().select().from(schema.customerOrderLine).where(eq(schema.customerOrderLine.orderId, orderId));
+      expect(lineas).toHaveLength(1);
+      for (const l of lineas) {
+        expect(l.unitPriceMinor * l.quantity).toBe(l.lineSubtotalMinor);
+      }
+      const netos = lineas.reduce((s, l) => s + (l.lineSubtotalMinor - l.lineDiscountMinor), 0);
+      const ivas = lineas.reduce((s, l) => s + l.lineTaxMinor, 0);
+      expect(netos + ivas).toBe(final!.totalMinor);
+      expect(lineas[0]).toMatchObject({ unitPriceMinor: 12000, taxRateBps: 800, lineSubtotalMinor: 12000, lineDiscountMinor: 2400, lineTaxMinor: 768 });
+
+      // Solo IVA: un cambio de tasa posterior a la vista también exige revisión.
+      const o2 = (await createDraftOrder({
+        organizationId: org, contactId: contact, currency: "MXN",
+        lines: [{ inventoryItemId: c, quantity: 1 }],
+      }))!.id;
+      const prev3 = await previewDeBorrador(db(), org, { id: o2, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+      if (!prev3 || prev3.status !== "valida") throw new Error("Preview esperada 2");
+      await db().update(schema.inventoryItem).set({ taxRateBps: 1600 }).where(eq(schema.inventoryItem.id, c));
+      expect(await confirmOrder({
+        organizationId: org, orderId: o2, actorUserId: actor, promoToken: prev3.previewToken,
+      })).toMatchObject({ ok: false, reason: "promo_requiere_revision" });
+      const [o2fila] = await db().select().from(schema.customerOrder).where(eq(schema.customerOrder.id, o2));
+      expect(o2fila?.status).toBe("borrador");
+      expect(await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, o2))).toHaveLength(0);
+    } finally {
+      await cambiador.end();
+      await observador.end();
+    }
   });
 });
 
