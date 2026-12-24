@@ -22,7 +22,7 @@ La pantalla anterior repartía la atención entre seis tarjetas verdes, dos grá
 - La API no da la tasa del periodo anterior (`kpis.winRate` es un `RateDto` sin comparativo), así que Tasa de cierre no lleva texto de comparación.
 - Los mensajes que no llegaron no se pueden enlazar a su conversación porque `HygieneBlockDto.failedMessages` solo trae error, conteo y fecha.
 - El servidor no acepta `previousFrom`/`previousTo` como parámetros: la serie anterior se obtiene pidiendo `/api/analytics/sales` con el rango anterior ya resuelto por el bloque.
-- `src/components/ui/skeleton.tsx` no existe en la rama base; el skeleton local vive en `src/components/results/skeleton.tsx`.
+- Los huecos de primera carga viven en `src/components/results/skeleton.tsx` y usan `Skeleton`/`SkeletonRegion` de `src/components/ui/skeleton.tsx` (112).
 
 ## Pruebas
 - `tests/unit/resultados-ui.test.ts`: comparación en palabras (más/menos, igual, sin base, invertir), mayor caída (fiable, muestra chica, empates), marcas del eje por ancho y granularidad, escalas/formatos, mini gráfica, unión y filtro de origen, rejilla de calendario (lunes, año, bisiesto), elección de extremos, intercambio, tope de 366 días y salto de días no elegibles en teclado.

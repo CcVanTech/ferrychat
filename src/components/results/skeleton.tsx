@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 
 /**
  * #14 — Huecos de la primera carga con el alto real de cada bloque, para que
@@ -6,32 +6,25 @@ import { cn } from "@/lib/utils";
  * `prefers-reduced-motion` el pulso se apaga.
  */
 export function Hueso({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden
-      className={cn("rounded-md bg-subtle motion-safe:animate-pulse", className)}
-    />
-  );
+  return <Skeleton className={className} />;
 }
 
 function Marco({ children, etiqueta }: { children: React.ReactNode; etiqueta: string }) {
   return (
-    <div
-      role="status"
-      aria-busy="true"
-      aria-label={etiqueta}
+    <SkeletonRegion
+      texto={etiqueta}
       className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5"
     >
       {children}
-    </div>
+    </SkeletonRegion>
   );
 }
 
 export function HoySkeleton() {
   return (
-    <div role="status" aria-busy="true" aria-label="Cargando lo que hay que atender hoy" className="py-2">
+    <SkeletonRegion texto="Cargando lo que hay que atender hoy" className="py-2">
       <Hueso className="h-7 w-full max-w-md" />
-    </div>
+    </SkeletonRegion>
   );
 }
 
