@@ -11,12 +11,14 @@ import {
   Cable,
   ClipboardList,
   ChevronRight,
+  Download,
   History,
   Inbox,
   Package,
   Plus,
   Power,
   Route,
+  ShieldAlert,
   StickyNote,
   Trash2,
   UserRound,
@@ -48,6 +50,7 @@ import { OrigenContacto } from "./origen-contacto";
 import { esOrigenContacto, type OrigenContacto as ValorOrigen } from "@/lib/origen-contacto";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
+import { DialogoPrivacidad, type ModoPrivacidad } from "@/components/privacidad/dialogo-privacidad";
 import { resumenNotas } from "@/lib/resumen-panel";
 import { PanelPedidos } from "./panel-pedidos";
 import { usePedidoUrl } from "./use-pedido-url";
@@ -90,8 +93,11 @@ export function ContactPanel({
   onPatchConversation,
   onDeleteConversation,
   onClose,
+  puedePrivacidad = false,
 }: {
   conversation: ConversationDto;
+  /** 118 — Propietario/Administrador: acciones de privacidad en el menú ⋮. */
+  puedePrivacidad?: boolean;
   /** 2.2 — Módulo de agente de IA activado. Con false no hay tarjetas ni acciones de IA. */
   agenteIa?: boolean;
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
@@ -106,12 +112,13 @@ export function ContactPanel({
     /** 076 — Cuánto dura la pausa al apagar la IA. */
     pauseFor?: DuracionPausa;
   }) => Promise<void>;
-  /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. */
-  onDeleteConversation?: (alsoContact: boolean) => Promise<string | null>;
+  /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. Solo hilo. */
+  onDeleteConversation?: () => Promise<string | null>;
   onClose: () => void;
 }) {
   const zona = useZonaNegocio();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [privacidad, setPrivacidad] = useState<ModoPrivacidad | null>(null);
   // 076 — Al apagar la IA se pregunta por cuánto tiempo.
   const [eligiendoPausa, setEligiendoPausa] = useState(false);
   const [notes, setNotes] = useState("");
@@ -668,6 +675,21 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     });
   }
   const alcance = alcanceMenu(contactId, pestana, pedidoVigente);
+  if (puedePrivacidad) {
+    accionesMenu.push({
+      clave: "exportar-datos",
+      etiqueta: "Exportar datos personales",
+      icono: <Download className="h-4 w-4 text-text-3" />,
+      onSelect: () => setPrivacidad("exportar"),
+    });
+    accionesMenu.push({
+      clave: "eliminar-datos",
+      etiqueta: "Eliminar datos personales",
+      icono: <ShieldAlert className="h-4 w-4" />,
+      onSelect: () => setPrivacidad("eliminar"),
+      destructiva: true,
+    });
+  }
   if (onDeleteConversation) {
     accionesMenu.push({
       clave: "eliminar",
@@ -771,6 +793,14 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
           agenteIa={agenteIa}
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={onDeleteConversation}
+        />
+      )}
+
+      {puedePrivacidad && privacidad && (
+        <DialogoPrivacidad
+          contactId={contactId}
+          modoInicial={privacidad}
+          onCerrar={() => setPrivacidad(null)}
         />
       )}
     </div>

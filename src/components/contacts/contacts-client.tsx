@@ -38,6 +38,7 @@ import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
 import { ContactoPanel } from "./contacto-panel";
 import { MenuContacto, type AccionesDeContacto } from "./menu-contacto";
+import { DialogoPrivacidad, type ModoPrivacidad } from "@/components/privacidad/dialogo-privacidad";
 import { cn } from "@/lib/utils";
 
 type ContactoDirectorio = ContactDto & { ciudad?: string | null; pedidos?: number };
@@ -66,6 +67,7 @@ export function ContactsClient({
   consentimiento,
   puedeVerSaldo,
   puedeEnviarPlantilla = true,
+  puedePrivacidad = false,
 }: {
   pedidos?: boolean;
   /** 2.2 — Módulo de agente de IA activado: sin él no hay «Sin agente» ni pausa de IA. */
@@ -75,6 +77,8 @@ export function ContactsClient({
   puedeVerSaldo?: boolean;
   /** 119 — `conversaciones.responder`: abrir el diálogo de plantilla. */
   puedeEnviarPlantilla?: boolean;
+  /** 118 — Propietario/Administrador: mostrar acciones de privacidad. */
+  puedePrivacidad?: boolean;
 }) {
   const [inicial, setInicial] = useState<EstadoDirectorio | null>(null);
   useEffect(() => {
@@ -97,6 +101,7 @@ export function ContactsClient({
       consentimiento={consentimiento}
       verSaldo={verSaldo}
       puedeEnviarPlantilla={puedeEnviarPlantilla}
+      puedePrivacidad={puedePrivacidad}
     />
   );
 }
@@ -108,6 +113,7 @@ function DirectorioContactos({
   consentimiento,
   verSaldo,
   puedeEnviarPlantilla,
+  puedePrivacidad,
 }: {
   inicial: EstadoDirectorio;
   pedidos: boolean;
@@ -115,6 +121,7 @@ function DirectorioContactos({
   consentimiento: { ver: boolean; editar: boolean };
   verSaldo: boolean;
   puedeEnviarPlantilla: boolean;
+  puedePrivacidad: boolean;
 }) {
   const router = useRouter();
   const [estado, setEstado] = useState<EstadoDirectorio>(inicial);
@@ -129,6 +136,7 @@ function DirectorioContactos({
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactoDirectorio | null>(null);
   const [panel, setPanel] = useState<{ contacto: ContactoDirectorio; pestana: "detalles" | "pedidos" } | null>(null);
+  const [privacidad, setPrivacidad] = useState<{ contactoId: string; modo: ModoPrivacidad } | null>(null);
   const retornoPanel = useRef<HTMLElement | null>(null);
   const secuencia = useRef(0);
   const esqueletoVisible = useDiferido(datos === null && cargando);
@@ -285,6 +293,13 @@ function DirectorioContactos({
     },
     onEnviarPlantilla: () => setEscribiendo(c),
     onArchivar: () => void patch(c.id, { archived: !c.archivedAt }),
+    ...(puedePrivacidad
+      ? {
+          puedePrivacidad: true,
+          onExportarDatos: () => setPrivacidad({ contactoId: c.id, modo: "exportar" }),
+          onEliminarDatos: () => setPrivacidad({ contactoId: c.id, modo: "eliminar" }),
+        }
+      : {}),
   });
 
   function abrirDetalle(c: ContactoDirectorio, disparador: HTMLElement) {
@@ -660,8 +675,19 @@ function DirectorioContactos({
           consentimiento={consentimiento}
           pestanaInicial={panel.pestana}
           retorno={retornoPanel}
+          puedePrivacidad={puedePrivacidad}
+          onExportarDatos={() => setPrivacidad({ contactoId: panel.contacto.id, modo: "exportar" })}
+          onEliminarDatos={() => setPrivacidad({ contactoId: panel.contacto.id, modo: "eliminar" })}
           onCerrar={() => setPanel(null)}
           onEditar={(c) => { setPanel(null); setEditing(c as ContactoDirectorio); }}
+        />
+      )}
+
+      {privacidad && (
+        <DialogoPrivacidad
+          contactId={privacidad.contactoId}
+          modoInicial={privacidad.modo}
+          onCerrar={() => setPrivacidad(null)}
         />
       )}
 

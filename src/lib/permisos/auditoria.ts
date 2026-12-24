@@ -32,6 +32,10 @@ export const ACCIONES_AUDITORIA = [
   "pedido.autorizacion_costo",
   "precio.autorizacion_bajo_costo",
   "precio.autorizacion_revocada",
+  // 118 — privacidad: exportación acotada, vista previa y cierre de borrado 026
+  "privacidad.exportar",
+  "privacidad.vista_previa",
+  "privacidad.eliminar_contacto",
 ] as const;
 
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];
@@ -42,7 +46,7 @@ export type TipoActorAuditoria = (typeof TIPOS_ACTOR_AUDITORIA)[number];
 export const RESULTADOS_AUDITORIA = ["permitido", "denegado"] as const;
 export type ResultadoAuditoria = (typeof RESULTADOS_AUDITORIA)[number];
 
-export const TIPOS_OBJETIVO_AUDITORIA = ["membresia", "perfil", "organizacion", "pedido", "articulo"] as const;
+export const TIPOS_OBJETIVO_AUDITORIA = ["membresia", "perfil", "organizacion", "pedido", "articulo", "contacto"] as const;
 export type TipoObjetivoAuditoria = (typeof TIPOS_OBJETIVO_AUDITORIA)[number];
 
 export const MOTIVOS_SIN_ASIGNAR = [

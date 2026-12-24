@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { asc, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { resumenDeCobro } from "@/lib/cobro";
@@ -7,6 +7,7 @@ import { bloqueoAlDespachar } from "@/lib/modalidades-cobro";
 import { paginaEfectiva, totalDePaginas } from "@/lib/movimientos-pagina";
 import { pedidoConSaldo, sumaDeAbonos, totalAbonado } from "@/server/orders/pagos";
 import { condicionesDeBusqueda, folioSql } from "@/server/orders/listado";
+import { condicionContactoDelPedido, pedidoLegibleComercial } from "./historial-comercial";
 
 /** 092 — Envíos: pedidos a domicilio por despachar y cambios de día / estado de envío. 102 — página en servidor. */
 
@@ -44,12 +45,13 @@ function hayFiltrosDeEnvio(filtros: FiltrosDeEnvio): boolean {
 }
 
 function aEnvioDto({ order, contactName, contactPhone, pagadoMinor }: {
-  order: typeof pedido.$inferSelect; contactName: string; contactPhone: string | null; pagadoMinor: number;
+  order: typeof pedido.$inferSelect; contactName: string | null; contactPhone: string | null; pagadoMinor: number;
 }): EnvioDto {
   return {
     id: order.id,
     contactId: order.contactId,
-    contactName,
+    // Los envíos son pedidos en curso: `pedidoLegibleComercial` garantiza contacto válido.
+    contactName: contactName ?? "",
     contactPhone,
     status: order.status,
     deliveryType: order.deliveryType,
@@ -68,11 +70,8 @@ async function contarEnvios(organizationId: string, filtros: FiltrosDeEnvio, cor
   if (corte) base.push(sql`${pedido.createdAt} <= ${corte}::timestamp`);
   const propias = soloBase ? [] : condicionesPropiasDeEnvio(organizationId, filtros);
   const [fila] = await getDb().select({ n: count() }).from(pedido)
-    .innerJoin(contact, and(
-      eq(pedido.contactId, contact.id),
-      eq(pedido.organizationId, contact.organizationId)
-    ))
-    .where(scoped(pedido.organizationId, organizationId, ...base, ...propias));
+    .leftJoin(contact, condicionContactoDelPedido(organizationId))
+    .where(scoped(pedido.organizationId, organizationId, pedidoLegibleComercial(), ...base, ...propias));
   return Number(fila?.n ?? 0);
 }
 
@@ -86,8 +85,8 @@ async function filasDeEnvios(organizationId: string, filtros: FiltrosDeEnvio, co
     contactPhone: contact.phone,
     pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
   }).from(pedido)
-    .innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
-    .where(scoped(pedido.organizationId, organizationId, ...base, ...propias))
+    .leftJoin(contact, condicionContactoDelPedido(organizationId))
+    .where(scoped(pedido.organizationId, organizationId, pedidoLegibleComercial(), ...base, ...propias))
     .orderBy(sql`coalesce(${pedido.shipDate}, ${pedido.deliveryDate}) asc nulls last`, asc(pedido.createdAt), asc(pedido.id));
   if (limite !== undefined) return consulta.limit(limite).offset(offset ?? 0);
   return consulta;

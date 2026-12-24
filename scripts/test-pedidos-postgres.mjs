@@ -979,7 +979,7 @@ async function suiteImagenes() {
       id: newId("message"), organizationId: org1, conversationId: conversacion, direction: "in", type: "image",
       mediaAssetId: r2.imageAssetId,
     });
-    const elim = await eliminarConversacion(org1, conversacion, "contacto");
+    const elim = await eliminarConversacion(org1, conversacion, "hilo");
     ck.equal(elim.ok, true, JSON.stringify(elim));
     ck.equal((await assetsDe(org1)).length, 1, "la foto sobrevive a eliminar una conversación");
     ck.equal((await fila(a)).imageAssetId, r2.imageAssetId);
@@ -1359,13 +1359,9 @@ async function suiteEsquema() {
     const [trasBorrar] = await db.select().from(schema.customerOrder).where(eq(schema.customerOrder.id, pedido.id));
     assert.equal(trasBorrar.deliveryAddressId, null);
 
-    // cascada: el contacto se lleva sus direcciones (cliente sin pedidos, vía eliminar.ts)
-    const [conv] = await db.insert(schema.conversation).values({
-      id: newId("conversation"), organizationId: org1, contactId: c3,
-    }).returning();
-    assert.ok(conv);
-    const elim = await eliminarConversacion(org1, conv.id, "contacto");
-    assert.equal(elim.ok, true);
+    // cascada de esquema: el contacto se lleva sus direcciones (el servicio 026
+    // de persona está cerrado por 118; aquí se prueba la FK directamente)
+    await db.delete(schema.contact).where(eq(schema.contact.id, c3));
     const restantes = await db.select().from(schema.contactAddress).where(eq(schema.contactAddress.contactId, c3));
     assert.equal(restantes.length, 0, "borrar el contacto borra sus direcciones");
     const sigue = await db.select().from(schema.contact).where(eq(schema.contact.id, c3));

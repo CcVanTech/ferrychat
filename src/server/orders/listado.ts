@@ -1,9 +1,10 @@
-import { and, asc, count, desc, eq, gte, ilike, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { asc, count, desc, eq, gte, ilike, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { patronIlike, normalizarBusqueda } from "@/lib/listado";
 import { paginaEfectiva, totalDePaginas } from "@/lib/movimientos-pagina";
 import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
+import { condicionContactoDelPedido, pedidoLegibleComercial, proyectarPedidoComercial } from "./historial-comercial";
 import { ESTADOS_PEDIDO } from "@/lib/pedidos-ui";
 
 /** 102 — Condiciones, búsqueda y páginas de Pedidos calculadas en el servidor. */
@@ -117,31 +118,33 @@ export function ordenDePedido(
   return [sentido(primaria), sentido(pedido.id)];
 }
 
+export type LectorDePedidos = Pick<ReturnType<typeof getDb>, "select" | "execute">;
+
 export async function contarPedidos({
   organizationId,
   filtros,
   corte,
   soloPropios = false,
+  db = getDb(),
 }: {
   organizationId: string;
   filtros: FiltrosDePedido;
   corte?: string;
   soloPropios?: boolean;
+  /** Solo interno/pruebas: permite leer dentro de una transacción con rollback. */
+  db?: LectorDePedidos;
 }): Promise<number> {
   const { base, propios } = condicionesDePedido(organizationId, filtros, corte);
   const condiciones = soloPropios ? [...base, ...propios] : base;
-  const [fila] = await getDb().select({ n: count() }).from(pedido)
-    .innerJoin(contact, and(
-      eq(pedido.contactId, contact.id),
-      eq(pedido.organizationId, contact.organizationId)
-    ))
-    .where(scoped(pedido.organizationId, organizationId, ...condiciones));
+  const [fila] = await db.select({ n: count() }).from(pedido)
+    .leftJoin(contact, condicionContactoDelPedido(organizationId))
+    .where(scoped(pedido.organizationId, organizationId, pedidoLegibleComercial(), ...condiciones));
   return Number(fila?.n ?? 0);
 }
 
 export type FilaDePedido = {
   order: typeof pedido.$inferSelect;
-  contactName: string;
+  contactName: string | null;
   pagadoMinor: number;
 };
 
@@ -151,12 +154,15 @@ export async function listarPedidosPagina({
   pagina,
   filtros,
   corte,
+  db: dbInyectada,
 }: {
   organizationId: string;
   limite: number;
   pagina: number;
   filtros: FiltrosDePedido;
   corte: string;
+  /** Solo interno/pruebas: lectura dentro de una transacción con rollback. */
+  db?: LectorDePedidos;
 }): Promise<{
   filas: FilaDePedido[];
   total: number;
@@ -166,12 +172,12 @@ export async function listarPedidosPagina({
   desde: number;
   hasta: number;
 }> {
-  const db = getDb();
+  const db = dbInyectada ?? getDb();
   const { base, propios } = condicionesDePedido(organizationId, filtros, corte);
-  const join = and(eq(pedido.contactId, contact.id), eq(pedido.organizationId, contact.organizationId));
-  const total = await contarPedidos({ organizationId, filtros, corte, soloPropios: true });
+  const join = condicionContactoDelPedido(organizationId);
+  const total = await contarPedidos({ organizationId, filtros, corte, soloPropios: true, db });
   const totalGeneral = hayFiltrosDePedido(filtros)
-    ? await contarPedidos({ organizationId, filtros, corte })
+    ? await contarPedidos({ organizationId, filtros, corte, db })
     : total;
   const paginaServida = paginaEfectiva(pagina, total, limite);
   const paginas = totalDePaginas(total, limite);
@@ -184,13 +190,18 @@ export async function listarPedidosPagina({
     contactName: contact.name,
     pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
   }).from(pedido)
-    .innerJoin(contact, join)
-    .where(scoped(pedido.organizationId, organizationId, ...base, ...propios))
+    .leftJoin(contact, join)
+    .where(scoped(pedido.organizationId, organizationId, pedidoLegibleComercial(), ...base, ...propios))
     .orderBy(...ordenDePedido(organizationId, filtros.orden, filtros.dir))
     .limit(limite)
     .offset(desdeIdx);
+  const filasSeguras = filas.map((fila) => ({
+    ...fila,
+    order: proyectarPedidoComercial(fila.order),
+    contactName: fila.contactName ?? null,
+  }));
   return {
-    filas,
+    filas: filasSeguras,
     total,
     totalGeneral,
     pagina: paginaServida,

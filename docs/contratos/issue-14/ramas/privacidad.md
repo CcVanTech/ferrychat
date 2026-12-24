@@ -20,3 +20,8 @@
 ## Cierre
 
 Sin implementación: rama no creada, cero cambios de código, esquema, migraciones, rutas, pruebas o BD. Requiere aprobar el [contrato](../../privacidad/contrato-v1.md) y resolver D-1…D-10 (empezando por retención legal, cifrado y permisos); carril completo por tocar el modelo de datos y la exportación. No se modificó `plan.md`, `specs/README.md` ni archivos de otras ramas.
+
+
+## Avance local 24/12/2026 (tramo acotado)
+
+- Rama aislada `feat/14-privacidad-borrado`; base mergeada `8076e7b`. Se implementa lectura segura de pedidos cerrados sin identidad (sin migración ni ejecutor) y se amplía el ensayo sintético a 0054 con SQL real de servicios, métricas y rollback. Evaluador ajustado: borrador solo advierte; confirmado/preparando y saldo/devolución pendientes bloquean; permiso puro Propietario/Administrador con política respetando perfil comercial Admin, sin personalizados ni excepciones. ADR 0009 sigue propuesto; D-1/D-3/D-4/D-7/D-9 abiertas; sin UI, rutas, auditoría cableada, migración 0055 ni integración a rama común.

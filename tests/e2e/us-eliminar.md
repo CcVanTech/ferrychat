@@ -52,11 +52,15 @@ node --env-file=.env scripts/e2e-eliminar.mjs
 11. La misma persona escribe: conversación nueva del mismo contacto, con otro
     id y un solo mensaje. Al cerebro le llega como una conversación nueva.
 
-## El contacto (AC4)
+## El contacto (AC4, cerrado por opción A 118)
 
-12. `DELETE …?contacto=1` → 200 `alcance: "contacto"`. El contacto responde
-    404 y no sale en Contactos ni en el Pipeline. Si la persona vuelve a
-    escribir, es otro contacto y otra conversación.
+12. `DELETE …?contacto=1` → 409 `eliminacion_contacto_no_disponible` (neutro y
+    accionable). Ni Propietario/Administrador pueden borrar a la persona por
+    esta vía mientras 118 no tenga ejecutor seguro: el contacto, su hilo, su
+    lead, sus etapas y su baja siguen intactos; no se emite evento ni aviso al
+    cerebro. Valores desconocidos o duplicados de `contacto` → 422 sin caer a
+    borrado de hilo. El borrado de persona se ofrece desde el diálogo real de
+    Privacidad (con el botón de ejecución deshabilitado).
 
 ## El cerebro no confirma (AC8, con cerebro)
 
@@ -73,14 +77,17 @@ node --env-file=.env scripts/e2e-eliminar.mjs
 ## Contacto con pedidos (con `PEDIDOS=on`)
 
 16. Con un pedido registrado (`customer_order`) de la persona, `DELETE …?contacto=1`
-    → 409 `contacto_con_pedidos` con el número de pedidos y la sugerencia de
-    eliminar solo la conversación. No se borra nada (ni adjuntos ni ficha).
-17. `DELETE` sin `?contacto=1` sobre esa misma conversación → 200: el contacto y
-    sus pedidos permanecen.
+    → 409 `eliminacion_contacto_no_disponible` (el cierre de persona aplica a
+    cualquier contacto, con o sin pedidos). No se borra nada.
+17. `DELETE` sin `?contacto=1` (o con `contacto=0`) sobre esa misma conversación
+    → 200: el contacto, su lead, sus etapas, su baja y sus pedidos permanecen.
 
 ## Interfaz (a mano, claro y oscuro)
 
 - En Detalles, al fondo: «Eliminar conversación…». Un miembro del equipo no la
   ve.
-- El diálogo dice qué se va y qué se queda, y cambia con la casilla «Borrar
-  también el contacto y su lead». Escape cancela; Enter no confirma.
+- El diálogo de chat dice qué se va y qué se queda y ya no ofrece la casilla
+  «Borrar también el contacto y su lead»: solo borra la conversación. Escape
+  cancela; Enter no confirma. La entrada de eliminar persona está unificada en
+  el diálogo real de Privacidad desde el menú ⋮ / ficha, solo Propietario o
+  Administrador.
