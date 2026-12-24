@@ -26,7 +26,7 @@ import { resumenConversaciones } from "@/server/inbox/resumen";
 import { usarPostgresDePedidos } from "./fixture-pedidos";
 
 /**
- * 112 — Paginación por cursor de la Bandeja contra un Postgres aislado con
+ * 113 — Paginación por cursor de la Bandeja contra un Postgres aislado con
  * migraciones aplicadas: microsegundos y empates, alrededor, aislamiento por
  * organización, fijados, filtros de la Bandeja y equivalencia del resumen.
  */
@@ -116,7 +116,7 @@ beforeEach(async () => {
   userB = await usuario();
 });
 
-describe("112 — mensajes por cursor", () => {
+describe("113 — mensajes por cursor", () => {
   it("recorre con empates y microsegundos sin saltos ni repetidos; alrededor y aislamiento", async () => {
     const contactoA = await crearContacto(orgA, { name: "Cliente A" });
     const contactoB = await crearContacto(orgA, { name: "Cliente B" });
@@ -353,7 +353,7 @@ describe("112 — mensajes por cursor", () => {
   }, 30_000);
 });
 
-describe("112 — conversaciones por cursor", () => {
+describe("113 — conversaciones por cursor", () => {
   const AHORA = new Date();
 
   async function sembrarEscenario() {

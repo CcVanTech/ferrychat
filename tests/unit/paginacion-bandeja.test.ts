@@ -14,7 +14,7 @@ import {
   leerParametrosMensajes,
 } from "@/lib/paginacion-bandeja";
 
-/** 112 — Cursores opacos y parámetros de la paginación de la Bandeja. */
+/** 113 — Cursores opacos y parámetros de la paginación de la Bandeja. */
 
 const T = "2026-03-01T10:00:00.123456Z";
 

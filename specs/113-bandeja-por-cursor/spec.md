@@ -1,4 +1,4 @@
-# 112 — La Bandeja no carga todo: paginación por cursor en el servidor
+# 113 — La Bandeja no carga todo: paginación por cursor en el servidor
 
 **Feature Branch**: `feat/14-bandeja-cursor` (desde `feat/issue-14-tanda-1`)
 

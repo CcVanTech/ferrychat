@@ -10,7 +10,7 @@ import {
 } from "@/server/inbox/esperando";
 
 /**
- * 112 — Lo mínimo que necesita el menú (y «Esperando») sin bajar la lista
+ * 113 — Lo mínimo que necesita el menú (y «Esperando») sin bajar la lista
  * completa: no leídos, chats sin leer y quién espera a una persona.
  *
  * Todo se agrega en SQL sobre la organización de la sesión, sin `is_test`.

@@ -56,7 +56,7 @@ const SUITES = {
   envios: "Envíos y etiquetas (092): estado de envío independiente, todo o nada, aislamiento y ajustes de Empresa/Impresión",
   promociones: "Promociones (094): alcance recursivo, importes/IVA, cupo concurrente, revisión, reversión, histórico, roles y columna Promo",
   seguimiento: "Seguimiento de cobro (095): fecha, elegibilidad, pagar/cancelar/anular, permisos, bandera y carrera con abono",
-  bandeja: "Bandeja (112): paginación por cursor de mensajes y conversaciones, resumen y aislamiento",
+  bandeja: "Bandeja (113): paginación por cursor de mensajes y conversaciones, resumen y aislamiento",
 };
 
 const argv = process.argv.slice(2);

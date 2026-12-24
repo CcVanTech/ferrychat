@@ -13,7 +13,7 @@ import { withPins } from "@/server/inbox/pins";
  * lleva a la que menos, con los minutos de espera al momento de responder. Es
  * la misma regla que la pestaña «Esperando» de la Bandeja.
  *
- * 112 — Paginación por cursor y filtros de la Bandeja en servidor. Sin los
+ * 113 — Paginación por cursor y filtros de la Bandeja en servidor. Sin los
  * parámetros nuevos, la respuesta y el orden son los de siempre (la lista
  * completa, `filter=esperando` y `withPins`).
  */

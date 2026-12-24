@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Channel } from "@/lib/channels";
 
 /**
- * 112 — Paginación por cursor de la Bandeja (mensajes y conversaciones).
+ * 113 — Paginación por cursor de la Bandeja (mensajes y conversaciones).
  *
  * Módulo puro, sin base de datos ni React: los cursores opacos, su validación
  * con Zod y la lectura/validación de los parámetros de consulta. Los cursores

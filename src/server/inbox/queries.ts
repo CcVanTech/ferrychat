@@ -303,7 +303,7 @@ function aPaginaMensajes(
 }
 
 /**
- * 112 — Página de mensajes por cursor `(created_at, id)`.
+ * 113 — Página de mensajes por cursor `(created_at, id)`.
  *
  * - Sin cursor: los últimos `limit`, en orden ascendente.
  * - `antes`: la página previa (más vieja que el cursor).
@@ -645,7 +645,7 @@ async function consultarFijados(
 }
 
 /**
- * 112 — Página de conversaciones por cursor, con los filtros de la Bandeja
+ * 113 — Página de conversaciones por cursor, con los filtros de la Bandeja
  * resueltos en SQL y los fijados del usuario primero, sin repetirse.
  *
  * Orden normal: `(coalesce(last_message_at, created_at), id)` descendente.
