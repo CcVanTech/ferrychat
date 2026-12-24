@@ -13,21 +13,27 @@ const DESCRIPCION: Record<ModalidadDeCobro, string> = {
 };
 
 /** Control sin persistencia propia: el formulario anfitrión carga y guarda el valor. */
-export function SelectorModalidadCobro({ alcance, valor, deshabilitado, alCambiar }: {
+export function SelectorModalidadCobro({ alcance, valor, deshabilitado, ayudaDeDespachoVigente = true, alCambiar }: {
   alcance: "negocio" | "pedido";
   valor: ModalidadDeCobro | null;
   deshabilitado?: boolean;
+  /** La ayuda de pago anticipado solo aplica si el pedido aún se puede despachar. */
+  ayudaDeDespachoVigente?: boolean;
   alCambiar: (valor: ModalidadDeCobro) => void;
 }) {
   const id = useId();
+  // En Ajustes el título visible es el `legend` del formulario; el label queda solo para el nombre accesible.
+  const ayuda = valor === "anticipado" && !ayudaDeDespachoVigente
+    ? null
+    : valor ? DESCRIPCION[valor] : "Elige cómo se cobrará el pedido.";
   return (
     <div className="space-y-2">
-      <label htmlFor={id} className="block text-sm font-medium">
+      <label htmlFor={id} className={alcance === "negocio" ? "sr-only" : "block text-sm font-medium"}>
         {alcance === "negocio" ? "Modalidad predeterminada de cobro" : "Modalidad de cobro del pedido"}
       </label>
       <select
         id={id}
-        aria-describedby={`${id}-ayuda`}
+        aria-describedby={ayuda ? `${id}-ayuda` : undefined}
         className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
         value={valor ?? ""}
         disabled={deshabilitado}
@@ -41,10 +47,12 @@ export function SelectorModalidadCobro({ alcance, valor, deshabilitado, alCambia
           <option key={opcion} value={opcion}>{ETIQUETA_MODALIDAD_COBRO[opcion]}</option>
         ))}
       </select>
-      <p id={`${id}-ayuda`} className="text-sm text-muted-foreground">
-        {alcance === "negocio" && <>El valor predeterminado solo se aplica a pedidos nuevos. </>}
-        {valor ? DESCRIPCION[valor] : "Elige cómo se cobrará el pedido."}
-      </p>
+      {ayuda && (
+        <p id={`${id}-ayuda`} className="text-sm text-muted-foreground">
+          {alcance === "negocio" && <>El valor predeterminado solo se aplica a pedidos nuevos. </>}
+          {ayuda}
+        </p>
+      )}
     </div>
   );
 }

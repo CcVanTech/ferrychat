@@ -3,8 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SelectorModalidadCobro } from "@/components/orders/selector-modalidad-cobro";
 import {
-  ajusteModalidadDeCobroSchema, avisoInternoDeCobro, bloqueoAlDespachar,
-  cambioModalidadDeCobroSchema, modalidadAlCrearPedido,
+  MENSAJE_DESPACHO_CON_SALDO, ajusteModalidadDeCobroSchema, avisoInternoDeCobro,
+  bloqueoAlDespachar, cambioModalidadDeCobroSchema, foliosQueBloquean,
+  mensajeDespachoConSaldo, modalidadAlCrearPedido,
 } from "@/lib/modalidades-cobro";
 
 const envio = { status: "confirmado", deliveryType: "domicilio", shipmentState: "pendiente", saldoMinor: 6000 } as const;
@@ -51,6 +52,34 @@ describe("C08 · modalidad y despacho", () => {
     expect(html).toContain('value="contraentrega" selected=""');
     expect(html).toContain("La etiqueta no imprime importes ni instrucciones");
     expect(html).not.toMatch(/type="checkbox"|>Pagado</);
+  });
+
+  it("el rechazo del lote nombra hasta tres folios y resume el resto, sin importes", () => {
+    const ids = ["ord_aa11bb", "ord_cc22dd", "ord_ee33ff", "ord_gg44hh", "ord_ii55jj"];
+    expect(foliosQueBloquean(ids)).toBe("PED-AA11BB, PED-CC22DD, PED-EE33FF y 2 más");
+    expect(foliosQueBloquean(ids.slice(0, 1))).toBe("PED-AA11BB");
+    const mensaje = mensajeDespachoConSaldo(ids);
+    expect(mensaje).toContain("PED-AA11BB, PED-CC22DD, PED-EE33FF y 2 más");
+    expect(mensaje).not.toContain("PED-GG44HH");
+    expect(mensaje).not.toMatch(/\d+[.,]\d{2}|\$\s*\d|\d+\s*(MXN|USD)/);
+    expect(mensajeDespachoConSaldo([])).toBe(MENSAJE_DESPACHO_CON_SALDO);
+  });
+
+  it("en un pedido cancelado, entregado o ya despachado no muestra la ayuda de pago anticipado", () => {
+    const html = (ayudaDeDespachoVigente: boolean) => renderToStaticMarkup(createElement(SelectorModalidadCobro, {
+      alcance: "pedido", valor: "anticipado", ayudaDeDespachoVigente, alCambiar: () => {},
+    }));
+    expect(html(true)).toContain(MENSAJE_DESPACHO_CON_SALDO);
+    expect(html(false)).not.toContain(MENSAJE_DESPACHO_CON_SALDO);
+    expect(html(false)).not.toContain('aria-describedby');
+  });
+
+  it("en Ajustes › Pagos el selector conserva nombre accesible con su label oculto", () => {
+    const html = renderToStaticMarkup(createElement(SelectorModalidadCobro, {
+      alcance: "negocio", valor: "credito", alCambiar: () => {},
+    }));
+    expect(html).toMatch(/<label[^>]*class="sr-only"[^>]*>Modalidad predeterminada de cobro<\/label>/);
+    expect(html).toContain("El valor predeterminado solo se aplica a pedidos nuevos.");
   });
 });
 

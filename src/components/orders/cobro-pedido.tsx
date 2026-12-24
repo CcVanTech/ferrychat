@@ -231,6 +231,7 @@ function ModalidadDeCobroDelPedido({ orderId, modalidad, estado, shipmentState, 
   return (
     <section aria-label="Modalidad de cobro" className="rounded-2xl border bg-card p-4">
       <SelectorModalidadCobro alcance="pedido" valor={modalidad} deshabilitado={bloqueada || ocupado}
+        ayudaDeDespachoVigente={!bloqueada}
         alCambiar={(valor) => void cambiar(valor)} />
       {bloqueada && (
         <p className="mt-2 text-xs text-text-3">
