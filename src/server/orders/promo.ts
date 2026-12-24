@@ -11,6 +11,7 @@ import {
 } from "@/lib/promos";
 import { promoParaCotizarPorCodigo } from "@/server/promos";
 import { bloquearFamilias } from "@/server/orders/familias";
+import type { VigenciaArticulo } from "@/lib/fiscal-pedido";
 
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Lector = ReturnType<typeof getDb> | Transaccion;
@@ -40,7 +41,7 @@ export async function familiasDeLaOrganizacion(
  */
 export async function lineasDePedidoParaPromo(
   db: Lector, organizationId: string, orderId: string,
-): Promise<LineaParaPromo[]> {
+): Promise<Array<LineaParaPromo & { periodosFiscales: VigenciaArticulo[] | null }>> {
   const lineas = await db.select({
     id: customerOrderLine.id,
     inventoryItemId: customerOrderLine.inventoryItemId,
@@ -54,6 +55,7 @@ export async function lineasDePedidoParaPromo(
   const items = await db.select({
     id: inventoryItem.id, priceMinor: inventoryItem.priceMinor,
     taxRateBps: inventoryItem.taxRateBps, familyId: inventoryItem.familyId,
+    periodosFiscales: inventoryItem.periodosFiscales,
   }).from(inventoryItem).where(scoped(
     inventoryItem.organizationId, organizationId, inArray(inventoryItem.id, ids),
   ));
@@ -67,6 +69,7 @@ export async function lineasDePedidoParaPromo(
       unitPriceMinor: item ? item.priceMinor : l.snapshotPrice,
       taxRateBps: item ? item.taxRateBps : l.snapshotTax,
       familyId: item ? item.familyId : null,
+      periodosFiscales: item?.periodosFiscales ?? null,
     };
   });
 }

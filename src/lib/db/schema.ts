@@ -1822,6 +1822,8 @@ export const inventoryItem = pgTable(
     priceMinor: bigint("price_minor", { mode: "number" }).notNull(),
     /** Tasa en puntos base; null significa que no se calcula IVA. */
     taxRateBps: integer("tax_rate_bps"),
+    /** 099 — programación separada de la tasa comercial 080/094. */
+    periodosFiscales: jsonb("periodos_fiscales").$type<import("@/lib/fiscal-pedido").VigenciaArticulo[]>(),
     stock: integer("stock").notNull().default(0),
     minimumStock: integer("minimum_stock").notNull().default(0),
     active: boolean("active").notNull().default(true),
@@ -1858,6 +1860,7 @@ export const inventoryItem = pgTable(
     }),
     check("inventory_item_price_nonnegative", sql`${t.priceMinor} >= 0`),
     check("inventory_item_tax_range", sql`${t.taxRateBps} IS NULL OR (${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000)`),
+    check("inventory_item_periodos_fiscales_array", sql`jsonb_typeof(${t.periodosFiscales}) = 'array'`),
     check("inventory_item_stock_nonnegative", sql`${t.stock} >= 0`),
     check("inventory_item_minimum_nonnegative", sql`${t.minimumStock} >= 0`),
   ]
@@ -1986,10 +1989,14 @@ export const orderStatusEvent = pgTable(
     orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
     fromStatus: text("from_status", { enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] }),
     toStatus: text("to_status", { enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] }).notNull(),
+    fotografiaFiscal: jsonb("fotografia_fiscal").$type<import("@/lib/impuestos").FotografiaFiscal>(),
     actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },
-  (t) => [index("order_status_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
+  (t) => [
+    index("order_status_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt),
+    check("order_status_event_fotografia_confirmacion", sql`${t.fotografiaFiscal} IS NULL OR (${t.fromStatus} IS NOT DISTINCT FROM 'borrador' AND ${t.toStatus} = 'confirmado')`),
+  ]
 );
 
 /**
@@ -2258,6 +2265,7 @@ export const businessSetting = pgTable("business_setting", {
   payments: jsonb("payments").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   company: jsonb("company").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   printing: jsonb("printing").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  zonaFiscal: text("zona_fiscal"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 

@@ -70,7 +70,7 @@ function filasAItems(
   filas: FilaInventario[],
   promos: Map<string, string[]>
 ) {
-  return filas.map(({ item: fila, categoria }) => ({
+  return filas.map(({ item: { periodosFiscales: _, ...fila }, categoria }) => ({
     ...fila,
     category: categoria,
     imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),

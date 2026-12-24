@@ -8,6 +8,9 @@ import { puedeAnularDevolucion, puedeRegistrarDevolucion } from "@/lib/devolucio
 import { abonosDelPedido, leerAjustesDePagos } from "./pagos";
 import { datosDeDevolucionDePedido } from "./devoluciones";
 import { previewDeBorrador, redencionesDePedido } from "./promo";
+import { vistaFiscalDeBorrador } from "./fiscal";
+import { fotografiaCuadra } from "@/lib/impuestos";
+import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
 
 /**
  * DTO de detalle de un pedido (GET y PATCH comparten forma). El ID se busca
@@ -58,17 +61,26 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
       abonadoMinor: cobro.pagadoMinor, role, db: tx,
     });
     const orderBase = { ...record.order, contactName: record.contactName, cobro };
+    const fiscal: FiscalPedidoDto = {
+      preview: record.order.status === "borrador"
+        ? await vistaFiscalDeBorrador(tx, organizationId, record.order, ahora, promoPreview)
+        : null,
+      historial: history.flatMap(({ id, fotografiaFiscal }) =>
+        fotografiaFiscal && fotografiaCuadra(fotografiaFiscal) ? [{ eventoId: id, fotografia: fotografiaFiscal }] : []),
+    };
     return {
       order: datosDevolucion
         ? { ...orderBase, devolucion: datosDevolucion.resumen }
         : orderBase,
-      lines, history, changes, payments, paymentMethods: ajustes.methods, puedeAnular: puedeAnularAbono(role),
+      lines, history: history.map(({ fotografiaFiscal: _, ...evento }) => evento), changes, payments,
+      paymentMethods: ajustes.methods, puedeAnular: puedeAnularAbono(role),
       ...(datosDevolucion ? {
         puedeRegistrarDevolucion: puedeRegistrarDevolucion(role),
         puedeAnularDevolucion: puedeAnularDevolucion(role),
         ...(datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
       } : {}),
       promo: { preview: promoPreview, redemptions: promoRedemptions },
+      fiscal,
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   if (!detalle) return null;

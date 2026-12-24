@@ -344,6 +344,13 @@
       "when": 1798056229719,
       "tag": "0048_next_gabe_jones",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798071439904,
+      "tag": "0049_impuestos_por_articulo",
+      "breakpoints": true
     }
   ]
 }

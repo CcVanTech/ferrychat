@@ -1,6 +1,6 @@
 # Contrato fiscal v1 · cálculo por línea
 
-**Borrador, 2026-12-23.** Desarrolla C03/C07 del [contrato de #14](../issue-14/contrato-v1.md). Describe el motor puro `src/lib/impuestos.ts`, **sin conectar a producción**: no cambia pedidos, promociones, inventario, BD ni API. No es asesoría fiscal. [Spec 099](../../../specs/099-impuestos-por-articulo/spec.md) · [Ficha](../issue-14/ramas/impuestos.md).
+**Borrador, 2026-12-23.** Desarrolla C03/C07 del [contrato de #14](../issue-14/contrato-v1.md). Describe el motor puro `src/lib/impuestos.ts`. La tanda 5 lo usa para estimar y cotejar pedidos con configuración explícita, sin sustituir el cálculo comercial de 080/094. No es asesoría fiscal. [Spec 099](../../../specs/099-impuestos-por-articulo/spec.md) · [Ficha](../issue-14/ramas/impuestos.md).
 
 ## Modelo
 

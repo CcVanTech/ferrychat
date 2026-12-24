@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 const confirmarSchema = z.strictObject({
   /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
   promoToken: z.string().min(1).max(200).optional(),
+  fiscalToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
 });
 
 export const POST = withAuth(async (session, request: Request, context: Context) => {
@@ -34,9 +35,12 @@ export const POST = withAuth(async (session, request: Request, context: Context)
   const { id } = await context.params;
   const result = await confirmOrder({
     organizationId: session.organizationId, orderId: id, actorUserId: session.userId,
-    promoToken: datos.promoToken,
+    promoToken: datos.promoToken, fiscalToken: datos.fiscalToken,
   });
   if (!result.ok) {
+    if (result.reason === "fiscal_incoherente" || result.reason === "fiscal_requiere_revision") {
+      return apiError(409, result.reason, result.message, result.codigo ? { motivo: result.codigo } : undefined);
+    }
     if (result.reason === "promo_invalida" || result.reason === "promo_requiere_revision") {
       return apiError(
         409, result.reason,

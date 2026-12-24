@@ -18,6 +18,9 @@ import {
   type LineaParaPromo, type PromoPreviewDto,
 } from "@/lib/promos";
 import { promoParaCotizarPorCodigo } from "@/server/promos";
+import { evaluarFiscalPedido } from "@/lib/fiscal-pedido";
+import { cotejarVentaFiscal } from "@/lib/venta-fiscal";
+import { bloquearConfiguracionFiscal, contextoFiscalDelNegocio, tokenRevisionFiscal } from "./fiscal";
 import {
   familiasDeLaOrganizacion, liberarCanjeActivo, previewDtoDeCotizacion, previewInvalida,
   registrarCanje, tokenDeCotizacion,
@@ -42,6 +45,12 @@ export type OrderResult =
       reason: "promo_invalida" | "promo_requiere_revision";
       /** Vista previa vigente para explicar o revisar antes de reintentar. */
       promo: PromoPreviewDto;
+    }
+  | {
+      ok: false;
+      reason: "fiscal_incoherente" | "fiscal_requiere_revision";
+      message: string;
+      codigo?: string;
     };
 
 const cents = (value: number) => Number.isSafeInteger(value) && value >= 0;
@@ -65,7 +74,7 @@ class OrderAbort extends Error {
  * transacción: cualquier fallo (stock, cupo, cambio material) revierte todo.
  *
  * Bloqueos en orden fijo: pedido → árbol de familias (advisory) → promo (fila)
- * → artículos (por id). El cupo se lee con la fila de la promo bloqueada, así
+ * → configuración fiscal (compartido) → artículos (por id). El cupo se lee con la fila de la promo bloqueada, así
  * dos confirmaciones simultáneas del último uso se serializan: solo una
  * inserta canje activo. El `promoToken` es el de la vista previa que revisó la
  * persona; si el resultado material cambió, no se confirma: se devuelve la
@@ -77,6 +86,7 @@ export async function confirmOrder(input: {
   actorUserId: string;
   /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
   promoToken?: string;
+  fiscalToken?: string;
 }): Promise<OrderResult> {
   try {
     return await getDb().transaction(async (tx) => {
@@ -112,6 +122,7 @@ export async function confirmOrder(input: {
         ok: false, reason: "promo_invalida", promo: previewInvalida(codigoAplicado, "no_existe"),
       });
     }
+    await bloquearConfiguracionFiscal(tx, input.organizationId);
 
     // Ciclo: cuántas veces se confirmó antes de volver a borrador o reabrir.
     const [{ n: ciclo = 0 } = {}] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orderStatusEvent).where(scoped(
@@ -219,6 +230,37 @@ export async function confirmOrder(input: {
     }
     if (![subtotal, discount, tax, total].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
 
+    const lineasFiscales = lineasCotizacion.map((l) => ({
+      ...l, periodosFiscales: itemsPorLinea.get(l.lineId)!.item.periodosFiscales ?? null,
+    }));
+    const fiscal = lineasFiscales.some((l) => l.periodosFiscales !== null)
+      ? evaluarFiscalPedido({
+          lineas: lineasFiscales, currency: order.currency, ahora,
+          ...await contextoFiscalDelNegocio(tx, input.organizationId),
+          promo: cotizacionConfirmada ? previewDtoDeCotizacion(cotizacionConfirmada, cotizacionConfirmada.code) : null,
+        })
+      : null;
+    if (fiscal?.estado === "bloqueada") {
+      throw new OrderAbort({ ok: false, reason: "fiscal_incoherente", message: fiscal.mensaje, codigo: fiscal.codigo });
+    }
+    const fotografia = fiscal?.fotografia ?? null;
+    if (fotografia && !cotejarVentaFiscal(fotografia, {
+      currency: order.currency, subtotalMinor: subtotal, discountMinor: discount, taxMinor: tax, totalMinor: total,
+      lineas: snapshots.map((s) => ({
+        lineId: s.id, inventoryItemId: s.itemId, quantity: s.qty, unitPriceMinor: s.price,
+        lineSubtotalMinor: s.lineSubtotal, lineDiscountMinor: s.lineDiscount, lineTaxMinor: s.lineTax,
+      })),
+    }).coincide) {
+      throw new OrderAbort({ ok: false, reason: "fiscal_incoherente", message: "La fotografía no concuerda con los importes a registrar." });
+    }
+    const tokenFiscal = fotografia ? tokenRevisionFiscal(order.id, fotografia) : undefined;
+    if (tokenFiscal !== input.fiscalToken) {
+      throw new OrderAbort({
+        ok: false, reason: "fiscal_requiere_revision",
+        message: "La revisión de impuestos falta o cambió. Revisa la vista del pedido y confirma de nuevo.",
+      });
+    }
+
     for (const s of snapshots) {
       await tx.update(schema.customerOrderLine).set({
         sku: s.sku, name: s.name, unit: s.unit, unitPriceMinor: s.price,
@@ -234,6 +276,7 @@ export async function confirmOrder(input: {
     await tx.insert(schema.orderStatusEvent).values({
       id: newId("orderStatusEvent"), organizationId: input.organizationId,
       orderId: order.id, fromStatus: "borrador", toStatus: "confirmado",
+      fotografiaFiscal: fotografia,
       actorUserId: input.actorUserId, occurredAt: sql`clock_timestamp()`,
     });
     if (cotizacionConfirmada && promo) {
