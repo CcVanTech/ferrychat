@@ -662,6 +662,50 @@ async function main() {
   await esperarPanelCerrado(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  console.log("\n== Privacidad y datos desde el panel y desde el menú ⋮ ==");
+  await fijarTema(ctx, "light");
+  await fijarMenuEscritorio(ctx, BASE, "lateral");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.setItem("ferrychat.contactos.vista", "tabla"));
+  await Promise.all([page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()), page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" })]);
+  await page.locator("main tbody tr").first().waitFor();
+  await abrirContacto();
+  const panelContacto = page.locator("[data-cajon]");
+  const botonPrivPanel = panelContacto.getByRole("button", { name: "Privacidad y datos", exact: true });
+  await botonPrivPanel.click();
+  const dialogoPriv = page.getByRole("dialog", { name: "Privacidad y datos" });
+  await dialogoPriv.waitFor();
+  const privEncima = await page.evaluate(() => {
+    const dlg = [...document.querySelectorAll('[role="dialog"]')].find((el) => el.getAttribute("aria-labelledby"));
+    const panel = document.querySelector("[data-cajon]");
+    if (!dlg || !panel) return false;
+    const r = panel.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200));
+    return Boolean(top && (dlg === top || dlg.contains(top)));
+  });
+  ok("«Privacidad y datos» se abre desde el panel y queda por encima de todo", privEncima && await dialogoPriv.isVisible());
+  await dialogoPriv.getByRole("button", { name: "Cerrar", exact: true }).last().click();
+  await dialogoPriv.waitFor({ state: "detached" }).catch(() => {});
+  ok("al cerrar devuelve el foco al botón del panel sin cerrarlo",
+    await hasta(async () => (await page.evaluate(() => document.activeElement?.textContent?.includes("Privacidad y datos"))) === true) &&
+    (await panelContacto.isVisible()));
+  await page.waitForTimeout(280);
+  ok("el panel sigue abierto tras cerrar Privacidad", (await page.locator("[data-cajon]").count()) === 1 && (await page.locator("[data-cajon]").isVisible()));
+
+  const menuFila = page.locator("main tbody tr").filter({ hasText: contactos[0].nombre }).first()
+    .getByRole("button", { name: `Más acciones de ${contactos[0].nombre}` });
+  await menuFila.click();
+  await page.getByRole("menu", { name: `Acciones de ${contactos[0].nombre}` }).getByRole("menuitem", { name: "Privacidad y datos", exact: true }).click();
+  await dialogoPriv.waitFor();
+  ok("«Privacidad y datos» también se abre desde el menú ⋮", await dialogoPriv.isVisible() && (await page.locator("[data-cajon]").count()) === 1);
+  await page.keyboard.press("Escape");
+  await dialogoPriv.waitFor({ state: "detached" }).catch(() => {});
+  ok("cerrar Privacidad desde el menú devuelve el foco y no cierra el panel",
+    await hasta(async () => (await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === `Más acciones de ${contactos[0].nombre}`)) === true) &&
+    (await page.locator("[data-cajon]").isVisible()));
+  await page.keyboard.press("Escape");
+  await esperarPanelCerrado(page);
+
   console.log("\n== Panel derecho: menú superior y lateral, 1024/1280/1440/1920, cuatro pantallas ==");
   const sqlPanel = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {}, connection: { TimeZone: "UTC" } });
   await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));

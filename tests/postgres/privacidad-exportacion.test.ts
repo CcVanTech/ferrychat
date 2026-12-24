@@ -6,7 +6,8 @@ import { requireSession } from "@/lib/auth/session";
 import type { Efectivos } from "@/server/permisos/efectivos";
 import { usarPostgresDePedidos } from "./fixture-pedidos";
 import { GET as vistaPrevia } from "@/app/api/contacts/[id]/privacidad/route";
-import { GET as exportar } from "@/app/api/contacts/[id]/privacidad/export/route";
+import { POST as exportar } from "@/app/api/contacts/[id]/privacidad/export/route";
+import { CONFIRMACION_COPIA } from "@/lib/privacidad-exportacion";
 import { DELETE as eliminarConversacionRoute } from "@/app/api/conversations/[id]/route";
 import { eliminarConversacion } from "@/server/inbox/eliminar";
 
@@ -65,7 +66,7 @@ async function pedido(input: {
     subtotalMinor: input.totalMinor,
     note: input.note ?? "NOTA_INTERNA_SENTINELA",
     promoCode: "PROMO_SENTINELA",
-    deliveryAddress: "Calle Ficticia 1",
+    deliveryAddress: "DIRECCION_COPIA_TERCERO_SENTINELA",
     deliveryType: "domicilio",
   });
   return id;
@@ -127,7 +128,7 @@ beforeEach(async () => {
     street: "Calle Ficticia 1",
     city: "Ciudad",
     sector: "Centro",
-    reference: "Portón azul",
+    reference: "REFERENCIA_DIRECCION_SENTINELA",
     isPrimary: true,
   });
   await db().insert(schema.contactConsentEvent).values({
@@ -216,6 +217,18 @@ beforeEach(async () => {
   });
 });
 
+const ORIGEN = process.env.APP_BASE_URL ?? "http://localhost:3000";
+function pedirCopia(
+  contactId: string,
+  formato: "json" | "pdf" = "json",
+  motivo: "solicitud_cliente" | "requerimiento_legal" | "revision_administrativa" | "otro_autorizado" = "solicitud_cliente"
+) {
+  return new Request(`http://localhost/api/contacts/${contactId}/privacidad/export`, {
+    method: "POST",
+    headers: { origin: ORIGEN, "content-type": "application/json" },
+    body: JSON.stringify({ formato, motivo, confirmacion: CONFIRMACION_COPIA }),
+  });
+}
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 describe("118 — rutas directas de privacidad sobre Postgres", () => {
@@ -232,7 +245,7 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
         permitidos: ["datos.exportar", "conversaciones.eliminar", "pedidos.ver"],
       })) as never
     );
-    const r2 = await exportar(new Request(`http://localhost/api/contacts/${contact1}/privacidad/export`), ctx(contact1));
+    const r2 = await exportar(pedirCopia(contact1), ctx(contact1));
     expect(r2.status).toBe(403);
     expect(r2.headers.get("content-disposition")).toBeNull();
     expect(await r2.text()).not.toContain("Persona Ficticia");
@@ -240,20 +253,26 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
 
   it("owner exporta solo su organización, con cabeceras seguras, sin fugas y con auditoría sin PII", async () => {
     vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
-    const r = await exportar(new Request(`http://localhost/api/contacts/${contact1}/privacidad/export`), ctx(contact1));
+    const r = await exportar(pedirCopia(contact1), ctx(contact1));
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toContain("application/json");
     expect(r.headers.get("content-disposition")).toBe('attachment; filename="datos-personales.json"');
     expect(r.headers.get("cache-control")).toContain("no-store");
     const texto = await r.text();
     const body = JSON.parse(texto) as {
-      alcance: { esExportacionLegalCompleta: boolean };
+      etiqueta: string;
+      alcance: { esExportacionLegalCompleta: boolean; esCopiaParcial: boolean; comoLeer: { importes: string; moneda: string; fechas: string } };
       contacto: { nombre: string; telefono: string };
       direcciones: unknown[];
       consentimientos: unknown[];
       pedidos: Array<{ folio: string; lineas: unknown[]; abonos: unknown[]; devoluciones: unknown[] }>;
     };
+    expect(body.etiqueta).toBe("Copia parcial");
     expect(body.alcance.esExportacionLegalCompleta).toBe(false);
+    expect(body.alcance.esCopiaParcial).toBe(true);
+    expect(body.alcance.comoLeer.importes).toContain("centavos");
+    expect(body.alcance.comoLeer.moneda).toContain("ISO-4217");
+    expect(body.alcance.comoLeer.fechas).toContain("ISO 8601");
     expect(body.contacto.nombre).toBe("Persona Ficticia Uno");
     expect(body.contacto.telefono).toBe("5215500000001");
     expect(body.direcciones).toHaveLength(1);
@@ -266,6 +285,7 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
       "u_empleado_sentinela", "clave_idem_sentinela", "unitCostMinor", "99999",
       "registradoPor", "voidReason", "promoCode", "conversationId",
       "Nota propia del contacto", "pintura", "Baja por chat",
+      "REFERENCIA_DIRECCION_SENTINELA", "DIRECCION_COPIA_TERCERO_SENTINELA",
     ]) {
       expect(texto).not.toContain(sentinela);
     }
@@ -284,17 +304,81 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
     expect(auditoria!.targetType).toBe("contacto");
     expect(auditoria!.targetId).toBe(contact1);
     expect(auditoria!.before).toBeNull();
-    expect(auditoria!.after).toBeNull();
+    expect(auditoria!.after).toEqual({ formato: "json", motivoOperativo: "solicitud_cliente" });
     const fila = JSON.stringify(auditoria);
     expect(fila).not.toContain("Persona Ficticia");
     expect(fila).not.toContain("5215500000001");
+  });
+
+  it("PDF real multipágina desde la ruta, misma lista positiva, cabeceras y auditoría de formato/motivo", async () => {
+    vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
+    const r = await exportar(pedirCopia(contact1, "pdf", "revision_administrativa"), ctx(contact1));
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toContain("application/pdf");
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="datos-personales.pdf"');
+    expect(r.headers.get("cache-control")).toContain("no-store");
+    const bytes = Buffer.from(await r.arrayBuffer());
+    const latin = bytes.toString("latin1");
+    expect(latin.startsWith("%PDF-1.4")).toBe(true);
+    expect(latin).toContain("%%EOF");
+    for (const sentinela of [
+      "Persona Ficticia Dos", "NOTA_OTRA_ORG", "MENSAJE_PRIVADO_SENTINELA",
+      "NOTA_INTERNA_SENTINELA", "PROMO_SENTINELA", "REF_SENTINELA", "MOTIVO_SENTINELA",
+      "REF_DEV_SENTINELA", "RAZON_SENTINELA", "u_empleado_sentinela",
+      "clave_idem_sentinela", "unitCostMinor", "99999",
+      "REFERENCIA_DIRECCION_SENTINELA", "DIRECCION_COPIA_TERCERO_SENTINELA",
+      "Nota propia del contacto", "pintura", "Baja por chat",
+    ]) {
+      expect(latin).not.toContain(sentinela);
+    }
+    const [auditoria] = await db()
+      .select()
+      .from(schema.authorizationAudit)
+      .where(and(
+        eq(schema.authorizationAudit.organizationId, org1),
+        eq(schema.authorizationAudit.action, "privacidad.exportar")
+      ));
+    expect(auditoria).toBeTruthy();
+    expect(auditoria!.actorId).toBe(userId);
+    expect(auditoria!.after).toEqual({ formato: "pdf", motivoOperativo: "revision_administrativa" });
+    expect(JSON.stringify(auditoria)).not.toContain("Persona Ficticia");
+  });
+
+  it("PDF con caracteres no representables: 422 sin entregar ni auditar; JSON conserva el dato y audita", async () => {
+    vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
+    const nombre = "李雷 💬";
+    await db().update(schema.contact).set({ name: nombre }).where(eq(schema.contact.id, contact1));
+    const rPdf = await exportar(pedirCopia(contact1, "pdf"), ctx(contact1));
+    expect(rPdf.status).toBe(422);
+    expect(rPdf.headers.get("cache-control")).toContain("no-store");
+    expect(rPdf.headers.get("content-disposition")).toBeNull();
+    const error = await rPdf.json();
+    expect(error.error.code).toBe("pdf_caracter_no_soportado");
+    expect(error.error.message).toMatch(/JSON/);
+    expect(JSON.stringify(error)).not.toContain(nombre);
+    expect(await db().select().from(schema.authorizationAudit).where(and(
+      eq(schema.authorizationAudit.organizationId, org1),
+      eq(schema.authorizationAudit.action, "privacidad.exportar")
+    ))).toHaveLength(0);
+
+    const rJson = await exportar(pedirCopia(contact1, "json"), ctx(contact1));
+    expect(rJson.status).toBe(200);
+    const body = await rJson.json();
+    expect(body.contacto.nombre).toBe(nombre);
+    const auditoria = await db().select().from(schema.authorizationAudit).where(and(
+      eq(schema.authorizationAudit.organizationId, org1),
+      eq(schema.authorizationAudit.action, "privacidad.exportar")
+    ));
+    expect(auditoria).toHaveLength(1);
+    expect(auditoria[0]!.after).toEqual({ formato: "json", motivoOperativo: "solicitud_cliente" });
+    expect(JSON.stringify(auditoria)).not.toContain(nombre);
   });
 
   it("otra organización no encuentra el contacto (404) y no deja auditoría", async () => {
     vi.mocked(requireSession).mockResolvedValue(sesion("owner", org2) as never);
     const r = await vistaPrevia(new Request(`http://localhost/api/contacts/${contact1}/privacidad`), ctx(contact1));
     expect(r.status).toBe(404);
-    const e = await exportar(new Request(`http://localhost/api/contacts/${contact1}/privacidad/export`), ctx(contact1));
+    const e = await exportar(pedirCopia(contact1), ctx(contact1));
     expect(e.status).toBe(404);
     const [aud] = await db().select().from(schema.authorizationAudit).where(eq(schema.authorizationAudit.organizationId, org2));
     expect(aud).toBeUndefined();
@@ -474,7 +558,7 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
 
     // Revisión y exportación siguen disponibles para Propietario.
     expect((await vistaPrevia(new Request(`http://localhost/api/contacts/${p.id}/privacidad`), ctx(p.id))).status).toBe(200);
-    expect((await exportar(new Request(`http://localhost/api/contacts/${p.id}/privacidad/export`), ctx(p.id))).status).toBe(200);
+    expect((await exportar(pedirCopia(p.id), ctx(p.id))).status).toBe(200);
   });
 
   it("query inválida o duplicada no degrada a hilo; no autorizados 403; solo hilo conserva contacto, lead, etapas y baja", async () => {

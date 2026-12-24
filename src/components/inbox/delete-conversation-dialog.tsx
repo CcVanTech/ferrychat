@@ -77,7 +77,7 @@ export function DeleteConversationDialog({
         </p>
         <p className="rounded-md border bg-subtle p-3 text-xs leading-snug text-text-2">
           El contacto, su lead, sus etapas y su consentimiento se conservan. Para
-          eliminar o revisar sus datos personales usa «Eliminar datos personales» en
+          revisar o descargar sus datos personales usa «Privacidad y datos» en
           el menú ⋮ de la ficha.
         </p>
 

@@ -32,6 +32,17 @@
 - [x] Pruebas unitarias y Postgres efímero propio: contacto sin pedidos/citas conserva contacto, hilo, lead, lead_stage_event y baja; solo hilo conserva contacto y trato; aislamiento entre organizaciones.
 - [ ] Antes del borrado futuro: preservar agregados históricos de etapas (hoy lead/lead_stage_event caen por cascada); evento mínimo futuro lo define otra sesión; conservar olvido al cerebro.
 
+## Hecho en el tramo de copia parcial (24/12/2026)
+
+- [x] Una sola entrada `Privacidad y datos` en ⋮ de Contactos y Bandeja; sin duplicados en ficha ni acceso directo a exportar; flujo breve `Información almacenada` / `Generar copia de datos` / `Eliminación de datos` deshabilitada.
+- [x] Formulario de copia: formato PDF legible o JSON estructurado, motivo interno enumerado obligatorio (Solicitud del cliente, Requerimiento legal, Revisión administrativa, Otro autorizado) sin texto libre, confirmación explícita no preseleccionada (identidad/representación o autorización interna + canal seguro y verificación del destinatario), aviso de que la declaración no es verificación automática y de no adjuntar documentos de identidad.
+- [x] Avisos previos: `Copia parcial`, alcance/omisiones (mensajes, notas, adjuntos, terceros, secretos, costes, respaldos), revisión separada para proteger a terceros, solicitudes adicionales requieren revisión; PDF/JSON son formatos, no certificación ni cierre; motivo interno no exige justificar al titular.
+- [x] Servidor: POST de sesión con origen, guardia Propietario/Administrador, Zod estricto, `scoped()`, eliminado el GET antiguo, sin ampliar v1/bot/MCP; auditoría obligatoria previa `privacidad.exportar` con `after: {formato, motivoOperativo}` sin PII/texto libre y sin entregar si falla.
+- [x] JSON y PDF con la misma lista positiva; excluidas referencias de dirección y direcciones copiadas en pedidos; PDF real multipágina con acentos, moneda/unidades explicadas y cabeceras `no-store`/`attachment`; sin archivos persistidos ni envío automático.
+- [x] Límite WinAnsi del PDF: emoji o escrituras no latinas no se sustituyen por «?»; 422 `pdf_caracter_no_soportado` sin copia ni auditoría, con alternativa JSON íntegra y aviso en la UI.
+- [x] Pruebas unitarias y Postgres 16 temporal propio: permisos, GET ausente, validación directa, aislamiento, auditoría de ambos formatos, lectura de PDF/JSON, anti-fugas; typecheck, lint enfocado y evidencia HTML 390/1440 más PDF ficticio en `docs/evidencia/privacidad118/`.
+- [ ] No habilitado: borrado real, envío automático, migración, ADR, cambios de política/plazos o ampliación de alcance.
+
 ## Pendiente (no autorizado / fuera de este tramo)
 
 - [ ] Aprobar ADR 0009 y D-1/D-3/D-4/D-7/D-9 (retención, supresión, permisos definitivos, estadísticas).
