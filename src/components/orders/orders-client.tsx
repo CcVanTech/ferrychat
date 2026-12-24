@@ -11,7 +11,7 @@ import { ChipConIcono, ICONO_COBRO, ICONO_ESTADO, TONO_COBRO } from "./chip-con-
 import { Package } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { EsqueletoLista, EsqueletoTabla } from "@/components/lista/esqueletos";
+import { EsqueletoPedidosLista, EsqueletoTabla } from "@/components/lista/esqueletos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
@@ -379,7 +379,7 @@ export function OrdersClient() {
           cargando={cargando && paginaPedidos === null}
           obsoleto={obsoleto}
           esqueletos={{
-            lista: <EsqueletoLista texto="Cargando pedidos…" filas={6} alto="h-[72px]" />,
+            lista: <EsqueletoPedidosLista texto="Cargando pedidos…" />,
             tabla: <EsqueletoTabla texto="Cargando pedidos…" filas={8} columnas={6} />,
           }}
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
@@ -393,6 +393,7 @@ export function OrdersClient() {
             hasta: paginaPedidos?.hasta,
             cargando,
             error: errorCarga,
+            sinDatos: paginaPedidos === null && !errorCarga,
             onIr: irA,
             onReintentar: recargar,
           }}
@@ -408,6 +409,7 @@ export function OrdersClient() {
               fecha={fecha} onFecha={cambiarFecha}
               conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
               visibles={totalFiltrado} total={totalGeneral}
+              sinDatos={paginaPedidos === null && !errorCarga}
               nFiltros={filtrosActivos({ filtro, filtroEntrega, fecha, valorTodos: FILTRO_TODOS, entregaTodos: FILTRO_ENTREGA_TODOS })}
               hayFiltros={Boolean(texto) || filtro !== FILTRO_TODOS || filtroEntrega !== FILTRO_ENTREGA_TODOS || fecha.tipo !== "todas" || conSaldo}
               onLimpiar={limpiarFiltros}

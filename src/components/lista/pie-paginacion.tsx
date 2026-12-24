@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonDato } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { numerosDePagina } from "@/lib/movimientos-pagina";
 
@@ -64,6 +65,7 @@ export function PiePaginacion({
   mostrando,
   totalGeneral,
   className,
+  sinDatos = false,
 }: {
   total: number;
   pagina: number;
@@ -81,6 +83,8 @@ export function PiePaginacion({
   /** Total antes de filtros de la persona para «· 142 en total». */
   totalGeneral?: number;
   className?: string;
+  /** Primera carga sin datos: el texto se sustituye por un esqueleto (ni ceros falsos ni ceros al lector). */
+  sinDatos?: boolean;
 }) {
   return (
     <div
@@ -89,10 +93,12 @@ export function PiePaginacion({
         className
       )}
     >
-      <p role="status" aria-live="polite" className="min-w-0 text-xs tabular-nums text-text-2">
+      <p role="status" aria-live="polite" className="inline-flex min-h-4 min-w-0 items-center text-xs tabular-nums text-text-2">
         {error
           ? "No se pudo cargar esta página."
-          : textoPiePaginacion({ total, pagina, paginas, sustantivo, mostrando, totalGeneral })}
+          : sinDatos
+            ? <SkeletonDato ancho="w-64" />
+            : textoPiePaginacion({ total, pagina, paginas, sustantivo, mostrando, totalGeneral })}
       </p>
       {error ? (
         <Button size="sm" variant="outline" onClick={onReintentar}>

@@ -70,6 +70,8 @@ export type PaginaServidor = {
   error: boolean;
   onIr: (pagina: number) => void;
   onReintentar: () => void;
+  /** Primera carga sin datos: el contador se sustituye por un esqueleto (sin «0 de 0»). */
+  sinDatos?: boolean;
   /** 102 — rango visible y total general para el pie compartido. */
   desde?: number;
   hasta?: number;
@@ -544,6 +546,7 @@ export function VistaConmutable<T>({
           ? { desde: servidor.desde, hasta: servidor.hasta }
           : undefined}
         totalGeneral={servidor?.totalGeneral}
+        sinDatos={servidor?.sinDatos}
         className="shrink-0 bg-background"
       />
     </div>

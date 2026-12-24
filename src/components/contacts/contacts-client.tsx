@@ -23,7 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useDiferido } from "@/components/ui/skeleton";
-import { EsqueletoLista } from "@/components/lista/esqueletos";
+import { EsqueletoContactosLista } from "@/components/lista/esqueletos";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -183,7 +183,7 @@ export function ContactsClient({
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         {!cargado ? (
-          esqueletoVisible && <EsqueletoLista texto="Cargando contactos…" filas={6} alto="h-[64px]" conEtiqueta={false} />
+          esqueletoVisible && <EsqueletoContactosLista texto="Cargando contactos…" />
         ) : contacts.length === 0 ? (
           query.trim() || stage !== "all" ? (
             <EmptyState

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Chip } from "@/components/ui/chip";
 import { Select } from "@/components/ui/select";
-import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonDato, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
@@ -331,7 +331,9 @@ export function ConversationList({
       <header className="border-b px-4 pb-3 pt-3.5">
         <div className="flex items-center gap-2">
           <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
-          <span className="font-mono text-[12px] text-text-3">{conversations.length}</span>
+          <span className="font-mono text-[12px] text-text-3">
+            {loading ? <SkeletonDato ancho="w-6" /> : conversations.length}
+          </span>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
               {channels.map((ch) => {
@@ -359,7 +361,7 @@ export function ConversationList({
                       channel={ch}
                       className="h-[13px] w-[13px] rounded-[4px]"
                     />
-                    {inboxCount(ch)}
+                    {loading ? <SkeletonDato ancho="w-4" /> : inboxCount(ch)}
                   </button>
                 );
               })}
@@ -398,7 +400,7 @@ export function ConversationList({
                     f.id === "esperando" && f.count > 0 ? "font-bold text-danger-text" : "text-text-3"
                   )}
                 >
-                  {f.count}
+                  {loading ? <SkeletonDato ancho="w-5" /> : f.count}
                 </span>
               </button>
             ))}

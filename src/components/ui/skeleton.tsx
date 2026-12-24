@@ -43,6 +43,23 @@ export function SkeletonRegion({
 }
 
 /**
+ * Número o texto que aún no llega: ocupa su hueco con un esqueleto (tras el
+ * retraso de siempre) y el lector de pantalla oye «Cargando…», nunca un cero
+ * falso. Un cero real, ya cargado, se pinta con el texto normal.
+ */
+export function SkeletonDato({ ancho = "w-16", className }: { ancho?: string; className?: string }) {
+  const visible = useDiferido(true);
+  return (
+    <>
+      <span className="sr-only">Cargando…</span>
+      <span aria-hidden className={cn("inline-flex h-4 max-w-full items-center align-middle", className)}>
+        {visible ? <Skeleton className={cn("h-3.5", ancho)} /> : null}
+      </span>
+    </>
+  );
+}
+
+/**
  * `true` cuando `activo` lleva al menos `retraso` ms encendido. Al apagarse
  * vuelve a `false` al instante, así el siguiente periodo de carga también
  * espera su retraso.

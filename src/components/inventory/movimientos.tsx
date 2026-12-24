@@ -8,7 +8,7 @@ import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
-import { EsqueletoLista, EsqueletoTabla } from "@/components/lista/esqueletos";
+import { EsqueletoMovimientosLista, EsqueletoTabla } from "@/components/lista/esqueletos";
 import { cn } from "@/lib/utils";
 import { fechaCortaRelativa, horaDePedido } from "@/lib/pedidos-fechas";
 import { MOVIMIENTOS_POR_PAGINA } from "@/lib/movimientos-pagina";
@@ -318,7 +318,7 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
         cargando={cargando && datos === null}
         obsoleto={obsoleto}
         esqueletos={{
-          lista: <EsqueletoLista texto="Cargando movimientos…" filas={6} alto="h-[68px]" />,
+          lista: <EsqueletoMovimientosLista texto="Cargando movimientos…" />,
           tabla: <EsqueletoTabla texto="Cargando movimientos…" filas={8} columnas={6} />,
         }}
         sustantivo={{ singular: "movimiento", plural: "movimientos" }}
@@ -328,6 +328,7 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
           paginas: datos?.paginas ?? 1,
           cargando,
           error,
+          sinDatos: datos === null && !error,
           onIr: irA,
           onReintentar: recargar,
         }}
@@ -341,7 +342,7 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
             filtro={tipo}
             onFiltro={setTipo}
             etiquetaFiltro="Filtrar por tipo de movimiento"
-            conteo={{ visibles: datos?.total ?? 0, total: datos?.totalGeneral ?? datos?.total ?? 0 }}
+            conteo={{ visibles: datos?.total ?? 0, total: datos?.totalGeneral ?? datos?.total ?? 0, sinDatos: datos === null && !error }}
             fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
           />
         )}

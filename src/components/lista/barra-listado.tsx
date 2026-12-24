@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SkeletonDato } from "@/components/ui/skeleton";
 import { Select } from "@/components/ui/select";
 
 /**
@@ -68,7 +69,7 @@ export function BarraListado({
   /** Selectores extra (p. ej. tipo de entrega), con la misma forma que el de estado. */
   filtrosExtra?: readonly FiltroExtraListado[];
   /** Sin esto no hay contador «n de total» (Inventario lo muestra junto a sus chips). */
-  conteo?: { visibles: number; total: number };
+  conteo?: { visibles: number; total: number; sinDatos?: boolean };
   /** Filtro de fecha u otro control extra, junto al select de estado. */
   fecha?: ReactNode;
   className?: string;
@@ -211,8 +212,8 @@ export function BarraListado({
           </Select>
         ))}
         {conteo && (
-          <p role="status" aria-live="polite" className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
-            {conteo.visibles} de {conteo.total}
+          <p role="status" aria-live="polite" className="inline-flex min-h-4 items-center whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
+            {conteo.sinDatos ? <SkeletonDato ancho="w-[68px]" /> : <>{conteo.visibles} de {conteo.total}</>}
           </p>
         )}
       </div>
@@ -224,8 +225,8 @@ export function BarraListado({
             <div className="bp-solo-estrecha min-w-0 flex-[1_1_0] flex-wrap items-center gap-x-2">{filaEstrecha}</div>
           )}
           {conteo && (
-            <p role="status" aria-live="polite" className="bp-solo-estrecha ml-auto whitespace-nowrap text-[12.5px] font-semibold tabular-nums text-text-3">
-              {conteo.visibles} de {conteo.total}
+            <p role="status" aria-live="polite" className="bp-solo-estrecha ml-auto inline-flex min-h-4 items-center whitespace-nowrap text-[12.5px] font-semibold tabular-nums text-text-3">
+              {conteo.sinDatos ? <SkeletonDato ancho="w-[64px]" /> : <>{conteo.visibles} de {conteo.total}</>}
             </p>
           )}
         </>

@@ -25,7 +25,8 @@ import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
 import { BarraInventario } from "@/components/inventory/barra-inventario";
 import { BotonFiltros } from "@/components/lista/boton-filtros";
-import { EsqueletoLista, EsqueletoTabla, EsqueletoTarjetas } from "@/components/lista/esqueletos";
+import { EsqueletoInventarioLista, EsqueletoTabla, EsqueletoTarjetas } from "@/components/lista/esqueletos";
+import { SkeletonDato } from "@/components/ui/skeleton";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
@@ -576,6 +577,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             familias={familiasSelector}
             filtros={filtros}
             conteos={conteos}
+            sinDatos={pagina === null && !errorCarga}
             moneda={currency}
             onCambio={setFiltros}
             onFecha={cambiarFecha}
@@ -648,9 +650,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           cargando={cargando && pagina === null}
           obsoleto={obsoleto}
           esqueletos={{
-            lista: <EsqueletoLista texto="Cargando inventario…" filas={6} alto="h-[88px]" />,
+            lista: <EsqueletoInventarioLista texto="Cargando inventario…" />,
             tabla: <EsqueletoTabla texto="Cargando inventario…" filas={8} columnas={6} />,
-            tarjetas: <EsqueletoTarjetas texto="Cargando inventario…" tarjetas={6} alto="h-[150px]" />,
+            tarjetas: <EsqueletoTarjetas texto="Cargando inventario…" />,
           }}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
           reinicio={`${JSON.stringify(filtros)}|${ordenEfectivo.id}|${ordenEfectivo.dir}|${limiteInventario}`}
@@ -663,6 +665,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             totalGeneral,
             cargando,
             error: errorCarga,
+            sinDatos: pagina === null && !errorCarga,
             onIr: irA,
             onReintentar: recargar,
           }}
@@ -696,8 +699,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               )}
               rapidos={(
                 <div role="group" aria-label="Filtros rápidos de stock" className="inv-rapidos">
-                  {([["todos", "Todos"], ["bajo", `Bajo stock · ${conteos.disponibilidad.bajo}`],
-                    ["agotado", `Agotados · ${conteos.disponibilidad.agotado}`]] as const).map(([estado, etiqueta]) => {
+                  {([["todos", "Todos", null], ["bajo", "Bajo stock", conteos.disponibilidad.bajo], ["agotado", "Agotados", conteos.disponibilidad.agotado]] as const).map(([estado, etiqueta, n]) => {
                     const marcado = estado === "todos" ? filtros.disponibilidad.length === 0
                       : filtros.disponibilidad.length === 1 && filtros.disponibilidad[0] === estado;
                     return (
@@ -705,6 +707,12 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                         className={cn("inv-pildora", marcado && "border-primary bg-brand-tint text-brand-ink hover:bg-brand-tint")}
                         onClick={() => setFiltros((f) => ({ ...f, disponibilidad: estado === "todos" ? [] : [estado] }))}>
                         {etiqueta}
+                        {n !== null && (
+                          <>
+                            {" · "}
+                            {cargado ? n : <SkeletonDato ancho="w-4" />}
+                          </>
+                        )}
                       </button>
                     );
                   })}
@@ -712,7 +720,9 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
               )}
               contador={(
                 <p role="status" aria-live="polite" className="inv-contador">
-                  {totalFiltrado} de {totalGeneral}<span className="sr-only"> {totalGeneral === 1 ? "artículo" : "artículos"}</span>
+                  {cargado ? (
+                    <>{totalFiltrado} de {totalGeneral}<span className="sr-only"> {totalGeneral === 1 ? "artículo" : "artículos"}</span></>
+                  ) : <SkeletonDato ancho="w-[84px]" />}
                 </p>
               )}
               engranaje={vista === "tabla" ? null : menuTabla}
@@ -804,6 +814,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             familias={familiasSelector}
             filtros={filtros}
             conteos={conteos}
+            sinDatos={pagina === null && !errorCarga}
             moneda={currency}
             onCambio={setFiltros}
             onFecha={cambiarFecha}

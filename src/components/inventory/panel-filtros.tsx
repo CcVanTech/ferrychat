@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SkeletonDato } from "@/components/ui/skeleton";
 import { SelectorFamilia } from "@/components/inventory/selector-familia";
 import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 import { cn } from "@/lib/utils";
@@ -45,8 +46,13 @@ function alternar<T>(lista: readonly T[], valor: T): T[] {
   return lista.includes(valor) ? lista.filter((v) => v !== valor) : [...lista, valor];
 }
 
-function Conteo({ n }: { n: number }) {
-  return <span className="ml-auto pl-2 text-xs tabular-nums text-text-3">({n})</span>;
+/** Faceta de una opción del filtro. `sinDatos`: primera carga, sin ceros falsos. */
+function Conteo({ n, sinDatos = false }: { n: number; sinDatos?: boolean }) {
+  return (
+    <span className="ml-auto pl-2 text-xs tabular-nums text-text-3">
+      {sinDatos ? <SkeletonDato ancho="w-7" /> : `(${n})`}
+    </span>
+  );
 }
 
 function textoDe(centavos: number | null): string {
@@ -116,13 +122,15 @@ function CamposPrecio({
 export type CategoriaDeFiltro = { id: string; name: string; active: boolean };
 
 export function ContenidoFiltros({
-  filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null, familias = null,
+  filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null, familias = null, sinDatos = false,
 }: {
   /** `null` = no se pudieron cargar: la sección «Categoría» no se muestra. */
   categorias?: readonly CategoriaDeFiltro[] | null;
   familias?: IndiceFamilias | null;
   filtros: FiltrosInventario;
   conteos: ConteosInventario;
+  /** Primera carga sin datos: las facetas se sustituyen por un esqueleto (ni ceros al lector). */
+  sinDatos?: boolean;
   moneda: string;
   onCambio: Cambio;
   onFecha: (fecha: FiltroFecha) => void;
@@ -141,7 +149,7 @@ export function ContenidoFiltros({
               checked={filtros.disponibilidad.includes(d)}
               onChange={() => onCambio({ ...filtros, disponibilidad: alternar(filtros.disponibilidad, d) })} />
             {ETIQUETA_DISPONIBILIDAD[d]}
-            <Conteo n={conteos.disponibilidad[d]} />
+            <Conteo n={conteos.disponibilidad[d]} sinDatos={sinDatos} />
           </label>
         ))}
       </fieldset>
@@ -156,7 +164,7 @@ export function ContenidoFiltros({
                   checked={filtros.categorias.includes(c.id)}
                   onChange={() => onCambio({ ...filtros, categorias: alternar(filtros.categorias, c.id) })} />
                 <span className="min-w-0 truncate">{c.name}{!c.active && <span className="text-text-3"> (inactiva)</span>}</span>
-                <Conteo n={conteos.categoria[c.id] ?? 0} />
+                <Conteo n={conteos.categoria[c.id] ?? 0} sinDatos={sinDatos} />
               </label>
             ))}
             <label className={FILA}>
@@ -164,7 +172,7 @@ export function ContenidoFiltros({
                 checked={filtros.sinCategoria}
                 onChange={() => onCambio({ ...filtros, sinCategoria: !filtros.sinCategoria })} />
               {ETIQUETA_SIN_CATEGORIA}
-              <Conteo n={conteos.sinCategoria} />
+              <Conteo n={conteos.sinCategoria} sinDatos={sinDatos} />
             </label>
           </div>
         </fieldset>
@@ -186,7 +194,7 @@ export function ContenidoFiltros({
               checked={filtros.estado === e}
               onChange={() => onCambio({ ...filtros, estado: e })} />
             {ETIQUETA_ESTADO_ACTIVO[e]}
-            <Conteo n={conteos.estado[e]} />
+            <Conteo n={conteos.estado[e]} sinDatos={sinDatos} />
           </label>
         ))}
       </fieldset>
@@ -199,7 +207,7 @@ export function ContenidoFiltros({
               checked={filtros.iva.includes(v)}
               onChange={() => onCambio({ ...filtros, iva: alternar(filtros.iva, v) })} />
             {ETIQUETA_IVA[v]}
-            <Conteo n={conteos.iva[v]} />
+            <Conteo n={conteos.iva[v]} sinDatos={sinDatos} />
           </label>
         ))}
       </fieldset>
@@ -321,7 +329,9 @@ export function HojaFiltros({
         </div>
         <footer className="shrink-0 border-t p-3">
           <Button type="button" className="h-10 w-full" onClick={onCerrar}>
-            {resultados === 1 ? "Ver 1 resultado" : `Ver ${resultados} resultados`}
+            {contenido.sinDatos
+              ? <span className="inline-flex items-center gap-1.5">Ver <SkeletonDato ancho="w-5" /> resultados</span>
+              : resultados === 1 ? "Ver 1 resultado" : `Ver ${resultados} resultados`}
           </Button>
         </footer>
       </div>

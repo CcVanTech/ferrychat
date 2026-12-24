@@ -234,6 +234,7 @@ export function EnviosTab({ onAbrir, version }: {
               texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
               conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
               visibles={totalFiltrado} total={totalGeneral}
+              sinDatos={paginaEnvios === null && !errorCarga}
               hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
               conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
               claseConmutador="envios-conmutador"
@@ -351,6 +352,7 @@ export function EnviosTab({ onAbrir, version }: {
         etiquetaNav="Paginación de envíos"
         mostrando={paginaEnvios ? { desde: paginaEnvios.desde, hasta: paginaEnvios.hasta } : undefined}
         totalGeneral={paginaEnvios?.totalGeneral}
+        sinDatos={paginaEnvios === null && !errorCarga}
         className="shrink-0"
       />
     </div>

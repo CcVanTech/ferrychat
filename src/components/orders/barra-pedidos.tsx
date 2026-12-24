@@ -42,10 +42,12 @@ function EnlaceLimpiar({ onLimpiar }: { onLimpiar: () => void }) {
 
 export function BarraPedidos({
   texto, onTexto, placeholder = "Buscar por ID o cliente", filtros, filtro, onFiltro, filtrosEntrega, filtroEntrega, onFiltroEntrega,
-  fecha, onFecha, conSaldo, onConSaldo, visibles, total, hayFiltros, onLimpiar, nFiltros = 0, buscadorLibre = false, conmutador, claseConmutador, reemplazo,
+  fecha, onFecha, conSaldo, onConSaldo, visibles, total, hayFiltros, onLimpiar, nFiltros = 0, sinDatos = false, buscadorLibre = false, conmutador, claseConmutador, reemplazo,
 }: {
   texto: string; onTexto: (t: string) => void;
   placeholder?: string;
+  /** Primera carga sin datos: el contador se sustituye por un esqueleto (sin «0 de 0»). */
+  sinDatos?: boolean;
   /** Sin los filtros de estado, entrega y fecha (Envíos): no hay «Filtros (n)» ni panel; solo buscador, «Con saldo» y contador. */
   filtros?: readonly OpcionFiltro[]; filtro?: string; onFiltro?: (v: string) => void;
   filtrosEntrega?: readonly OpcionFiltro[]; filtroEntrega?: string; onFiltroEntrega?: (v: string) => void;
@@ -112,7 +114,7 @@ export function BarraPedidos({
           opciones: filtrosEntrega!,
           onCambio: onFiltroEntrega!,
         }] : undefined}
-        conteo={{ visibles, total }}
+        conteo={{ visibles, total, sinDatos }}
         fecha={(
           <>
             {conFiltros && <FiltroFechaSelector valor={fecha!} onCambio={onFecha!} />}
