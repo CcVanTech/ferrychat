@@ -1,42 +1,62 @@
-import { desc, eq, inArray, or, sql } from "drizzle-orm";
+import { desc, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { digitsOnly, normalizeText } from "@/lib/search";
+import { ESTADOS_CON_COBRO } from "@/lib/cobro";
 import { serializeContact } from "@/server/contacts";
 import { getBranding } from "@/server/branding";
 import { saldoPorContacto } from "@/server/contactos-saldo";
+import {
+  CONTACTOS_LIMITE_HISTORICO,
+  CONTACTOS_POR_PAGINA,
+  normalizarPrioridades,
+  paginaDeContactos,
+  type PrioridadFiltro,
+} from "@/lib/contactos-paginacion";
 import type { ContactDto } from "@/lib/types";
 
 /**
- * 091 — Directorio ampliado de Contactos (ciudad, origen, pedidos y saldo).
+ * 091 / 118 — Directorio ampliado de Contactos (ciudad, origen, pedidos y saldo).
  *
- * La lista de contactos sale de UNA consulta con dos subconsultas
- * correlacionadas (ciudad de la dirección principal y conteo de pedidos que no
- * son borrador ni cancelado): no hay una consulta por contacto (sin N+1). El
- * origen (`contact.origin`) ya viaja en el DTO. El saldo pendiente por contacto
- * se calcula aparte, por lote para los ≤200 contactos de la página, reutilizando
- * `saldoPorContacto` (T2) — también con un número constante de consultas.
+ * La lista sale de una consulta con subconsultas escalares (ciudad de la
+ * dirección principal, conteo de pedidos no borrador/cancelado y el lead
+ * elegido): sin consultas por contacto. El saldo pendiente se calcula aparte
+ * por lote con `saldoPorContacto` (también número constante de consultas).
+ *
+ * REGLA CON VARIOS LEADS: el esquema tiene a lo sumo un lead por contacto
+ * (`lead_contact_uq`). Si una base antigua o una prueba tuviera varios, gana
+ * el de `updated_at` más reciente y, a igualdad, el `id` mayor; es la fila
+ * que el mapa anterior dejaba por última. Nunca duplica una fila del listado.
+ *
+ * ORDEN: prioridad `alta`, `media`, `baja`, sin prioridad; después
+ * `updated_at` descendente y `id` ascendente para desempatar. Se aplica en
+ * SQL sobre TODOS los contactos antes de cortar la página. El modo histórico
+ * (sin `pagina`) conserva su orden `updated_at` descendente y su tope de 200.
  */
 
-/**
- * Búsqueda tolerante en SQL, espejo de `matchesQuery` del cliente:
- * - nombre sin acentos ni mayúsculas (`translate`, sin depender de la
- *   extensión `unaccent`, que exigiría privilegios en la BD);
- * - teléfono por DÍGITOS, para poder teclearlo como se ve ("+52 555 000…").
- */
 const UNACCENT_FROM = "áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ";
 const UNACCENT_TO = "aaaaaeeeeiiiiooooouuuuncAAAAAEEEEIIIIOOOOOUUUUNC";
 
 export type FiltrosDirectorio = {
-  /** Texto libre (nombre o teléfono). */
   q?: string;
-  /** Nombre exacto de la etapa por la que filtrar. */
   stage?: string;
-  /** true = incluye archivados. */
+  /** Si viene, true = incluye archivados (la pantalla lo pide). */
   includeArchived?: boolean;
+  /** 118 — prioridades filtradas (Alta/Media/Baja/sin prioridad). */
+  priority?: readonly PrioridadFiltro[];
+  /** 118 — solo contactos con al menos un pedido con saldo (regla de Pedidos). */
+  conSaldo?: boolean;
+  /** 118 — false omite el importe de saldo (sin permiso para verlo). */
+  incluirSaldo?: boolean;
 };
 
-/** Contacto serializado + las columnas calculadas del directorio. */
+export type FiltrosDirectorioPagina = FiltrosDirectorio & {
+  /** 118 — modo página (1-based). Sin `pagina`, modo histórico de 200. */
+  pagina: number;
+  /** 118 — tamaño de página; por defecto 25. */
+  limite?: number;
+};
+
 export type ContactoDirectorio = ContactDto & {
   ciudad: string | null;
   pedidos: number;
@@ -44,125 +64,206 @@ export type ContactoDirectorio = ContactDto & {
 
 export type Directorio = {
   contacts: ContactoDirectorio[];
-  /** Moneda de la organización (para formatear el saldo). */
   currency: string;
+};
+
+export type DirectorioPagina = Directorio & {
+  total: number;
+  totalGeneral: number;
+  pagina: number;
+  paginas: number;
+  desde: number;
+  hasta: number;
 };
 
 type Db = ReturnType<typeof getDb>;
 
-export async function listarDirectorio(
-  organizationId: string,
-  filtros: FiltrosDirectorio = {},
-  db: Db = getDb()
-): Promise<Directorio> {
+/** Lead elegido del contacto (regla documentada arriba). SQL calificado a mano. */
+const LEAD_PRIORIDAD = sql`(
+  select l."priority" from "lead" l
+  where l."organization_id" = "contact"."organization_id"
+    and l."contact_id" = "contact"."id"
+  order by l."updated_at" desc, l."id" desc
+  limit 1
+)`;
+
+const LEAD_ETAPA = sql`(
+  select s."name" from "lead" l
+  inner join "pipeline_stage" s on s."id" = l."stage_id"
+  where l."organization_id" = "contact"."organization_id"
+    and l."contact_id" = "contact"."id"
+  order by l."updated_at" desc, l."id" desc
+  limit 1
+)`;
+
+/** Misma regla que `pedidoConSaldo` de Pedidos, correlacionada al contacto. */
+const CONTACTO_CON_SALDO = sql`exists (
+  select 1 from "customer_order" o
+  where o."organization_id" = "contact"."organization_id"
+    and o."contact_id" = "contact"."id"
+    and o."status" in (${sql.join(ESTADOS_CON_COBRO.map((s) => sql`${s}`), sql`, `)})
+    and o."total_minor" > coalesce((
+      select sum(p."amount_minor") from "order_payment" p
+      where p."organization_id" = o."organization_id"
+        and p."order_id" = o."id"
+        and p."voided_at" is null
+    ), 0)
+)`;
+
+const ORDEN_PRIORIDAD = sql`case ${LEAD_PRIORIDAD}
+  when 'alta' then 0 when 'media' then 1 when 'baja' then 2 else 3 end`;
+
+function condicionBusqueda(q: string | undefined) {
+  if (!q) return undefined;
+  const qDigits = digitsOnly(q);
+  const qLike = normalizeText(q).replace(/[\\%_]/g, "\\$&");
+  return or(
+    sql`lower(translate(${schema.contact.name}, ${UNACCENT_FROM}, ${UNACCENT_TO})) like ${`%${qLike}%`}`,
+    qDigits.length >= 3
+      ? sql`regexp_replace(coalesce(${schema.contact.phone}, ''), '\\D', '', 'g') like ${`%${qDigits}%`}`
+      : undefined
+  );
+}
+
+function condicionesDeFiltro(organizationId: string, filtros: FiltrosDirectorio) {
   const q = filtros.q?.trim();
   const stage = filtros.stage?.trim();
-  const includeArchived = filtros.includeArchived === true;
+  const prioridades = normalizarPrioridades(filtros.priority ?? []);
+  const condiciones = [
+    condicionBusqueda(q || undefined),
+    stage ? sql`${LEAD_ETAPA} = ${stage}` : undefined,
+    prioridades.length
+      ? or(...prioridades.map((p) => p === "ninguna"
+        ? sql`${LEAD_PRIORIDAD} is null`
+        : sql`${LEAD_PRIORIDAD} = ${p}`))
+      : undefined,
+    filtros.conSaldo ? CONTACTO_CON_SALDO : undefined,
+  ];
+  return scoped(schema.contact.organizationId, organizationId, ...condiciones);
+}
 
-  // Etapa de cada contacto en una consulta aparte: una subconsulta
-  // correlacionada aquí choca con el `id` de `lead` ("column reference id is
-  // ambiguous"), y un join duplicaría contactos con más de un lead.
-  const leadStages = await db
-    .select({
-      contactId: schema.lead.contactId,
-      stageName: schema.pipelineStage.name,
-      priority: schema.lead.priority,
-    })
-    .from(schema.lead)
-    .innerJoin(
-      schema.pipelineStage,
-      eq(schema.pipelineStage.id, schema.lead.stageId)
-    )
-    .where(scoped(schema.lead.organizationId, organizationId));
-  const stageByContact = new Map(
-    leadStages.map((r) => [r.contactId, r.stageName])
-  );
-  const priorityByContact = new Map(
-    leadStages.map((r) => [r.contactId, r.priority])
-  );
+function condicionArchivado(incluirArchivados: boolean) {
+  return incluirArchivados ? undefined : sql`${schema.contact.archivedAt} is null`;
+}
 
-  const qDigits = q ? digitsOnly(q) : "";
-  // El patrón viaja normalizado igual que la columna, y con los comodines de
-  // LIKE escapados para que un "%" tecleado no liste todo.
-  const qLike = q ? normalizeText(q).replace(/[\\%_]/g, "\\$&") : "";
-  const search =
-    q && q.length > 0
-      ? or(
-          sql`lower(translate(${schema.contact.name}, ${UNACCENT_FROM}, ${UNACCENT_TO}))
-              like ${`%${qLike}%`}`,
-          // Un dígito suelto barrería el directorio entero: mínimo 3.
-          qDigits.length >= 3
-            ? sql`regexp_replace(coalesce(${schema.contact.phone}, ''), '\\D', '', 'g')
-                  like ${`%${qDigits}%`}`
-            : undefined
-        )
-      : undefined;
+function filaSeleccionada() {
+  return {
+    contact: schema.contact,
+    ciudad: sql<string | null>`(
+      select "city" from "contact_address"
+      where "contact_address"."organization_id" = "contact"."organization_id"
+        and "contact_address"."contact_id" = "contact"."id"
+        and "contact_address"."is_primary" = true
+      limit 1
+    )`,
+    pedidos: sql<number>`(
+      select count(*)::int from "customer_order"
+      where "customer_order"."organization_id" = "contact"."organization_id"
+        and "customer_order"."contact_id" = "contact"."id"
+        and "customer_order"."status" not in ('borrador', 'cancelado')
+    )`,
+    stageName: sql<string | null>`${LEAD_ETAPA}`,
+    priority: sql<"alta" | "media" | "baja" | null>`${LEAD_PRIORIDAD}`,
+  };
+}
 
-  // El filtro de etapa se aplica ANTES del límite: si no, un contacto de la
-  // etapa buscada podría quedar fuera por el corte de 200.
-  const stageContactIds = stage
-    ? leadStages.filter((r) => r.stageName === stage).map((r) => r.contactId)
-    : null;
-  if (stageContactIds?.length === 0) {
-    const { currency } = await getBranding(organizationId);
-    return { contacts: [], currency };
-  }
-
-  const rows = await db
-    .select({
-      contact: schema.contact,
-      // 091 — Ciudad de la DIRECCIÓN PRINCIPAL (índice único parcial garantiza a
-      // lo sumo una). Correlacionada: una sola consulta, sin N+1. Las referencias
-      // a la tabla externa van calificadas a mano (`"contact".`) porque dentro
-      // de `sql` Drizzle renderiza la columna sin su tabla y en la subconsulta
-      // colisionaría con la columna homónima de `contact_address`.
-      ciudad: sql<string | null>`(
-        select "city" from "contact_address"
-        where "contact_address"."organization_id" = "contact"."organization_id"
-          and "contact_address"."contact_id" = "contact"."id"
-          and "contact_address"."is_primary" = true
-        limit 1
-      )`,
-      // 091 — Pedidos que cuentan (ni borrador ni cancelado).
-      pedidos: sql<number>`(
-        select count(*)::int from "customer_order"
-        where "customer_order"."organization_id" = "contact"."organization_id"
-          and "customer_order"."contact_id" = "contact"."id"
-          and "customer_order"."status" not in ('borrador', 'cancelado')
-      )`,
-    })
-    .from(schema.contact)
-    .where(
-      scoped(
-        schema.contact.organizationId,
-        organizationId,
-        search,
-        stageContactIds ? inArray(schema.contact.id, stageContactIds) : undefined
-      )
-    )
-    .orderBy(desc(schema.contact.updatedAt))
-    .limit(200);
-
-  const contacts = rows
-    .filter((c) => includeArchived || !c.contact.archivedAt)
-    .map((c) => ({
-      ...serializeContact(
-        c.contact,
-        stageByContact.get(c.contact.id) ?? null,
-        priorityByContact.get(c.contact.id) ?? null
-      ),
-      ciudad: c.ciudad,
-      pedidos: c.pedidos,
-    }));
-
-  // Saldo pendiente por contacto, por lote (una consulta) + moneda de la org.
-  const [saldo, { currency }] = await Promise.all([
-    saldoPorContacto(organizationId, contacts.map((c) => c.id), db),
-    getBranding(organizationId),
-  ]);
-  const conSaldo = contacts.map((c) => {
+async function armarContactos(
+  organizationId: string,
+  filas: Array<{
+    contact: typeof schema.contact.$inferSelect;
+    ciudad: string | null;
+    pedidos: number;
+    stageName: string | null;
+    priority: "alta" | "media" | "baja" | null;
+  }>,
+  incluirSaldo: boolean,
+  db: Db
+): Promise<ContactoDirectorio[]> {
+  const contacts = filas.map((c) => ({
+    ...serializeContact(c.contact, c.stageName ?? null, c.priority ?? null),
+    ciudad: c.ciudad,
+    pedidos: c.pedidos,
+  }));
+  if (!incluirSaldo) return contacts;
+  const saldo = await saldoPorContacto(organizationId, contacts.map((c) => c.id), db);
+  return contacts.map((c) => {
     const saldoMinor = saldo.get(c.id);
     return saldoMinor && saldoMinor > 0 ? { ...c, saldoMinor } : c;
   });
-  return { contacts: conSaldo, currency };
+}
+
+export async function listarDirectorio(
+  organizationId: string,
+  filtros: FiltrosDirectorioPagina,
+  db?: Db
+): Promise<DirectorioPagina>;
+export async function listarDirectorio(
+  organizationId: string,
+  filtros?: FiltrosDirectorio,
+  db?: Db
+): Promise<Directorio>;
+export async function listarDirectorio(
+  organizationId: string,
+  filtros: FiltrosDirectorio | FiltrosDirectorioPagina = {},
+  db?: Db
+): Promise<Directorio | DirectorioPagina> {
+  const baseDb = db ?? getDb();
+  const incluirSaldo = filtros.incluirSaldo !== false;
+  const incluirArchivados = filtros.includeArchived === true;
+
+  const paginado = "pagina" in filtros && filtros.pagina !== undefined ? filtros : null;
+  if (paginado) {
+    const limite = paginado.limite && paginado.limite > 0 ? paginado.limite : CONTACTOS_POR_PAGINA;
+    const where = condicionesDeFiltro(organizationId, filtros);
+    const archivado = condicionArchivado(incluirArchivados);
+    const [[conteo], [general]] = await Promise.all([
+      baseDb
+        .select({ total: sql<number>`count(*)::int` })
+        .from(schema.contact)
+        .where(scoped(schema.contact.organizationId, organizationId, where, archivado)),
+      // Total general = todos los contactos de la organización, sin filtros de la persona.
+      baseDb
+        .select({ total: sql<number>`count(*)::int` })
+        .from(schema.contact)
+        .where(scoped(schema.contact.organizationId, organizationId, archivado)),
+    ]);
+    const total = Number(conteo?.total ?? 0);
+    const totalGeneral = Number(general?.total ?? 0);
+    const posicion = paginaDeContactos(paginado.pagina, total);
+    const filas = total === 0 ? [] : await baseDb
+      .select(filaSeleccionada())
+      .from(schema.contact)
+      .where(scoped(schema.contact.organizationId, organizationId, where, archivado))
+      .orderBy(sql`${ORDEN_PRIORIDAD} asc`, desc(schema.contact.updatedAt), schema.contact.id)
+      .limit(limite)
+      .offset((posicion.pagina - 1) * limite);
+    const [contacts, { currency }] = await Promise.all([
+      armarContactos(organizationId, filas, incluirSaldo, baseDb),
+      getBranding(organizationId),
+    ]);
+    return {
+      contacts,
+      currency,
+      total,
+      totalGeneral,
+      pagina: posicion.pagina,
+      paginas: posicion.paginas,
+      desde: filas.length > 0 ? posicion.desde : 0,
+      hasta: filas.length > 0 ? Math.min(posicion.desde + filas.length - 1, total) : 0,
+    };
+  }
+
+  const where = condicionesDeFiltro(organizationId, filtros);
+  const archivado = condicionArchivado(incluirArchivados);
+  const filas = await baseDb
+    .select(filaSeleccionada())
+    .from(schema.contact)
+    .where(scoped(schema.contact.organizationId, organizationId, where, archivado))
+    .orderBy(desc(schema.contact.updatedAt))
+    .limit(CONTACTOS_LIMITE_HISTORICO);
+  const [contacts, { currency }] = await Promise.all([
+    armarContactos(organizationId, filas, incluirSaldo, baseDb),
+    getBranding(organizationId),
+  ]);
+  return { contacts, currency };
 }

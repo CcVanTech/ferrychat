@@ -1,78 +1,140 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Archive,
-  ArchiveRestore,
-  BotOff,
-  ClipboardList,
-  MessageSquareText,
-  Search,
-  Send,
-  Upload,
-  UserPlus,
-  Users,
+  LayoutGrid, MessageSquareText, Phone, Search, Table2, Upload, UserPlus, Users,
 } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
 import { CAMBIO_DE_COBRO } from "@/lib/cobro";
-import { columnasDirectorio } from "@/lib/contacto-directorio";
+import { etiquetaOrigen } from "@/lib/contacto-directorio";
+import { formatPhone } from "@/lib/utils";
+import { formatMoneyCents } from "@/lib/money";
+import {
+  chipsDeFiltrosContactos, consultaDirectorioApi, contarFiltrosContactos,
+  escribirEstadoDirectorio, leerEstadoDirectorio, limpiarFiltrosContactos, quitarFiltroContacto,
+  type ChipFiltroActivo, type EstadoDirectorio, type PrioridadFiltro,
+} from "@/lib/contactos-paginacion";
+import { guardarVistaContactos, leerVistaContactos, type VistaContactos } from "@/lib/contactos-vista";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useDiferido } from "@/components/ui/skeleton";
 import { EsqueletoContactosLista } from "@/components/lista/esqueletos";
+import { BarraListado } from "@/components/lista/barra-listado";
+import { PopoverFiltros } from "@/components/ui/popover-filtros";
+import { ChipFiltro, GrupoChipsFiltro } from "@/components/ui/chip-filtro";
+import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
+import { PiePaginacion } from "@/components/lista/pie-paginacion";
+import { Tooltip } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SOURCE_LABELS } from "@/server/contact-source";
-import { priorityRank } from "@/server/leads/priority";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
 import { ImportContactsDialog } from "./import-contacts-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
 import { ContactoPanel } from "./contacto-panel";
+import { MenuContacto, type AccionesDeContacto } from "./menu-contacto";
+import { cn } from "@/lib/utils";
+
+type ContactoDirectorio = ContactDto & { ciudad?: string | null; pedidos?: number };
+
+type RespuestaDirectorioPagina = {
+  contacts: ContactoDirectorio[];
+  currency: string;
+  total: number;
+  totalGeneral: number;
+  pagina: number;
+  paginas: number;
+  desde: number;
+  hasta: number;
+};
+
+type Datos = RespuestaDirectorioPagina & { clave: string };
+
+const OPCIONES_DE_VISTA: ReadonlyArray<OpcionDeVista<VistaContactos>> = [
+  ["tarjetas", "Tarjetas", LayoutGrid],
+  ["tabla", "Tabla", Table2],
+];
 
 export function ContactsClient({
   pedidos = false,
   agenteIa = false,
   consentimiento,
+  puedeVerSaldo,
+  puedeEnviarPlantilla = true,
 }: {
   pedidos?: boolean;
   /** 2.2 — Módulo de agente de IA activado: sin él no hay «Sin agente» ni pausa de IA. */
   agenteIa?: boolean;
   consentimiento: { ver: boolean; editar: boolean };
+  /** 118 — Ver/filtrar saldo requiere `pedidos.ver`; por defecto, lo mismo que Pedidos. */
+  puedeVerSaldo?: boolean;
+  /** 118 — `conversaciones.responder`: abrir el diálogo de plantilla. */
+  puedeEnviarPlantilla?: boolean;
+}) {
+  const [inicial, setInicial] = useState<EstadoDirectorio | null>(null);
+  useEffect(() => {
+    setInicial(leerEstadoDirectorio(window.location.search));
+  }, []);
+  if (!inicial) {
+    return (
+      <div className="flex h-full min-h-0 flex-1 items-center justify-center p-6">
+        <EsqueletoContactosLista texto="Cargando contactos…" />
+      </div>
+    );
+  }
+  const verSaldo = puedeVerSaldo ?? pedidos;
+  const saneado = verSaldo ? inicial : { ...inicial, conSaldo: false };
+  return (
+    <DirectorioContactos
+      inicial={saneado}
+      pedidos={pedidos}
+      agenteIa={agenteIa}
+      consentimiento={consentimiento}
+      verSaldo={verSaldo}
+      puedeEnviarPlantilla={puedeEnviarPlantilla}
+    />
+  );
+}
+
+function DirectorioContactos({
+  inicial,
+  pedidos,
+  agenteIa,
+  consentimiento,
+  verSaldo,
+  puedeEnviarPlantilla,
+}: {
+  inicial: EstadoDirectorio;
+  pedidos: boolean;
+  agenteIa: boolean;
+  consentimiento: { ver: boolean; editar: boolean };
+  verSaldo: boolean;
+  puedeEnviarPlantilla: boolean;
 }) {
   const router = useRouter();
-  const [contacts, setContacts] = useState<ContactDto[]>([]);
-  const [currency, setCurrency] = useState<string>("USD");
-  const [query, setQuery] = useState("");
-  const [stage, setStage] = useState("all");
+  const [estado, setEstado] = useState<EstadoDirectorio>(inicial);
   const [stages, setStages] = useState<string[]>([]);
-  const [showArchived, setShowArchived] = useState(false);
-  const [editing, setEditing] = useState<ContactDto | null>(null);
+  const [vista, setVista] = useState<VistaContactos>("tabla");
+  const [datos, setDatos] = useState<Datos | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [editing, setEditing] = useState<ContactoDirectorio | null>(null);
   const [creando, setCreando] = useState(false);
   const [importando, setImportando] = useState(false);
-  const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
-  /** Primera carga del directorio: hasta que responde `/api/contacts` no dice «Sin contactos». */
-  const [cargado, setCargado] = useState(false);
-  const esqueletoVisible = useDiferido(!cargado);
-  // Ficha de contacto; la pestaña Pedidos sigue detrás de su propio permiso y bandera.
-  const [panel, setPanel] = useState<{ contactoId: string; pestana: "detalles" | "pedidos" } | null>(null);
-  const contactoAbierto = panel ? contacts.find((c) => c.id === panel.contactoId) : undefined;
+  const [escribiendo, setEscribiendo] = useState<ContactoDirectorio | null>(null);
+  const [panel, setPanel] = useState<{ contacto: ContactoDirectorio; pestana: "detalles" | "pedidos" } | null>(null);
   const retornoPanel = useRef<HTMLElement | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const lecturaDirectorio = useRef<AbortController | null>(null);
+  const secuencia = useRef(0);
+  const esqueletoVisible = useDiferido(datos === null && cargando);
 
-  // Mismo rescate que en la Bandeja: lo tecleado antes de que hidrate el JS
-  // se perdía en silencio. Ver conversation-list.tsx.
-  useEffect(() => {
-    const typed = inputRef.current?.value ?? "";
-    if (typed) setQuery(typed);
-  }, []);
-
+  // La vista elegida es una preferencia del navegador; llega tras montar (sin desajuste de hidratación).
+  useEffect(() => { setVista(leerVistaContactos()); }, []);
   useEffect(() => {
     void (async () => {
       const res = await fetch("/api/pipeline/stages").catch(() => null);
@@ -82,45 +144,121 @@ export function ContactsClient({
     })();
   }, []);
 
-  const refetch = useCallback(async () => {
-    lecturaDirectorio.current?.abort();
-    const lectura = new AbortController();
-    lecturaDirectorio.current = lectura;
-    const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
-    if (stage !== "all") params.set("stage", stage);
-    if (showArchived) params.set("archived", "true");
-    const res = await fetch(`/api/contacts?${params}`, { signal: lectura.signal }).catch(() => null);
-    if (lectura.signal.aborted) return;
-    if (!res?.ok) { setCargado(true); return; }
-    const data = await res.json().catch(() => null) as { contacts: ContactDto[]; currency?: string } | null;
-    if (lectura.signal.aborted) return;
-    if (!Array.isArray(data?.contacts)) { setCargado(true); return; }
-    setCurrency(data.currency ?? "USD");
-    // A quién llamar primero: alta arriba, sin prioridad al final. El orden lo
-    // decide esta lista, no el servidor, porque es una preferencia de trabajo y
-    // no un dato del contacto.
-    setContacts(
-      [...data.contacts].sort(
-        (a, b) => priorityRank(a.priority ?? null) - priorityRank(b.priority ?? null)
-      )
-    );
-    setCargado(true);
-  }, [query, stage, showArchived]);
+  const filtros = useMemo(() => ({
+    q: estado.q,
+    stage: estado.stage,
+    priority: estado.priority,
+    conSaldo: verSaldo ? estado.conSaldo : false,
+    incluirArchivados: estado.incluirArchivados,
+  }), [estado.q, estado.stage, estado.priority, estado.conSaldo, estado.incluirArchivados, verSaldo]);
 
+  const params = useMemo(() => {
+    const p = new URLSearchParams(consultaDirectorioApi(filtros));
+    p.set("page", String(estado.pagina));
+    return p.toString();
+  }, [filtros, estado.pagina]);
+  const clave = `${params}|${version}`;
+
+  // Página/filtros viven en la URL: recargar o volver los conserva. `replaceState` no ensucia el historial.
   useEffect(() => {
-    const t = setTimeout(() => void refetch(), 250);
-    const actualizarSaldo = () => {
-      clearTimeout(t);
-      void refetch();
+    const url = new URL(window.location.href);
+    const qs = escribirEstadoDirectorio(estado);
+    url.search = qs ? `?${qs}` : "";
+    window.history.replaceState(window.history.state, "", url);
+  }, [estado]);
+
+  // Atrás/adelante del navegador dentro de la misma pantalla.
+  useEffect(() => {
+    const alVolver = () => {
+      const leido = leerEstadoDirectorio(window.location.search);
+      setEstado({ ...leido, conSaldo: verSaldo ? leido.conSaldo : false });
     };
-    if (pedidos) window.addEventListener(CAMBIO_DE_COBRO, actualizarSaldo);
-    return () => {
-      clearTimeout(t);
-      lecturaDirectorio.current?.abort();
-      window.removeEventListener(CAMBIO_DE_COBRO, actualizarSaldo);
-    };
-  }, [pedidos, refetch]);
+    window.addEventListener("popstate", alVolver);
+    return () => window.removeEventListener("popstate", alVolver);
+  }, [verSaldo]);
+
+  const recargar = useCallback(() => setVersion((v) => v + 1), []);
+
+  // Única lectura del directorio: descarta respuestas viejas y conserva las filas anteriores atenuadas.
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const mia = ++secuencia.current;
+    setCargando(true);
+    setErrorCarga(false);
+    void (async () => {
+      try {
+        const res = await fetch(`/api/contacts?${params}`, { signal: ctrl.signal, cache: "no-store" });
+        if (mia !== secuencia.current) return;
+        if (!res.ok) throw new Error("respuesta");
+        const data = await res.json().catch(() => null) as RespuestaDirectorioPagina | null;
+        if (mia !== secuencia.current) return;
+        if (!data || !Array.isArray(data.contacts) || typeof data.total !== "number") throw new Error("forma");
+        setDatos({ ...data, clave } as Datos);
+        setCargando(false);
+        setErrorCarga(false);
+        setEstado((actual) =>
+          actual.pagina !== data.pagina ? { ...actual, pagina: data.pagina } : actual
+        );
+      } catch (err) {
+        if (ctrl.signal.aborted || mia !== secuencia.current) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setCargando(false);
+        setErrorCarga(true);
+      }
+    })();
+    return () => { ctrl.abort(); };
+    // `clave` resume params + version; params se calcula de estado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave]);
+
+  // Cambios de cobro (abonos, anulaciones, devoluciones) refrescan saldos y filas.
+  useEffect(() => {
+    if (!pedidos) return;
+    const actualizar = () => recargar();
+    window.addEventListener(CAMBIO_DE_COBRO, actualizar);
+    return () => window.removeEventListener(CAMBIO_DE_COBRO, actualizar);
+  }, [pedidos, recargar]);
+
+  const desfasado = datos !== null && datos.clave !== clave;
+  const obsoleto = datos !== null && (cargando || desfasado);
+  const contacts = datos?.contacts ?? [];
+  const totalFiltrado = datos?.total ?? 0;
+  const totalGeneral = datos?.totalGeneral ?? 0;
+  const paginaServida = datos?.pagina ?? estado.pagina;
+  const cargado = datos !== null;
+
+  const contactosConFiltros = Boolean(
+    estado.q.trim() || estado.stage || estado.priority.length || estado.conSaldo || estado.incluirArchivados
+  );
+  const chips = chipsDeFiltrosContactos(filtros);
+  const nFiltros = contarFiltrosContactos(filtros);
+
+  function actualizarFiltros(cambio: Partial<EstadoDirectorio>) {
+    setEstado((actual) => ({ ...actual, ...cambio, pagina: 1 }));
+  }
+  function irA(pagina: number) {
+    setEstado((actual) => ({ ...actual, pagina: Math.max(1, Math.floor(pagina)) }));
+  }
+  function cambiarVista(siguiente: VistaContactos) {
+    setVista(siguiente);
+    guardarVistaContactos(siguiente);
+  }
+  function limpiarTodo() {
+    setEstado({ ...limpiarFiltrosContactos(), q: "", pagina: 1, ...(!verSaldo ? { conSaldo: false } : {}) });
+  }
+  function quitarChip(chip: ChipFiltroActivo) {
+    setEstado((actual) => ({
+      ...actual,
+      ...quitarFiltroContacto({ ...filtros }, chip.clave),
+      pagina: 1,
+    }));
+  }
+  // Al pasar de saldo no permitido, nunca se queda en el estado local.
+  const estadoVisible = !verSaldo && estado.conSaldo ? { ...estado, conSaldo: false } : estado;
+
+  // La ficha abierta sobrevive a cambiar de página: usa el contacto actual si sigue en la página,
+  // y si no, la última copia con la que se abrió (nunca se cierra sola).
+  const contactoAbierto = panel ? (datos?.contacts.find((c) => c.id === panel.contacto.id) ?? panel.contacto) : undefined;
 
   async function patch(id: string, body: Record<string, unknown>) {
     await fetch(`/api/contacts/${id}`, {
@@ -128,78 +266,260 @@ export function ContactsClient({
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }).catch(() => null);
-    void refetch();
+    recargar();
   }
 
-  return (
-    <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[17px] font-bold tracking-tight">Contactos</h2>
-          <Button size="sm" onClick={() => setCreando(true)}>
-            <UserPlus className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
-            Nuevo contacto
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => setImportando(true)}>
-            <Upload className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
-            Importar
-          </Button>
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-              className="accent-primary"
-            />
-            Ver archivados
-          </label>
-          {stages.length > 0 && (
-            <Select
-              value={stage}
-              onChange={(e) => setStage(e.target.value)}
-              aria-label="Filtrar por etapa del embudo"
+  const accionesBase = (c: ContactoDirectorio): AccionesDeContacto => ({
+    puedeVerDetalle: pedidos || consentimiento.ver,
+    puedeEditar: consentimiento.editar,
+    pedidos: pedidos,
+    puedeEnviarPlantilla,
+    onVerDetalle: (disparador) => {
+      retornoPanel.current = disparador;
+      setPanel({ contacto: c, pestana: "detalles" });
+    },
+    onEditar: () => setEditing(c),
+    onPedidos: (disparador) => {
+      retornoPanel.current = disparador;
+      setPanel({ contacto: c, pestana: "pedidos" });
+    },
+    onEnviarPlantilla: () => setEscribiendo(c),
+    onArchivar: () => void patch(c.id, { archived: !c.archivedAt }),
+  });
+
+  function abrirDetalle(c: ContactoDirectorio, disparador: HTMLElement) {
+    if (!(pedidos || consentimiento.ver)) return;
+    retornoPanel.current = disparador;
+    setPanel({ contacto: c, pestana: "detalles" });
+  }
+
+  const header = (
+    <header className="flex flex-none flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-[17px] font-bold tracking-tight">Contactos</h2>
+        <Button size="sm" onClick={() => setCreando(true)}>
+          <UserPlus className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
+          Nuevo contacto
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => setImportando(true)}>
+          <Upload className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
+          Importar
+        </Button>
+      </div>
+    </header>
+  );
+
+  const barra = (
+    <div className="barra-contactos relative flex-none bg-background px-4 pb-2 pt-4 sm:px-6 sm:pt-6">
+      <BarraListado
+        variante="contenedor"
+        buscadorLibre
+        placeholder="Buscar por nombre o teléfono…"
+        ariaLabel="Buscar contacto"
+        valor={estadoVisible.q}
+        onCambio={(texto) => actualizarFiltros({ q: texto })}
+        conteo={{
+          visibles: totalFiltrado,
+          total: totalGeneral,
+          sinDatos: datos === null && !errorCarga,
+        }}
+        filaEstrecha={(
+          <>
+            <PopoverFiltros
+              activos={nFiltros}
+              etiqueta="Filtros"
+              pie={(
+                <>
+                  <span>{totalFiltrado} de {totalGeneral} contactos</span>
+                  <button
+                    type="button"
+                    onClick={limpiarTodo}
+                    className="rounded px-1.5 py-0.5 font-semibold text-brand-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Quitar filtros
+                  </button>
+                </>
+              )}
             >
-              <option value="all">Toda etapa</option>
-              {stages.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </Select>
-          )}
-          <div className="relative w-full sm:w-auto">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              ref={inputRef}
-              placeholder="Buscar por nombre o teléfono…"
-              aria-label="Buscar contacto"
-              defaultValue=""
-              onChange={(e) => setQuery(e.target.value)}
-              className="w-full pl-8 sm:w-72"
+              <div className="space-y-3">
+                <div>
+                  <p className="kicker mb-1.5">Etapa</p>
+                  <GrupoChipsFiltro
+                    etiqueta="Etapa"
+                    multiple={false}
+                    valor={estado.stage || "all"}
+                    onCambio={(v) => actualizarFiltros({ stage: !v || v === "all" ? "" : v })}
+                    opciones={[{ valor: "all", etiqueta: "Todas" }, ...stages.map((s) => ({ valor: s, etiqueta: s }))]}
+                  />
+                </div>
+                <div>
+                  <p className="kicker mb-1.5">Prioridad</p>
+                  <GrupoChipsFiltro
+                    etiqueta="Prioridad"
+                    multiple
+                    valor={estado.priority as PrioridadFiltro[]}
+                    onCambio={(v) => actualizarFiltros({ priority: v })}
+                    opciones={[
+                      { valor: "alta", etiqueta: "Alta" },
+                      { valor: "media", etiqueta: "Media" },
+                      { valor: "baja", etiqueta: "Baja" },
+                      { valor: "ninguna", etiqueta: "Sin prioridad" },
+                    ]}
+                  />
+                </div>
+                <div>
+                  <p className="kicker mb-1.5">Otros</p>
+                  <div className="flex flex-wrap gap-2">
+                    {verSaldo && (
+                      <ChipFiltro marcado={estado.conSaldo} onClick={() => actualizarFiltros({ conSaldo: !estado.conSaldo })}>
+                        Con saldo
+                      </ChipFiltro>
+                    )}
+                    <ChipFiltro
+                      marcado={estado.incluirArchivados}
+                      onClick={() => actualizarFiltros({ incluirArchivados: !estado.incluirArchivados })}
+                    >
+                      Incluir archivados
+                    </ChipFiltro>
+                  </div>
+                </div>
+              </div>
+            </PopoverFiltros>
+            {verSaldo && (
+              <ChipFiltro
+                marcado={estado.conSaldo}
+                onClick={() => actualizarFiltros({ conSaldo: !estado.conSaldo })}
+              >
+                Con saldo
+              </ChipFiltro>
+            )}
+          </>
+        )}
+        conmutador={(
+          <div className="contactos-conmutador">
+            <ConmutadorVista
+              etiqueta="Vista de contactos"
+              opciones={OPCIONES_DE_VISTA}
+              valor={vista}
+              onCambio={cambiarVista}
             />
           </div>
+        )}
+      />
+      {chips.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {chips.map((chip) => (
+            <span
+              key={chip.clave}
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-primary bg-brand-tint pl-2.5 pr-1 text-[12px] font-semibold text-brand-ink"
+            >
+              <span>{chip.texto}</span>
+              <Tooltip texto="Quitar filtro">
+                {(descrito) => (
+                  <button
+                    type="button"
+                    aria-label={`Quitar filtro ${chip.texto}`}
+                    aria-describedby={descrito}
+                    onClick={() => quitarChip(chip)}
+                    className="grid h-6 w-6 place-items-center rounded-full hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span aria-hidden>×</span>
+                  </button>
+                )}
+              </Tooltip>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={limpiarTodo}
+            className="inline-flex h-8 items-center rounded-md px-2 text-[12.5px] font-bold text-brand-ink underline underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Limpiar
+          </button>
         </div>
-      </header>
+      )}
+    </div>
+  );
 
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-        {!cargado ? (
-          esqueletoVisible && <EsqueletoContactosLista texto="Cargando contactos…" />
-        ) : contacts.length === 0 ? (
-          query.trim() || stage !== "all" ? (
+  const rejilla = (
+    <ul className={cn("contactos-rejilla", vista === "tabla" && "contactos-cedida")} aria-label="Contactos en tarjetas">
+      {contacts.map((c) => {
+        const pedidosDeContacto = c.pedidos ?? 0;
+        const saldo = c.saldoMinor && c.saldoMinor > 0 ? c.saldoMinor : null;
+        return (
+          <li key={c.id} data-contacto-id={c.id} className="contactos-tarjeta tarjeta-lista rounded-2xl border bg-card">
+            <div className="flex min-w-0 items-center gap-2">
+              <ContactAvatar name={c.name} seed={c.id} />
+              <button
+                type="button"
+                onClick={(e) => abrirDetalle(c, e.currentTarget)}
+                className="min-w-0 flex-1 truncate rounded text-left text-sm font-bold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {c.name}
+              </button>
+              <MenuContacto contacto={c} {...accionesBase(c)} />
+            </div>
+            <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+              {c.priority && <PriorityBadge value={c.priority} />}
+              {c.stageName && <Badge variant="outline">{c.stageName}</Badge>}
+              {c.archivedAt && <Badge variant="secondary">Archivado</Badge>}
+              {agenteIa && c.aiPaused && (
+                <Badge variant="warning" title="El agente no le responde a este contacto: lo atiendes tú">Sin agente</Badge>
+              )}
+            </div>
+            <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+              <span className="flex min-w-0 items-center gap-1 text-text-2">
+                <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{formatPhone(c.phone)}</span>
+              </span>
+              <span className="shrink-0 whitespace-nowrap text-[11.5px] text-text-2">
+                <strong className="font-bold tabular-nums text-foreground">{pedidosDeContacto}</strong>{" "}
+                {pedidosDeContacto === 1 ? "pedido" : "pedidos"}
+              </span>
+            </div>
+            <LineaDatosCard c={c} />
+            <div className="mt-auto flex min-w-0 items-center justify-between gap-2">
+              <Link
+                href={`/inbox?contact=${c.id}`}
+                className="inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-background px-2.5 text-[11.5px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <MessageSquareText className="h-3.5 w-3.5" aria-hidden /> Abrir conversación
+              </Link>
+              {verSaldo && (
+                <span className="flex shrink-0 items-baseline gap-1 whitespace-nowrap">
+                  <span className="kicker">Saldo</span>
+                  <span className={cn("text-xs font-bold tabular-nums", saldo ? "text-foreground" : "text-text-3")}>
+                    {saldo && datos?.currency ? formatMoneyCents(saldo, datos.currency) : "—"}
+                  </span>
+                </span>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  return (
+    <div className="contactos-raiz flex h-full min-h-0 flex-col">
+      {header}
+      {barra}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
+        {errorCarga && datos === null && (
+          <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">
+            No se pudieron cargar los contactos.
+          </p>
+        )}
+        {datos === null && !errorCarga && esqueletoVisible && (
+          <EsqueletoContactosLista texto="Cargando contactos…" />
+        )}
+        {cargado && contacts.length === 0 && (
+          contactosConFiltros ? (
             <EmptyState
               icon={Search}
               className="h-full"
               title="Sin resultados"
-              description={
-                <>
-                  Nadie coincide con
-                  {query.trim() ? ` «${query.trim()}»` : ""}
-                  {query.trim() && stage !== "all" ? " en" : ""}
-                  {stage !== "all" ? ` la etapa «${stage}»` : ""}.
-                </>
-              }
+              description="Ningún contacto coincide con la búsqueda o los filtros elegidos."
+              action={<Button size="sm" variant="outline" onClick={limpiarTodo}>Limpiar filtros</Button>}
             />
           ) : (
             <EmptyState
@@ -209,136 +529,130 @@ export function ContactsClient({
               description="Cada persona que escriba a tu WhatsApp quedará registrada aquí automáticamente."
             />
           )
-        ) : (
-          <ul className="space-y-2">
-            {contacts.map((c) => (
-              <li
-                key={c.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-3 sm:flex-nowrap sm:gap-x-4 sm:px-4"
-              >
-                <ContactAvatar name={c.name} seed={c.id} />
-                {/* El 60% mínimo es lo que empuja los botones a su propio
-                    renglón en el teléfono en vez de exprimir el nombre. */}
-                <div className="min-w-[60%] flex-1 sm:min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {pedidos || consentimiento.ver ? (
-                      <button
-                        type="button"
-                        className="min-h-11 min-w-0 truncate rounded text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={(e) => {
-                          retornoPanel.current = e.currentTarget;
-                          setPanel({ contactoId: c.id, pestana: "detalles" });
-                        }}
-                      >
-                        {c.name}
-                      </button>
-                    ) : (
-                      <span className="truncate text-sm font-medium">
-                        {c.name}
-                      </span>
-                    )}
-                    {c.priority && <PriorityBadge value={c.priority} />}
-                    {c.stageName && (
-                      <Badge variant="outline">{c.stageName}</Badge>
-                    )}
-                    {c.archivedAt && (
-                      <Badge variant="secondary">Archivado</Badge>
-                    )}
-                    {agenteIa && c.aiPaused && (
-                      <Badge
-                        variant="warning"
-                        title="El agente no le responde a este contacto: lo atiendes tú"
-                      >
-                        <BotOff className="mr-1 h-3 w-3" strokeWidth={1.8} />
-                        Sin agente
-                      </Badge>
-                    )}
-                    {/* Solo la fuente que alguien capturó: presentar una
-                        deducción como dato la volvería un número inventado en
-                        cuanto se cuente por fuente. */}
-                    {c.source?.source === "capturada" && (
-                      <Badge variant="secondary">
-                        {SOURCE_LABELS[c.source.value]}
-                      </Badge>
-                    )}
-                  </div>
-                  <FilaDatosDirectorio c={c} currency={currency} />
-                  {c.notes && (
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {c.notes.slice(0, 80)}
-                    </p>
-                  )}
-                </div>
-                <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditing(c)}
-                  >
-                    Editar
-                  </Button>
-                  {/* A quien nunca escribió hay que abrirle la conversación con
-                      una plantilla: es regla de Meta, no del CRM. */}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Escribir primero"
-                    title="Escribir primero (con plantilla)"
-                    onClick={() => setEscribiendo(c)}
-                  >
-                    <Send className="h-4 w-4" />
-                  </Button>
-                  {pedidos && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Pedidos de ${c.name}`}
-                      title="Pedidos"
-                      onClick={(e) => {
-                        retornoPanel.current = e.currentTarget;
-                        setPanel({ contactoId: c.id, pestana: "pedidos" });
-                      }}
-                    >
-                      <ClipboardList className="h-4 w-4" />
-                    </Button>
-                  )}
-                  <Link href={`/inbox?contact=${c.id}`}>
-                    <Button variant="ghost" size="icon" aria-label="Abrir conversación">
-                      <MessageSquareText className="h-4 w-4" />
-                    </Button>
-                  </Link>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={c.archivedAt ? "Desarchivar" : "Archivar"}
-                    onClick={() => void patch(c.id, { archived: !c.archivedAt })}
-                  >
-                    {c.archivedAt ? (
-                      <ArchiveRestore className="h-4 w-4" />
-                    ) : (
-                      <Archive className="h-4 w-4" />
-                    )}
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
+        )}
+        {contacts.length > 0 && (
+          <div
+            aria-busy={obsoleto || undefined}
+            inert={obsoleto || undefined}
+            className={cn("space-y-3", obsoleto && "opacity-60 transition-opacity")}
+          >
+            {vista === "tabla" && (
+              <div className="contactos-tabla overflow-x-auto rounded-xl border bg-card">
+                <table className="w-full text-left text-[13.5px]">
+                  <caption className="sr-only">
+                    Contactos ordenados por prioridad: alta, media, baja y sin prioridad; después los actualizados más recientemente.
+                  </caption>
+                  <thead className="bg-subtle text-[11.5px] uppercase tracking-wide text-text-3">
+                    <tr>
+                      <th scope="col" className="px-3.5 py-2.5 font-bold">Contacto</th>
+                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold">Teléfono</th>
+                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold">Etapa</th>
+                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold">Prioridad</th>
+                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-right font-bold">Pedidos</th>
+                      {verSaldo && <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-right font-bold">Saldo</th>}
+                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold"><span className="sr-only">Acciones</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {contacts.map((c) => {
+                      const saldo = c.saldoMinor && c.saldoMinor > 0 ? c.saldoMinor : null;
+                      return (
+                        <tr key={c.id} data-contacto-id={c.id} className="fila-lista border-b last:border-0">
+                          <td className="min-w-[220px] px-3.5 py-1.5 align-middle">
+                            <div className="flex items-center gap-2">
+                              <ContactAvatar name={c.name} seed={c.id} />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {pedidos || consentimiento.ver ? (
+                                    <button
+                                      type="button"
+                                      data-detalle-id={c.id}
+                                      onClick={(e) => abrirDetalle(c, e.currentTarget)}
+                                      className="min-h-0 truncate rounded text-left text-sm font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    >
+                                      {c.name}
+                                    </button>
+                                  ) : (
+                                    <span className="truncate text-sm font-semibold">{c.name}</span>
+                                  )}
+                                  {c.archivedAt && <Badge variant="secondary">Archivado</Badge>}
+                                  {agenteIa && c.aiPaused && (
+                                    <Badge variant="warning" title="El agente no le responde a este contacto: lo atiendes tú">Sin agente</Badge>
+                                  )}
+                                </div>
+                                <SegundaLineaContacto c={c} />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle text-text-2">{formatPhone(c.phone)}</td>
+                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle">
+                            {c.stageName ? <Badge variant="outline">{c.stageName}</Badge> : <span className="text-text-3">—</span>}
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle">
+                            {c.priority ? <PriorityBadge value={c.priority} /> : <span className="text-text-3">—</span>}
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-1.5 text-right align-middle tabular-nums">{c.pedidos ?? 0}</td>
+                          {verSaldo && (
+                            <td className="whitespace-nowrap px-3.5 py-1.5 text-right align-middle font-bold tabular-nums">
+                              {saldo && datos?.currency ? formatMoneyCents(saldo, datos.currency) : <span className="font-normal text-text-3">—</span>}
+                            </td>
+                          )}
+                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle">
+                            <div className="flex items-center justify-end gap-0.5">
+                              <Tooltip texto="Abrir conversación">
+                                {(descrito) => (
+                                  <Link
+                                    href={`/inbox?contact=${c.id}`}
+                                    aria-label={`Abrir conversación con ${c.name}`}
+                                    aria-describedby={descrito}
+                                    className="grid h-8 w-8 place-items-center rounded-full text-text-2 hover:bg-brand-soft hover:text-brand-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <MessageSquareText className="h-[17px] w-[17px]" aria-hidden />
+                                  </Link>
+                                )}
+                              </Tooltip>
+                              <MenuContacto contacto={c} {...accionesBase(c)} />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {rejilla}
+          </div>
         )}
       </div>
+      <PiePaginacion
+        total={totalFiltrado}
+        pagina={paginaServida}
+        paginas={datos?.paginas ?? 1}
+        cargando={cargando}
+        error={errorCarga}
+        onIr={irA}
+        onReintentar={recargar}
+        sustantivo={{ singular: "contacto", plural: "contactos" }}
+        etiquetaNav="Paginación de contactos"
+        mostrando={datos ? { desde: datos.desde, hasta: datos.hasta } : undefined}
+        totalGeneral={datos?.totalGeneral}
+        sinDatos={datos === null && !errorCarga}
+        className="contactos-pie shrink-0"
+      />
 
       {panel && contactoAbierto && (
         <ContactoPanel
-          key={`${panel.contactoId}:${panel.pestana}`}
+          key={`${panel.contacto.id}:${panel.pestana}`}
           agenteIa={agenteIa}
-          contacto={contactoAbierto}
-          currency={currency}
+          contacto={contactoAbierto as ContactDto}
+          currency={datos?.currency ?? "USD"}
           pedidos={pedidos}
           consentimiento={consentimiento}
           pestanaInicial={panel.pestana}
           retorno={retornoPanel}
           onCerrar={() => setPanel(null)}
-          // El diálogo de edición va por debajo del cajón: se cierra el panel antes.
-          onEditar={(c) => { setPanel(null); setEditing(c); }}
+          onEditar={(c) => { setPanel(null); setEditing(c as ContactoDirectorio); }}
         />
       )}
 
@@ -355,28 +669,17 @@ export function ContactsClient({
       )}
 
       {escribiendo && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Escribir primero"
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4" role="dialog" aria-modal="true" aria-label="Escribir primero">
           <div className="w-full max-w-md rounded-lg border bg-popover p-4 shadow-pop">
             <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h3 className="font-semibold">
-                Escribir a {escribiendo.name}
-              </h3>
-              <Button variant="ghost" size="sm" onClick={() => setEscribiendo(null)}>
-                Cerrar
-              </Button>
+              <h3 className="font-semibold">Escribir a {escribiendo.name}</h3>
+              <Button variant="ghost" size="sm" onClick={() => setEscribiendo(null)}>Cerrar</Button>
             </div>
             <StartConversation
               contactId={escribiendo.id}
               onStarted={() => {
                 const contactId = escribiendo.id;
                 setEscribiendo(null);
-                // La Bandeja resuelve por CONTACTO (`?contact=`), no por
-                // conversación: con `?conversation=` no seleccionaría nada.
                 router.push(`/inbox?contact=${contactId}`);
               }}
             />
@@ -388,17 +691,14 @@ export function ContactsClient({
         <ImportContactsDialog
           agenteIa={agenteIa}
           onClose={() => setImportando(false)}
-          onImported={() => void refetch()}
+          onImported={() => { recargar(); }}
         />
       )}
 
       {creando && (
         <NewContactDialog
           onClose={() => setCreando(false)}
-          onCreated={() => {
-            setCreando(false);
-            void refetch();
-          }}
+          onCreated={() => { setCreando(false); recargar(); }}
           onOpenExisting={(contactId) => {
             setCreando(false);
             router.push(`/inbox?contact=${contactId}`);
@@ -409,13 +709,56 @@ export function ContactsClient({
   );
 }
 
+/** Una sola línea (reservada siempre) para ciudad, origen, fuente o notas; se trunca sin crecer. */
+function LineaDatosCard({ c }: { c: ContactoDirectorio }) {
+  const partes: string[] = [];
+  const ciudad = c.ciudad?.trim();
+  if (ciudad) partes.push(ciudad);
+  const origen = etiquetaOrigen(c.origin);
+  if (origen) partes.push(origen);
+  if (c.source?.source === "capturada") partes.push(SOURCE_LABELS[c.source.value]);
+  const notas = c.notes?.trim();
+  if (notas) partes.push(notas);
+  if (partes.length === 0) return <p className="h-[14px]" aria-hidden />;
+  return (
+    <p className="flex h-[14px] min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-[11px] leading-[14px] text-text-3">
+      {partes.map((parte, i) => (
+        <span key={i} className="inline-flex min-w-0 items-baseline gap-1.5">
+          {i > 0 && <span aria-hidden>·</span>}
+          <span className={i === partes.length - 1 ? "truncate" : "shrink-0"}>{parte}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** Segunda línea discreta con lo que hoy ya se veía: ciudad, origen, fuente capturada y notas. */
+function SegundaLineaContacto({ c, className }: { c: ContactoDirectorio; className?: string }) {
+  const partes: string[] = [];
+  const ciudad = c.ciudad?.trim();
+  if (ciudad) partes.push(ciudad);
+  const origen = etiquetaOrigen(c.origin);
+  if (origen) partes.push(origen);
+  if (c.source?.source === "capturada") partes.push(SOURCE_LABELS[c.source.value]);
+  const notas = c.notes?.trim();
+  if (notas) partes.push(notas.slice(0, 80));
+  if (partes.length === 0) return null;
+  return (
+    <p className={cn("mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[11.5px] text-text-3", className)}>
+      {partes.map((parte, i) => (
+        <span key={i} className="inline-flex min-w-0 items-baseline gap-1.5">
+          {i > 0 && <span aria-hidden>·</span>}
+          <span className="max-w-[260px] truncate">{parte}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
 function EditDialog({
-  contact,
-  agenteIa = false,
-  onClose,
-  onSave,
+  contact, agenteIa = false, onClose, onSave,
 }: {
-  contact: ContactDto;
+  contact: ContactoDirectorio;
   agenteIa?: boolean;
   onClose: () => void;
   onSave: (patch: { name: string; notes: string; aiPaused?: boolean }) => Promise<void>;
@@ -425,100 +768,42 @@ function EditDialog({
   const [aiPaused, setAiPaused] = useState(contact.aiPaused ?? false);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-overlay p-4"
-      onClick={onClose}
-    >
-      <div
-        className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-lg border bg-popover p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-overlay p-4" onClick={onClose}>
+      <div className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-lg border bg-popover p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <h3 className="mb-4 font-semibold">Editar contacto</h3>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <label className="text-sm font-medium" htmlFor="edit-name">
-              Nombre
-            </label>
-            <Input
-              id="edit-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
+            <label className="text-sm font-medium" htmlFor="edit-name">Nombre</label>
+            <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium" htmlFor="edit-notes">
-              Notas
-            </label>
-            <Textarea
-              id="edit-notes"
-              rows={4}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+            <label className="text-sm font-medium" htmlFor="edit-notes">Notas</label>
+            <Textarea id="edit-notes" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
-          {/* 027 · 2.2 — Solo con el módulo de agente de IA activado. */}
           {agenteIa && (
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={aiPaused}
-              onChange={(e) => setAiPaused(e.target.checked)}
-              className="mt-0.5 accent-primary"
-            />
-            <span>
-              El agente no le responde
-              <span className="block text-[11px] text-text-3">
-                Sus mensajes llegan a la Bandeja y los atiendes tú.
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={aiPaused} onChange={(e) => setAiPaused(e.target.checked)} className="mt-0.5 accent-primary" />
+              <span>
+                El agente no le responde
+                <span className="block text-[11px] text-text-3">Sus mensajes llegan a la Bandeja y los atiendes tú.</span>
               </span>
-            </span>
-          </label>
-        )}
+            </label>
+          )}
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancelar
-          </Button>
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
           <Button
             disabled={!name.trim()}
-            onClick={() =>
-              void onSave({
-                name: name.trim(),
-                notes,
-                // Solo si cambió: mandarlo siempre reescribiría el interruptor
-                // de la Bandeja cada vez que alguien corrige un nombre.
-                ...(aiPaused !== (contact.aiPaused ?? false) ? { aiPaused } : {}),
-              })
-            }
+            onClick={() => void onSave({
+              name: name.trim(),
+              notes,
+              ...(aiPaused !== (contact.aiPaused ?? false) ? { aiPaused } : {}),
+            })}
           >
             Guardar
           </Button>
         </div>
       </div>
-    </div>
-  );
-}
-
-/**
- * 091 — Datos calculados de una fila del directorio: teléfono, ciudad (de la
- * dirección principal), origen, cantidad de pedidos y saldo. Ciudad, origen y
- * saldo solo se muestran cuando hay dato; teléfono y pedidos van siempre. La
- * fila se envuelve, no se corta: en el teléfono los controles quedan libres.
- */
-function FilaDatosDirectorio({ c, currency }: { c: ContactDto; currency: string }) {
-  return (
-    <dl className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      {columnasDirectorio({ ...c, currency }).map((col) => (
-        <DatoDirectorio key={col.etiqueta} etiqueta={col.etiqueta} valor={col.valor} />
-      ))}
-    </dl>
-  );
-}
-
-function DatoDirectorio({ etiqueta, valor }: { etiqueta: string; valor: string }) {
-  return (
-    <div className="flex min-w-0 items-baseline gap-1.5">
-      <dt className="kicker shrink-0">{etiqueta}</dt>
-      <dd className="truncate text-xs text-muted-foreground">{valor}</dd>
     </div>
   );
 }

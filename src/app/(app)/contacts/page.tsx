@@ -9,9 +9,12 @@ export const dynamic = "force-dynamic";
 
 export default async function ContactsPage() {
   const session = await sesionParaPagina("/contacts");
-  const [agenteIa, consentimiento] = await Promise.all([
+  const [agenteIa, consentimiento, verSaldo, puedeEnviarPlantilla] = await Promise.all([
     moduloAgenteActivado(session.organizationId), permisosConsentimiento(session),
+    Promise.resolve(permite(session, "pedidos.ver")),
+    Promise.resolve(permite(session, "conversaciones.responder")),
   ]);
   return <ContactsClient pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}
-    agenteIa={agenteIa} consentimiento={consentimiento} />;
+    agenteIa={agenteIa} consentimiento={consentimiento}
+    puedeVerSaldo={verSaldo} puedeEnviarPlantilla={puedeEnviarPlantilla} />;
 }

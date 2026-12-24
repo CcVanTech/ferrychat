@@ -39,7 +39,7 @@ try {
   page.setDefaultTimeout(12_000);
   await page.goto(`${base}/contacts`);
   await cerrarAvisoEsperando(page);
-  const buscar = page.getByRole("textbox", { name: "Buscar contacto" });
+  const buscar = page.getByRole("searchbox", { name: "Buscar contacto" });
   const esDirectorioFiltrado = (url) => {
     const { pathname, searchParams } = new URL(url);
     return pathname === "/api/contacts" && searchParams.get("q") === nombre;
@@ -52,7 +52,7 @@ try {
   const dinero = new Intl.NumberFormat("es-MX", {
     style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
-  const fila = page.locator("main li").filter({ hasText: nombre });
+  const fila = page.locator("main tr[data-contacto-id]").filter({ hasText: nombre });
   const saldoFila = fila.getByText(dinero.format(10), { exact: true });
   await saldoFila.waitFor();
   await fila.getByRole("button", { name: nombre, exact: true }).click();
@@ -86,7 +86,7 @@ try {
   await Promise.all([page.waitForResponse((r) => esDirectorioFiltrado(r.url()) && r.ok()), guardar.click()]);
   await formulario.waitFor({ state: "hidden" });
   await resumen.getByText("Pedido pagado: no admite nuevos abonos.").waitFor();
-  await fila.getByText("Saldo", { exact: true }).waitFor({ state: "detached" });
+  await saldoFila.waitFor({ state: "detached" });
   await sigueAbierto();
   assert.equal(lecturas, 1, "una lectura del directorio al registrar");
   await ficha.getByRole("tab", { name: "Detalles", exact: true }).click();

@@ -40,6 +40,7 @@ function esEditable(el: EventTarget | null): boolean {
 
 export function BarraListado({
   placeholder,
+  ariaLabel,
   valor,
   onCambio,
   filtros,
@@ -59,6 +60,8 @@ export function BarraListado({
   reemplazo,
 }: {
   placeholder: string;
+  /** Nombre accesible del campo si no debe ser el placeholder (aditivo). */
+  ariaLabel?: string;
   valor: string;
   onCambio: (texto: string) => void;
   /** Sin estas cuatro no hay `select` de filtro (Inventario filtra en su panel). */
@@ -156,7 +159,7 @@ export function BarraListado({
           role="searchbox"
           value={texto}
           placeholder={placeholder}
-          aria-label={placeholder}
+          aria-label={ariaLabel ?? placeholder}
           autoComplete="off"
           onChange={(e) => programar(e.target.value)}
           onKeyDown={(e) => {

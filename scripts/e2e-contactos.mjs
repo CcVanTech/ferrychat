@@ -157,11 +157,11 @@ async function humoUi({ contactId, nombre }) {
     await page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: nombre, exact: true }).first().waitFor({ timeout: 20000 });
 
-    // Columnas del directorio en la fila del contacto.
-    const fila = page.locator("li").filter({ hasText: nombre }).first();
+    // Columnas del directorio en la fila del contacto (tabla en escritorio).
+    const fila = page.locator("main tr[data-contacto-id]").filter({ hasText: nombre }).first();
     ok("UI: la fila muestra el origen «Instagram»", (await fila.getByText("Instagram", { exact: true }).count()) === 1);
     ok("UI: la fila muestra la ciudad «Guayaquil»", (await fila.getByText("Guayaquil", { exact: true }).count()) === 1);
-    ok("UI: la fila muestra la columna «Saldo»", (await fila.getByText("Saldo", { exact: true }).count()) === 1);
+    ok("UI: la tabla tiene la columna «Saldo»", (await page.getByRole("columnheader", { name: "Saldo", exact: true }).count()) === 1);
 
     // Ficha del contacto → pestaña Detalles → Direcciones.
     await page.getByRole("button", { name: nombre, exact: true }).first().click();
