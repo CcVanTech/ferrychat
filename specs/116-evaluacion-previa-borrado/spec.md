@@ -25,6 +25,7 @@
 
 - [x] Documentar inventario y decisión; tratar el diseño de desvinculación como ADR **propuesto** de un tramo posterior.
 - [x] Probar el evaluador puro con hechos sintéticos: bloqueos independientes y simultáneos, revisión incompleta, retorno sin datos identificables y candidato sin declaración de anonimización.
+- [x] Ensayo técnico aislado de desvinculación y conciliación en Postgres desechable con rollback: [evidencia reproducible](ensayo-borrado.md). No autoriza ni implementa un ejecutor real.
 - [ ] **Siguiente tramo, no autorizado por esta spec:** aprobar ADR y decisiones D-1/D-3/D-4/D-7/D-9; crear lector interno `scoped()` de solo lectura con verificación de fuentes, y ensayar un ejecutor separado en Postgres y medios desechables con centinelas en pedidos, webhooks y reenvíos, conciliación financiera y pruebas de rollback/reintento concurrente. No reutilizar sin cambios la ruta 026 como ejecutor de privacidad.
 
 I/III: minimizar hechos, sin consultas en este tramo; futuro lector acotado al tenant. II/IV: sin servicios, mutaciones ni efectos. V/IX: solo se verifica el evaluador interno con tipos y pruebas enfocadas; el flujo real no existe todavía. VI/VII: spec previa y límites, sin fijar plazos, retención, permisos, mecanismo de supresión ni prometer anonimización. Sin endpoint, UI, migración, borrado, exportación o cambio en 026.
