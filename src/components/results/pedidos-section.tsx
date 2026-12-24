@@ -128,6 +128,7 @@ function MonedaBloque({
           label="Vendido"
           valor={vendido}
           claseValor={claseValor}
+          llenarAncho
           className="col-span-full sm:col-span-1"
         >
           <ComparacionLinea
@@ -144,7 +145,7 @@ function MonedaBloque({
               ]}
             >
               {moneda.canceladoAntesMinor > 0 && (
-                <p className="mt-1 whitespace-nowrap text-[11.5px] leading-snug text-text-3">
+                <p className="mt-1 text-[11.5px] leading-snug text-text-3 [text-wrap:balance]">
                   <span className="font-medium text-text-2 tabular-nums">
                     {money(moneda.canceladoAntesMinor)}
                   </span>{" "}
@@ -154,8 +155,8 @@ function MonedaBloque({
             </Desglose>
           )}
           {series && (
-            <div className="mt-2 flex justify-end">
-              <TrazoLateral serie={series.vendido} valor={vendido} />
+            <div className="mt-auto flex justify-end pt-2">
+              <TrazoLateral serie={series.vendido} valor={vendido} ancho="fijo" />
             </div>
           )}
         </Marco>
@@ -164,6 +165,7 @@ function MonedaBloque({
           label="Cobrado"
           valor={cobrado}
           claseValor={claseValor}
+          llenarAncho
           className="col-span-full sm:col-span-1"
         >
           <ComparacionLinea
@@ -181,8 +183,8 @@ function MonedaBloque({
             />
           )}
           {series && (
-            <div className="mt-2 flex justify-end">
-              <TrazoLateral serie={series.cobrado} valor={cobrado} />
+            <div className="mt-auto flex justify-end pt-2">
+              <TrazoLateral serie={series.cobrado} valor={cobrado} ancho="fijo" />
             </div>
           )}
         </Marco>

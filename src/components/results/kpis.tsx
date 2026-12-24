@@ -100,7 +100,8 @@ export function Marco({
   children,
   className,
   claseValor: claseValorFija,
-}: TarjetaBase & { lateral?: React.ReactNode; children?: React.ReactNode; compacto?: boolean; className?: string; claseValor?: string }) {
+  llenarAncho = false,
+}: TarjetaBase & { lateral?: React.ReactNode; children?: React.ReactNode; compacto?: boolean; className?: string; claseValor?: string; llenarAncho?: boolean }) {
   const largo = valor.length;
   const claseValor = claseValorFija ?? (compacto
     ? largo <= 10
@@ -128,8 +129,13 @@ export function Marco({
       )}
     >
       <p className="text-xs font-semibold text-text-2">{label}</p>
-      <div className="mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2.5">
-        <div className="min-w-0">
+      <div
+        className={cn(
+          "mt-1.5 flex min-w-0 flex-1 justify-between gap-2.5",
+          llenarAncho ? "items-stretch" : "items-start"
+        )}
+      >
+        <div className={cn("min-w-0", llenarAncho && "flex flex-1 flex-col")}>
           <p
             className={cn(
               "whitespace-nowrap font-bold leading-none tracking-tight tabular-nums",
@@ -146,13 +152,28 @@ export function Marco({
   );
 }
 
-export function TrazoLateral({ serie, valor }: { serie: number[]; valor: string }) {
-  // Una cifra muy larga ($1,234,567.89) no deja aire para la gráfica: se
-  // queda sola y no se parte. «Si cabe sin apretar el número».
-  const trazo = valor.length <= 11 ? trazoMini(serie) : null;
+export function TrazoLateral({
+  serie,
+  valor,
+  ancho = "lateral",
+}: {
+  serie: number[];
+  valor: string;
+  /** `fijo` = 96 px anclada abajo en una tarjeta de pedidos; no compite con el texto. */
+  ancho?: "lateral" | "fijo";
+}) {
+  // En un KPI lateral una cifra muy larga ($1,234,567.89) no deja aire para
+  // la gráfica: se queda sola y no se parte. Anclada abajo eso no aplica.
+  const trazo = ancho === "fijo" || valor.length <= 11 ? trazoMini(serie) : null;
   if (!trazo) return null;
   return (
-    <div className="w-[38%] min-w-[52px] max-w-[104px] shrink-0 self-end" aria-hidden>
+    <div
+      className={cn(
+        "shrink-0",
+        ancho === "fijo" ? "w-24" : "w-[38%] min-w-[52px] max-w-[104px] self-end"
+      )}
+      aria-hidden
+    >
       <svg viewBox="0 0 100 36" preserveAspectRatio="none" className="block h-9 w-full">
         <path d={trazo.area} fill="var(--accent)" fillOpacity={0.1} />
         <path
