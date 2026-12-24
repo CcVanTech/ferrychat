@@ -42,6 +42,7 @@ import {
   abrirCatalogo, aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas, recorridoCajones,
 } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -844,6 +845,10 @@ async function recorridoSeleccionInventario(page) {
   const clave = "password-e2e-miembro";
   const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: clave }, headers: { origin: BASE } });
   ok("se crea un miembro de prueba", alta.ok(), await alta.text());
+  await asignarPerfilSiAplica(async (method, ruta, data) => {
+    const x = await page.request.fetch(`${BASE}${ruta}`, { method, data, headers: { origin: BASE } });
+    return { status: x.status(), json: await x.json().catch(() => null) };
+  }, correo);
   let sesionMiembro = null;
   let errorMiembro = null;
   try {

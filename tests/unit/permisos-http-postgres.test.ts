@@ -123,4 +123,41 @@ describe.skipIf(!URL_AISLADA)("permisos por HTTP en Postgres aislado", () => {
     // El propietario no queda fuera.
     expect((await pedir(empresa.GET, peticion(dueno, "settings/company"))).status).toBe(200);
   }, 60_000);
+
+  it("responsable de cobro: Vendedor lo cambia y queda registrado; Bodega no recibe nada", async () => {
+    const { eq } = await import("drizzle-orm");
+    const gestion = await import("@/server/permisos/gestion");
+    const responsable = await import("@/app/api/orders/[id]/collection-responsible/route");
+    const avisos = await import("@/app/api/orders/collection-alerts/route");
+    const [propietaria] = await db.select({ userId: schema.member.userId }).from(schema.member)
+      .where(eq(schema.member.role, "owner")).limit(1);
+    const actor = { organizationId: org, userId: propietaria!.userId };
+    const vendedor = await persona("member");
+    const bodega = await persona("member");
+    await gestion.asignarPerfil(actor, vendedor.memberId, { tipo: "sistema", clave: "vendedor" });
+    await gestion.asignarPerfil(actor, bodega.memberId, { tipo: "sistema", clave: "bodega" });
+    const contactId = `ct_${randomUUID()}`;
+    const orderId = `ord_${randomUUID().replaceAll("-", "")}`;
+    await db.insert(schema.contact).values({ id: contactId, organizationId: org, name: "Destino QA", waIdentity: "10000000001" });
+    await db.insert(schema.customerOrder).values({
+      id: orderId, organizationId: org, contactId, status: "confirmado", currency: "USD", deliveryType: "retiro",
+      subtotalMinor: 1000, totalMinor: 1000, collectionMode: "credito", paymentFollowUpDate: "2020-01-01",
+    });
+    const cambiar = (quien: { cookie: string }) => (responsable.PATCH as unknown as
+      (r: Request, c: unknown) => Promise<Response>)(
+      peticion(quien, `orders/${orderId}/collection-responsible`, "PATCH", { responsableMiembroId: vendedor.memberId }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+
+    expect((await cambiar(bodega)).status).toBe(403);
+    expect((await pedir(avisos.GET, peticion(bodega, "orders/collection-alerts"))).status).toBe(403);
+    expect((await cambiar(vendedor)).status).toBe(200);
+    expect((await cambiar(vendedor)).status).toBe(200);
+    const eventos = await db.select().from(schema.orderChangeEvent).where(eq(schema.orderChangeEvent.orderId, orderId));
+    expect(eventos.map((e) => [e.kind, e.actorUserId])).toEqual([["responsable_cobro", vendedor.userId]]);
+    const vistos = async (quien: { cookie: string }) =>
+      (await (await pedir(avisos.GET, peticion(quien, "orders/collection-alerts"))).json()) as { alerts: unknown[] };
+    expect((await vistos(vendedor)).alerts).toHaveLength(1);
+    expect((await vistos({ cookie: (await persona("owner")).cookie })).alerts).toEqual([]);
+  }, 60_000);
 });

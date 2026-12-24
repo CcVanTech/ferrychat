@@ -26,6 +26,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { apagarAgente, encenderAgente, levantarCerebroFalso } from "./lib/cerebro-falso.mjs";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const BOT_KEY = process.env.BOT_API_KEY ?? "";
@@ -231,6 +232,10 @@ async function permisos() {
     method: "POST",
     body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave }),
   });
+  await asignarPerfilSiAplica(async (method, ruta, body) => {
+    const x = await api(ruta, { method, body: body && JSON.stringify(body) });
+    return { status: x.res.status, json: x.json };
+  }, correo);
   const jar = { cookie: "" };
   const entra = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email: correo, password: clave }) }, jar);
   ok("una persona del equipo inicia sesión", alta.res.status === 201 && entra.res.ok, `${alta.res.status} ${entra.res.status}`);
