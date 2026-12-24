@@ -136,6 +136,11 @@ function DirectorioContactos({
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactoDirectorio | null>(null);
   const [panel, setPanel] = useState<{ contacto: ContactoDirectorio; pestana: "detalles" | "pedidos" } | null>(null);
+  const [panelVisible, setPanelVisible] = useState(false);
+  function mostrarPanel(p: { contacto: ContactoDirectorio; pestana: "detalles" | "pedidos" }) {
+    setPanel(p);
+    setPanelVisible(true);
+  }
   const [privacidad, setPrivacidad] = useState<{ contactoId: string; modo: ModoPrivacidad } | null>(null);
   const retornoPanel = useRef<HTMLElement | null>(null);
   const secuencia = useRef(0);
@@ -284,12 +289,12 @@ function DirectorioContactos({
     puedeEnviarPlantilla,
     onVerDetalle: (disparador) => {
       retornoPanel.current = disparador;
-      setPanel({ contacto: c, pestana: "detalles" });
+      mostrarPanel({ contacto: c, pestana: "detalles" });
     },
     onEditar: () => setEditing(c),
     onPedidos: (disparador) => {
       retornoPanel.current = disparador;
-      setPanel({ contacto: c, pestana: "pedidos" });
+      mostrarPanel({ contacto: c, pestana: "pedidos" });
     },
     onEnviarPlantilla: () => setEscribiendo(c),
     onArchivar: () => void patch(c.id, { archived: !c.archivedAt }),
@@ -305,7 +310,7 @@ function DirectorioContactos({
   function abrirDetalle(c: ContactoDirectorio, disparador: HTMLElement) {
     if (!(pedidos || consentimiento.ver)) return;
     retornoPanel.current = disparador;
-    setPanel({ contacto: c, pestana: "detalles" });
+    mostrarPanel({ contacto: c, pestana: "detalles" });
   }
 
   const header = (
@@ -523,7 +528,7 @@ function DirectorioContactos({
     </ul>
   );
   return (
-    <div className={cn("contactos-raiz flex h-full min-h-0 flex-col", panel && "lg:pr-[calc(var(--cajon-ancho)+24px)]")}>
+    <div className="contactos-raiz flex h-full min-h-0 flex-col">
       {header}
       {barra}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
@@ -668,6 +673,8 @@ function DirectorioContactos({
       {panel && contactoAbierto && (
         <ContactoPanel
           key={`${panel.contacto.id}:${panel.pestana}`}
+          abierto={panelVisible}
+          onSalida={() => setPanel(null)}
           agenteIa={agenteIa}
           contacto={contactoAbierto as ContactDto}
           currency={datos?.currency ?? "USD"}
@@ -678,8 +685,8 @@ function DirectorioContactos({
           puedePrivacidad={puedePrivacidad}
           onExportarDatos={() => setPrivacidad({ contactoId: panel.contacto.id, modo: "exportar" })}
           onEliminarDatos={() => setPrivacidad({ contactoId: panel.contacto.id, modo: "eliminar" })}
-          onCerrar={() => setPanel(null)}
-          onEditar={(c) => { setPanel(null); setEditing(c as ContactoDirectorio); }}
+          onCerrar={() => setPanelVisible(false)}
+          onEditar={(c) => { setPanelVisible(false); setEditing(c as ContactoDirectorio); }}
         />
       )}
 

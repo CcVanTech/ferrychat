@@ -878,3 +878,44 @@
   }
   .cajon-panel .contacto-datos > div { min-width: 0; margin: 0; }
 }
+
+/* 120 — Ranura del panel de detalle (CajonDetalle). En escritorio es una
+   tarjeta/columna hermana de <main> que abre y cierra su ancho en 200 ms
+   (sin animación al arrastrar el divisor ni con movimiento reducido); en
+   móvil/tableta es la capa fija del cajón de siempre. */
+[data-cajon-ranura] {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+@media (min-width: 1024px) {
+  [data-cajon-ranura] {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    display: block;
+    flex: none;
+    width: 0;
+    margin-left: 0;
+    pointer-events: auto;
+    position: relative;
+    transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      margin-left 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  [data-cajon-ranura]:has([data-cajon-raiz][data-panel-abierto="true"]) [data-cajon-raiz][data-panel-abierto="false"] {
+    display: none;
+  }
+  [data-cajon-ranura][data-abierto="true"] {
+    width: var(--cajon-ancho);
+    margin-left: var(--hueco);
+  }
+  [data-cajon-ranura][data-arrastrando="true"] {
+    transition: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cajon-ranura] {
+    transition: none !important;
+  }
+}

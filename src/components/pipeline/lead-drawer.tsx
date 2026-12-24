@@ -38,7 +38,11 @@ export function LeadDrawer({
   onAmount,
   onPriority,
   retorno,
+  abierto = true,
+  onSalida,
 }: {
+  abierto?: boolean;
+  onSalida?: () => void;
   lead: BoardLead;
   stages: StageDto[];
   /** Moneda del negocio, para el lead que aún no tiene la suya. */
@@ -117,7 +121,8 @@ export function LeadDrawer({
 
   return (
     <CajonDetalle
-      abierto
+      abierto={abierto}
+      onSalida={onSalida}
       kicker="Trato"
       titulo={lead.contact.name}
       onCerrar={onClose}

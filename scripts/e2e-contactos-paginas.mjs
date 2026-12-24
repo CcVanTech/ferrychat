@@ -11,6 +11,8 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { verificarRecortes } from "./aux-recortes.mjs";
+import { fijarMenuEscritorio, esperarPanelDerecho, esperarPanelCerrado, verificarPanelDerecho } from "./aux-panel-derecho.mjs";
+import postgres from "postgres";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
@@ -313,7 +315,7 @@ async function main() {
   await page.keyboard.press("ArrowDown");
   ok("↓ pasa a Editar", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Editar");
   await page.keyboard.press("End");
-  ok("Fin va al último (Archivar)", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Archivar");
+  ok("Fin va al último (Eliminar datos personales)", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Eliminar datos personales");
   await page.keyboard.press("Home");
   ok("Inicio vuelve al primero", (await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Ver detalle");
   await page.keyboard.press("Escape");
@@ -351,7 +353,7 @@ async function main() {
   });
   const abrirContacto = async () => {
     await page.locator("main tbody tr").filter({ hasText: contactos[0].nombre }).getByRole("button", { name: contactos[0].nombre, exact: true }).click();
-    await page.getByRole("dialog", { name: contactos[0].nombre }).waitFor();
+    await esperarPanelDerecho(page);
   };
   const divisor = page.locator("[data-divisor-cajon]");
   await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));
@@ -386,8 +388,9 @@ async function main() {
   const canal = await page.evaluate(() => ({
     variable: getComputedStyle(document.documentElement).getPropertyValue("--cajon-ancho").trim(),
     relleno: getComputedStyle(document.querySelector(".contactos-raiz")).paddingRight,
+    hueco: Math.round(document.querySelector("[data-cajon]").getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().right),
   }));
-  ok("la variable CSS y el relleno del contenido siguen el ancho real", canal.variable === "560px" && canal.relleno === "584px", JSON.stringify(canal));
+  ok("la variable CSS sigue el ancho real y el contenido ya no lleva relleno", canal.variable === "560px" && canal.relleno === "0px" && canal.hueco === 12, JSON.stringify(canal));
   const con560 = await medirDrawer();
   ok("el contenido no queda tapado a 560", con560.maxRight <= con560.left - 1 && !con560.desborde, JSON.stringify(con560));
   await page.keyboard.press("Escape");
@@ -399,7 +402,7 @@ async function main() {
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.waitForTimeout(150);
   const en1024 = await medirDrawer();
-  ok("a 1024 se ajusta al máximo que deja 480 de contenido (520)", en1024.ancho === 520 && 1024 - en1024.ancho >= 480 && en1024.maxRight <= en1024.left - 1, JSON.stringify(en1024));
+  ok("a 1024 se ajusta al máximo real que deja 480 de contenido (≈420)", Math.abs(en1024.ancho - 420) <= 2 && en1024.maxRight <= en1024.left - 1, JSON.stringify(en1024));
   await page.setViewportSize({ width: 1023, height: 900 });
   await page.waitForTimeout(150);
   const divisorVisible1023 = await divisor.isVisible().catch(() => false);
@@ -455,15 +458,16 @@ async function main() {
     await page.locator("[data-detalle-id]").first().click();
     const dialogo = page.getByRole("dialog");
     await dialogo.waitFor({ timeout: 10000 });
+    await esperarPanelDerecho(page);
     const div = page.locator("[data-divisor-cajon]");
     await div.focus();
     await page.keyboard.press("Home");
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(280);
     const a400 = await medirDrawer();
     ok(`${etiqueta} a 400: sin cortes ni solape con la lista`, a400.ancho === 400 && !a400.desborde && (a400.maxRight === 0 || a400.maxRight <= a400.left), JSON.stringify(a400));
     await div.focus();
     await page.keyboard.press("End");
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(280);
     const a760 = await medirDrawer();
     ok(`${etiqueta} a 760: sin cortes ni solape con la lista`, a760.ancho === 760 && !a760.desborde && (a760.maxRight === 0 || a760.maxRight <= a760.left), JSON.stringify(a760));
     await page.keyboard.press("Escape");
@@ -563,6 +567,7 @@ async function main() {
     await page.locator(`[data-detalle-id="${itemCostoId}"]`).first().click();
     const dialogo = page.getByRole("dialog");
     await dialogo.waitFor();
+    await esperarPanelDerecho(page);
     ok(`${tema}: el cajón muestra Costo y margen`, await dialogo.getByText("Costo y margen", { exact: true }).isVisible());
     ok(`${tema}: el cajón muestra Autorización de precio`, await dialogo.getByText("Autorización de precio", { exact: true }).isVisible());
     const divisor = page.locator("[data-divisor-cajon]");
@@ -574,7 +579,7 @@ async function main() {
     ];
     for (const { ancho, aplicar } of anchos) {
       await aplicar();
-      await page.waitForTimeout(120);
+      await page.waitForTimeout(280);
       const m = await medirDrawer();
       ok(`Inventario ${ancho} ${tema}: ancho, sin cortes ni solape con la lista`, m.ancho === ancho && !m.desborde && (m.maxRight === 0 || m.maxRight <= m.left), JSON.stringify(m));
       await verificarRecortes(page, `Inventario ${ancho} ${tema}`, ok);
@@ -599,7 +604,7 @@ async function main() {
     }
     for (const ancho of [400, 480, 760]) {
       await page.evaluate((w) => document.documentElement.style.setProperty("--cajon-ancho", `${w}px`), ancho);
-      await page.waitForTimeout(80);
+      await page.waitForTimeout(280);
       ok(`captura cajón 1440 ${ancho} ${tema}`, await anchoCajon() === ancho);
       await verificarRecortes(page, `1440 cajón ${ancho} ${tema}`, ok);
       await captura(page, `cajon-1440-${ancho}-${tema}.png`);
@@ -612,13 +617,135 @@ async function main() {
     await page.locator("main tbody tr").first().waitFor();
     await abrirContacto();
     await page.evaluate(() => document.documentElement.style.setProperty("--cajon-ancho", "480px"));
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(280);
     await verificarRecortes(page, `1024 cajón 480 ${tema}`, ok);
     await captura(page, `cajon-1024-${tema}.png`);
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
     await page.setViewportSize({ width: 1440, height: 900 });
   }
+  console.log("\n== Panel derecho: animación y movimiento reducido, 1023 ==");
+  const tiemposRanura = () => page.evaluate(() => {
+    const slot = document.querySelector("[data-cajon-ranura]");
+    const st = slot ? getComputedStyle(slot) : null;
+    return st ? { duracion: st.transitionDuration, propiedades: st.transitionProperty } : null;
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const tNormal = await tiemposRanura();
+  ok("la ranura del panel tiene animación de apertura/cierre (200 ms)", Boolean(tNormal) && /0\.2s/.test(tNormal.duracion) && /width/.test(tNormal.propiedades), JSON.stringify(tNormal));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const tReducido = await tiemposRanura();
+  ok("con movimiento reducido no hay animación", Boolean(tReducido) && /^0s/.test(tReducido.duracion.trim()), JSON.stringify(tReducido));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1023, height: 900 });
+  await Promise.all([page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()), page.goto(`${BASE}/contacts?q=${encodeURIComponent(contactos[0].nombre)}`, { waitUntil: "domcontentloaded" })]);
+  await page.locator("main tbody tr").first().waitFor();
+  await page.locator("main tbody tr").first().getByRole("button", { name: contactos[0].nombre, exact: true }).click();
+  await page.getByRole("dialog", { name: contactos[0].nombre }).waitFor();
+  const movil1023 = await page.evaluate(() => {
+    const panel = document.querySelector("[data-cajon]")?.getBoundingClientRect();
+    const slot = document.querySelector("[data-cajon-ranura]");
+    const divisor = document.querySelector("[data-divisor-cajon]");
+    const fondo = document.querySelector("[data-cajon-fondo]");
+    return {
+      ancho: panel ? Math.round(panel.width) : 0,
+      derecha: panel ? Math.round(panel.right) : 0,
+      divisorVisible: divisor ? (() => { const r = divisor.getBoundingClientRect(); return r.width > 0 && r.height > 0; })() : false,
+      fondo: Boolean(fondo && getComputedStyle(fondo).display !== "none"),
+      slotFijo: slot ? getComputedStyle(slot).position : "",
+      modal: document.querySelector("[data-cajon]")?.getAttribute("aria-modal") === "true",
+    };
+  });
+  ok("1023 px sigue como hoy: cajón fijo de hasta 420 con velo, sin divisor y modal", movil1023.ancho <= 420 && movil1023.derecha === 1023 && movil1023.fondo && !movil1023.divisorVisible && movil1023.slotFijo === "fixed" && movil1023.modal, JSON.stringify(movil1023));
+  await page.keyboard.press("Escape");
+  await esperarPanelCerrado(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  console.log("\n== Panel derecho: menú superior y lateral, 1024/1280/1440/1920, cuatro pantallas ==");
+  const sqlPanel = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {}, connection: { TimeZone: "UTC" } });
+  await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));
+  async function abrirYVerificar(pantalla, etiqueta) {
+    const visibles = (pestana) => {
+      if (pantalla === "contactos") {
+        return page.locator("main tbody tr").filter({ hasText: contactos[0].nombre }).first().getByRole("button", { name: contactos[0].nombre, exact: true }).click();
+      }
+      if (pantalla === "pedidos-detalle") {
+        return page.locator("[data-detalle-id]").first().click();
+      }
+      if (pantalla === "pedidos-nuevo") {
+        return page.getByRole("button", { name: "Nuevo pedido", exact: true }).first().click();
+      }
+      return page.locator("[data-detalle-id]").first().click();
+    };
+    if (pantalla === "contactos") {
+      await Promise.all([page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()), page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" })]);
+      await page.locator("main tbody tr").first().waitFor();
+    } else if (pantalla === "inventario") {
+      await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-detalle-id], main table, main ul").first().waitFor({ timeout: 20000 });
+      const lista = page.getByRole("radio", { name: "Lista", exact: true });
+      if (await lista.count() && await lista.isVisible() && await lista.getAttribute("aria-checked") !== "true") await lista.click();
+      await page.waitForTimeout(150);
+    } else {
+      await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-detalle-id], main").first().waitFor({ timeout: 20000 });
+      await page.waitForTimeout(150);
+    }
+    await visibles();
+    await esperarPanelDerecho(page);
+    await verificarPanelDerecho(page, etiqueta, ok, {});
+    await page.keyboard.press("Escape");
+    await esperarPanelCerrado(page);
+  }
+  for (const modo of ["lateral", "superior"]) {
+    await fijarMenuEscritorio(ctx, BASE, modo);
+    for (const ancho of [1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width: ancho, height: 900 });
+      for (const pantalla of ["contactos", "pedidos-detalle", "pedidos-nuevo", "inventario"]) {
+        await abrirYVerificar(pantalla, `${pantalla} ${ancho} ${modo}`);
+      }
+    }
+  }
+  // Borrador del pedido nuevo sobrevive a cruzar 1024 px (mismo árbol por portal).
+  await fijarMenuEscritorio(ctx, BASE, "lateral");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "Nuevo pedido", exact: true }).first().click();
+  await esperarPanelDerecho(page);
+  const nuevoPanel = page.getByRole("dialog", { name: "Nuevo pedido" });
+  const buscadorCliente = nuevoPanel.getByRole("searchbox").first();
+  await buscadorCliente.fill("borrador que no se pierde");
+  await page.setViewportSize({ width: 1023, height: 900 });
+  await page.waitForTimeout(260);
+  ok("el borrador del pedido nuevo sobrevive a cruzar 1024 px", (await nuevoPanel.getByRole("searchbox").first().inputValue()) === "borrador que no se pierde");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(260);
+  ok("y sigue allí al volver a escritorio", (await nuevoPanel.getByRole("searchbox").first().inputValue()) === "borrador que no se pierde");
+  await page.keyboard.press("Escape");
+  await esperarPanelCerrado(page);
+
+  // Cintillo «clientes esperan» visible: el panel queda por debajo y no lo cruza.
+  await api(ctx, "/api/settings/whatsapp", "PUT", { wabaId: `WABA-PANEL-${RUN}`, phoneNumberId: `PN-PANEL-${RUN}`, token: "tok-panel" });
+  await api(ctx, "/api/dev/wa-mock/inbound", "POST", { phoneNumberId: `PN-PANEL-${RUN}`, from: "521555100000", name: contactos[0].nombre, text: "hola, espero" });
+  await hasta(async () => {
+    const r = await sqlPanel`select id from conversation where contact_id = ${contactos[0].id} limit 1`;
+    return r.length === 1;
+  }, 12000);
+  await sqlPanel`update conversation set handoff_at = now(), ai_enabled = false, last_team_out_at = null where contact_id = ${contactos[0].id}`;
+  await sqlPanel.end();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await Promise.all([page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()), page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" })]);
+  await page.locator("main tbody tr").first().waitFor();
+  await esperarPanelCerrado(page);
+  await page.locator("main tbody tr").filter({ hasText: contactos[0].nombre }).first().getByRole("button", { name: contactos[0].nombre, exact: true }).click();
+  await esperarPanelDerecho(page);
+  ok("el cintillo «clientes esperan» está visible", await page.locator("[data-esperando-cintillo]").isVisible());
+  await verificarPanelDerecho(page, "contactos con cintillo 1440", ok, {});
+  await page.keyboard.press("Escape");
+  await esperarPanelCerrado(page);
+
   await page.evaluate(() => {
     localStorage.removeItem("ferrychat.cajon.ancho");
     document.documentElement.style.setProperty("--cajon-ancho", "480px");

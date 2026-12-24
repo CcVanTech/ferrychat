@@ -4,6 +4,8 @@ import {
   anchoAlArrastrar, anchoEfectivoDeCajon, anchoEfectivoDeCajonEn, desplazamientoDeCajon,
   guardarAnchoCajonEn, leerAnchoCajonEn, limitarAnchoCajon, moverCajonConTecla,
   parsearAnchoGuardado, rangoDeCajon,
+  anchoAlArrastrarApretado, anchoEfectivoDeCajonApretado, limitarAnchoCajonApretado,
+  moverCajonConTeclaApretado, rangoDeAnchoCajon,
 } from "@/lib/cajon-ancho";
 
 function memoria() {
@@ -69,6 +71,22 @@ describe("119 — límites del cajón ajustable", () => {
     expect(raro.datos.get("ferrychat.cajon.ancho")).toBe("abc");
     expect(anchoEfectivoDeCajon("900", 1440)).toBe(760);
     expect(anchoEfectivoDeCajon("300", 1440)).toBe(400);
+  });
+
+  it("escritorio: límites con el ancho REAL de la fila y cesión hasta 360", () => {
+    expect(rangoDeAnchoCajon(1328, 12)).toEqual({ min: 400, max: 760 });
+    expect(rangoDeAnchoCajon(912, 12)).toEqual({ min: 400, max: 420 });
+    expect(rangoDeAnchoCajon(716, 12)).toEqual({ min: 360, max: 360 });
+    expect(limitarAnchoCajonApretado(480, 912, 12)).toBe(420);
+    expect(limitarAnchoCajonApretado(560, 912, 12)).toBe(420);
+    expect(limitarAnchoCajonApretado(300, 912, 12)).toBe(400);
+    expect(limitarAnchoCajonApretado(480, 716, 12)).toBe(360);
+    expect(anchoEfectivoDeCajonApretado("700", 912, 12)).toBe(420);
+    expect(anchoEfectivoDeCajonApretado(null, 912, 12)).toBe(420);
+    expect(moverCajonConTeclaApretado(420, "End", 912, 12)).toBe(420);
+    expect(moverCajonConTeclaApretado(420, "Home", 912, 12)).toBe(400);
+    expect(anchoAlArrastrarApretado(420, -200, 912, 12)).toBe(420);
+    expect(anchoAlArrastrarApretado(420, 20, 912, 12)).toBe(400);
   });
 
   it("arrastre y teclado respetan los límites y los extremos", () => {

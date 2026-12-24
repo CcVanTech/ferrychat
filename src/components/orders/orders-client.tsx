@@ -368,7 +368,7 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
   );
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col", (selectedId || nuevoAbierto) && "lg:pr-[calc(var(--cajon-ancho)+24px)]")}>
+    <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3 sm:py-4">
         <div>
           <h1 className="text-xl font-semibold text-foreground">Pedidos</h1>

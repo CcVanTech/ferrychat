@@ -23,7 +23,7 @@ export async function verificarRecortes(page, etiqueta, ok, opciones = {}) {
       const txt = (el.textContent ?? "").trim();
       return /rounded-full|badge|chip/i.test(cls) || /^(ALTA|MEDIA|BAJA|Alta|Media|Baja|Nuevo|Archivado|Sin agente)$/i.test(txt);
     };
-    const candidatos = [...document.querySelectorAll("main *")]
+    const candidatos = [...document.querySelectorAll("main *, [data-cajon] *")]
       .filter((el) => el instanceof HTMLElement && visible(el) && !el.closest('[role="menu"]') && !el.closest(".sr-only"))
       .filter((el) => {
         const tag = el.tagName;

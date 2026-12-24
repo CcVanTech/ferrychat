@@ -16,6 +16,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { verificarRecortes } from "./aux-recortes.mjs";
+import { fijarMenuEscritorio, esperarPanelDerecho, esperarPanelCerrado, verificarPanelDerecho } from "./aux-panel-derecho.mjs";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
@@ -501,6 +502,7 @@ async function main() {
   await tarjetaAbrir.click();
   const cajon = page.getByRole("dialog", { name: contactos[0].nombre });
   await cajon.waitFor();
+  await esperarPanelDerecho(page);
   const textoCajon = (await cajon.innerText()).toLowerCase();
   ok("el cajón abre con el contenido del trato", textoCajon.includes("monto") && textoCajon.includes("prioridad"));
   const divisor = page.locator("[data-divisor-cajon]");
@@ -522,11 +524,11 @@ async function main() {
   }
   ok("a 480 la columna del trato queda a la vista", await columnaVisible());
   await page.keyboard.press("Home");
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(300);
   ok("el divisor lleva el cajón a 400", (await anchoCajon()) === 400);
   ok("a 400 la columna sigue a la vista", await columnaVisible());
   await page.keyboard.press("End");
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(300);
   ok("el divisor lleva el cajón a 760", (await anchoCajon()) === 760);
   ok("a 760 la columna sigue a la vista", await columnaVisible());
   await verificarRecortes(page, "cajón 760", ok, {
@@ -534,7 +536,7 @@ async function main() {
   });
   await captura(page, "cajon-760-1440.png");
   await divisor.dblclick();
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(300);
   ok("doble clic restablece el cajón a 480", (await anchoCajon()) === 480);
   await verificarRecortes(page, "cajón 480", ok, {
     contenedor: "[data-trato-id]", tarjeta: "[data-trato-id] > div", filas: null, ignorarScrollX: true,
@@ -542,7 +544,7 @@ async function main() {
   await captura(page, "cajon-480-1440.png");
   // El diálogo de monto se ve por encima del cajón: abrir monto desde una tarjeta con cajón abierto.
   await page.keyboard.press("Escape");
-  await cajon.waitFor({ state: "detached" }).catch(() => {});
+  await esperarPanelCerrado(page);
   await page.locator(`main [data-trato-id="${contactos[2].leadId}"] button[aria-label^="Editar el monto"]`).click();
   const dialogoMonto = page.getByRole("dialog", { name: "Monto y prioridad" });
   await dialogoMonto.waitFor();
@@ -680,6 +682,22 @@ async function main() {
       await captura(page, `pipeline-partes-${ancho}-${etiquetaTema}.png`);
     }
   }
+  console.log("\n== Panel derecho de Pipeline: menú superior y lateral, 1024/1280/1440/1920 ==");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));
+  for (const modo of ["lateral", "superior"]) {
+    await fijarMenuEscritorio(ctx, BASE, modo);
+    for (const ancho of [1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width: ancho, height: 900 });
+      await page.goto(`${BASE}/pipeline`, { waitUntil: "domcontentloaded" });
+      await page.locator("main [data-trato-id]").first().waitFor({ timeout: 20000 });
+      await page.locator("main [data-trato-id]").first().click();
+      await esperarPanelDerecho(page);
+      await verificarPanelDerecho(page, `pipeline ${ancho} ${modo}`, ok, {});
+      await page.keyboard.press("Escape");
+      await esperarPanelCerrado(page);
+    }
+  }
+  await fijarMenuEscritorio(ctx, BASE, "lateral");
   await fijarTema(ctx, "light");
   fallo = false;
 }

@@ -27,7 +27,10 @@ type PestanaContacto = "detalles" | "pedidos";
 export function ContactoPanel({
   contacto, currency, retorno, pedidos, consentimiento, pestanaInicial = "detalles", onCerrar, onEditar, agenteIa = false,
   puedePrivacidad = false, onExportarDatos, onEliminarDatos,
+  abierto = true, onSalida,
 }: {
+  abierto?: boolean;
+  onSalida?: () => void;
   agenteIa?: boolean;
   contacto: ContactDto;
   pedidos: boolean;
@@ -116,7 +119,8 @@ export function ContactoPanel({
 
   return (
     <CajonDetalle
-      abierto
+      abierto={abierto}
+      onSalida={onSalida}
       kicker="Contacto"
       titulo={contacto.name}
       onCerrar={onCerrar}

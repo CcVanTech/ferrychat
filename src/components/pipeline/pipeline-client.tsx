@@ -170,6 +170,7 @@ export function PipelineClient({
   const [editandoMonto, setEditandoMonto] = useState<BoardLead | null>(null);
   const [abiertoId, setAbiertoId] = useState<string | null>(null);
   const [snapshotAbierto, setSnapshotAbierto] = useState<BoardLead | null>(null);
+  const [drawerVisible, setDrawerVisible] = useState(false);
 
   const secuencia = useRef(0);
   const columnasRef = useRef(columnas);
@@ -420,7 +421,7 @@ export function PipelineClient({
 
   // Al abrir o ensanchar el cajón, la columna del trato queda a la vista.
   useEffect(() => {
-    if (!abiertoId || !etapaAbierta) return;
+    if (!drawerVisible || !abiertoId || !etapaAbierta) return;
     let raf = 0;
     const asegurar = () => {
       cancelAnimationFrame(raf);
@@ -449,7 +450,7 @@ export function PipelineClient({
       window.removeEventListener("resize", asegurar);
       observador.disconnect();
     };
-  }, [abiertoId, etapaAbierta]);
+  }, [drawerVisible, abiertoId, etapaAbierta]);
 
   useEffect(
     () => () => {
@@ -482,8 +483,7 @@ export function PipelineClient({
         (afectados.includes(abiertoActual) ||
           (snapshot && criterio(snapshot)))
       ) {
-        setAbiertoId(null);
-        setSnapshotAbierto(null);
+        setDrawerVisible(false);
       }
       if (mensaje) avisar(mensaje);
       setTimeout(() => void reconciliarResumenes(), 0);
@@ -833,6 +833,7 @@ export function PipelineClient({
     retornoCajon.current = disparador ?? (document.activeElement as HTMLElement | null);
     setSnapshotAbierto(lead);
     setAbiertoId(lead.id);
+    setDrawerVisible(true);
   }
 
   /* ---------- Derivados de pantalla ---------- */
@@ -940,12 +941,7 @@ export function PipelineClient({
   }
 
   return (
-    <div
-      className={cn(
-        "flex h-full min-h-0 flex-col",
-        abierto && vista === "pipeline" && "lg:pr-[calc(var(--cajon-ancho)+24px)]"
-      )}
-    >
+    <div className="flex h-full min-h-0 flex-col">
       {header}
 
       {vista === "promociones" ? (
@@ -1148,14 +1144,16 @@ export function PipelineClient({
               {abierto && (
                 <LeadDrawer
                   key={abierto.id}
+                  abierto={drawerVisible}
+                  onSalida={() => {
+                    setAbiertoId(null);
+                    setSnapshotAbierto(null);
+                  }}
                   lead={abierto}
                   stages={stages}
                   currency={currency}
                   retorno={retornoCajon}
-                  onClose={() => {
-                    setAbiertoId(null);
-                    setSnapshotAbierto(null);
-                  }}
+                  onClose={() => setDrawerVisible(false)}
                   onMoveStage={(stageId) => moverDesdeCajon(abierto.id, stageId)}
                   onAmount={(cents) => void guardarMonto(abierto.id, cents)}
                   onPriority={(p) => void guardarPrioridad(abierto.id, p)}

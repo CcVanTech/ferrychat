@@ -182,16 +182,23 @@ export function AppShell({
         {/* 055 — Ctrl+K y «?» desde cualquier pantalla. */}
         <AtajosGlobales agenda={agenda} pedidos={pedidos} campanas={campanas} agente={agente} role={role} permisos={permisos} />
 
-        {/* La Bandeja trae sus propias tarjetas (lista, hilo, panel); el resto
-            de las pantallas vive en una sola. */}
-        <main
-          className={cn(
-            "min-h-0 min-w-0 flex-1 overflow-hidden bg-background",
-            esBandeja ? "lg:bg-transparent" : "lg:tarjeta"
-          )}
-        >
-          {children}
-        </main>
+        {/* 120 — Fila flexible: el contenido y la ranura del panel de detalle
+            (CajonDetalle) como tarjetas hermanas; la ranura mide y anima su
+            ancho con --cajon-ancho, y el contenido se estrecha solo. En
+            móvil la ranura es fija y no altera este flujo. */}
+        <div className="flex min-h-0 min-w-0 flex-1">
+          {/* La Bandeja trae sus propias tarjetas (lista, hilo, panel); el resto
+              de las pantallas vive en una sola. */}
+          <main
+            className={cn(
+              "min-h-0 min-w-0 flex-1 overflow-hidden bg-background",
+              esBandeja ? "lg:bg-transparent" : "lg:tarjeta"
+            )}
+          >
+            {children}
+          </main>
+          <div data-cajon-ranura aria-live="off" />
+        </div>
       </div>
     </div>
   );
