@@ -1,0 +1,87 @@
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
+
+/**
+ * #14 — Huecos de la primera carga con el alto real de cada bloque, para que
+ * cuando lleguen los datos la página no salte. `motion-safe`: con
+ * `prefers-reduced-motion` el pulso se apaga.
+ */
+export function Hueso({ className }: { className?: string }) {
+  return <Skeleton className={className} />;
+}
+
+function Marco({ children, etiqueta }: { children: React.ReactNode; etiqueta: string }) {
+  return (
+    <SkeletonRegion
+      texto={etiqueta}
+      className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5"
+    >
+      {children}
+    </SkeletonRegion>
+  );
+}
+
+export function HoySkeleton() {
+  return (
+    <SkeletonRegion texto="Cargando lo que hay que atender hoy" className="py-2">
+      <Hueso className="h-7 w-full max-w-md" />
+    </SkeletonRegion>
+  );
+}
+
+export function VentasSkeleton() {
+  return (
+    <Marco etiqueta="Cargando ventas y embudo">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1fr]">
+        <Hueso className="h-[104px] sm:col-span-2 xl:col-span-1" />
+        <Hueso className="h-[104px]" />
+        <Hueso className="h-[104px]" />
+        <Hueso className="h-[104px]" />
+      </div>
+      <div className="mt-6">
+        <Hueso className="h-5 w-56" />
+        <Hueso className="mt-4 h-[212px] w-full sm:h-[248px]" />
+      </div>
+      <div className="mt-6">
+        <Hueso className="h-5 w-72" />
+        <div className="mt-4 space-y-3">
+          {[0, 1, 2, 3].map((i) => (
+            <Hueso key={i} className="h-9 w-full" />
+          ))}
+        </div>
+        <Hueso className="mt-5 h-7 w-full max-w-lg" />
+      </div>
+    </Marco>
+  );
+}
+
+export function OrigenSkeleton() {
+  return (
+    <Marco etiqueta="Cargando de dónde llegan">
+      <Hueso className="h-5 w-44" />
+      <Hueso className="mt-2 h-3.5 w-72 max-w-full" />
+      <div className="mt-5 space-y-3">
+        <Hueso className="h-6 w-full" />
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Hueso key={i} className="h-10 w-full" />
+        ))}
+      </div>
+    </Marco>
+  );
+}
+
+export function AgenteSkeleton() {
+  return (
+    <Marco etiqueta="Cargando el trabajo del agente">
+      <Hueso className="h-5 w-36" />
+      <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Hueso key={i} className="h-[84px]" />
+        ))}
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Hueso className="h-32 w-full" />
+        <Hueso className="h-32 w-full" />
+      </div>
+    </Marco>
+  );
+}

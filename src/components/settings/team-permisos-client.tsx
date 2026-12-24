@@ -35,6 +35,7 @@ type Revision = {
   confirmadaEn: string | null;
 };
 type Estado = {
+  politicaActiva: boolean;
   perfilesSistema: PerfilSistema[];
   perfiles: PerfilGuardado[];
   permisosDelegables: string[];
@@ -123,6 +124,7 @@ function MiembroPermisos({
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [efectivos, setEfectivos] = useState<Efectivos | null>(null);
+  const [evaluacionPrevista, setEvaluacionPrevista] = useState(true);
   const [cargandoEfectivos, setCargandoEfectivos] = useState(false);
 
   const excepcionesDisponibles = PERMISOS_EXCEPCION.filter(
@@ -177,6 +179,7 @@ function MiembroPermisos({
       return;
     }
     const data = (await res.json()) as { prevista: boolean; controlaOperaciones: boolean; efectivos: Efectivos };
+    setEvaluacionPrevista(data.prevista);
     setEfectivos(data.efectivos);
   }
 
@@ -295,12 +298,12 @@ function MiembroPermisos({
               ? "Calculando vista previa…"
               : efectivos
                 ? "Ocultar permisos efectivos"
-                : "Ver permisos efectivos (vista previa)"}
+                : "Ver permisos efectivos"}
           </Button>
           {efectivos && (
             <div className="rounded-md border border-dashed bg-card p-2 text-xs">
               <p className="font-medium">
-                Vista previa prevista · todavía no controla operaciones comerciales
+                {evaluacionPrevista ? "Vista previa · todavía no controla operaciones comerciales" : "Política aplicada"}
               </p>
               <p className="mt-1 text-muted-foreground">
                 Perfil evaluado: {ETIQUETA_PERFIL_EFECTIVO[efectivos.perfil] ?? efectivos.perfil} ·{" "}
@@ -410,9 +413,10 @@ export function TeamPermisosPanel() {
   }
 
   async function confirmarRevision() {
+    if (!window.confirm("¿Aplicar estos perfiles a todo el negocio? Los accesos cambiarán en la siguiente petición.")) return;
     setOcupado(true);
     setError(null);
-    const res = await pedir("/api/settings/team/permisos/revision", "POST");
+    const res = await pedir("/api/settings/team/permisos/revision", "POST", { aplicar: true });
     setOcupado(false);
     if (!res?.ok) {
       setError(await mensajeDeError(res));
@@ -434,9 +438,10 @@ export function TeamPermisosPanel() {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <AvisoPreparatorioPermisos />
+      {!estado.politicaActiva && <AvisoPreparatorioPermisos />}
 
-      {contextoRevision(estado.revision, transitorios, sinAsignar, ocupado, () => void confirmarRevision())}
+      {estado.politicaActiva ? <p role="status" className="text-sm">Los perfiles controlan los accesos de este negocio.</p>
+        : contextoRevision(estado.revision, transitorios, sinAsignar, ocupado, () => void confirmarRevision())}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
@@ -614,23 +619,15 @@ function contextoRevision(
       </div>
     );
   }
-  if (revision.confirmada) {
-    return (
-      <div className="rounded-md border border-success-soft bg-success-tint p-3 text-sm text-success-text">
-        Revisión de perfiles confirmada. Las reglas siguen guardadas en modo preparatorio y aún no
-        controlan operaciones comerciales.
-      </div>
-    );
-  }
   return (
     <div className="rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
-      <p className="font-medium">Revisión pendiente tras actualizar</p>
+      <p className="font-medium">{revision.confirmada ? "Revisión anterior registrada" : "Revisión pendiente tras actualizar"}</p>
       <p className="mt-1">
         {transitorios} personas quedaron con el perfil de migración «Equipo (transitorio)» y{" "}
-        {sinAsignar} sin asignar. Revísalas y confirma cuando termines.
+        {sinAsignar} sin asignar. Revisa antes de aplicar; una confirmación anterior no activaba los perfiles.
       </p>
       <Button size="sm" variant="outline" className="mt-2" disabled={ocupado} onClick={confirmar}>
-        Confirmar revisión
+        Aplicar permisos revisados
       </Button>
     </div>
   );

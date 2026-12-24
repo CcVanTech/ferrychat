@@ -1,5 +1,6 @@
-import { notFound, redirect } from "next/navigation";
-import { getSessionOrNull } from "@/lib/auth/session";
+import { notFound } from "next/navigation";
+import { sesionParaPagina } from "@/server/permisos/paginas";
+import { permite } from "@/server/permisos/politica";
 import { pedidosEnabled } from "@/server/orders/flag";
 import { origenDeVuelta, pedidoDeVuelta, pestanaDeVuelta } from "@/lib/envios";
 import { VistaEtiquetas } from "@/components/orders/vista-etiquetas";
@@ -14,12 +15,12 @@ export const dynamic = "force-dynamic";
  */
 export default async function PaginaDeEtiquetas({ searchParams }: { searchParams: Promise<{ ids?: string | string[]; volver?: string | string[]; pedido?: string | string[]; tab?: string | string[] }> }) {
   if (!pedidosEnabled()) notFound();
-  if (!(await getSessionOrNull())) redirect("/login");
+  const sesion = await sesionParaPagina("/imprimir/etiquetas");
   const { ids, volver, pedido, tab } = await searchParams;
   const texto = Array.isArray(ids) ? ids.join(",") : (ids ?? "");
   const primero = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   // `volver`, `pedido` y `tab` solo admiten valores conocidos; cualquier otro cae a Pedidos.
-  const origen = origenDeVuelta(primero(volver));
+  const origen = permite(sesion, "pedidos.ver") ? origenDeVuelta(primero(volver)) : "envios";
   return (
     <VistaEtiquetas
       ids={texto.split(",").map((s) => s.trim()).filter(Boolean)}

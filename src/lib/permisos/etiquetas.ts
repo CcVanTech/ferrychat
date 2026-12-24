@@ -53,9 +53,7 @@ export const ETIQUETA_PERMISO: Record<Permiso, string> = {
 };
 
 /**
- * 098 — Aviso persistente mientras las rutas de negocio no apliquen el
- * evaluador (2.1.5–2.1.7). Se muestra siempre en el panel de equipo, también
- * después de migrar o confirmar la revisión.
+ * 098 — Aviso para una instalación previa que todavía no aplica la política.
  */
 export const AVISO_PERMISOS_PREPARATORIO =
-  "Las reglas de permisos se guardan, pero todavía no controlan operaciones comerciales: no restringen ventas, cobros ni inventario. La vista previa de permisos efectivos es informativa y prevista; no aplica cambios de acceso hasta que las rutas usen el evaluador.";
+  "Las reglas de permisos se guardan, pero todavía no controlan operaciones comerciales: no restringen ventas, cobros ni inventario. La vista previa de permisos efectivos es informativa y prevista; no cambia accesos hasta que el propietario aplique los permisos revisados.";

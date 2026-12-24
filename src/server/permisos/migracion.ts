@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { diagnosticarAsignaciones, type Diagnostico, type Precondicion } from "@/lib/permisos/membresia";
+import { diagnosticarAsignaciones, esRolBase, type Diagnostico, type Precondicion } from "@/lib/permisos/membresia";
 import {
   NOMBRE_PERFIL_MIGRACION,
   PERMISOS_MIGRACION,
@@ -14,6 +14,7 @@ import { bloquearGestion } from "./acceso";
 import { registrarAuditoria } from "./auditoria";
 import { ErrorPermisos } from "./errores";
 import { conGestion, type Transaccion } from "./transaccion";
+import { ACCION_APLICAR_POLITICA, politicaAplicada } from "./politica";
 
 /**
  * 098 — 2.1.4: asignación de usuarios existentes (compatibilidad §2).
@@ -326,5 +327,37 @@ export async function confirmarRevision(actor: { organizationId: string; userId:
       objetivoId: actor.organizationId,
     });
     return { confirmada: true, sinCambios: false };
+  });
+}
+
+/** Confirmación distinta a la revisión histórica, que solo descartaba el aviso. */
+export async function aplicarPoliticaRevisada(actor: { organizationId: string; userId: string }) {
+  return conGestion(actor, "equipo.perfiles", async (tx) => {
+    if (await politicaAplicada(actor.organizationId, tx)) return { activa: true, sinCambios: true };
+    const contexto = await leerContexto(tx);
+    if (!contexto.revisionExistente || contexto.organizaciones.length !== 1 ||
+        contexto.organizaciones[0] !== actor.organizationId) {
+      throw new ErrorPermisos(409, "sin_revision", "Aplica primero la migración de perfiles en un negocio válido");
+    }
+    const filas = await tx.select({ usuario: schema.member.userId, rol: schema.member.role, id: schema.member.id })
+      .from(schema.member).where(scoped(schema.member.organizationId, actor.organizationId));
+    const propietarios = new Set(filas.filter((f) => f.rol === "owner").map((f) => f.usuario));
+    const vistas = new Set<string>();
+    for (const f of filas) {
+      if (propietarios.has(f.usuario)) continue;
+      if (!esRolBase(f.rol) || vistas.has(f.usuario) || !contexto.yaAsignadas.has(f.id)) {
+        throw new ErrorPermisos(409, "requiere_revision", "Hay membresías pendientes o ambiguas; revisa el diagnóstico antes de aplicar permisos");
+      }
+      vistas.add(f.usuario);
+    }
+    await tx.update(schema.permissionReview)
+      .set({ confirmedAt: new Date(), confirmedByUserId: actor.userId })
+      .where(scoped(schema.permissionReview.organizationId, actor.organizationId));
+    await registrarAuditoria(tx, {
+      organizationId: actor.organizationId, actor: { tipo: "sesion", id: actor.userId },
+      accion: ACCION_APLICAR_POLITICA, resultado: "permitido", objetivoTipo: "organizacion",
+      objetivoId: actor.organizationId,
+    });
+    return { activa: true, sinCambios: false };
   });
 }

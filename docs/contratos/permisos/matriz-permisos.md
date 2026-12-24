@@ -75,6 +75,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `orders/[id]/promo` | miembro | `promociones.aplicar` | No crea ni edita códigos |
 | `orders/[id]/payments` POST | miembro | `abonos.registrar` | — |
 | `payments/[paymentId]/void` | configura | `abonos.anular` | Supervisor sin excepción 403; con excepción 200 |
+| `orders/[id]/refunds/**` | owner o admin | `abonos.anular` y rol owner/admin (sin permiso propio todavía) | Admin con perfil Vendedor 403 |
 | `orders/shipments`, `orders/labels` | miembro | `envios.operar` | Respuesta sin importes ni notas; ID de pedido no enviable no revela datos |
 | `promos/**` | GET miembro; mutación configura | GET `promociones.aplicar`; mutación `promociones.gestionar` | Vendedor 403 al crear |
 | `inventory` GET, `categories` GET, `families` GET | miembro | `inventario.ver` | — |
@@ -87,7 +88,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `agent/**`, `kb/**`, `lab/**` | miembro (preset: configura) | `agente.configurar` | Vendedor no enciende el agente ni gasta saldo en Laboratorio |
 | `onboarding/status` | configura | `negocio.configurar` | — |
 | `templates` GET · POST, `templates/sync` | miembro | `conversaciones.responder` · `negocio.configurar` | Vendedor no crea ni sincroniza |
-| `calendar/**`, `seed/demo` | miembro | `negocio.configurar` | Demo con base vacía: Vendedor 403 |
+| `calendar/**`, `seed/demo` | miembro | `negocio.configurar`; GET `calendar/availability`: `ventas.operar` (quien agenda ve los huecos) | Demo con base vacía: Vendedor 403 |
 | `settings/{company,payments,printing}`, `settings/appearance` PUT | configura | `negocio.configurar` | Lecturas que necesite operar salen por DTO mínimo |
 | `settings/appearance` GET | miembro | sesión con perfil | Sin asignar 403 |
 | `settings/branding/**` PUT/DELETE/GET | `owner` en mutación | `marca.configurar` | Admin 403 |

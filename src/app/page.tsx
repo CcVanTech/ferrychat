@@ -1,6 +1,11 @@
 import { redirect } from "next/navigation";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { guideFirst } from "@/server/onboarding/guide";
+import { tienePerfil } from "@/server/permisos/politica";
+import { appNavGroups } from "@/lib/nav";
+import { pedidosEnabled } from "@/server/orders/flag";
+import { agendaEnabled } from "@/server/agenda/flag";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +16,14 @@ export const dynamic = "force-dynamic";
  */
 export default async function Home() {
   const session = await getSessionOrNull();
-  if (session && (await guideFirst(session))) redirect("/onboarding");
+  if (session && !tienePerfil(session)) redirect("/sin-acceso");
+  if (session && await guideFirst(session)) redirect("/onboarding");
+  if (session?.efectivos) {
+    const grupos = appNavGroups({
+      pedidos: pedidosEnabled(), agenda: agendaEnabled(), agente: await moduloAgenteActivado(session.organizationId),
+      permisos: session.efectivos.permitidos,
+    });
+    redirect(grupos[0]?.items[0]?.href ?? "/settings/appearance");
+  }
   redirect("/inbox");
 }

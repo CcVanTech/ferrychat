@@ -17,6 +17,9 @@
  * Los guiones que comparten ajustes globales (ver `GRUPOS_EXCLUSIVOS` en
  * `scripts/lib/e2e-run.mjs`) no corren juntos aunque sobre paralelismo; con
  * `--aislado` cada trabajador tiene su app y su base y los turnos desaparecen.
+ * Antes de lanzar nada comprueba que el entorno traiga las variables que piden
+ * los guiones elegidos (`.env.e2e.example` es la configuración lista) y sale
+ * con la lista de las que faltan.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -46,6 +49,7 @@ import {
   rutaFallidos,
   seleccionarGuiones,
   trabajadoresPara,
+  variablesFaltantes,
 } from "./lib/e2e-run.mjs";
 import { crearGestorAislado } from "./lib/e2e-aislado.mjs";
 
@@ -311,22 +315,7 @@ env.E2E_CAPTURA_FALLO_DIR = dirCapturas;
 
 let lista = [];
 if (todos) {
-  const baseUrl = baseActual;
   lista = seleccionarGuiones({ todos: true, disponibles, alias: ALIAS, excluir: analisis.excluir });
-  if (!yes) {
-    if (!process.stdin.isTTY) {
-      console.error(
-        "--all crea datos de prueba en la base de .env y necesita confirmación: " +
-          "sin terminal interactiva, pasa --yes explícitamente. No se ejecutó nada."
-      );
-      process.exit(2);
-    }
-    const r = await preguntar(`¿Correr ${lista.length} e2e contra ${baseUrl}? [s/N] `);
-    if (!/^(s|si|sí|y|yes)$/i.test(r)) {
-      console.log("Cancelado.");
-      process.exit(1);
-    }
-  }
 } else if (fallidos) {
   const ultimos = leerFallidos(baseActual);
   if (!ultimos.length) {
@@ -363,6 +352,33 @@ if (todos) {
 if (!lista.length) {
   console.error("No quedó ningún guion por correr.");
   process.exit(2);
+}
+
+const faltan = variablesFaltantes(lista, env);
+if (faltan.length) {
+  const cuales = lista.length === 1 ? `el guion ${lista[0]}` : `los guiones ${lista.join(", ")}`;
+  console.error(
+    `Faltan variables de entorno para ${cuales}:\n` +
+      faltan.map((v) => `  - ${v}`).join("\n") +
+      "\nCopia .env.e2e.example a .env.e2e y cárgalo con " +
+      "`node --env-file=.env.e2e scripts/run-e2e.mjs <guion>`, o completa `.env`. No se ejecutó nada."
+  );
+  process.exit(2);
+}
+
+if (todos && !yes) {
+  if (!process.stdin.isTTY) {
+    console.error(
+      "--all crea datos de prueba en la base de .env y necesita confirmación: " +
+        "sin terminal interactiva, pasa --yes explícitamente. No se ejecutó nada."
+    );
+    process.exit(2);
+  }
+  const r = await preguntar(`¿Correr ${lista.length} e2e contra ${baseActual}? [s/N] `);
+  if (!/^(s|si|sí|y|yes)$/i.test(r)) {
+    console.log("Cancelado.");
+    process.exit(1);
+  }
 }
 
 // Un solo guion en serie: comportamiento idéntico al de siempre (salida en vivo

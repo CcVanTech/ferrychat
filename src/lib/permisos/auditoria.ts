@@ -24,6 +24,7 @@ export const ACCIONES_AUDITORIA = [
   "migracion.sin_asignar",
   "migracion.revision_confirmada",
   "autorizacion.denegada",
+  "autorizacion.politica_aplicada",
   // 109 — devoluciones manuales (C05)
   "devolucion.registrar",
   "devolucion.anular",

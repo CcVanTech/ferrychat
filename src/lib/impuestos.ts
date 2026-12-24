@@ -1,8 +1,8 @@
 /**
  * 099 — Motor fiscal PURO por línea (sin React ni base de datos).
  *
- * Contrato: `docs/contratos/impuestos/contrato-v1.md`. Todavía NO está
- * conectado a pedidos, promociones ni inventario.
+ * Contrato: `docs/contratos/impuestos/contrato-v1.md`. La integración
+ * comercial usa este motor solo para estimar y cotejar, no para cobrar.
  *
  * - Cada artículo apunta a una `claveFiscal`; cada clave tiene periodos por
  *   día civil de la organización: `[desde, hasta)`, sin solaparse.
@@ -349,7 +349,7 @@ export function fotografiaCuadra(dato: unknown): boolean {
 }
 
 /** Lo que el operador vio; el orden de las líneas no cuenta. */
-function huellaMaterial(foto: FotografiaFiscal): string {
+export function huellaMaterial(foto: FotografiaFiscal): string {
   const lineas = foto.lineas
     .map((l) =>
       JSON.stringify([

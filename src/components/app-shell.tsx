@@ -15,6 +15,7 @@ import { BandaSinConexion } from "@/components/banda-sin-conexion";
 import { AtajosGlobales } from "@/components/atajos-globales";
 import { AvisoEsperando } from "@/components/esperando/aviso-esperando";
 import type { AvisoEsperandoDto } from "@/lib/esperando";
+import type { Permiso } from "@/lib/permisos/catalogo";
 
 /**
  * Cascarón de la app en dos modos:
@@ -36,6 +37,7 @@ export function AppShell({
   branding,
   userName,
   role,
+  permisos,
   apariencia,
   navEscritorio = "lateral",
   commit,
@@ -51,6 +53,7 @@ export function AppShell({
   branding: Branding;
   userName: string;
   role: string;
+  permisos?: readonly Permiso[];
   apariencia: Apariencia;
   /**
    * Prototipo A/B — Navegación global en escritorio: lateral (por defecto) o
@@ -136,6 +139,7 @@ export function AppShell({
         commit={commit}
         userName={userName}
         role={role}
+        permisos={permisos}
         apariencia={apariencia}
         agenda={agenda}
         pedidos={pedidos}
@@ -176,7 +180,7 @@ export function AppShell({
         {/* 056 — El tiempo real caído se ve desde cualquier pantalla. */}
         <BandaSinConexion />
         {/* 055 — Ctrl+K y «?» desde cualquier pantalla. */}
-        <AtajosGlobales agenda={agenda} pedidos={pedidos} campanas={campanas} agente={agente} role={role} />
+        <AtajosGlobales agenda={agenda} pedidos={pedidos} campanas={campanas} agente={agente} role={role} permisos={permisos} />
 
         {/* La Bandeja trae sus propias tarjetas (lista, hilo, panel); el resto
             de las pantallas vive en una sola. */}

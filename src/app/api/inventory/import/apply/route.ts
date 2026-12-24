@@ -15,7 +15,7 @@ export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const peticion = await leerPeticionImportacion(request);
   if (!peticion.ok) return peticion.response;
-  const rechazo = rechazoDeImportar(session.role);
+  const rechazo = session.efectivos ? null : rechazoDeImportar(session.role);
   if (rechazo) return apiError(403, "forbidden", rechazo);
   try {
     const resultado = await aplicarImportacion({

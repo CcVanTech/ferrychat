@@ -6,6 +6,7 @@ import { MessageCircle, Search } from "lucide-react";
 import { ATAJOS, esAyuda, esBarraDeComandos, esCampoDeTexto } from "@/lib/atajos";
 import { urlDeConversacion } from "@/lib/avisos-sistema";
 import { appNavGroups, type NavItem } from "@/lib/nav";
+import type { Permiso } from "@/lib/permisos/catalogo";
 import { matchesQuery } from "@/lib/search";
 import { listaVigente } from "@/lib/lista-compartida";
 import { cn } from "@/lib/utils";
@@ -34,12 +35,14 @@ export function AtajosGlobales({
   campanas = false,
   agente = false,
   role,
+  permisos,
 }: {
   agenda: boolean;
   pedidos?: boolean;
   campanas?: boolean;
   agente?: boolean;
   role: string;
+  permisos?: readonly Permiso[];
 }) {
   const [abierto, setAbierto] = useState<"barra" | "ayuda" | null>(null);
 
@@ -67,6 +70,7 @@ export function AtajosGlobales({
         campanas={campanas}
         agente={agente}
         role={role}
+        permisos={permisos}
         onClose={() => setAbierto(null)}
       />
     );
@@ -94,6 +98,7 @@ function BarraDeComandos({
   campanas,
   agente,
   role,
+  permisos,
   onClose,
 }: {
   agenda: boolean;
@@ -101,6 +106,7 @@ function BarraDeComandos({
   campanas: boolean;
   agente: boolean;
   role: string;
+  permisos?: readonly Permiso[];
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -108,8 +114,10 @@ function BarraDeComandos({
   const [activo, setActivo] = useState(0);
   const [conversaciones, setConversaciones] = useState<Conversacion[]>([]);
   const listaRef = useRef<HTMLUListElement>(null);
+  const veBandeja = permisos?.includes("conversaciones.ver") ?? true;
 
   useEffect(() => {
+    if (!veBandeja) return;
     // 064 — Con la Bandeja abierta, su lista ya está al día: no se pide otra.
     const vigente = listaVigente();
     if (vigente) {
@@ -126,14 +134,14 @@ function BarraDeComandos({
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [veBandeja]);
 
   const resultados: Resultado[] = (() => {
-    const pantallas = appNavGroups({ agenda, pedidos, campanas, agente, role })
+    const pantallas = appNavGroups({ agenda, pedidos, campanas, agente, role, permisos })
       .flatMap((g) => g.items)
       .filter((item) => matchesQuery(q, { text: [item.label] }))
       .map((item) => ({ clase: "pantalla" as const, item }));
-    const convs = conversaciones
+    const convs = (veBandeja ? conversaciones : [])
       .filter((c) => matchesQuery(q, { text: [c.contact.name], phone: c.contact.phone }))
       .slice(0, MAX_CONVERSACIONES)
       .map((conv) => ({ clase: "conversacion" as const, conv }));

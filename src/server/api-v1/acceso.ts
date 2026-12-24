@@ -1,6 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { canConfigure } from "@/lib/auth/roles";
 import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
+import { rolDeCompatibilidad } from "@/lib/permisos/membresia";
+import { alcancesVigentes, type Autorizacion } from "@/server/permisos/politica";
 
 /**
  * 069 — Qué puede hacer HOY la persona detrás de una llave o de una app
@@ -16,12 +19,17 @@ export type Capacidad = (typeof CAPACIDADES)[number];
 
 /** El rol vigente de la persona en la organización, o null si ya no es del equipo. */
 export async function rolVigente(userId: string, organizationId: string): Promise<string | null> {
-  const [row] = await getDb()
-    .select({ role: schema.member.role })
+  const filas = await getDb()
+    .select({ membresiaId: schema.member.id, organizacionId: schema.member.organizationId, rolBase: schema.member.role })
     .from(schema.member)
-    .where(and(eq(schema.member.userId, userId), eq(schema.member.organizationId, organizationId)))
-    .limit(1);
-  return row?.role ?? null;
+    .where(scoped(schema.member.organizationId, organizationId, eq(schema.member.userId, userId)));
+  return rolDeCompatibilidad(filas, organizationId);
+}
+
+export function alcanceDePersona(persona: Autorizacion & { role: string }, alcance: string): boolean {
+  return persona.efectivos
+    ? alcancesVigentes(persona.efectivos).some((a) => a === alcance)
+    : rolPuede(persona.role, alcance);
 }
 
 export function rolPuede(role: string, capacidad: string): boolean {

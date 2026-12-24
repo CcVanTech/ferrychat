@@ -1,6 +1,6 @@
 # Permisos por perfiles · Compatibilidad, migración y reversión
 
-23/12/2026. Las migraciones `0045` y `0046` solo crean estructura. La asignación de usuarios (2.1.4) ya está escrita en servidor y script dedicado, **en modo diagnóstico por defecto**: `pnpm run-ts scripts/permisos-migrar.ts` solo lee; aplicar exige `--aplicar` explícito. La clasificación de la tabla §2 vive en `src/lib/permisos/membresia.ts` + `src/lib/permisos/migracion.ts` y la ejecución transaccional en `src/server/permisos/migracion.ts`. Ninguna ruta de negocio aplica todavía los permisos. [Contrato](contrato-v1.md).
+23/12/2026. Las migraciones `0045` y `0046` solo crean estructura. La asignación de usuarios (2.1.4) ya está escrita en servidor y script dedicado, **en modo diagnóstico por defecto**: `pnpm run-ts scripts/permisos-migrar.ts` solo lee; aplicar exige `--aplicar` explícito. La clasificación de la tabla §2 vive en `src/lib/permisos/membresia.ts` + `src/lib/permisos/migracion.ts` y la ejecución transaccional en `src/server/permisos/migracion.ts`. Las rutas aplican los permisos solo en organizaciones con la política aplicada (§1 ter); el resto conserva sus accesos. [Contrato](contrato-v1.md).
 
 ## 1. Principios
 
@@ -16,8 +16,13 @@
 - **Sin adivinar.** Varias organizaciones (`varias_organizaciones`), ningún `owner` exacto (`sin_propietario`), roles compuestos/desconocidos, membresías ambiguas/repetidas y nombre `Equipo (transitorio)` ocupado por un perfil personalizado no asignan nada y quedan visibles para revisión manual. El orden solo ordena la salida; nunca elige organización ni fila. Los `owner` existentes se conservan (aviso `varios_propietarios`) y no reciben fila en `member_profile`; `member.role` no se reescribe.
 - **Revisión.** `permission_review` se crea al aplicar. El Propietario la confirma desde `POST /api/settings/team/permisos/revision` o la pantalla de equipo; la confirmación es idempotente y se audita.
 - **D-3 sigue siendo default propuesto:** el perfil `Equipo (transitorio)` se usa tal como está en §2; aplicar exige confirmación explícita (`--aplicar`). D-4, D-5 y D-10 no se resuelven automáticamente.
-- **2.1.5 preparatorio (tanda 3A, segunda parte).** `src/server/permisos/efectivos.ts` implementa el cargador de permisos efectivos por petición: valida el contexto (Zod estricto), lee membresía, asignación, concesiones y excepciones con `scoped()`, resuelve filas repetidas como sesión/API/OAuth, arma el `Sujeto` y evalúa todo el catálogo con el evaluador único, módulos de despliegue leídos en cada consulta y recorte de credencial cuando se pasa. **Sin caché.** Se usa solo para la vista previa owner-only (`GET /api/settings/team/permisos/miembros/[id]/efectivos` y botón en el panel), marcada explícitamente como `prevista: true`, `controlaOperaciones: false` y con aviso; no expone nombres, correos ni datos de otro negocio (organización de la sesión + 404 si el miembro es de otra). El panel muestra además un aviso persistente, antes y después de migrar o confirmar la revisión, de que las reglas se guardan pero **todavía no controlan operaciones comerciales ni restringen ventas, cobros o inventario**.
-- **Pendiente para aplicar accesos a rutas:** 2.1.5 (guarda de rutas de sesión y filtrado de respuestas — el cargador existe, pero ninguna ruta de negocio lo usa todavía), 2.1.6 (API v1/MCP/OAuth), 2.1.7 (SSE, páginas, menú y DTO de Bodega) y 2.1.8/2.1.9 en UI/E2E. Mientras tanto, asignar un perfil en la gestión nueva **no** cambia `member.role` ni los accesos activos de producción: solo deja la asignación en `member_profile` y la vista previa es informativa, para cuando las rutas consulten el evaluador.
+- **Cargador (tanda 3A).** `src/server/permisos/efectivos.ts` lee membresía, asignación y excepciones por petición, sin caché.
+
+## 1 ter. Aplicación de la política (tanda 5A, sin publicar)
+
+- Sesión, API v1, MCP, OAuth, páginas y SSE consultan el cargador cuando la organización tiene la marca de auditoría `autorizacion.politica_aplicada`. Sin la marca rigen los roles de siempre.
+- Instalación nueva: la marca se escribe al crear el primer dueño. Instalación previa: el propietario la aplica desde Ajustes → Equipo, después de `--aplicar`, con una sola organización y sin membresías pendientes. Confirmar la revisión sin aplicar no cambia accesos.
+- No hay control en la interfaz para retirar la marca.
 
 ## 2. Correspondencia de usuarios
 

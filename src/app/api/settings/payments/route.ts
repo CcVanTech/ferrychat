@@ -8,13 +8,13 @@ export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "No puedes configurar las formas de pago.");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "No puedes configurar las formas de pago.");
   return Response.json({ payments: await leerAjustesDePagos(session.organizationId) });
 });
 
 export const PUT = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "No puedes configurar las formas de pago.");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "No puedes configurar las formas de pago.");
   const parsed = await parseBody(request, pagosSchema);
   if (!parsed.ok) return parsed.response;
   return Response.json({ payments: await guardarAjustesDePagos(session.organizationId, parsed.data) });

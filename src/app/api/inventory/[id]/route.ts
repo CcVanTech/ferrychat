@@ -6,6 +6,7 @@ import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { SkuDuplicadoError, deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
 import { FamiliaInvalidaError } from "@/server/orders/familias";
+import { inventarioSinPrecios, permiteCambiarArticulo, vePrecios } from "@/server/permisos/datos";
 
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
@@ -15,7 +16,9 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   const parsed = await parseBody(request, articuloPatchSchema);
   if (!parsed.ok) return parsed.response;
   // Después de validar: el 403 solo aparece por lo que de verdad intenta, y un PATCH mixto se rechaza entero.
-  const rechazo = rechazoDePatch(session.role, parsed.data);
+  const rechazo = session.efectivos
+    ? permiteCambiarArticulo(session, parsed.data) ? null : "No tienes permiso para todos los campos del artículo"
+    : rechazoDePatch(session.role, parsed.data);
   if (rechazo) return apiError(403, "forbidden", rechazo);
   const apariencia = aparienciaInvalida(parsed.data);
   if (apariencia) return apiError(422, apariencia, MENSAJES_APARIENCIA_INVALIDA[apariencia]);
@@ -38,13 +41,13 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
     throw error;
   }
   if (!item) return apiError(404, "not_found", "No existe un artículo con ese ID");
-  return Response.json({ item });
+  return Response.json({ item: vePrecios(session) ? item : inventarioSinPrecios(item) });
 });
 
 /** Borra solo un artículo sin movimientos ni pedidos; si tiene historial, 409 (se desactiva). */
 export const DELETE = withAuth(async (session, _request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  const rechazo = rechazoDeEliminar(session.role);
+  const rechazo = session.efectivos ? null : rechazoDeEliminar(session.role);
   if (rechazo) return apiError(403, "forbidden", rechazo);
   const { id } = await context.params;
   const resultado = await deleteInventoryItem({ organizationId: session.organizationId, itemId: id });

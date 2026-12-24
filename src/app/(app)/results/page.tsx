@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { getSessionOrNull } from "@/lib/auth/session";
+import { sesionParaPagina } from "@/server/permisos/paginas";
 import { todayInTz } from "@/lib/time/slots";
 import { getBranding } from "@/server/branding";
 import { agendaEnabled } from "@/server/agenda/flag";
@@ -20,8 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function ResultsPage() {
   // El layout ya manda al login sin sesión; esto es por si la página se
   // resuelve primero.
-  const session = await getSessionOrNull();
-  if (!session) redirect("/login");
+  const session = await sesionParaPagina("/results");
   const [branding, timezone, agente] = await Promise.all([
     getBranding(session.organizationId),
     businessTimezone(session.organizationId),

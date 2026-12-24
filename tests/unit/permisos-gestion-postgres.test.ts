@@ -276,7 +276,9 @@ describe.skipIf(!URL)("gestión de perfiles y auditoría en Postgres aislado", (
     expect(igualExc.sinCambios).toBe(true);
     await gestion.fijarExcepcion(dueno, member.memberId, { permiso: "inventario.precios", efecto: "denegar" });
     const auditExc = (await filasAuditoria(orgId)).filter((a) => a.permissionKey === "inventario.precios");
-    expect(auditExc.map((a) => a.action)).toEqual(["acceso.excepcion_creada", "acceso.excepcion_cambiada"]);
+    // Dos transacciones pueden quedar en el mismo milisegundo; aquí se
+    // comprueba qué se registró y su antes/después, no el desempate del reloj.
+    expect(auditExc.map((a) => a.action).sort()).toEqual(["acceso.excepcion_cambiada", "acceso.excepcion_creada"]);
     expect(auditExc.find((a) => a.action === "acceso.excepcion_cambiada")).toMatchObject({
       before: { permisos: ["inventario.precios"], efecto: "permitir" },
       after: { permisos: ["inventario.precios"], efecto: "denegar" },

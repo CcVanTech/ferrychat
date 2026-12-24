@@ -6,6 +6,8 @@ import { CasillaSeleccion } from "@/components/ui/casilla";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { pagosSchema, type AjustesDePagos } from "@/lib/negocio-ajustes";
+import { type ModalidadDeCobro } from "@/lib/modalidades-cobro";
+import { SelectorModalidadCobro } from "@/components/orders/selector-modalidad-cobro";
 
 const CAMPOS = [
   { id: "bank", label: "Banco", max: 80 },
@@ -15,12 +17,47 @@ const CAMPOS = [
   { id: "holderId", label: "Identificación del titular", max: 30 },
 ] as const;
 
-export function AjustesPagos({ inicial }: { inicial: AjustesDePagos }) {
+export function AjustesPagos({
+  inicial, modalidadInicial = null,
+}: {
+  inicial: AjustesDePagos;
+  modalidadInicial?: ModalidadDeCobro | null;
+}) {
   const [ajustes, setAjustes] = useState(inicial);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
   const [error, setError] = useState("");
   const enVuelo = useRef(false);
+  const [modalidad, setModalidad] = useState<ModalidadDeCobro | null>(modalidadInicial);
+  const [modalidadGuardada, setModalidadGuardada] = useState<ModalidadDeCobro | null>(modalidadInicial);
+  const [ocupadoModalidad, setOcupadoModalidad] = useState(false);
+  const [avisoModalidad, setAvisoModalidad] = useState("");
+  const [errorModalidad, setErrorModalidad] = useState("");
+  const enVueloModalidad = useRef(false);
+
+  async function guardarModalidad() {
+    if (enVueloModalidad.current || !modalidad) return;
+    enVueloModalidad.current = true;
+    setOcupadoModalidad(true);
+    setErrorModalidad("");
+    setAvisoModalidad("");
+    try {
+      const r = await fetch("/api/settings/payments/collection-mode", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modalidadPredeterminada: modalidad }),
+      });
+      const data = await r.json();
+      if (!r.ok) { setErrorModalidad(data.error?.message ?? "No se pudo guardar la modalidad."); return; }
+      setModalidad(data.modalidadPredeterminada as ModalidadDeCobro);
+      setModalidadGuardada(data.modalidadPredeterminada as ModalidadDeCobro);
+      setAvisoModalidad("Modalidad predeterminada guardada.");
+    } catch {
+      setErrorModalidad("No se pudo guardar la modalidad. Vuelve a intentar.");
+    } finally {
+      enVueloModalidad.current = false;
+      setOcupadoModalidad(false);
+    }
+  }
   async function guardar(e: FormEvent) {
     e.preventDefault();
     if (enVuelo.current) return;
@@ -57,6 +94,24 @@ export function AjustesPagos({ inicial }: { inicial: AjustesDePagos }) {
         <h1 className="mt-1 text-xl font-semibold">Pagos</h1>
         <p className="mt-1 text-sm text-text-2">Elige cómo registra abonos el equipo. No se procesa ningún pago desde aquí.</p>
       </header>
+      <form onSubmit={(e) => { e.preventDefault(); void guardarModalidad(); }} className="space-y-3 rounded-2xl border bg-card p-4">
+        <fieldset disabled={ocupadoModalidad} className="min-w-0 border-0 p-0">
+          <legend className="text-sm font-semibold">Modalidad de cobro predeterminada</legend>
+          <div className="mt-3">
+            <SelectorModalidadCobro alcance="negocio" valor={modalidad} deshabilitado={ocupadoModalidad} alCambiar={(valor) => {
+              setModalidad(valor);
+              setAvisoModalidad("");
+              setErrorModalidad("");
+            }} />
+          </div>
+          <p className="mt-2 text-xs text-text-3">Los pedidos ya creados conservan la modalidad que tenían.</p>
+        </fieldset>
+        {errorModalidad && <p role="alert" className="text-sm text-danger-text">{errorModalidad}</p>}
+        {avisoModalidad && <p role="status" className="text-sm text-success-text">{avisoModalidad}</p>}
+        <Button type="submit" className="min-h-11" disabled={ocupadoModalidad || !modalidad || modalidad === modalidadGuardada}>
+          {ocupadoModalidad ? "Guardando…" : "Guardar modalidad"}
+        </Button>
+      </form>
       <form onSubmit={(e) => void guardar(e)} className="space-y-4">
         <fieldset disabled={ocupado} className="min-w-0 rounded-2xl border bg-card p-4">
           <legend className="px-1 text-sm font-semibold">Formas de pago activas</legend>

@@ -12,7 +12,7 @@ import { esPerfilSistema, PERMISOS_PERFIL, type ClavePerfil, type Perfil } from 
 
 /**
  * 098 — Evaluador único y puro (contrato §3). El primero que deniega gana.
- * Todavía ninguna ruta lo usa: la guarda llega en 2.1.5–2.1.7.
+ * Las superficies lo aplican cuando la organización tiene la política activa.
  */
 
 export type Sujeto = {

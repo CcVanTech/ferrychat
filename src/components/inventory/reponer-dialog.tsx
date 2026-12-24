@@ -11,7 +11,7 @@ import { MAX_CANTIDAD_REPOSICION, reposicionSchema, type Reposicion } from "@/li
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 
 export function ReponerDialog({ item, onCerrar, onGuardado }: {
-  item: Articulo;
+  item: Pick<Articulo, "id" | "name" | "sku" | "stock" | "unit" | "restockDate">;
   onCerrar: () => void;
   onGuardado: (modo: Reposicion["modo"]) => void;
 }) {

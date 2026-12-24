@@ -28,6 +28,18 @@ export function resolverMembresia(membresias: readonly Membresia[], organizacion
   return propias.every((m) => m.rolBase === legible.rolBase) ? legible : { ...legible, rolBase: "member" };
 }
 
+/**
+ * Rol que ven sesión, API y OAuth en el negocio, o null sin membresía. Con una
+ * sola fila es su valor tal cual (compuesto o desconocido incluidos: nunca pasa
+ * por `owner` ni `admin`, y D-4 sigue abierta). Con varias decide
+ * `resolverMembresia`; sin ninguna legible queda vacío.
+ */
+export function rolDeCompatibilidad(membresias: readonly Membresia[], organizacionId: string): string | null {
+  const propias = membresias.filter((m) => m.organizacionId === organizacionId);
+  if (propias.length <= 1) return propias[0]?.rolBase ?? null;
+  return resolverMembresia(propias, organizacionId)?.rolBase ?? "";
+}
+
 export type MotivoBloqueo = "rol_compuesto" | "rol_desconocido" | "membresia_ambigua" | "membresia_repetida";
 
 export type Destino =

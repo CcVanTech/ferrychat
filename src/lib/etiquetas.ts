@@ -141,8 +141,8 @@ export type RemitenteDeEtiqueta = { nombre: string; direccion: string; telefono:
 
 /**
  * Lo único que viaja a una etiqueta. A propósito NO tiene notas del pedido,
- * importes, saldo ni estado de pago (PROVISIONAL PROV-03: la pregunta 8
- * del #14 sigue sin respuesta).
+ * importes, saldo ni estado de pago (PROV-03 sigue vigente por P8, hasta
+ * aprobar el formato y los controles de contraentrega).
  */
 export type DatosDeEtiqueta = {
   orderId: string;

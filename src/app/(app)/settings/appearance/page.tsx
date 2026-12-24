@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { AparienciaClient } from "@/components/settings/apariencia-client";
 import { EsperandoCard } from "@/components/settings/esperando-card";
-import { getSessionOrNull } from "@/lib/auth/session";
+import { sesionParaPagina } from "@/server/permisos/paginas";
+import { permite } from "@/server/permisos/politica";
 import { canConfigure } from "@/lib/auth/roles";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
 import {
@@ -17,8 +18,8 @@ export const dynamic = "force-dynamic";
  * configura. 077 — Debajo, lo que cada persona ve cuando un cliente espera.
  */
 export default async function AparienciaPage() {
-  const session = await getSessionOrNull();
-  const { apariencia, propia, delNegocio } = await aparienciaActual(session?.organizationId);
+  const session = await sesionParaPagina("/settings/appearance");
+  const { apariencia, propia, delNegocio } = await aparienciaActual(session.organizationId);
   const jar = await cookies();
   const esperando = avisoEsperandoDeCookie(jar.get(ESPERANDO_COOKIE)?.value);
   const navEscritorio = normalizarNavegacionEscritorio(
@@ -30,7 +31,7 @@ export default async function AparienciaPage() {
         inicial={apariencia}
         propia={propia}
         delNegocio={delNegocio}
-        puedeConfigurar={canConfigure(session?.role)}
+        puedeConfigurar={permite(session, "negocio.configurar", canConfigure(session.role))}
         navEscritorioInicial={navEscritorio}
       />
       <div className="max-w-3xl">

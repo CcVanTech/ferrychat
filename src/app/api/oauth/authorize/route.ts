@@ -1,5 +1,5 @@
 import { requireSession } from "@/lib/auth/session";
-import { rolPuede } from "@/server/api-v1/acceso";
+import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { validarAutorizacion } from "@/server/oauth/autorizar";
 import { normalizar, OAUTH_SCOPES, urlDeRegreso, type OAuthScope } from "@/server/oauth/nucleo";
 import { mismoOrigen, negocioOAuth, noExiste } from "@/server/oauth/puerta";
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
   const marcados = form.getAll("permiso").filter((x): x is string => typeof x === "string");
   const elegidos: OAuthScope[] = normalizar(
     OAUTH_SCOPES.filter((s) => marcados.includes(s) && peticion.scopes.includes(s))
-  ).filter((s) => rolPuede(session.role, s));
+  ).filter((s) => alcanceDePersona(session, s));
   if (!elegidos.includes("read")) {
     return ver(urlDeRegreso(peticion.redirectUri, {
       error: "access_denied",

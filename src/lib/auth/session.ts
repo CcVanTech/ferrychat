@@ -1,12 +1,14 @@
 import { headers } from "next/headers";
-import { leerSesion } from "@/lib/auth/leer-sesion";
-import { resolveMembership } from "@/server/auth/on-signup";
+import { proveedorBetterAuth } from "@/lib/auth/proveedor";
+import { organizacionUnica } from "@/server/auth/organizacion-instancia";
+import { rolDeCompatibilidad } from "@/lib/permisos/membresia";
+import { cargarPolitica, type Autorizacion } from "@/server/permisos/politica";
 
 export type SessionContext = {
   userId: string;
   organizationId: string;
   role: string;
-};
+} & Autorizacion;
 
 export class UnauthorizedError extends Error {
   constructor(message = "No autenticado") {
@@ -20,19 +22,26 @@ export class UnauthorizedError extends Error {
  * Lanza UnauthorizedError si no hay sesión u organización.
  */
 export async function requireSession(): Promise<SessionContext> {
-  const session = await leerSesion(await headers());
-  if (!session) throw new UnauthorizedError();
-  // La sesión puede crearse antes de que la membresía exista (registro
-  // inicial) — la membresía en BD es la fuente de verdad de org + rol.
-  const membership = await resolveMembership(session.user.id);
-  if (!membership) {
-    throw new UnauthorizedError("Sesión sin organización activa");
+  const sesion = await sesionDeCabeceras(await headers());
+  if (!sesion) throw new UnauthorizedError();
+  return sesion;
+}
+
+/** También la usa SSE con las mismas cabeceras, fuera del contexto de React. */
+export async function sesionDeCabeceras(cabeceras: Headers): Promise<SessionContext | null> {
+  const identidad = await proveedorBetterAuth.identidadDe(cabeceras);
+  if (!identidad) return null;
+  const userId = identidad.usuarioId;
+  const filas = await proveedorBetterAuth.membresiasDe(userId);
+  const organizationId = organizacionUnica.deLaPersona(filas);
+  if (!organizationId) return null;
+  const efectivos = await cargarPolitica(organizationId, userId);
+  if (efectivos) {
+    if (efectivos.perfil === "sin_membresia") return null;
+    return { userId, organizationId, role: efectivos.rolBase ?? "", efectivos };
   }
-  return {
-    userId: session.user.id,
-    organizationId: membership.organizationId,
-    role: membership.role,
-  };
+  // Sin la política aplicada, el rol de siempre.
+  return { userId, organizationId, role: rolDeCompatibilidad(filas, organizationId) ?? "" };
 }
 
 /** Igual que requireSession pero devuelve null en vez de lanzar. */

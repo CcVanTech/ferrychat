@@ -5,12 +5,18 @@ import {
 } from "@/server/channels/capabilities";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
-import { getConversation, listMessages } from "@/server/inbox/queries";
+import {
+  getConversation,
+  listMessages,
+  listMessagesPagina,
+  type FilaMensaje,
+} from "@/server/inbox/queries";
 import { serializeMessage } from "@/server/inbox/ingest";
 import { resolverCitas } from "@/server/inbox/quotes";
 import { reaccionesDe } from "@/server/inbox/reacciones";
 import { SendError, sendStructured, sendText } from "@/server/inbox/send";
 import { pausarIaTrasEnvioDeLaBandeja } from "@/server/inbox/pausa-manual";
+import { leerParametrosMensajes } from "@/lib/paginacion-bandeja";
 
 
 type Params = { params: Promise<{ id: string }> };
@@ -21,35 +27,64 @@ export const GET = conSesion(async (session, req: Request, ctx: Params) => {
   if (!row) return apiError(404, "not_found", "Conversación no encontrada");
 
   const url = new URL(req.url);
-  const sinceParam = url.searchParams.get("since");
-  const since = sinceParam ? new Date(sinceParam) : undefined;
-  const messages = await listMessages(
-    session.organizationId,
-    id,
-    since && !Number.isNaN(since.getTime()) ? since : undefined
-  );
+  const lectura = leerParametrosMensajes(url);
+  if (!lectura.ok) {
+    return apiError(422, lectura.error.code, lectura.error.message);
+  }
+
+  let filas: FilaMensaje[];
+  let pagina: {
+    hayAnteriores: boolean;
+    cursorAnterior: string | null;
+    hayPosteriores: boolean;
+    cursorSiguiente: string | null;
+  } | null = null;
+
+  if (lectura.parametros.modo === "legado") {
+    const sinceParam = url.searchParams.get("since");
+    const since = sinceParam ? new Date(sinceParam) : undefined;
+    filas = await listMessages(
+      session.organizationId,
+      id,
+      since && !Number.isNaN(since.getTime()) ? since : undefined
+    );
+  } else {
+    const resultado = await listMessagesPagina(
+      session.organizationId,
+      id,
+      lectura.parametros
+    );
+    if (!resultado) return apiError(404, "not_found", "Mensaje no encontrado");
+    filas = resultado.filas;
+    pagina = {
+      hayAnteriores: resultado.hayAnteriores,
+      cursorAnterior: resultado.cursorAnterior,
+      hayPosteriores: resultado.hayPosteriores,
+      cursorSiguiente: resultado.cursorSiguiente,
+    };
+  }
+
   // 039: las citas del hilo se resuelven en un solo query.
   const citas = await resolverCitas(
     session.organizationId,
-    messages.map((r) => r.message)
+    filas.map((r) => r.message)
   );
   // 072: y sus reacciones, también en uno.
   const reacciones = await reaccionesDe(
     session.organizationId,
-    messages.map((r) => r.message.id)
+    filas.map((r) => r.message.id)
   );
-  return Response.json({
-    messages: messages.map((r) =>
-      serializeMessage(
-        r.message,
-        r.media,
-        r.message.replyToWaMessageId
-          ? citas.get(r.message.replyToWaMessageId) ?? null
-          : null,
-        reacciones.get(r.message.id) ?? []
-      )
-    ),
-  });
+  const messages = filas.map((r) =>
+    serializeMessage(
+      r.message,
+      r.media,
+      r.message.replyToWaMessageId
+        ? citas.get(r.message.replyToWaMessageId) ?? null
+        : null,
+      reacciones.get(r.message.id) ?? []
+    )
+  );
+  return Response.json(pagina ? { messages, ...pagina } : { messages });
 });
 
 // 039: id LOCAL del mensaje al que se responde citando (opcional).

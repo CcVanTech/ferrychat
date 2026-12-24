@@ -64,9 +64,12 @@ function createAuth() {
       requireEmailVerification: false,
       minPasswordLength: 8,
     },
-    plugins: [organization({ creatorRole: "owner" })],
+    plugins: [organization({ creatorRole: "owner", allowUserToCreateOrganization: false })],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (/^\/organization(?:\/|$)/i.test(ctx.path)) {
+          throw new APIError("NOT_FOUND");
+        }
         // Rate limit por IP en login/registro (FR-062): 10 / 10 min → 429.
         if (RATE_LIMITED_PATHS.has(ctx.path)) {
           const ip = clientIp(ctx.headers);

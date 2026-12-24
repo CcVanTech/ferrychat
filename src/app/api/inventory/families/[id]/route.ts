@@ -10,7 +10,7 @@ type Contexto = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
 
 export const PATCH = conFamilias(async (session, request: Request, contexto: Contexto) => {
-  if (!canConfigure(session.role)) return soloAdminFamilias();
+  if (!session.efectivos && !canConfigure(session.role)) return soloAdminFamilias();
   const id = idFamiliaSchema.safeParse((await contexto.params).id);
   if (!id.success) return familiaNoEncontrada();
   const parsed = await parseBody(request, editarFamiliaSchema);
@@ -29,7 +29,7 @@ export const PATCH = conFamilias(async (session, request: Request, contexto: Con
 });
 
 export const DELETE = conFamilias(async (session, request: Request, contexto: Contexto) => {
-  if (!canConfigure(session.role)) return soloAdminFamilias();
+  if (!session.efectivos && !canConfigure(session.role)) return soloAdminFamilias();
   const id = idFamiliaSchema.safeParse((await contexto.params).id);
   if (!id.success) return familiaNoEncontrada();
   const parsed = await parseBody(request, borrarFamiliaSchema);

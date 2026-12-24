@@ -15,12 +15,13 @@ import { ChipConIcono, ICONO_COBRO, ICONO_ESTADO, TONO_COBRO } from "./chip-con-
 export type Envio = {
   id: string; contactName: string; contactPhone?: string | null; status: string; deliveryAddress: string | null;
   deliveryDate: string | null; shipDate: string | null; shipmentState: EstadoDeEnvio;
-  currency: string; totalMinor: number; cobro: ResumenDeCobro;
+  currency?: string; totalMinor?: number; cobro?: ResumenDeCobro;
+  articulos?: { sku: string; name: string; unit: string; quantity: number }[];
 };
 
 /** Saldo pendiente (> 0) de un envío con cobro; `null` si no hay nada que cobrar. */
 export function saldoDeEnvio(e: Pick<Envio, "status" | "cobro">): number | null {
-  const pago = pagoEnLista(e.status, e.cobro);
+  const pago = e.cobro ? pagoEnLista(e.status, e.cobro) : null;
   return pago?.tipo === "cobro" && pago.cobro.saldoMinor > 0 ? pago.cobro.saldoMinor : null;
 }
 
@@ -31,7 +32,7 @@ export function direccionDeEnvio(e: Pick<Envio, "deliveryAddress">): string | nu
 
 /** Pedido · Cobro · Envío con icono y texto; envuelven, nunca se cortan. */
 export function ChipsDeEnvio({ envio: e, className }: { envio: Envio; className?: string }) {
-  const pago = pagoEnLista(e.status, e.cobro);
+  const pago = e.cobro ? pagoEnLista(e.status, e.cobro) : null;
   const cobro = pago?.tipo === "cobro" ? pago.cobro : null;
   const estado = esEstado(e.status) ? e.status : null;
   const enCamino = e.shipmentState === "en_camino";
@@ -61,7 +62,7 @@ const ALTO_ITEM = 46;
  */
 export function MenuAcciones({ envio: e, folio, ocupado, onAbrir, onCambiarEnvio }: {
   envio: Envio; folio: string; ocupado: boolean;
-  onAbrir: (id: string, origen?: HTMLElement | null) => void;
+  onAbrir?: (id: string, origen?: HTMLElement | null) => void;
   onCambiarEnvio: (id: string, estado: EstadoDeEnvio) => void;
 }) {
   const idMenu = useId();
@@ -144,10 +145,10 @@ export function MenuAcciones({ envio: e, folio, ocupado, onAbrir, onCambiarEnvio
           onKeyDown={teclas} onMouseMove={alMoverPuntero} onClick={(ev) => ev.stopPropagation()}
           style={{ top: pos.top, bottom: pos.bottom, right: pos.right }}
           className="group fixed z-[80] grid min-w-[210px] gap-0.5 rounded-xl border border-border-strong bg-popover p-1 shadow-lg">
-          <button type="button" role="menuitem" className={CLASE_ITEM}
+          {onAbrir && <button type="button" role="menuitem" className={CLASE_ITEM}
             onClick={() => { cerrar(false); onAbrir(e.id, disparador.current); }}>
             <ChevronRight className="h-4 w-4 shrink-0" aria-hidden /> Ver detalle
-          </button>
+          </button>}
           <button type="button" role="menuitem" className={CLASE_ITEM} disabled={ocupado}
             onClick={() => { cerrar(true); onCambiarEnvio(e.id, enCamino ? "pendiente" : "en_camino"); }}>
             {enCamino ? "Volver a Por enviar" : "Marcar En camino"}

@@ -1,4 +1,4 @@
-import { mkdtempSync, statSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, statSync, rmSync, readFileSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,8 @@ import {
 } from "../../scripts/aux-sesion.mjs";
 import {
   ALIAS_DEFECTO,
+  ENTORNO_BASE,
+  ENTORNO_POR_GUION,
   GRUPOS_EXCLUSIVOS,
   MAX_TRABAJADORES,
   analizarArgumentos,
@@ -29,10 +31,12 @@ import {
   nombreBaseTrabajador,
   puedenCorrerJuntos,
   repartirGuiones,
+  requisitosEntorno,
   seleccionarGuiones,
   trabajadoresPara,
   urlConBaseDeDatos,
   urlDeMantenimiento,
+  variablesFaltantes,
 } from "../../scripts/lib/e2e-run.mjs";
 import { opcionesNavegador } from "../../scripts/aux-navegador.mjs";
 
@@ -469,5 +473,70 @@ describe("ejecutor E2E (scripts/lib/e2e-run.mjs)", () => {
     expect(tabla).toMatch(/✓ pedidos\s+12\.3 s/);
     expect(tabla).toMatch(/✗ envios\s+1m 01\.0 s\s+\(código 2\)\s+log: \/tmp\/envios\.log/);
     expect(tabla).toContain("1/2 en verde · total 1m 15.0 s");
+  });
+});
+
+const RAIZ = path.resolve(import.meta.dirname, "../..");
+const SCRIPTS = path.join(RAIZ, "scripts");
+const DISPONIBLES_REALES = readdirSync(SCRIPTS)
+  .filter((f) => /^e2e-.+\.mjs$/.test(f))
+  .map((f) => f.slice(4, -4));
+
+function leerEnvEjemplo(ruta: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const linea of readFileSync(ruta, "utf8").split(/\r?\n/)) {
+    const limpia = linea.trim();
+    if (!limpia || limpia.startsWith("#")) continue;
+    const igual = limpia.indexOf("=");
+    if (igual <= 0) continue;
+    env[limpia.slice(0, igual).trim()] = limpia.slice(igual + 1).trim();
+  }
+  return env;
+}
+
+describe("entorno E2E (scripts/lib/e2e-run.mjs § variables que piden los guiones)", () => {
+  it("combina la base con lo extra de cada guion, sin repetir", () => {
+    const base = [...ENTORNO_BASE];
+    expect(requisitosEntorno(["familias"])).toEqual(base);
+    expect(requisitosEntorno([])).toEqual(base);
+    const pedidos = requisitosEntorno(["pedidos"]);
+    expect(pedidos).toEqual(expect.arrayContaining([...base, "PEDIDOS", "CHANNELS", "META_APP_SECRET", "IG_GRAPH_BASE_URL"]));
+    expect(new Set(pedidos).size).toBe(pedidos.length);
+    const despacho = requisitosEntorno(["despacho"]);
+    expect(despacho).toEqual(expect.arrayContaining(["BRAIN_DISPATCH_URL", "OPENROUTER_API_TOKEN", "CHANNELS", "ZERNIO_BASE_URL"]));
+    expect(requisitosEntorno(["cobro"])).toEqual(expect.arrayContaining(["PEDIDOS"]));
+    expect(requisitosEntorno(["webhook-fallos"])).toEqual(
+      expect.arrayContaining(["META_APP_SECRET", "CHANNELS", "ZERNIO_BASE_URL", "WEBHOOK_RETRY_FAST"])
+    );
+  });
+
+  it("lista las variables ausentes o vacías que faltan para los guiones elegidos", () => {
+    const todas = requisitosEntorno(["pedidos"]);
+    expect(variablesFaltantes(["pedidos"], {})).toEqual(todas);
+    const completas = Object.fromEntries(todas.map((v) => [v, "x"]));
+    expect(variablesFaltantes(["pedidos"], completas)).toEqual([]);
+    const conVacio = { ...completas, META_APP_SECRET: "  ", CHANNELS: "" };
+    expect(variablesFaltantes(["pedidos"], conVacio)).toEqual(["CHANNELS", "META_APP_SECRET"]);
+    // Solo pide lo de los guiones elegidos (META_APP_SECRET no sale en familias).
+    expect(variablesFaltantes(["familias"], completas)).toEqual([]);
+    const sinSecreto = { ...completas };
+    delete sinSecreto.META_APP_SECRET;
+    expect(variablesFaltantes(["familias"], sinSecreto)).toEqual([]);
+    expect(variablesFaltantes(["pedidos"], sinSecreto)).toEqual(["META_APP_SECRET"]);
+  });
+
+  it("cada guion con extras existe y .env.e2e.example cubre a todos los guiones", () => {
+    const ejemplo = leerEnvEjemplo(path.join(RAIZ, ".env.e2e.example"));
+    for (const nombre of Object.keys(ENTORNO_POR_GUION)) {
+      expect(DISPONIBLES_REALES).toContain(nombre);
+    }
+    for (const nombre of DISPONIBLES_REALES) {
+      expect(variablesFaltantes([nombre], ejemplo), nombre).toEqual([]);
+    }
+    expect(ejemplo.PEDIDOS).toBe("on");
+    expect(ejemplo.CHANNELS).toBe("whatsapp,instagram,messenger,tiktok");
+    expect(ejemplo.WA_MOCK_ENABLED).toBe("true");
+    expect(ejemplo.BETTER_AUTH_SECRET?.length).toBeGreaterThanOrEqual(16);
+    expect(Buffer.from(ejemplo.ENCRYPTION_KEY ?? "", "base64")).toHaveLength(32);
   });
 });

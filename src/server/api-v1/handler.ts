@@ -10,6 +10,10 @@ import { accesoPorValor, registrarUsoGrant } from "@/server/oauth/servidor";
 import { rolPuede, rolVigente, type Capacidad } from "./acceso";
 import { apiV1DisabledResponse, apiV1Enabled } from "./flag";
 import { llavePorValor, type ApiScope } from "./llaves";
+import { alcancesVigentes, cargarPolitica } from "@/server/permisos/politica";
+import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
+import { scoped } from "@/lib/db/tenant";
+import { esRolBase } from "@/lib/permisos/membresia";
 
 /**
  * 069 — Puerta de `/api/v1/*`: la API pública, autenticada con llave.
@@ -111,7 +115,7 @@ export const FALLOS_POR_MINUTO = 30;
  * llave no trae `configure`, el rol se baja a `member`, y así una llave de
  * n8n creada por el dueño no configura aunque el dueño sí pueda.
  */
-export type ApiSession = SessionContext & { capabilities: Capacidad[] };
+export type ApiSession = SessionContext & { capabilities: Capacidad[]; alcances?: ApiScope[] };
 
 export async function autenticarLlave(
   req: Request,
@@ -119,6 +123,7 @@ export async function autenticarLlave(
 ): Promise<{ ctx: ApiSession; llave: Llave } | Response> {
   // Con la API apagada no existe, ni siquiera para decir que falta la llave.
   if (!apiV1Enabled()) return apiV1DisabledResponse();
+  const ruta = new URL(req.url).pathname.replace(/\/$/, "");
 
   // 2.2 — Las rutas v1 del módulo de agente de IA no existen sin el módulo
   // activado: 404 antes de autenticar, igual que la bandera API_V1 apagada.
@@ -150,6 +155,29 @@ export async function autenticarLlave(
     return apiError(401, "invalid_key", "Llave o token inválido, caducado o revocado");
   }
 
+  const efectivos = await cargarPolitica(llave.organizationId, llave.createdByUserId, llave.scopes);
+  if (efectivos) {
+    // Sin membresía o con un rol ilegible la llave ya no tiene dueño válido.
+    if (!esRolBase(efectivos.rolBase ?? "")) {
+      return apiError(401, "key_owner_without_access", "Quien creó esta llave ya no tiene acceso a la organización");
+    }
+    const alcances = alcancesVigentes(efectivos).filter((s) => llave.scopes.includes(s));
+    const ctx: ApiSession = {
+      userId: llave.createdByUserId,
+      organizationId: llave.organizationId,
+      role: efectivos.rolBase ?? "",
+      efectivos,
+      alcances,
+      capabilities: alcances.filter((s): s is Capacidad => s !== "send"),
+    };
+    // Con la bandera del módulo apagada responde su propio 404 en el handler.
+    if (!banderaAusente(ruta) && (!alcances.includes(requerido) ||
+      (requerido === "send" && !llave.scopes.includes("operate")) || !permiteRutaV1(ctx, ruta, req.method))) {
+      return apiError(403, "insufficient_scope", `Esta llave no tiene el permiso «${requerido}»`);
+    }
+    return { ctx, llave };
+  }
+
   // Actúa como quien la creó, recortado a los scopes de la llave. Fuera del
   // equipo, la llave no sirve.
   const role = await rolVigente(llave.createdByUserId, llave.organizationId);
@@ -178,7 +206,7 @@ async function registrarUso(llave: Llave) {
   await getDb()
     .update(schema.apiKey)
     .set({ lastUsedAt: new Date(), requestCount: sql`${schema.apiKey.requestCount} + 1` })
-    .where(eq(schema.apiKey.id, llave.id))
+    .where(scoped(schema.apiKey.organizationId, llave.organizationId, eq(schema.apiKey.id, llave.id)))
     .catch((err) => {
       // Sin el error bruto: sus parámetros pueden traer datos personales (087).
       registrarErrorSeguro("[api-v1] no se pudo registrar el uso", err);

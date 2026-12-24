@@ -5,6 +5,7 @@ import { scoped } from "@/lib/db/tenant";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { createDraftOrder } from "@/server/orders/service";
+import { modalidadDeCobroSchema } from "@/lib/modalidades-cobro";
 import { resumenDeLineas } from "@/server/orders/detalle";
 import { getBranding } from "@/server/branding";
 import { fechaEntregaSchema } from "@/server/orders/entrega";
@@ -32,6 +33,8 @@ const draftSchema = z.object({
   deliveryDate: fechaEntregaSchema.optional(),
   deliveryAddressId: z.string().min(1).max(100).optional(),
   note: z.string().trim().max(500).optional(),
+  /** 111 — modalidad explícita; si falta se copia la predeterminada del negocio. */
+  modalidad: modalidadDeCobroSchema.optional(),
   lines: z.array(z.object({
     inventoryItemId: z.string().min(1),
     quantity: z.number().int().positive().max(100_000),

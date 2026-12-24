@@ -25,6 +25,7 @@ import { consultarAuditoria, registrarAuditoria } from "./auditoria";
 import { cargarEfectivosDeMiembro } from "./efectivos";
 import { ErrorPermisos } from "./errores";
 import { conGestion, type Transaccion } from "./transaccion";
+import { politicaAplicada } from "./politica";
 
 /**
  * 098 — 2.1.4 / gestión de perfiles: perfiles personalizados, asignación,
@@ -195,6 +196,7 @@ export async function estadoDeEquipo(actor: ActorSesion) {
     }
 
     return {
+      politicaActiva: await politicaAplicada(org, tx),
       perfilesSistema: PERFILES_SISTEMA.map((clave) => ({
         clave,
         permisos: [...PERMISOS_PERFIL[clave]].sort(),
@@ -658,9 +660,9 @@ export async function listarAuditoria(
 
 
 /**
- * 098 — 2.1.5 preparatorio: vista previa owner-only de los permisos efectivos
- * de una membresía. Usa el cargador por petición (sin caché) y devuelve
- * marcas explícitas de que aún es informativa. No expone datos de otros
+ * 098 — Vista previa owner-only de los permisos efectivos
+ * de una membresía. Usa el cargador por petición y distingue la evaluación
+ * prevista de la política aplicada. No expone datos de otros
  * negocios: la organización sale de la sesión y el cargador usa `scoped()`.
  */
 export async function vistaPreviaEfectivosDeMiembro(
@@ -673,10 +675,11 @@ export async function vistaPreviaEfectivosDeMiembro(
       { organizationId: actor.organizationId, memberId, credencial: opciones.credencial },
       tx
     );
+    const activa = await politicaAplicada(actor.organizationId, tx);
     return {
-      prevista: true as const,
-      controlaOperaciones: false as const,
-      aviso: AVISO_PERMISOS_PREPARATORIO,
+      prevista: !activa,
+      controlaOperaciones: activa,
+      aviso: activa ? null : AVISO_PERMISOS_PREPARATORIO,
       efectivos,
     };
   });

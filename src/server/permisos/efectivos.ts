@@ -19,16 +19,13 @@ import { pedidosEnabled } from "@/server/orders/flag";
 import { ErrorPermisos } from "./errores";
 
 /**
- * 098 — 2.1.5 preparatorio: cargador de permisos efectivos en servidor.
+ * 098 — Cargador de permisos efectivos en servidor.
  *
  * Lee la membresía, la asignación de perfil, las concesiones y las
  * excepciones vigentes en cada petición, con `scoped()` y sin caché de sujeto
  * ni de módulos. El único que decide es el evaluador puro; aquí solo se arma
  * el sujeto y, si llega credencial, se le pasa el alcance que exige cada
  * permiso para que la evalúe como techo (nunca concede).
- *
- * No activa ninguna guarda en rutas de negocio: la vista previa owner-only
- * de la gestión es informativa y lo indica como «prevista».
  */
 
 type Lector = Pick<ReturnType<typeof getDb>, "select">;
@@ -76,7 +73,7 @@ export type EfectivoPermiso = { permiso: Permiso; permitido: boolean; motivo: Mo
 export type Efectivos = {
   organizationId: string;
   userId: string;
-  /** Membresía objetivo; null solo al consultar por usuario sin membresía. */
+  /** Membresía objetivo; null al consultar por usuario sin una fila aplicable. */
   miembroId: string | null;
   /** Membresía cuya asignación y excepciones se leyeron (resuelta como la sesión). */
   membresiaVigenteId: string | null;
@@ -304,9 +301,13 @@ export async function cargarEfectivosDeMiembro(
     filas.map((f) => ({ membresiaId: f.id, organizacionId: f.organizationId, rolBase: f.role })),
     ctx.organizationId
   );
-  const vigente = resuelta ?? { membresiaId: objetivo.id, rolBase: objetivo.role };
+  const vigente = filas.length > 1 && resuelta?.rolBase !== "owner"
+    ? { membresiaId: null, rolBase: "" }
+    : resuelta ?? { membresiaId: objetivo.id, rolBase: objetivo.role };
 
-  const cargado = await cargarPerfilYExcepciones(lector, ctx.organizationId, vigente.membresiaId);
+  const cargado = vigente.membresiaId
+    ? await cargarPerfilYExcepciones(lector, ctx.organizationId, vigente.membresiaId)
+    : { perfil: null, excepciones: [], etiqueta: "desconocido" as const };
   const esPropietario = vigente.rolBase === "owner";
   const sujeto: Sujeto = {
     usuarioId: objetivo.userId,
@@ -326,8 +327,8 @@ export async function cargarEfectivosDeMiembro(
 
 /**
  * Permisos efectivos de una persona en la organización, resolviendo sus filas
- * como sesión/API/OAuth (gana `owner`; discrepancia da `member`; ilegible
- * deniega). Sin membresía, el evaluador deniega con `sin_membresia`.
+ * como sesión/API/OAuth (gana `owner`; sin propietario, no toma un perfil de
+ * una fila repetida). Sin membresía, el evaluador deniega con `sin_membresia`.
  */
 export async function cargarEfectivosDeUsuario(
   contexto: ContextoEfectivoUsuario,
@@ -366,9 +367,14 @@ export async function cargarEfectivosDeUsuario(
     ctx.organizationId
   );
   const ordenadas = [...filas].sort((a, b) => a.id.localeCompare(b.id));
-  const vigente = resuelta ?? { membresiaId: ordenadas[0]!.id, rolBase: ordenadas[0]!.role };
+  const ambigua = filas.length > 1 && resuelta?.rolBase !== "owner";
+  const vigente = ambigua
+    ? { membresiaId: null, rolBase: "" }
+    : resuelta ?? { membresiaId: ordenadas[0]!.id, rolBase: ordenadas[0]!.role };
 
-  const cargado = await cargarPerfilYExcepciones(lector, ctx.organizationId, vigente.membresiaId);
+  const cargado = vigente.membresiaId
+    ? await cargarPerfilYExcepciones(lector, ctx.organizationId, vigente.membresiaId)
+    : { perfil: null, excepciones: [], etiqueta: "desconocido" as const };
   const esPropietario = vigente.rolBase === "owner";
   const sujeto: Sujeto = {
     usuarioId: ctx.userId,

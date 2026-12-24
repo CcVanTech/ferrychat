@@ -19,7 +19,7 @@ const crearSchema = z.object({
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede crear categorías");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede crear categorías");
   const parsed = await parseBody(request, crearSchema);
   if (!parsed.ok) return parsed.response;
   const resultado = await crearCategoria({ organizationId: session.organizationId, ...parsed.data });

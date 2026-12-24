@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Efectivos } from "@/server/permisos/efectivos";
 
 /**
  * 069 — API pública v1: la puerta por llave.
@@ -17,6 +18,11 @@ const st = vi.hoisted(() => ({
   role: "owner" as string | null,
   limite: true,
   usos: 0,
+  efectivos: null as Efectivos | null,
+}));
+vi.mock("@/server/permisos/politica", async (orig) => ({
+  ...await orig<typeof import("@/server/permisos/politica")>(),
+  cargarPolitica: async () => st.efectivos,
 }));
 
 vi.mock("@/server/bot/auth", () => ({ resolveInstanceOrg: async () => st.instancia }));
@@ -100,7 +106,18 @@ describe("withApiKey", () => {
     st.llave = llave(["read"]);
     st.limite = true;
     st.usos = 0;
+    st.efectivos = null;
     handler.mockClear();
+  });
+
+  it("lee permisos vigentes en cada petición sin degradar ni elevar el rol", async () => {
+    st.efectivos = { rolBase: "member", perfil: "personalizado", permitidos: ["contactos.ver"] } as Efectivos;
+    expect((await withApiKey("read", handler)(pedir())).status).toBe(200);
+    st.efectivos = { ...st.efectivos, permitidos: ["conversaciones.ver"] };
+    const rechazo = await withApiKey("read", handler)(pedir());
+    expect(rechazo.status).toBe(403);
+    expect((await rechazo.json()).error.code).toBe("insufficient_scope");
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
   it("con la bandera apagada responde 404 sin mirar la llave (no delata la ruta)", async () => {

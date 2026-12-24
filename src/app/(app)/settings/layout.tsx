@@ -9,6 +9,7 @@ import { isChannelEnabled } from "@/server/channels/enabled";
 import { pedidosEnabled } from "@/server/orders/flag";
 import { politicaModuloAgente } from "@/server/agent/estado";
 import { esResponsableDelNegocio } from "@/server/agent/modulo";
+import { permite, tienePerfil } from "@/server/permisos/politica";
 
 // La bandera se lee en cada petición: si esto se resolviera al construir, la
 // imagen quedaría con la agenda apagada para siempre y encenderla en la
@@ -23,8 +24,9 @@ export default async function SettingsLayout({
   // a Agente aunque el grupo «Inteligencia artificial» esté oculto.
   const sesion = await getSessionOrNull();
   if (!sesion) redirect("/login");
-  const configura = (apiV1Enabled() || pedidosEnabled()) && canConfigure(sesion.role);
-  const api = apiV1Enabled() && configura;
+  if (!tienePerfil(sesion)) redirect("/sin-acceso");
+  const configura = permite(sesion, "negocio.configurar", canConfigure(sesion.role));
+  const api = apiV1Enabled() && permite(sesion, "integraciones.configurar", canConfigure(sesion.role));
   const modulo = await politicaModuloAgente(sesion.organizationId);
   const agenteActivado = modulo.estado === "activado";
   const activarAgente =
@@ -46,6 +48,7 @@ export default async function SettingsLayout({
           pagos={pedidosEnabled() && configura}
           envios={pedidosEnabled() && configura}
           role={sesion.role}
+          permisos={sesion.efectivos?.permitidos}
           agente={agenteActivado}
           activarAgente={activarAgente}
         />

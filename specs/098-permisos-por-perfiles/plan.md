@@ -53,3 +53,13 @@ Sin violaciones que registrar en Complexity Tracking.
 | Migración mayor que la prevista si hay consumidores de `/organization/*` | D-9 antes de 2.1.3 |
 | Contradice «actualizar sin pasos manuales» en casos ambiguos | Solo afecta a datos ambiguos; decidir D-4/D-5 y si exige versión mayor |
 | Reversión amplía accesos | [Procedimiento](../../docs/contratos/permisos/compatibilidad.md#4-reversión) |
+
+## Tanda 5 — cableado
+
+1. Separar compatibilidad previa de aplicación por organización y resolver la
+   identidad vigente sin elegir una organización por orden. Sin cambios de esquema.
+2. Clasificar métodos de sesión, v1, vistas y eventos; validar banderas antes
+   del permiso, y proyectar respuestas de logística en su propia frontera HTTP.
+3. Aplicar el mismo cargador al techo de llaves/OAuth, catálogo MCP y SSE.
+4. Cubrir clasificaciones, denegaciones y revocación con datos sintéticos;
+   no publicar ni activar una política incompleta. D-4/D-5/D-10 siguen abiertas.

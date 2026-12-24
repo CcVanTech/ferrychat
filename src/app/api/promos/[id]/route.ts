@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export const PATCH = withAuth(async (session, request: Request, contexto: Contexto) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) {
+  if (!session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo el dueño o un administrador puede administrar códigos de descuento");
   }
   const id = idPromoSchema.safeParse((await contexto.params).id);
@@ -23,7 +23,7 @@ export const PATCH = withAuth(async (session, request: Request, contexto: Contex
 
 export const DELETE = withAuth(async (session, _request: Request, contexto: Contexto) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) {
+  if (!session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo el dueño o un administrador puede administrar códigos de descuento");
   }
   const id = idPromoSchema.safeParse((await contexto.params).id);

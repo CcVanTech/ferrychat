@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pestanas } from "@/components/ui/pestanas";
 import { AjusteExistencia } from "@/components/inventory/ajuste-existencia";
 import { DatosArticulo, EditarArticulo } from "@/components/inventory/editar-articulo-inline";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { TrazabilidadArticulo } from "@/components/inventory/movimientos";
+import { ImpuestosArticulo } from "@/components/inventory/impuestos-articulo";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
 import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
@@ -25,15 +26,21 @@ import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
  * cambiar de pestaña, así que lo escrito no se pierde.
  */
 
-type IdPestana = "resumen" | "editar" | "historial";
+type IdPestana = "resumen" | "editar" | "impuestos" | "historial";
 
 export function CajonArticulo({
   item, categorias, familias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
+  puedeEditar = true, puedeAjustar = true, veImpuestos = true,
+  puedeAdministrar,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
   familias: IndiceFamilias | null;
   currency: string;
+  puedeEditar?: boolean;
+  puedeAjustar?: boolean;
+  veImpuestos?: boolean;
+  puedeAdministrar: boolean;
   /** Estado de existencias (y «Inactivo») para la cabecera del Resumen. */
   insignias?: ReactNode;
   /** Lo que pidió el «⋯» de la fila: abrir en «Editar» o llevar al ajuste de existencia. */
@@ -49,6 +56,13 @@ export function CajonArticulo({
   const [activa, setActiva] = useState<IdPestana>("resumen");
   const precioRef = useRef<HTMLInputElement>(null);
   const cantidadRef = useRef<HTMLInputElement>(null);
+  const sucios = useRef({ articulo: false, impuestos: false });
+  const notificarSucio = useCallback((pestana: keyof typeof sucios.current, sucio: boolean) => {
+    sucios.current[pestana] = sucio;
+    onSucio(sucios.current.articulo || sucios.current.impuestos);
+  }, [onSucio]);
+  const sucioArticulo = useCallback((sucio: boolean) => notificarSucio("articulo", sucio), [notificarSucio]);
+  const sucioImpuestos = useCallback((sucio: boolean) => notificarSucio("impuestos", sucio), [notificarSucio]);
 
   useEffect(() => {
     if (!intencion) return;
@@ -94,12 +108,12 @@ export function CajonArticulo({
                   {!item.familyId ? SIN_FAMILIA : familias?.nombreRuta(item.familyId) || "Ruta no disponible"}
                 </dd>
               </dl>
-              <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={onCambio} />
+              {puedeAjustar && <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={onCambio} />}
             </div>
           ),
         },
-        {
-          id: "editar",
+        ...(puedeEditar ? [{
+          id: "editar" as const,
           etiqueta: "Editar",
           // Sin espacio abajo: el pie «Guardar/Descartar» queda pegado al borde inferior del cajón.
           clasePanel: "pt-4",
@@ -111,17 +125,29 @@ export function CajonArticulo({
               currency={currency}
               precioRef={precioRef}
               onFotoCambio={() => { void onCambio(); }}
-              onGuardado={onGuardado}
-              onSucio={onSucio}
+              onGuardado={() => {
+                if (!veImpuestos || !sucios.current.impuestos) { onGuardado(); return; }
+                sucioArticulo(false);
+                setActiva("impuestos");
+                void onCambio();
+              }}
+              onSucio={sucioArticulo}
             />
           ),
-        },
-        {
-          id: "historial",
+        }] : []),
+        ...(veImpuestos ? [{
+          id: "impuestos" as const,
+          etiqueta: "Impuestos",
+          clasePanel: "pb-6 pt-4",
+          contenido: <ImpuestosArticulo itemId={item.id} tasaComercial={item.taxRateBps}
+            puedeAdministrar={puedeAdministrar} onSucio={sucioImpuestos} />,
+        }] : []),
+        ...(puedeAjustar ? [{
+          id: "historial" as const,
           etiqueta: "Historial",
           clasePanel: "pb-6 pt-4",
           contenido: <TrazabilidadArticulo itemId={item.id} actualizado={item.updatedAt} />,
-        },
+        }] : []),
       ]}
     />
   );

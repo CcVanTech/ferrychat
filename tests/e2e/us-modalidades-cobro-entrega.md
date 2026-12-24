@@ -1,0 +1,9 @@
+# 111 · C08–C09, guion pendiente de conexión tras 0049
+
+Solo para entorno aislado, `PEDIDOS=on`, dos organizaciones artificiales y sin clientes o destinos reales. PROV-03 se mantiene durante las pruebas.
+
+1. En Ajustes › Pagos, guardar Anticipado. Crear un pedido a domicilio confirmado por 100. Abrir Cobro: comprobar Anticipado. Cambiar el valor de Ajustes a Crédito y crear otro; comprobar que solo el nuevo usa Crédito. Recargar ambas pantallas para verificar que se guardaron.
+2. Programar el anticipado sin abonos en Envíos. Intentar ponerlo En camino junto con un segundo pedido: el lote no cambia ninguno y explica el pago anticipado. Abonar 100 e intentarlo de nuevo. Comprobar que los retiros siguen fuera de Envíos y que no cambian movimientos de stock ni impuestos.
+3. Para un Crédito con saldo, asignar un miembro válido, fijar fecha de seguimiento hoy y despachar. El responsable ve un pendiente interno, el otro miembro no. Abonar el resto o reprogramar para mañana: el pendiente desaparece. Probar también cancelación y cambio/remoción de responsable. No se genera ningún WhatsApp.
+4. Abrir la etiqueta de Contraentrega. Verificar JSON, vista previa y PDF: sin moneda, importes, notas ni otros datos no incluidos en 092. La ruta rechaza parámetros de autorización y trata los ids de otra organización como no encontrados; con `PEDIDOS` apagado devuelve 404.
+5. **Solo tras levantar PROV-03:** con autorización explícita, abrir vista previa de saldo 100. En otro contexto autorizado, abonar 40 sin recargar el primero. Emitir desde el primero: debe invalidar la vista previa, no abrir diálogo ni emitir el importe viejo. Repetir con vista previa nueva: 60. Probar liquidación, anulación posterior, cambio de modalidad, sesión distinta y reintento. Sin notas ni PII adicional en ninguna salida.

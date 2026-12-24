@@ -22,6 +22,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { chromium } from "playwright";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const CAPTURAS = process.env.CAPTURAS_DIR || "";
@@ -91,6 +92,10 @@ r = await req.post(`${BASE}/api/settings/team`, {
   data: { name: "Equipo E2E", email: mEmail, password: mPass },
 });
 ok("alta de una persona del equipo", r.status() === 201, `${r.status()} ${await r.text()}`);
+await asignarPerfilSiAplica(async (method, ruta, data) => {
+  const x = await req.fetch(`${BASE}${ruta}`, { method, data, headers: { origin: BASE } });
+  return { status: x.status(), json: await x.json().catch(() => null) };
+}, mEmail);
 
 // C6 entra primero (el más viejo) y C1 al final (el más reciente). Cada uno
 // es un mensaje real por el webhook, así que el orden por actividad es el de
