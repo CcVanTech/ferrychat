@@ -749,5 +749,8 @@ export function serializeMessage(
     /** 074: lo que decía antes de la primera edición. */
     originalText: m.editedAt ? m.originalText : null,
     createdAt: (m.waTimestamp ?? m.createdAt).toISOString(),
+    // 113 — Aditivo: la hora de llegada del servidor, que es la que ordena y
+    // pagina (no se confunde con la hora visible de WhatsApp).
+    serverCreatedAt: m.createdAt.toISOString(),
   };
 }

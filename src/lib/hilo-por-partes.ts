@@ -69,6 +69,7 @@ export function fusionarMensaje(actual: MessageDto, nuevo: MessageDto): MessageD
     reactions: nuevo.reactions ?? actual.reactions,
     editedAt: nuevo.editedAt ?? actual.editedAt,
     originalText: nuevo.originalText ?? actual.originalText,
+    serverCreatedAt: nuevo.serverCreatedAt ?? actual.serverCreatedAt,
     status,
   };
   if (status === "failed") {
@@ -77,14 +78,6 @@ export function fusionarMensaje(actual: MessageDto, nuevo: MessageDto): MessageD
     base.error = null;
   }
   return base;
-}
-
-function compararMensajes(a: MessageDto, b: MessageDto): number {
-  const ta = Date.parse(a.createdAt);
-  const tb = Date.parse(b.createdAt);
-  if (ta !== tb) return ta - tb;
-  if (a.id === b.id) return 0;
-  return a.id < b.id ? -1 : 1;
 }
 
 function dedupLista(lista: MessageDto[]): MessageDto[] {
@@ -221,9 +214,10 @@ export function cargarDespues(
 }
 
 /**
- * Pura: fusiona mensajes que llegan en vivo. Si la ventana llega al presente,
- * los nuevos se agregan sin perder los anteriores ni duplicar; si se está en
- * una ventana antigua, no se mezclan con un hueco: solo se avisa.
+ * Pura: fusiona mensajes que llegan en vivo **en el orden del servidor**.
+ * En el presente se añaden al final (nunca se reordena por la hora visible de
+ * WhatsApp); si el id ya está, se actualiza en su sitio. En una ventana
+ * antigua no se mezclan con un hueco: solo se avisa.
  */
 export function fusionarEnVivo(
   estado: EstadoHilo,
@@ -247,42 +241,28 @@ export function fusionarEnVivo(
 
     const ultimo = tramos.at(-1)!;
     if (!ultimo.hayPosteriores) {
-      // La ventana llega al presente: el mensaje pertenece a este tramo.
-      if (ultimo.mensajes.length === 0) {
-        ultimo.mensajes.push(entrante);
-      } else {
-        const primero = ultimo.mensajes[0]!;
-        const ultimoMsg = ultimo.mensajes.at(-1)!;
-        if (compararMensajes(entrante, ultimoMsg) > 0) {
-          ultimo.mensajes.push(entrante);
-        } else if (compararMensajes(entrante, primero) >= 0) {
-          const i = ultimo.mensajes.findIndex((m) => compararMensajes(m, entrante) > 0);
-          if (i === -1) ultimo.mensajes.push(entrante);
-          else ultimo.mensajes.splice(i, 0, entrante);
-        } else if (!ultimo.hayAnteriores) {
-          ultimo.mensajes.unshift(entrante);
-        } else {
-          // Anterior a la ventana cargada y aún hay historia arriba: no se
-          // puede insertar sin abrir un hueco. Se ignora hasta recargar.
-        }
-      }
+      // La ventana llega al presente: el servidor lo acaba de insertar y va
+      // después de todo lo cargado, aunque su hora de WhatsApp sea antigua.
+      ultimo.mensajes.push(entrante);
       ultimo.id = ultimo.mensajes[0]?.id ?? ultimo.id;
-    } else if (ultimo.mensajes.length === 0) {
-      nuevos++;
     } else {
-      const primero = ultimo.mensajes[0]!;
-      const ultimoMsg = ultimo.mensajes.at(-1)!;
-      if (compararMensajes(entrante, ultimoMsg) > 0) {
-        // Ventana antigua: hay un hueco hacia el presente. Avisa, no mezcla.
-        nuevos++;
-      } else if (compararMensajes(entrante, primero) >= 0) {
-        const i = ultimo.mensajes.findIndex((m) => compararMensajes(m, entrante) > 0);
-        if (i === -1) ultimo.mensajes.push(entrante);
-        else ultimo.mensajes.splice(i, 0, entrante);
-      }
+      // Ventana antigua: hay un hueco hacia el presente. Avisa, no mezcla.
+      nuevos++;
     }
   }
   return { tramos, nuevos };
+}
+
+/**
+ * Pura: `since` del catch-up a partir de la clave de orden del servidor
+ * (`serverCreatedAt`), no de la hora visible de WhatsApp. Un milisegundo antes
+ * para incluir el propio último mensaje y deduplicar al fusionar.
+ */
+export function desdeCatchUp(
+  ultimo: Pick<MessageDto, "createdAt" | "serverCreatedAt">
+): string {
+  const base = Date.parse(ultimo.serverCreatedAt ?? ultimo.createdAt);
+  return new Date(base - 1).toISOString();
 }
 
 /**

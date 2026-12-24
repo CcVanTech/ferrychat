@@ -646,6 +646,7 @@ export function MessageThread({
   }, []);
 
   return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scrollRef}
       onScroll={(e) => {
@@ -680,31 +681,13 @@ export function MessageThread({
       className="flex flex-1 flex-col overflow-y-auto px-3 py-5 sm:px-[6%]"
       data-hilo-por-partes
     >
-      {esVentanaAntigua && (
-        <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-center gap-2 pb-2">
-          {nuevos > 0 && (
-            <button
-              type="button"
-              role="status"
-              data-aviso-nuevos
-              onClick={onIrALoUltimo}
-              className="rounded-full border border-brand bg-brand-tint px-3 py-1 text-[11.5px] font-semibold text-brand-ink shadow-sm"
-            >
-              Hay mensajes nuevos
-            </button>
-          )}
-          <button
-            type="button"
-            data-ir-a-lo-ultimo
-            onClick={onIrALoUltimo}
-            className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-background px-3 py-1 text-[11.5px] font-semibold text-text-2 shadow-sm hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
-            Ir a lo último
-          </button>
-        </div>
-      )}
-      <div ref={contenidoRef} className="flex shrink-0 flex-col gap-[3px]">
+      <div
+        ref={contenidoRef}
+        className={cn(
+          "flex shrink-0 flex-col gap-[3px]",
+          esVentanaAntigua && "pb-24"
+        )}
+      >
       <div
         data-hilo-anteriores
         className="flex shrink-0 flex-wrap items-center justify-center gap-2 py-1 text-[11.5px] text-text-3"
@@ -1062,6 +1045,31 @@ export function MessageThread({
         </p>
       )}
       </div>
+    </div>
+    {esVentanaAntigua && (
+      <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+        {nuevos > 0 && (
+          <button
+            type="button"
+            role="status"
+            data-aviso-nuevos
+            onClick={onIrALoUltimo}
+            className="pointer-events-auto rounded-full border border-brand bg-brand-tint px-3 py-1 text-[11.5px] font-semibold text-brand-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Hay mensajes nuevos
+          </button>
+        )}
+        <button
+          type="button"
+          data-ir-a-lo-ultimo
+          onClick={onIrALoUltimo}
+          className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-border-strong bg-background px-3 py-1 text-[11.5px] font-semibold text-text-2 shadow-sm hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+          Ir a lo último
+        </button>
+      </div>
+    )}
     </div>
   );
 }

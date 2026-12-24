@@ -30,8 +30,14 @@ export function puedeBorrarNota(
  * último mensaje. Con la misma hora, la nota va después del mensaje (se
  * escribió leyéndolo).
  */
-export function intercalarNotas<N extends { createdAt: string }>(
-  mensajes: readonly { createdAt: string }[],
+export function intercalarNotas<
+  N extends { createdAt: string },
+  M extends { createdAt: string; serverCreatedAt?: string } = {
+    createdAt: string;
+    serverCreatedAt?: string;
+  },
+>(
+  mensajes: readonly M[],
   notas: readonly N[],
   /** 113 — Con más historia arriba, lo anterior al primer mensaje cargado no
    * se amontona en la cabecera: se omite hasta que se cargue esa parte. */
@@ -42,7 +48,11 @@ export function intercalarNotas<N extends { createdAt: string }>(
   const alFinal: N[] = [];
   const omitidas: N[] = [];
   const primero = mensajes[0];
-  const tiempoPrimero = primero ? Date.parse(primero.createdAt) : null;
+  // 113 — La posición del mensaje en el hilo es la hora del servidor; la de
+  // WhatsApp solo se muestra. Si el DTO viejo no la trae, se cae a createdAt.
+  const tiempoDe = (m: { createdAt: string; serverCreatedAt?: string }) =>
+    Date.parse(m.serverCreatedAt ?? m.createdAt);
+  const tiempoPrimero = primero ? tiempoDe(primero) : null;
   let j = 0;
   for (const nota of ordenadas) {
     const t = Date.parse(nota.createdAt);
@@ -54,7 +64,7 @@ export function intercalarNotas<N extends { createdAt: string }>(
       omitidas.push(nota);
       continue;
     }
-    while (j < mensajes.length && Date.parse(mensajes[j]!.createdAt) <= t) j++;
+    while (j < mensajes.length && tiempoDe(mensajes[j]!) <= t) j++;
     if (j < mensajes.length) antes[j]!.push(nota);
     else alFinal.push(nota);
   }

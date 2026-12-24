@@ -232,11 +232,16 @@ Solo el hilo; la lista de chats y el menú no se tocan en esta entrega.
 - **Lógica pura** en `src/lib/hilo-por-partes.ts`, probada en
   `tests/unit/hilo-por-partes.test.ts`: `hiloInicial`, `cargarAntes`,
   `cargarDespues`, `fusionarEnVivo`, `sincronizarConUltimaPagina`,
-  `actualizarMensaje`, `fusionarEstado`/`fusionarMensaje`, ancla de scroll
-  (`scrollTrasAncla`, `scrollTrasPrepend`). Deduplica por `id`, conserva
-  estados monotónicos, no mezcla páginas si el cursor pedido ya no es el del
-  tramo y no abre huecos: si una página de «últimos» no solapa y aún hay
-  historia anterior, reinicia a la última página.
+  `actualizarMensaje`, `fusionarEstado`/`fusionarMensaje`, `desdeCatchUp` y
+  ancla de scroll (`scrollTrasAncla`, `scrollTrasPrepend`). **Respeta el orden
+  del servidor** (`message.created_at`, que viaja aditivo como
+  `serverCreatedAt` en el DTO): no reordena por la hora visible de WhatsApp;
+  `antes` antepone, `despues` y los eventos en vivo añaden al final, dedup por
+  `id`, estados monotónicos y sin mezclar páginas si el cursor pedido ya no es
+  el del tramo. Si una página de «últimos» no solapa y aún hay historia
+  anterior, reinicia a la última página. Notas y eventos se intercalan por
+  `serverCreatedAt` (llegada), no por la hora de WhatsApp; el `since` del
+  catch-up también sale de `serverCreatedAt`.
 - **Apertura**: `GET /messages?limit=50` (últimos, al final). Al acercarse
   arriba pide `antes=<cursorAnterior>`; conserva el ancla del mensaje visible
   también cuando las imágenes cargan después. Arriba hay aviso pequeño de
@@ -250,7 +255,9 @@ Solo el hilo; la lista de chats y el menú no se tocan en esta entrega.
   `alrededor=<messageId>` y centra/resalta el objetivo; desde esa ventana se
   baja con `despues=<cursorSiguiente>` hasta el presente y hay «Ir a lo
   último». Mientras se ve una ventana antigua, un mensaje nuevo muestra
-  «Hay mensajes nuevos» sin mover la vista ni mezclarlo con un hueco.
+  «Hay mensajes nuevos» sin mover la vista ni mezclarlo con un hueco. Los dos
+  avisos flotan abajo a la derecha, sobre el compositor y sobre un relleno que
+  impide tapar la última burbuja; a 390 px se apilan sin montarse.
 - **Notas y eventos**: `intercalarNotas(..., { hayAnteriores: true })` omite lo
   anterior al primer mensaje cargado hasta que se llega al inicio; entonces se
   intercala por fecha antes del primer mensaje.

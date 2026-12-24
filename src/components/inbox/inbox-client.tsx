@@ -35,6 +35,7 @@ import {
   actualizarMensaje,
   cargarAntes,
   cargarDespues,
+  desdeCatchUp,
   esAlPresente,
   ESTADO_HILO_VACIO,
   fusionarEnVivo,
@@ -310,8 +311,8 @@ export function InboxClient({
     const ultimo = estado.tramos.at(-1)!.mensajes.at(-1);
     const params = new URLSearchParams({ limit: "50" });
     if (ultimo) {
-      const desde = new Date(Date.parse(ultimo.createdAt) - 1).toISOString();
-      params.set("since", desde);
+      // La clave es la llegada del servidor; la hora de WhatsApp no ordena.
+      params.set("since", desdeCatchUp(ultimo));
     }
     const res = await fetch(
       `/api/conversations/${conversationId}/messages?${params.toString()}`

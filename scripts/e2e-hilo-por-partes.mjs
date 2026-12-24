@@ -19,6 +19,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import postgres from "postgres";
 
 const BASE = (process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
@@ -83,12 +84,19 @@ function cookiesDe(cabecera) {
 
 const pad = (n) => String(n).padStart(3, "0");
 const textoDe = (i) => `Hilo ${RUN} mensaje ${pad(i)}`;
+const tokenDe = (i) =>
+  IMAGENES.has(i) ? `foto ${pad(i)}` : `mensaje ${pad(i)}`;
+const secuenciaDe = (desde, hasta, extra = []) => [
+  ...Array.from({ length: hasta - desde + 1 }, (_, k) => tokenDe(desde + k)),
+  ...extra,
+];
 
 let convLargo;
 let convCorto;
 let NOMBRE_CORTO;
 let NOMBRE_LARGO;
 let FROM_LARGO;
+let BASE_SEC;
 
 async function preparar() {
   console.log("== Preparación ==");
@@ -114,6 +122,7 @@ async function preparar() {
   const from = `52155${String(Date.now()).slice(-8)}`;
   FROM_LARGO = from;
   const baseSec = Math.floor(Date.now() / 1000) + 300;
+  BASE_SEC = baseSec;
   const wamid = (i) => `wamid.hilo.${RUN}.${pad(i)}`;
   const entra = async (extra) => {
     const x = await api("/api/dev/wa-mock/inbound", {
@@ -130,12 +139,12 @@ async function preparar() {
   });
   if (!convLargo) throw new Error("No apareció la conversación larga");
 
-  // Nota y evento anteriores a TODOS los mensajes (sus horas son futuras).
+  // Nota y evento antes de la primera página (131).
   r = await api(`/api/conversations/${convLargo.id}/notes`, {
     method: "POST",
     body: { texto: `Nota vieja ${RUN}` },
   });
-  ok("nota interna anterior al primer mensaje", r.ok, r.texto);
+  ok("nota interna anterior a la primera página", r.ok, r.texto);
 
   const tablero = (await api("/api/pipeline/board")).json;
   const lead = tablero?.leads?.find(
@@ -150,7 +159,7 @@ async function preparar() {
       body: { stageId: otraEtapa.id },
     });
   }
-  ok("evento de etapa anterior al primer mensaje", Boolean(lead && otraEtapa) && r.ok, r.texto);
+  ok("evento de etapa anterior a la primera página", Boolean(lead && otraEtapa) && r.ok, r.texto);
 
   for (let i = 2; i <= TOTAL; i++) {
     const ts = baseSec + Math.floor((i - 1) / 3); // tercios de mensajes al mismo instante
@@ -175,16 +184,53 @@ async function preparar() {
     }
   }
 
-  const listos = await hasta(async () => {
-    const d = (await api(`/api/conversations/${convLargo.id}/messages?limit=100`)).json;
-    const ms = d?.messages ?? [];
-    return ms.length === 100 &&
-      (ms[0]?.text ?? "").includes(`mensaje ${pad(81)}`) &&
-      (ms.at(-1)?.text ?? "").includes(`mensaje ${pad(TOTAL)}`)
-      ? ms
-      : null;
-  }, 60000);
-  ok("los 180 mensajes quedaron procesados (algunos con el mismo instante)", Boolean(listos));
+  // El mock procesa los webhooks en paralelo: se espera a que estén los 180
+  // en la base y se fija el orden de llegada del servidor (001…180, con la
+  // nota y los eventos entre el 001 y el 002). `created_at` queda en el pasado:
+  // lo que llegue después va al final.
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error("Falta DATABASE_URL para ordenar la siembra en la base");
+  const sqlBase = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+  try {
+    const patron = `^wamid\\.hilo\\.${RUN}\\.\\d{3}$`;
+    const completo = await hasta(async () => {
+      const [fila] = await sqlBase`
+        SELECT count(*)::int AS n FROM message
+        WHERE conversation_id = ${convLargo.id} AND wa_message_id ~ ${patron}
+      `;
+      return fila?.n === TOTAL;
+    }, 60000, 150);
+    ok("los 180 mensajes quedaron procesados", Boolean(completo));
+    if (!completo) throw new Error("No se procesaron los 180 mensajes");
+    await sqlBase`
+      UPDATE message
+      SET created_at = date_trunc('second', now()) - interval '2 hours'
+        + ((right(wa_message_id, 3))::int * interval '10 seconds')
+      WHERE conversation_id = ${convLargo.id}
+        AND wa_message_id ~ ${patron}
+    `;
+    await sqlBase`
+      UPDATE conversation_note
+      SET created_at = date_trunc('second', now()) - interval '2 hours' + interval '15 seconds'
+      WHERE conversation_id = ${convLargo.id} AND texto = ${`Nota vieja ${RUN}`}
+    `;
+    if (lead) {
+      const eventos = await sqlBase`
+        SELECT id FROM lead_stage_event WHERE lead_id = ${lead.id}
+        ORDER BY occurred_at, id
+      `;
+      for (let i = 0; i < eventos.length; i++) {
+        await sqlBase`
+          UPDATE lead_stage_event
+          SET occurred_at = date_trunc('second', now()) - interval '2 hours'
+            + interval '16 seconds' + ${`${i} seconds`}::interval
+          WHERE id = ${eventos[i].id}
+        `;
+      }
+    }
+  } finally {
+    await sqlBase.end({ timeout: 2 }).catch(() => {});
+  }
 
   const notas = (await api(`/api/conversations/${convLargo.id}/notes`)).json?.notas ?? [];
   const eventos = (await api(`/api/conversations/${convLargo.id}/eventos`)).json?.eventos ?? [];
@@ -240,12 +286,31 @@ async function principal(browser) {
 
   await page.goto(`${BASE}/inbox?conversation=${convLargo.id}`, { waitUntil: "domcontentloaded" });
   const hilo = page.locator("[data-hilo-por-partes]");
+  const secuencia = () =>
+    page.locator("[data-message-id]").evaluateAll((ns, run) => {
+      const re = new RegExp(
+        `Hilo ${run} (mensaje \\d{3}|foto \\d{3}|nuevo mientras mira|tarde con hora vieja)`
+      );
+      return ns.map((n) => {
+        const clon = n.cloneNode(true);
+        clon.querySelectorAll("[data-quote-of]").forEach((x) => x.remove());
+        const texto = clon.textContent ?? "";
+        return (texto.match(re) || [])[1] ?? "?";
+      });
+    }, RUN);
+  const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   await hilo.waitFor({ timeout: 30000 });
   await page.locator("[data-message-id]").filter({ hasText: textoDe(TOTAL) }).first().waitFor({ timeout: 30000 });
   await hasta(async () => (await page.locator("[data-message-id]").count()) === 50);
   const inicial = await page.locator("[data-message-id]").evaluateAll((ns) => ns.map((n) => n.getAttribute("data-message-id")));
   ok("abre con los últimos 50", inicial.length === 50 && new Set(inicial).size === 50, `n=${inicial.length}`);
   ok("el primero cargado es el 131", await page.locator("[data-message-id]").filter({ hasText: textoDe(131) }).count() === 1);
+  const seqInicial = await secuencia();
+  ok(
+    "la última página está en el orden exacto y continuo del servidor (131→180)",
+    igual(seqInicial, secuenciaDe(131, 180)),
+    JSON.stringify(seqInicial)
+  );
 
   const alFondo = await hilo.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   ok("abre pegado al final", alFondo >= 0 && alFondo < 8, `faltan ${alFondo}px`);
@@ -328,6 +393,12 @@ async function principal(browser) {
   const ids100 = await page.locator("[data-message-id]").evaluateAll((ns) => ns.map((n) => n.getAttribute("data-message-id")));
   ok("anteriores se agregan sin duplicar (100 únicos)", ids100.length === 100 && new Set(ids100).size === 100);
   ok("llegó el mensaje 081", await page.locator("[data-message-id]").filter({ hasText: textoDe(81) }).count() === 1);
+  const seq100 = await secuencia();
+  ok(
+    "tras antes el hilo sigue exacto y continuo (81→180)",
+    igual(seq100, secuenciaDe(81, 180)),
+    JSON.stringify(seq100)
+  );
 
   console.log("\n== 3 · salto con alrededor, aviso y despues hasta el presente ==");
   await hilo.evaluate((el) => { el.scrollTop = el.scrollHeight; });
@@ -355,6 +426,24 @@ async function principal(browser) {
   }, textoDe(10));
   ok("el salto a un mensaje antiguo lo deja a la vista y resaltado", saltado?.visible && saltado?.resaltado && !saltado?.alFondo, JSON.stringify(saltado));
   ok("la ventana antigua no mezcla el mensaje nuevo del final", await page.locator("[data-message-id]").filter({ hasText: textoDe(TOTAL) }).count() === 0);
+  const seqAlrededor = await secuencia();
+  ok(
+    "alrededor trae una ventana continua y en orden (001→050)",
+    igual(seqAlrededor, secuenciaDe(1, 50)),
+    JSON.stringify(seqAlrededor)
+  );
+  const posBoton = await page.evaluate(() => {
+    const sc = document.querySelector("[data-hilo-por-partes]");
+    const btn = document.querySelector("[data-ir-a-lo-ultimo]");
+    if (!sc || !btn) return null;
+    const a = sc.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    return {
+      dentro: b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom,
+      abajoDerecha: b.left > a.left + a.width * 0.55 && b.top > a.top + a.height * 0.55,
+    };
+  });
+  ok("«Ir a lo último» va abajo a la derecha del hilo", posBoton?.dentro && posBoton?.abajoDerecha, JSON.stringify(posBoton));
   ok("la URL conserva la conversación", new URL(page.url()).searchParams.get("conversation") === convLargo.id);
   await capturar(page, "hilo-1440-ventana-antigua.png");
 
@@ -393,6 +482,12 @@ async function principal(browser) {
   ok("«Ir a lo último» vuelve al presente y quita el aviso", await page.locator("[data-aviso-nuevos]").count() === 0);
   ok("el mensaje nuevo ya está en la última página", await ultimoMsg.count() === 1);
   ok("la ventana última tiene 50 mensajes y ya no está el 131", (await page.locator("[data-message-id]").count()) === 50 && await page.locator("[data-message-id]").filter({ hasText: textoDe(131) }).count() === 0);
+  const seqUltima = await secuencia();
+  ok(
+    "la última página nueva va exacta y continua (132→180 + nuevo)",
+    igual(seqUltima, secuenciaDe(132, 180, ["nuevo mientras mira"])),
+    JSON.stringify(seqUltima)
+  );
   const alFondoFinal = await hilo.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   ok("«Ir a lo último» queda al final", alFondoFinal >= 0 && alFondoFinal < 8, `faltan ${alFondoFinal}px`);
 
@@ -419,23 +514,85 @@ async function principal(browser) {
   const todos = await page.locator("[data-message-id]").evaluateAll((ns) => ns.map((n) => n.getAttribute("data-message-id")));
   ok("bajando con despues se llega al presente sin huecos", todos.length === TOTAL + 1, `n=${todos.length}`);
   ok("ningún mensaje se repite en el recorrido", todos.length === new Set(todos).size);
+  const seqTodos = await secuencia();
+  ok(
+    "el recorrido completo queda en el orden exacto del servidor (001→180 + nuevo)",
+    igual(seqTodos, secuenciaDe(1, TOTAL, ["nuevo mientras mira"])),
+    JSON.stringify(seqTodos)
+  );
   ok("«Ir a lo último» desaparece al llegar al presente", await page.locator("[data-ir-a-lo-ultimo]").count() === 0);
   await hasta(async () => (await page.locator("[data-nota-id]").count()) >= 1, 8000);
   ok("al llegar al inicio aparece la nota vieja (no antes)", await page.locator("[data-nota-id]").filter({ hasText: `Nota vieja ${RUN}` }).count() === 1);
   ok("y el evento viejo", await page.locator("[data-evento-id]").count() >= 1);
   const ordenInicio = await page.evaluate((run) => {
-    const nota = [...document.querySelectorAll("[data-nota-id]")].find((n) => n.textContent?.includes(`Nota vieja ${run}`));
+    const msgs = [...document.querySelectorAll("[data-message-id]")];
+    const m1 = msgs.find((n) => n.textContent?.includes("mensaje 001"));
+    const m2 = msgs.find((n) => n.textContent?.includes("mensaje 002"));
+    const nota = [...document.querySelectorAll("[data-nota-id]")].find((n) =>
+      n.textContent?.includes(`Nota vieja ${run}`)
+    );
     const evento = document.querySelector("[data-evento-id]");
-    const primero = document.querySelector("[data-message-id]");
-    if (!nota || !evento || !primero) return null;
-    const antes = (a) => (a.compareDocumentPosition(primero) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    return { notaAntes: antes(nota), eventoAntes: antes(evento) };
+    const sigue = (a, b) =>
+      Boolean(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    return {
+      tieneM1: Boolean(m1),
+      ok: Boolean(m1 && m2 && nota && evento) && sigue(m1, nota) && sigue(nota, evento) && sigue(evento, m2),
+    };
   }, RUN);
-  ok("nota y evento quedan intercalados antes del primer mensaje, no amontonados al final", ordenInicio?.notaAntes && ordenInicio?.eventoAntes, JSON.stringify(ordenInicio));
+  ok(
+    "nota y evento quedan intercalados por llegada entre el 001 y el 002, no amontonados arriba",
+    ordenInicio.ok,
+    JSON.stringify(ordenInicio)
+  );
   await page.locator("[data-inicio-conversacion]").waitFor({ timeout: 5000 });
   ok("al llegar al principio dice «Inicio de la conversación»", (await page.locator("[data-inicio-conversacion]").innerText()).includes("Inicio de la conversación"));
   await hilo.evaluate((el) => { el.scrollTop = 0; });
   await capturar(page, "hilo-1440-inicio.png");
+
+  console.log("\n== 3c · mensaje tarde con hora de WhatsApp antigua ==");
+  const tardeTexto = `Hilo ${RUN} tarde con hora vieja`;
+  const rTarde = await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: {
+      phoneNumberId: PN,
+      from: FROM_LARGO,
+      name: NOMBRE_LARGO,
+      text: tardeTexto,
+      waMessageId: `wamid.hilo.${RUN}.tarde`,
+      timestamp: BASE_SEC - 5000, // hora visible muy anterior; llegada = ahora
+    },
+  });
+  ok("entra un mensaje tarde con hora antigua", rTarde.ok, rTarde.texto);
+  await page.locator("[data-message-id]").filter({ hasText: tardeTexto }).first().waitFor({ timeout: 12000 });
+  await sleep(300);
+  const idsTarde = await page.locator("[data-message-id]").evaluateAll((ns) => ns.map((n) => n.getAttribute("data-message-id")));
+  const seqTarde = await secuencia();
+  ok(
+    "el mensaje tarde no se pierde, no se repite y queda al final donde lo pone el servidor",
+    idsTarde.length === TOTAL + 2 &&
+      idsTarde.length === new Set(idsTarde).size &&
+      igual(seqTarde, secuenciaDe(1, TOTAL, ["nuevo mientras mira", "tarde con hora vieja"])),
+    JSON.stringify({ n: idsTarde.length, seq: seqTarde.slice(-3) })
+  );
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("[data-hilo-por-partes]").waitFor({ timeout: 30000 });
+  await page.locator("[data-message-id]").filter({ hasText: tardeTexto }).first().waitFor({ timeout: 30000 });
+  await hasta(async () => (await page.locator("[data-message-id]").count()) === 50);
+  const seqRecarga = await page.locator("[data-message-id]").evaluateAll((ns, run) => {
+    const re = new RegExp(
+      `Hilo ${run} (mensaje \\d{3}|foto \\d{3}|nuevo mientras mira|tarde con hora vieja)`
+    );
+    return ns.map((n) => {
+      const clon = n.cloneNode(true);
+      clon.querySelectorAll("[data-quote-of]").forEach((x) => x.remove());
+      return ((clon.textContent ?? "").match(re) || [])[1] ?? "?";
+    });
+  }, RUN);
+  ok(
+    "tras recargar, la última página sigue exacta y sin duplicar al tarde (133→180 + nuevo + tarde)",
+    igual(seqRecarga, secuenciaDe(133, 180, ["nuevo mientras mira", "tarde con hora vieja"])),
+    JSON.stringify(seqRecarga)
+  );
 
   ok("sin errores de JavaScript en la página principal", errores.length === 0, errores.join(" | "));
   await ctx.close();
@@ -514,6 +671,35 @@ async function movil(browser) {
   ok("390: el salto deja el mensaje a la vista", enVista);
   ok("390: sin desplazamiento horizontal en la ventana antigua", !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
   await capturar(page, "hilo-390-ventana-antigua.png");
+
+  const rMovil = await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: {
+      phoneNumberId: PN,
+      from: FROM_LARGO,
+      name: NOMBRE_LARGO,
+      text: `Hilo ${RUN} nuevo movil`,
+      waMessageId: `wamid.hilo.${RUN}.movil`,
+      timestamp: Math.floor(Date.now() / 1000) + 1200,
+    },
+  });
+  ok("390: entra un mensaje nuevo en la ventana antigua", rMovil.ok, rMovil.texto);
+  await page.locator("[data-aviso-nuevos]").waitFor({ timeout: 12000 });
+  const botones390 = await page.evaluate(() => {
+    const sc = document.querySelector("[data-hilo-por-partes]");
+    const aviso = document.querySelector("[data-aviso-nuevos]");
+    const ir = document.querySelector("[data-ir-a-lo-ultimo]");
+    if (!sc || !aviso || !ir) return null;
+    const a = aviso.getBoundingClientRect();
+    const b = ir.getBoundingClientRect();
+    const c = sc.getBoundingClientRect();
+    return {
+      solapan: !(a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left || b.right <= a.left),
+      abajoDerecha: a.left >= c.left && b.right <= c.right && b.bottom <= c.bottom && b.top > c.top + c.height * 0.5,
+    };
+  });
+  ok("390: «Hay mensajes nuevos» e «Ir a lo último» no se montan y van abajo a la derecha", botones390 && !botones390.solapan && botones390.abajoDerecha, JSON.stringify(botones390));
+  await capturar(page, "hilo-390-aviso-nuevos.png");
   await ctx.close();
 }
 

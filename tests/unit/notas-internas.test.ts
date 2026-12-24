@@ -32,6 +32,21 @@ describe("intercalar notas entre mensajes", () => {
     expect(r.alFinal.map((x) => x.id)).toEqual(["a", "b"]);
   });
 
+  it("113: intercala por la hora del servidor, no por la de WhatsApp", () => {
+    // WhatsApp dice 11:30, pero el servidor lo recibió a las 10:05.
+    const mensajes = [
+      { createdAt: "2026-10-23T10:05:00.000Z", serverCreatedAt: "2026-10-23T10:05:00.000Z" },
+      { createdAt: "2026-10-23T11:30:00.000Z", serverCreatedAt: "2026-10-23T10:10:00.000Z" },
+    ];
+    const notas = [
+      { id: "entre", createdAt: "2026-10-23T10:07:00.000Z" },
+      { id: "despues", createdAt: "2026-10-23T10:12:00.000Z" },
+    ];
+    const r = intercalarNotas(mensajes, notas);
+    expect(r.antes.map((l) => l.map((x) => x.id))).toEqual([[], ["entre"]]);
+    expect(r.alFinal.map((x) => x.id)).toEqual(["despues"]);
+  });
+
   it("113: con historia arriba sin cargar, lo anterior al primer mensaje no se amontona arriba", () => {
     const mensajes = [m("10"), m("20")];
     const notas = [n("vieja", "05"), n("a-tiempo", "10"), n("final", "30")];

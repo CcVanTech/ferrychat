@@ -4,6 +4,7 @@ import {
   actualizarMensaje,
   cargarAntes,
   cargarDespues,
+  desdeCatchUp,
   esAlPresente,
   ESTADO_HILO_VACIO,
   fusionarEnVivo,
@@ -31,6 +32,7 @@ function msg(
   const createdAt = `2026-10-23T10:${String(minuto).padStart(2, "0")}:00.000Z`;
   return {
     id,
+    serverCreatedAt: createdAt,
     conversationId: "cv_1",
     direction: "in",
     type: "text",
@@ -229,15 +231,65 @@ describe("mensajes en vivo", () => {
     expect(estado.nuevos).toBe(2);
   });
 
-  it("un mensaje anterior a la ventana con historia arriba no se cuela", () => {
+  it("un mensaje con hora de WhatsApp antigua va al final, donde lo pone el servidor", () => {
     const estado = hiloInicial(
-      pagina([msg("m4", 4)], {
+      pagina([msg("m4", 4), msg("m5", 5)], {
         hayAnteriores: true,
         cursorAnterior: "cur_4",
       })
     );
-    const r = fusionarEnVivo(estado, [msg("m1", 1)]);
-    expect(mensajesDelHilo(r).map((m) => m.id)).toEqual(["m4"]);
+    const tarde = msg("m6", 1, {
+      createdAt: "2026-10-23T09:00:00.000Z",
+      serverCreatedAt: "2026-10-23T10:06:00.000Z",
+    });
+    const r = fusionarEnVivo(estado, [tarde]);
+    expect(mensajesDelHilo(r).map((m) => m.id)).toEqual(["m4", "m5", "m6"]);
+    expect(mensajesDelHilo(r)[2]!.createdAt).toBe("2026-10-23T09:00:00.000Z");
+  });
+
+  it("las páginas respetan el orden del servidor aunque la hora de WhatsApp no lo sea", () => {
+    const desordenado = pagina([msg("m2", 9), msg("m3", 2), msg("m4", 7)], {
+      hayAnteriores: true,
+      cursorAnterior: "cur_2",
+    });
+    const r = hiloInicial(desordenado);
+    expect(mensajesDelHilo(r).map((m) => m.id)).toEqual(["m2", "m3", "m4"]);
+    const antes = pagina([msg("m1", 8)], {
+      hayPosteriores: true,
+      cursorSiguiente: "cur_2",
+    });
+    expect(mensajesDelHilo(cargarAntes(r, antes, "cur_2")).map((m) => m.id)).toEqual([
+      "m1",
+      "m2",
+      "m3",
+      "m4",
+    ]);
+    const despues = pagina([msg("m5", 1)], {
+      hayPosteriores: false,
+      cursorSiguiente: null,
+    });
+    const conDespues = {
+      ...r,
+      tramos: r.tramos.map((t) => ({
+        ...t,
+        hayPosteriores: true,
+        cursorSiguiente: "cur_4",
+      })),
+    };
+    expect(
+      mensajesDelHilo(cargarDespues(conDespues, despues, "cur_4")).map((m) => m.id)
+    ).toEqual(["m2", "m3", "m4", "m5"]);
+  });
+
+  it("el since del catch-up sale de la hora del servidor, no de la de WhatsApp", () => {
+    const m = msg("m1", 10, {
+      createdAt: "2026-10-20T08:00:00.000Z",
+      serverCreatedAt: "2026-10-23T10:10:00.000Z",
+    });
+    expect(desdeCatchUp(m)).toBe("2026-10-23T10:09:59.999Z");
+    expect(desdeCatchUp({ createdAt: "2026-10-23T10:10:00.000Z" })).toBe(
+      "2026-10-23T10:09:59.999Z"
+    );
   });
 });
 
