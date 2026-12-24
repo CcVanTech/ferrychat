@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { filtrosActivos } from "@/components/orders/barra-pedidos";
 import { etiquetaDeFiltros } from "@/components/lista/boton-filtros";
 import { formaDeConteo } from "@/components/ui/insignia-conteo";
+import { ChipsDeEnvio, type Envio } from "@/components/orders/envio-partes";
 import { vistaPorDefecto, vistaPermitida } from "@/lib/pedidos-vista";
 import { ETIQUETA_DE_ENVIO } from "@/lib/envios";
 import { ETIQUETA_COBRO } from "@/lib/cobro";
@@ -50,8 +53,37 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
     for (const f of [tab, partes, fuente("src/components/orders/chip-con-icono.tsx")]) expect(f).not.toMatch(/<(span|li|div|button|a|td)\b[^>]*\stitle=/);
   });
 
-  it("la rejilla de tarjetas es auto-fill de 320 px con 1fr para que todas midan igual", () => {
-    expect(fuente("src/app/globals.css")).toContain("repeat(auto-fill, minmax(min(100%, 320px), 1fr))");
+  it("la rejilla usa 310 px fijos sin estirarse, gap de 12 px, dos columnas desde 632 px y una en móvil", () => {
+    const css = fuente("src/app/globals.css");
+    expect(css).toContain("grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 310px));");
+    expect(css).toContain("align-items: start;");
+    expect(css).toContain("justify-content: start;");
+    expect(css).toContain("gap: 12px;");
+    // 2 × 310 + 12 = 632: hasta 631 px de contenedor, una sola columna.
+    expect(css).toContain("@container envios-lista (max-width: 631px) {");
+    expect(css).toContain(".envios-grupo { grid-template-columns: minmax(0, 1fr); }");
+    expect(css).not.toContain("repeat(auto-fill, minmax(min(100%, 320px), 1fr))");
+  });
+
+  it("soloLogistica oculta el chip de cobro en tarjetas y tabla; conserva pedido, envío y cobro autorizado", () => {
+    const envio: Envio = {
+      id: "ord_cobro", contactName: "Cliente ficticio", status: "confirmado",
+      deliveryAddress: "Calle 1", deliveryDate: null, shipDate: null,
+      shipmentState: "pendiente", currency: "MXN", totalMinor: 2500,
+      cobro: { pagadoMinor: 0, saldoMinor: 2500, estado: "pendiente" },
+    };
+    const oculto = renderToStaticMarkup(createElement(ChipsDeEnvio, { envio, soloLogistica: true }));
+    expect(oculto).toContain("Confirmado");
+    expect(oculto).toContain("Por enviar");
+    expect(oculto).not.toContain("Por cobrar");
+    expect(oculto).not.toContain("Cobro:");
+    const autorizado = renderToStaticMarkup(createElement(ChipsDeEnvio, { envio }));
+    expect(autorizado).toContain("Confirmado");
+    expect(autorizado).toContain("Por enviar");
+    expect(autorizado).toContain("Por cobrar");
+    expect(autorizado).toContain("Cobro:");
+    // Tarjeta y tabla pasan el modo logística al mismo componente de chips.
+    expect(tab.match(/<ChipsDeEnvio envio=\{e\} soloLogistica=\{soloLogistica\} \/>/g)).toHaveLength(2);
   });
 
   it("el ítem del menú tiene radio de 8 px (no la píldora de rounded-lg) y el menú deja 4 px de margen", () => {
