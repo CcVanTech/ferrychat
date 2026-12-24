@@ -244,6 +244,12 @@ export async function confirmOrder(input: {
           ok: false, reason: "promo_invalida",
           promo: preview ?? previewInvalida(codigoAplicado, "sin_beneficio"),
         });
+      } else if (input.promoToken) {
+        // Tenía una cotización con beneficio y el cupo/límite cambió: exigir revisión, no vender sin descuento.
+        throw new OrderAbort({
+          ok: false, reason: "promo_requiere_revision",
+          promo: preview ?? previewInvalida("PROMO", "agotado"),
+        });
       } else {
         sumarSinPromo();
       }

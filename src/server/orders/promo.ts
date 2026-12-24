@@ -478,13 +478,38 @@ export async function aplicarCodigoEnBorrador(input: {
     if (!codigoPromoValido(code)) return { ok: false, reason: "promo_invalida", motivo: "no_existe", message: MENSAJE_RECHAZO_PROMO.no_existe };
     // El árbol de familias se lee bajo el mismo bloqueo que sus mutaciones: vista coherente.
     await bloquearFamilias(tx, organizationId);
+    const ahora = input.ahora ?? new Date();
+    if (await usaPolitica117(tx, organizationId, code)) {
+      const ctx = await evaluarPoliticaDelPedido(
+        tx, organizationId, { ...order, promoCode: code }, ahora, true,
+      );
+      if (!ctx.coupon) {
+        return { ok: false, reason: "promo_invalida", motivo: "no_existe", message: MENSAJE_RECHAZO_PROMO.no_existe };
+      }
+      const res = ctx.resultado;
+      if (res.estado === "requiere_revision") {
+        return { ok: false, reason: "promo_invalida", motivo: "sin_beneficio", message: MENSAJE_RECHAZO_PROMO.sin_beneficio };
+      }
+      const descarte = res.descartes.find((d) => d.promoId === ctx.coupon!.id);
+      const blandos = new Set(["no_mejora", "empate_automatica", "superada_por_otra", "superada_por_global"]);
+      if (descarte && !blandos.has(descarte.motivo)) {
+        const motivo = motivoADescarte094(descarte.motivo);
+        return { ok: false, reason: "promo_invalida", motivo, message: MENSAJE_RECHAZO_PROMO[motivo] };
+      }
+      if (res.estado === "aplicada" && res.ahorroTotalMinor <= 0) {
+        const motivo = descarte ? motivoADescarte094(descarte.motivo) : "sin_beneficio";
+        return { ok: false, reason: "promo_invalida", motivo, message: MENSAJE_RECHAZO_PROMO[motivo] };
+      }
+      await tx.update(customerOrder).set({ promoCode: ctx.coupon.code, updatedAt: new Date() })
+        .where(scoped(customerOrder.organizationId, organizationId, eq(customerOrder.id, orderId)));
+      return { ok: true, code: ctx.coupon.code };
+    }
     const promo = await promoParaCotizarPorCodigo(tx, organizationId, code);
     if (!promo) return { ok: false, reason: "promo_invalida", motivo: "no_existe", message: MENSAJE_RECHAZO_PROMO.no_existe };
     const [lineas, familias] = await Promise.all([
       lineasDePedidoParaPromo(tx, organizationId, order.id),
       familiasDeLaOrganizacion(tx, organizationId),
     ]);
-    const ahora = input.ahora ?? new Date();
     const cotizacion = cotizarPromo({ promo, lineas, currency: order.currency, ahora, familias });
     if (!cotizacion.ok) return { ok: false, reason: "promo_invalida", motivo: cotizacion.motivo, message: cotizacion.mensaje };
     await tx.update(customerOrder).set({ promoCode: promo.code, updatedAt: new Date() })

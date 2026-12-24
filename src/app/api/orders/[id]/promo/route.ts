@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { permite } from "@/server/permisos/politica";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
 import { veCostos } from "@/server/permisos/datos";
@@ -15,6 +16,9 @@ const cuerpoSchema = z.strictObject({
 
 export const PUT = withAuth(async (session, request: Request, contexto: Contexto) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  if (!permite(session, "promociones.aplicar", true)) {
+    return apiError(403, "forbidden", "No tienes permiso para aplicar promociones");
+  }
   const parsed = await parseBody(request, cuerpoSchema);
   if (!parsed.ok) return parsed.response;
   const { id } = await contexto.params;

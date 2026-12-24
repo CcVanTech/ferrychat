@@ -1,5 +1,6 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { editarPromo, eliminarPromo } from "@/server/promos";
 import { editarPromoSchema, idPromoSchema } from "@/server/promos-http";
@@ -9,8 +10,8 @@ export const dynamic = "force-dynamic";
 
 export const PATCH = withAuth(async (session, request: Request, contexto: Contexto) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!session.efectivos && !canConfigure(session.role)) {
-    return apiError(403, "forbidden", "Solo el dueño o un administrador puede administrar códigos de descuento");
+  if (!permite(session, "promociones.gestionar", canConfigure(session.role))) {
+    return apiError(403, "forbidden", "No tienes permiso para administrar promociones");
   }
   const id = idPromoSchema.safeParse((await contexto.params).id);
   if (!id.success) return apiError(404, "not_found", "El código no existe en este negocio");
@@ -23,8 +24,8 @@ export const PATCH = withAuth(async (session, request: Request, contexto: Contex
 
 export const DELETE = withAuth(async (session, _request: Request, contexto: Contexto) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!session.efectivos && !canConfigure(session.role)) {
-    return apiError(403, "forbidden", "Solo el dueño o un administrador puede administrar códigos de descuento");
+  if (!permite(session, "promociones.gestionar", canConfigure(session.role))) {
+    return apiError(403, "forbidden", "No tienes permiso para administrar promociones");
   }
   const id = idPromoSchema.safeParse((await contexto.params).id);
   if (!id.success) return apiError(404, "not_found", "El código no existe en este negocio");
