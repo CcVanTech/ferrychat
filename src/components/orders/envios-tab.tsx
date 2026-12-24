@@ -11,13 +11,14 @@ import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { AnuncioDeSeleccion, BarraDeLote, CasillaMaestra, alEscape } from "@/components/lista/barra-de-lote";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InsigniaConteo } from "@/components/ui/insignia-conteo";
 import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
 import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { cn } from "@/lib/utils";
 import { estadoMaestra, alPulsarMaestra, type EstadoMaestra } from "@/lib/seleccion-listado";
 import { formatMoneyCents } from "@/lib/money";
 import {
-  agruparPorDia, almacenDeSesion, badgeDeImpresion, consumirSeleccionEnvios, diaDeDespacho,
+  agruparPorDia, almacenDeSesion, consumirSeleccionEnvios, diaDeDespacho,
   etiquetaDeImpresion, fechaCortaDeDespacho, guardarSeleccionEnvios, tituloDeDia, type EstadoDeEnvio,
 } from "@/lib/envios";
 import {
@@ -124,7 +125,6 @@ export function EnviosTab({ onAbrir, version }: {
   const ahora = new Date();
   const ids = visibles.map((e) => e.id);
   const n = seleccion.size;
-  const badge = badgeDeImpresion(n);
   const hayFiltros = Boolean(texto) || conSaldo;
 
   // Al quedarse sin selección, «Más acciones» se cierra y la barra de lote cede su sitio a la de herramientas. Si el foco
@@ -233,12 +233,8 @@ export function EnviosTab({ onAbrir, version }: {
                   className="h-11 gap-2 rounded-full px-3 text-[14.7px] font-bold">
                   <Printer className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
                   <span className="bll-texto">Imprimir</span>
-                  <span aria-hidden className="grid justify-items-start">
-                    <span data-forma={badge.forma} aria-hidden
-                      className={cn("grid h-[26px] place-items-center rounded-full bg-background text-[13px] font-extrabold leading-none tabular-nums text-brand-ink",
-                        badge.forma === "capsula" ? "min-w-[26px] px-[7px]" : "w-[26px]")}>
-                      {badge.texto}
-                    </span>
+                  <span className="grid justify-items-center">
+                    <InsigniaConteo cantidad={n} />
                   </span>
                 </Button>
                 <Button type="button" size="sm" variant="outline" aria-label="Más acciones"

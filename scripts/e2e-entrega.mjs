@@ -526,7 +526,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
     await sinDesbordeHorizontal(page, `lista ${w}px`);
   }
   // En un contenido estrecho los filtros viven tras «Filtros (n)»: se abre y se mide el selector visible del panel.
-  const abrirFiltros = page.getByRole("button", { name: /^Filtros \(\d+\)$/ });
+  const abrirFiltros = page.getByRole("button", { name: /^Filtros(, \d+ activos)?$/ });
   await abrirFiltros.click();
   const selVisible = page.getByRole("dialog", { name: "Filtros" }).getByLabel("Filtrar por entrega");
   const altoSelector = (await selVisible.boundingBox())?.height ?? 0;
