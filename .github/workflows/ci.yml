@@ -1,7 +1,7 @@
 name: CI
 
-# Los gates del proyecto, corridos por una máquina en cada PR, en dos jobs a la
-# vez: `verify` (tipos, lint, marca y pruebas) y `build`.
+# Los gates del proyecto, corridos por una máquina en cada PR, en un solo job
+# (`verify`): primero los tipos y luego todo lo demás a la vez.
 #
 # Existe sobre todo por los PRs de fuera: quien manda uno no tiene la base de
 # datos ni el `.env` de nadie, así que hoy la única forma de saber si su cambio
@@ -44,10 +44,17 @@ jobs:
       - name: install
         run: pnpm install --frozen-lockfile
 
+      # Va solo y antes: `next build` escribe en `.next`, que `tsc` también lee.
+      - name: typecheck
+        run: pnpm typecheck
+
       # Todo a la vez y esperando a todos: una sola corrida entrega la lista
       # completa de fallos. Las pruebas corren en las dos configuraciones de
       # los módulos opcionales: apagados (`default`) y encendidos (`completo`).
-      - name: typecheck · lint · rebrand · test
+      # El build va con los módulos encendidos: la configuración por defecto ya la
+      # construye `docker build`. Sin lint, que corre aparte.
+      - name: lint · rebrand · test · build
+        if: ${{ !cancelled() }}
         run: |
           declare -A pids
           lanzar() {
@@ -55,14 +62,14 @@ jobs:
             "$@" > "$RUNNER_TEMP/$nombre.log" 2>&1 &
             pids[$nombre]=$!
           }
-          lanzar typecheck pnpm typecheck
           lanzar lint pnpm lint
           lanzar rebrand pnpm rebrand:check
           lanzar test-default pnpm test
           lanzar test-completo env CHANNELS=whatsapp,instagram,messenger,tiktok AGENDA=on pnpm test
+          lanzar build env CHANNELS=whatsapp,instagram,messenger,tiktok AGENDA=on pnpm build --no-lint
 
           fallos=()
-          for nombre in typecheck lint rebrand test-default test-completo; do
+          for nombre in lint rebrand test-default test-completo build; do
             if wait "${pids[$nombre]}"; then estado=ok; else estado=FALLÓ; fallos+=("$nombre"); fi
             echo "::group::$nombre · $estado"
             cat "$RUNNER_TEMP/$nombre.log"
@@ -72,23 +79,3 @@ jobs:
             echo "::error::Fallaron: ${fallos[*]}"
             exit 1
           fi
-
-  # Solo con los módulos encendidos: la configuración por defecto ya la
-  # construye `docker build` (el Dockerfile ejecuta `pnpm build`). Next rechaza
-  # exports que no son handlers en un `route.ts`, y eso solo aparece aquí.
-  build:
-    runs-on: ubuntu-latest
-    env:
-      CHANNELS: whatsapp,instagram,messenger,tiktok
-      AGENDA: "on"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - name: install
-        run: pnpm install --frozen-lockfile
-      - name: build
-        run: pnpm build
