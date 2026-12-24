@@ -24,7 +24,7 @@ export function FiltrosPipeline({
   onCambio: (f: FiltrosPipeline) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div className="flex flex-col items-start gap-3">
       <div
         role="group"
         aria-label="Filtrar por prioridad"
@@ -82,11 +82,12 @@ export function FiltrosPipeline({
         <button
           type="button"
           onClick={() => onCambio(FILTROS_VACIOS)}
-          className="h-9 rounded-full px-3 text-[13px] font-semibold text-brand-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-8 rounded-full px-2 text-[12.5px] font-semibold text-brand-ink underline underline-offset-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Limpiar filtros
         </button>
       )}
+      <span className="sr-only">Filtros activos</span>
     </div>
   );
 }

@@ -24,6 +24,7 @@ export const EVENTO_A_MANEJADOR = {
   "conversation.deleted": "onConversationDeleted",
   "lab.run": "onLabRun",
   "booking.updated": "onBookingUpdated",
+  "pipeline.updated": "onPipelineUpdated",
 } as const;
 
 const ABIERTA = 1;

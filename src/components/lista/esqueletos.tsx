@@ -324,33 +324,42 @@ export function EsqueletoContactosLista({
 /** Columnas de Pipeline: franja, cabecera, tarjetas y pie con el total. */
 export function EsqueletoPipeline({ texto, columnas = 4, tarjetas = 3 }: { texto: string; columnas?: number; tarjetas?: number }) {
   return (
-    <SkeletonRegion texto={texto} className="flex h-full gap-3">
-      {Array.from({ length: columnas }, (_, c) => (
-        <div key={c} className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-subtle">
-          <Skeleton className="h-1 w-full rounded-none" />
-          <div className="flex items-center justify-between px-3 py-2.5">
-            <Skeleton className="h-3.5 w-24" />
-            <Skeleton className="h-[22px] w-7 rounded-full" />
-          </div>
-          <div className="flex flex-1 flex-col gap-2 overflow-hidden p-2">
-            {Array.from({ length: tarjetas }, (_, i) => (
-              <div key={i} className="flex flex-col gap-2 rounded-md border border-border-strong bg-card p-3 shadow-sm">
-                <div className="flex items-center gap-2.5">
-                  <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <Skeleton className="h-3.5 w-28 max-w-[80%]" />
-                    <Skeleton className="h-2.5 w-20" />
+    <SkeletonRegion texto={texto} className="flex h-full min-h-0 flex-col gap-3 p-3 sm:p-4">
+      <Skeleton className="h-[38px] w-full rounded-md" />
+      <div className="flex flex-wrap items-center gap-2">
+        <Skeleton className="h-9 w-24 rounded-full" />
+        <Skeleton className="h-9 w-44 rounded-full" />
+        <Skeleton className="ml-auto h-4 w-20" />
+      </div>
+      <div className="flex min-h-0 flex-1 gap-3">
+        {Array.from({ length: columnas }, (_, c) => (
+          <div key={c} className="flex min-h-0 min-w-[240px] flex-1 basis-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-subtle">
+            <Skeleton className="h-1 w-full rounded-none" />
+            <div className="flex items-center justify-between px-3 py-2.5">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-[22px] w-7 rounded-full" />
+            </div>
+            <div className="flex flex-1 flex-col gap-2 overflow-hidden p-2">
+              {Array.from({ length: tarjetas }, (_, i) => (
+                <div key={i} className="flex h-[84px] flex-col justify-between rounded-md border border-border-strong bg-card p-2.5 shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-7 w-7 shrink-0 rounded-full" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <Skeleton className="h-3.5 w-28 max-w-[80%]" />
+                      <Skeleton className="h-2.5 w-24" />
+                    </div>
+                    <Skeleton className="h-6 w-6 shrink-0 rounded" />
                   </div>
+                  <Skeleton className="ml-auto h-3.5 w-16" />
                 </div>
-                <Skeleton className="ml-auto h-3.5 w-16" />
-              </div>
-            ))}
+              ))}
+            </div>
+            <div className="border-t px-3 py-2">
+              <Skeleton className="h-3 w-28" />
+            </div>
           </div>
-          <div className="border-t px-3 py-2">
-            <Skeleton className="h-3 w-28" />
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </SkeletonRegion>
   );
 }

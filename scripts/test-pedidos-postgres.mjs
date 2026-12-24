@@ -52,6 +52,7 @@ const SUITES = {
   entrega: "Entrega y direcciones (087): una sola principal, aislamiento, copia de texto en el pedido y fecha",
   "contactos-directorio": "Directorio de contactos (091): ciudad, origen, pedidos, aislamiento, sin teléfono y sin N+1",
   "contactos-paginas": "Contactos paginados (118): 450 contactos, orden con empates, archivados, saldo igual a Pedidos, dos organizaciones, permisos y modo antiguo",
+  "pipeline-partes": "Pipeline por partes (120): 1.200 tratos, cuatro órdenes, cursor con microsegundos, resumen, filtros, dos organizaciones, dos monedas y modo antiguo",
   panel: "Panel: rutas de pedidos y del hilo sobre Postgres; idempotencia del seed",
   cobro: "Cobro: abonos, idempotencia, saldos, permisos y concurrencia",
   envios: "Envíos y etiquetas (092): estado de envío independiente, todo o nada, aislamiento y ajustes de Empresa/Impresión",
@@ -1795,6 +1796,7 @@ const ejecutar = {
   costos: () => suiteVitest(["tests/postgres/costos.test.ts"], "costos"),
   webhooks: () => suiteVitest(["tests/postgres/webhooks.test.ts"], "webhooks"),
   "contactos-paginas": () => suiteVitest(["tests/postgres/contactos-paginas.test.ts"], "contactos-paginas"),
+  "pipeline-partes": () => suiteVitest(["tests/postgres/pipeline-partes.test.ts"], "pipeline-partes"),
 };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 

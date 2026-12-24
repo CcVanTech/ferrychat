@@ -5,6 +5,7 @@ import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SkeletonDato } from "@/components/ui/skeleton";
 import { Select } from "@/components/ui/select";
+import { Tooltip } from "@/components/ui/tooltip";
 
 /**
  * 080 — Barra de búsqueda de los listados (Pedidos, Inventario).
@@ -174,14 +175,19 @@ export function BarraListado({
           className="h-full min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 text-[13.5px] text-foreground placeholder:text-text-3 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {texto && (
-          <button
-            type="button"
-            aria-label="Limpiar búsqueda"
-            onClick={() => { limpiar(); inputRef.current?.focus(); }}
-            className="mr-1 grid h-[30px] w-[30px] shrink-0 place-items-center rounded-md text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </button>
+          <Tooltip texto="Limpiar búsqueda">
+            {(descrito) => (
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                aria-describedby={descrito}
+                onClick={() => { limpiar(); inputRef.current?.focus(); }}
+                className="mr-1 grid h-[30px] w-[30px] shrink-0 place-items-center rounded-md text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )}
+          </Tooltip>
         )}
       </div>
       {contenedor && botonFiltros}

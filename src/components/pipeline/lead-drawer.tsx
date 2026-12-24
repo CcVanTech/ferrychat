@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MessageSquareText, Package, X } from "lucide-react";
+import { MessageSquareText, Package } from "lucide-react";
 import type {
   AnuncioDto,
   FichaDto,
@@ -16,6 +16,7 @@ import { AnuncioOrigen } from "@/components/anuncio-origen";
 import { ContactAvatar } from "@/components/avatar";
 import { FichaPanel } from "@/components/ficha-panel";
 import { Button } from "@/components/ui/button";
+import { CajonDetalle } from "@/components/lista/cajon-detalle";
 import { Input } from "@/components/ui/input";
 import { PriorityPicker } from "./priority-picker";
 import type { BoardLead } from "./pipeline-client";
@@ -36,6 +37,7 @@ export function LeadDrawer({
   onMoveStage,
   onAmount,
   onPriority,
+  retorno,
 }: {
   lead: BoardLead;
   stages: StageDto[];
@@ -46,7 +48,10 @@ export function LeadDrawer({
   onMoveStage: (stageId: string) => void;
   onAmount: (cents: number | null) => void;
   onPriority: (value: PriorityValue | null) => void;
+  /** Elemento al que vuelve el foco al cerrar. */
+  retorno?: React.RefObject<HTMLElement | null>;
 }) {
+  const retornoPropio = useRef<HTMLElement | null>(null);
   const [ficha, setFicha] = useState<FichaDto>({});
   // 018: de qué anuncio llegó; null si escribió por su cuenta.
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
@@ -90,16 +95,6 @@ export function LeadDrawer({
 
   useEffect(() => { void cargarPedidos(); }, [cargarPedidos]);
 
-  // Escape cierra: un cajón que solo se cierra con el ratón estorba a quien
-  // revisa el tablero con el teclado.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   async function guardarFicha(patch: Record<string, FichaValue | null>) {
     setFicha((prev) => {
       const next = { ...prev };
@@ -121,35 +116,15 @@ export function LeadDrawer({
   const montoInvalido = monto.trim().length > 0 && montoParseado === null;
 
   return (
-    <>
-      {/* Velo: cerrar tocando fuera es lo que uno intenta primero. */}
-      <button
-        aria-label="Cerrar el trato"
-        tabIndex={-1}
-        onClick={onClose}
-        className="fixed inset-0 z-40 bg-overlay"
-      />
-
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Trato de ${lead.contact.name}`}
-        className="fixed inset-y-0 right-0 z-50 flex w-[min(360px,92vw)] flex-col border-l bg-popover shadow-pop"
-      >
-        <header className="flex items-center justify-between border-b px-4 py-3">
-          <h3 className="kicker text-text-2">
-            Trato
-          </h3>
-          <button
-            onClick={onClose}
-            aria-label="Cerrar el panel del trato"
-            className="rounded p-1 text-text-3 hover:bg-accent hover:text-foreground"
-          >
-            <X className="h-4 w-4" strokeWidth={1.7} />
-          </button>
-        </header>
-
-        <div className="flex-1 overflow-y-auto">
+    <CajonDetalle
+      abierto
+      kicker="Trato"
+      titulo={lead.contact.name}
+      onCerrar={onClose}
+      retorno={retorno ?? retornoPropio}
+      sinRellenoVertical
+    >
+      <div>
           {/* Quién */}
           <section className="border-b p-4">
             <div className="flex items-center gap-3">
@@ -318,8 +293,7 @@ export function LeadDrawer({
 
           {/* Qué se sabe */}
           <FichaPanel ficha={ficha} onSave={guardarFicha} />
-        </div>
-      </aside>
-    </>
+      </div>
+    </CajonDetalle>
   );
 }

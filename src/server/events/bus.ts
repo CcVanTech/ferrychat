@@ -54,6 +54,16 @@ export type SseEvent =
     }
   | { type: "note.deleted"; data: { conversationId: string; noteId: string } }
   /** 015 — algo cambió en la agenda: la pantalla de Citas se refresca sola. */
+  /** 120 — El tablero de Pipeline cambió (creado, movido, editado o retirado). Solo ids. */
+  | {
+      type: "pipeline.updated";
+      data: {
+        leadId: string;
+        stageId: string | null;
+        contactId: string;
+        motivo: "creado" | "movido" | "editado" | "retirado";
+      };
+    }
   | { type: "booking.updated"; data: { bookingId: string } }
   | {
       type: "lab.run";

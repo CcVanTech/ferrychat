@@ -53,6 +53,13 @@ export type EventHandlers = {
   }) => void;
   /** 015 — Algo cambió en la agenda (también cuando agenda la IA). */
   onBookingUpdated?: (data: { bookingId: string }) => void;
+  /** 120 — Cambió un trato del Pipeline (creado, movido, editado o retirado). */
+  onPipelineUpdated?: (data: {
+    leadId: string;
+    stageId: string | null;
+    contactId: string;
+    motivo: "creado" | "movido" | "editado" | "retirado";
+  }) => void;
   /** Se llama tras RECONECTAR (no en la conexión inicial): catch-up con refetch. */
   onReconnect?: () => void;
 };

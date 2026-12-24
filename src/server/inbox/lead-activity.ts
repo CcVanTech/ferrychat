@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { recordLeadCreated } from "@/server/leads/stage-history";
+import { publish } from "@/server/events/bus";
 import type { StageChangeSource } from "@/lib/types";
 
 /**
@@ -17,7 +18,7 @@ export async function onLeadActivity(
   const db = getDb();
 
   const existing = await db
-    .select({ id: schema.lead.id })
+    .select({ id: schema.lead.id, stageId: schema.lead.stageId })
     .from(schema.lead)
     .where(eq(schema.lead.contactId, contactId))
     .limit(1);
@@ -27,6 +28,15 @@ export async function onLeadActivity(
       .update(schema.lead)
       .set({ lastActivityAt: at, updatedAt: new Date() })
       .where(eq(schema.lead.id, existing[0].id));
+    publish(organizationId, {
+      type: "pipeline.updated",
+      data: {
+        leadId: existing[0].id,
+        stageId: existing[0].stageId,
+        contactId,
+        motivo: "editado",
+      },
+    });
     return;
   }
 
@@ -124,6 +134,18 @@ export async function createLeadForContact(input: {
     occurredAt: input.at,
     actorUserId: input.actorUserId ?? null,
     source: input.source ?? "sistema",
+  });
+
+  // 120 — Aviso mínimo (ids) para que el tablero se actualice en vivo sin
+  // depender de que el trato tenga conversación.
+  publish(input.organizationId, {
+    type: "pipeline.updated",
+    data: {
+      leadId: creado.id,
+      stageId: creado.stageId,
+      contactId: input.contactId,
+      motivo: "creado",
+    },
   });
 
   return creado;
