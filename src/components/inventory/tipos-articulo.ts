@@ -19,4 +19,9 @@ export type Articulo = {
   imageBg?: string | null;
   /** 094 — códigos activos/vigentes con cupo que cubren el artículo (informativo; no aplica nada). */
   promoCodes?: string[];
+  /** 117 — estado de autorización de precio; solo llega a quien puede autorizar. */
+  priceAuthorization?: {
+    requerida: boolean; vigente: boolean; referencia: string | null;
+    motivo?: string | null; autorizadaEn?: string | null;
+  };
 };

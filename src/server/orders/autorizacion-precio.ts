@@ -1,8 +1,9 @@
-import { eq, isNull, sql } from "drizzle-orm";
+import { eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { registrarAuditoria } from "@/server/permisos/auditoria";
+import { tokenDeHuella } from "@/server/orders/promo";
 
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Lector = ReturnType<typeof getDb> | Transaccion;
@@ -19,9 +20,77 @@ const auth = schema.priceCostAuthorization;
  * cotización observada; el reintento con las mismas condiciones es idempotente.
  * No devuelve ni registra costos en la respuesta ni en la auditoría.
  */
+/** Referencia opaca de servidor: ata la autorización a organización, artículo y precio/costo vigentes. */
+export function referenciaAutorizacionPrecio(input: {
+  organizationId: string; itemId: string; priceMinor: number; costMinor: number;
+}): string {
+  return tokenDeHuella(JSON.stringify(["precio_autorizacion", 1, input.organizationId, input.itemId, input.priceMinor, input.costMinor]));
+}
+
+export function referenciaAutorizacionValida(esperada: string, recibida: string): boolean {
+  if (esperada.length !== recibida.length) return false;
+  let diff = 0;
+  for (let i = 0; i < esperada.length; i++) diff |= esperada.charCodeAt(i) ^ recibida.charCodeAt(i);
+  return diff === 0;
+}
+
+export type EstadoAutorizacionPrecio = {
+  requerida: boolean;
+  vigente: boolean;
+  referencia: string | null;
+  motivo?: string | null;
+  autorizadaEn?: string | null;
+};
+
+/**
+ * Estado de autorización de precio por artículo para la pantalla de Inventario.
+ * `referencia` solo se emite cuando el artículo se vende bajo costo y es la
+ * prueba opaca ligada a las condiciones actuales; no contiene importes.
+ */
+export async function estadosAutorizacionPrecio(
+  db: Lector, organizationId: string,
+  items: ReadonlyArray<{ id: string; priceMinor: number; costMinor: number | null }>,
+): Promise<Map<string, EstadoAutorizacionPrecio>> {
+  const mapa = new Map<string, EstadoAutorizacionPrecio>();
+  const conPerdida: Array<{ id: string; referencia: string }> = [];
+  for (const it of items) {
+    const requerida = it.costMinor !== null && it.priceMinor < it.costMinor;
+    if (!requerida) {
+      mapa.set(it.id, { requerida: false, vigente: false, referencia: null });
+      continue;
+    }
+    const referencia = referenciaAutorizacionPrecio({
+      organizationId, itemId: it.id, priceMinor: it.priceMinor, costMinor: it.costMinor as number,
+    });
+    conPerdida.push({ id: it.id, referencia });
+    mapa.set(it.id, { requerida: true, vigente: false, referencia });
+  }
+  if (conPerdida.length === 0) return mapa;
+  const activas = await db.select({
+    inventoryItemId: auth.inventoryItemId, priceMinor: auth.priceMinor, costMinor: auth.costMinor,
+    reason: auth.reason, createdAt: auth.createdAt,
+  }).from(auth).where(scoped(
+    auth.organizationId, organizationId,
+    inArray(auth.inventoryItemId, conPerdida.map((c) => c.id)), isNull(auth.revokedAt),
+  ));
+  const porItem = new Map(activas.map((a) => [a.inventoryItemId, a]));
+  for (const it of items) {
+    const estado = mapa.get(it.id);
+    const fila = porItem.get(it.id);
+    if (!estado?.requerida || !fila) continue;
+    if (fila.priceMinor === it.priceMinor && fila.costMinor === it.costMinor) {
+      mapa.set(it.id, {
+        ...estado, vigente: true, motivo: fila.reason,
+        autorizadaEn: fila.createdAt.toISOString(),
+      });
+    }
+  }
+  return mapa;
+}
+
 export async function autorizarPrecioBajoCosto(input: {
   organizationId: string; itemId: string; actorUserId: string;
-  reason: string; priceMinor: number; costMinor: number;
+  reason: string; reference: string;
 }): Promise<ResultadoAutorizarPrecio> {
   const reason = input.reason.trim();
   if (!reason || reason.length > 200) return { ok: false, reason: "motivo_invalido" };
@@ -33,10 +102,15 @@ export async function autorizarPrecioBajoCosto(input: {
       schema.inventoryItem.organizationId, input.organizationId, eq(schema.inventoryItem.id, input.itemId),
     )).limit(1).for("update");
     if (!item) return { ok: false, reason: "not_found" };
-    if (item.priceMinor !== input.priceMinor || item.costMinor === null || item.costMinor !== input.costMinor) {
+    if (item.costMinor === null) return { ok: false, reason: "sin_perdida" };
+    const esperada = referenciaAutorizacionPrecio({
+      organizationId: input.organizationId, itemId: item.id,
+      priceMinor: item.priceMinor, costMinor: item.costMinor,
+    });
+    if (!referenciaAutorizacionValida(esperada, input.reference)) {
       return { ok: false, reason: "condiciones_cambiaron" };
     }
-    if (item.costMinor === null || item.priceMinor >= item.costMinor) return { ok: false, reason: "sin_perdida" };
+    if (item.priceMinor >= item.costMinor) return { ok: false, reason: "sin_perdida" };
 
     const [vigente] = await tx.select().from(auth).where(scoped(
       auth.organizationId, input.organizationId, eq(auth.inventoryItemId, item.id), isNull(auth.revokedAt),

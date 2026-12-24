@@ -2,19 +2,29 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
-import { autorizarPrecioBajoCosto, tieneAutorizacionPrecioVigente } from "@/server/orders/autorizacion-precio";
+import {
+  autorizarPrecioBajoCosto, estadosAutorizacionPrecio, referenciaAutorizacionPrecio, tieneAutorizacionPrecioVigente,
+} from "@/server/orders/autorizacion-precio";
 import { exportarCatalogoCsv, aplicarImportacion } from "@/server/orders/inventario-csv";
 import { previewDeBorrador } from "@/server/orders/promo";
 import { updateInventoryItem } from "@/server/orders/service";
 import { confirmOrder, createDraftOrder } from "@/server/orders/service";
 import { usarPostgresDePedidos } from "./fixture-pedidos";
 
-const m = vi.hoisted(() => ({ sesion: null as null | { organizationId: string; userId: string; role: string; efectivos: null | { permitidos: string[] } } }));
+const m = vi.hoisted(() => ({ sesion: null as null | {
+  organizationId: string; userId: string; role: string;
+  efectivos: null | {
+    permitidos: string[]; organizationId?: string; userId?: string; miembroId?: string | null;
+    membresiaVigenteId?: string | null; rolBase?: string | null; perfil?: string;
+    modulos?: Record<string, boolean>; credencial?: null; detalle?: unknown[];
+  };
+} }));
 vi.mock("@/lib/auth/session", () => {
   class UnauthorizedError extends Error {}
   return { UnauthorizedError, requireSession: async () => m.sesion, sesionDeCabeceras: async () => m.sesion };
 });
 import { POST as autorizarRuta } from "@/app/api/inventory/[id]/price-authorization/route";
+import { GET as listarInventario } from "@/app/api/inventory/route";
 
 const { db, organizacion, contacto, usuario } = usarPostgresDePedidos();
 let org: string; let contact: string; let actor: string;
@@ -34,13 +44,15 @@ const req = (id: string, body: object) => new Request(`http://localhost/api/inve
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const ref = (itemId: string, price: number, cost: number, orgId = org) =>
+  referenciaAutorizacionPrecio({ organizationId: orgId, itemId, priceMinor: price, costMinor: cost });
 
 describe("117 — autorización de precio normal bajo costo", () => {
   it("autoriza de forma idempotente, audita una vez y la ruta exige permiso efectivo y Zod", async () => {
     const id = await item("P-1", 8000, 9000);
-    const r1 = await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Promo mostrador", priceMinor: 8000, costMinor: 9000 });
+    const r1 = await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Promo mostrador", reference: ref(id, 8000, 9000) });
     expect(r1).toMatchObject({ ok: true, already: false });
-    const r2 = await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Promo mostrador", priceMinor: 8000, costMinor: 9000 });
+    const r2 = await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Promo mostrador", reference: ref(id, 8000, 9000) });
     expect(r2).toMatchObject({ ok: true, already: true, id: (r1 as { id: string }).id });
     const filas = await db().select().from(schema.priceCostAuthorization).where(and(eq(schema.priceCostAuthorization.organizationId, org), eq(schema.priceCostAuthorization.inventoryItemId, id)));
     expect(filas).toHaveLength(1);
@@ -49,19 +61,33 @@ describe("117 — autorización de precio normal bajo costo", () => {
 
     // Ruta: miembro sin permiso 403; propietario legado 201; sin costo en el cuerpo; Zod 422.
     m.sesion = { organizationId: org, userId: actor, role: "member", efectivos: null };
-    expect((await autorizarRuta(req(id, { motivo: "x", priceMinor: 8000, costMinor: 9000 }), params(id))).status).toBe(403);
+    expect((await autorizarRuta(req(id, { motivo: "x", referencia: ref(id, 8000, 9000) }), params(id))).status).toBe(403);
     m.sesion = { organizationId: org, userId: actor, role: "owner", efectivos: null };
-    expect((await autorizarRuta(req(id, { motivo: "", priceMinor: 8000, costMinor: 9000 }), params(id))).status).toBe(422);
-    const ruta = await autorizarRuta(req(id, { motivo: "Reintento ruta", priceMinor: 8000, costMinor: 9000 }), params(id));
+    expect((await autorizarRuta(req(id, { motivo: "", referencia: ref(id, 8000, 9000) }), params(id))).status).toBe(422);
+    const ruta = await autorizarRuta(req(id, { motivo: "Reintento ruta", referencia: ref(id, 8000, 9000) }), params(id));
     expect(ruta.status).toBe(200);
     const cuerpo = await ruta.json();
     expect(JSON.stringify(cuerpo)).not.toMatch(/8000|9000|cost|margen/i);
+    // El cuerpo viejo con costos ni siquiera valida (Zod estricto).
+    const viejo = await autorizarRuta(req(id, { motivo: "Viejo", priceMinor: 8000, costMinor: 9000 }), params(id));
+    expect(viejo.status).toBe(422);
+
+    // Referencia vieja: si cambian precio o costo, 409 y no autoriza con condiciones nuevas.
+    const vieja = ref(id, 8000, 9000);
+    await updateInventoryItem({ organizationId: org, itemId: id, patch: { priceMinor: 7900 }, actorUserId: actor });
+    const trasCambio = await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Vieja", reference: vieja });
+    expect(trasCambio).toMatchObject({ ok: false, reason: "condiciones_cambiaron" });
+    expect(await tieneAutorizacionPrecioVigente(db(), org, id, 7900, 9000)).toBe(false);
+
+    const estados = await estadosAutorizacionPrecio(db(), org, [{ id, priceMinor: 7900, costMinor: 9000 }]);
+    expect(estados.get(id)).toMatchObject({ requerida: true, vigente: false });
+    expect(JSON.stringify(estados.get(id))).not.toMatch(/8000|9000|cost|margen/i);
 
     // Carrera: una sola autorización activa.
     const otro = await item("P-2", 7000, 8000);
     const [a, b] = await Promise.all([
-      autorizarPrecioBajoCosto({ organizationId: org, itemId: otro, actorUserId: actor, reason: "Concurrente A", priceMinor: 7000, costMinor: 8000 }),
-      autorizarPrecioBajoCosto({ organizationId: org, itemId: otro, actorUserId: actor, reason: "Concurrente B", priceMinor: 7000, costMinor: 8000 }),
+      autorizarPrecioBajoCosto({ organizationId: org, itemId: otro, actorUserId: actor, reason: "Concurrente A", reference: ref(otro, 7000, 8000) }),
+      autorizarPrecioBajoCosto({ organizationId: org, itemId: otro, actorUserId: actor, reason: "Concurrente B", reference: ref(otro, 7000, 8000) }),
     ]);
     expect(a.ok && b.ok).toBe(true);
     expect((a as { id: string }).id).toBe((b as { id: string }).id);
@@ -70,7 +96,7 @@ describe("117 — autorización de precio normal bajo costo", () => {
 
   it("invalidar al cambiar precio o costo, no revive al revertir y aísla organizaciones", async () => {
     const id = await item("P-REV", 8000, 9000);
-    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Inicial", priceMinor: 8000, costMinor: 9000 });
+    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Inicial", reference: ref(id, 8000, 9000) });
     expect(await tieneAutorizacionPrecioVigente(db(), org, id, 8000, 9000)).toBe(true);
     await updateInventoryItem({ organizationId: org, itemId: id, patch: { priceMinor: 7500 }, actorUserId: actor });
     expect(await tieneAutorizacionPrecioVigente(db(), org, id, 8000, 9000)).toBe(false);
@@ -84,13 +110,13 @@ describe("117 — autorización de precio normal bajo costo", () => {
     const audit = await db().select().from(schema.authorizationAudit).where(and(eq(schema.authorizationAudit.organizationId, org), eq(schema.authorizationAudit.action, "precio.autorizacion_revocada")));
     expect(audit.length).toBeGreaterThanOrEqual(1);
     // Cambio real de costo también revoca.
-    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Nueva", priceMinor: 8000, costMinor: 9000 });
+    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Nueva", reference: ref(id, 8000, 9000) });
     expect(await tieneAutorizacionPrecioVigente(db(), org, id, 8000, 9000)).toBe(true);
     await updateInventoryItem({ organizationId: org, itemId: id, patch: { costMinor: 9500 }, actorUserId: actor });
     expect(await tieneAutorizacionPrecioVigente(db(), org, id, 8000, 9000)).toBe(false);
     // Otra organización no ve ni autoriza.
     const org2 = await organizacion();
-    expect(await autorizarPrecioBajoCosto({ organizationId: org2, itemId: id, actorUserId: actor, reason: "Ajena", priceMinor: 8000, costMinor: 9500 }))
+    expect(await autorizarPrecioBajoCosto({ organizationId: org2, itemId: id, actorUserId: actor, reason: "Ajena", reference: ref(id, 8000, 9500, org2) }))
       .toMatchObject({ ok: false, reason: "not_found" });
   });
 
@@ -102,7 +128,7 @@ describe("117 — autorización de precio normal bajo costo", () => {
     const [orden] = await db().select().from(schema.customerOrder).where(eq(schema.customerOrder.id, orderId));
     expect(orden?.status).toBe("borrador");
     expect(await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, orderId))).toHaveLength(0);
-    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Autorizado", priceMinor: 8000, costMinor: 9000 });
+    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "Autorizado", reference: ref(id, 8000, 9000) });
     expect(await confirmOrder({ organizationId: org, orderId, actorUserId: actor })).toMatchObject({ ok: true, changed: true });
     expect(await confirmOrder({ organizationId: org, orderId, actorUserId: actor })).toMatchObject({ ok: true, changed: false });
     expect(await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, orderId))).toHaveLength(1);
@@ -138,13 +164,13 @@ describe("117 — autorización de precio normal bajo costo", () => {
     if (!prev || prev.status !== "valida") throw new Error("Preview esperada");
     expect(await confirmOrder({ organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prev.previewToken }))
       .toMatchObject({ ok: false, reason: "precio_requiere_autorizacion" });
-    await autorizarPrecioBajoCosto({ organizationId: org, itemId: b, actorUserId: actor, reason: "B autorizada", priceMinor: 8000, costMinor: 9000 });
+    await autorizarPrecioBajoCosto({ organizationId: org, itemId: b, actorUserId: actor, reason: "B autorizada", reference: ref(b, 8000, 9000) });
     expect(await confirmOrder({ organizationId: org, orderId, actorUserId: actor, puedeAutorizarBajoCosto: false, promoToken: prev.previewToken }))
       .toMatchObject({ ok: true, changed: true });
 
     // Autorización de precio normal no cubre un descuento que agrava la pérdida.
     const c = await item("P-C", 8000, 9000);
-    await autorizarPrecioBajoCosto({ organizationId: org, itemId: c, actorUserId: actor, reason: "Precio normal", priceMinor: 8000, costMinor: 9000 });
+    await autorizarPrecioBajoCosto({ organizationId: org, itemId: c, actorUserId: actor, reason: "Precio normal", reference: ref(c, 8000, 9000) });
     const promoId = newId("promoCode");
     await db().insert(schema.promoCode).values({
       id: promoId, organizationId: org, code: "AUTO-C", codeKey: "AUTO-C", kind: "percent",
@@ -161,12 +187,65 @@ describe("117 — autorización de precio normal bajo costo", () => {
 
   it("CSV que cambia el precio revoca la autorización vigente", async () => {
     const id = await item("P-CSV", 8000, 9000);
-    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "CSV inicial", priceMinor: 8000, costMinor: 9000 });
+    await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "CSV inicial", reference: ref(id, 8000, 9000) });
     const csv = await exportarCatalogoCsv(org);
     const cambiado = csv.replace(",80.00,", ",75.00,");
     expect(cambiado).not.toBe(csv);
     const r = await aplicarImportacion({ organizationId: org, actorUserId: actor, csv: cambiado, actualizarExistentes: true });
     expect(r.ok).toBe(true);
     expect(await tieneAutorizacionPrecioVigente(db(), org, id, 8000, 9000)).toBe(false);
+  });
+
+  it("no expone costos ni estados a quien no autoriza; el autorizado sin costos recibe estado neutro y puede autorizar", async () => {
+    const id = await item("P-NEUTRO", 7100, 7300);
+    const normal = await item("P-NORMAL", 5000, 3000);
+    const pedir = (query = "") => listarInventario(new Request(`http://localhost/api/inventory${query}`));
+
+    // Con costos (propietario): ve costo y estado completo; el filtro cuenta solo pérdidas del catálogo.
+    m.sesion = { organizationId: org, userId: actor, role: "owner", efectivos: null };
+    const conCostos = await (await pedir("?pagina=1&limit=24&perdida=true")).json();
+    expect(conCostos.items.map((i: { id: string }) => i.id)).toEqual([id]);
+    expect(conCostos.total).toBe(1);
+    expect(conCostos.totalGeneral).toBe(2);
+    expect(conCostos.items[0].costMinor).toBe(7300);
+
+    // Sin permiso de autorizar (admin legado): no hay priceAuthorization, y perdida sin costos es 403.
+    m.sesion = { organizationId: org, userId: actor, role: "admin", efectivos: null };
+    const sinAuth = await (await pedir()).json();
+    expect(sinAuth.items.every((i: { priceAuthorization?: unknown }) => !("priceAuthorization" in i))).toBe(true);
+    const todos = await pedir();
+    expect(todos.status).toBe(200);
+    m.sesion = {
+      organizationId: org, userId: actor, role: "member",
+      efectivos: {
+        organizationId: org, userId: actor, miembroId: null, membresiaVigenteId: null, rolBase: "member",
+        perfil: "admin", modulos: { pedidos: true, agenda: false, api: false }, credencial: null, detalle: [],
+        permitidos: ["pedidos.ver", "pedidos.operar", "inventario.ver", "inventario.precios", "inventario.catalogo", "promociones.aplicar", "pedidos.autorizar_bajo_costo"],
+      },
+    };
+    const filtroSinCostos = await pedir("?pagina=1&limit=24&perdida=true");
+    expect(filtroSinCostos.status).toBe(403);
+    const neutroResp = await pedir("?pagina=1&limit=24");
+    expect(neutroResp.status).toBe(200);
+    const neutro = await neutroResp.json();
+    expect(neutro.items).toHaveLength(2);
+    const fila = neutro.items.find((i: { id: string }) => i.id === id);
+    const normalFila = neutro.items.find((i: { id: string }) => i.id === normal);
+    expect(fila.costMinor).toBeUndefined();
+    expect(normalFila.priceAuthorization).toMatchObject({ requerida: false, vigente: false, referencia: null });
+    expect(fila.priceAuthorization).toMatchObject({ requerida: true, vigente: false });
+    expect(typeof fila.priceAuthorization.referencia).toBe("string");
+    expect(JSON.stringify(neutro)).not.toMatch(/7300|"costMinor"|margen|"motivo"/i);
+
+    // Puede autorizar con la referencia opaca aunque no vea costos; el estado sigue neutro y sin importes.
+    const ruta = await autorizarRuta(req(id, { motivo: "Autorización neutra", referencia: fila.priceAuthorization.referencia }), params(id));
+    expect(ruta.status).toBe(201);
+    const cuerpo = await ruta.json();
+    expect(JSON.stringify(cuerpo)).not.toMatch(/7300|7100|cost|margen/i);
+    const despues = await (await pedir("?pagina=1&limit=24")).json();
+    const filaDespues = despues.items.find((i: { id: string }) => i.id === id);
+    expect(filaDespues.priceAuthorization).toEqual({ requerida: true, vigente: true, referencia: fila.priceAuthorization.referencia });
+    expect(filaDespues.costMinor).toBeUndefined();
+    expect(JSON.stringify(filaDespues)).not.toMatch(/7300|"motivo"|margen/i);
   });
 });

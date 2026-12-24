@@ -68,6 +68,7 @@ export function consultaInventario({
   }
   if (filtros.sinCategoria) p.set("sinCategoria", "true");
   if (filtros.familia) p.set("familia", filtros.familia);
+  if (filtros.perdida) p.set("perdida", "true");
   p.set("orden", orden);
   p.set("dir", dir);
   return p.toString();
@@ -86,6 +87,7 @@ export type FiltrosInventarioServidor = {
   categorias?: string[];
   sinCategoria?: boolean;
   familia?: string;
+  perdida?: boolean;
 };
 
 export const DISPONIBILIDADES_VALIDAS = ["normal", "bajo", "agotado"] as const;

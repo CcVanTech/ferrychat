@@ -11,6 +11,9 @@
 
 - [x] Ampliación 24/12/2026 · Tramo 1: análisis de costo previo en el diálogo de promoción (endpoint paginado `/api/promos/analisis`, doble permiso, scoped, Zod, avisos estimados y exclusión/reinclusión individual).
 - [x] Tramo 2: permiso «Autorizar ventas por debajo del costo» (Propietario siempre; Admin/Supervisor solo concesión explícita; Vendedor/Bodega no por defecto; ningún no propietario implícito; sin acceso ampliado v1/MCP/bot).
-- [x] Tramo 2: autorización única de precio normal con motivo vinculada a precio+costo, invalidación al cambiar y no revivir al revertir (API/servidor); [ ] UI Inventario y filtro «Se venden a pérdida».
+- [x] Tramo 2: autorización única de precio normal con motivo vinculada a precio+costo, invalidación al cambiar y no revivir al revertir (API/servidor); [x] UI Inventario y filtro «Se venden a pérdida» (Tramo 3, pendiente de revisión/E2E).
 - [x] Tramo 2: descuento que aumente la pérdida exige nueva autorización; revalidación de confirmaciones 094, 117 y venta normal en la transacción.
 - [x] Tramo 2: una sola `0054` aditiva regenerada con `price_cost_authorization`; [ ] ejecutar pruebas PostgreSQL de concurrencia/permisos/invalidación y revisar API v1/bot antes de integrar.
+
+- [x] Tramo 3: referencia opaca de servidor en autorización de precio (sin costos del cliente), estado neutro sin permiso de costos, filtro «Se venden a pérdida» solo con costos y paginado/contado en SQL; costo de adquisición y avisos en alta/edición; demo seed revisado sin revocación; 0054 intacta.
+- [ ] Pendiente Tramo 3: E2E completo, revisión API v1/MCP/bot, concurrencia ampliada e integración tras revisión de UI.

@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
 
 const cuerpoSchema = z.object({
   motivo: z.string().trim().min(1, "Escribe el motivo").max(200),
-  priceMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  costMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  /** Referencia opaca emitida por el servidor para las condiciones vigentes; nunca lleva costos. */
+  referencia: z.string().min(20).max(200),
 }).strict();
 
 export const POST = withAuth(async (session, request: Request, context: Context) => {
@@ -23,7 +23,7 @@ export const POST = withAuth(async (session, request: Request, context: Context)
   const { id } = await context.params;
   const resultado = await autorizarPrecioBajoCosto({
     organizationId: session.organizationId, itemId: id, actorUserId: session.userId,
-    reason: parsed.data.motivo, priceMinor: parsed.data.priceMinor, costMinor: parsed.data.costMinor,
+    reason: parsed.data.motivo, reference: parsed.data.referencia,
   });
   if (!resultado.ok) {
     switch (resultado.reason) {

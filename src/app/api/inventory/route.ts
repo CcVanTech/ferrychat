@@ -10,6 +10,7 @@ import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
 import { FamiliaInvalidaError } from "@/server/orders/familias";
 import { idFamiliaSchema } from "@/server/orders/familia-id";
 import { getBranding } from "@/server/branding";
+import { getDb } from "@/lib/db";
 import { promosPorArticulo } from "@/server/promos";
 import {
   crearReferencia, huellaDeConsulta, leerReferencia,
@@ -25,7 +26,8 @@ import {
 } from "@/lib/inventario-listado";
 import type { Direccion } from "@/lib/orden-listado";
 import { esFechaValida } from "@/lib/pedidos-entrega";
-import { inventarioSinPrecios, veCostos, vePrecios } from "@/server/permisos/datos";
+import { inventarioSinPrecios, puedeAutorizarBajoCosto, veCostos, vePrecios } from "@/server/permisos/datos";
+import { estadosAutorizacionPrecio, type EstadoAutorizacionPrecio } from "@/server/orders/autorizacion-precio";
 import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +48,7 @@ const consultaInventarioSchema = z.object({
   categorias: z.string().max(4000).optional(),
   sinCategoria: z.enum(["true", "false", "1", "0"]).optional(),
   familia: z.string().min(1).max(64).optional(),
+  perdida: z.enum(["true", "false", "1", "0"]).optional(),
   orden: z.enum(ORDENES_DE_INVENTARIO as unknown as [string, ...string[]]).optional(),
   dir: z.enum(["asc", "desc"]).optional(),
 }).strict();
@@ -68,19 +71,43 @@ function listaCategorias(valor: string | undefined): string[] | null {
   return [...new Set(partes)];
 }
 
+/** Estado expuesto solo a quien puede autorizar; sin permiso de costos, neutro (sin motivo ni importes). */
+function autorizacionVisible(
+  estado: EstadoAutorizacionPrecio | undefined,
+  conCostos: boolean,
+) {
+  if (!estado) return undefined;
+  return conCostos ? estado : {
+    requerida: estado.requerida, vigente: estado.vigente, referencia: estado.referencia,
+  };
+}
+
 function filasAItems(
   filas: FilaInventario[],
   promos: Map<string, string[]>,
   conPrecios: boolean,
   conCostos: boolean,
+  autorizaciones: Map<string, EstadoAutorizacionPrecio> | null,
 ) {
   return filas.map(({ item: { periodosFiscales: _, costMinor, ...fila }, categoria }) => ({
     ...(conPrecios ? fila : inventarioSinPrecios(fila)),
     ...(conCostos ? { costMinor } : {}),
+    ...(autorizaciones ? { priceAuthorization: autorizacionVisible(autorizaciones.get(fila.id), conCostos) } : {}),
     category: categoria,
     imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),
     promoCodes: promos.get(fila.id) ?? [],
   }));
+}
+
+async function estadosDePagina(
+  organizationId: string,
+  filas: FilaInventario[],
+  puedeAutorizar: boolean,
+) {
+  if (!puedeAutorizar) return null;
+  return estadosAutorizacionPrecio(getDb(), organizationId, filas.map(({ item }) => ({
+    id: item.id, priceMinor: item.priceMinor, costMinor: item.costMinor,
+  })));
 }
 
 export const GET = withAuth(async (session, request: Request) => {
@@ -95,8 +122,11 @@ export const GET = withAuth(async (session, request: Request) => {
   const conPrecios = vePrecios(session);
   const conCostos = veCostos(session, session.role);
   const conPromos = permite(session, "promociones.aplicar");
+  const conAutorizacion = puedeAutorizarBajoCosto(session, session.role);
+  const soloPerdida = esVerdadero(datos.perdida);
   if ((!conPrecios && (datos.iva !== undefined || datos.precioMin !== undefined || datos.precioMax !== undefined ||
-    ["precio", "precioConIva", "iva"].some((o) => o === datos.orden))) || (!conPromos && datos.orden === "promo")) {
+    ["precio", "precioConIva", "iva"].some((o) => o === datos.orden))) || (!conPromos && datos.orden === "promo") ||
+    (soloPerdida && !conCostos)) {
     return apiError(403, "forbidden", "No tienes permiso para usar este filtro u orden");
   }
   const disponibilidad = listaValida(datos.disponibilidad, DISPONIBILIDADES_VALIDAS);
@@ -124,6 +154,7 @@ export const GET = withAuth(async (session, request: Request) => {
     categorias: categorias.length > 0 ? categorias : undefined,
     sinCategoria: esVerdadero(datos.sinCategoria),
     familia: datos.familia,
+    perdida: soloPerdida || undefined,
   };
   const orden = (datos.orden as OrdenDeInventario | undefined) ?? "nombre";
   const dir: Direccion = (datos.dir as Direccion | undefined) ?? "asc";
@@ -140,7 +171,8 @@ export const GET = withAuth(async (session, request: Request) => {
       currency,
       new Date(),
     ) : new Map<string, string[]>();
-    return Response.json({ items: filasAItems(filas, promos, conPrecios, conCostos) });
+    const autorizaciones = await estadosDePagina(session.organizationId, filas, conAutorizacion);
+    return Response.json({ items: filasAItems(filas, promos, conPrecios, conCostos, autorizaciones) });
   }
 
   const limite = datos.limit ?? INVENTARIO_TARJETAS_POR_PAGINA;
@@ -158,6 +190,7 @@ export const GET = withAuth(async (session, request: Request) => {
     ["categorias", [...categorias].sort().join(",")],
     ["sinCategoria", filtros.sinCategoria],
     ["familia", datos.familia],
+    ["perdida", soloPerdida],
     ["orden", orden],
     ["dir", dir],
     ["limit", limite],
@@ -194,8 +227,9 @@ export const GET = withAuth(async (session, request: Request) => {
     new Date(),
   ) : new Map<string, string[]>();
   const { iva: facetaIva, ...facetasSinIva } = resultado.facetas;
+  const autorizaciones = await estadosDePagina(session.organizationId, resultado.filas, conAutorizacion);
   return Response.json({
-    items: filasAItems(resultado.filas, promos, conPrecios, conCostos),
+    items: filasAItems(resultado.filas, promos, conPrecios, conCostos, autorizaciones),
     total: resultado.total,
     totalGeneral: resultado.totalGeneral,
     pagina: resultado.pagina,
