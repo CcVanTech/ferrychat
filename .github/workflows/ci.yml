@@ -1,6 +1,7 @@
 name: CI
 
-# Los cuatro gates del proyecto, corridos por una máquina en cada PR.
+# Los gates del proyecto, corridos por una máquina en cada PR, cada uno en su
+# job y todos a la vez.
 #
 # Existe sobre todo por los PRs de fuera: quien manda uno no tiene la base de
 # datos ni el `.env` de nadie, así que hoy la única forma de saber si su cambio
@@ -26,75 +27,71 @@ permissions:
   contents: read
 
 jobs:
-  gates:
-    name: ${{ matrix.config.name }} · typecheck · lint · test · build
+  typecheck:
     runs-on: ubuntu-latest
-
-    # Los módulos opcionales (canales, agenda) se encienden con variables de
-    # despliegue, así que el código que viaja en main tiene que servir en las
-    # dos configuraciones — y eso no se sabe corriendo solo una.
-    #
-    # `default` es lo que instala la mayoría: sin canales extra y sin agenda.
-    # `completo` es todo encendido. Entre las dos se cubre lo que las banderas
-    # prometen: que apagadas no estorban y encendidas funcionan.
-    strategy:
-      fail-fast: false
-      matrix:
-        config:
-          - name: default
-            channels: ""
-            agenda: ""
-          - name: completo
-            channels: "whatsapp,instagram,messenger,tiktok"
-            agenda: "on"
-
-    env:
-      CHANNELS: ${{ matrix.config.channels }}
-      AGENDA: ${{ matrix.config.agenda }}
-
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
-      # Antes que setup-node, porque su caché necesita pnpm ya instalado.
-      # La versión sale de `packageManager` en package.json y no se repite
-      # aquí: duplicarla es tenerla desactualizada en uno de los dos lados.
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/preparar
+      - uses: actions/cache@v6
         with:
-          node-version: 22
-          cache: pnpm
+          path: tsconfig.tsbuildinfo
+          key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm typecheck
 
-      # `--frozen-lockfile` falla si el lockfile no cuadra con package.json,
-      # en vez de resolver otras versiones en silencio y probar algo que nadie
-      # va a instalar.
-      - name: install
-        run: pnpm install --frozen-lockfile
-
-      # Los cuatro corren AUNQUE uno falle. Es a propósito: si se detuviera en
-      # el primero, arreglar tres cosas costaría tres vueltas de ida y vuelta a
-      # alguien que no puede reproducirlas en su máquina. Una corrida, la lista
-      # completa.
-      - name: typecheck
-        run: pnpm typecheck
-
-      - name: lint
+  # La caché de ESLint va por contenido: cada checkout cambia las fechas.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: eslint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm lint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/
+      # La deriva de marca es un fallo más.
+      - run: pnpm rebrand:check
         if: ${{ !cancelled() }}
-        run: pnpm lint
 
-      - name: test
-        if: ${{ !cancelled() }}
-        run: pnpm test
+  # Las pruebas corren con los módulos opcionales apagados y encendidos.
+  test-modulos-off:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - run: pnpm test
 
-      # La deriva de marca es un fallo más: si un merge del upstream dejó la
-      # marca anterior donde no toca, se ve aquí y no en la rama `main`.
-      - name: rebrand
-        if: ${{ !cancelled() }}
-        run: pnpm rebrand:check
+  test-modulos-on:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CHANNELS: whatsapp,instagram,messenger,tiktok
+      AGENDA: "on"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - run: pnpm test
 
-      # Va al final porque es el más lento, y porque ya atrapó cosas que los
-      # otros tres no ven: Next rechaza exports que no son handlers en un
-      # `route.ts`, y eso solo aparece al construir.
-      - name: build
-        if: ${{ !cancelled() }}
-        run: pnpm build
+  # Con los módulos encendidos y sin lint, que corre aparte. La configuración por
+  # defecto la construye `docker build`: en un PR solo si toca dependencias o
+  # configuración, y siempre al llegar a `main`.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CHANNELS: whatsapp,instagram,messenger,tiktok
+      AGENDA: "on"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar
+      - uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm build --no-lint

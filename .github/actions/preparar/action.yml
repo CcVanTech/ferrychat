@@ -1,0 +1,17 @@
+name: Preparar pnpm y dependencias
+description: pnpm, Node y dependencias. El checkout va antes, en el job.
+
+runs:
+  using: composite
+  steps:
+    # Antes que setup-node, porque su caché necesita pnpm ya instalado.
+    # La versión sale de `packageManager` en package.json.
+    - uses: pnpm/action-setup@v6
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: pnpm
+
+    - run: pnpm install --frozen-lockfile
+      shell: bash
