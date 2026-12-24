@@ -1,0 +1,237 @@
+"use client";
+
+import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
+import type { RateDto, SalesBlockDto } from "@/lib/analytics";
+import { formatMoneyCents } from "@/lib/money";
+import { cn } from "@/lib/utils";
+import {
+  comparacionEnPalabras,
+  textoMuestra,
+  trazoMini,
+  type Tono,
+} from "./resultados";
+
+/**
+ * #14 — Cuatro cifras, blancas con borde fino. La principal (Dinero ganado)
+ * es más ancha y más grande; cada tarjeta usa su mitad derecha con
+ * información, no con adorno:
+ *  - mini gráfica de la serie del periodo (decorativa, sin ejes) si hay al
+ *    menos dos días con datos; si no cabe o no hay serie, la cifra ocupa todo;
+ *  - Tasa de cierre: barra ganados/perdidos con sus dos números.
+ * La comparación va en palabras con su valor anterior real; sin base previa
+ * no se pinta nada. El tono nunca es solo color: flecha + «más/menos».
+ */
+export function KpiRow({
+  data,
+  currency,
+}: {
+  data: SalesBlockDto;
+  currency: string;
+}) {
+  const money = (c: number | null) => formatMoneyCents(c, currency) ?? "—";
+  const k = data.kpis;
+  const serie = data.series;
+
+  const tarjetas = [
+    {
+      clave: "dinero",
+      label: "Dinero ganado",
+      valor: money(k.wonCents.current),
+      principal: true,
+      comparacion: comparacionEnPalabras(k.wonCents, { formatoAnterior: (v) => money(v) }),
+      extra:
+        k.avgTicketCents !== null
+          ? `Ticket promedio ${money(k.avgTicketCents)}`
+          : undefined,
+      serie: serie.map((s) => s.wonCents),
+    },
+    {
+      clave: "tratos",
+      label: "Tratos ganados",
+      valor: String(k.won.current),
+      principal: false,
+      comparacion: comparacionEnPalabras(k.won),
+      serie: serie.map((s) => s.won),
+    },
+    {
+      clave: "prospectos",
+      label: "Prospectos nuevos",
+      valor: String(k.newLeads.current),
+      principal: false,
+      comparacion: comparacionEnPalabras(k.newLeads),
+      serie: serie.map((s) => s.newLeads),
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1fr]">
+      {tarjetas.map((t) => (
+        <TarjetaCifra
+          key={t.clave}
+          label={t.label}
+          valor={t.valor}
+          principal={t.principal}
+          comparacion={t.comparacion}
+          extra={t.extra}
+          serie={t.serie}
+        />
+      ))}
+      <TarjetaTasa rate={k.winRate} ganados={k.won.current} perdidos={k.lost.current} />
+    </div>
+  );
+}
+
+type TarjetaBase = {
+  label: string;
+  valor: string;
+  principal?: boolean;
+};
+
+function Marco({
+  label,
+  valor,
+  principal = false,
+  lateral,
+  children,
+}: TarjetaBase & { lateral?: React.ReactNode; children?: React.ReactNode }) {
+  const largo = valor.length;
+  const claseValor = principal
+    ? largo <= 10
+      ? "text-[30px] sm:text-[32px]"
+      : largo <= 12
+        ? "text-[25px] sm:text-[27px]"
+        : "text-[21px] sm:text-[22px]"
+    : largo <= 8
+      ? "text-[24px]"
+      : largo <= 11
+        ? "text-[21px]"
+        : "text-[19px]";
+  return (
+    <article
+      className={cn(
+        "flex h-full min-w-0 flex-col rounded-xl border border-border-strong bg-card px-3.5 py-3",
+        principal && "card-principal sm:col-span-2 xl:col-span-1"
+      )}
+    >
+      <p className="text-xs font-semibold text-text-2">{label}</p>
+      <div className="mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "whitespace-nowrap font-bold leading-none tracking-tight tabular-nums",
+              claseValor
+            )}
+          >
+            {valor}
+          </p>
+          {children}
+        </div>
+        {lateral}
+      </div>
+    </article>
+  );
+}
+
+function TarjetaCifra({
+  label,
+  valor,
+  principal = false,
+  comparacion,
+  extra,
+  serie,
+}: TarjetaBase & {
+  comparacion: ReturnType<typeof comparacionEnPalabras>;
+  extra?: string;
+  serie: number[];
+}) {
+  // Una cifra muy larga ($1,234,567.89) no deja aire para la gráfica: se
+  // queda sola y no se parte. «Si cabe sin apretar el número».
+  const trazo = valor.length <= 11 ? trazoMini(serie) : null;
+  const lateral = trazo ? (
+    <div className="w-[38%] min-w-[52px] max-w-[104px] shrink-0 self-end" aria-hidden>
+      <svg viewBox="0 0 100 36" preserveAspectRatio="none" className="block h-9 w-full">
+        <path
+          d={trazo.area}
+          fill="var(--accent)"
+          fillOpacity={0.1}
+        />
+        <path
+          d={trazo.linea}
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth={1.8}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </div>
+  ) : null;
+
+  return (
+    <Marco label={label} valor={valor} principal={principal} lateral={lateral}>
+      {comparacion && <ComparacionLinea c={comparacion} />}
+      {extra && <p className="mt-1 text-[11.5px] text-text-3">{extra}</p>}
+    </Marco>
+  );
+}
+
+function ComparacionLinea({ c }: { c: NonNullable<ReturnType<typeof comparacionEnPalabras>> }) {
+  const color: Record<Tono, string> = {
+    mejor: "text-success-text",
+    peor: "text-danger-text",
+    neutro: "text-text-3",
+  };
+  const Icono = c.direccion === "sube" ? ArrowUpRight : c.direccion === "baja" ? ArrowDownRight : ArrowRight;
+  return (
+    <p className={cn("mt-2 flex items-center gap-1 text-[11.5px] font-medium", color[c.tono])}>
+      <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span className="whitespace-nowrap">{c.texto}</span>
+    </p>
+  );
+}
+
+function TarjetaTasa({
+  rate,
+  ganados,
+  perdidos,
+}: {
+  rate: RateDto;
+  ganados: number;
+  perdidos: number;
+}) {
+  const total = ganados + perdidos;
+  const valor = rate.value === null ? "—" : `${rate.value} %`;
+  const lateral = total > 0 ? (
+    <div className="shrink-0 self-end">
+      <div
+        className="flex h-1.5 w-full overflow-hidden rounded-full bg-subtle"
+        aria-hidden
+      >
+        <span
+          className="h-full bg-success"
+          style={{ width: `${(ganados / total) * 100}%` }}
+        />
+        <span
+          className="h-full bg-border-strong"
+          style={{ width: `${(perdidos / total) * 100}%` }}
+        />
+      </div>
+      <p className="mt-1.5 whitespace-nowrap text-right text-[11px] leading-tight text-text-3 tabular-nums">
+        {ganados} {ganados === 1 ? "ganado" : "ganados"} · {perdidos} {perdidos === 1 ? "perdido" : "perdidos"}
+      </p>
+    </div>
+  ) : null;
+
+  return (
+    <Marco label="Tasa de cierre" valor={valor} lateral={lateral}>
+      {rate.value === null ? (
+        <p className="mt-2 text-[11.5px] text-text-3">sin tratos cerrados en el periodo</p>
+      ) : (
+        <p className={cn("mt-2 text-[11.5px]", rate.reliable ? "text-text-3" : "text-text-3 opacity-80")}>
+          {textoMuestra(rate, "tratos cerrados", "trato cerrado")}
+        </p>
+      )}
+    </Marco>
+  );
+}
