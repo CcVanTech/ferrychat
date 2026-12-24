@@ -76,6 +76,63 @@ try {
   const sesion = await base.storageState();
   const cookiesSesion = sesion.cookies;
 
+  // Los smokes de Bandeja y Pedidos necesitan datos. En `--aislado` la base
+  // nace vacía: se carga la demo y se añaden chats y pedidos suficientes para
+  // que las listas y el hilo tengan su propio desplazamiento.
+  console.log("\n== Datos para los smokes de Bandeja y Pedidos ==");
+  const demo = await base.request.post(`${BASE}/api/seed/demo`, {
+    headers: { origin: BASE },
+    data: {},
+  });
+  ok("la demo está cargada (o la base ya tenía datos)", demo.ok() || demo.status() === 409, String(demo.status()));
+  const PN = `PN-NAV-${Date.now().toString(36).toUpperCase()}`;
+  const wa = await base.request.put(`${BASE}/api/settings/whatsapp`, {
+    headers: { origin: BASE },
+    data: { wabaId: "WABA-NAV", phoneNumberId: PN, token: "tok-nav" },
+  });
+  ok("número de pruebas para la Bandeja", wa.ok(), String(wa.status()));
+  const entrada = (from, name, text) =>
+    base.request.post(`${BASE}/api/dev/wa-mock/inbound`, {
+      headers: { origin: BASE },
+      data: { phoneNumberId: PN, from, name, text },
+    });
+  const digitos = String(Date.now()).slice(-6);
+  for (let i = 0; i < 20; i++) {
+    await entrada(`52155${digitos}${String(i).padStart(2, "0")}`, `Nav Cliente ${i}`, `hola ${i}`);
+  }
+  // Un chat con muchos mensajes para que el hilo tenga scroll propio.
+  const telHilo = `52155${digitos}99`;
+  for (let i = 0; i < 24; i++) {
+    await entrada(telHilo, "Nav Hilo Largo", `mensaje ${i} del hilo de navegación`);
+  }
+  let listo = false;
+  for (let i = 0; i < 60 && !listo; i++) {
+    const convs = (await (await base.request.get(`${BASE}/api/conversations`)).json().catch(() => null))?.conversations ?? [];
+    listo = convs.filter((c) => String(c.contact?.name ?? "").startsWith("Nav ")).length >= 21;
+    if (!listo) await sleep(500);
+  }
+  ok("Bandeja con chats y un hilo largo", listo);
+  const inventario = (await (await base.request.get(`${BASE}/api/inventory?limit=100`)).json().catch(() => null))?.items ?? [];
+  const convs = (await (await base.request.get(`${BASE}/api/conversations`)).json().catch(() => null))?.conversations ?? [];
+  const pedidos = (await (await base.request.get(`${BASE}/api/orders?limit=500`)).json().catch(() => null))?.orders ?? [];
+  if (inventario[0] && convs[0]) {
+    const faltan = Math.max(0, 30 - pedidos.length);
+    let creados = 0;
+    for (let i = 0; i < faltan; i++) {
+      const o = await base.request.post(`${BASE}/api/orders`, {
+        headers: { origin: BASE },
+        data: {
+          contactId: convs[0].contact.id,
+          lines: [{ inventoryItemId: inventario[0].id, quantity: 1 }],
+        },
+      });
+      if (o.ok()) creados++;
+    }
+    ok("Pedidos con filas para desplazarse", creados === faltan, `${creados}/${faltan}`);
+  } else {
+    ok("Pedidos: hay inventario y contactos de la demo", false, JSON.stringify({ inventario: inventario.length, convs: convs.length }));
+  }
+
   // Calienta las rutas en `pnpm dev` para no medir compilaciones.
   for (const ruta of ["/settings/appearance", "/inbox", "/orders"]) {
     await base.request.get(`${BASE}${ruta}`, { timeout: 180000 }).catch(() => null);

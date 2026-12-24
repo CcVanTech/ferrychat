@@ -10,7 +10,9 @@
  *     cuando la IA vuelve a atenderlo.
  *  4. Ctrl+K fuera de la Bandeja busca en el servidor con `limit` + `q` y
  *     encuentra un chat antiguo.
- *  5. Un perfil sin acceso a la Bandeja (Bodega) no pide el resumen.
+ *  5. Ráfagas de diez entrantes dentro y de cinco fuera: insignia y título al
+ *     día, peticiones de lista acotadas (dentro) y del resumen acotadas (fuera).
+ *  6. Un perfil sin acceso a la Bandeja (Bodega) no pide el resumen.
  *
  * Uso: node --env-file=.env.e2e scripts/e2e-contadores-bandeja.mjs
  */
@@ -156,6 +158,71 @@ try {
   const deBarra = pedidas.filter((p) => p.path === "/api/conversations" && p.search.includes("limit=8") && p.search.includes("q="));
   ok("Ctrl+K pidió la página acotada (limit=8 y q)", deBarra.length >= 1, JSON.stringify(pedidas));
   ok("Ctrl+K no pidió la lista completa", pedidas.every((p) => p.path !== "/api/conversations" || p.search.includes("limit=")), JSON.stringify(pedidas));
+  await page.keyboard.press("Escape");
+
+  // 4b · Ráfagas: insignia y título al día dentro y fuera de la Bandeja, con
+  // peticiones acotadas (064/113). Antes lo cubría `lista-compartida`.
+  console.log("\n== Ráfagas e insignia con y sin la Bandeja ==");
+  const telefonoRafaga = (i) => `52157${String(Date.now()).slice(-5)}${String(i).padStart(2, "0")}`;
+  const resumenApi = async () => (await (await req.get(`${BASE}/api/conversations/resumen`)).json()) ?? {};
+  const genteFuera = Array.from({ length: 5 }, (_, i) => ({ name: `Rafaga fuera ${i} ${S}`, from: telefonoRafaga(i) }));
+  pedidas.length = 0;
+  const antesFuera = await resumenApi();
+  const insigniaFuera = Number(antesFuera.noLeidos ?? 0);
+  const tituloFuera = Number(antesFuera.chatsSinLeer ?? 0);
+  await Promise.all(
+    genteFuera.map((g) =>
+      req.post(`${BASE}/api/dev/wa-mock/inbound`, {
+        headers: { origin: BASE },
+        data: { phoneNumberId: PN, from: g.from, name: g.name, text: `hola fuera ${S}` },
+      })
+    )
+  );
+  ok("fuera de la Bandeja, cinco entrantes suben la insignia 5", await hasta(async () => (await insignia()) === String(insigniaFuera + 5)), String(await insignia()));
+  ok("y el título sube 5", await hasta(async () => (await page.title()).startsWith(`(${tituloFuera + 5}) `), 5000), await page.title());
+  await sleep(2500);
+  const resumenesFuera = pedidas.filter((p) => p.path === "/api/conversations/resumen").length;
+  const listasFuera = pedidas.filter((p) => p.path === "/api/conversations" && p.search.includes("limit=")).length;
+  ok("la ráfaga fuera pide el resumen a lo más 4 veces y ninguna lista", resumenesFuera >= 1 && resumenesFuera <= 4 && listasFuera === 0, JSON.stringify({ resumenesFuera, listasFuera }));
+
+  await page.goto(`${BASE}/inbox`, { waitUntil: "load" });
+  await page.getByText(nombres[0]).first().waitFor({ timeout: 20000 });
+  const genteDentro = Array.from({ length: 10 }, (_, i) => ({ name: `Rafaga dentro ${i} ${S}`, from: telefonoRafaga(10 + i) }));
+  pedidas.length = 0;
+  const antesDentro = await resumenApi();
+  const insigniaDentro = Number(antesDentro.noLeidos ?? 0);
+  const tituloDentro = Number(antesDentro.chatsSinLeer ?? 0);
+  await Promise.all(
+    genteDentro.map((g) =>
+      req.post(`${BASE}/api/dev/wa-mock/inbound`, {
+        headers: { origin: BASE },
+        data: { phoneNumberId: PN, from: g.from, name: g.name, text: `hola dentro ${S}` },
+      })
+    )
+  );
+  ok("con la Bandeja abierta, diez entrantes suben la insignia 10", await hasta(async () => (await insignia()) === String(insigniaDentro + 10)), String(await insignia()));
+  ok("y el título sube 10", await hasta(async () => (await page.title()).startsWith(`(${tituloDentro + 10}) `), 5000), await page.title());
+  ok(
+    "la lista enseña los diez chats nuevos",
+    Boolean(await hasta(async () => {
+      const texto = await page.locator("[data-lista-chats]").innerText().catch(() => "");
+      return genteDentro.every((g) => texto.includes(g.name));
+    }, 15000))
+  );
+  await sleep(2500);
+  const listasDentro = pedidas.filter((p) => p.path === "/api/conversations" && p.search.includes("limit=")).length;
+  ok("la ráfaga dentro pide la lista a lo más 6 veces (antes: ~40)", listasDentro >= 1 && listasDentro <= 6, String(listasDentro));
+
+  pedidas.length = 0;
+  await page.keyboard.press("Control+K");
+  const barraDentro = page.getByRole("dialog", { name: "Barra de comandos" });
+  await barraDentro.waitFor();
+  await page.keyboard.type(genteDentro[0].name.toLowerCase());
+  ok(
+    "Ctrl+K dentro de la Bandeja encuentra un chat nuevo",
+    Boolean(await hasta(async () => (await barraDentro.getByRole("option").filter({ hasText: genteDentro[0].name }).count()) === 1, 8000))
+  );
+  ok("y no pide la lista completa", pedidas.every((p) => p.path !== "/api/conversations" || p.search.includes("limit=")), JSON.stringify(pedidas));
   await page.keyboard.press("Escape");
 
   // 5 · Un perfil sin acceso a la Bandeja no pide el resumen.

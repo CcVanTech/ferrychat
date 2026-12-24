@@ -30,9 +30,11 @@ export function direccionDeEnvio(e: Pick<Envio, "deliveryAddress">): string | nu
   return e.deliveryAddress?.trim() ? e.deliveryAddress.replace(/\n+/g, ", ") : null;
 }
 
-/** Pedido · Cobro · Envío con icono y texto; envuelven, nunca se cortan. */
-export function ChipsDeEnvio({ envio: e, className }: { envio: Envio; className?: string }) {
-  const pago = e.cobro ? pagoEnLista(e.status, e.cobro) : null;
+/** Pedido · Cobro (si autorizado) · Envío con icono y texto; envuelven, nunca se cortan. */
+export function ChipsDeEnvio({ envio: e, className, soloLogistica = false }: {
+  envio: Envio; className?: string; soloLogistica?: boolean;
+}) {
+  const pago = !soloLogistica && e.cobro ? pagoEnLista(e.status, e.cobro) : null;
   const cobro = pago?.tipo === "cobro" ? pago.cobro : null;
   const estado = esEstado(e.status) ? e.status : null;
   const enCamino = e.shipmentState === "en_camino";
