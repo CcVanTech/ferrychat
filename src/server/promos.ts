@@ -640,6 +640,7 @@ export async function promoParaCotizar(
   return {
     id: fila.id,
     code: fila.code,
+    description: fila.description,
     kind: fila.kind,
     percentBps: fila.percentBps,
     fixedValueMinor: fila.fixedValueMinor,

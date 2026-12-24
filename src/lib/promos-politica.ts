@@ -911,7 +911,7 @@ export function evaluarPoliticaPromociones(entrada: EntradaPolitica): ResultadoP
     const netBaseMinor = numeroSeguro(BigInt(baseMinor) - BigInt(descuento), "Base neta");
     ahorroTotal += BigInt(descuento);
 
-    if (linea.costMinor !== null) {
+    if (descuento > 0 && linea.costMinor !== null) {
       const neto = BigInt(baseMinor) - BigInt(descuento);
       const costoTotal = BigInt(linea.costMinor) * BigInt(linea.quantity);
       if (neto < costoTotal) lineasBajoCosto.push(linea.lineId);

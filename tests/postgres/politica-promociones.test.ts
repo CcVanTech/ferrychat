@@ -446,3 +446,56 @@ describe("117 — autorización auditada de venta bajo costo y cupón heredado",
     expect(it?.stock).toBe(19);
   });
 });
+
+describe("117 — la señal de costo solo cuenta líneas con descuento > 0", () => {
+  it("A con descuento sobre costo + B sin descuento bajo costo no pide autorización; con B descontado sí (heredado y 117)", async () => {
+    const a = await item("MIX-A", 10000, 6000);
+    const b = await item("MIX-B", 1000, 9000);
+
+    // Camino heredado 094: el código solo alcanza A; B está bajo costo sin descuento.
+    const promoId = newId("promoCode");
+    await db().insert(schema.promoCode).values({
+      id: promoId, organizationId: org, code: "LEG-MIX", codeKey: "LEG-MIX",
+      kind: "percent", percentBps: 3000, appliesToAll: false, active: true,
+      timeZone: "UTC", origin: "codigo",
+    });
+    await db().insert(schema.promoCodeItem).values({ promoId, organizationId: org, inventoryItemId: a });
+    const ordenLegacy = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: a, quantity: 1 }, { inventoryItemId: b, quantity: 1 }],
+    }))!.id;
+    expect(await aplicarCodigoEnBorrador({ organizationId: org, orderId: ordenLegacy, code: "LEG-MIX" })).toMatchObject({ ok: true });
+    const prevLegacy = await previewDeBorrador(db(), org, { id: ordenLegacy, promoCode: "LEG-MIX", currency: "MXN", contactId: contact }, new Date());
+    if (!prevLegacy || prevLegacy.status !== "valida") throw new Error("Preview heredada esperada");
+    expect(prevLegacy.requiereAutorizacion).toBe(false);
+    expect(await confirmOrder({
+      organizationId: org, orderId: ordenLegacy, actorUserId: actor, actorRole: "member", promoToken: prevLegacy.previewToken,
+    })).toMatchObject({ ok: true, changed: true });
+
+    // Camino 117: automática alcanza solo A.
+    await automatica({ code: "AUTO-MIX-A", percentBps: 3000, itemId: a });
+    const orden117 = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: a, quantity: 1 }, { inventoryItemId: b, quantity: 1 }],
+    }))!.id;
+    const prev117 = await previewDeBorrador(db(), org, { id: orden117, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!prev117 || prev117.status !== "valida") throw new Error("Preview 117 esperada");
+    expect(prev117.requiereAutorizacion).toBe(false);
+    expect(await confirmOrder({
+      organizationId: org, orderId: orden117, actorUserId: actor, actorRole: "member", promoToken: prev117.previewToken,
+    })).toMatchObject({ ok: true, changed: true });
+
+    // Al descontar también B (automática para todo), sí exige autorización.
+    await automatica({ code: "AUTO-MIX-TODO", percentBps: 3000, itemId: b });
+    const ordenBajo = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: a, quantity: 1 }, { inventoryItemId: b, quantity: 1 }],
+    }))!.id;
+    const prevBajo = await previewDeBorrador(db(), org, { id: ordenBajo, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!prevBajo || prevBajo.status !== "valida") throw new Error("Preview bajo costo esperada");
+    expect(prevBajo.requiereAutorizacion).toBe(true);
+    expect(await confirmOrder({
+      organizationId: org, orderId: ordenBajo, actorUserId: actor, actorRole: "member", promoToken: prevBajo.previewToken,
+    })).toMatchObject({ ok: false, reason: "promo_requiere_autorizacion" });
+  });
+});

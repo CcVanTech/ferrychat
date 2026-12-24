@@ -893,6 +893,37 @@ describe("C06b — señal interna de costo (sin exponer importes)", () => {
     expect(apenasPierde.senalCosto.requiereAutorizacion).toBe(true);
   });
 
+  it("solo cuenta líneas con descuento > 0: una línea sin descuento bajo costo no dispara la señal", () => {
+    const soloA = promo({
+      id: "p_solo_a", percentBps: 3000,
+      alcance: { todoCatalogo: false, itemIds: ["A"] },
+    });
+    const mixta = aplicada(
+      evaluar({
+        lineas: [
+          linea("A", 10000, { costMinor: 6000 }),
+          linea("B", 1000, { costMinor: 9000 }),
+        ],
+        automaticas: [soloA],
+      }),
+    );
+    expect(porItem(mixta, "A").discountMinor).toBe(3000);
+    expect(porItem(mixta, "B").discountMinor).toBe(0);
+    expect(mixta.senalCosto).toEqual({ requiereAutorizacion: false, lineasBajoCosto: [] });
+
+    const conB = aplicada(
+      evaluar({
+        lineas: [
+          linea("A", 10000, { costMinor: 6000 }),
+          linea("B", 1000, { costMinor: 9000 }),
+        ],
+        automaticas: [promo({ id: "p_todo", percentBps: 3000 })],
+      }),
+    );
+    expect(porItem(conB, "B").discountMinor).toBe(300);
+    expect(conB.senalCosto).toEqual({ requiereAutorizacion: true, lineasBajoCosto: ["ln_B"] });
+  });
+
   it("compara el costo total por cantidad contra la venta neta de la línea", () => {
     const igual = aplicada(
       evaluar({

@@ -51,12 +51,13 @@ export function tokenDeCotizacion(cotizacion: CotizacionPromoOk, lineas: readonl
   return tokenDeHuella(JSON.stringify({ v: 2, huella: cotizacion.huella, lineas: materialCostos(lineas) }));
 }
 
-/** 094 legado — pérdida conocida sobre las líneas cotizadas (costo 0 es conocido, null no). */
+/** 094 legado — pérdida conocida solo en líneas con descuento > 0 (costo 0 es conocido, null no). */
 export function requiereAutorizacionLegacy(
   cotizacion: CotizacionPromoOk, lineas: readonly LineaConCosto[],
 ): boolean {
   const porLinea = new Map(lineas.map((l) => [l.lineId, l]));
   return cotizacion.lines.some((l) => {
+    if (l.discountMinor <= 0) return false;
     const fuente = porLinea.get(l.lineId);
     const costo = fuente?.costMinor;
     if (costo === null || costo === undefined) return false;
@@ -155,7 +156,7 @@ export function previewDtoDeCotizacion(
       .filter((l) => l.discountMinor > 0)
       .map((l) => ({
         lineId: l.lineId, promoId: cotizacion.promoId, code: cotizacion.code,
-        origin: "codigo", discountMinor: l.discountMinor,
+        nombre: cotizacion.code, origin: "codigo", discountMinor: l.discountMinor,
       })),
     descartes: [],
   };
@@ -186,6 +187,7 @@ type LineaPedidoCompleta = LineaPedidoFuente & {
 type MetaPromoPolitica = {
   id: string;
   code: string;
+  description: string | null;
   kind: "percent" | "fixed";
   percentBps: number | null;
   fixedValueMinor: number | null;
@@ -342,11 +344,13 @@ export async function evaluarPoliticaDelPedido(
   });
   const metas = new Map<string, MetaPromoPolitica>();
   if (coupon) metas.set(coupon.id, {
-    id: coupon.id, code: coupon.code, kind: coupon.kind, percentBps: coupon.percentBps,
+    id: coupon.id, code: coupon.code, description: coupon.description ?? null,
+    kind: coupon.kind, percentBps: coupon.percentBps,
     fixedValueMinor: coupon.fixedValueMinor, currency: coupon.currency, origin: "codigo",
   });
   for (const a of automaticas) metas.set(a.id, {
-    id: a.id, code: a.code, kind: a.kind, percentBps: a.percentBps,
+    id: a.id, code: a.code, description: a.description ?? null,
+    kind: a.kind, percentBps: a.percentBps,
     fixedValueMinor: a.fixedValueMinor, currency: a.currency, origin: "automatica",
   });
   return { resultado, lineasFuente, familias, coupon, automaticas, metas };
@@ -430,7 +434,8 @@ export function previewDtoDePolitica(
       const m = ctx.metas.get(l.ganador.promoId);
       return [{
         lineId: l.lineId, promoId: l.ganador.promoId,
-        code: m?.code ?? l.ganador.codigo ?? "", origin: l.ganador.origen, discountMinor: l.discountMinor,
+        code: m?.code ?? l.ganador.codigo ?? "", nombre: m?.description ?? null,
+        origin: l.ganador.origen, discountMinor: l.discountMinor,
       }];
     }),
     descartes: resultado.descartes.map((d) => {
@@ -438,6 +443,7 @@ export function previewDtoDePolitica(
       return {
         promoId: d.promoId,
         code: m?.code ?? "",
+        nombre: m?.description ?? null,
         origin: d.origen,
         motivo: d.motivo,
         mensaje: MENSAJE_DESCARTE[d.motivo] ?? "No se aplicó esta promoción.",

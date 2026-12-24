@@ -86,6 +86,7 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
       promo: {
         preview: promoPreview, redemptions: promoRedemptions,
         puedeAutorizarCosto: puedeAutorizarCosto(role),
+        puedeVerCosto: verCostos,
       },
       fiscal,
     };

@@ -34,6 +34,8 @@ export type LineaParaPromo = {
 export type PromoParaCotizar = {
   id: string;
   code: string;
+  /** 117 — nombre visible (descripción) de la promoción, si existe. */
+  description?: string | null;
   kind: TipoPromo;
   percentBps: number | null;
   fixedValueMinor: number | null;
@@ -488,6 +490,7 @@ export type PromoGanadorLineaDto = {
   lineId: string;
   promoId: string;
   code: string;
+  nombre?: string | null;
   origin: "codigo" | "automatica";
   discountMinor: number;
 };
@@ -495,6 +498,7 @@ export type PromoGanadorLineaDto = {
 export type PromoDescarteDto = {
   promoId: string;
   code: string;
+  nombre?: string | null;
   origin: "codigo" | "automatica";
   motivo: string;
   mensaje: string;

@@ -102,6 +102,31 @@ function leerErrorPromo(data: unknown): string | null {
   return typeof error?.message === "string" ? error.message : null;
 }
 
+const NOMBRES_ZONA: Record<string, string> = {
+  "America/Mexico_City": "Ciudad de México",
+  "America/Cancun": "Cancún",
+  "America/Merida": "Mérida",
+  "America/Monterrey": "Monterrey",
+  "America/Tijuana": "Tijuana",
+  "America/Guayaquil": "Guayaquil",
+  "America/Bogota": "Bogotá",
+  "America/Lima": "Lima",
+  "America/Argentina/Buenos_Aires": "Buenos Aires",
+  "America/Santiago": "Santiago",
+  "America/Sao_Paulo": "São Paulo",
+  "Europe/Madrid": "Madrid",
+  "UTC": "UTC",
+};
+
+function nombreZona(zona: string): string {
+  const limpia = zona.trim();
+  if (!limpia) return "Sin zona";
+  if (NOMBRES_ZONA[limpia]) return NOMBRES_ZONA[limpia]!;
+  const partes = limpia.split("/");
+  const ciudad = partes[partes.length - 1]?.replace(/_/g, " ") ?? limpia;
+  return ciudad;
+}
+
 function ListasSeleccion({
   prefijo, titulo, productos, filasFamilias, categorias,
   itemIds, familyIds, categoryIds, onItem, onFamilia, onCategoria,
@@ -347,11 +372,13 @@ export function PromocionDialogo({
       body: JSON.stringify(body),
     }).catch(() => null);
     setGuardando(false);
-    if (!r) { setErrorServidor("No se pudo guardar la promoción. Revisa tu conexión."); return; }
+    const enfocarGuardar = () => requestAnimationFrame(() => document.getElementById(`${idBase}-guardar`)?.focus());
+    if (!r) { setErrorServidor("No se pudo guardar la promoción. Revisa tu conexión."); enfocarGuardar(); return; }
     if (!r.ok) {
       const data = await r.json().catch(() => null);
       if (r.status === 403) setErrorServidor("No tienes permiso para administrar promociones.");
       else setErrorServidor(leerErrorPromo(data) ?? "No se pudo guardar la promoción.");
+      enfocarGuardar();
       return;
     }
     const esAutomatica = form.origin === "automatica";
@@ -393,7 +420,7 @@ export function PromocionDialogo({
             <div className="divide-y divide-border/60">
               {/* 1 · Tipo */}
               <section className="space-y-3 pb-7" aria-labelledby={`${idBase}-sec-tipo`}>
-                <h4 id={`${idBase}-sec-tipo`} className="text-sm font-semibold text-foreground">Tipo de promoción</h4>
+                <h4 id={`${idBase}-sec-tipo`} className="text-base font-semibold text-foreground">Tipo de promoción</h4>
                 {editando ? (
                   <div className="flex flex-wrap items-center gap-2 text-[13px] text-text-2">
                     <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] font-semibold",
@@ -411,7 +438,7 @@ export function PromocionDialogo({
                   <>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <button type="button" aria-pressed={form.origin === "codigo"} onClick={() => cambiarOrigen("codigo")}
-                        className={cn("min-h-11 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        className={cn("min-h-11 rounded-xl border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           form.origin === "codigo" ? "border-primary bg-brand-tint" : "border-border-strong hover:bg-accent")}>
                         <span className={cn("flex items-center gap-1.5 text-[13px] font-semibold",
                           form.origin === "codigo" ? "text-brand-text" : "text-foreground")}>
@@ -420,7 +447,7 @@ export function PromocionDialogo({
                         <span className="mt-1 block text-[11px] leading-snug text-text-2">El cliente lo escribe al armar el pedido. Sin código, no se aplica.</span>
                       </button>
                       <button type="button" aria-pressed={form.origin === "automatica"} onClick={() => cambiarOrigen("automatica")}
-                        className={cn("min-h-11 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        className={cn("min-h-11 rounded-xl border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           form.origin === "automatica" ? "border-primary bg-brand-tint" : "border-border-strong hover:bg-accent")}>
                         <span className={cn("flex items-center gap-1.5 text-[13px] font-semibold",
                           form.origin === "automatica" ? "text-brand-text" : "text-foreground")}>
@@ -467,7 +494,7 @@ export function PromocionDialogo({
 
               {/* 2 · Descuento */}
               <section className="space-y-4 py-7" aria-labelledby={`${idBase}-sec-descuento`}>
-                <h4 id={`${idBase}-sec-descuento`} className="text-sm font-semibold text-foreground">Descuento</h4>
+                <h4 id={`${idBase}-sec-descuento`} className="text-base font-semibold text-foreground">Descuento</h4>
                 <div className="space-y-1.5">
                   <p className="text-xs font-semibold text-text-2">Tipo de descuento *</p>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de descuento">
@@ -533,7 +560,7 @@ export function PromocionDialogo({
 
               {/* 3 · A qué se aplica */}
               <section className="space-y-4 py-7" aria-labelledby={`${idBase}-sec-alcance`}>
-                <h4 id={`${idBase}-sec-alcance`} className="text-sm font-semibold text-foreground">A qué se aplica</h4>
+                <h4 id={`${idBase}-sec-alcance`} className="text-base font-semibold text-foreground">A qué se aplica</h4>
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] font-medium text-foreground sm:min-h-0">
                   <Switch checked={form.appliesToAll} onCheckedChange={(v) => cambiar({ appliesToAll: v })}
                     label="Todo el catálogo" size="sm" />
@@ -552,7 +579,7 @@ export function PromocionDialogo({
                     />
                   )}
                   {errorDe("alcance")}
-                  <div className="space-y-3 border-t border-border/60 pt-4">
+                  <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="button" variant="outline" className="min-h-11 px-4 sm:min-h-0 sm:h-9"
                         onClick={() => setMostrarExclusiones((v) => !v)} aria-expanded={mostrarExclusiones}>
@@ -576,7 +603,7 @@ export function PromocionDialogo({
 
               {/* 4 · Vigencia */}
               <section className="space-y-4 py-7" aria-labelledby={`${idBase}-sec-vigencia`}>
-                <h4 id={`${idBase}-sec-vigencia`} className="text-sm font-semibold text-foreground">Vigencia</h4>
+                <h4 id={`${idBase}-sec-vigencia`} className="text-base font-semibold text-foreground">Vigencia</h4>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor={ids.vigencia}>{editando ? "Desde" : "Desde *"}</Label>
@@ -611,18 +638,18 @@ export function PromocionDialogo({
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13px] text-text-2">{form.timeZone}</span>
+                      <span className="text-[13px] font-medium text-foreground" title={form.timeZone}>{nombreZona(form.timeZone)}</span>
                       <Button type="button" variant="ghost" className="min-h-11 px-2 text-[13px] sm:min-h-0 sm:h-9"
                         onClick={() => setCambiarZona(true)}>Cambiar</Button>
                     </div>
                   )}
-                  <p className={AYUDA}>Días locales de la zona configurada del negocio (IANA).</p>
+                  <p className={AYUDA}>Días locales de la zona configurada del negocio.</p>
                 </div>
               </section>
 
               {/* 5 · Límites */}
               <section className="space-y-4 py-7" aria-labelledby={`${idBase}-sec-limites`}>
-                <h4 id={`${idBase}-sec-limites`} className="text-sm font-semibold text-foreground">Límites</h4>
+                <h4 id={`${idBase}-sec-limites`} className="text-base font-semibold text-foreground">Límites</h4>
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor={ids.maxUsos}>Cupo total</Label>
@@ -661,7 +688,7 @@ export function PromocionDialogo({
 
               {/* 6 · Estado */}
               <section className="space-y-3 pt-7" aria-labelledby={`${idBase}-sec-estado`}>
-                <h4 id={`${idBase}-sec-estado`} className="text-sm font-semibold text-foreground">Estado</h4>
+                <h4 id={`${idBase}-sec-estado`} className="text-base font-semibold text-foreground">Estado</h4>
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] font-semibold text-foreground sm:min-h-0">
                   <Switch checked={form.active} onCheckedChange={(v) => cambiar({ active: v })}
                     label={form.origin === "automatica" ? "Promoción activa" : "Código activo"} size="sm" />
@@ -678,7 +705,7 @@ export function PromocionDialogo({
             )}
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="ghost" className="min-h-11 px-4 sm:min-h-0 sm:h-9" disabled={guardando} onClick={pedirCerrar}>Cancelar</Button>
-              <Button type="submit" className="min-h-11 px-5 sm:min-h-0 sm:h-9" disabled={guardando}>
+              <Button id={`${idBase}-guardar`} type="submit" className="min-h-11 px-5 sm:min-h-0 sm:h-9" disabled={guardando}>
                 {guardando ? "Guardando…" : form.id ? "Guardar promoción" : form.origin === "automatica" ? "Crear promoción automática" : "Crear código"}
               </Button>
             </div>

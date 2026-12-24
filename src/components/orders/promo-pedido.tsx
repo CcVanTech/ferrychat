@@ -49,18 +49,26 @@ function etiquetaValor(
  */
 /** 117 — Ganadores por línea, motivo de descartes y aviso de autorización (sin costos). */
 export function DetallePromocionesPreview({
-  preview, nombres, currency, puedeAutorizarCosto,
+  preview, nombres, currency, puedeAutorizarCosto, puedeVerCosto,
 }: {
   preview: PromoPreviewDto;
   nombres?: ReadonlyMap<string, string>;
   currency: string;
   puedeAutorizarCosto?: boolean;
+  puedeVerCosto?: boolean;
 }) {
   if (preview.status !== "valida") return null;
   const dinero = (minor: number) => formatMoneyCents(minor, preview.currency || currency) ?? "";
   const ganadores = preview.ganadoresPorLinea ?? [];
   const descartes = preview.descartes ?? [];
   const nombreLinea = (lineId: string) => nombres?.get(lineId) ?? `Línea ${lineId.slice(-4)}`;
+  const nombreGanador = (g: { origin: string; code: string; nombre?: string | null }) => {
+    if (g.origin !== "automatica") return `Código ${g.code}`;
+    const nombre = g.nombre?.trim();
+    if (nombre) return nombre;
+    return g.code && !g.code.startsWith("AUT-") ? g.code : "Promoción automática";
+  };
+  const revelaCausa = Boolean(puedeAutorizarCosto && puedeVerCosto);
   return (
     <div className="space-y-2 text-[13px]">
       {ganadores.length > 0 && (
@@ -72,7 +80,7 @@ export function DetallePromocionesPreview({
                 <span className="min-w-0 break-words text-foreground">{nombreLinea(g.lineId)}</span>
                 <span className="flex shrink-0 items-center gap-1.5 text-xs text-text-2">
                   <Chip tono={g.origin === "automatica" ? "info" : "neutral"}>
-                    {g.origin === "automatica" ? "Automática" : `Código ${g.code}`}
+                    {nombreGanador(g)}
                   </Chip>
                   <span className="font-semibold tabular-nums text-success-text">−{dinero(g.discountMinor)}</span>
                 </span>
@@ -87,7 +95,9 @@ export function DetallePromocionesPreview({
           <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-text-2">
             {descartes.map((d) => (
               <li key={`${d.promoId}-${d.motivo}`}>
-                {d.origin === "codigo" && d.code ? <span className="font-mono">{d.code}</span> : "Promoción automática"}: {d.mensaje}
+                {d.origin === "codigo" && d.code
+                  ? <span className="font-mono">{d.code}</span>
+                  : (d.nombre?.trim() || "Promoción automática")}: {d.mensaje}
               </li>
             ))}
           </ul>
@@ -95,10 +105,16 @@ export function DetallePromocionesPreview({
       )}
       {preview.requiereAutorizacion && (
         <div role="note" className="rounded-lg border border-warning-soft bg-warning-tint px-3 py-2 text-[13px] text-warning-text">
-          <p className="font-semibold">Este pedido necesita que el propietario o un administrador lo confirme.</p>
+          <p className="font-semibold">
+            {revelaCausa
+              ? "Con este descuento, algún artículo se vende por debajo de su costo."
+              : "Este pedido necesita que el propietario o un administrador lo confirme. Queda guardado en borrador."}
+          </p>
           <p className="mt-0.5 text-xs">
             {puedeAutorizarCosto
-              ? "Al confirmar escribe un motivo breve; la autorización queda auditada."
+              ? (revelaCausa
+                ? "Escribe el motivo para autorizarlo."
+                : "Escribe el motivo para autorizarlo; queda registrado con tu nombre, la fecha y el motivo.")
               : "Pide a un propietario o administrador que lo confirme."}
           </p>
         </div>
@@ -121,6 +137,7 @@ export function PromoDelPedido({
   promo,
   nombres,
   puedeAutorizarCosto,
+  puedeVerCosto,
   onRespuesta,
   onAviso,
 }: {
@@ -134,6 +151,7 @@ export function PromoDelPedido({
   promo: PromoDelPedidoDto | null | undefined;
   nombres?: ReadonlyMap<string, string>;
   puedeAutorizarCosto?: boolean;
+  puedeVerCosto?: boolean;
   onRespuesta: (r: Response) => Promise<void>;
   onAviso: (texto: string) => void;
 }) {
@@ -200,8 +218,12 @@ export function PromoDelPedido({
     );
   }
 
-  const codigoAplicado = promoCode ?? (preview?.status === "valida" ? preview.code : null);
-  const esAutomatica = !promoCode && preview?.status === "valida";
+  const previewValida = preview?.status === "valida";
+  const ganadores = previewValida ? (preview.ganadoresPorLinea ?? []) : [];
+  const codigoAplicadoEnPreview = previewValida && Boolean(promoCode)
+    && ganadores.some((g) => g.origin === "codigo" && g.code === promoCode);
+  const codigoAplicado = promoCode ?? (previewValida ? preview.code : null);
+  const esAutomatica = !promoCode && previewValida;
   const bloqueado = ocupado || enviando;
 
   if (!codigoAplicado && !esAutomatica) {
@@ -233,11 +255,13 @@ export function PromoDelPedido({
         <span className="text-[13px] font-semibold text-foreground">
           {esAutomatica ? "Promoción automática" : <>Código <span className="font-mono">{codigoAplicado}</span></>}
         </span>
-        {preview?.status === "valida" && (
+        {previewValida && (esAutomatica || codigoAplicadoEnPreview ? (
           <Chip tono="success">
             {etiquetaValor(preview.kind, preview.percentBps, preview.fixedValueMinor, preview.currency, (m, c) => formatMoneyCents(m, c ?? currency) ?? "")}
           </Chip>
-        )}
+        ) : !esAutomatica ? (
+          <Chip tono="warning">No aplicado</Chip>
+        ) : null)}
         {!esAutomatica && (
           <Button variant="ghost" className="ml-auto min-h-11 sm:min-h-0 sm:h-9" disabled={bloqueado || hayCambios}
             onClick={() => void enviar(null)}>Quitar</Button>
@@ -249,7 +273,7 @@ export function PromoDelPedido({
             subtotalMinor={preview.subtotalMinor} discountMinor={preview.discountMinor}
             taxMinor={preview.taxMinor} totalMinor={preview.totalMinor} />
           <DetallePromocionesPreview preview={preview} nombres={nombres} currency={currency}
-            puedeAutorizarCosto={puedeAutorizarCosto} />
+            puedeAutorizarCosto={puedeAutorizarCosto} puedeVerCosto={puedeVerCosto} />
           <p className="text-xs text-text-3">
             Descuento antes del IVA por línea; la vista previa no consume cupo. Al confirmar se revalida el cupo, la vigencia y este cálculo.
           </p>

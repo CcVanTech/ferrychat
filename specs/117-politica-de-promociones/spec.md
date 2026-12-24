@@ -12,7 +12,7 @@
 3. **Una opción manual por pedido.** El motor recibe cero o un `codigoManual`; nunca elige códigos por su cuenta.
 4. **Exclusiones:** una exclusión prevalece dentro de esa promoción, aunque también coincida con su inclusión. No afecta a otras promociones.
 5. **Códigos:** por defecto un uso por cliente, configurable (`perCustomerLimit`; `null` = sin límite). **Automáticas:** repetibles salvo que se declare límite (`maxUses` o `perCustomerLimit`). Los cupos se leen de la entrada; el motor no reserva ni consume.
-6. **Bajo costo conocido:** si la venta neta de una línea queda por debajo de `costo unitario × cantidad`, se devuelve solo una señal interna (`senalCosto.requiereAutorizacion` y líneas afectadas), sin exponer importes de costo ni implementar autorización. `costo = 0` es conocido; `null`/ausente es desconocido y no dispara la señal.
+6. **Bajo costo conocido:** si una línea **con descuento mayor que cero** queda por debajo de `costo unitario × cantidad`, se devuelve solo una señal interna (`senalCosto.requiereAutorizacion` y líneas afectadas), sin exponer importes de costo. Una línea sin descuento no dispara la señal aunque su precio normal esté bajo costo. `costo = 0` es conocido; `null`/ausente es desconocido y no dispara la señal.
 7. **Vigencia:** inicio y fin obligatorios para promociones nuevas (`nueva: true`), evaluados en la zona del negocio, con el último día inclusive (`validTo` es el último día local incluido). Las promociones antiguas con fechas `null` siguen siendo abiertas de ese lado; su zona explícita se respeta si existe.
 8. **Sin efectos ni canje atómico:** el motor es determinista, no usa BD ni consume cupos. La reserva/consumo atómico (P-05) queda para el servidor.
 
