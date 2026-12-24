@@ -1,6 +1,7 @@
 name: CI
 
-# Los cuatro gates del proyecto, corridos por una máquina en cada PR.
+# Los gates del proyecto, corridos por una máquina en cada PR, en dos jobs a la
+# vez: `verify` (tipos, lint, marca y pruebas) y `build`.
 #
 # Existe sobre todo por los PRs de fuera: quien manda uno no tiene la base de
 # datos ni el `.env` de nadie, así que hoy la única forma de saber si su cambio
@@ -26,38 +27,13 @@ permissions:
   contents: read
 
 jobs:
-  gates:
-    name: ${{ matrix.config.name }} · typecheck · lint · test · build
+  verify:
     runs-on: ubuntu-latest
-
-    # Los módulos opcionales (canales, agenda) se encienden con variables de
-    # despliegue, así que el código que viaja en main tiene que servir en las
-    # dos configuraciones — y eso no se sabe corriendo solo una.
-    #
-    # `default` es lo que instala la mayoría: sin canales extra y sin agenda.
-    # `completo` es todo encendido. Entre las dos se cubre lo que las banderas
-    # prometen: que apagadas no estorban y encendidas funcionan.
-    strategy:
-      fail-fast: false
-      matrix:
-        config:
-          - name: default
-            channels: ""
-            agenda: ""
-          - name: completo
-            channels: "whatsapp,instagram,messenger,tiktok"
-            agenda: "on"
-
-    env:
-      CHANNELS: ${{ matrix.config.channels }}
-      AGENDA: ${{ matrix.config.agenda }}
-
     steps:
       - uses: actions/checkout@v7
 
       # Antes que setup-node, porque su caché necesita pnpm ya instalado.
-      # La versión sale de `packageManager` en package.json y no se repite
-      # aquí: duplicarla es tenerla desactualizada en uno de los dos lados.
+      # La versión sale de `packageManager` en package.json.
       - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
@@ -65,36 +41,54 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # `--frozen-lockfile` falla si el lockfile no cuadra con package.json,
-      # en vez de resolver otras versiones en silencio y probar algo que nadie
-      # va a instalar.
       - name: install
         run: pnpm install --frozen-lockfile
 
-      # Los cuatro corren AUNQUE uno falle. Es a propósito: si se detuviera en
-      # el primero, arreglar tres cosas costaría tres vueltas de ida y vuelta a
-      # alguien que no puede reproducirlas en su máquina. Una corrida, la lista
-      # completa.
-      - name: typecheck
-        run: pnpm typecheck
+      # Todo a la vez y esperando a todos: una sola corrida entrega la lista
+      # completa de fallos. Las pruebas corren en las dos configuraciones de
+      # los módulos opcionales: apagados (`default`) y encendidos (`completo`).
+      - name: typecheck · lint · rebrand · test
+        run: |
+          declare -A pids
+          lanzar() {
+            local nombre=$1; shift
+            "$@" > "$RUNNER_TEMP/$nombre.log" 2>&1 &
+            pids[$nombre]=$!
+          }
+          lanzar typecheck pnpm typecheck
+          lanzar lint pnpm lint
+          lanzar rebrand pnpm rebrand:check
+          lanzar test-default pnpm test
+          lanzar test-completo env CHANNELS=whatsapp,instagram,messenger,tiktok AGENDA=on pnpm test
 
-      - name: lint
-        if: ${{ !cancelled() }}
-        run: pnpm lint
+          fallos=()
+          for nombre in typecheck lint rebrand test-default test-completo; do
+            if wait "${pids[$nombre]}"; then estado=ok; else estado=FALLÓ; fallos+=("$nombre"); fi
+            echo "::group::$nombre · $estado"
+            cat "$RUNNER_TEMP/$nombre.log"
+            echo "::endgroup::"
+          done
+          if (( ${#fallos[@]} )); then
+            echo "::error::Fallaron: ${fallos[*]}"
+            exit 1
+          fi
 
-      - name: test
-        if: ${{ !cancelled() }}
-        run: pnpm test
-
-      # La deriva de marca es un fallo más: si un merge del upstream dejó la
-      # marca anterior donde no toca, se ve aquí y no en la rama `main`.
-      - name: rebrand
-        if: ${{ !cancelled() }}
-        run: pnpm rebrand:check
-
-      # Va al final porque es el más lento, y porque ya atrapó cosas que los
-      # otros tres no ven: Next rechaza exports que no son handlers en un
-      # `route.ts`, y eso solo aparece al construir.
+  # Solo con los módulos encendidos: la configuración por defecto ya la
+  # construye `docker build` (el Dockerfile ejecuta `pnpm build`). Next rechaza
+  # exports que no son handlers en un `route.ts`, y eso solo aparece aquí.
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CHANNELS: whatsapp,instagram,messenger,tiktok
+      AGENDA: "on"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
       - name: build
-        if: ${{ !cancelled() }}
         run: pnpm build
