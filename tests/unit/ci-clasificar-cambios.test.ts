@@ -119,6 +119,7 @@ describe("clasificar-cambios: matriz de casos", () => {
     ["package.json", (d: string) => escribir(d, "package.json", '{"x":1}')],
     ["pnpm-lock.yaml", (d: string) => escribir(d, "pnpm-lock.yaml", "lock2")],
     ["script de migración de la imagen", (d: string) => escribir(d, "scripts/migrate.mjs", "y")],
+    ["CLI del agente empaquetado en la imagen", (d: string) => escribir(d, "scripts/agente-ia.ts", "y")],
   ])("insumo de imagen (%s) corre Docker y todos los gates de código", (_nombre, cambio) => {
     const { salida } = escenario(cambio);
     expect(sinCompletar(salida)).toEqual({ lint: "true", build: "true", docker: "true", solo_docs: "false", workflows: "false" });

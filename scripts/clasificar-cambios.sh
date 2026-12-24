@@ -33,7 +33,7 @@ done
 # Lo que se garantiza es que cambia cuando cambia alguno de estos archivos
 # (ruta, modo o contenido); NO que la imagen sea idéntica a la de otra
 # construcción: la imagen también copia el resto del repo.
-INSUMOS_DOCKER=(Dockerfile ferrychat-entrypoint.sh .dockerignore package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc next.config.ts tsconfig.json tailwind.config.ts postcss.config.mjs drizzle scripts/migrate.mjs scripts/seed)
+INSUMOS_DOCKER=(Dockerfile ferrychat-entrypoint.sh .dockerignore package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc next.config.ts tsconfig.json tailwind.config.ts postcss.config.mjs drizzle scripts/migrate.mjs scripts/seed scripts/agente-ia.ts)
 
 # Huella: `git ls-files -s` da modo, hash de contenido y ruta de cada insumo.
 # Vacía si git falla o si no hay ninguno: entonces la marca no se usa.
@@ -100,7 +100,7 @@ while IFS= read -r -d '' f; do
   if [[ $f =~ ^(Dockerfile|ferrychat-entrypoint\.sh|\.dockerignore)$ ]]; then
     # Solo la imagen: no mueve tipos, lint ni build.
     docker=1; solo_docs=0
-  elif [[ $f =~ ^(drizzle/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.npmrc$|next\.config\.ts$|tsconfig\.json$|tailwind\.config\.ts$|postcss\.config\.mjs$|scripts/migrate\.mjs$|scripts/seed/) ]]; then
+  elif [[ $f =~ ^(drizzle/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.npmrc$|next\.config\.ts$|tsconfig\.json$|tailwind\.config\.ts$|postcss\.config\.mjs$|scripts/migrate\.mjs$|scripts/seed/|scripts/agente-ia\.ts$) ]]; then
     # Insumos de la imagen: entran a Docker y a todos los gates de código.
     docker=1; lint=1; build=1; solo_docs=0
   elif [[ $f =~ ^(\.github/|scripts/(revisar-secretos|clasificar-cambios|decidir-docker|validar-workflows)\.sh$) ]]; then

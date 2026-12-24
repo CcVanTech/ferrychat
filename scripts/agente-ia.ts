@@ -10,6 +10,9 @@
  *   pnpm run-ts scripts/agente-ia.ts habilitar [--org <id>] [--json]
  *   pnpm run-ts scripts/agente-ia.ts revocar [--org <id>] [--json]
  *
+ * En la imagen Docker va empaquetado: `node agente-ia.mjs <comando>` en la
+ * terminal del contenedor, con su DATABASE_URL y AGENTE_IA.
+ *
  * Sin `--org`, si la instancia tiene una sola organización, se usa esa.
  * `revocar` además corta los despachos pendientes de esa organización y marca
  * los entregados como revisados; nunca borra mensajes.
@@ -26,7 +29,8 @@ const comando = args[0];
 const flags = new Set(args.slice(1));
 
 if (!comando || comando === "-h" || comando === "--help") {
-  console.log(`Uso: pnpm run-ts scripts/agente-ia.ts <estado|habilitar|revocar> [--org <id>] [--json]
+  console.log(`Uso, en la terminal del contenedor: node agente-ia.mjs <estado|habilitar|revocar> [--org <id>] [--json]
+Uso, desde el repositorio:          pnpm run-ts scripts/agente-ia.ts <estado|habilitar|revocar> [--org <id>] [--json]
 
   estado     Muestra el estado del módulo (nivel de despliegue, habilitación
              comercial local y activación del negocio) por organización.

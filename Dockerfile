@@ -30,6 +30,10 @@ RUN pnpm exec esbuild scripts/migrate.mjs --bundle --platform=node \
 RUN pnpm exec esbuild scripts/seed/demo.ts --bundle --platform=node \
     --format=esm --outfile=seed-demo.bundle.mjs --alias:@=./src \
     --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
+# Habilitar el agente de IA desde la terminal del contenedor.
+RUN pnpm exec esbuild scripts/agente-ia.ts --bundle --platform=node \
+    --format=esm --outfile=agente-ia.bundle.mjs --alias:@=./src \
+    --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
 
 FROM node:22.23.4-alpine AS runner
 WORKDIR /app
@@ -53,6 +57,7 @@ COPY --from=builder --chown=ferrychat:ferrychat /app/.next/static ./.next/static
 COPY --from=builder --chown=ferrychat:ferrychat /app/public ./public
 COPY --from=builder --chown=ferrychat:ferrychat /app/migrate.bundle.mjs ./migrate.mjs
 COPY --from=builder --chown=ferrychat:ferrychat /app/seed-demo.bundle.mjs ./seed-demo.mjs
+COPY --from=builder --chown=ferrychat:ferrychat /app/agente-ia.bundle.mjs ./agente-ia.mjs
 COPY --from=builder --chown=ferrychat:ferrychat /app/drizzle ./drizzle
 # Nombre propio a propósito: la imagen de node ya trae su docker-entrypoint.sh
 # (antepone `node` si el primer argumento no es un comando) y el nuestro le
