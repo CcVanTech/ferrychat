@@ -120,8 +120,6 @@ perfiles y devuelve a todos sus accesos amplios.
   `linux/amd64` (comprobado con `docker manifest inspect`): en ARM64 hay que
   construir Nea para arm64 o conectar otro cerebro. El `docker-compose.yml`
   completo, que la incluye, no funciona tal cual en ARM.
-- `docker-compose.yml` no pasa `PEDIDOS`, `AGENTE_IA` ni `API_V1` al
-  contenedor: con compose hay que añadirlas al `environment` del servicio `app`.
 
 ## 2.12.2 — 2026-12-02
 

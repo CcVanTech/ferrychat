@@ -28,7 +28,7 @@
 #   trae /data/media, dentro del disco.
 # - 037: sin disco (o con varias instancias), los adjuntos pueden ir a un
 #   bucket S3-compatible: MEDIA_STORE=bucket y las MEDIA_BUCKET_* (ver
-#   .env.example). Entonces el disco deja de ser obligatorio para los
+#   README, «Adjuntos en un bucket»). Entonces el disco deja de ser obligatorio para los
 #   adjuntos.
 # ============================================================
 services:
@@ -82,7 +82,7 @@ services:
         value: http://ferrychat-nea:8000/vocero/dispatch
       - key: BRAIN_HEALTH_URL
         value: http://ferrychat-nea:8000/health
-      # Opcionales, cuando los tengas (guía en .env.example):
+      # Opcionales, cuando los tengas (qué hace cada una: docs/agents/desarrollo.md):
       # - key: OPENROUTER_API_TOKEN
       #   sync: false
       # - key: OPENROUTER_MODEL
