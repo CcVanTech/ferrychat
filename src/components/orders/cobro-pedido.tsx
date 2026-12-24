@@ -14,6 +14,8 @@ import { formatMoneyCents } from "@/lib/money";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
 import { esFechaValida, etiquetaDeFecha, fechaDeHoy } from "@/lib/pedidos-entrega";
 import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR, seguimientoCobroElegible } from "@/lib/seguimiento-cobro";
+import { type ModalidadDeCobro } from "@/lib/modalidades-cobro";
+import { SelectorModalidadCobro } from "@/components/orders/selector-modalidad-cobro";
 import {
   SeccionDevoluciones,
   type CampoDeError,
@@ -32,6 +34,10 @@ type Props = {
   orderId: string; folio: string; currency: string; total: number; cobro: ResumenDeCobro;
   /** 095 — estado del pedido y fecha de seguimiento de cobro. */
   estado: string; paymentFollowUpDate: string | null;
+  /** 111 — modalidad copiada del pedido, estado de envío y responsable del aviso de crédito. */
+  modalidad?: ModalidadDeCobro | null;
+  shipmentState?: string | null;
+  responsableMiembroId?: string | null;
   abonos: AbonoDto[]; metodos: AjustesDePagos["methods"]; puedeAnular: boolean;
   /** Por qué no se puede abonar ahora (null si se puede); lo calcula `causaSinAbono`. */
   causaSinAbono: string | null;
@@ -110,6 +116,15 @@ export function CobroPedido(p: Props) {
         </dl>
         {p.causaSinAbono && <p className="mt-3 text-sm text-text-2">{p.causaSinAbono}</p>}
       </section>
+      <ModalidadDeCobroDelPedido
+        orderId={p.orderId} modalidad={p.modalidad ?? null} estado={p.estado}
+        shipmentState={p.shipmentState ?? null} alCambiar={p.alCambiar}
+      />
+      {(p.modalidad ?? null) === "credito" && (
+        <ResponsableCobro
+          orderId={p.orderId} responsableMiembroId={p.responsableMiembroId ?? null} alCambiar={p.alCambiar}
+        />
+      )}
       <SeguimientoDeCobro
         orderId={p.orderId} estado={p.estado} cobro={p.cobro}
         paymentFollowUpDate={p.paymentFollowUpDate} alCambiar={p.alCambiar}
@@ -174,6 +189,125 @@ export function CobroPedido(p: Props) {
           }} />
       )}
     </div>
+  );
+}
+
+/** 111 — Modalidad de cobro del pedido; solo se cambia antes del despacho (lo valida el servidor). */
+function ModalidadDeCobroDelPedido({ orderId, modalidad, estado, shipmentState, alCambiar }: {
+  orderId: string; modalidad: ModalidadDeCobro | null; estado: string; shipmentState: string | null;
+  alCambiar: (r: Response, aviso: string) => Promise<void>;
+}) {
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const enVuelo = useRef(false);
+  const soloLectura = ["entregado", "cancelado"].includes(estado);
+  const bloqueada = soloLectura || shipmentState === "en_camino";
+  async function cambiar(valor: ModalidadDeCobro) {
+    if (enVuelo.current || valor === modalidad || bloqueada) return;
+    enVuelo.current = true;
+    setOcupado(true);
+    setError("");
+    try {
+      const r = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modalidad: valor }),
+      }).catch(() => null);
+      if (!r) { setError("No se pudo actualizar la modalidad. Revisa tu conexión."); return; }
+      if (!r.ok) {
+        const json = await r.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
+        setError(json?.error?.code === "field_locked"
+          ? "El envío ya salió: la modalidad ya no se puede cambiar."
+          : json?.error?.message ?? "No se pudo actualizar la modalidad.");
+        return;
+      }
+      await alCambiar(r, "Modalidad de cobro actualizada.");
+    } catch {
+      setError("No se pudo actualizar el detalle. Vuelve a cargar el pedido.");
+    } finally {
+      enVuelo.current = false;
+      setOcupado(false);
+    }
+  }
+  return (
+    <section aria-label="Modalidad de cobro" className="rounded-2xl border bg-card p-4">
+      <SelectorModalidadCobro alcance="pedido" valor={modalidad} deshabilitado={bloqueada || ocupado}
+        alCambiar={(valor) => void cambiar(valor)} />
+      {bloqueada && (
+        <p className="mt-2 text-xs text-text-3">
+          {soloLectura ? "El pedido es de solo lectura." : "El envío ya salió: la modalidad ya no se puede cambiar."}
+        </p>
+      )}
+      {error && <p role="alert" className="mt-2 text-sm text-danger-text">{error}</p>}
+    </section>
+  );
+}
+
+type MiembroDeCobro = { id: string; name: string };
+
+/** 111 — Responsable explícito del aviso interno de crédito; nunca se infiere. */
+function ResponsableCobro({ orderId, responsableMiembroId, alCambiar }: {
+  orderId: string; responsableMiembroId: string | null;
+  alCambiar: (r: Response, aviso: string) => Promise<void>;
+}) {
+  const id = useId();
+  const [miembros, setMiembros] = useState<MiembroDeCobro[]>([]);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const enVuelo = useRef(false);
+  useEffect(() => {
+    let vivo = true;
+    void fetch("/api/settings/team", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { members?: Array<{ id: string; name: string }> } | null) => {
+        if (!vivo || !data || !Array.isArray(data.members)) return;
+        setMiembros(data.members.map((m) => ({ id: m.id, name: m.name })));
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+  async function cambiar(valor: string) {
+    if (enVuelo.current) return;
+    const responsableMiembroIdNuevo = valor || null;
+    enVuelo.current = true;
+    setOcupado(true);
+    setError("");
+    try {
+      const r = await fetch(`/api/orders/${encodeURIComponent(orderId)}/collection-responsible`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ responsableMiembroId: responsableMiembroIdNuevo }),
+      }).catch(() => null);
+      if (!r) { setError("No se pudo guardar el responsable. Revisa tu conexión."); return; }
+      if (!r.ok) {
+        const json = await r.json().catch(() => null) as { error?: { message?: string } } | null;
+        setError(json?.error?.message ?? "No se pudo guardar el responsable.");
+        return;
+      }
+      await alCambiar(r, responsableMiembroIdNuevo ? "Responsable de cobro guardado." : "Responsable de cobro quitado.");
+    } catch {
+      setError("No se pudo actualizar el detalle. Vuelve a cargar el pedido.");
+    } finally {
+      enVuelo.current = false;
+      setOcupado(false);
+    }
+  }
+  return (
+    <section aria-label="Responsable del aviso de crédito" className="rounded-2xl border bg-card p-4">
+      <label htmlFor={`${id}-responsable`} className="block text-sm font-medium">Responsable del aviso «Cobro por revisar»</label>
+      <select
+        id={`${id}-responsable`}
+        className="mt-2 min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+        value={responsableMiembroId ?? ""}
+        disabled={ocupado}
+        onChange={(e) => void cambiar(e.currentTarget.value)}
+      >
+        <option value="">Sin responsable</option>
+        {miembros.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+      </select>
+      <p className="mt-2 text-xs text-text-3">
+        Solo esta persona ve el pendiente interno al vencer la fecha de seguimiento. No se envía ningún mensaje al cliente.
+      </p>
+      {error && <p role="alert" className="mt-2 text-sm text-danger-text">{error}</p>}
+    </section>
   );
 }
 

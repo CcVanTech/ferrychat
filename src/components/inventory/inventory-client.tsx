@@ -832,6 +832,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             categorias={categoriasSelector}
             familias={familiasSelector}
             currency={currency}
+            puedeAdministrar={puedeAdministrar}
             insignias={<>{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <Chip tono="neutral">Inactivo</Chip>}</>}
             intencion={intencion?.id === seleccionado.id ? intencion.tipo : null}
             onIntencionAtendida={intencionAtendida}

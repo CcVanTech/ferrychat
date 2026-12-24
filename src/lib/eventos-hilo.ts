@@ -112,6 +112,7 @@ export function textoEventoPedido(e: {
   else if (e.cambio === "fecha") base = `Fecha de entrega del pedido ${e.folio} cambiada`;
   else if (e.cambio === "nota") base = `Nota del pedido ${e.folio} actualizada`;
   else if (e.cambio === "tipo") base = `Tipo del pedido ${e.folio} cambiado`;
+  else if (e.cambio === "modalidad") base = `Modalidad de cobro del pedido ${e.folio} cambiada`;
   else base = `Renglones del pedido ${e.folio} actualizados`;
   return e.actorNombre ? `${base} · por ${e.actorNombre}` : base;
 }

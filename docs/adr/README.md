@@ -15,3 +15,4 @@ continúa a partir de ellos (0003 en adelante) para no repetir números.
 | [0004](0004-arbol-de-familias.md) | Propuesto | Árbol de familias de inventario y mutaciones por organización |
 | [0005](0005-autorizacion-por-perfiles.md) | Propuesto | Autorización por perfiles propia, con la identidad detrás de un puerto |
 | [0006](0006-habilitacion-local-agente-ia.md) | Propuesto | Habilitación local del módulo de agente de IA en tres niveles |
+| [0007](0007-fotografia-financiera.md) | Propuesto | Fotografía financiera por confirmación y precedencia del descuento |
