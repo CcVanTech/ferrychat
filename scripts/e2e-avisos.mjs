@@ -170,8 +170,12 @@ if (conFoco) {
 await sleep(1700);
 antes = await notas();
 await Promise.all([entra(B), entra(B), entra(B)]);
-await sleep(2500);
-ok("una ráfaga de tres mensajes suena una sola vez", (await notas()) === antes + 2, `notas=${(await notas()) - antes}`);
+ok(
+  "una ráfaga de tres mensajes suena una sola vez",
+  Boolean(await until(async () => (await notas()) >= antes + 2, 8000))
+);
+await sleep(500);
+ok("y no repite el sonido por cada mensaje de la ráfaga", (await notas()) === antes + 2, `notas=${(await notas()) - antes}`);
 
 await sleep(1700);
 antes = await notas();
@@ -182,10 +186,12 @@ await sleep(1500);
 ok("lo que mandas tú no suena", (await notas()) === antes);
 
 console.log("\n== Silenciar ==");
-const campana = page.getByRole("button", { name: /^Sonido de mensajes/ });
-ok("la campana dice activado", (await campana.getAttribute("aria-label")) === "Sonido de mensajes: activado");
-await campana.click();
-ok("un clic la silencia", (await campana.getAttribute("aria-label")) === "Sonido de mensajes: silenciado");
+const CAMPANA =
+  '[data-nav-escritorio="lateral"] > nav[aria-label="Secciones"] button[aria-label^="Sonido de mensajes"]';
+const campanaSilencio = () => page.locator(CAMPANA);
+ok("la campana dice activado", (await campanaSilencio().getAttribute("aria-label")) === "Sonido de mensajes: activado");
+await campanaSilencio().click();
+ok("un clic la silencia", (await campanaSilencio().getAttribute("aria-label")) === "Sonido de mensajes: silenciado");
 await sleep(1700);
 antes = await notas();
 await entra(B);
@@ -195,13 +201,17 @@ await page.reload();
 await page.getByText(A.name).first().click();
 ok(
   "al recargar sigue silenciado",
-  (await page.getByRole("button", { name: /^Sonido de mensajes/ }).getAttribute("aria-label")) ===
-    "Sonido de mensajes: silenciado"
+  (await campanaSilencio().getAttribute("aria-label")) === "Sonido de mensajes: silenciado"
 );
-await page.getByRole("button", { name: /^Sonido de mensajes/ }).click();
+await campanaSilencio().click();
+
+// El riel de escritorio pinta a la vez el panel expandido (inert) y la barra
+// de iconos: los enlaces se buscan en la barra visible.
+const riel = () => page.locator('[data-nav-escritorio="lateral"] > nav[aria-label="Secciones"]');
+const irA = (nombre) => riel().getByRole("link", { name: nombre }).click();
 
 console.log("\n== Fuera de la Bandeja ==");
-await page.getByRole("link", { name: "Pipeline" }).click();
+await irA("Pipeline");
 await page.waitForURL(/\/pipeline/);
 ok(
   "en otra pantalla el título sigue contando",
@@ -240,15 +250,15 @@ const alFondo = () =>
     const el = document.querySelector(".thread-bg");
     return el ? el.scrollHeight - el.scrollTop - el.clientHeight : -1;
   });
-await page.getByRole("link", { name: /Bandeja/ }).click();
+await irA(/Bandeja/);
 await page.waitForURL(/\/inbox/);
 await page.getByText(F.name).first().click();
 await page.getByText(`última ${S}`).last().waitFor({ timeout: 15000 });
 await sleep(3500);
 ok("con una foto que tarda, abre abajo", Math.abs(await alFondo()) < 4, `faltan ${await alFondo()} px`);
-await page.getByRole("link", { name: "Pipeline" }).click();
+await irA("Pipeline");
 await page.waitForURL(/\/pipeline/);
-await page.getByRole("link", { name: /Bandeja/ }).click();
+await irA(/Bandeja/);
 await page.waitForURL(/\/inbox/);
 await page.getByText(F.name).first().click();
 await page.getByText(`última ${S}`).last().waitFor({ timeout: 15000 });
