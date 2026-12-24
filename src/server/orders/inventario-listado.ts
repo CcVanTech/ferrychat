@@ -96,6 +96,7 @@ function condicionesPropias(
   if (filtros.desde) condiciones.push(gte(item.updatedAt, filtros.desde));
   if (filtros.hasta) condiciones.push(lt(item.updatedAt, filtros.hasta));
   if (filtros.reposicion) condiciones.push(eq(item.restockDate, filtros.reposicion));
+  if (filtros.perdida) condiciones.push(and(isNotNull(item.costMinor), lt(item.priceMinor, item.costMinor))!);
   if (filtros.familia) {
     if (filtros.familia === "sin") condiciones.push(isNull(item.familyId));
     else {
@@ -121,7 +122,7 @@ export function hayFiltrosInventario(filtros: FiltrosInventarioServidor): boolea
     filtros.q || filtros.disponibilidad?.length || (filtros.estado && filtros.estado !== "todos") ||
     filtros.iva?.length || filtros.precioMin !== undefined || filtros.precioMax !== undefined ||
     filtros.desde || filtros.hasta || filtros.reposicion || filtros.categorias?.length ||
-    filtros.sinCategoria || filtros.familia
+    filtros.sinCategoria || filtros.familia || filtros.perdida
   );
 }
 

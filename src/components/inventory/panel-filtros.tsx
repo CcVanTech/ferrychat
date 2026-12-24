@@ -123,7 +123,10 @@ export type CategoriaDeFiltro = { id: string; name: string; active: boolean };
 
 export function ContenidoFiltros({
   filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null, familias = null, sinDatos = false,
+  puedeVerCostos = false,
 }: {
+  /** 117 — «Se venden a pérdida» solo se ofrece a quien ve costos. */
+  puedeVerCostos?: boolean;
   /** `null` = no se pudieron cargar: la sección «Categoría» no se muestra. */
   categorias?: readonly CategoriaDeFiltro[] | null;
   familias?: IndiceFamilias | null;
@@ -216,6 +219,19 @@ export function ContenidoFiltros({
         <legend className={LEYENDA}>Precio</legend>
         <CamposPrecio filtros={filtros} moneda={moneda} onCambio={onCambio} />
       </fieldset>
+
+      {puedeVerCostos && (
+        <fieldset className={grupo}>
+          <legend className={LEYENDA}>Margen</legend>
+          <label className={FILA}>
+            <input type="checkbox" className={CASILLA}
+              checked={filtros.perdida}
+              onChange={() => onCambio({ ...filtros, perdida: !filtros.perdida })} />
+            Se venden a pérdida
+          </label>
+          <p className="px-1 text-[11px] text-text-3">Artículos con costo registrado mayor que su precio.</p>
+        </fieldset>
+      )}
 
       <fieldset className={grupo}>
         <legend className={LEYENDA}>Actualizado</legend>

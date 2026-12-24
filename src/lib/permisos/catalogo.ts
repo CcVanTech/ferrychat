@@ -20,7 +20,7 @@ type Definicion = {
   /** Alcances de llave u OAuth bajo los que puede ejercerse. Sin ellos, nunca por credencial. */
   credencial?: readonly AlcanceCredencial[];
   /** No lo incluye ningún perfil: solo una excepción sobre el perfil predefinido indicado. */
-  soloPorExcepcionEn?: "admin";
+  soloPorExcepcionEn?: "admin" | readonly ("admin" | "supervisor")[];
   /** Perfiles predefinidos a los que una excepción no puede concederlo. */
   nuncaPorExcepcionEn?: readonly ("vendedor" | "bodega")[];
   /** D-10 abierta: ningún perfil personalizado (ni clon) lo recibe. */
@@ -46,6 +46,8 @@ export const CATALOGO = {
   "pedidos.operar": pedidos,
   "promociones.aplicar": pedidos,
   "promociones.gestionar": pedidos,
+  /** 117 — Permiso independiente para autorizar ventas por debajo del costo: solo propietario o concesión explícita en Admin/Supervisor. */
+  "pedidos.autorizar_bajo_costo": { modulo: "pedidos", soloPorExcepcionEn: ["admin", "supervisor"], nuncaPorExcepcionEn: ["vendedor", "bodega"], soloPredefinidos: true },
   "abonos.registrar": pedidos,
   "abonos.anular": { modulo: "pedidos", nuncaPorExcepcionEn: ["vendedor", "bodega"], soloPredefinidos: true },
   "envios.operar": pedidos,
@@ -75,4 +77,14 @@ export function esPermiso(valor: string): valor is Permiso {
 
 export function definicionDe(permiso: Permiso): Definicion {
   return CATALOGO[permiso];
+}
+
+/** ¿La clave de perfil indicada puede recibir el permiso por excepción explícita? */
+export function permiteExcepcionEn(permiso: Permiso, clave: string | null): boolean {
+  const def = definicionDe(permiso);
+  if (!def.soloPorExcepcionEn) return true;
+  if (clave === null) return false;
+  return typeof def.soloPorExcepcionEn === "string"
+    ? clave === def.soloPorExcepcionEn
+    : (def.soloPorExcepcionEn as readonly string[]).includes(clave);
 }

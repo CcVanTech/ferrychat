@@ -35,6 +35,7 @@ export const ETIQUETA_PERMISO: Record<Permiso, string> = {
   "pedidos.operar": "Operar pedidos",
   "promociones.aplicar": "Aplicar promociones",
   "promociones.gestionar": "Gestionar promociones",
+  "pedidos.autorizar_bajo_costo": "Autorizar ventas por debajo del costo",
   "abonos.registrar": "Registrar abonos",
   "abonos.anular": "Anular abonos",
   "envios.operar": "Operar envíos",

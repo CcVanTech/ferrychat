@@ -433,6 +433,7 @@ export const ENTORNO_POR_GUION = {
   etapa: ENTORNO_CEREBRO,
   importar: ENTORNO_CEREBRO,
   "la-ia-vuelve": ENTORNO_CEREBRO,
+  "autorizacion-precio": ["PEDIDOS"],
   messenger: ["CHANNELS", "ZERNIO_BASE_URL"],
   pedidos: ["PEDIDOS", "CHANNELS", "META_APP_SECRET", "IG_GRAPH_BASE_URL"],
   "que-no-se-pierda-nada": [

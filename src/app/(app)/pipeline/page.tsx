@@ -16,6 +16,7 @@ export default async function PipelinePage() {
     <PipelineClient
       pedidos={pedidos}
       puedeAdministrarPromos={pedidos && permite(session, "promociones.gestionar", canConfigure(session.role))}
+      puedeAnalizarCostosPromos={pedidos && permite(session, "promociones.gestionar", canConfigure(session.role)) && permite(session, "inventario.costos", canConfigure(session.role))}
       currencyInicial={branding?.currency ?? DEFAULT_CURRENCY}
     />
   );

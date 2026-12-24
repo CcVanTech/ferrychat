@@ -1,7 +1,7 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { claveDeAbonoSchema, pedidoDeCobroSchema, registrarAbonoSchema } from "@/lib/cobro";
 import { detalleDePedido } from "@/server/orders/detalle";
-import { veCostos } from "@/server/permisos/datos";
+import { puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { registrarAbono } from "@/server/orders/pagos";
 
@@ -32,6 +32,6 @@ export const POST = withAuth(async (session, request: Request, context: { params
       case "fecha_invalida": return apiError(422, result.reason, "La fecha del abono no puede ser anterior a la creación del pedido.");
     }
   }
-  const detalle = await detalleDePedido(session.organizationId, id, session.role, veCostos(session, session.role));
+  const detalle = await detalleDePedido(session.organizationId, id, session.role, veCostos(session, session.role), puedeAutorizarBajoCosto(session, session.role));
   return Response.json({ payment: result.payment, detalle }, { status: result.created ? 201 : 200 });
 });

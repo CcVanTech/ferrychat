@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { patronIlike } from "@/lib/listado";
+import { revocarAutorizacionPrecioPorCambio } from "@/server/orders/autorizacion-precio";
 import {
   catalogoACsv, claveSku, leerCsvInventario, movimientosACsv, planificarImportacion,
   type ArticuloActual, type ArticuloCsv, type FilaPlan, type ResumenPlan,
@@ -125,6 +126,7 @@ export async function aplicarImportacion(input: {
       payload: filasActuales, summary: plan.resumen,
     });
     const ahora = new Date();
+    const actualesPorId = new Map(filasActuales.map((f) => [f.id, f]));
     for (const fila of escribir) {
       const d = fila.datos!;
       if (fila.accion === "crear") {
@@ -135,11 +137,19 @@ export async function aplicarImportacion(input: {
         });
       } else {
         // La existencia no se toca: solo cambia con ajustes (con movimiento).
+        const anterior = actualesPorId.get(fila.itemId!);
         await tx.update(schema.inventoryItem).set({
           name: d.name, unit: d.unit, priceMinor: d.priceMinor, taxRateBps: d.taxRateBps,
           minimumStock: d.minimumStock, active: d.active, updatedAt: ahora,
         }).where(scoped(schema.inventoryItem.organizationId, input.organizationId,
           eq(schema.inventoryItem.id, fila.itemId!)));
+        if (anterior && anterior.priceMinor !== d.priceMinor) {
+          await revocarAutorizacionPrecioPorCambio(tx, {
+            organizationId: input.organizationId, itemId: anterior.id, actorUserId: input.actorUserId,
+            priceMinorAnterior: anterior.priceMinor, costMinorAnterior: anterior.costMinor,
+            priceMinorNuevo: d.priceMinor, costMinorNuevo: anterior.costMinor,
+          });
+        }
       }
     }
     return { ok: true as const, backupId, resumen: plan.resumen, filas: plan.filas };

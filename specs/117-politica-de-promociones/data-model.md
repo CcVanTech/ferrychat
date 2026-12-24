@@ -1,0 +1,6 @@
+# 117 — Modelo de datos (`0054`)
+
+- **`promo_code` (aditivo):** `origin` (`codigo` por defecto | `automatica`), `fixed_scope` (`global|linea`, NULL legado = global), `per_customer_limit` (NULL = sin límite; legados y automáticas repetibles), `minimum_eligible_minor` (NULL = sin mínimo). Checks de dominio no negativos.
+- **`promo_code_category`**, **`promo_code_exclusion_item`**, **`promo_code_exclusion_family`**, **`promo_code_exclusion_category`:** selecciones 117 con PK compuesta, FK compuesta a `promo_code(organization_id,id)` en cascada y validación de organización en servicio; las inclusiones 094 (`promo_code_item`, `promo_code_family`) se conservan.
+- **`promo_award`:** historial por promoción ganadora: `promo_id`, `order_id`, `cycle`, snapshot `code`, `origin`, `kind`, `percent_bps`, `fixed_value_minor`, `currency`, `subtotal_minor`, `discount_minor`, `tax_minor`, `total_minor`, `breakdown` jsonb (solo líneas ganadoras), estado `activo|liberado`, auditoría y motivo de liberación. Únicos parciales: activo por `(organization_id, order_id, promo_id)` y por `(organization_id, order_id, cycle, promo_id)`. FK `restrict` a promoción y `cascade` a pedido.
+- **`promo_redemption` (094):** intacta; sigue siendo el histórico legado y se contabiliza junto con `promo_award` para cupos/historial.

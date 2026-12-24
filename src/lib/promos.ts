@@ -34,6 +34,8 @@ export type LineaParaPromo = {
 export type PromoParaCotizar = {
   id: string;
   code: string;
+  /** 117 — nombre visible (descripción) de la promoción, si existe. */
+  description?: string | null;
   kind: TipoPromo;
   percentBps: number | null;
   fixedValueMinor: number | null;
@@ -41,6 +43,16 @@ export type PromoParaCotizar = {
   appliesToAll: boolean;
   itemIds: readonly string[];
   familyIds: readonly string[];
+  /** 117 — configuración ampliada; ausente en llamadas y legados 094. */
+  origin?: "codigo" | "automatica";
+  fixedScope?: "global" | "linea" | null;
+  perCustomerLimit?: number | null;
+  customerUses?: number;
+  minimumEligibleMinor?: number | null;
+  categoryIds?: readonly string[];
+  exclusionItemIds?: readonly string[];
+  exclusionFamilyIds?: readonly string[];
+  exclusionCategoryIds?: readonly string[];
   active: boolean;
   validFrom: string | null;
   validTo: string | null;
@@ -439,6 +451,15 @@ export type PromoDto = {
   appliesToAll: boolean;
   itemIds: string[];
   familyIds: string[];
+  /** 117 — campos de la política persistida; los legados conservan valores conservadores. */
+  origin?: "codigo" | "automatica";
+  fixedScope?: "global" | "linea" | null;
+  perCustomerLimit?: number | null;
+  minimumEligibleMinor?: number | null;
+  categoryIds?: string[];
+  exclusionItemIds?: string[];
+  exclusionFamilyIds?: string[];
+  exclusionCategoryIds?: string[];
   active: boolean;
   validFrom: string | null;
   validTo: string | null;
@@ -465,6 +486,24 @@ export type PromoLineaDto = {
   taxMinor: number;
 };
 
+export type PromoGanadorLineaDto = {
+  lineId: string;
+  promoId: string;
+  code: string;
+  nombre?: string | null;
+  origin: "codigo" | "automatica";
+  discountMinor: number;
+};
+
+export type PromoDescarteDto = {
+  promoId: string;
+  code: string;
+  nombre?: string | null;
+  origin: "codigo" | "automatica";
+  motivo: string;
+  mensaje: string;
+};
+
 export type PromoPreviewDto =
   | {
       status: "valida";
@@ -479,6 +518,10 @@ export type PromoPreviewDto =
       taxMinor: number;
       totalMinor: number;
       previewToken: string;
+      /** 117 — avisos y detalle por línea (sin costos ni márgenes). */
+      requiereAutorizacion?: boolean;
+      ganadoresPorLinea?: PromoGanadorLineaDto[];
+      descartes?: PromoDescarteDto[];
     }
   | { status: "invalida"; code: string; motivo: MotivoRechazoPromo; mensaje: string };
 

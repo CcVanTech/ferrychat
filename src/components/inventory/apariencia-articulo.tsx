@@ -16,6 +16,7 @@ import { COLOR_LIBRE_SUGERIDO, estiloDeFondoLibre, normalizarHex } from "@/lib/c
 import type { AparienciaEdicion } from "@/lib/inventario-edicion";
 import { CLASES_PALETA } from "@/lib/monograma";
 import { cn } from "@/lib/utils";
+import { AyudaCampo } from "@/components/inventory/ayuda-campo";
 
 /**
  * 081 (F3b/F3c) — Sección «Imagen» de la pestaña «Editar». Es CONTROLADA: el
@@ -79,7 +80,10 @@ export function ControlesImagen({
   return (
     <div className="space-y-3">
       <div>
-        <p className="kicker">Foto</p>
+        <div className="flex items-center gap-0.5">
+          <p className="kicker">Foto</p>
+          <AyudaCampo texto="La foto se aplica al elegirla; no espera a «Guardar». El ícono se ve cuando el artículo no tiene foto." etiqueta="Más información sobre la foto y el ícono" />
+        </div>
         <div className="mt-2">
           <FotoArticulo
             conVista={false}
@@ -96,7 +100,6 @@ export function ControlesImagen({
                 type="button"
                 className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-9 min-w-0 max-w-full")}
                 aria-expanded={verIconos} aria-controls={idIconos} disabled={deshabilitado}
-                title="El ícono se ve cuando el artículo no tiene foto"
                 onClick={() => setVerIconos((v) => !v)}
               >
                 <span className="truncate">Ícono: {valor.icon ? ETIQUETAS_ICONO[valor.icon] : "el de la categoría"}</span>
@@ -105,7 +108,6 @@ export function ControlesImagen({
             ) : undefined}
           />
         </div>
-        <p className="mt-1 text-[11px] text-text-3">La foto se aplica al elegirla; no espera a «Guardar».</p>
         {mostrarIcono && (
           <div id={idIconos} hidden={!verIconos} className="mt-3">
             {verIconos && (
@@ -129,7 +131,15 @@ export function ControlesImagen({
         {/* Ajuste y fondo de la foto, en una sola fila compacta (se parte en dos líneas si no cabe). */}
         <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
           <div>
-            <p className="kicker">Ajuste</p>
+            <div className="flex items-center gap-0.5">
+              <p className="kicker">Ajuste</p>
+              <AyudaCampo
+                texto={tieneFoto
+                  ? "«Mostrar completa» deja ver toda la foto; el fondo se ve en las franjas y en las partes transparentes."
+                  : "El ajuste aplica cuando el artículo tiene foto."}
+                etiqueta="Más información sobre el ajuste de la imagen"
+              />
+            </div>
             <GrupoOpciones
               opciones={AJUSTES_IMAGEN}
               valor={valor.imageFit}
@@ -157,7 +167,13 @@ export function ControlesImagen({
           </div>
 
           <div className="min-w-0">
-            <p className="kicker">Fondo</p>
+            <div className="flex items-center gap-0.5">
+              <p className="kicker">Fondo</p>
+              <AyudaCampo
+                texto={`El fondo también colorea el ícono y las iniciales. «Automático» usa un color estable según el nombre del artículo.${tieneFoto ? " Se ve en las franjas y en las partes transparentes." : ""}`}
+                etiqueta="Más información sobre el fondo"
+              />
+            </div>
             <GrupoOpciones
               opciones={OPCIONES_FONDO}
               valor={libre ? "libre" : (valor.imageBg as FondoPreset)}
@@ -191,7 +207,6 @@ export function ControlesImagen({
             />
             <p className="mt-1 text-[11px] text-text-3" aria-live="polite">
               {etiquetaDeFondo(valor.imageBg)}
-              {valor.imageBg === "auto" ? ": un color estable según el nombre del artículo." : "."}
             </p>
           </div>
         </div>
@@ -208,11 +223,17 @@ export function ControlesImagen({
               />
             </div>
             <div className="min-w-[8rem] flex-1 space-y-1">
-              <label htmlFor={`${idIconos}-hex`} className="text-xs text-text-2">Código (#rrggbb)</label>
+              <div className="flex items-center gap-0.5">
+                <label htmlFor={`${idIconos}-hex`} className="text-xs text-text-2">Código (#rrggbb)</label>
+                <AyudaCampo
+                  texto="El texto y el ícono sobre este color se ajustan solos para leerse. Usa el formato #rrggbb; mientras no sea válido se conserva el último color."
+                  etiqueta="Más información sobre el código de color"
+                />
+              </div>
               <input
                 id={`${idIconos}-hex`} type="text" inputMode="text" autoComplete="off" spellCheck={false} maxLength={7}
                 value={texto} disabled={deshabilitado}
-                aria-invalid={hexInvalido || undefined} aria-describedby={`${idIconos}-hex-ayuda`}
+                aria-invalid={hexInvalido || undefined} aria-describedby={hexInvalido ? `${idIconos}-hex-ayuda` : undefined}
                 onChange={(e) => {
                   setTexto(e.target.value);
                   const n = normalizarHex(e.target.value);
@@ -220,18 +241,15 @@ export function ControlesImagen({
                 }}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-[13px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50 md:h-8"
               />
-              <p id={`${idIconos}-hex-ayuda`} className={cn("text-[11px]", hexInvalido ? "text-danger-text" : "text-text-3")}>
-                {hexInvalido ? "Usa el formato #rrggbb (por ejemplo #1a2b3c). Mientras no sea válido se conserva el último color." : "El texto y el ícono sobre este color se ajustan solos para leerse."}
-              </p>
+              {hexInvalido && (
+                <p id={`${idIconos}-hex-ayuda`} className="text-[11px] text-danger-text">
+                  Usa el formato #rrggbb (por ejemplo #1a2b3c). Mientras no sea válido se conserva el último color.
+                </p>
+              )}
             </div>
           </div>
         )}
 
-        <p className="text-[11px] text-text-3">
-          {tieneFoto
-            ? "«Mostrar completa» deja ver toda la foto; el fondo se ve en las franjas y en las partes transparentes."
-            : "El ajuste aplica cuando el artículo tiene foto; el fondo también colorea el ícono y las iniciales."}
-        </p>
     </div>
   );
 }

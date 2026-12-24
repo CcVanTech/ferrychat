@@ -1,5 +1,6 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { crearPromo, listarPromos } from "@/server/promos";
 import { crearPromoSchema } from "@/server/promos-http";
@@ -13,8 +14,8 @@ export const GET = withAuth(async (session) => {
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!session.efectivos && !canConfigure(session.role)) {
-    return apiError(403, "forbidden", "Solo el dueño o un administrador puede administrar códigos de descuento");
+  if (!permite(session, "promociones.gestionar", canConfigure(session.role))) {
+    return apiError(403, "forbidden", "No tienes permiso para administrar promociones");
   }
   const parsed = await parseBody(request, crearPromoSchema);
   if (!parsed.ok) return parsed.response;

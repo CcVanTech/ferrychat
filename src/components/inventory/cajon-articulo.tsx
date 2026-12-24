@@ -7,6 +7,7 @@ import { DatosArticulo, EditarArticulo } from "@/components/inventory/editar-art
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { TrazabilidadArticulo } from "@/components/inventory/movimientos";
 import { ImpuestosArticulo } from "@/components/inventory/impuestos-articulo";
+import { AutorizacionPrecio } from "@/components/inventory/autorizacion-precio";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
 import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
@@ -31,7 +32,7 @@ type IdPestana = "resumen" | "editar" | "impuestos" | "historial";
 export function CajonArticulo({
   item, categorias, familias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
   puedeEditar = true, puedeAjustar = true, veImpuestos = true,
-  puedeAdministrar, puedeEditarCosto = false,
+  puedeAdministrar, puedeEditarCosto = false, puedeAutorizarPrecio = false, puedeEditarPrecio = true,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
@@ -43,6 +44,10 @@ export function CajonArticulo({
   puedeAdministrar: boolean;
   /** 115 — mostrar y editar costo/margen solo con permiso. */
   puedeEditarCosto?: boolean;
+  /** 117 — autorizar precio vigente bajo costo (permiso independiente). */
+  puedeAutorizarPrecio?: boolean;
+  /** 117 — «Corregir precio» como alternativa a autorizar. */
+  puedeEditarPrecio?: boolean;
   /** Estado de existencias (y «Inactivo») para la cabecera del Resumen. */
   insignias?: ReactNode;
   /** Lo que pidió el «⋯» de la fila: abrir en «Editar» o llevar al ajuste de existencia. */
@@ -83,7 +88,8 @@ export function CajonArticulo({
 
   return (
     <Pestanas<IdPestana>
-      className="pt-4"
+      className="pt-4 [&_[role=tab]]:px-1.5 sm:[&_[role=tab]]:px-3"
+      variante="subrayada"
       etiqueta="Secciones del artículo"
       activa={activa}
       onCambio={setActiva}
@@ -103,7 +109,23 @@ export function CajonArticulo({
                   {insignias && <div className="flex flex-wrap items-center gap-1.5">{insignias}</div>}
                 </div>
               </div>
-              <DatosArticulo item={item} currency={currency} />
+              <DatosArticulo
+                item={item}
+                currency={currency}
+                autorizacion={puedeAutorizarPrecio ? (
+                  <AutorizacionPrecio
+                    item={item}
+                    currency={currency}
+                    puedeVerCostos={puedeEditarCosto}
+                    puedeEditarPrecio={puedeEditarPrecio && puedeEditar}
+                    onAutorizada={onCambio}
+                    onCorregirPrecio={() => {
+                      setActiva("editar");
+                      requestAnimationFrame(() => precioRef.current?.focus());
+                    }}
+                  />
+                ) : null}
+              />
               <dl className="text-sm">
                 <dt className="kicker">Familia</dt>
                 <dd className="mt-0.5 break-words text-text-2">

@@ -23,6 +23,7 @@ El Propietario (**Prop**) tiene todo el catálogo dentro de los módulos habilit
 | `pedidos.ver` · `.operar` | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `promociones.aplicar` | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `promociones.gestionar` | ✔ | ✔ | ✘ | ✘A | ✘ |
+| `pedidos.autorizar_bajo_costo` (117; independiente de `inventario.costos`; Admin/Supervisor solo con excepción explícita) | ✔ | exc. A | exc. A | ✘ | ✘ |
 | `abonos.registrar` | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `abonos.anular` (PROV-02) | ✔ | ✔ | exc. A | ✘A | ✘ |
 | `envios.operar` (programar, estado, etiquetas) | ✔ | ✔ | ✔ | ✔A | ✔A |
@@ -75,6 +76,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `bookings/**` | miembro | `ventas.operar` | N5 con `AGENDA` |
 | `orders` GET/POST, `orders/[id]` GET/PATCH, `confirm`, `status`, `payment-follow-up`, `pending-balances` | miembro | `pedidos.ver` → `.operar` | El cuerpo no admite precio ni IVA; Bodega 403 |
 | `orders/[id]/promo` | miembro | `promociones.aplicar` | No crea ni edita códigos |
+| `inventory/[id]/price-authorization` POST | Dueño o excepción Admin/Supervisor | `pedidos.autorizar_bajo_costo` (+ `PEDIDOS`) | Sin `inventario.costos` no recibe costos/margen ni motivo ajeno; referencia opaca de servidor; no autoriza descuentos |
 | `orders/[id]/payments` POST | miembro | `abonos.registrar` | — |
 | `payments/[paymentId]/void` | configura | `abonos.anular` | Supervisor sin excepción 403; con excepción 200 |
 | `orders/[id]/refunds/**` | owner o admin | `abonos.anular` y rol owner/admin (sin permiso propio todavía) | Admin con perfil Vendedor 403 |
@@ -140,3 +142,11 @@ Traducción de alcances: `read`, `operate`, `send` y `configure` son techos, nun
 | Scripts del operador (`seed`, `reset-password`, migración) | Acceso al servidor, fuera de la autorización de la app | — |
 
 Antes de dar por cerrada la cobertura, una prueba automatizada debe enumerar `src/app/api/**/route.ts` y fallar si alguna exportación no declara su permiso o su exención.
+
+
+## 117 — Limitaciones de autorización de precio y filtro
+
+- `GET /api/inventory?perdida=true` exige `inventario.costos`; sin permiso responde 403 y la UI no ofrece el filtro. El filtro se resuelve en SQL por catálogo completo, no sobre la página cargada.
+- `priceAuthorization` solo se expone con `pedidos.autorizar_bajo_costo`; sin `inventario.costos` es estado neutro (`requerida`, `vigente`, `referencia`) sin importes ni motivo. La acción «Autorizar precio» puede mostrarse sin ver costos, sin lenguaje financiero.
+- Autorizar precio no aprueba descuentos adicionales: un descuento que aumente la pérdida exige autorización puntual del pedido.
+- Pendiente de revisión/E2E: API v1/MCP/bot no exponen estas rutas ni amplían permisos.

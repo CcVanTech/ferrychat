@@ -2,7 +2,7 @@ import { withAuth, apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
-import { veCostos } from "@/server/permisos/datos";
+import { puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
 import { cancelOrder, pasarABorrador, transitionOrder } from "@/server/orders/service";
 import { MENSAJE_ABONOS_ACTIVOS } from "@/lib/cobro";
 
@@ -33,7 +33,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
   }
   if (!result.ok) return apiError(result.reason === "not_found" ? 404 : 409, result.reason, "Transición de pedido inválida");
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.
-  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role));
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role), puedeAutorizarBajoCosto(session, session.role));
   return Response.json({
     orderId: result.orderId, changed: result.changed, abonadoAlCancelarMinor: result.abonadoAlCancelarMinor,
     ...(detalle ? { detalle } : {}),

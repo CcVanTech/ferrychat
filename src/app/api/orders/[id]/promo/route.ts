@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { permite } from "@/server/permisos/politica";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
-import { veCostos } from "@/server/permisos/datos";
+import { puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
 import { aplicarCodigoEnBorrador } from "@/server/orders/promo";
 
 type Contexto = { params: Promise<{ id: string }> };
@@ -15,6 +16,9 @@ const cuerpoSchema = z.strictObject({
 
 export const PUT = withAuth(async (session, request: Request, contexto: Contexto) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
+  if (!permite(session, "promociones.aplicar", true)) {
+    return apiError(403, "forbidden", "No tienes permiso para aplicar promociones");
+  }
   const parsed = await parseBody(request, cuerpoSchema);
   if (!parsed.ok) return parsed.response;
   const { id } = await contexto.params;
@@ -33,7 +37,7 @@ export const PUT = withAuth(async (session, request: Request, contexto: Contexto
         return apiError(422, "promo_invalida", resultado.message, { motivo: resultado.motivo });
     }
   }
-  const detalle = await detalleDePedido(session.organizationId, id, session.role, veCostos(session, session.role));
+  const detalle = await detalleDePedido(session.organizationId, id, session.role, veCostos(session, session.role), puedeAutorizarBajoCosto(session, session.role));
   if (!detalle) return apiError(404, "not_found", "Pedido no encontrado");
   return Response.json(detalle);
 });

@@ -16,7 +16,7 @@ import { totalAbonado } from "@/server/orders/pagos";
 import { bloquearFamilias, validarAsignacionFamilia } from "@/server/orders/familias";
 import {
   ivaMitadArriba, cotizarPromo, normalizarCodigo,
-  type LineaParaPromo, type PromoPreviewDto,
+  type LineaParaPromo,
 } from "@/lib/promos";
 import { promoParaCotizarPorCodigo } from "@/server/promos";
 import { evaluarFiscalPedido } from "@/lib/fiscal-pedido";
@@ -24,8 +24,16 @@ import { cotejarVentaFiscal } from "@/lib/venta-fiscal";
 import { bloquearConfiguracionFiscal, contextoFiscalDelNegocio, tokenRevisionFiscal } from "./fiscal";
 import {
   familiasDeLaOrganizacion, liberarCanjeActivo, previewDtoDeCotizacion, previewInvalida,
-  registrarCanje, tokenDeCotizacion,
+  registrarCanje, requiereAutorizacionLegacy,
+  bloquearPromocionesAutomaticas, evaluarPoliticaDelPedido, previewDtoDePolitica,
+  registrarGanadoresPolitica, usaPolitica117,
 } from "@/server/orders/promo";
+import { revocarAutorizacionPrecioPorCambio, tieneAutorizacionPrecioVigente } from "@/server/orders/autorizacion-precio";
+import { registrarAuditoria } from "@/server/permisos/auditoria";
+import {
+  MENSAJE_MOTIVO_AUTORIZACION, motivoAutorizacionValido, normalizarMotivoAutorizacion,
+} from "@/lib/motivo-autorizacion";
+import type { PromoPreviewDto as PromoPreview } from "@/lib/promos";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -43,10 +51,12 @@ export type OrderResult =
     }
   | {
       ok: false;
-      reason: "promo_invalida" | "promo_requiere_revision";
+      reason: "promo_invalida" | "promo_requiere_revision" | "promo_requiere_autorizacion";
       /** Vista previa vigente para explicar o revisar antes de reintentar. */
-      promo: PromoPreviewDto;
+      promo: PromoPreview;
     }
+  | { ok: false; reason: "motivo_autorizacion_requerido"; message: string }
+  | { ok: false; reason: "precio_requiere_autorizacion" }
   | {
       ok: false;
       reason: "fiscal_incoherente" | "fiscal_requiere_revision";
@@ -88,6 +98,9 @@ export async function confirmOrder(input: {
   /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
   promoToken?: string;
   fiscalToken?: string;
+  /** 117 — rol de la sesión y motivo corto para autorizar venta bajo costo. */
+  puedeAutorizarBajoCosto?: boolean;
+  motivoAutorizacion?: string;
 }): Promise<OrderResult> {
   try {
     return await getDb().transaction(async (tx) => {
@@ -114,6 +127,8 @@ export async function confirmOrder(input: {
     // Coherencia del árbol de familias durante toda la evaluación (mismo lock que sus mutaciones).
     await bloquearFamilias(tx, input.organizationId);
 
+    const ahora = new Date();
+    const usaPolitica = await usaPolitica117(tx, input.organizationId, order.promoCode);
     const codigoAplicado = order.promoCode ? normalizarCodigo(order.promoCode) : null;
     const promo = codigoAplicado
       ? await promoParaCotizarPorCodigo(tx, input.organizationId, codigoAplicado, true)
@@ -123,15 +138,28 @@ export async function confirmOrder(input: {
         ok: false, reason: "promo_invalida", promo: previewInvalida(codigoAplicado, "no_existe"),
       });
     }
+    // Mismo orden de bloqueos que cancelar/volver a borrador: pedido → familias →
+    // promo (cupón y automáticas) → fiscal → artículos (por id). Las promociones
+    // se bloquean antes de evaluar y los artículos antes de leer precio/IVA/costo:
+    // así el cálculo, la validación del token y el snapshot usan los mismos datos
+    // vigentes aunque otro proceso cambie precio o IVA al mismo tiempo.
+    if (usaPolitica) await bloquearPromocionesAutomaticas(tx, input.organizationId);
     await bloquearConfiguracionFiscal(tx, input.organizationId);
+    const articulosBloqueados = await tx.select().from(schema.inventoryItem).where(scoped(
+      schema.inventoryItem.organizationId, input.organizationId,
+      inArray(schema.inventoryItem.id, [...new Set(ordered.map((line) => line.inventoryItemId))]),
+    )).orderBy(ordenDeArticulos()).for("update");
+    const articuloPorId = new Map(articulosBloqueados.map((item) => [item.id, item]));
+    const politicaCtx = usaPolitica
+      ? await evaluarPoliticaDelPedido(tx, input.organizationId, order, ahora, false)
+      : null;
 
     // Ciclo: cuántas veces se confirmó antes de volver a borrador o reabrir.
     const [{ n: ciclo = 0 } = {}] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orderStatusEvent).where(scoped(
       schema.orderStatusEvent.organizationId, input.organizationId,
       and(eq(schema.orderStatusEvent.orderId, order.id), eq(schema.orderStatusEvent.toStatus, "confirmado"))
     ));
-    const ahora = new Date();
-    const lineasCotizacion: LineaParaPromo[] = [];
+    const lineasCotizacion: Array<LineaParaPromo & { costMinor: number | null }> = [];
     const itemsPorLinea = new Map<string, { item: typeof schema.inventoryItem.$inferSelect; line: typeof schema.customerOrderLine.$inferSelect }>();
     const snapshots: Array<{
       id: string; itemId: string; qty: number; sku: string; name: string; unit: string;
@@ -146,8 +174,9 @@ export async function confirmOrder(input: {
           and(eq(schema.inventoryItem.id, line.inventoryItemId), eq(schema.inventoryItem.active, true),
             sql`${schema.inventoryItem.stock} >= ${line.quantity}`)
         )).returning();
-      const item = changed[0];
-      if (!item) {
+      const actualizado = changed[0];
+      const item = articuloPorId.get(line.inventoryItemId);
+      if (!actualizado || !item) {
         const [actual] = await tx.select({
           sku: schema.inventoryItem.sku, name: schema.inventoryItem.name,
           stock: schema.inventoryItem.stock, active: schema.inventoryItem.active,
@@ -163,15 +192,18 @@ export async function confirmOrder(input: {
           },
         });
       }
+      // El artículo bloqueado es la única fuente de precio/IVA/costo/familia para
+      // la cotización y el snapshot; el UPDATE solo descuenta existencia.
       itemsPorLinea.set(line.id, { item, line });
       lineasCotizacion.push({
         lineId: line.id, inventoryItemId: item.id, quantity: line.quantity,
         unitPriceMinor: item.priceMinor, taxRateBps: item.taxRateBps, familyId: item.familyId,
+        costMinor: item.costMinor ?? null,
       });
       await tx.insert(schema.inventoryMovement).values({
         id: newId("inventoryMovement"), organizationId: input.organizationId,
         inventoryItemId: item.id, orderId: order.id, kind: "confirmacion",
-        quantityDelta: -line.quantity, stockAfter: item.stock, reason: `Pedido ${order.id}`,
+        quantityDelta: -line.quantity, stockAfter: actualizado.stock, reason: `Pedido ${order.id}`,
         idempotencyKey: claveDeCiclo(`order:${order.id}:confirm:${item.id}`, ciclo), actorUserId: input.actorUserId,
         createdAt: sql`clock_timestamp()`,
       });
@@ -182,36 +214,25 @@ export async function confirmOrder(input: {
     let tax = 0;
     let total = 0;
     let cotizacionConfirmada: Extract<ReturnType<typeof cotizarPromo>, { ok: true }> | null = null;
-    if (promo) {
-      const familias = await familiasDeLaOrganizacion(tx, input.organizationId);
-      const cotizacion = cotizarPromo({
-        promo, lineas: lineasCotizacion, currency: order.currency, ahora, familias,
-      });
-      if (!cotizacion.ok) {
+    let previewPoliticaConfirmada: PromoPreview | null = null;
+    let motivoAutorizado: string | null = null;
+    const exigirAutorizacion = () => {
+      if (!input.puedeAutorizarBajoCosto) {
         throw new OrderAbort({
-          ok: false, reason: "promo_invalida", promo: previewDtoDeCotizacion(cotizacion, codigoAplicado!),
+          ok: false, reason: "promo_requiere_autorizacion",
+          promo: previewPoliticaConfirmada ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
         });
       }
-      const tokenEsperado = tokenDeCotizacion(cotizacion);
-      if (!input.promoToken || input.promoToken !== tokenEsperado) {
+      const motivo = normalizarMotivoAutorizacion(input.motivoAutorizacion);
+      if (!motivoAutorizacionValido(motivo)) {
         throw new OrderAbort({
-          ok: false, reason: "promo_requiere_revision", promo: previewDtoDeCotizacion(cotizacion, codigoAplicado!),
+          ok: false, reason: "motivo_autorizacion_requerido",
+          message: MENSAJE_MOTIVO_AUTORIZACION,
         });
       }
-      cotizacionConfirmada = cotizacion;
-      subtotal = cotizacion.subtotalMinor;
-      discount = cotizacion.discountMinor;
-      tax = cotizacion.taxMinor;
-      total = cotizacion.totalMinor;
-      for (const l of cotizacion.lines) {
-        const { item, line } = itemsPorLinea.get(l.lineId)!;
-        snapshots.push({
-          id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
-          unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
-          lineSubtotal: l.baseMinor, lineDiscount: l.discountMinor, lineTax: l.taxMinor,
-        });
-      }
-    } else {
+      motivoAutorizado = motivo;
+    };
+    const sumarSinPromo = () => {
       for (const l of lineasCotizacion) {
         const { item, line } = itemsPorLinea.get(l.lineId)!;
         const lineSubtotal = item.priceMinor * line.quantity;
@@ -228,8 +249,110 @@ export async function confirmOrder(input: {
       const totalCalculado = subtotal + tax;
       if (![subtotal, tax, totalCalculado].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
       total = totalCalculado;
+    };
+    if (usaPolitica && politicaCtx) {
+      const res = politicaCtx.resultado;
+      const preview = previewDtoDePolitica(politicaCtx, order);
+      const tieneGanadores = res.estado === "aplicada" && res.ahorroTotalMinor > 0;
+      if (tieneGanadores) {
+        const tokenEsperado = preview?.status === "valida" ? preview.previewToken : null;
+        if (!input.promoToken || !tokenEsperado || input.promoToken !== tokenEsperado) {
+          throw new OrderAbort({
+            ok: false, reason: "promo_requiere_revision",
+            promo: preview ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
+          });
+        }
+        previewPoliticaConfirmada = preview;
+        if (res.senalCosto.requiereAutorizacion) exigirAutorizacion();
+        discount = res.ahorroTotalMinor;
+        for (const l of res.lineas) {
+          const { item, line } = itemsPorLinea.get(l.lineId)!;
+          const lineTax = taxFor(l.netBaseMinor, item.taxRateBps);
+          subtotal += l.baseMinor;
+          tax += lineTax;
+          snapshots.push({
+            id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
+            unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
+            lineSubtotal: l.baseMinor, lineDiscount: l.discountMinor, lineTax,
+          });
+        }
+        total = subtotal - discount + tax;
+      } else if (codigoAplicado) {
+        throw new OrderAbort({
+          ok: false, reason: "promo_invalida",
+          promo: preview ?? previewInvalida(codigoAplicado, "sin_beneficio"),
+        });
+      } else if (input.promoToken) {
+        // Tenía una cotización con beneficio y el cupo/límite cambió: exigir revisión, no vender sin descuento.
+        throw new OrderAbort({
+          ok: false, reason: "promo_requiere_revision",
+          promo: preview ?? previewInvalida("PROMO", "agotado"),
+        });
+      } else {
+        sumarSinPromo();
+      }
+    } else if (promo) {
+      const familias = await familiasDeLaOrganizacion(tx, input.organizationId);
+      const cotizacion = cotizarPromo({
+        promo, lineas: lineasCotizacion, currency: order.currency, ahora, familias,
+      });
+      const previewCot = previewDtoDeCotizacion(cotizacion, codigoAplicado!, lineasCotizacion);
+      if (!cotizacion.ok) {
+        throw new OrderAbort({
+          ok: false, reason: "promo_invalida", promo: previewCot,
+        });
+      }
+      if (previewCot.status !== "valida" || !input.promoToken || input.promoToken !== previewCot.previewToken) {
+        throw new OrderAbort({
+          ok: false, reason: "promo_requiere_revision", promo: previewCot,
+        });
+      }
+      if (requiereAutorizacionLegacy(cotizacion, lineasCotizacion)) {
+        previewPoliticaConfirmada = previewCot;
+        exigirAutorizacion();
+        previewPoliticaConfirmada = null;
+      }
+      cotizacionConfirmada = cotizacion;
+      subtotal = cotizacion.subtotalMinor;
+      discount = cotizacion.discountMinor;
+      tax = cotizacion.taxMinor;
+      total = cotizacion.totalMinor;
+      for (const l of cotizacion.lines) {
+        const { item, line } = itemsPorLinea.get(l.lineId)!;
+        snapshots.push({
+          id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
+          unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
+          lineSubtotal: l.baseMinor, lineDiscount: l.discountMinor, lineTax: l.taxMinor,
+        });
+      }
+    } else {
+      sumarSinPromo();
     }
     if (![subtotal, discount, tax, total].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+
+    // Revalidación por línea: descuento bajo costo exige autorización puntual de
+    // esa cotización; precio normal bajo costo exige autorización vigente del
+    // artículo por sus condiciones actuales. Margen cero avisa; costo null no bloquea.
+    for (const s of snapshots) {
+      const actualItem = itemsPorLinea.get(s.id)?.item;
+      if (!actualItem || actualItem.costMinor === null) continue;
+      const neto = s.lineSubtotal - s.lineDiscount;
+      const costoTotal = actualItem.costMinor * s.qty;
+      if (neto >= costoTotal) continue;
+      if (s.lineDiscount > 0) {
+        if (!motivoAutorizado) {
+          throw new OrderAbort({
+            ok: false, reason: "promo_requiere_autorizacion",
+            promo: previewPoliticaConfirmada ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
+          });
+        }
+      } else {
+        const vigente = await tieneAutorizacionPrecioVigente(
+          tx, input.organizationId, s.itemId, actualItem.priceMinor, actualItem.costMinor,
+        );
+        if (!vigente) throw new OrderAbort({ ok: false, reason: "precio_requiere_autorizacion" });
+      }
+    }
 
     const lineasFiscales = lineasCotizacion.map((l) => ({
       ...l, periodosFiscales: itemsPorLinea.get(l.lineId)!.item.periodosFiscales ?? null,
@@ -238,7 +361,9 @@ export async function confirmOrder(input: {
       ? evaluarFiscalPedido({
           lineas: lineasFiscales, currency: order.currency, ahora,
           ...await contextoFiscalDelNegocio(tx, input.organizationId),
-          promo: cotizacionConfirmada ? previewDtoDeCotizacion(cotizacionConfirmada, cotizacionConfirmada.code) : null,
+          promo: cotizacionConfirmada
+            ? previewDtoDeCotizacion(cotizacionConfirmada, cotizacionConfirmada.code, lineasCotizacion)
+            : previewPoliticaConfirmada,
         })
       : null;
     if (fiscal?.estado === "bloqueada") {
@@ -285,6 +410,29 @@ export async function confirmOrder(input: {
       await registrarCanje({
         tx, organizationId: input.organizationId, orderId: order.id, actorUserId: input.actorUserId,
         cycle: ciclo, promoId: promo.id, cotizacion: cotizacionConfirmada,
+      });
+    } else if (previewPoliticaConfirmada && politicaCtx) {
+      await registrarGanadoresPolitica({
+        tx, organizationId: input.organizationId, orderId: order.id, actorUserId: input.actorUserId,
+        cycle: ciclo, currency: order.currency, ctx: politicaCtx,
+      });
+    }
+    if (motivoAutorizado) {
+      await tx.insert(schema.orderCostAuthorization).values({
+        id: newId("orderCostAuthorization"),
+        organizationId: input.organizationId,
+        orderId: order.id,
+        actorUserId: input.actorUserId,
+        reason: motivoAutorizado,
+        createdAt: sql`clock_timestamp()`,
+      });
+      await registrarAuditoria(tx, {
+        organizationId: input.organizationId,
+        actor: { tipo: "sesion", id: input.actorUserId },
+        accion: "pedido.autorizacion_costo",
+        resultado: "permitido",
+        objetivoTipo: "pedido",
+        objetivoId: order.id,
       });
     }
     return { ok: true, orderId: order.id, changed: true };
@@ -645,6 +793,12 @@ async function reponerStockDePedido(tx: Transaccion, input: AccionSobrePedido, d
     eq(schema.orderStatusEvent.orderId, orderId), eq(schema.orderStatusEvent.toStatus, destino),
     aBorrador ? eq(schema.orderStatusEvent.fromStatus, "confirmado") : undefined,
   ));
+  // Bloqueo común por id (collate C) con confirmar: evita interbloqueos entre
+  // confirmación y cancelación/volver a borrador con los mismos artículos.
+  await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem).where(scoped(
+    schema.inventoryItem.organizationId, organizationId,
+    inArray(schema.inventoryItem.id, [...new Set(lineas.map((l) => l.inventoryItemId))]),
+  )).orderBy(ordenDeArticulos()).for("update");
   for (const linea of lineas.sort(porArticulo)) {
     const articulo = scoped(
       schema.inventoryItem.organizationId, organizationId, eq(schema.inventoryItem.id, linea.inventoryItemId),
@@ -712,7 +866,7 @@ export class SkuDuplicadoError extends Error {
  * Devuelve `null` si el artículo no existe en esta organización.
  */
 export async function updateInventoryItem(input: {
-  organizationId: string; itemId: string; patch: ArticuloPatch;
+  organizationId: string; itemId: string; patch: ArticuloPatch; actorUserId?: string | null;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
   const { name, sku, description, priceMinor, costMinor, taxRateBps, minimumStock, active, categoryId, familyId, icon, imageFit, imageBg } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
@@ -737,10 +891,6 @@ export async function updateInventoryItem(input: {
     schema.inventoryItem.organizationId, input.organizationId,
     eq(schema.inventoryItem.id, input.itemId)
   );
-  if (sku === undefined && familyId === undefined) {
-    const [item] = await getDb().update(schema.inventoryItem).set(cambios).where(donde).returning();
-    return item ?? null;
-  }
   try {
     return await getDb().transaction(async (tx) => {
       if (familyId !== undefined) {
@@ -759,10 +909,21 @@ export async function updateInventoryItem(input: {
         )).limit(1);
         if (choque) throw new SkuDuplicadoError();
       }
+      const [actual] = await tx.select({
+        priceMinor: schema.inventoryItem.priceMinor, costMinor: schema.inventoryItem.costMinor,
+      }).from(schema.inventoryItem).where(donde).limit(1).for("update");
+      if (!actual) return null;
       const [item] = await tx.update(schema.inventoryItem).set(cambios).where(donde).returning();
-      return item ?? null;
+      if (!item) return null;
+      await revocarAutorizacionPrecioPorCambio(tx, {
+        organizationId: input.organizationId, itemId: input.itemId, actorUserId: input.actorUserId,
+        priceMinorAnterior: actual.priceMinor, costMinorAnterior: actual.costMinor,
+        priceMinorNuevo: item.priceMinor, costMinorNuevo: item.costMinor,
+      });
+      return item;
     });
   } catch (error) {
+    if (error instanceof SkuDuplicadoError) throw error;
     const code = (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
     // El índice único es la defensa final ante una carrera.
     if (code === "23505") throw new SkuDuplicadoError();
@@ -771,9 +932,9 @@ export async function updateInventoryItem(input: {
 }
 
 export type BorrarArticuloResultado =
-  | { status: "deleted" }
   | { status: "not_found" }
-  | { status: "tiene_historial" };
+  | { status: "tiene_historial" }
+  | { status: "deleted" };
 
 /**
  * Borra un artículo sin historial. Con movimientos o líneas de pedido no borra

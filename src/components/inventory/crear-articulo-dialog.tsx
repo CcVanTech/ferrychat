@@ -10,8 +10,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { MAX_DESCRIPCION_ARTICULO } from "@/lib/inventario-ficha";
 import { ElegirFotoNueva, subirFotoDeArticulo } from "@/components/inventory/foto-articulo";
 import { parseMoneyToCents } from "@/lib/money";
+import { calcularMargen } from "@/lib/margen";
+import { formatearPrecioArticulo } from "@/lib/inventario-ficha";
 import { SelectorFamilia } from "@/components/inventory/selector-familia";
 import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
+import { AyudaCampo } from "@/components/inventory/ayuda-campo";
+import { cn } from "@/lib/utils";
 import {
   codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
 } from "@/lib/inventario-categorias-ui";
@@ -23,8 +27,33 @@ import {
  */
 
 const FORM_VACIO = {
-  sku: "", name: "", description: "", unit: "pieza", price: "", taxPercent: "", stock: "0", minimumStock: "0",
+  sku: "", name: "", description: "", unit: "pieza", price: "", cost: "", taxPercent: "", stock: "0", minimumStock: "0",
 };
+
+function TituloSeccion({ titulo, ayuda }: { titulo: string; ayuda?: string }) {
+  return (
+    <div className="flex items-center gap-0.5">
+      <h3 className="text-sm font-bold text-foreground">{titulo}</h3>
+      {ayuda && <AyudaCampo texto={ayuda} etiqueta={`Más información sobre ${titulo}`} />}
+    </div>
+  );
+}
+
+function Campo({
+  id, etiqueta, ayuda, className, children,
+}: {
+  id: string; etiqueta: string; ayuda?: string; className?: string; children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("min-w-0 space-y-1.5", className)} data-campo={id}>
+      <div className="flex min-h-6 items-center gap-0.5">
+        <Label htmlFor={id} className="text-[13px] leading-tight">{etiqueta}</Label>
+        {ayuda && <AyudaCampo texto={ayuda} etiqueta={`Más información sobre ${etiqueta}`} campoId={id} />}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 export function CrearArticuloDialog({
   currency,
@@ -32,8 +61,11 @@ export function CrearArticuloDialog({
   familias = null,
   onCerrar,
   onCreado,
+  puedeEditarCosto = false,
 }: {
   currency: string;
+  /** 115/117 — mostrar y capturar costo/margen solo con permiso. */
+  puedeEditarCosto?: boolean;
   /** 081 — `null` si no se pudieron cargar: el selector no se muestra. */
   categorias?: readonly CategoriaDto[] | null;
   familias?: IndiceFamilias | null;
@@ -60,11 +92,14 @@ export function CrearArticuloDialog({
   async function guardar(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const priceMinor = parseMoneyToCents(form.price);
+    const costCrudo = puedeEditarCosto ? form.cost.trim() : "";
+    const costMinor = costCrudo ? parseMoneyToCents(costCrudo) : null;
     const taxPercent = form.taxPercent.trim() ? Number(form.taxPercent) : null;
     const stock = Number(form.stock);
     const minimumStock = Number(form.minimumStock);
-    if (priceMinor === null || (taxPercent !== null && (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent > 100))) {
-      setError("Revisa el precio y el porcentaje de IVA.");
+    if (priceMinor === null || (costCrudo && costMinor === null) ||
+      (taxPercent !== null && (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent > 100))) {
+      setError(costCrudo && costMinor === null ? "Revisa el costo de adquisición." : "Revisa el precio y el porcentaje de IVA.");
       return;
     }
     setGuardando(true);
@@ -73,6 +108,7 @@ export function CrearArticuloDialog({
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
         sku: form.sku, name: form.name, description: form.description, unit: form.unit, priceMinor,
+        ...(costMinor !== null ? { costMinor } : {}),
         taxRateBps: taxPercent === null ? null : Math.round(taxPercent * 100),
         stock, minimumStock,
         ...(categorias && categoryId ? { categoryId } : {}),
@@ -99,6 +135,12 @@ export function CrearArticuloDialog({
     onCreado(aviso);
   }
 
+  const precioVivo = parseMoneyToCents(form.price);
+  const costoVivo = puedeEditarCosto && form.cost.trim() ? parseMoneyToCents(form.cost) : null;
+  const margenVivo = precioVivo !== null && costoVivo !== null
+    ? calcularMargen({ precioUnitarioMinor: precioVivo, costoUnitarioMinor: costoVivo })
+    : null;
+
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
@@ -110,78 +152,120 @@ export function CrearArticuloDialog({
       <form
         onSubmit={guardar}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-lg border bg-popover p-5 shadow-pop"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border bg-popover shadow-pop sm:max-h-[90dvh]"
       >
-        <div>
-          <h2 id={titulo} className="text-[16px] font-bold text-foreground">Agregar artículo</h2>
-          <p className="mt-1 text-sm text-text-3">El SKU identifica el artículo en pedidos e importaciones; no se puede repetir.</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="articulo-sku">SKU</Label>
-            <Input id="articulo-sku" required autoFocus maxLength={80} value={form.sku} disabled={guardando}
-              onChange={(e) => setForm({ ...form, sku: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="articulo-nombre">Nombre</Label>
-            <Input id="articulo-nombre" required maxLength={160} value={form.name} disabled={guardando}
-              onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="articulo-descripcion">Descripción (opcional)</Label>
-            <Textarea id="articulo-descripcion" rows={2} maxLength={MAX_DESCRIPCION_ARTICULO}
-              value={form.description} disabled={guardando}
-              onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="articulo-unidad">Unidad</Label>
-            <Input id="articulo-unidad" required maxLength={32} value={form.unit} disabled={guardando}
-              onChange={(e) => setForm({ ...form, unit: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="articulo-precio">Precio ({currency})</Label>
-            <Input id="articulo-precio" required inputMode="decimal" placeholder="0.00" value={form.price} disabled={guardando}
-              onChange={(e) => setForm({ ...form, price: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="articulo-iva">IVA % (opcional)</Label>
-            <Input id="articulo-iva" inputMode="decimal" min="0" max="100" step="0.01" value={form.taxPercent} disabled={guardando}
-              onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="articulo-existencia">Existencia inicial</Label>
-            <Input id="articulo-existencia" required type="number" min="0" step="1" value={form.stock} disabled={guardando}
-              onChange={(e) => setForm({ ...form, stock: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="articulo-minimo">Stock mínimo</Label>
-            <Input id="articulo-minimo" required type="number" min="0" step="1" value={form.minimumStock} disabled={guardando}
-              onChange={(e) => setForm({ ...form, minimumStock: e.target.value })} />
-          </div>
-          <ElegirFotoNueva foto={foto} onChange={setFoto} disabled={guardando} nombre={form.name} />
-          {categorias && (
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="articulo-categoria">Categoría (opcional)</Label>
-              <Select id="articulo-categoria" value={categoryId} disabled={guardando}
-                onChange={(e) => setCategoryId(e.target.value)}>
-                <option value="">Sin categoría</option>
-                {opcionesCategoriaArticulo(categorias, null).map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
-              </Select>
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-4">
+          <h2 id={titulo} className="text-base font-bold text-foreground">Agregar artículo</h2>
+        </header>
+
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-4">
+          <section aria-labelledby={`${titulo}-datos`} className="space-y-4">
+            <TituloSeccion titulo="Datos del artículo" />
+            <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
+              <Campo id="articulo-sku" etiqueta="SKU" ayuda="El SKU identifica el artículo en pedidos, importaciones y búsquedas; no se puede repetir.">
+                <Input id="articulo-sku" required autoFocus maxLength={80} className="h-11 text-sm" value={form.sku} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+              </Campo>
+              <Campo id="articulo-nombre" etiqueta="Nombre">
+                <Input id="articulo-nombre" required maxLength={160} className="h-11 text-sm" value={form.name} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              </Campo>
+              <Campo id="articulo-descripcion" etiqueta="Descripción (opcional)" className="sm:col-span-2">
+                <Textarea id="articulo-descripcion" rows={3} maxLength={MAX_DESCRIPCION_ARTICULO}
+                  className="min-h-[92px] text-sm leading-relaxed"
+                  value={form.description} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })} />
+              </Campo>
+              <Campo id="articulo-unidad" etiqueta="Unidad" ayuda="Cómo se cuenta el artículo: pieza, metro, kilo, caja…">
+                <Input id="articulo-unidad" required maxLength={32} className="h-11 text-sm" value={form.unit} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, unit: e.target.value })} />
+              </Campo>
+              <ElegirFotoNueva foto={foto} onChange={setFoto} disabled={guardando} nombre={form.name} />
             </div>
-          )}
-          {familias && (
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="articulo-familia">Familia (opcional)</Label>
-              <SelectorFamilia id="articulo-familia" indice={familias} value={familyId}
-                onCambio={setFamilyId} disabled={guardando} opciones={[{ valor: "", etiqueta: SIN_FAMILIA }]} />
+          </section>
+
+          <section aria-labelledby={`${titulo}-precio`} className="space-y-4 border-t border-border pt-6">
+            <TituloSeccion titulo="Precio y costo" ayuda="Margen bruto estimado sin impuestos, con el precio y costo actuales. Si el precio queda bajo costo, podrás autorizarlo desde la ficha." />
+            <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
+              <Campo id="articulo-precio" etiqueta={`Precio de venta (${currency})`} ayuda="Precio unitario sin impuesto. El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante.">
+                <Input id="articulo-precio" required inputMode="decimal" placeholder="0.00" className="h-11 text-sm tabular-nums" value={form.price} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })} />
+              </Campo>
+              {puedeEditarCosto && (
+                <Campo id="articulo-costo" etiqueta={`Costo de adquisición (${currency})`} ayuda="Lo que te cuesta cada unidad, sin impuesto. Déjalo vacío si no lo conoces: no se estima el margen.">
+                  <Input id="articulo-costo" inputMode="decimal" placeholder="Sin costo" className="h-11 text-sm tabular-nums" value={form.cost} disabled={guardando}
+                    onChange={(e) => setForm({ ...form, cost: e.target.value })} />
+                </Campo>
+              )}
+              <Campo id="articulo-iva" etiqueta="IVA % (opcional)" ayuda="Porcentaje de IVA del artículo. Vacío significa sin IVA.">
+                <Input id="articulo-iva" inputMode="decimal" min="0" max="100" step="0.01" placeholder="Sin IVA" className="h-11 text-sm tabular-nums" value={form.taxPercent} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} />
+              </Campo>
             </div>
+            {puedeEditarCosto && (
+              <p role="status" className={cn("text-xs leading-relaxed", margenVivo?.perdida ? "font-semibold text-danger-text" : "text-text-2")}>
+                {form.cost.trim() === ""
+                  ? "Sin costo registrado: no se estima el margen."
+                  : !margenVivo
+                    ? "Revisa el precio y el costo para ver el margen."
+                    : margenVivo.perdida
+                      ? `Se vende a pérdida: pierdes ${formatearPrecioArticulo(BigInt(-margenVivo.margenMinor), currency)} por unidad${margenVivo.porcentaje !== null ? ` (${Math.abs(margenVivo.porcentaje)} %)` : ""}.`
+                      : margenVivo.margenMinor === 0
+                        ? "Margen cero: el precio iguala al costo; se guarda sin bloqueo."
+                        : `Margen estimado: ${formatearPrecioArticulo(BigInt(margenVivo.margenMinor), currency)} por unidad${margenVivo.porcentaje !== null ? ` (${margenVivo.porcentaje} %)` : ""}.`}
+              </p>
+            )}
+          </section>
+
+          <section aria-labelledby={`${titulo}-existencias`} className="space-y-4 border-t border-border pt-6">
+            <TituloSeccion titulo="Existencias" />
+            <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
+              <Campo id="articulo-existencia" etiqueta="Existencia inicial" ayuda="Unidades disponibles al crear el artículo. Después solo cambia con ajustes de existencia.">
+                <Input id="articulo-existencia" required type="number" min="0" step="1" className="h-11 text-sm tabular-nums" value={form.stock} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, stock: e.target.value })} />
+              </Campo>
+              <Campo id="articulo-minimo" etiqueta="Stock mínimo" ayuda="Aviso de stock bajo cuando la existencia llega a este número o menos.">
+                <Input id="articulo-minimo" required type="number" min="0" step="1" className="h-11 text-sm tabular-nums" value={form.minimumStock} disabled={guardando}
+                  onChange={(e) => setForm({ ...form, minimumStock: e.target.value })} />
+              </Campo>
+            </div>
+          </section>
+
+          {(categorias || familias) && (
+            <section aria-labelledby={`${titulo}-clasificacion`} className="space-y-4 border-t border-border pt-6">
+              <TituloSeccion titulo="Clasificación" />
+              <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
+                {categorias && (
+                  <Campo id="articulo-categoria" etiqueta="Categoría (opcional)" className={familias ? undefined : "sm:col-span-2"}>
+                    <div className="[&_select]:h-11 [&_select]:text-sm">
+                      <Select id="articulo-categoria" value={categoryId} disabled={guardando}
+                        onChange={(e) => setCategoryId(e.target.value)}>
+                        <option value="">Sin categoría</option>
+                        {opcionesCategoriaArticulo(categorias, null).map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
+                      </Select>
+                    </div>
+                  </Campo>
+                )}
+                {familias && (
+                  <Campo id="articulo-familia" etiqueta="Familia (opcional)" ayuda="Agrupa artículos por ramas y subfamilias para filtrar y aplicar promociones." className={categorias ? undefined : "sm:col-span-2"}>
+                    <div className="[&_select]:h-11 [&_select]:text-sm">
+                      <SelectorFamilia id="articulo-familia" indice={familias} value={familyId}
+                        onCambio={setFamilyId} disabled={guardando} opciones={[{ valor: "", etiqueta: SIN_FAMILIA }]} />
+                    </div>
+                  </Campo>
+                )}
+              </div>
+            </section>
           )}
         </div>
-        {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" disabled={guardando} onClick={onCerrar}>Cancelar</Button>
-          <Button type="submit" disabled={guardando}>{guardando ? "Guardando…" : "Guardar artículo"}</Button>
-        </div>
+
+        <footer className="shrink-0 border-t border-border bg-popover px-5 py-3">
+          {error && <p role="alert" className="mb-2 text-sm text-danger-text">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" disabled={guardando} onClick={onCerrar}>Cancelar</Button>
+            <Button type="submit" className="min-h-11 sm:min-h-9" disabled={guardando}>{guardando ? "Guardando…" : "Guardar artículo"}</Button>
+          </div>
+        </footer>
       </form>
     </div>,
     document.body
