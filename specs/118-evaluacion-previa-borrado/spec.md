@@ -1,11 +1,11 @@
-# 116 — Evaluación previa de borrado de datos personales
+# 118 — Evaluación previa de borrado de datos personales
 
-**Carril ligero:** regla interna y contrato funcional; no cambia modelo ni contrato publicado. **Base:** `1e67d60`. **Acuerdo (Christian):** ante solicitud de borrado, eliminar información personal del cliente y conservar sus pedidos para evaluarlos después. No se autoriza ejecución ni se decide la base legal. [Contrato C11](../../docs/contratos/privacidad/contrato-v1.md) · [ADR propuesto](../../docs/adr/0008-separar-pedidos-de-identidad.md).
+**Carril ligero:** regla interna y contrato funcional; no cambia modelo ni contrato publicado. **Base:** `1e67d60`. **Acuerdo (Christian):** ante solicitud de borrado, eliminar información personal del cliente y conservar sus pedidos para evaluarlos después. No se autoriza ejecución ni se decide la base legal. [Contrato C11](../../docs/contratos/privacidad/contrato-v1.md) · [ADR propuesto](../../docs/adr/0009-separar-pedidos-de-identidad.md).
 
 ## Entrega y criterios
 
 1. Evaluar un inventario normalizado de **un solo contacto y organización**, sin nombres, IDs, documentos, fechas ni textos de cliente en la entrada/salida. Sin acceso a BD, red, reloj o archivos. Las listas de tratamiento describen **propuestas**, no operaciones ni evidencia de ejecución.
-2. Bloquear el ensayo si hay pedidos en borrador, confirmados o preparando, entrega/envío todavía vigente, cobro o devolución pendiente, otra operación/controversia abierta, o una cita real aún agendada (también vencida sin cerrar; es una regla conservadora de 116, no modifica la de 026). No bloquear por un estado histórico de envío o por el saldo nominal de un pedido cancelado; la devolución se evalúa aparte. No tratar una cita de Laboratorio como compromiso externo.
+2. Bloquear el ensayo si hay pedidos en borrador, confirmados o preparando, entrega/envío todavía vigente, cobro o devolución pendiente, otra operación/controversia abierta, o una cita real aún agendada (también vencida sin cerrar; es una regla conservadora de 118, no modifica la de 026). No bloquear por un estado histórico de envío o por el saldo nominal de un pedido cancelado; la devolución se evalúa aparte. No tratar una cita de Laboratorio como compromiso externo.
 3. Bloquear si falta decidir/confirmar retención, si un impedimento aplica, si no se ha acreditado continuidad para una baja vigente, o si alguna fuente local no se revisó o mantiene un rastro sin tratamiento verificable. Acumular motivos; no asumir que ausencia de evidencia equivale a ausencia de rastro.
 4. Sin impedimentos, el resultado solo clasifica un candidato a **ensayo sintético**. Terceros y respaldos quedan fuera de garantía en todos los casos. Los catálogos de tratamiento no significan que se puedan anonimizar pedidos, ni que existan borrado o supresión en runtime.
 

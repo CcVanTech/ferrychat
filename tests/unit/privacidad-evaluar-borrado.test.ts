@@ -26,7 +26,7 @@ const base = {
   },
 } as const satisfies HechosParaBorrado;
 
-describe("116 — evaluación previa de privacidad", () => {
+describe("118 — evaluación previa de privacidad", () => {
   it("sin pedidos, solo clasifica un candidato sintético y nunca garantiza copias externas", () => {
     const resultado = evaluarBorrado(base);
     expect(resultado.resultado).toBe("candidato_a_ensayo_sintetico");

@@ -1,6 +1,6 @@
-# 116 — Evidencia del ensayo técnico de desvinculación
+# 118 — Evidencia del ensayo técnico de desvinculación
 
-**Fecha:** 2026-12-23 · **Base:** `459d31f` (`feat/14-privacidad-borrado`) · **Código de ensayo:** `tests/postgres/ensayo-borrado-privacidad.test.ts` (aislado; no es producción). [Spec](spec.md) · [ADR propuesto](../../docs/adr/0008-separar-pedidos-de-identidad.md).
+**Fecha:** 2026-12-23 · **Base:** `459d31f` (`feat/14-privacidad-borrado`) · **Código de ensayo:** `tests/postgres/ensayo-borrado-privacidad.test.ts` (aislado; no es producción). [Spec](spec.md) · [ADR propuesto](../../docs/adr/0009-separar-pedidos-de-identidad.md).
 
 ## Reproducción
 

@@ -1,5 +1,5 @@
 /**
- * 116 — Evaluación previa interna. Un futuro lector debe acotar a una sola
+ * 118 — Evaluación previa interna. Un futuro lector debe acotar a una sola
  * organización y persona, entregar hechos completos o marcar la revisión
  * pendiente. No pasan identificadores, documentos ni texto del cliente.
  */

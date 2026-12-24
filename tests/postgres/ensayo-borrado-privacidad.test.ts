@@ -12,15 +12,15 @@ import { consentimientoVigente } from "@/lib/consentimiento";
 import { evaluarBorrado, type HechosParaBorrado } from "@/server/privacidad/evaluar-borrado";
 
 /**
- * 116 — Ensayo técnico aislado. Crea su propio contenedor y SU propia base,
+ * 118 — Ensayo técnico aislado. Crea su propio contenedor y SU propia base,
  * ignora cualquier URL del entorno y deshace toda modificación experimental
  * con ROLLBACK. No prueba un endpoint ni un ejecutor de producción.
  */
 
 const raiz = path.resolve(import.meta.dirname, "../..");
 const numero = randomUUID().slice(0, 8);
-const nombreContenedor = `ferry-ensayo-116-${numero}`;
-const nombreBase = `ensayo_116_${numero}`;
+const nombreContenedor = `ferry-ensayo-118-${numero}`;
+const nombreBase = `ensayo_118_${numero}`;
 const usuarioFicticio = "ensayo_ficticio";
 const claveFicticia = randomBytes(18).toString("hex");
 
@@ -77,7 +77,7 @@ async function crearBaseDesechable() {
 }
 
 function migracionesHasta0052() {
-  const carpeta = mkdtempSync(path.join(tmpdir(), "ferry-ensayo-116-mig-"));
+  const carpeta = mkdtempSync(path.join(tmpdir(), "ferry-ensayo-118-mig-"));
   const journal = JSON.parse(readFileSync(path.join(raiz, "drizzle/meta/_journal.json"), "utf8")) as {
     entries: Array<{ idx: number; tag: string; [k: string]: unknown }>;
   };
@@ -247,7 +247,7 @@ async function fotoFinanciera(sql: Consulta, org: string) {
   };
 }
 
-describe("116 — ensayo de borrado con pedidos conservados", () => {
+describe("118 — ensayo de borrado con pedidos conservados", () => {
   it("demuestra el rechazo del borrado directo y ensaya desvinculación con rollback obligatorio", async () => {
     const propio = await crearBaseDesechable();
     let sql: Sql | null = null;
@@ -628,7 +628,7 @@ describe("116 — ensayo de borrado con pedidos conservados", () => {
       const [pedidoBDespuesRy] = await sql`SELECT contact_id FROM customer_order WHERE id=${ordBCan}`;
       expect(pedidoBDespuesRy?.contact_id).toBe(ctB);
       expect(resumenVariante).not.toBeNull();
-      console.log("ENSAYO_116_RESULTADO", JSON.stringify(resumenVariante));
+      console.log("ENSAYO_118_RESULTADO", JSON.stringify(resumenVariante));
     } finally {
       if (sql) await sql.end({ timeout: 3 }).catch(() => {});
       if (carpetaMigraciones) rmSync(carpetaMigraciones, { recursive: true, force: true });

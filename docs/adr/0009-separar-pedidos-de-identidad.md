@@ -1,4 +1,4 @@
-# 0008 — Separar el pedido de la identidad del cliente
+# 0009 — Separar el pedido de la identidad del cliente
 
 - **Fecha:** 2026-12-23
 - **Estado:** Propuesto, no implementado
@@ -6,7 +6,7 @@
 
 ## Contexto
 
-El objetivo aprobado en [116](../../specs/116-evaluacion-previa-borrado/spec.md) conserva pedidos tras eliminar información personal. `customer_order.contact_id` es obligatorio y `ON DELETE RESTRICT`. Además hay copias de dirección/notas y referencias cruzadas en chats, etiquetas y comprobantes; las consultas de pedidos usan joins al contacto.
+El objetivo aprobado en [118](../../specs/118-evaluacion-previa-borrado/spec.md) conserva pedidos tras eliminar información personal. `customer_order.contact_id` es obligatorio y `ON DELETE RESTRICT`. Además hay copias de dirección/notas y referencias cruzadas en chats, etiquetas y comprobantes; las consultas de pedidos usan joins al contacto.
 
 ## Decisión propuesta
 
