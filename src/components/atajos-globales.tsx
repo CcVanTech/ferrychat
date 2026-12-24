@@ -113,7 +113,9 @@ function BarraDeComandos({
   const [q, setQ] = useState("");
   const [activo, setActivo] = useState(0);
   const [conversaciones, setConversaciones] = useState<Conversacion[]>([]);
+  const [cargando, setCargando] = useState(false);
   const listaRef = useRef<HTMLUListElement>(null);
+  const turnoRef = useRef(0);
   const veBandeja = permisos?.includes("conversaciones.ver") ?? true;
 
   useEffect(() => {
@@ -121,20 +123,38 @@ function BarraDeComandos({
     // 064 — Con la Bandeja abierta, su lista ya está al día: no se pide otra.
     const vigente = listaVigente();
     if (vigente) {
+      setCargando(false);
       setConversaciones(vigente);
       return;
     }
+    // 113 — Fuera de la Bandeja, la página del servidor: `limit` + `q`, con
+    // espera al teclear y descarte de respuestas viejas. Sin texto, los más
+    // recientes. Nunca se baja la lista completa solo para buscar.
+    const texto = q.trim();
+    const turno = ++turnoRef.current;
+    const control = new AbortController();
     let vivo = true;
-    void fetch("/api/conversations")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { conversations?: Conversacion[] } | null) => {
-        if (vivo && d?.conversations) setConversaciones(d.conversations);
-      })
-      .catch(() => {});
+    const buscar = async () => {
+      setCargando(true);
+      const params = new URLSearchParams({ limit: String(MAX_CONVERSACIONES) });
+      if (texto) params.set("q", texto);
+      const r = await fetch(`/api/conversations?${params.toString()}`, {
+        signal: control.signal,
+      }).catch(() => null);
+      if (!vivo || turno !== turnoRef.current) return;
+      const d = r?.ok ? ((await r.json().catch(() => null)) as { conversations?: Conversacion[] } | null) : null;
+      if (!vivo || turno !== turnoRef.current) return;
+      if (d?.conversations) setConversaciones(d.conversations);
+      setCargando(false);
+    };
+    const espera = texto ? setTimeout(() => void buscar(), 250) : null;
+    if (!texto) void buscar();
     return () => {
       vivo = false;
+      if (espera) clearTimeout(espera);
+      control.abort();
     };
-  }, [veBandeja]);
+  }, [q, veBandeja]);
 
   const resultados: Resultado[] = (() => {
     const pantallas = appNavGroups({ agenda, pedidos, campanas, agente, role, permisos })
@@ -204,7 +224,9 @@ function BarraDeComandos({
         </div>
         <ul id="barra-resultados" ref={listaRef} role="listbox" className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {resultados.length === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-text-3">Nada coincide con «{q}».</li>
+            <li className="px-3 py-6 text-center text-sm text-text-3">
+              {cargando ? "Buscando…" : `Nada coincide con «${q}».`}
+            </li>
           )}
           {resultados.map((r, i) => (
             <li key={r.clase === "pantalla" ? r.item.href : r.conv.id} role="presentation">

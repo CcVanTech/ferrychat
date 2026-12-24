@@ -913,6 +913,12 @@ describe("113 — conversaciones por cursor", () => {
     const resumen = await resumenConversaciones(orgA, AHORA);
     expect(resumen.noLeidos).toBe(completa.reduce((a, c) => a + c.unreadCount, 0));
     expect(resumen.chatsSinLeer).toBe(completa.filter((c) => c.unreadCount > 0).length);
+    expect(resumen.total).toBe(completa.length);
+    const porCanalEsperado = completa.reduce<Record<string, number>>((acc, c) => {
+      acc[c.channel] = (acc[c.channel] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(resumen.porCanal).toEqual(porCanalEsperado);
     expect(resumen.esperando.total).toBe(esperaPura.length);
     expect(resumen.esperando.masAntiguoDesde).toBe(esperaPura[0]?.desde ?? null);
     expect(

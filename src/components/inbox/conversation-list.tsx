@@ -35,6 +35,7 @@ import {
 } from "@/lib/esperando";
 import { useReloj } from "@/components/esperando/estado";
 import { COLOR_NIVEL } from "@/components/esperando/aviso-esperando";
+import { marcarLeidoEnResumen, useResumen } from "@/lib/resumen-bandeja";
 
 /* Puntos de etapa: los tokens del tema, no hex copiados del tema claro —
    así siguen al acento white-label y se recalculan en oscuro. */
@@ -235,6 +236,10 @@ export function ConversationList({
   // Primera carga de la bandeja: esqueleto tras ~150 ms en vez de «Cargando…».
   const esqueletoVisible = useDiferido(loading);
   const conversations = conversationsProp ?? [];
+  // 113 — Los números de las pestañas y de los canales salen del resumen del
+  // servidor cuando no hay filtros puestos en el cliente; con filtros (que se
+  // van al servidor en la próxima entrega) se siguen contando aquí.
+  const resumen = useResumen();
   // Solo NOMBRE y TELÉFONO, como cualquier filtro de contactos. Antes también
   // miraba el preview, y como el agente nombra al dueño en sus propios
   // mensajes, buscar ese nombre devolvía media bandeja. Encima era una
@@ -250,8 +255,11 @@ export function ConversationList({
   // dentro de ella, no sobre la suma de los dos canales.
   const inInbox =
     inbox === "all" ? searched : searched.filter((c) => c.channel === inbox);
+  const sinFiltroBusqueda = !query && stage === "all";
   const inboxCount = (ch: Channel) =>
-    searched.filter((c) => c.channel === ch).length;
+    sinFiltroBusqueda && resumen
+      ? (resumen.porCanal[ch] ?? 0)
+      : searched.filter((c) => c.channel === ch).length;
   // 018: las que abrió un anuncio (o una publicación con botón de WhatsApp).
   const deAnuncios = inInbox.filter((c) => c.anuncio !== null);
   // 052 — A la ventana le quedan 2 h o menos.
@@ -273,10 +281,24 @@ export function ConversationList({
       ? esperando
       : fijadosPrimero(filter === "unread" ? filtrado.filter((c) => c.unreadCount > 0) : filtrado);
   visibleRef.current = visible.map((c) => c.id);
+  const sinFiltrosBandeja =
+    sinFiltroBusqueda && inbox === "all" && !soloPorVencer && !soloAnuncios;
   const pestanas: { id: typeof filter; label: string; count: number }[] = [
-    { id: "all", label: "Todas", count: filtrado.length },
-    { id: "unread", label: "No leídas", count: unreadCount },
-    { id: "esperando", label: "Esperando", count: esperando.length },
+    {
+      id: "all",
+      label: "Todas",
+      count: sinFiltrosBandeja && resumen ? resumen.total : filtrado.length,
+    },
+    {
+      id: "unread",
+      label: "No leídas",
+      count: sinFiltrosBandeja && resumen ? resumen.chatsSinLeer : unreadCount,
+    },
+    {
+      id: "esperando",
+      label: "Esperando",
+      count: sinFiltrosBandeja && resumen ? resumen.esperando.total : esperando.length,
+    },
   ];
   const nFiltros = (stage !== "all" ? 1 : 0) + (soloPorVencer ? 1 : 0) + (soloAnuncios ? 1 : 0);
   function limpiarFiltros() {
@@ -536,7 +558,10 @@ export function ConversationList({
               return (
                 <li key={c.id} className="group relative border-b border-border">
                   <button
-                    onClick={() => onSelect(c.id)}
+                    onClick={() => {
+                      if (c.unreadCount > 0) marcarLeidoEnResumen(c.id, c.unreadCount);
+                      onSelect(c.id);
+                    }}
                     // 055 — Cuál está abierta, para Alt+J/K y los lectores de pantalla.
                     aria-current={active ? "true" : undefined}
                     className={cn(

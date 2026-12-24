@@ -10,12 +10,9 @@ import { BotonActivarAvisos } from "@/components/activar-avisos";
 import { limpiarBorradores } from "@/lib/borradores";
 import { limpiarBorradoresPedidoDelNavegador } from "@/lib/borrador-pedido-local";
 import {
-  alDesmontarBandeja,
-  alPublicarLista,
   bandejaMontada,
   esperarLista,
   unaALaVez,
-  type ConversacionDeLista,
 } from "@/lib/lista-compartida";
 import type { Branding } from "@/lib/branding";
 import type { Apariencia } from "@/lib/temas";
@@ -56,6 +53,12 @@ import {
 } from "@/lib/version";
 import { RESPALDO_MS } from "@/lib/esperando";
 import { publicarParaEsperando } from "@/components/esperando/estado";
+import {
+  alPedirReconciliarResumen,
+  publicarResumen,
+  useResumen,
+  type ResumenBandejaDto,
+} from "@/lib/resumen-bandeja";
 
 /**
  * Un renglón del menú, como el `side-item` del mockup de la landing: texto
@@ -147,9 +150,12 @@ export function AppNav({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [unread, setUnread] = useState(0);
+  // 113 — Los contadores salen del resumen del servidor, con y sin la
+  // Bandeja abierta: nadie baja la lista completa solo para contar.
+  const resumen = useResumen();
+  const unread = resumen?.noLeidos ?? 0;
   // 045 — Chats con algo sin leer: es lo que WhatsApp cuenta en la pestaña.
-  const [chats, setChats] = useState(0);
+  const chats = resumen?.chatsSinLeer ?? 0;
   const [sonido, setSonido] = useState(true);
   const [saldos, setSaldos] = useState(0);
   const vePedidos = pedidos && (permisos?.includes("pedidos.ver") ?? true);
@@ -178,38 +184,31 @@ export function AppNav({
     };
   }, [vePedidos]);
 
-  const contar = useCallback((lista: ConversacionDeLista[]) => {
-    setUnread(lista.reduce((a, c) => a + c.unreadCount, 0));
-    setChats(lista.filter((c) => c.unreadCount > 0).length);
-    // 077 — El cintillo y el aviso de «Esperando» cuentan sobre esta misma
-    // lista: la de la Bandeja si está abierta, o la que pide el menú.
-    publicarParaEsperando(lista);
-  }, []);
-
-  const pedirLista = useCallback(async () => {
+  const pedirResumen = useCallback(async () => {
     if (!veBandeja) return null;
-    const res = await fetch("/api/conversations").catch(() => null);
+    const res = await fetch("/api/conversations/resumen").catch(() => null);
     if (!res?.ok) return null;
-    const data = (await res.json()) as { conversations: ConversacionDeLista[] };
-    contar(data.conversations);
-    return data.conversations;
-  }, [contar, veBandeja]);
+    const data = (await res.json().catch(() => null)) as ResumenBandejaDto | null;
+    if (!data || typeof data.noLeidos !== "number" || !Array.isArray(data.esperando?.clientes)) {
+      return null;
+    }
+    publicarResumen(data);
+    // 077 — El cintillo y el aviso de «Esperando» cuentan con lo mismo que el
+    // menú: los clientes que da el resumen.
+    publicarParaEsperando(data.esperando.clientes);
+    return data;
+  }, [veBandeja]);
 
-  // 064 — Con la Bandeja abierta, el contador sale de la lista que ella ya
-  // trajo: el menú no pide otra. Fuera de la Bandeja pide la suya, y las
-  // recargas seguidas se juntan en una.
-  const pedirJunta = useMemo(() => unaALaVez(pedirLista), [pedirLista]);
-  const refetchUnread = useCallback(
-    () => (bandejaMontada() ? Promise.resolve(null) : pedirJunta()),
-    [pedirJunta]
-  );
+  // 064/113 — Las recargas seguidas se juntan en una; con la Bandeja abierta
+  // el menú ya no baja la lista, solo el resumen (y en una sola petición por
+  // ráfaga). Si el resumen falla se conserva el último número bueno.
+  const pedirJunta = useMemo(() => unaALaVez(pedirResumen), [pedirResumen]);
+  const refetchUnread = useCallback(() => pedirJunta(), [pedirJunta]);
 
-  useEffect(() => alPublicarLista(contar), [contar]);
-  // Al salir de la Bandeja, el contador vuelve a depender del menú.
-  useEffect(() => alDesmontarBandeja(() => void pedirLista()), [pedirLista]);
   useEffect(() => {
-    if (!bandejaMontada()) void pedirLista();
-  }, [pedirLista]);
+    void refetchUnread();
+  }, [refetchUnread]);
+  useEffect(() => alPedirReconciliarResumen(() => void refetchUnread()), [refetchUnread]);
 
   useEffect(() => setSonido(sonidoActivado()), []);
 
@@ -243,7 +242,7 @@ export function AppNav({
     onMessageNew: async ({ conversationId, message }) => {
       const m = message as Parameters<typeof cuerpoAviso>[0] & { direction?: string };
       if (debeSonar({ direction: m.direction, conversationId })) reproducirAviso();
-      // 056 · D2 — Se decide ANTES de releer la lista: lo que cuenta es si el
+      // 056 · D2 — Se decide ANTES de releer el resumen: lo que cuenta es si el
       // operador miraba cuando llegó.
       const avisar = debeAvisarSistema({
         direction: m.direction,
@@ -252,23 +251,25 @@ export function AppNav({
         visible: document.visibilityState === "visible",
         foco: document.hasFocus(),
       });
-      // Con la Bandeja abierta, el nombre llega en la lista que ella publica.
-      const lista = bandejaMontada()
-        ? await esperarLista(8000, (l) => !avisar || l.some((c) => c.id === conversationId))
-        : await refetchUnread();
-      // El nombre sale de la Bandeja: una conversación del Laboratorio no está
-      // en la lista y no avisa.
-      const conv = avisar ? lista?.find((c) => c.id === conversationId) : undefined;
-      if (conv) {
-        void mostrarAvisoSistema({
-          titulo: conv.contact.name,
-          cuerpo: cuerpoAviso(m),
-          tag: conversationId,
-          url: urlDeConversacion(conversationId),
-          icono: appIconHref(branding, 192),
-          alAbrir: (url) => abrirConversacionDeAviso(url, (u) => router.push(u)),
-        });
+      void refetchUnread();
+      if (!avisar) return;
+      // Con la Bandeja abierta, el nombre llega en la lista que ella publica
+      // (sin pedirla otra vez); fuera de ella, el aviso es genérico.
+      let nombre: string | undefined;
+      if (bandejaMontada()) {
+        const lista = await esperarLista(8000, (l) => l.some((c) => c.id === conversationId));
+        nombre = lista?.find((c) => c.id === conversationId)?.contact.name;
+        // Una conversación del Laboratorio no está en la lista y no avisa.
+        if (!nombre) return;
       }
+      void mostrarAvisoSistema({
+        titulo: nombre ?? "Nuevo mensaje",
+        cuerpo: cuerpoAviso(m),
+        tag: conversationId,
+        url: urlDeConversacion(conversationId),
+        icono: appIconHref(branding, 192),
+        alAbrir: (url) => abrirConversacionDeAviso(url, (u) => router.push(u)),
+      });
     },
     onConversationUpdated: () => void refetchUnread(),
     // 077: tras un corte, lo que pasó mientras tanto (alguien contestó, otro
