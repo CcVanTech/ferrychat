@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
+import { verificarRecortes } from "./aux-recortes.mjs";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
@@ -58,103 +59,6 @@ async function captura(page, archivo) {
 }
 async function fijarTema(ctx, tema) {
   await ctx.addCookies([{ name: "ferrychat-theme", value: tema, url: BASE }]);
-}
-
-/**
- * Afirmación automática 119/119: ningún importe, chip ni botón queda recortado
- * por un antepasado que recorta, y Saldo, conversación y ⋮ siguen visibles.
- */
-async function verificarRecortes(page, etiqueta) {
-  const fallos = await page.evaluate(() => {
-    const problemas = [];
-    const visible = (el) => {
-      const r = el.getBoundingClientRect();
-      const st = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && st.display !== "none" && st.visibility !== "hidden" && Number(st.opacity) > 0;
-    };
-    const esImporte = (t) => /(?:USD|MXN|EUR|\$)\s?\d[\d.,]*/.test(t);
-    const esChip = (el) => {
-      const cls = typeof el.className === "string" ? el.className : "";
-      const txt = (el.textContent ?? "").trim();
-      return /rounded-full|badge|chip/i.test(cls) || /^(ALTA|MEDIA|BAJA|Alta|Media|Baja|Nuevo|Archivado|Sin agente)$/i.test(txt);
-    };
-    const candidatos = [...document.querySelectorAll("main *")]
-      .filter((el) => el instanceof HTMLElement && visible(el) && !el.closest('[role="menu"]') && !el.closest(".sr-only"))
-      .filter((el) => {
-        const tag = el.tagName;
-        const txt = (el.textContent ?? "").trim();
-        if (!txt) return false;
-        if (tag === "BUTTON" || tag === "A" || el.getAttribute("role") === "button") return true;
-        if (el.children.length > 0) return false;
-        if (esImporte(txt)) return true;
-        if (esChip(el)) return true;
-        return false;
-      });
-    for (const el of candidatos) {
-      const r = el.getBoundingClientRect();
-      const txt = (el.textContent ?? "").trim().slice(0, 40);
-      if (r.left < -0.5 || r.right > window.innerWidth + 0.5) {
-        problemas.push(`fuera de ventana: «${txt}» (${Math.round(r.left)},${Math.round(r.right)} / ${window.innerWidth})`);
-        continue;
-      }
-      const stEl = getComputedStyle(el);
-      if (el.clientWidth > 0 && stEl.textOverflow !== "ellipsis" && /(hidden|clip)/.test(stEl.overflowX) && el.scrollWidth > el.clientWidth + 1) {
-        problemas.push(`scrollWidth propio: «${txt}» ${el.scrollWidth}>${el.clientWidth}`);
-      }
-      if (el.clientHeight > 0 && /(hidden|clip)/.test(stEl.overflowY) && el.scrollHeight > el.clientHeight + 1) {
-        problemas.push(`scrollHeight propio: «${txt}» ${el.scrollHeight}>${el.clientHeight}`);
-      }
-      let a = el.parentElement;
-      while (a && a !== document.body) {
-        const st = getComputedStyle(a);
-        const ar = a.getBoundingClientRect();
-        const recortaX = /(hidden|clip)/.test(st.overflowX);
-        const recortaY = /(hidden|clip)/.test(st.overflowY);
-        if (recortaX && (r.left < ar.left - 1 || r.right > ar.right + 1)) {
-          problemas.push(`recortado en X: «${txt}» (${Math.round(r.left)}..${Math.round(r.right)}) en <${a.tagName}.${a.className}> (${Math.round(ar.left)}..${Math.round(ar.right)})`);
-        }
-        if (recortaY && (r.top < ar.top - 1 || r.bottom > ar.bottom + 1)) {
-          problemas.push(`recortado en Y: «${txt}» (${Math.round(r.top)}..${Math.round(r.bottom)}) en <${a.tagName}.${a.className}> (${Math.round(ar.top)}..${Math.round(ar.bottom)})`);
-        }
-        // El contenedor que desplaza (la lista o la página) no es un recorte: lo de abajo se alcanza con scroll.
-        if (/(auto|scroll)/.test(st.overflowY) || /(auto|scroll)/.test(st.overflowX)) break;
-        if (a.tagName === "MAIN") break;
-        a = a.parentElement;
-      }
-      const contenedor = el.closest("[data-contacto-id]");
-      if (contenedor) {
-        const cr = contenedor.getBoundingClientRect();
-        if (r.left < cr.left - 1 || r.right > cr.right + 1 || r.top < cr.top - 1 || r.bottom > cr.bottom + 1) {
-          problemas.push(`fuera de su fila/tarjeta: «${txt}» (${Math.round(r.left)},${Math.round(r.top)}..${Math.round(r.right)},${Math.round(r.bottom)}) vs (${Math.round(cr.left)},${Math.round(cr.top)}..${Math.round(cr.right)},${Math.round(cr.bottom)})`);
-        }
-      }
-    }
-    // Las tarjetas no deben tener contenido más alto que su caja visible.
-    for (const card of document.querySelectorAll(".contactos-tarjeta")) {
-      if (!visible(card)) continue;
-      if (card.scrollHeight > card.clientHeight + 1 || card.scrollWidth > card.clientWidth + 1) {
-        problemas.push(`tarjeta desbordada: ${card.scrollHeight}>${card.clientHeight} / ${card.scrollWidth}>${card.clientWidth}`);
-      }
-    }
-    // Saldo, conversación y ⋮ visibles dentro de su fila o tarjeta visible.
-    const filas = [...document.querySelectorAll("main tr[data-contacto-id], main li.contactos-tarjeta")]
-      .filter((el) => visible(el) && el.getBoundingClientRect().width > 0);
-    for (const fila of filas) {
-      const fr = fila.getBoundingClientRect();
-      const saldo = fila.querySelector("[data-contacto-saldo], td.col-saldo");
-      const conv = fila.querySelector("[data-accion-conversacion]");
-      const menu = fila.querySelector("[data-puntos]");
-      for (const [nombre, el] of [["Saldo", saldo], ["conversación", conv], ["⋮", menu]]) {
-        if (!el || !visible(el)) { problemas.push(`${nombre} no visible en fila ${fila.getAttribute("data-contacto-id")}`); continue; }
-        const r = el.getBoundingClientRect();
-        if (r.left < fr.left - 1 || r.right > fr.right + 1 || r.top < fr.top - 1 || r.bottom > fr.bottom + 1 || r.right > window.innerWidth + 1) {
-          problemas.push(`${nombre} fuera de su fila: ${Math.round(r.left)}..${Math.round(r.right)} vs ${Math.round(fr.left)}..${Math.round(fr.right)}`);
-        }
-      }
-    }
-    return [...new Set(problemas)].slice(0, 8);
-  });
-  ok(`${etiqueta}: sin textos, chips ni botones recortados`, fallos.length === 0, fallos.join(" | "));
 }
 
 const NOMBRES = [
@@ -279,7 +183,7 @@ async function main() {
       page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" }),
     ]);
     await page.locator("main li.contactos-tarjeta").first().waitFor();
-    await verificarRecortes(page, "390 tarjetas");
+    await verificarRecortes(page, "390 tarjetas", ok);
     await page.setViewportSize({ width: 1440, height: 900 });
     await Promise.all([
       page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()),
@@ -577,7 +481,7 @@ async function main() {
       page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" }),
     ]);
     await page.locator("main tbody tr").first().waitFor();
-    await verificarRecortes(page, `${ancho} tabla`);
+    await verificarRecortes(page, `${ancho} tabla`, ok);
   }
   await page.setViewportSize({ width: 390, height: 900 });
   await Promise.all([
@@ -585,7 +489,7 @@ async function main() {
     page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" }),
   ]);
   await page.locator("main li.contactos-tarjeta").first().waitFor();
-  await verificarRecortes(page, "390 tarjetas");
+  await verificarRecortes(page, "390 tarjetas", ok);
 
   console.log("\n== Tarjetas: altos iguales y columnas que llenan ==");
   for (const tema of ["light", "dark"]) {
@@ -637,7 +541,7 @@ async function main() {
       });
       ok(`${ancho} ${tema}: ${medidas.n} tarjetas con el mismo alto (≤164 px)`, medidas.n > 0 && Math.abs(medidas.max - medidas.min) < 1 && medidas.max <= 164, JSON.stringify(medidas));
       ok(`${ancho} ${tema}: columnas llenan el ancho sin desbordar`, !medidas.desborda && Math.abs(medidas.suma - medidas.anchoRejilla) <= 1.5, JSON.stringify(medidas));
-      await verificarRecortes(page, `${ancho} ${tema} tarjetas`);
+      await verificarRecortes(page, `${ancho} ${tema} tarjetas`, ok);
       await captura(page, `contactos-${ancho}-${tema}-tarjetas.png`);
     }
   }
@@ -673,7 +577,7 @@ async function main() {
       await page.waitForTimeout(120);
       const m = await medirDrawer();
       ok(`Inventario ${ancho} ${tema}: ancho, sin cortes ni solape con la lista`, m.ancho === ancho && !m.desborde && (m.maxRight === 0 || m.maxRight <= m.left), JSON.stringify(m));
-      await verificarRecortes(page, `Inventario ${ancho} ${tema}`);
+      await verificarRecortes(page, `Inventario ${ancho} ${tema}`, ok);
       await captura(page, `cajon-inventario-${ancho}-${tema}.png`);
     }
     await page.keyboard.press("Escape");
@@ -697,7 +601,7 @@ async function main() {
       await page.evaluate((w) => document.documentElement.style.setProperty("--cajon-ancho", `${w}px`), ancho);
       await page.waitForTimeout(80);
       ok(`captura cajón 1440 ${ancho} ${tema}`, await anchoCajon() === ancho);
-      await verificarRecortes(page, `1440 cajón ${ancho} ${tema}`);
+      await verificarRecortes(page, `1440 cajón ${ancho} ${tema}`, ok);
       await captura(page, `cajon-1440-${ancho}-${tema}.png`);
     }
     await page.keyboard.press("Escape");
@@ -709,7 +613,7 @@ async function main() {
     await abrirContacto();
     await page.evaluate(() => document.documentElement.style.setProperty("--cajon-ancho", "480px"));
     await page.waitForTimeout(80);
-    await verificarRecortes(page, `1024 cajón 480 ${tema}`);
+    await verificarRecortes(page, `1024 cajón 480 ${tema}`, ok);
     await captura(page, `cajon-1024-${tema}.png`);
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
