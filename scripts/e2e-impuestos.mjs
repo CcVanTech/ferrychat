@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chromium, request } from "playwright";
 import postgres from "postgres";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const base = new URL(process.env.FISCAL_E2E_BASE ?? "");
 if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || base.port === "3100") {
@@ -87,9 +88,15 @@ try {
 
   const miembroEmail = `fiscal-miembro-${sufijo}@ferrychat.test`;
   await api(dueno, "POST", "/api/settings/team", 201, { name: "Miembro fiscal", email: miembroEmail, password: clave });
+  const conPerfiles = await asignarPerfilSiAplica(async (method, ruta, data) => {
+    const r = await dueno.fetch(ruta, { method, ...(data === undefined ? {} : { data }) });
+    return { status: r.status(), json: await r.json().catch(() => null) };
+  }, miembroEmail);
   const miembro = await contexto();
   await api(miembro, "POST", "/api/auth/sign-in/email", 200, { email: miembroEmail, password: clave });
-  assert.deepEqual(await api(miembro, "GET", fiscal(a), 200), a15);
+  // 098 — Con perfiles, ver las vigencias exige el permiso de precios.
+  if (conPerfiles) await api(miembro, "GET", fiscal(a), 403);
+  else assert.deepEqual(await api(miembro, "GET", fiscal(a), 200), a15);
   await api(miembro, "PUT", fiscal(a), 403, a15);
 
   const code = `FISCAL-${sufijo.toUpperCase()}`;
@@ -187,6 +194,9 @@ try {
       await sql.begin(async (tx) => {
         const org = `org_ajena_${sufijo}`;
         await tx`insert into organization (id,name,slug) values (${org},'Otra org sintética',${org})`;
+        // La asignación de perfil pertenece al negocio anterior.
+        await tx`delete from member_profile where member_id in (
+          select m.id from member m join "user" u on u.id = m.user_id where u.email=${miembroEmail})`;
         const filas = await tx`update member set organization_id=${org}, role='owner'
           where user_id=(select id from "user" where email=${miembroEmail}) returning id`;
         assert.equal(filas.length, 1);
