@@ -25,8 +25,8 @@ async function abrirCuenta(p) {
 }
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
-const EMAIL = process.env.E2E_PWA_EMAIL ?? "e2e-pwa@ferrychat.test";
-const PASSWORD = process.env.E2E_PWA_PASSWORD ?? "password-e2e-pwa";
+const EMAIL = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
+const PASSWORD = process.env.E2E_PASSWORD ?? "password-e2e-123";
 
 let failures = 0;
 let checks = 0;
@@ -141,6 +141,9 @@ try {
   );
 
   console.log("\n== AC6 · el botón Instalar ==");
+  // El aviso del navegador pinta el botón en todas las copias del menú que
+  // estén montadas (el riel oculto y el diálogo de la cuenta): la visible es
+  // la del diálogo que se abre.
   const boton = page.getByRole("button", { name: "Instalar app" });
   ok("sin aviso del navegador no aparece", (await boton.count()) === 0);
   await page.evaluate(() => {
@@ -152,12 +155,15 @@ try {
     window.dispatchEvent(e);
   });
   await abrirCuenta(page);
-  await boton.waitFor({ timeout: 5000 }).catch(() => {});
-  ok("con el aviso aparece en el pie del menú", (await boton.count()) === 1);
+  const cuenta = page.getByRole("dialog", { name: "Tu cuenta" });
+  await cuenta.waitFor({ timeout: 5000 }).catch(() => {});
+  const botonCuenta = cuenta.getByRole("button", { name: "Instalar app" });
+  await botonCuenta.waitFor({ timeout: 5000 }).catch(() => {});
+  ok("con el aviso aparece en el pie del menú", (await botonCuenta.count()) === 1);
   await page.screenshot({ path: ".tmp/e2e-048-boton-instalar.png" });
-  await boton.click().catch(() => {});
+  await botonCuenta.click().catch(() => {});
   ok("al usarlo abre el diálogo del navegador", (await page.evaluate(() => window.__promptLlamado)) === 1);
-  ok("y desaparece (el aviso sirve una vez)", (await boton.count()) === 0);
+  ok("y desaparece (el aviso sirve una vez)", (await botonCuenta.count()) === 0);
 
   console.log("\n== AC5 · sin conexión ==");
   await ctx.setOffline(true);

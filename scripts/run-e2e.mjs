@@ -64,14 +64,17 @@ import {
   evaluarMemoria,
   numeroPositivo,
   rutaBloqueo,
+  topeDeGuion,
 } from "./lib/e2e-recursos.mjs";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(aqui, "..");
 
-/** Topes efectivos (se leen de `.env` / entorno cuando ya se cargó). */
-let topeGuionMs = TOPE_GUION_MS;
+/** Tope general forzado por entorno; si es null, manda la tabla por guion. */
+let topeGuionExplicito = null;
 let progresoMs = 5000;
+/** Tope efectivo de un guion: `E2E_TIMEOUT_GUION_MS` o su excepción/defecto. */
+const topePara = (nombre) => topeGuionExplicito ?? topeDeGuion(nombre);
 
 /** Nombres cortos históricos → nombre real del archivo (sin `e2e-` ni `.mjs`). */
 const ALIAS = ALIAS_DEFECTO;
@@ -171,14 +174,15 @@ function correr(nombre, args, env) {
       console.error(`No se pudo ejecutar ${archivo}: ${error.message}`);
       cerrar(1);
     });
+    const topeMs = topePara(nombre);
     vencido = setTimeout(() => {
       matarArbol(hijo.pid);
       console.error(
-        `\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeGuionMs)}; ` +
+        `\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeMs)}; ` +
           "mato su árbol de procesos (paso: la salida va en vivo, sin log)."
       );
       cerrar(124, { timeout: true, paso: "salida en vivo (sin log)" });
-    }, topeGuionMs);
+    }, topeMs);
     hijo.on("close", (codigo) => cerrar(codigo ?? 1));
   });
 }
@@ -246,21 +250,22 @@ function correrEnLog(nombre, args, env, dirLogs, gestor = null) {
       console.error(`No se pudo ejecutar ${archivo}: ${error.message}`);
       cerrar(1);
     });
+    const topeMs = topePara(nombre);
     vencido = setTimeout(() => {
       const paso = ultimoPasoDeLog(log);
       matarArbol(hijo.pid);
       try {
         writeSync(
           fd,
-          `\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeGuionMs)}; ` +
+          `\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeMs)}; ` +
             `árbol terminado. Último paso: ${paso}\n`
         );
       } catch {
         // log ya cerrado
       }
-      console.error(`\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeGuionMs)} (último paso: ${paso})`);
+      console.error(`\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeMs)} (último paso: ${paso})`);
       cerrar(124, { timeout: true, paso });
-    }, topeGuionMs);
+    }, topeMs);
     hijo.on("close", (codigo) => cerrar(codigo ?? 1));
   });
 }
@@ -480,7 +485,9 @@ const sinEspera = analisis.sinEspera;
 // entorno para que `--aislado` vea DATABASE_URL y E2E_EMAIL/PASSWORD.
 const baseActual = baseUrlDelEntorno();
 const env = { ...process.env };
-topeGuionMs = numeroPositivo(env.E2E_TIMEOUT_GUION_MS, TOPE_GUION_MS);
+topeGuionExplicito = env.E2E_TIMEOUT_GUION_MS
+  ? numeroPositivo(env.E2E_TIMEOUT_GUION_MS, TOPE_GUION_MS)
+  : null;
 progresoMs = numeroPositivo(env.E2E_PROGRESO_MS, 5000);
 if (sinUi) env.E2E_SIN_UI = "1";
 if (ver) env.E2E_VER = "1";

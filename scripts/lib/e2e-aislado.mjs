@@ -201,6 +201,21 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos 
   async function iniciarApp(nombre, indice) {
     const puerto = await puertoLibre();
     const base = `http://127.0.0.1:${puerto}`;
+    // El mock de Zernio vive en la app del trabajador: si el entorno lo apunta
+    // a una base local (p. ej. la de `.env.e2e` con otro puerto), se reescribe
+    // al puerto de ESTA app; si no, Instagram responde 503 en `--aislado`.
+    const zernioLocal = (() => {
+      const raw = envBase.ZERNIO_BASE_URL?.trim();
+      if (!raw) return null;
+      try {
+        const u = new URL(raw);
+        return ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)
+          ? `${base}/api/dev/zernio-mock`
+          : null;
+      } catch {
+        return null;
+      }
+    })();
     const env = {
       ...envBase,
       DATABASE_URL: urlConBaseDeDatos(databaseUrl, nombre),
@@ -208,6 +223,7 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos 
       BASE_URL: base,
       META_GRAPH_BASE_URL: `${base}/api/dev/wa-mock/graph`,
       IG_GRAPH_BASE_URL: `${base}/api/dev/wa-mock/graph`,
+      ...(zernioLocal ? { ZERNIO_BASE_URL: zernioLocal } : {}),
       OPENROUTER_BASE_URL: `${base}/api/dev/ai-mock`,
       MEDIA_DIR: path.join(dirMedia, `w${indice}`),
       FERRYCHAT_NEXT_DIST_DIR: path.join(`.next-e2e-${sufijo}`, `w${indice}`),

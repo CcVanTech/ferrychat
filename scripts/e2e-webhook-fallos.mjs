@@ -131,8 +131,10 @@ async function main() {
   mkdirSync(".tmp", { recursive: true });
 
   console.log("== Preparación ==");
-  const email = "e2e-047@ferrychat.test";
-  const password = "password-e2e-047";
+  // La instancia aislada ya trae dueña sembrada y el registro está cerrado:
+  // se usa la cuenta del entorno (`E2E_EMAIL`/`E2E_PASSWORD`).
+  const email = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
+  const password = process.env.E2E_PASSWORD ?? "password-e2e-123";
   let su = await api("/api/auth/sign-up/email", { method: "POST", body: JSON.stringify({ email, password, name: "Dueña 047" }) });
   if (!su.res.ok) su = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email, password }) });
   ok("registro o login de la dueña", su.res.ok, JSON.stringify(su.json));

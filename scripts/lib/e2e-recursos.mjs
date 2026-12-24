@@ -9,6 +9,17 @@ import path from "node:path";
 
 /** Tope por guion: 5 min. */
 export const TOPE_GUION_MS = 5 * 60_000;
+/**
+ * Excepciones documentadas: guiones que tardan más por diseño (esperas reales
+ * de ventana, reintentos y el Laboratorio) y no por bucle ni cuelgue.
+ * `despacho`: ~8 min medidos; se deja margen para el primer arranque lento.
+ */
+export const TOPES_POR_GUION = { despacho: 12 * 60_000 };
+/** Tope efectivo de un guion: su excepción si existe; si no, el general. */
+export function topeDeGuion(nombre, porGuion = TOPES_POR_GUION) {
+  const propio = Number(porGuion?.[nombre]);
+  return Number.isFinite(propio) && propio > 0 ? propio : TOPE_GUION_MS;
+}
 /** Tope de arranque de la app de un trabajador: 90 s. */
 export const TOPE_APP_MS = 90_000;
 /** Tope de RSS del árbol de una app: 3 GB. */

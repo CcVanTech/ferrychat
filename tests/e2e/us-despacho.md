@@ -8,8 +8,11 @@ Precondición: app corriendo (`next dev`) sobre una base migrada, con mocks
 → ai-mock con `OPENROUTER_API_TOKEN` y `OPENROUTER_MODEL`), `BOT_API_KEY`
 (≥16), `AGENT_COALESCE_MS=1500` y
 `BRAIN_DISPATCH_URL=http://127.0.0.1:<puerto libre>/vocero/dispatch`. Para los
-otros canales, `CHANNELS=whatsapp,instagram,messenger` y `ZERNIO_BASE_URL` →
-zernio-mock.
+otras canales, `CHANNELS=whatsapp,instagram,messenger` y `ZERNIO_BASE_URL` →
+zernio-mock. El webhook de Messenger se firma con `META_APP_SECRET`, igual que
+Meta. Es un guion largo por diseño (esperas reales de ventana, reintentos y el
+Laboratorio: ~8 min): el ejecutor le da 12 min en `TOPES_POR_GUION`
+(`scripts/lib/e2e-recursos.mjs`), salvo que `E2E_TIMEOUT_GUION_MS` diga otra cosa.
 
 El arnés hace de **cerebro**: levanta un servidor HTTP en esa URL, en su propio
 proceso, verifica la firma de cada despacho sobre el cuerpo crudo y contesta
