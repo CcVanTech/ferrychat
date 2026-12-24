@@ -166,10 +166,13 @@ const entrantesDe = async (id) => (await mensajesDe(id)).filter((m) => m.directi
 const espera = (c) => !!c?.espera && Date.now() < Date.parse(c.espera.hasta);
 
 /**
- * El mensaje enseña la hora de Meta (al segundo); la espera, la hora en que el
- * CRM lo guardó. Son el mismo mensaje si distan menos de 2 s.
+ * 113 — El mensaje trae `createdAt` (la hora visible de WhatsApp, al segundo)
+ * y `serverCreatedAt` (el `created_at` del servidor). La espera cuenta desde
+ * el `created_at` del servidor, así que se compara contra ese: es el mismo
+ * mensaje sin depender de cuánto tardó el webhook en guardarse.
  */
-const mismoMomento = (a, b) => !!a && !!b && Math.abs(Date.parse(a) - Date.parse(b)) < 2000;
+const momentoDelMensaje = (m) => m?.serverCreatedAt ?? m?.createdAt;
+const mismoMomento = (a, b) => !!a && !!b && Math.abs(Date.parse(a) - Date.parse(b)) < 5;
 
 /** El cliente escribe y se espera a que entre (y a la ventana de agrupado). */
 async function escribe(c, texto, convId, entrantes, { ventana = true } = {}) {
@@ -265,7 +268,7 @@ async function traspaso(cerebro) {
   if (!ids.ana) return;
   await escribe(ana, "quiero hablar con un asesor de la tienda", ids.ana, 2);
   const ins = await entrantesDe(ids.ana);
-  const pide = ins[1]?.createdAt;
+  const pide = momentoDelMensaje(ins[1]);
   await hasta(async () => (await convPorId(ids.ana))?.handoffAt);
   const despedida = (await mensajesDe(ids.ana)).filter((m) => m.direction === "out").at(-1);
   ok(
@@ -313,8 +316,8 @@ async function vuelveAEscribir() {
   const e = await hasta(() => enEspera(ids.ana), 5000);
   ok(
     "vuelve a entrar, con el tiempo desde ese mensaje",
-    !!e && mismoMomento(e.espera?.desde, ins[3]?.createdAt),
-    `${JSON.stringify(e?.espera)} · ${ins[3]?.createdAt}`
+    !!e && mismoMomento(e.espera?.desde, momentoDelMensaje(ins[3])),
+    `${JSON.stringify(e?.espera)} · ${momentoDelMensaje(ins[3])}`
   );
 }
 
