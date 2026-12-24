@@ -13,6 +13,16 @@
 - [x] Correr unitarias afectadas y `resultados-ventas.test.ts` en Postgres 16 efímero propio sin `.env`; typecheck y lint enfocado.
 - [x] Actualizar spec, contrato de privacidad y evidencia; registrar rastros 117 y límites.
 
+## Hecho en el tramo transversal 24/12/2026
+
+- [x] Guardia compartida de sesión fail-closed (sin política owner/admin; con política propietario o perfil Admin; sin personalizados/excepciones/credenciales/ambigüedad) para vista previa, exportación y `?contacto=1` de 026; hilo intacto.
+- [x] Exportación JSON individual acotada con nombre neutro, `no-store`, auditoría sin PII, lista positiva y omisiones declaradas; sin archivo persistido.
+- [x] Vista previa real compartida con evaluador 118, recuentos, fuentes conocido/desconocido, pedidos bloqueantes con enlaces según permiso, borrador advertido, propuesta y respaldo hasta caducidad; sin ejecutor y sin 026 como sustituto.
+- [x] UI compartida en Contactos (menú ⋮ y ficha) y Bandeja (menú ⋮), solo roles permitidos, teclado/móvil/escritorio, tokens; capturas 390/1440 embebidas en `docs/evidencia/privacidad118/revision-fichas.html`.
+- [x] Pruebas unitarias y Postgres 16 efímero propio con dos organizaciones, fugas, permisos, auditoría y bloqueos; typecheck/lint.
+- [x] Auditar vista previa autorizada en `authorization_audit` (`privacidad.vista_previa`, sin PII); si falla la auditoría no se entrega.
+- [ ] Auditar el borrado 026 legado en `authorization_audit` (siguiente tramo; hoy solo `console.info`).
+
 ## Pendiente (no autorizado / fuera de este tramo)
 
 - [ ] Aprobar ADR 0009 y D-1/D-3/D-4/D-7/D-9 (retención, supresión, permisos definitivos, estadísticas).

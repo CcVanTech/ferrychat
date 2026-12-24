@@ -75,6 +75,7 @@ export function InboxClient({
   canDelete = false,
   pedidos = false,
   agenteIa = false,
+  puedePrivacidad = false,
 }: {
   channels: readonly Channel[];
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
@@ -82,6 +83,8 @@ export function InboxClient({
   pedidos?: boolean;
   /** 2.2 — Módulo de agente de IA activado (oculta tarjetas/acciones de IA). */
   agenteIa?: boolean;
+  /** 118 — Propietario/Administrador: acciones de privacidad en la ficha. */
+  puedePrivacidad?: boolean;
 }) {
   const multiChannel = channels.length > 1;
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1020,6 +1023,7 @@ export function InboxClient({
               onPatchConversation={patchConversation}
               onDeleteConversation={canDelete ? deleteConversation : undefined}
               onClose={() => togglePanel(false)}
+              puedePrivacidad={puedePrivacidad}
             />
           </div>
         )}

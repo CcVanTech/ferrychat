@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { BotOff, MessageSquareText, Pencil, Plus } from "lucide-react";
+import { BotOff, Download, MessageSquareText, Pencil, Plus, ShieldAlert } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
 import { formatPhone } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
@@ -26,6 +26,7 @@ type PestanaContacto = "detalles" | "pedidos";
  */
 export function ContactoPanel({
   contacto, currency, retorno, pedidos, consentimiento, pestanaInicial = "detalles", onCerrar, onEditar, agenteIa = false,
+  puedePrivacidad = false, onExportarDatos, onEliminarDatos,
 }: {
   agenteIa?: boolean;
   contacto: ContactDto;
@@ -35,6 +36,9 @@ export function ContactoPanel({
   currency: string;
   retorno: React.RefObject<HTMLElement | null>;
   pestanaInicial?: PestanaContacto;
+  puedePrivacidad?: boolean;
+  onExportarDatos?: () => void;
+  onEliminarDatos?: () => void;
   onCerrar: () => void;
   onEditar: (c: ContactDto) => void;
 }) {
@@ -90,6 +94,23 @@ export function ContactoPanel({
           <MessageSquareText className="mr-1.5 h-4 w-4" aria-hidden /> Abrir conversación
         </Link>
       </div>
+      {puedePrivacidad && (onExportarDatos || onEliminarDatos) && (
+        <div className="border-t pt-3">
+          <p className="kicker text-text-3">Privacidad</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {onExportarDatos && (
+              <Button variant="outline" size="sm" onClick={onExportarDatos}>
+                <Download className="mr-1.5 h-4 w-4" aria-hidden /> Exportar datos personales
+              </Button>
+            )}
+            {onEliminarDatos && (
+              <Button variant="outline" size="sm" className="text-danger-text" onClick={onEliminarDatos}>
+                <ShieldAlert className="mr-1.5 h-4 w-4" aria-hidden /> Eliminar datos personales
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 

@@ -11,6 +11,7 @@ import { serializeConversation, getConversation, updateConversation } from "@/se
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { businessTimezone } from "@/server/analytics/period";
 import { formatearFecha } from "@/lib/fechas";
+import { puedeUsarPrivacidad } from "@/server/privacidad/guardia";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,18 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const alcance =
     new URL(req.url).searchParams.get("contacto") === "1" ? "contacto" : "hilo";
+
+  // 118 — Borrar a la persona entera (026 con ?contacto=1) queda sujeto a la
+  // misma guardia de privacidad: solo Propietario o perfil comercial Admin,
+  // sin perfiles personalizados ni excepciones. Borrar solo el hilo conserva
+  // su regla histórica (`conversaciones.eliminar`).
+  if (alcance === "contacto" && !puedeUsarPrivacidad(session)) {
+    return apiError(
+      403,
+      "forbidden",
+      "Solo Propietario o Administrador pueden eliminar el contacto"
+    );
+  }
 
   const resultado = await eliminarConversacion(session.organizationId, id, alcance);
   if (!resultado.ok) {

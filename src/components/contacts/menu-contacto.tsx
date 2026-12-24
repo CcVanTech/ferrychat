@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  Archive, ArchiveRestore, ChevronRight, ClipboardList, EllipsisVertical, Pencil, Send,
+  Archive, ArchiveRestore, ChevronRight, ClipboardList, Download, EllipsisVertical, Pencil, Send,
+  ShieldAlert,
 } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { CLASE_BOTON_PUNTOS } from "@/components/ui/boton-puntos";
@@ -23,6 +24,10 @@ export type AccionesDeContacto = {
   onPedidos?: (disparador: HTMLElement) => void;
   onEnviarPlantilla?: () => void;
   onArchivar?: () => void;
+  /** 118 — Solo Propietario/Administrador; el servidor lo exige igual. */
+  puedePrivacidad?: boolean;
+  onExportarDatos?: () => void;
+  onEliminarDatos?: () => void;
 };
 
 /**
@@ -51,7 +56,8 @@ export function MenuContacto({
     const r = disparador.current?.getBoundingClientRect();
     if (!r) return;
     const n = (acciones.puedeVerDetalle ? 1 : 0) + (acciones.puedeEditar ? 2 : 0)
-      + (acciones.pedidos ? 1 : 0) + (acciones.puedeEnviarPlantilla ? 1 : 0);
+      + (acciones.pedidos ? 1 : 0) + (acciones.puedeEnviarPlantilla ? 1 : 0)
+      + (acciones.puedePrivacidad ? 2 : 0);
     const alto = ALTO_ITEM * Math.max(1, n) + 16;
     const caeAbajo = window.innerHeight - r.bottom >= alto + 8 || r.top < alto + 8;
     setPuntero(porRaton);
@@ -110,6 +116,8 @@ export function MenuContacto({
   const pedidos = acciones.pedidos && acciones.onPedidos;
   const plantilla = acciones.puedeEnviarPlantilla && acciones.onEnviarPlantilla;
   const archivar = acciones.puedeEditar && acciones.onArchivar;
+  const exportar = acciones.puedePrivacidad && acciones.onExportarDatos;
+  const eliminarDatos = acciones.puedePrivacidad && acciones.onEliminarDatos;
 
   return (
     <span className="relative inline-flex">
@@ -179,6 +187,24 @@ export function MenuContacto({
                   : <Archive className="h-4 w-4 shrink-0" aria-hidden />}
                 {c.archivedAt ? "Desarchivar" : "Archivar"}
               </button>
+            </>
+          )}
+          {(exportar || eliminarDatos) && (
+            <>
+              <div role="separator" className="my-1 border-t" />
+              {exportar && (
+                <button type="button" role="menuitem" className={CLASE_ITEM}
+                  onClick={() => { cerrar(false); acciones.onExportarDatos!(); }}>
+                  <Download className="h-4 w-4 shrink-0" aria-hidden /> Exportar datos personales
+                </button>
+              )}
+              {eliminarDatos && (
+                <button type="button" role="menuitem"
+                  className={`${CLASE_ITEM} text-danger-text`}
+                  onClick={() => { cerrar(false); acciones.onEliminarDatos!(); }}>
+                  <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden /> Eliminar datos personales
+                </button>
+              )}
             </>
           )}
         </div>,

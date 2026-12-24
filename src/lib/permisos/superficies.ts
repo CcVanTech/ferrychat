@@ -38,6 +38,10 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "contacts/:id/addresses": { GET: "contactos.ver", POST: "contactos.editar" },
   "contacts/:id/addresses/:addressId": { PATCH: "contactos.editar", DELETE: "contactos.editar" },
   "contacts/:id/start-conversation": { POST: responder },
+  // 118 — Privacidad: la guardia de servidor (`puedeUsarPrivacidad`) decide en
+  // ambos modos; "gestion" solo deja pasar a sesión autenticada hacia ella.
+  "contacts/:id/privacidad": { GET: "gestion" },
+  "contacts/:id/privacidad/export": { GET: "gestion" },
   "contacts/import": { POST: "contactos.importar" },
   "pipeline/board": { GET: ventas },
   "pipeline/leads": { POST: ventas },

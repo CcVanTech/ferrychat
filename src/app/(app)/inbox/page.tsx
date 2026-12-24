@@ -6,6 +6,7 @@ import { CHANNEL_ORDER } from "@/lib/channels";
 import { enabledChannels } from "@/server/channels/enabled";
 import { pedidosEnabled } from "@/server/orders/flag";
 import { moduloAgenteActivado } from "@/server/agent/estado";
+import { puedeUsarPrivacidad } from "@/server/privacidad/guardia";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ export default async function InboxPage() {
       canDelete={permite(session, "conversaciones.eliminar", canConfigure(session.role))}
       pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}
       agenteIa={agenteIa}
+      puedePrivacidad={puedeUsarPrivacidad(session)}
     />
   );
 }

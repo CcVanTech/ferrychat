@@ -32,6 +32,12 @@
    - `resultados-ventas.test.ts` en Postgres 16 efímero propio sin `.env`.
 5. **Documentación:** contrato privacidad, evidencia del ensayo, ficha de rama; ADR 0009 sigue propuesto.
 
+5. **Tramo transversal 24/12/2026 (implementado sin migración):**
+   - `privacidad/guardia.ts`: `puedeUsarPrivacidad` + `no-store`; aplicada a `GET /api/contacts/:id/privacidad`, `GET .../privacidad/export` y al `?contacto=1` de 026.
+   - `privacidad/datos.ts`: proyección pura de exportación (`armarExportacionContacto`, lista positiva de campos sin notas/ficha/nota libres), lectura scoped y auditoría `privacidad.exportar`; vista previa con evaluador 116/118, bloqueos por pedido, fuentes conocido/desconocido, enlaces según `pedidos.ver` + `PEDIDOS` y auditoría obligatoria `privacidad.vista_previa`.
+   - Componente compartido `components/privacidad/dialogo-privacidad.tsx` en Contactos (menú ⋮ y ficha) y Bandeja (menú ⋮); sin ejecutor: no hay POST de borrado ni llamada a 026.
+   - Pruebas: unitarias `privacidad-guardia.test.ts` (guardia, proyección sin centinelas) y Postgres aislado `tests/postgres/privacidad-exportacion.test.ts` (dos organizaciones, rutas directas 403/404/200, cabeceras, auditoría, bloqueos, borrador, enlaces por permiso, ruta antigua de contacto/hilo).
+
 ## Riesgos y límites
 
 - Sin migración aditiva, `contact_id` sigue NOT NULL; la prueba simula el cambio dentro de transacción y lo revierte.
