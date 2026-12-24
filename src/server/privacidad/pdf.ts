@@ -1,4 +1,5 @@
 import { formatMoneyCents } from "@/lib/money";
+import { DECLARACION_PEDIDOS_OMITIDOS } from "@/lib/privacidad-exportacion";
 import type { armarExportacionContacto } from "./datos";
 
 type DatosCopia = ReturnType<typeof armarExportacionContacto>;
@@ -166,7 +167,9 @@ function construirLineas(datos: DatosCopia): Linea[] {
   agregar("Datos personales", "titulo");
   agregar(`Copia parcial · Generado en UTC: ${fmtFecha(datos.generadoEn)}`, "subtitulo");
   agregar("Este documento reúne los datos personales y el historial comercial que este CRM guarda sobre ti. No es una certificación ni cierra una solicitud.", "cuerpo");
-  agregar("Los importes se muestran en la moneda indicada en cada pedido. Las fechas están en UTC.", "cuerpo");
+  if (datos.pedidos !== null) {
+    agregar("Los importes se muestran en la moneda indicada en cada pedido. Las fechas están en UTC.", "cuerpo");
+  }
   agregar("Algunos datos, como mensajes, adjuntos o información de terceros, pueden requerir revisión separada para proteger a otras personas. Si necesitas más datos, la solicitud se revisará por separado.", "cuerpo");
   agregar("Conserva este documento en un lugar seguro.", "cuerpo");
 
@@ -176,8 +179,12 @@ function construirLineas(datos: DatosCopia): Linea[] {
     "Teléfono, identidad del canal e identificador de usuario de WhatsApp, si existe.",
     "Direcciones de entrega del contacto, sin referencias libres.",
     "Consentimientos y bajas registrados, sin notas libres.",
-    "Pedidos propios: folio, estado, fechas, importes, abonos y devoluciones.",
-    "Líneas de pedido: producto, cantidad, precio e impuesto, sin costos.",
+    ...(datos.pedidosIncluidos
+      ? [
+          "Pedidos propios: folio, estado, fechas, importes, abonos y devoluciones.",
+          "Líneas de pedido: producto, cantidad, precio e impuesto, sin costos.",
+        ]
+      : []),
   ]) agregar(`• ${item}`);
   seccion("Qué omite");
   for (const item of [
@@ -194,6 +201,7 @@ function construirLineas(datos: DatosCopia): Linea[] {
     "Secretos y credenciales.",
     "Respaldos, copias externas y sistemas de terceros.",
     "Promociones y canjes.",
+    ...(datos.pedidosIncluidos ? [] : [DECLARACION_PEDIDOS_OMITIDOS]),
   ]) agregar(`• ${item}`);
 
   seccion("Datos del contacto");
@@ -226,36 +234,40 @@ function construirLineas(datos: DatosCopia): Linea[] {
   }
 
   seccion("Pedidos propios");
-  if (datos.pedidos.length === 0) agregar("Sin pedidos registrados.");
-  for (const p of datos.pedidos) {
-    agregar(`Pedido ${p.folio} · Estado: ${p.estado} · Moneda: ${p.moneda}`);
-    agregar(`  Creado: ${fmtFecha(p.creadoEn)}${p.confirmadoEn ? ` · Confirmado: ${fmtFecha(p.confirmadoEn)}` : ""}`);
-    agregar(`  Entrega: ${p.tipoEntrega}${p.fechaEntrega ? ` · Fecha de entrega: ${p.fechaEntrega}` : ""}${p.fechaEnvio ? ` · Fecha de envío: ${p.fechaEnvio}` : ""}`);
-    agregar(`  Subtotal: ${fmtImporte(p.subtotalMinor, p.moneda)} · Descuento: ${fmtImporte(p.descuentoMinor, p.moneda)} · Impuesto: ${fmtImporte(p.impuestoMinor, p.moneda)} · Total: ${fmtImporte(p.totalMinor, p.moneda)}`);
-    if (p.lineas.length === 0) {
-      agregar("  Líneas: sin líneas registradas.");
-    } else {
-      agregar("  Líneas:");
-      for (const linea of p.lineas) {
-        agregar(
-          `    ${linea.sku} · ${linea.nombre} · ${linea.cantidad} ${linea.unidad} · Precio unitario: ${fmtImporte(linea.precioUnitarioMinor, p.moneda)} · Subtotal: ${fmtImporte(linea.subtotalMinor, p.moneda)} · Descuento: ${fmtImporte(linea.descuentoMinor, p.moneda)} · Impuesto: ${fmtImporte(linea.impuestoMinor, p.moneda)}`
-        );
+  if (datos.pedidos === null) {
+    agregar(DECLARACION_PEDIDOS_OMITIDOS);
+  } else {
+    if (datos.pedidos.length === 0) agregar("Sin pedidos registrados.");
+    for (const p of datos.pedidos) {
+      agregar(`Pedido ${p.folio} · Estado: ${p.estado} · Moneda: ${p.moneda}`);
+      agregar(`  Creado: ${fmtFecha(p.creadoEn)}${p.confirmadoEn ? ` · Confirmado: ${fmtFecha(p.confirmadoEn)}` : ""}`);
+      agregar(`  Entrega: ${p.tipoEntrega}${p.fechaEntrega ? ` · Fecha de entrega: ${p.fechaEntrega}` : ""}${p.fechaEnvio ? ` · Fecha de envío: ${p.fechaEnvio}` : ""}`);
+      agregar(`  Subtotal: ${fmtImporte(p.subtotalMinor, p.moneda)} · Descuento: ${fmtImporte(p.descuentoMinor, p.moneda)} · Impuesto: ${fmtImporte(p.impuestoMinor, p.moneda)} · Total: ${fmtImporte(p.totalMinor, p.moneda)}`);
+      if (p.lineas.length === 0) {
+        agregar("  Líneas: sin líneas registradas.");
+      } else {
+        agregar("  Líneas:");
+        for (const linea of p.lineas) {
+          agregar(
+            `    ${linea.sku} · ${linea.nombre} · ${linea.cantidad} ${linea.unidad} · Precio unitario: ${fmtImporte(linea.precioUnitarioMinor, p.moneda)} · Subtotal: ${fmtImporte(linea.subtotalMinor, p.moneda)} · Descuento: ${fmtImporte(linea.descuentoMinor, p.moneda)} · Impuesto: ${fmtImporte(linea.impuestoMinor, p.moneda)}`
+          );
+        }
       }
-    }
-    if (p.abonos.length === 0) {
-      agregar("  Abonos: sin abonos registrados.");
-    } else {
-      agregar("  Abonos:");
-      for (const a of p.abonos) {
-        agregar(`    ${fmtImporte(a.importeMinor, p.moneda)} · ${a.metodo} · ${fmtFecha(a.fecha)} · ${a.estado}`);
+      if (p.abonos.length === 0) {
+        agregar("  Abonos: sin abonos registrados.");
+      } else {
+        agregar("  Abonos:");
+        for (const a of p.abonos) {
+          agregar(`    ${fmtImporte(a.importeMinor, p.moneda)} · ${a.metodo} · ${fmtFecha(a.fecha)} · ${a.estado}`);
+        }
       }
-    }
-    if (p.devoluciones.length === 0) {
-      agregar("  Devoluciones: sin devoluciones registradas.");
-    } else {
-      agregar("  Devoluciones:");
-      for (const d of p.devoluciones) {
-        agregar(`    ${fmtImporte(d.importeMinor, p.moneda)} · ${d.metodo} · ${fmtFecha(d.fecha)} · ${d.estado}`);
+      if (p.devoluciones.length === 0) {
+        agregar("  Devoluciones: sin devoluciones registradas.");
+      } else {
+        agregar("  Devoluciones:");
+        for (const d of p.devoluciones) {
+          agregar(`    ${fmtImporte(d.importeMinor, p.moneda)} · ${d.metodo} · ${fmtFecha(d.fecha)} · ${d.estado}`);
+        }
       }
     }
   }

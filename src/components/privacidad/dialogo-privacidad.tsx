@@ -16,6 +16,7 @@ import { formatMoneyCents } from "@/lib/money";
 import { formatearFecha } from "@/lib/fechas";
 import {
   CONFIRMACION_COPIA,
+  DECLARACION_PEDIDOS_OMITIDOS,
   MOTIVOS_COPIA,
   MOTIVOS_COPIA_ETIQUETAS,
   TEXTO_CONFIRMACION_COPIA,
@@ -48,6 +49,7 @@ export type VistaPrivacidad = {
   pedidos: {
     total: number;
     puedeVerPedidos: boolean;
+    pedidosOmitidos: boolean;
     bloqueantes: PedidoBloqueante[];
     borradores: Array<{ folio: string | null; fecha: string | null; enlace: string | null }>;
     advertenciaBorrador: string | null;
@@ -177,6 +179,7 @@ export function ContenidoPrivacidad({
   onEnviar: () => void;
 }) {
   const verPedidos = Boolean(vista?.pedidos.puedeVerPedidos);
+  const omitirPedidos = Boolean(vista?.pedidos.pedidosOmitidos);
   const pedidosBloqueantes = vista?.pedidos.bloqueantes ?? [];
 
   const clavesDePedido = new Set(
@@ -388,10 +391,15 @@ export function ContenidoPrivacidad({
               </p>
               <div className="mt-2 rounded-lg border border-border-strong bg-subtle p-3 text-[12.5px] text-text-2">
                 <p>
-                  Incluye perfil, direcciones del contacto, consentimientos y pedidos propios
-                  (folio, fechas, importes, abonos y devoluciones). No incluye mensajes, notas,
-                  adjuntos, direcciones copiadas en pedidos, terceros, secretos, costes ni respaldos.
+                  {omitirPedidos
+                    ? "Incluye perfil, direcciones del contacto y consentimientos. No incluye mensajes, notas, adjuntos, direcciones copiadas en pedidos, terceros, secretos, costos ni respaldos."
+                    : "Incluye perfil, direcciones del contacto, consentimientos y pedidos propios (folio, fechas, importes, abonos y devoluciones). No incluye mensajes, notas, adjuntos, direcciones copiadas en pedidos, terceros, secretos, costos ni respaldos."}
                 </p>
+                {omitirPedidos && (
+                  <p className="mt-1.5 font-semibold text-warning-text">
+                    {DECLARACION_PEDIDOS_OMITIDOS}.
+                  </p>
+                )}
                 <p className="mt-1.5">
                   Las solicitudes adicionales requieren revisión. PDF y JSON son formatos de
                   archivo: no son certificación ni cierre de una solicitud, y esta copia no

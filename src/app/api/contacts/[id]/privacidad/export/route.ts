@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseBody, withAuth } from "@/lib/api";
 import { esquemaSolicitudCopia } from "@/lib/privacidad-exportacion";
 import { mismoOrigen } from "@/server/oauth/puerta";
+import { permite } from "@/server/permisos/politica";
 import { exportarDatosPersonales } from "@/server/privacidad/datos";
 import {
   cabecerasNoStore,
@@ -28,7 +29,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   if (!mismoOrigen(req)) {
     return errorPrivacidad(403, "invalid_origin", "Origen no autorizado");
   }
-  if (!puedeUsarPrivacidad(session)) {
+  if (!puedeUsarPrivacidad(session) || !permite(session, "contactos.ver")) {
     await registrarDenegacionPrivacidad(session, "privacidad.exportar");
     return errorPrivacidad(403, "forbidden", "No tienes permiso para esta operación");
   }

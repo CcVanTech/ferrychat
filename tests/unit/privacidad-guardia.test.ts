@@ -124,8 +124,8 @@ describe("118 — exportación acotada sin volcar filas completas", () => {
     expect(json).toContain("Calle Ficticia 1");
     expect(json).toContain("PED-AB12CD");
     expect(json).toContain("ART-1");
-    expect(datos.pedidos[0]?.abonos[0]?.importeMinor).toBe(1044);
-    expect(datos.pedidos[0]?.devoluciones[0]?.importeMinor).toBe(100);
+    expect(datos.pedidos?.[0]?.abonos[0]?.importeMinor).toBe(1044);
+    expect(datos.pedidos?.[0]?.devoluciones[0]?.importeMinor).toBe(100);
 
     for (const sentinela of [
       "NOTA_INTERNA_SENTINELA", "PROMO_SENTINELA", "u_empleado_sentinela",

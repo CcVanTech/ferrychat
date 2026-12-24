@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { withAuth } from "@/lib/api";
+import { permite } from "@/server/permisos/politica";
 import { obtenerVistaPreviaPrivacidad } from "@/server/privacidad/datos";
 import {
   errorPrivacidad,
@@ -22,7 +23,7 @@ type Params = { params: Promise<{ id: string }> };
  * sin caché y sin ejecutar ningún tratamiento.
  */
 export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
-  if (!puedeUsarPrivacidad(session)) {
+  if (!puedeUsarPrivacidad(session) || !permite(session, "contactos.ver")) {
     await registrarDenegacionPrivacidad(session, "privacidad.vista_previa");
     return errorPrivacidad(403, "forbidden", "No tienes permiso para esta operación");
   }

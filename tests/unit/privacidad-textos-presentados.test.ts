@@ -40,6 +40,7 @@ function vistaBase(overrides: Partial<VistaPrivacidad> = {}): VistaPrivacidad {
     pedidos: {
       total: 0,
       puedeVerPedidos: true,
+      pedidosOmitidos: false,
       bloqueantes: [],
       borradores: [],
       advertenciaBorrador: null,
@@ -148,6 +149,7 @@ describe("textos presentados de Privacidad y datos", () => {
     pedidos: {
       total: 3,
       puedeVerPedidos: true,
+      pedidosOmitidos: false,
       bloqueantes: [
         {
           motivos: ["pedido_en_curso", "pedido_en_curso", "saldo_pendiente"],
@@ -241,6 +243,7 @@ describe("textos presentados de Privacidad y datos", () => {
         pedidos: {
           total: 1,
           puedeVerPedidos: true,
+          pedidosOmitidos: false,
           bloqueantes: [
             {
               motivos: ["saldo_pendiente", "devolucion_pendiente"],
@@ -273,6 +276,7 @@ describe("textos presentados de Privacidad y datos", () => {
         pedidos: {
           total: 0,
           puedeVerPedidos: false,
+          pedidosOmitidos: true,
           bloqueantes: [],
           borradores: [],
           advertenciaBorrador: null,
@@ -283,6 +287,44 @@ describe("textos presentados de Privacidad y datos", () => {
     expect(vacia).not.toContain("Mensajes 0");
     expect(vacia).toContain("no se puede confirmar que no haya otros pendientes");
     expect(vacia).not.toMatch(/no hay pendientes|sin pendientes/i);
+    expect(vacia).toContain(
+      "Pedidos, abonos y devoluciones: no incluidos por los permisos de quien generó la copia"
+    );
+    expect(vacia).not.toContain("pedidos propios (folio, fechas, importes, abonos y devoluciones)");
+  });
+
+  it("aviso de pedidos omitidos solo cuando la copia los omite, no cuando solo faltan permisos de detalle", () => {
+    const ocultaDetalle = render(
+      vistaBase({
+        pedidos: {
+          total: 1,
+          puedeVerPedidos: false,
+          pedidosOmitidos: false,
+          bloqueantes: [],
+          borradores: [],
+          advertenciaBorrador: null,
+        },
+      })
+    ).texto;
+    expect(ocultaDetalle).not.toContain("Pedidos, abonos y devoluciones: no incluidos");
+    expect(ocultaDetalle).toContain("pedidos propios (folio, fechas, importes, abonos y devoluciones)");
+
+    const omite = render(
+      vistaBase({
+        pedidos: {
+          total: 1,
+          puedeVerPedidos: false,
+          pedidosOmitidos: true,
+          bloqueantes: [],
+          borradores: [],
+          advertenciaBorrador: null,
+        },
+      })
+    ).texto;
+    expect(omite).toContain("Pedidos, abonos y devoluciones: no incluidos");
+    expect(omite).not.toContain("pedidos propios (folio, fechas, importes, abonos y devoluciones)");
+    expect(omite).toContain("costos ni respaldos");
+    expect(omite).not.toContain("costes");
   });
 
   it("generar copia: sin texto libre, motivo interno obligatorio, confirmación no preseleccionada y avisos", () => {

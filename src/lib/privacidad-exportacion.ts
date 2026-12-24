@@ -27,6 +27,10 @@ export const MOTIVOS_COPIA_ETIQUETAS: Record<MotivoCopia, string> = {
 export const CONFIRMACION_COPIA =
   "confirmo_identidad_o_autorizacion_interna_y_entrega_segura" as const;
 
+/** Declaración literal cuando quien genera la copia no puede ver pedidos. */
+export const DECLARACION_PEDIDOS_OMITIDOS =
+  "Pedidos, abonos y devoluciones: no incluidos por los permisos de quien generó la copia";
+
 export const TEXTO_CONFIRMACION_COPIA =
   "Confirmo que comprobé la identidad o representación de quien solicita, o que existe la autorización interna que corresponde; también avisaré por un canal seguro y verificaré que la copia la recibe la persona destinataria.";
 

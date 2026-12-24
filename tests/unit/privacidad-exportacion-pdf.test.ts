@@ -95,11 +95,11 @@ describe("118 — copia parcial: JSON y PDF comparten la lista positiva", () => 
     expect(datos.alcance.esExportacionLegalCompleta).toBe(false);
     expect(datos.alcance.incluye.every((s) => !s.includes("_"))).toBe(true);
     expect(datos.alcance.excluye.every((s) => !s.includes("_"))).toBe(true);
-    expect(datos.alcance.comoLeer.importes).toContain("centavos");
-    expect(datos.alcance.comoLeer.moneda).toContain("ISO-4217");
-    expect(datos.alcance.comoLeer.fechas).toContain("ISO 8601");
+    expect(datos.alcance.comoLeer?.importes).toContain("centavos");
+    expect(datos.alcance.comoLeer?.moneda).toContain("ISO-4217");
+    expect(datos.alcance.comoLeer?.fechas).toContain("ISO 8601");
     expect(datos.direcciones[0]).not.toHaveProperty("referencia");
-    expect(datos.pedidos[0]).not.toHaveProperty("direccionEntrega");
+    expect(datos.pedidos?.[0]).not.toHaveProperty("direccionEntrega");
     for (const sentinela of SENTINELAS) expect(json).not.toContain(sentinela);
   });
 

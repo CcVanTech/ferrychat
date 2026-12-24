@@ -455,14 +455,129 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
 
   it("con perfil admin (política) sin pedidos.ver no expone folio, detalle ni enlaces", async () => {
     vi.mocked(requireSession).mockResolvedValue(
-      sesion("member", org1, efectos({ rolBase: "member", perfil: "admin", permitidos: ["datos.exportar"] })) as never
+      sesion("member", org1, efectos({
+        rolBase: "member", perfil: "admin", permitidos: ["datos.exportar", "contactos.ver"],
+      })) as never
     );
     const r = await vistaPrevia(new Request(`http://localhost/api/contacts/${contact1}/privacidad`), ctx(contact1));
     expect(r.status).toBe(200);
-    const v = (await r.json()) as { pedidos: { puedeVerPedidos: boolean; bloqueantes: Array<{ folio: string | null; enlace: string | null; estado: string | null; motivos: string[] }> } };
+    const v = (await r.json()) as { pedidos: { puedeVerPedidos: boolean; pedidosOmitidos: boolean; bloqueantes: Array<{ folio: string | null; enlace: string | null; estado: string | null; motivos: string[] }> }; alcanceExportacion: { incluye: string[]; excluye: string[] } };
     expect(v.pedidos.puedeVerPedidos).toBe(false);
+    expect(v.pedidos.pedidosOmitidos).toBe(true);
+    expect(v.alcanceExportacion.incluye.some((x) => x.startsWith("Pedidos propios") || x.startsWith("Líneas de pedido"))).toBe(false);
+    expect(v.alcanceExportacion.excluye).toContain(
+      "Pedidos, abonos y devoluciones: no incluidos por los permisos de quien generó la copia"
+    );
     expect(v.pedidos.bloqueantes).toHaveLength(3);
     expect(v.pedidos.bloqueantes.every((p) => p.folio === null && p.enlace === null && p.estado === null && p.motivos.length > 0)).toBe(true);
+  });
+
+  it("con PEDIDOS apagado la vista previa no marca pedidosOmitidos (la copia histórica los incluye)", async () => {
+    vi.stubEnv("PEDIDOS", "");
+    try {
+      vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
+      const r = await vistaPrevia(new Request(`http://localhost/api/contacts/${contact1}/privacidad`), ctx(contact1));
+      expect(r.status).toBe(200);
+      const v = (await r.json()) as { pedidos: { puedeVerPedidos: boolean; pedidosOmitidos: boolean } };
+      expect(v.pedidos.puedeVerPedidos).toBe(false);
+      expect(v.pedidos.pedidosOmitidos).toBe(false);
+    } finally {
+      vi.stubEnv("PEDIDOS", "on");
+    }
+  });
+
+  it("sin contactos.ver responde 403 en vista previa y exportación aunque sea Administrador", async () => {
+    vi.mocked(requireSession).mockResolvedValue(
+      sesion("member", org1, efectos({
+        rolBase: "member", perfil: "admin", permitidos: ["datos.exportar", "pedidos.ver"],
+      })) as never
+    );
+    const previa = await vistaPrevia(new Request(`http://localhost/api/contacts/${contact1}/privacidad`), ctx(contact1));
+    expect(previa.status).toBe(403);
+    expect(previa.headers.get("cache-control")).toContain("no-store");
+    expect(await previa.text()).not.toContain("Persona Ficticia");
+    const copia = await exportar(pedirCopia(contact1), ctx(contact1));
+    expect(copia.status).toBe(403);
+    expect(copia.headers.get("content-disposition")).toBeNull();
+    expect(await copia.text()).not.toContain("Persona Ficticia");
+    const denegadas = await db().select().from(schema.authorizationAudit).where(and(
+      eq(schema.authorizationAudit.organizationId, org1),
+      eq(schema.authorizationAudit.result, "denegado")
+    ));
+    expect(denegadas.map((d) => d.action).sort()).toEqual(["privacidad.exportar", "privacidad.vista_previa"]);
+    for (const fila of denegadas) {
+      expect(JSON.stringify(fila)).not.toContain("Persona Ficticia");
+      expect(JSON.stringify(fila)).not.toContain("5215500000001");
+    }
+  });
+
+  it("admin sin pedidos.ver: la copia sale sin pedidos, abonos ni devoluciones y lo declara en JSON y PDF", async () => {
+    vi.mocked(requireSession).mockResolvedValue(
+      sesion("member", org1, efectos({
+        rolBase: "member", perfil: "admin", permitidos: ["datos.exportar", "contactos.ver"],
+      })) as never
+    );
+    const sinPermiso = await exportar(pedirCopia(contact1, "json"), ctx(contact1));
+    expect(sinPermiso.status).toBe(200);
+    const texto = await sinPermiso.text();
+    const body = JSON.parse(texto) as {
+      contacto: { nombre: string };
+      direcciones: unknown[];
+      consentimientos: unknown[];
+      pedidos: unknown;
+      pedidosIncluidos: boolean;
+      declaracionPedidos: string | null;
+      alcance: { incluye: string[]; excluye: string[]; comoLeer?: unknown };
+    };
+    expect(body.contacto.nombre).toBe("Persona Ficticia Uno");
+    expect(body.direcciones).toHaveLength(1);
+    expect(body.consentimientos).toHaveLength(1);
+    expect(body.pedidos).toBeNull();
+    expect(body.pedidosIncluidos).toBe(false);
+    expect(body.declaracionPedidos).toBe(
+      "Pedidos, abonos y devoluciones: no incluidos por los permisos de quien generó la copia"
+    );
+    expect(body.alcance.incluye.some((x) => x.startsWith("Pedidos propios") || x.startsWith("Líneas de pedido"))).toBe(false);
+    expect(body.alcance.excluye).toContain(
+      "Pedidos, abonos y devoluciones: no incluidos por los permisos de quien generó la copia"
+    );
+    expect(body.alcance.comoLeer).toBeUndefined();
+    for (const sentinela of [
+      "NOTA_INTERNA_SENTINELA", "PROMO_SENTINELA", "REF_SENTINELA", "REF_DEV_SENTINELA",
+      "ART-1", "Artículo ficticio", "PED-",
+    ]) {
+      expect(texto).not.toContain(sentinela);
+    }
+
+    const pdf = await exportar(pedirCopia(contact1, "pdf"), ctx(contact1));
+    expect(pdf.status).toBe(200);
+    const bytes = Buffer.from(await pdf.arrayBuffer());
+    const latin = bytes.toString("latin1");
+    const textoPdf = Array.from(latin.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj/g))
+      .map((m) => (m[1] ?? "")
+        .replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(Number.parseInt(octal, 8)))
+        .replace(/\\([()\\])/g, "$1"))
+      .join(" ")
+      .replace(/\u00a0/g, " ")
+      .replace(/\s+/g, " ");
+    expect(textoPdf).toContain(
+      "Pedidos, abonos y devoluciones: no incluidos por los permisos de quien generó la copia"
+    );
+    expect(textoPdf).toContain("Persona Ficticia Uno");
+    expect(textoPdf).not.toContain("Pedidos propios: folio, estado, fechas");
+    expect(textoPdf).not.toContain("Líneas de pedido:");
+    expect(textoPdf).not.toContain("Los importes se muestran en la moneda");
+    expect(textoPdf).not.toContain("ART-1");
+    expect(textoPdf).not.toContain("Sin pedidos registrados");
+    expect(latin).not.toContain("REF_SENTINELA");
+
+    const [auditoria] = await db().select().from(schema.authorizationAudit).where(and(
+      eq(schema.authorizationAudit.organizationId, org1),
+      eq(schema.authorizationAudit.action, "privacidad.exportar"),
+      eq(schema.authorizationAudit.result, "permitido")
+    ));
+    expect(auditoria).toBeTruthy();
+    expect(JSON.stringify(auditoria)).not.toContain("Persona Ficticia");
   });
 
   async function personaConHistorial(org: string) {

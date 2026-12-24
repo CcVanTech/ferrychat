@@ -14,7 +14,11 @@ import {
 } from "./evaluar-borrado";
 import { puedeUsarPrivacidad } from "./guardia";
 import { CaracterNoRepresentablePdf, renderizarPdfCopia } from "./pdf";
-import type { FormatoCopia, MotivoCopia } from "@/lib/privacidad-exportacion";
+import {
+  DECLARACION_PEDIDOS_OMITIDOS,
+  type FormatoCopia,
+  type MotivoCopia,
+} from "@/lib/privacidad-exportacion";
 
 /**
  * 118 — Copia parcial acotada: datos propios del titular con lista positiva.
@@ -22,18 +26,22 @@ import type { FormatoCopia, MotivoCopia } from "@/lib/privacidad-exportacion";
  * texto libre no verificable, mensajes, notas, costos, secretos ni copias de
  * direcciones de pedidos o referencias que puedan afectar a terceros.
  */
+const INCLUYE_SIN_PEDIDOS = [
+  "Perfil del contacto (nombre, canal, origen y fechas).",
+  "Teléfono, identidad de canal y BSUID si existe.",
+  "Direcciones de entrega del contacto (sin referencias libres).",
+  "Consentimientos y bajas registrados (sin nota libre).",
+] as const;
+const INCLUYE_PEDIDOS = [
+  "Pedidos propios: folio, estado, fechas, importes, abonos y devoluciones.",
+  "Líneas de pedido (SKU, nombre, cantidad, precio e impuesto), sin costos.",
+] as const;
+
 export const ALCANCE_EXPORTACION = {
   version: "ferrychat-datos-personales-v1",
   descripcion:
     "Copia parcial de los datos personales y del historial comercial propio que guarda este CRM.",
-  incluye: [
-    "Perfil del contacto (nombre, canal, origen y fechas).",
-    "Teléfono, identidad de canal y BSUID si existe.",
-    "Direcciones de entrega del contacto (sin referencias libres).",
-    "Consentimientos y bajas registrados (sin nota libre).",
-    "Pedidos propios: folio, estado, fechas, importes, abonos y devoluciones.",
-    "Líneas de pedido (SKU, nombre, cantidad, precio e impuesto), sin costos.",
-  ],
+  incluye: [...INCLUYE_SIN_PEDIDOS, ...INCLUYE_PEDIDOS],
   excluye: [
     "Mensajes y conversaciones.",
     "Notas internas del equipo.",
@@ -53,6 +61,31 @@ export const ALCANCE_EXPORTACION = {
     "Es una copia parcial, no una exportación legal completa ni una certificación: no incluye texto libre no verificable (notas, ficha del contacto ni nota del consentimiento), mensajes, adjuntos, direcciones copiadas en pedidos, respaldos del operador, Meta/Zernio, calendarios, cerebro/proveedor LLM ni impresiones o archivos ya descargados. Mensajes, adjuntos y otros datos pueden requerir revisión separada para proteger a terceros.",
 } as const;
 
+/** Lista positiva y negativa según si la copia puede llevar pedidos. */
+export function alcanceExportacionPara(pedidosOmitidos: boolean) {
+  return {
+    descripcion: ALCANCE_EXPORTACION.descripcion,
+    incluye: pedidosOmitidos
+      ? [...INCLUYE_SIN_PEDIDOS]
+      : [...INCLUYE_SIN_PEDIDOS, ...INCLUYE_PEDIDOS],
+    excluye: pedidosOmitidos
+      ? [...ALCANCE_EXPORTACION.excluye, DECLARACION_PEDIDOS_OMITIDOS]
+      : [...ALCANCE_EXPORTACION.excluye],
+    advertencia: ALCANCE_EXPORTACION.advertencia,
+  };
+}
+
+/**
+ * Única regla para decidir si la copia omite pedidos: con PEDIDOS apagado se
+ * conserva el comportamiento histórico (la exportación los incluye) y, con el
+ * módulo encendido, manda `pedidos.ver` (sin política, el legado lo permite).
+ */
+export function exportacionOmitiraPedidos(
+  session: Pick<SessionContext, "role" | "efectivos">
+): boolean {
+  return pedidosEnabled() && !permite(session, "pedidos.ver");
+}
+
 type ContactoFila = typeof schema.contact.$inferSelect;
 type DireccionFila = typeof schema.contactAddress.$inferSelect;
 type ConsentimientoFila = typeof schema.contactConsentEvent.$inferSelect;
@@ -69,6 +102,8 @@ export type EntradaExportacion = {
   lineas: readonly LineaFila[];
   pagos: readonly PagoFila[];
   devoluciones: readonly DevolucionFila[];
+  /** true cuando quien genera la copia no tiene `pedidos.ver`: no se leyó ni se entrega. */
+  pedidosOmitidos?: boolean;
 };
 
 /**
@@ -89,23 +124,25 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
   for (const d of entrada.devoluciones) {
     devolucionesPorPedido.set(d.orderId, [...(devolucionesPorPedido.get(d.orderId) ?? []), d]);
   }
+  const pedidosOmitidos = entrada.pedidosOmitidos === true;
 
   return {
     etiqueta: "Copia parcial",
     formato: ALCANCE_EXPORTACION.version,
     generadoEn: new Date().toISOString(),
     alcance: {
-      descripcion: ALCANCE_EXPORTACION.descripcion,
-      incluye: [...ALCANCE_EXPORTACION.incluye],
-      excluye: [...ALCANCE_EXPORTACION.excluye],
-      advertencia: ALCANCE_EXPORTACION.advertencia,
+      ...alcanceExportacionPara(pedidosOmitidos),
       esExportacionLegalCompleta: false,
       esCopiaParcial: true,
-      comoLeer: {
-        importes: "Todos los importes están en unidades menores de la moneda indicada (centavos).",
-        moneda: "Cada pedido indica su moneda ISO-4217 (por ejemplo, MXN o USD).",
-        fechas: "Las fechas y horas están en formato ISO 8601 UTC.",
-      },
+      ...(pedidosOmitidos
+        ? {}
+        : {
+            comoLeer: {
+              importes: "Todos los importes están en unidades menores de la moneda indicada (centavos).",
+              moneda: "Cada pedido indica su moneda ISO-4217 (por ejemplo, MXN o USD).",
+              fechas: "Las fechas y horas están en formato ISO 8601 UTC.",
+            },
+          }),
     },
     contacto: {
       nombre: contacto.name,
@@ -135,43 +172,48 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
       origen: c.origen,
       registradoEn: c.registradoEn.toISOString(),
     })),
-    pedidos: entrada.pedidos.map((o) => ({
-      folio: folioPedido(o.id),
-      estado: o.status,
-      moneda: o.currency,
-      subtotalMinor: o.subtotalMinor,
-      descuentoMinor: o.discountMinor,
-      impuestoMinor: o.taxMinor,
-      totalMinor: o.totalMinor,
-      tipoEntrega: o.deliveryType,
-      fechaEntrega: o.deliveryDate,
-      fechaEnvio: o.shipDate,
-      creadoEn: o.createdAt.toISOString(),
-      confirmadoEn: o.confirmedAt ? o.confirmedAt.toISOString() : null,
-      actualizadoEn: o.updatedAt.toISOString(),
-      lineas: (lineasPorPedido.get(o.id) ?? []).map((l) => ({
-        sku: l.sku,
-        nombre: l.name,
-        unidad: l.unit,
-        cantidad: l.quantity,
-        precioUnitarioMinor: l.unitPriceMinor,
-        subtotalMinor: l.lineSubtotalMinor,
-        descuentoMinor: l.lineDiscountMinor,
-        impuestoMinor: l.lineTaxMinor,
-      })),
-      abonos: (pagosPorPedido.get(o.id) ?? []).map((p) => ({
-        importeMinor: p.amountMinor,
-        metodo: p.method,
-        fecha: p.paidAt.toISOString(),
-        estado: p.voidedAt ? "anulado" : "activo",
-      })),
-      devoluciones: (devolucionesPorPedido.get(o.id) ?? []).map((d) => ({
-        importeMinor: d.amountMinor,
-        metodo: d.method,
-        fecha: d.paidAt.toISOString(),
-        estado: d.voidedAt ? "anulado" : "activo",
-      })),
-    })),
+    pedidosIncluidos: !pedidosOmitidos,
+    declaracionPedidos: pedidosOmitidos ? DECLARACION_PEDIDOS_OMITIDOS : null,
+    // Nunca una lista vacía que pueda leerse como «no tiene pedidos».
+    pedidos: pedidosOmitidos
+      ? null
+      : entrada.pedidos.map((o) => ({
+          folio: folioPedido(o.id),
+          estado: o.status,
+          moneda: o.currency,
+          subtotalMinor: o.subtotalMinor,
+          descuentoMinor: o.discountMinor,
+          impuestoMinor: o.taxMinor,
+          totalMinor: o.totalMinor,
+          tipoEntrega: o.deliveryType,
+          fechaEntrega: o.deliveryDate,
+          fechaEnvio: o.shipDate,
+          creadoEn: o.createdAt.toISOString(),
+          confirmadoEn: o.confirmedAt ? o.confirmedAt.toISOString() : null,
+          actualizadoEn: o.updatedAt.toISOString(),
+          lineas: (lineasPorPedido.get(o.id) ?? []).map((l) => ({
+            sku: l.sku,
+            nombre: l.name,
+            unidad: l.unit,
+            cantidad: l.quantity,
+            precioUnitarioMinor: l.unitPriceMinor,
+            subtotalMinor: l.lineSubtotalMinor,
+            descuentoMinor: l.lineDiscountMinor,
+            impuestoMinor: l.lineTaxMinor,
+          })),
+          abonos: (pagosPorPedido.get(o.id) ?? []).map((p) => ({
+            importeMinor: p.amountMinor,
+            metodo: p.method,
+            fecha: p.paidAt.toISOString(),
+            estado: p.voidedAt ? "anulado" : "activo",
+          })),
+          devoluciones: (devolucionesPorPedido.get(o.id) ?? []).map((d) => ({
+            importeMinor: d.amountMinor,
+            metodo: d.method,
+            fecha: d.paidAt.toISOString(),
+            estado: d.voidedAt ? "anulado" : "activo",
+          })),
+        })),
   };
 }
 
@@ -192,7 +234,8 @@ type ResultadoExportacion =
 async function leerExportacion(
   tx: Transaccion,
   organizationId: string,
-  contactId: string
+  contactId: string,
+  pedidosOmitidos: boolean
 ): Promise<EntradaExportacion | null> {
   const [contacto] = await tx
     .select()
@@ -201,7 +244,7 @@ async function leerExportacion(
     .limit(1);
   if (!contacto) return null;
 
-  const [direcciones, consentimientos, pedidos] = await Promise.all([
+  const [direcciones, consentimientos] = await Promise.all([
     tx
       .select()
       .from(schema.contactAddress)
@@ -223,18 +266,34 @@ async function leerExportacion(
         )
       )
       .orderBy(desc(schema.contactConsentEvent.ocurridoEn), desc(schema.contactConsentEvent.registradoEn)),
-    tx
-      .select()
-      .from(schema.customerOrder)
-      .where(
-        scoped(
-          schema.customerOrder.organizationId,
-          organizationId,
-          eq(schema.customerOrder.contactId, contactId)
-        )
-      )
-      .orderBy(desc(schema.customerOrder.createdAt), desc(schema.customerOrder.id)),
   ]);
+
+  // Sin `pedidos.ver` no se lee ni se entrega nada de pedidos, abonos o
+  // devoluciones: la copia lo declara en lugar de devolver listas vacías.
+  if (pedidosOmitidos) {
+    return {
+      contacto,
+      direcciones,
+      consentimientos,
+      pedidos: [],
+      lineas: [],
+      pagos: [],
+      devoluciones: [],
+      pedidosOmitidos: true,
+    };
+  }
+
+  const pedidos = await tx
+    .select()
+    .from(schema.customerOrder)
+    .where(
+      scoped(
+        schema.customerOrder.organizationId,
+        organizationId,
+        eq(schema.customerOrder.contactId, contactId)
+      )
+    )
+    .orderBy(desc(schema.customerOrder.createdAt), desc(schema.customerOrder.id));
 
   const ids = pedidos.map((p) => p.id);
   const [lineas, pagos, devoluciones] = ids.length === 0
@@ -281,8 +340,12 @@ export async function exportarDatosPersonales(
   opciones: { formato: FormatoCopia; motivo: MotivoCopia }
 ): Promise<ResultadoExportacion> {
   if (!puedeUsarPrivacidad(session)) return { ok: false, motivo: "no_autorizado" };
+  if (!permite(session, "contactos.ver")) return { ok: false, motivo: "no_autorizado" };
+  const pedidosOmitidos = exportacionOmitiraPedidos(session);
   const db = getDb();
-  const entrada = await db.transaction((tx) => leerExportacion(tx, session.organizationId, contactId));
+  const entrada = await db.transaction((tx) =>
+    leerExportacion(tx, session.organizationId, contactId, pedidosOmitidos)
+  );
   if (!entrada) return { ok: false, motivo: "no_encontrado" };
   const datos = armarExportacionContacto(entrada);
   let bytes: Uint8Array;
@@ -345,6 +408,9 @@ export async function obtenerVistaPreviaPrivacidad(
   contactId: string
 ) {
   if (!puedeUsarPrivacidad(session)) {
+    return { ok: false as const, motivo: "no_autorizado" as const };
+  }
+  if (!permite(session, "contactos.ver")) {
     return { ok: false as const, motivo: "no_autorizado" as const };
   }
   const db = getDb();
@@ -514,6 +580,7 @@ export async function obtenerVistaPreviaPrivacidad(
   if (!datos) return { ok: false as const, motivo: "no_encontrado" as const };
 
   const puedeVerPedidos = pedidosEnabled() && permite(session as SessionContext, "pedidos.ver");
+  const pedidosOmitidos = exportacionOmitiraPedidos(session);
 
   const pagosActivos = (orderId: string) =>
     datos.pagos
@@ -665,6 +732,7 @@ export async function obtenerVistaPreviaPrivacidad(
       pedidos: {
         total: pedidosCount,
         puedeVerPedidos,
+        pedidosOmitidos,
         bloqueantes: pedidosVista,
         borradores,
         advertenciaBorrador: evaluacion.advertencias.includes(ADVERTENCIA_PEDIDO_BORRADOR)
@@ -699,12 +767,7 @@ export async function obtenerVistaPreviaPrivacidad(
         reingestaYAdjuntosPendientes: true,
         bajasSinContinuidadPendientes: true,
       },
-      alcanceExportacion: {
-        descripcion: ALCANCE_EXPORTACION.descripcion,
-        incluye: [...ALCANCE_EXPORTACION.incluye],
-        excluye: [...ALCANCE_EXPORTACION.excluye],
-        advertencia: ALCANCE_EXPORTACION.advertencia,
-      },
+      alcanceExportacion: alcanceExportacionPara(pedidosOmitidos),
     },
   };
 }
