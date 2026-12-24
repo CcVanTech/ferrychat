@@ -1,9 +1,127 @@
 # Cambios
 
-Qué trae cada versión de Vocero CRM y qué hacer para actualizar. La versión
-sigue el SemVer del [README](README.md#versiones): una menor trae funciones
-nuevas y actualizar es redesplegar. Desde 1.4.0, cada tag `vX.Y.Z` publica la
-imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
+Qué trae cada versión de FerryChat y qué hacer para actualizar. La versión
+sigue el SemVer del [README](README.md#versiones). Desde 3.0.0, cada tag
+`vX.Y.Z` publica la imagen `ghcr.io/ccvantech/ferrychat:X.Y.Z`.
+
+FerryChat deriva de Vocero CRM: las entradas 2.12.2 y anteriores son el
+historial de Vocero CRM, con su nombre e imagen de entonces, y se conservan tal
+cual. La numeración salta a 3.0.0 porque los números 2.13 y 2.14 ya se usaron
+en la línea original.
+
+## 3.0.0 — pendiente de publicación
+
+Pedidos e inventario completos, permisos por persona y la imagen para
+servidores ARM. **Antes de actualizar, lee «Actualizar desde 2.12.2»**: cambian
+permisos, pantallas y la forma de activar el agente de IA.
+
+### Nuevo
+
+Con `PEDIDOS=on` (apagado por defecto):
+
+- **Inventario**: familias y subfamilias con icono, ficha con descripción y
+  fecha de reposición, costo y margen estimado por artículo, impuestos por
+  artículo con fecha de vigencia, y listas que se cargan por páginas.
+- **Pedidos y cobro**: direcciones de entrega guardadas, abonos y saldos,
+  modalidad de cobro (anticipado, crédito o contraentrega), fecha de
+  seguimiento de cobro y registro de devoluciones de pedidos cancelados. El
+  dinero se mueve fuera de FerryChat: aquí solo se anota.
+- **Envíos**: pestaña de envíos por día e impresión de etiquetas.
+- **Promociones**: códigos de descuento y ofertas automáticas; en cada
+  artículo gana el mejor descuento, sin sumarlos, y vender por debajo del costo
+  pide autorización.
+
+Sin bandera:
+
+- **Permisos por perfiles** (Propietario, Admin, Supervisor, Vendedor, Bodega y
+  perfiles propios), con registro de los cambios.
+- **Resultados** ordenados por lo urgente; con `PEDIDOS=on`, ventas, cobros y
+  devoluciones salen de los pedidos.
+- **Contactos** con ciudad, origen, saldo (con `PEDIDOS=on`), direcciones,
+  páginas y filtros, y registro del consentimiento o la baja de promociones.
+- **Privacidad y datos**: copia parcial de los datos de un cliente en PDF o
+  JSON y revisión de qué impediría borrarlos.
+- **Pipeline** con filtros, orden, «Nuevo trato», carga por partes y cambios en
+  vivo.
+- **Bandeja** que carga chats y mensajes por partes, con la conversación y el
+  pedido abiertos en la dirección de la página.
+- Menú ordenado por áreas, opción de navegación arriba y panel de detalle a la
+  derecha en pantallas grandes.
+- La imagen publicada trae `linux/amd64` y `linux/arm64`.
+
+### Correcciones
+
+- Los reintentos de envío de mensajes ya no duplican efectos.
+- Los webhooks se procesan al momento aunque el reloj de la base vaya
+  adelantado.
+- La copia de datos y los saldos respetan el permiso de ver pedidos.
+- El tablero del Pipeline se puede deslizar en el móvil mientras carga.
+
+### Cambios de comportamiento
+
+- **Permisos.** Cuando la política de permisos queda aplicada, quien era
+  «miembro» pasa a **Equipo (transitorio)**: atiende chats y contactos, opera
+  el pipeline, las citas y los pedidos, registra abonos, hace envíos y ajusta
+  existencias. **Pierde** cambiar precios e IVA, administrar el catálogo,
+  importar, exportar, ver los resultados globales y entrar o cambiar la
+  configuración (WhatsApp, IA, integraciones, plantillas, agente,
+  conocimiento, Laboratorio, etapas, agenda y datos de demostración). Lo que
+  cada quien necesite se le concede en Ajustes → Equipo. Detalle en
+  [compatibilidad de permisos](docs/contratos/permisos/compatibilidad.md). En
+  una instalación nueva la política rige desde el primer registro; en una que
+  actualiza, solo cuando el propietario la aplica.
+- **Saldos por API y MCP.** Con la política aplicada, las llaves y apps
+  conectadas ya no reciben el saldo de los contactos, y filtrar por saldo
+  responde 403. Sin la política, responden como antes. Una llave también
+  puede empezar a recibir 403 en lo que su persona ya no puede hacer.
+- **Agente de IA.** Nueva variable `AGENTE_IA`. Una instalación que ya tenía el
+  agente encendido lo conserva. En las demás (y en las nuevas) Agente,
+  Laboratorio y Ajustes → IA no aparecen hasta poner `AGENTE_IA=on`, habilitar
+  el módulo dentro del contenedor (`node agente-ia.mjs habilitar`) y activarlo
+  en Ajustes. Con el módulo apagado, `/api/bot/*` responde 404.
+- **Borrar un cliente completo está deshabilitado**, también para el
+  propietario. Borrar una conversación sigue igual y conserva el contacto.
+
+### Actualizar desde 2.12.2
+
+1. Haz una **copia de seguridad** de Postgres y de los adjuntos (`/data` o tu
+   bucket) y anota la imagen que usas hoy.
+2. Si usas pedidos, ejecuta en la base:
+
+   ```sql
+   SELECT count(*) FROM customer_order_line WHERE line_subtotal_minor < 0;
+   ```
+
+   Debe dar `0`. Si da otra cosa, no actualices: la migración fallaría.
+3. Decide las banderas: `PEDIDOS` y `AGENTE_IA`.
+4. Cambia la etiqueta a `3.0.0` y redespliega. Las migraciones corren solas al
+   arrancar.
+5. Comprueba `/api/health` (`"version":"3.0.0"`).
+6. Los permisos anteriores siguen hasta que apliques la política: primero
+   `pnpm run-ts scripts/permisos-migrar.ts` (solo lee), luego con `--aplicar`
+   (desde una copia del repositorio con acceso a la base) y por último
+   «aplicar» en Ajustes → Equipo. No hay botón para retirarla.
+
+El esquema de la base **no retrocede**: para volver a 2.12.2 lee la sección
+«Reversión» de la compatibilidad de permisos; la versión anterior no conoce los
+perfiles y devuelve a todos sus accesos amplios.
+
+### Limitaciones conocidas
+
+- **Las campañas son una simulación** con datos ficticios, disponible solo en
+  desarrollo: en producción no aparecen y no envían nada.
+- **El borrado completo de un contacto está deshabilitado.** La copia de datos
+  es parcial, no una exportación legal completa.
+- **El MCP no incluye los módulos comerciales** (inventario, pedidos, cobros,
+  envíos ni promociones).
+- La imagen no trae la migración de permisos: se ejecuta desde una copia del
+  repositorio con acceso a la base.
+- La imagen pública `ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae
+  `linux/amd64` (comprobado con `docker manifest inspect`): en ARM64 hay que
+  construir Nea para arm64 o conectar otro cerebro. El `docker-compose.yml`
+  completo, que la incluye, no funciona tal cual en ARM.
+- `docker-compose.yml` no pasa `PEDIDOS`, `AGENTE_IA` ni `API_V1` al
+  contenedor: con compose hay que añadirlas al `environment` del servicio `app`.
 
 ## 2.12.2 — 2026-12-02
 

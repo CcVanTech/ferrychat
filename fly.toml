@@ -56,7 +56,7 @@ app = "ferrychat"
 primary_region = "qro"
 
 [build]
-  image = "ghcr.io/ccvantech/ferrychat:2.12.2"
+  image = "ghcr.io/ccvantech/ferrychat:3.0.0"
 
 [env]
   # No es secreta y depende del nombre de la app: cámbiala junto con `app`, o

@@ -29,7 +29,7 @@ pnpm dev                                                   # http://localhost:30
 
 - `pnpm test` limita a `maxWorkers` 4 en local (`VITEST_MAX_WORKERS` para cambiarlo); en CI no hay límite.
 
-Variables obligatorias (`src/lib/env.ts` las valida en el primer uso; cada una trae su comando `openssl` en `.env.example`):
+Variables obligatorias (`src/lib/env.ts` las valida en el primer uso; cómo generar cada una, en `INSTALL-IA.md`, «Variables de entorno»):
 
 | Variable | Para qué |
 |---|---|

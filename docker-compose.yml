@@ -11,8 +11,13 @@
 # and image»: docs.docker.com/reference/compose-file/build/):
 #
 #   docker compose up -d           la imagen publicada
-#   docker compose up -d --build   construida desde el código (la publicada
-#                                  es linux/amd64: en un VPS ARM, construye)
+#   docker compose up -d --build   construida desde el código
+#
+# La imagen publicada de FerryChat trae linux/amd64 y linux/arm64 (desde 3.0.0),
+# pero la del agente (nea-agent:2.0.2) solo linux/amd64: en ARM64 este compose
+# completo no funciona tal cual. Construye Nea para arm64 y cambia su `image:`,
+# o arranca sin él (`docker compose up -d app postgres caddy`) con
+# BRAIN_DISPATCH_URL= y BRAIN_HEALTH_URL= vacías, o apuntando a otro cerebro.
 #
 # Lo que construyes queda en tu máquina con este mismo nombre de imagen. En un
 # fork con cambios propios usa siempre --build (o cambia `image:` por un
@@ -45,7 +50,7 @@
 # ============================================================
 services:
   app:
-    image: ghcr.io/ccvantech/ferrychat:${FERRYCHAT_VERSION:-2.12.2}
+    image: ghcr.io/ccvantech/ferrychat:${FERRYCHAT_VERSION:-3.0.0}
     build: .
     restart: unless-stopped
     environment:
@@ -63,7 +68,7 @@ services:
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-}
       AGENT_COALESCE_MS: ${AGENT_COALESCE_MS:-6000}
       AGENT_COALESCE_LARGO_MS: ${AGENT_COALESCE_LARGO_MS:-8000}
-      # Opcionales: vacías = apagadas (guía de cada una en .env.example).
+      # Opcionales: vacías = apagadas.
       CHANNELS: ${CHANNELS:-}
       AGENDA: ${AGENDA:-}
       ATRIBUCION: ${ATRIBUCION:-}
