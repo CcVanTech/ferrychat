@@ -66,6 +66,29 @@ export function guardarAnchoCajonEn(
   }
 }
 
+
+/**
+ * Ancho efectivo para esta ventana: el recorte por espacio disponible es solo
+ * de presentación y NUNCA se guarda. Un valor inválido se descarta (cae a 480)
+ * sin reescribirlo; uno fuera de 400–760 se limita aquí al leerlo.
+ */
+export function anchoEfectivoDeCajon(crudo: string | null, anchoVentana: number): number {
+  return limitarAnchoCajon(parsearAnchoGuardado(crudo) ?? CAJON_ANCHO_INICIAL, anchoVentana);
+}
+
+export function anchoEfectivoDeCajonEn(
+  almacen: AlmacenDeAncho,
+  anchoVentana: number
+): number {
+  let crudo: string | null = null;
+  try {
+    crudo = almacen.getItem(CAJON_CLAVE);
+  } catch {
+    crudo = null;
+  }
+  return anchoEfectivoDeCajon(crudo, anchoVentana);
+}
+
 /** Cuánto se aparta el contenido de detrás (ancho del panel + margen). */
 export function desplazamientoDeCajon(ancho: number): number {
   return Math.round(ancho) + CAJON_MARGEN;

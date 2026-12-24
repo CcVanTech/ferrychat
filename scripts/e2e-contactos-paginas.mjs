@@ -507,6 +507,38 @@ async function main() {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("main tbody tr").first().waitFor();
 
+  console.log("\n== El recorte por ventana no pisa el ancho guardado ==");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("main tbody tr").first().waitFor();
+  await abrirContacto();
+  const caja700 = await divisor.boundingBox();
+  await page.mouse.move(caja700.x + caja700.width / 2, caja700.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(caja700.x + caja700.width / 2 - 220, caja700.y + 200, { steps: 4 });
+  await page.mouse.up();
+  ok("se guarda el ancho elegido 700", await anchoCajon() === 700 && await page.evaluate(() => localStorage.getItem("ferrychat.cajon.ancho")) === "700");
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.waitForTimeout(180);
+  ok("ventana 900: efectivo recortado y guardado sigue 700", await page.evaluate(() => localStorage.getItem("ferrychat.cajon.ancho")) === "700" && (await anchoCajon()) <= 420);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(180);
+  ok("vuelve a 1440: el cajón recupera 700", await anchoCajon() === 700 && await page.evaluate(() => localStorage.getItem("ferrychat.cajon.ancho")) === "700");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
+  await page.evaluate(() => localStorage.removeItem("ferrychat.cajon.ancho"));
+  await page.setViewportSize({ width: 447, height: 900 });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(220);
+  ok("sin valor guardado, ventana 447 no escribe nada", await page.evaluate(() => localStorage.getItem("ferrychat.cajon.ancho")) === null);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("main tbody tr").first().waitFor();
+  await abrirContacto();
+  ok("a 1440 sin valor guardado abre a 480", await anchoCajon() === 480);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
+
   async function probarDrawer(ruta, etiqueta) {
     await page.goto(`${BASE}/${ruta}`, { waitUntil: "domcontentloaded" });
     await page.locator("[data-detalle-id]").first().waitFor({ timeout: 20000 });
@@ -656,6 +688,11 @@ async function main() {
     await Promise.all([page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()), page.goto(`${BASE}/contacts`, { waitUntil: "domcontentloaded" })]);
     await page.locator("main tbody tr").first().waitFor();
     await abrirContacto();
+    if (tema === "light") {
+      const filaSinPrio = page.locator("main tbody tr").filter({ hasText: contactos[8].nombre }).first();
+      ok("sin prioridad no pinta guion suelto en la segunda línea", (await filaSinPrio.locator(".repliegue-prioridad").count()) === 0);
+      ok("la columna Prioridad conserva su guion", ((await filaSinPrio.locator(".col-prioridad").textContent()) ?? "").includes("—"));
+    }
     for (const ancho of [400, 480, 760]) {
       await page.evaluate((w) => document.documentElement.style.setProperty("--cajon-ancho", `${w}px`), ancho);
       await page.waitForTimeout(80);
