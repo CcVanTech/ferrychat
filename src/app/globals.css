@@ -828,6 +828,7 @@
   overflow: hidden;
   padding: 10px;
   text-align: left;
+  border-color: var(--border-card);
 }
 .contactos-pie nav { margin-left: auto; }
 .contactos-tarjeta > * { min-width: 0; }

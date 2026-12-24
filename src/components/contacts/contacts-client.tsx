@@ -447,7 +447,7 @@ function DirectorioContactos({
         const pedidosDeContacto = c.pedidos ?? 0;
         const saldo = c.saldoMinor && c.saldoMinor > 0 ? c.saldoMinor : null;
         return (
-          <li key={c.id} data-contacto-id={c.id} className="contactos-tarjeta tarjeta-lista rounded-2xl border bg-card">
+          <li key={c.id} data-contacto-id={c.id} className="contactos-tarjeta rounded-2xl border bg-card">
             <div className="flex min-w-0 items-center gap-2">
               <ContactAvatar name={c.name} seed={c.id} />
               <button
