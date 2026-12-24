@@ -1,8 +1,9 @@
 # 117 — Política pura de promociones (C06 / C06b)
 
-**Estado:** propuesta técnica en rama `feat/14-promos-politica`, sin integrar.
-**Alcance:** solo `src/lib/promos-politica.ts` y `tests/unit/promos-politica.test.ts`; no toca 094, pedidos, servidor, migraciones ni UI.
-**Base:** `dc83b4f` (`feat/issue-14-tanda-1`). Reutiliza `src/lib/promos.ts` y `src/lib/promos-fechas.ts`.
+**Estado:** motor puro y primer tramo de adaptador interno en rama `feat/14-promos-politica`, sin wiring de producción ni integración. `0054` queda reservada para la etapa de persistencia de canjes por cliente, manuales y automáticas; no se generó migración.
+**Alcance del motor:** `src/lib/promos-politica.ts` y `tests/unit/promos-politica.test.ts`.
+**Alcance del adaptador (sin cambiar 094, pedidos, rutas ni UI):** `src/server/orders/politica-promociones.ts` y `tests/unit/promociones-politica-adaptador.test.ts`. No modifica respuestas públicas, permisos, resultados ni demo.
+**Base original:** `dc83b4f` (`feat/issue-14-tanda-1`). Reutiliza `src/lib/promos.ts` y `src/lib/promos-fechas.ts`.
 
 ## Reglas aprobadas (C06 / C06b)
 
@@ -58,9 +59,30 @@
 - Regla conservadora de `requiere_revision` para dos globales solapados, fijo sin alcance e IDs duplicados.
 - El texto visible («El código no mejora la promoción actual…») se deriva de `motivo` y `ahorroActualMinor`; el motor no formatea moneda.
 
+## Puntos de integración (adaptador interno, sin producción conectada)
+
+El tramo nuevo vive en `src/server/orders/politica-promociones.ts`, es puro y comprobable sin BD ni migración:
+
+- **Líneas:** `lineaPedidoAPolitica` traduce `lineasDePedidoParaPromo` (precio, IVA, familia, cantidad) y añade categoría directa/costos opcionales si el llamador los suministra. `costMinor = 0` es conocido; ausente/`null` es desconocido. La salida del motor nunca devuelve el costo, solo `senalCosto`.
+- **Cupón 094:** `cupon094APolitica` conserva el comportamiento legado: todo fijo existente es `fixedScope: "global"`, `nueva: false` con fechas `null` abiertas, `maxUses`/`uses` intactos y `perCustomerLimit: null` (sin límite por cliente, como 094). Las opciones permiten declarar después `nueva`, fechas obligatorias o límite por cliente cuando exista persistencia.
+- **Automáticas explícitas:** `automaticasExplicitasAPolitica` acepta solo candidatos que ya declaran `organizationId` igual al del pedido; una candidata ajena lanza error antes de evaluar (no se ignora en silencio ni se mezcla entre organizaciones). No consulta BD ni autoaplica códigos.
+- **Evaluación sin efectos:** `evaluarPoliticaDePedido` arma la entrada 117 con un único cupón manual opcional y las automáticas explícitas; no reserva ni consume cupos y no escribe canjes. El borrador sigue usando solo lectura.
+- **Cotejo de compatibilidad:** `cotejarCotizacion094ConPolitica` ejecuta `cotizarPromo` y el motor 117 sobre las mismas líneas y devuelve si coinciden rechazo (con motivo traducido), descuentos por línea, bases, IVA, subtotal, descuento, total final y huella canónica 094. Cualquier divergencia se reporta como discrepancia explícita; `percentBps`/valores inválidos fuera de las restricciones de BD son el caso conocido donde 094 dice `sin_beneficio` y 117 `valor_invalido`.
+- **Reutilización:** el adaptador usa `cubreLineaPromo`, `familiasCubiertas`, `ivaMitadArriba` y `cotizarPromo` de 094; el motor reutiliza `repartirDescuento`/redondeo de 094. La huella 094 es privada en `promos.ts`: el adaptador reproduce su JSON canónico y las pruebas lo contrastan contra `cotizarPromo` para detectar deriva.
+- **Sin duplicar:** unión de inclusiones (artículo/familia/categoría/catálogo) y exclusiones dentro de cada promoción; una línea recibe como máximo el descuento de un ganador. En empate gana la automática y el cupón queda descartado sin `codigoAplicado`.
+
+## Tareas de la etapa siguiente (no ejecutadas)
+
+1. **Persistencia `0054` (reservada, no generar todavía):** cupos por cliente para manuales y automáticas, contadores/consumos idempotentes por pedido y ciclo, y origen explícito de automáticas si deja de ser candidato de entrada. Mantener columnas aditivas, `organization_id` delimitado y separación de históricos.
+2. **Adaptador con datos reales:** consultar categoría/costo vigente solo con permiso y pasarlos al adaptador; mantener `lineasDePedidoParaPromo` como fuente de precio/IVA/familia actual y conservar el snapshot histórico de canjes.
+3. **Vista previa y confirmación:** usar la política 117 en borrador y confirmación sin cambiar la forma pública de `/api/orders`; incluir token/huella, revalidar al confirmar y devolver `promo_requiere_revision` si cambia el resultado material. Mantener la ventana de 094 y no consumir cupo en borrador.
+4. **Canje transaccional (P-05):** consumir solo los beneficios aplicados dentro de la misma transacción que confirma, con bloqueo de pedido → familias → filas de promoción/cupo → artículos y deshacer una sola vez al cancelar/volver a borrador. Un fallo de stock o de cupo no deja canje ni movimientos parciales.
+5. **Autorización contra precio/costo vigentes (contrato pendiente):** si `senalCosto.requiereAutorizacion` es verdadero, el servidor debe comparar la venta neta contra el costo vigente con permiso de costos y exigir autorización de propietario o administrador registrando responsable y motivo, sin mostrar costos ni alertas internas a clientes, etiquetas, campañas, agentes sin permiso ni respuestas públicas. Hasta fijar ese contrato, no se conecta a pedidos ni se sustituye la oferta.
+6. **Compatibilidad y retiro de 094:** mantener doble lectura/cotejo en pruebas antes de reemplazar `cotizarPromo`; documentar cualquier diferencia de representación (p. ej. elegibilidad de líneas con base cero en la huella y valores inválidos fuera de BD).
+
 ## Límites y pendientes
 
-- No se implementa canje atómico, reserva de cupo, consumo de código (P-05) ni autorización por costo (queda en servidor/permisos).
-- No se toca 094 ni el histórico de pedidos; falta un adaptador que mapee datos actuales (`promo_code`, `promo_redemption`, alcance) a esta entrada.
-- No hay UI, migración ni pruebas E2E; estas pruebas unitarias no se ejecutaron en esta sesión por restricción de entorno.
+- No se implementa canje atómico, reserva de cupo, consumo de código (P-05), ni autorización por costo: el adaptador solo devuelve la señal interna y queda el contrato de servidor/permisos.
+- No se toca 094 ni el histórico de pedidos, ni se conectan rutas, UI, migraciones ni respuestas públicas; el adaptador no está importado por producción.
+- No hay migración `0054`; no se generó ni aplicó nada.
 - Costos por moneda/impuestos recuperables y redondeo fiscal siguen abiertos según el registro de decisiones.
