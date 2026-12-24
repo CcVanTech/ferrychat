@@ -4,7 +4,7 @@
  * clonada de una plantilla migrada una vez. Solo borra las bases que creó
  * esta corrida y lo hace también con Ctrl+C o error.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -22,6 +22,14 @@ import {
   urlConBaseDeDatos,
   urlDeMantenimiento,
 } from "./e2e-run.mjs";
+import {
+  HEAP_APP_MB,
+  RSS_APP_MB,
+  TOPE_APP_MS,
+  parsearPs,
+  sumarArbolRss,
+  superaTopeMemoria,
+} from "./e2e-recursos.mjs";
 
 /** Sufijo corto y único para las bases de esta corrida. */
 export function sufijoUnico() {
@@ -50,8 +58,12 @@ function citar(nombre) {
   return `"${nombre}"`;
 }
 
-export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
+export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos = {} }) {
   const sufijo = sufijoUnico();
+  const topeAppMs = recursos.topeAppMs ?? TOPE_APP_MS;
+  const rssTopeMB = recursos.rssMb ?? RSS_APP_MB;
+  const heapMb = recursos.heapMb ?? HEAP_APP_MB;
+  const rssIntervaloMs = recursos.rssIntervaloMs ?? 2000;
   const databaseUrl = envBase.DATABASE_URL;
   if (!databaseUrl) throw new Error("--aislado necesita DATABASE_URL en `.env` o en el entorno.");
   if (!esUrlPostgresLocal(databaseUrl)) {
@@ -62,7 +74,9 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
   const prefijoCorrida = `${PREFIJO_BASE_AISLADA}${sufijo}_`;
   const creadas = [];
   const apps = new Map();
+  const picos = new Map();
   const hijos = new Set();
+  let vigilancia = null;
   const dirNext = path.join(raiz, `.next-e2e-${sufijo}`);
   const dirMedia = path.join(os.tmpdir(), `ferrychat-e2e-media-${sufijo}`);
   // `next dev` con distDir propio reescribe `tsconfig.json` y `next-env.d.ts`
@@ -91,7 +105,7 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
   }
 
   async function esperarSalud(app) {
-    const fin = Date.now() + 120_000;
+    const fin = Date.now() + topeAppMs;
     for (;;) {
       if (app.hijo.exitCode !== null) {
         throw new Error(
@@ -108,7 +122,10 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
         // todavía compilando o arrancando
       }
       if (Date.now() > fin) {
-        throw new Error(`La app del trabajador ${app.indice} no respondió en 120 s. Log: ${app.log}`);
+        throw new Error(
+          `La app del trabajador ${app.indice} no respondió en ${Math.round(topeAppMs / 1000)} s ` +
+            `(paso: esperando /api/health). Log: ${app.log}`
+        );
       }
       await dormir(300);
     }
@@ -161,11 +178,23 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
     mkdirSync(dirLogs, { recursive: true });
     mkdirSync(path.join(dirMedia, `w${indice}`), { recursive: true });
     const log = path.join(dirLogs, `app-w${indice}.log`);
-    const fd = openSync(log, "w", 0o600);
+    const fd = openSync(log, "a", 0o600);
     const nextBin = path.join(raiz, "node_modules", "next", "dist", "bin", "next");
+    // Turbopack (el mismo de `pnpm dev`) evita el webpack de `--aislado`, y el
+    // heap acotado evita que una app se coma la memoria del equipo.
     const hijo = spawn(
       process.execPath,
-      [nextBin, "dev", "--port", String(puerto), "--hostname", "127.0.0.1", "--disable-source-maps"],
+      [
+        `--max-old-space-size=${heapMb}`,
+        nextBin,
+        "dev",
+        "--turbopack",
+        "--port",
+        String(puerto),
+        "--hostname",
+        "127.0.0.1",
+        "--disable-source-maps",
+      ],
       { cwd: raiz, env, stdio: ["ignore", fd, fd], detached: true }
     );
     closeSync(fd);
@@ -173,11 +202,88 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
     hijo.once("exit", () => hijos.delete(hijo));
     hijo.once("error", () => hijos.delete(hijo));
 
-    const app = { indice, nombre, base, puerto, hijo, log, env };
+    const app = { indice, nombre, base, puerto, hijo, log, env, reiniciar: false };
     apps.set(indice, app);
     await esperarSalud(app);
     await sembrarCuenta(base, envBase);
     return app;
+  }
+
+  /** RSS del árbol de cada app viva; anota el pico y marca reinicio si pasa el tope. */
+  function medirRss() {
+    let salida = "";
+    try {
+      salida = execFileSync("ps", ["-axo", "pid=,ppid=,rss="], {
+        encoding: "utf8",
+        maxBuffer: 8 * 1024 * 1024,
+      });
+    } catch {
+      return;
+    }
+    const procesos = parsearPs(salida);
+    for (const [indice, app] of apps) {
+      if (!app.hijo || app.hijo.exitCode !== null || app.hijo.signalCode !== null) continue;
+      const mb = Math.round(sumarArbolRss(procesos, app.hijo.pid) / 1024);
+      if (mb > (picos.get(indice) ?? 0)) picos.set(indice, mb);
+      if (!app.reiniciar && superaTopeMemoria(mb, rssTopeMB)) {
+        app.reiniciar = true;
+        console.error(
+          `(aviso) trabajador ${indice}: RSS ${mb} MB supera el tope de ${rssTopeMB} MB; ` +
+            "se reiniciará entre guiones (nunca a mitad de uno)."
+        );
+      }
+    }
+  }
+
+  function iniciarVigilancia() {
+    if (vigilancia) return;
+    medirRss();
+    vigilancia = setInterval(medirRss, rssIntervaloMs);
+    vigilancia.unref?.();
+  }
+
+  async function detenerApp(indice) {
+    const app = apps.get(indice);
+    if (!app) return;
+    const h = app.hijo;
+    if (h && h.exitCode === null && h.signalCode === null) {
+      try {
+        process.kill(-h.pid, "SIGKILL");
+      } catch {
+        try {
+          h.kill("SIGKILL");
+        } catch {
+          // ya cerró
+        }
+      }
+      await Promise.race([new Promise((resolve) => h.once("close", resolve)), dormir(3000)]);
+    }
+    hijos.delete(h);
+    apps.delete(indice);
+  }
+
+  async function reiniciarApp(indice) {
+    const vieja = apps.get(indice);
+    if (!vieja) throw new Error(`Trabajador ${indice} no iniciado.`);
+    const nombre = vieja.nombre;
+    await detenerApp(indice);
+    const nueva = await iniciarApp(nombre, indice);
+    nueva.reiniciar = false;
+    return nueva;
+  }
+
+  /** Antes de lanzar el siguiente guion: reinicia la app si su RSS pasó el tope. */
+  async function asegurarTrabajador(indice) {
+    const app = apps.get(indice);
+    if (!app) throw new Error(`Trabajador ${indice} no iniciado.`);
+    if (!app.reiniciar) return;
+    const pico = picos.get(indice) ?? 0;
+    console.log(`  ↻ trabajador ${indice}: pico ${pico} MB; reinicio antes del siguiente guion`);
+    await reiniciarApp(indice);
+  }
+
+  function picoDeTrabajador(indice) {
+    return picos.get(indice) ?? 0;
   }
 
   async function iniciar() {
@@ -194,6 +300,7 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
     }
     for (const nombre of nombres) await crearBase(nombre, plantilla);
     await Promise.all(nombres.map((nombre, i) => iniciarApp(nombre, i + 1)));
+    iniciarVigilancia();
   }
 
   function envDeTrabajador(indice, extra = {}) {
@@ -241,7 +348,12 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
   async function limpiar() {
     if (limpio) return;
     limpio = true;
+    if (vigilancia) {
+      clearInterval(vigilancia);
+      vigilancia = null;
+    }
     await matarHijos();
+    apps.clear();
     if (sqlAdmin) {
       for (const nombre of [...creadas].reverse()) {
         // Cinturón y tirantes: solo nombres de ESTA corrida y con el prefijo.
@@ -276,6 +388,8 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs }) {
     bases: creadas,
     iniciar,
     envDeTrabajador,
+    asegurarTrabajador,
+    picoDeTrabajador,
     rastrear,
     limpiar,
   };

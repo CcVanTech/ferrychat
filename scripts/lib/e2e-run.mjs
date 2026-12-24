@@ -156,6 +156,7 @@ function parsearParalelo(texto, resultado) {
  * @property {boolean} fallidos
  * @property {boolean} aislado
  * @property {boolean} ver
+ * @property {boolean} sinEspera
  * @property {number} paralelo
  * @property {string[]} excluir
  * @property {string[]} nombres
@@ -186,6 +187,7 @@ export function analizarArgumentos(argv = [], { alias = ALIAS_DEFECTO, disponibl
     fallidos: false,
     aislado: false,
     ver: false,
+    sinEspera: false,
     paralelo: 1,
     excluir: [],
     nombres: [],
@@ -204,6 +206,7 @@ export function analizarArgumentos(argv = [], { alias = ALIAS_DEFECTO, disponibl
     else if (a === "--fallidos") resultado.fallidos = true;
     else if (a === "--aislado") resultado.aislado = true;
     else if (a === "--ver") resultado.ver = true;
+    else if (a === "--sin-espera") resultado.sinEspera = true;
     else if (a.startsWith("--excluir=")) {
       resultado.excluir.push(...dividirLista(a.slice("--excluir=".length)));
     } else if (a === "--paralelo") {
@@ -333,11 +336,17 @@ export function formatearDuracion(ms) {
   return `${minutos}m ${segundos} s`;
 }
 
+/** Bytes → texto corto (MB o GB) para la tabla final. */
+function formatearMemoria(mb) {
+  if (!Number.isFinite(mb) || mb <= 0) return "0 MB";
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
 /**
- * Tabla final con ✓/✗, duración por guion, código si falló y log si lo hay.
- * Conserva la línea «N/M en verde».
+ * Tabla final con ✓/✗, duración por guion, código si falló, log, captura y
+ * pico de memoria si lo hay. Conserva la línea «N/M en verde».
  *
- * @param {{ nombre: string, codigo: number, ms: number, log?: string, captura?: string }[]} [resultados]
+ * @param {{ nombre: string, codigo: number, ms: number, log?: string, captura?: string, picoMB?: number }[]} [resultados]
  * @param {{ totalMs?: number }} [opciones]
  * @returns {string}
  */
@@ -349,8 +358,9 @@ export function formatearTabla(resultados = [], { totalMs } = {}) {
     const estado = r.codigo === 0 ? "" : `  (código ${r.codigo})`;
     const log = r.log ? `  log: ${r.log}` : "";
     const captura = r.captura ? `  captura: ${r.captura}` : "";
+    const pico = Number(r.picoMB) > 0 ? `  pico: ${formatearMemoria(r.picoMB)}` : "";
     lineas.push(
-      `${marca} ${String(r.nombre).padEnd(ancho)}  ${formatearDuracion(r.ms).padStart(8)}${estado}${log}${captura}`
+      `${marca} ${String(r.nombre).padEnd(ancho)}  ${formatearDuracion(r.ms).padStart(8)}${estado}${log}${captura}${pico}`
     );
   }
   const fallidos = resultados.filter((r) => r.codigo !== 0).length;
