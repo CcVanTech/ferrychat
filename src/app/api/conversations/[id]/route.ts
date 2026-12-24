@@ -11,7 +11,11 @@ import { serializeConversation, getConversation, updateConversation } from "@/se
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { businessTimezone } from "@/server/analytics/period";
 import { formatearFecha } from "@/lib/fechas";
-import { puedeUsarPrivacidad } from "@/server/privacidad/guardia";
+import {
+  puedeUsarPrivacidad,
+  registrarDenegacionPrivacidad,
+} from "@/server/privacidad/guardia";
+import { leerAlcanceBorrado } from "@/server/privacidad/alcance-borrado";
 
 export const dynamic = "force-dynamic";
 
@@ -63,12 +67,18 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   return Response.json({ conversation: null });
 });
 
+const idSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_.:-]{1,160}$/, "Identificador no válido");
+
 /**
- * 026 — Elimina la conversación y le pide al cerebro que la olvide.
+ * 026 — Elimina SOLO la conversación y le pide al cerebro que la olvide.
  *
- * `?contacto=1` se lleva además a la persona: contacto, lead y citas pasadas.
- * Es irreversible en los dos casos, y por eso exige rol de configuración
- * (propietario o administrador) y no solo operar la bandeja.
+ * 118 (cierre temporal, opción A): `?contacto=1` (borrar a la persona) queda
+ * rechazado en servidor hasta que exista el flujo seguro de Privacidad. La
+ * query se valida sin ambigüedades: valores desconocidos o duplicados → 422 y
+ * nunca se degradan a borrado de hilo. Sin `contacto` o `contacto=0` se
+ * conserva el contrato legítimo de solo hilo.
  */
 export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
   if (!permite(session, "conversaciones.eliminar", canConfigure(session.role))) {
@@ -78,23 +88,37 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
       "Solo quien administra el negocio puede eliminar conversaciones"
     );
   }
-  const { id } = await ctx.params;
-  const alcance =
-    new URL(req.url).searchParams.get("contacto") === "1" ? "contacto" : "hilo";
 
-  // 118 — Borrar a la persona entera (026 con ?contacto=1) queda sujeto a la
-  // misma guardia de privacidad: solo Propietario o perfil comercial Admin,
-  // sin perfiles personalizados ni excepciones. Borrar solo el hilo conserva
-  // su regla histórica (`conversaciones.eliminar`).
-  if (alcance === "contacto" && !puedeUsarPrivacidad(session)) {
+  const lectura = leerAlcanceBorrado(req.url);
+  if (!lectura.ok) {
+    return apiError(422, "invalid_query", "Parámetros de eliminación inválidos");
+  }
+  const alcance = lectura.alcance;
+
+  if (alcance === "contacto") {
+    if (!puedeUsarPrivacidad(session)) {
+      await registrarDenegacionPrivacidad(session, "privacidad.eliminar_contacto");
+      return apiError(
+        403,
+        "forbidden",
+        "Solo Propietario o Administrador pueden eliminar el contacto"
+      );
+    }
+    // Autorizado, pero la eliminación completa está cerrada hasta que 118
+    // tenga ejecutor seguro. No se toca nada ni se emite ningún evento.
+    await registrarDenegacionPrivacidad(session, "privacidad.eliminar_contacto");
     return apiError(
-      403,
-      "forbidden",
-      "Solo Propietario o Administrador pueden eliminar el contacto"
+      409,
+      "eliminacion_contacto_no_disponible",
+      "La eliminación completa de un cliente está deshabilitada hasta que exista el flujo seguro de Privacidad. Revisa o exporta sus datos desde «Eliminar datos personales» en la ficha; para borrar solo la conversación, usa la opción de conversación."
     );
   }
 
-  const resultado = await eliminarConversacion(session.organizationId, id, alcance);
+  const { id } = await ctx.params;
+  const parsedId = idSchema.safeParse(id);
+  if (!parsedId.success) return apiError(404, "not_found", "Conversación no encontrada");
+
+  const resultado = await eliminarConversacion(session.organizationId, parsedId.data, "hilo");
   if (!resultado.ok) {
     if (resultado.motivo === "cita_pendiente") {
       const zona = await businessTimezone(session.organizationId);
@@ -105,12 +129,12 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
         `Tiene una cita agendada para el ${fecha}. Cancélala en Citas antes de eliminar.`
       );
     }
-    if (resultado.motivo === "contacto_con_pedidos") {
-      const n = resultado.pedidos;
+    if (resultado.motivo === "eliminacion_contacto_no_disponible") {
+      await registrarDenegacionPrivacidad(session, "privacidad.eliminar_contacto");
       return apiError(
         409,
-        "contacto_con_pedidos",
-        `Esta persona tiene ${n} ${n === 1 ? "pedido registrado" : "pedidos registrados"} que se conservan por contabilidad, así que no se puede eliminar el contacto completo. Puedes eliminar solo la conversación: el contacto y sus pedidos permanecen.`
+        "eliminacion_contacto_no_disponible",
+        "La eliminación completa de un cliente está deshabilitada hasta que exista el flujo seguro de Privacidad."
       );
     }
     return apiError(404, "not_found", "Conversación no encontrada");
@@ -118,7 +142,7 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
 
   // Irreversible y sin papelera: que al menos quede quién y cuándo. Solo ids.
   console.info(
-    `[bandeja] ${session.userId} eliminó ${id} (${alcance}) en ${session.organizationId}`
+    `[bandeja] ${session.userId} eliminó ${id} (hilo) en ${session.organizationId}`
   );
 
   // El aviso va DESPUÉS del borrado y no lo condiciona: lo que se pidió ya
@@ -144,9 +168,9 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
       data: {
         conversationId: conversacion.id,
         contactId: resultado.contact.id,
-        contactDeleted: alcance === "contacto",
+        contactDeleted: false,
       },
     });
   }
-  return Response.json({ ok: true, alcance, agente });
+  return Response.json({ ok: true, alcance: "hilo", agente });
 });

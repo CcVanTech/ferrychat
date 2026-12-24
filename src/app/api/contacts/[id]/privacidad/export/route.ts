@@ -5,6 +5,7 @@ import {
   errorPrivacidad,
   jsonPrivacidad,
   puedeUsarPrivacidad,
+  registrarDenegacionPrivacidad,
 } from "@/server/privacidad/guardia";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ type Params = { params: Promise<{ id: string }> };
  */
 export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   if (!puedeUsarPrivacidad(session)) {
+    await registrarDenegacionPrivacidad(session, "privacidad.exportar");
     return errorPrivacidad(403, "forbidden", "No tienes permiso para esta operación");
   }
   const { id } = await ctx.params;

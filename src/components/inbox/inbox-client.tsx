@@ -749,15 +749,12 @@ export function InboxClient({
     [refrescarLista, agenteIa]
   );
 
-  /** 026 — Devuelve el mensaje de error, o null si la conversación ya no existe. */
+  /** 026 — Devuelve el mensaje de error, o null si la conversación ya no existe. Solo hilo. */
   const deleteConversation = useCallback(
-    async (alsoContact: boolean): Promise<string | null> => {
+    async (): Promise<string | null> => {
       const id = selectedIdRef.current;
       if (!id) return "Sin conversación seleccionada";
-      const res = await fetch(
-        `/api/conversations/${id}${alsoContact ? "?contacto=1" : ""}`,
-        { method: "DELETE" }
-      ).catch(() => null);
+      const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => null);
       if (!res) return "Sin conexión con el servidor";
       // 404 = otra persona la eliminó primero: para quien lo pidió, ya está.
       if (!res.ok && res.status !== 404) {

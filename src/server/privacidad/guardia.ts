@@ -1,4 +1,6 @@
 import type { SessionContext } from "@/lib/auth/session";
+import { getDb } from "@/lib/db";
+import { registrarAuditoria } from "@/server/permisos/auditoria";
 import { puedeSolicitarBorrado } from "./evaluar-borrado";
 
 /**
@@ -60,4 +62,27 @@ export function errorPrivacidad(
   message: string
 ): Response {
   return jsonPrivacidad({ error: { code, message } }, status);
+}
+
+/**
+ * Denegación de una operación de privacidad: solo actor, acción y resultado
+ * (sin objetivo ni PII). Sigue la convención de que una denegación no tumba la
+ * respuesta 403/409 si la auditoría falla.
+ */
+export async function registrarDenegacionPrivacidad(
+  session: Pick<SessionContext, "userId" | "organizationId">,
+  accion: "privacidad.exportar" | "privacidad.vista_previa" | "privacidad.eliminar_contacto"
+): Promise<void> {
+  try {
+    await getDb().transaction((tx) =>
+      registrarAuditoria(tx, {
+        organizationId: session.organizationId,
+        actor: { tipo: "sesion", id: session.userId },
+        accion,
+        resultado: "denegado",
+      })
+    );
+  } catch {
+    // La denegación ya se responde; no se filtra el error ni datos.
+  }
 }

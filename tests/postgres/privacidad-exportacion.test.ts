@@ -8,6 +8,7 @@ import { usarPostgresDePedidos } from "./fixture-pedidos";
 import { GET as vistaPrevia } from "@/app/api/contacts/[id]/privacidad/route";
 import { GET as exportar } from "@/app/api/contacts/[id]/privacidad/export/route";
 import { DELETE as eliminarConversacionRoute } from "@/app/api/conversations/[id]/route";
+import { eliminarConversacion } from "@/server/inbox/eliminar";
 
 vi.mock("@/lib/auth/session", () => ({
   requireSession: vi.fn(),
@@ -380,7 +381,118 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
     expect(v.pedidos.bloqueantes.every((p) => p.folio === null && p.enlace === null && p.estado === null && p.motivos.length > 0)).toBe(true);
   });
 
-  it("la ruta antigua ?contacto=1 no se elude con perfil personalizado; borrar solo el hilo sigue funcionando", async () => {
+  async function personaConHistorial(org: string) {
+    const id = await contacto(org);
+    await db().update(schema.contact).set({
+      name: "Persona Sin Pedidos",
+      phone: "5215599999999",
+      waIdentity: "5215599999999",
+      notes: "Nota privada sintética",
+      ficha: { secreto: "sentinela" },
+    }).where(eq(schema.contact.id, id));
+    const addressId = newId("contactAddress");
+    await db().insert(schema.contactAddress).values({
+      id: addressId, organizationId: org, contactId: id, street: "Calle Sintética 9", isPrimary: true,
+    });
+    const consentId = newId("consentimientoContacto");
+    await db().insert(schema.contactConsentEvent).values({
+      id: consentId, organizationId: org, contactId: id, finalidad: "promocional",
+      estado: "retirado", ocurridoEn: new Date("2026-12-20T12:00:00Z"),
+      origen: "whatsapp", nota: "Nota de baja sintética",
+      registradoPor: "u_empleado_sentinela", registradoEn: new Date("2026-12-20T12:00:05Z"),
+      clave: `clave_${id}`,
+    });
+    const stageId = newId("stage");
+    await db().insert(schema.pipelineStage).values({
+      id: stageId, organizationId: org, name: "Nuevo", position: 0, kind: "open",
+    });
+    const leadId = newId("lead");
+    await db().insert(schema.lead).values({
+      id: leadId, organizationId: org, contactId: id, stageId, position: 0,
+    });
+    const eventId = newId("leadStageEvent");
+    await db().insert(schema.leadStageEvent).values({
+      id: eventId, organizationId: org, leadId, contactId: id,
+      toStageId: stageId, toStageName: "Nuevo", toStageKind: "open",
+    });
+    const conversationId = newId("conversation");
+    await db().insert(schema.conversation).values({
+      id: conversationId, organizationId: org, contactId: id, channel: "whatsapp",
+    });
+    const messageId = newId("message");
+    await db().insert(schema.message).values({
+      id: messageId, organizationId: org, conversationId, direction: "in",
+      text: "Mensaje sintético", waMessageId: `wamid_${messageId}`,
+    });
+    return { id, addressId, consentId, stageId, leadId, eventId, conversationId, messageId };
+  }
+
+  it("ni Propietario puede eliminar persona sin pedidos/citas: 409, conserva todo y audita denegación", async () => {
+    const p = await personaConHistorial(org1);
+    vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
+
+    const rechazo = await eliminarConversacionRoute(
+      new Request(`http://localhost/api/conversations/${p.conversationId}?contacto=1`, { method: "DELETE" }),
+      ctx(p.conversationId)
+    );
+    expect(rechazo.status).toBe(409);
+    const cuerpo = await rechazo.text();
+    expect(cuerpo).toContain("eliminacion_contacto_no_disponible");
+    expect(cuerpo).not.toContain("Persona Sin Pedidos");
+    expect(cuerpo).not.toContain("5215599999999");
+
+    // Servicio directo: también rechaza, sin transacción ni efectos.
+    const directo = await eliminarConversacion(org1, p.conversationId, "contacto");
+    expect(directo).toEqual({ ok: false, motivo: "eliminacion_contacto_no_disponible" });
+
+    for (const [tabla, id] of [
+      [schema.contact, p.id],
+      [schema.conversation, p.conversationId],
+      [schema.message, p.messageId],
+      [schema.lead, p.leadId],
+      [schema.leadStageEvent, p.eventId],
+      [schema.contactAddress, p.addressId],
+      [schema.contactConsentEvent, p.consentId],
+    ] as const) {
+      const filas = await db().select().from(tabla).where(eq((tabla as typeof schema.contact).id, id));
+      expect(filas, `no debe desaparecer ${id}`).toHaveLength(1);
+    }
+
+    const [audDenegada] = await db().select().from(schema.authorizationAudit).where(and(
+      eq(schema.authorizationAudit.organizationId, org1),
+      eq(schema.authorizationAudit.action, "privacidad.eliminar_contacto")
+    ));
+    expect(audDenegada).toBeTruthy();
+    expect(audDenegada!.result).toBe("denegado");
+    expect(audDenegada!.actorId).toBe(userId);
+    expect(audDenegada!.targetId).toBeNull();
+    expect(audDenegada!.before).toBeNull();
+    expect(audDenegada!.after).toBeNull();
+    const filaAud = JSON.stringify(audDenegada);
+    expect(filaAud).not.toContain("Persona Sin Pedidos");
+    expect(filaAud).not.toContain("5215599999999");
+
+    // Revisión y exportación siguen disponibles para Propietario.
+    expect((await vistaPrevia(new Request(`http://localhost/api/contacts/${p.id}/privacidad`), ctx(p.id))).status).toBe(200);
+    expect((await exportar(new Request(`http://localhost/api/contacts/${p.id}/privacidad/export`), ctx(p.id))).status).toBe(200);
+  });
+
+  it("query inválida o duplicada no degrada a hilo; no autorizados 403; solo hilo conserva contacto, lead, etapas y baja", async () => {
+    const p = await personaConHistorial(org1);
+    vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
+
+    for (const query of ["?contacto=1&contacto=0", "?contacto=0&contacto=1", "?contacto=2", "?contacto="]) {
+      const r = await eliminarConversacionRoute(
+        new Request(`http://localhost/api/conversations/${p.conversationId}${query}`, { method: "DELETE" }),
+        ctx(p.conversationId)
+      );
+      expect(r.status, query).toBe(422);
+      expect((await r.json()).error.code).toBe("invalid_query");
+    }
+    const [convIntacta] = await db().select().from(schema.conversation).where(eq(schema.conversation.id, p.conversationId));
+    expect(convIntacta).toBeTruthy();
+
+    // Perfil personalizado con permiso de borrado: 403 por la guardia de privacidad.
     vi.mocked(requireSession).mockResolvedValue(
       sesion("admin", org1, efectos({
         rolBase: "admin", perfil: "personalizado",
@@ -388,36 +500,44 @@ describe("118 — rutas directas de privacidad sobre Postgres", () => {
       })) as never
     );
     const denegado = await eliminarConversacionRoute(
-      new Request(`http://localhost/api/conversations/${conv1}?contacto=1`, { method: "DELETE" }),
-      ctx(conv1)
+      new Request(`http://localhost/api/conversations/${p.conversationId}?contacto=1`, { method: "DELETE" }),
+      ctx(p.conversationId)
     );
     expect(denegado.status).toBe(403);
-    const [sigue] = await db().select({ id: schema.conversation.id }).from(schema.conversation).where(eq(schema.conversation.id, conv1));
-    expect(sigue).toBeTruthy();
+    const [sigueConv] = await db().select().from(schema.conversation).where(eq(schema.conversation.id, p.conversationId));
+    expect(sigueConv).toBeTruthy();
 
-    // Borrar solo el hilo conserva su regla histórica y no borra al contacto.
+    // Otra organización no puede borrar el hilo ajeno (404) ni alcanzar el contacto.
+    vi.mocked(requireSession).mockResolvedValue(sesion("owner", org2) as never);
+    const ajena = await eliminarConversacionRoute(
+      new Request(`http://localhost/api/conversations/${p.conversationId}`, { method: "DELETE" }),
+      ctx(p.conversationId)
+    );
+    expect(ajena.status).toBe(404);
+    const [sigueAjena] = await db().select().from(schema.conversation).where(eq(schema.conversation.id, p.conversationId));
+    expect(sigueAjena).toBeTruthy();
+
+    // Solo hilo (contacto=0) conserva contacto, lead, etapas, baja y dirección.
+    vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
     const hilo = await eliminarConversacionRoute(
-      new Request(`http://localhost/api/conversations/${conv1}`, { method: "DELETE" }),
-      ctx(conv1)
+      new Request(`http://localhost/api/conversations/${p.conversationId}?contacto=0`, { method: "DELETE" }),
+      ctx(p.conversationId)
     );
     expect(hilo.status).toBe(200);
-    const [contactoVivo] = await db().select({ id: schema.contact.id }).from(schema.contact).where(eq(schema.contact.id, contact1));
-    expect(contactoVivo).toBeTruthy();
-  });
-
-  it("el contacto sin pedidos sí se elimina por la ruta 026 solo con Propietario/Administrador", async () => {
-    const contactoSinPedidos = await contacto(org1);
-    const conv2 = newId("conversation");
-    await db().insert(schema.conversation).values({
-      id: conv2, organizationId: org1, contactId: contactoSinPedidos, channel: "whatsapp",
-    });
-    vi.mocked(requireSession).mockResolvedValue(sesion("owner", org1) as never);
-    const ok = await eliminarConversacionRoute(
-      new Request(`http://localhost/api/conversations/${conv2}?contacto=1`, { method: "DELETE" }),
-      ctx(conv2)
-    );
-    expect(ok.status).toBe(200);
-    const [borrado] = await db().select({ id: schema.contact.id }).from(schema.contact).where(eq(schema.contact.id, contactoSinPedidos));
-    expect(borrado).toBeUndefined();
+    expect((await hilo.json()).alcance).toBe("hilo");
+    for (const [tabla, id] of [
+      [schema.contact, p.id],
+      [schema.lead, p.leadId],
+      [schema.leadStageEvent, p.eventId],
+      [schema.contactAddress, p.addressId],
+      [schema.contactConsentEvent, p.consentId],
+    ] as const) {
+      const filas = await db().select().from(tabla).where(eq((tabla as typeof schema.contact).id, id));
+      expect(filas, `solo hilo no borra ${id}`).toHaveLength(1);
+    }
+    const [convBorrada] = await db().select().from(schema.conversation).where(eq(schema.conversation.id, p.conversationId));
+    expect(convBorrada).toBeUndefined();
+    const [msgBorrado] = await db().select().from(schema.message).where(eq(schema.message.id, p.messageId));
+    expect(msgBorrado).toBeUndefined();
   });
 });

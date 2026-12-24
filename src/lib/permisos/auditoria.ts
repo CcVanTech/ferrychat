@@ -32,9 +32,10 @@ export const ACCIONES_AUDITORIA = [
   "pedido.autorizacion_costo",
   "precio.autorizacion_bajo_costo",
   "precio.autorizacion_revocada",
-  // 118 — privacidad: exportación acotada y vista previa (sin PII)
+  // 118 — privacidad: exportación acotada, vista previa y cierre de borrado 026
   "privacidad.exportar",
   "privacidad.vista_previa",
+  "privacidad.eliminar_contacto",
 ] as const;
 
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];

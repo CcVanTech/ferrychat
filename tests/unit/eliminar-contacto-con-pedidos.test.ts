@@ -5,31 +5,45 @@ import { describe, expect, it } from "vitest";
 const raiz = path.resolve(__dirname, "../..");
 const leer = (rel: string) => readFileSync(path.join(raiz, rel), "utf8");
 
-describe("eliminar contacto con pedidos (guardarraíl)", () => {
+describe("cierre 026 de eliminación completa de persona (opción A)", () => {
   const eliminar = leer("src/server/inbox/eliminar.ts");
   const ruta = leer("src/app/api/conversations/[id]/route.ts");
 
-  it("el resultado declara el motivo con el número de pedidos", () => {
-    expect(eliminar).toContain(
-      'motivo: "contacto_con_pedidos"; pedidos: number'
-    );
+  it("el servicio rechaza el alcance contacto antes de tocar datos y no conserva borrado de contacto", () => {
+    expect(eliminar).toContain('motivo: "eliminacion_contacto_no_disponible"');
+    expect(eliminar).not.toContain(".delete(schema.contact)");
+    expect(eliminar).not.toContain("contacto_con_pedidos");
+    expect(eliminar).toContain('alcance: "hilo"');
   });
 
-  it("comprueba los pedidos con scoped() antes de borrar al contacto", () => {
-    const comprobacion = eliminar.indexOf("schema.customerOrder.contactId");
-    const borrado = eliminar.indexOf(".delete(schema.contact)");
-    expect(comprobacion).toBeGreaterThan(-1);
-    expect(comprobacion).toBeLessThan(borrado);
-    expect(eliminar).toContain("schema.customerOrder.organizationId");
-  });
-
-  it("captura 23503 como red de seguridad ante una carrera", () => {
-    expect(eliminar).toContain('"23503"');
-  });
-
-  it("la ruta lo mapea a 409 contacto_con_pedidos y conserva los códigos previos", () => {
-    expect(ruta).toMatch(/409,\s*"contacto_con_pedidos"/);
+  it("la ruta valida la query con Zod y responde 409 neutro accionable a autorizados", () => {
+    expect(ruta).toContain("leerAlcanceBorrado(req.url)");
+    expect(ruta).toMatch(/422,\s*"invalid_query"/);
+    expect(ruta).toMatch(/409,\s*"eliminacion_contacto_no_disponible"/);
     expect(ruta).toMatch(/409,\s*"cita_pendiente"/);
     expect(ruta).toContain('404, "not_found"');
+    expect(ruta).not.toContain("contacto_con_pedidos");
+    expect(ruta).toContain("registrarDenegacionPrivacidad");
+    expect(ruta).not.toContain('"/api/conversations/${id}?contacto=1"');
+  });
+
+  it("la ruta conserva el borrado de solo hilo con aviso al cerebro y sin contacto eliminado", () => {
+    expect(ruta).toContain("avisarOlvido(");
+    expect(ruta).toContain("construirEventoOlvido(");
+    expect(ruta).toContain("contactDeleted: false");
+    expect(ruta).not.toMatch(/contactDeleted:\s*alcance === "contacto"/);
+    expect(ruta).toContain('eliminarConversacion(session.organizationId, parsedId.data, "hilo")');
+  });
+
+  it("la UI de chat ya no ofrece borrar también el contacto y el diálogo de privacidad no ejecuta borrado", () => {
+    const dialogoChat = leer("src/components/inbox/delete-conversation-dialog.tsx");
+    const inbox = leer("src/components/inbox/inbox-client.tsx");
+    const panel = leer("src/components/inbox/contact-panel.tsx");
+    expect(dialogoChat).not.toContain("Borrar también el contacto");
+    expect(dialogoChat).not.toContain("alsoContact");
+    expect(inbox).not.toContain("contacto=1");
+    expect(inbox).toContain("fetch(`/api/conversations/${id}`, { method: \"DELETE\" })");
+    expect(panel).toContain("Eliminar datos personales");
+    expect(panel).toContain("Eliminar conversación…");
   });
 });

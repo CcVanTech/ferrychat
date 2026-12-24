@@ -112,8 +112,8 @@ export function ContactPanel({
     /** 076 — Cuánto dura la pausa al apagar la IA. */
     pauseFor?: DuracionPausa;
   }) => Promise<void>;
-  /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. */
-  onDeleteConversation?: (alsoContact: boolean) => Promise<string | null>;
+  /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. Solo hilo. */
+  onDeleteConversation?: () => Promise<string | null>;
   onClose: () => void;
 }) {
   const zona = useZonaNegocio();

@@ -23,6 +23,15 @@
 - [x] Auditar vista previa autorizada en `authorization_audit` (`privacidad.vista_previa`, sin PII); si falla la auditoría no se entrega.
 - [ ] Auditar el borrado 026 legado en `authorization_audit` (siguiente tramo; hoy solo `console.info`).
 
+## Hecho en el cierre 026 de persona (opción A, 24/12/2026)
+
+- [x] Query `?contacto=` con Zod en `alcance-borrado.ts`: hilo por omisión/`0`, persona `1`, desconocido/vacío/duplicado 422 sin fallback destructivo.
+- [x] Ruta `DELETE /api/conversations/:id` y servicio `eliminarConversacion` rechazan `contacto` antes de tocar datos: 403 no autorizados, 409 `eliminacion_contacto_no_disponible` autorizados; sin eventos ni olvido en rechazos.
+- [x] Auditoría de denegaciones de privacidad (`privacidad.eliminar_contacto`, vista previa y exportación) sin PII; no tumba la respuesta si falla.
+- [x] UI: diálogo de borrar chat solo hilo; entradas de eliminar persona (Contactos y Bandeja) unificadas al diálogo 118; sin degradar persona a hilo.
+- [x] Pruebas unitarias y Postgres efímero propio: contacto sin pedidos/citas conserva contacto, hilo, lead, lead_stage_event y baja; solo hilo conserva contacto y trato; aislamiento entre organizaciones.
+- [ ] Antes del borrado futuro: preservar agregados históricos de etapas (hoy lead/lead_stage_event caen por cascada); evento mínimo futuro lo define otra sesión; conservar olvido al cerebro.
+
 ## Pendiente (no autorizado / fuera de este tramo)
 
 - [ ] Aprobar ADR 0009 y D-1/D-3/D-4/D-7/D-9 (retención, supresión, permisos definitivos, estadísticas).
