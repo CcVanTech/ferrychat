@@ -91,7 +91,7 @@ explica; se aplica a todas las columnas y se recuerda por navegador
 `?vista=promociones`.
 
 Columnas que se reparten el ancho (`min-w-[240px]`, `flex-1`), cada una con su
-propio scroll, carga de 20 en 20, «Cargar 20 más», «Reintentar» por columna y
+propio scroll, carga de 20 en 20, «Cargar más», «Reintentar» por columna y
 «Fin de la columna». Tarjetas de alto fijo (84 px), compactas y sin recortes;
 funciona con 3, 5 o 9 etapas. Arrastre con `MouseSensor` (6 px) y `TouchSensor`
 con retardo (220 ms, tolerancia 8 px) para no bloquear el desplazamiento táctil.

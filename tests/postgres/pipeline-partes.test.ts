@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { GET } from "@/app/api/pipeline/board/route";
-import { requireSession } from "@/lib/auth/session";
+import { POST as POST_EVENTO } from "@/app/api/dev/pipeline/evento/route";
+import { requireSession, UnauthorizedError } from "@/lib/auth/session";
 import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { ordenarLeads, totalesDeEtapa, type LeadOrdenable } from "@/lib/pipeline-tablero";
@@ -360,5 +361,68 @@ describe("120 — Pipeline por partes contra Postgres con 1.200 tratos", () => {
       `partes=1&orden=recientes&etapa=${s1}&limite=1&cursor=${encodeURIComponent(micro1.json.cursor)}`
     );
     expect(micro2.json.leads.map((l: { id: string }) => l.id)).toEqual([s1ids[1]]);
+
+    // 8) Seguridad del testigo de desarrollo: sesión obligatoria, scoped por
+    // organización y sin borrar/modificar ninguna fila.
+    vi.stubEnv("WA_MOCK_ENABLED", "true");
+    const evento = (body: unknown) =>
+      POST_EVENTO(
+        new Request("http://localhost/api/dev/pipeline/evento", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      );
+
+    vi.mocked(requireSession).mockRejectedValueOnce(new UnauthorizedError());
+    const sinSesion = await evento({ tipo: "pipeline.retirado", leadId: filas[0]!.id });
+    expect(sinSesion.status).toBe(401);
+
+    await sesionDe(org1);
+    const ajena = await evento({ tipo: "pipeline.retirado", leadId: otroLead });
+    expect(ajena.status).toBe(404);
+    const ajenaConv = await evento({
+      tipo: "conversation.deleted",
+      conversationId: cvReal,
+      contactDeleted: true,
+    });
+    // La conversación es de org1, así que desde org2 (o para org2) no aplica;
+    // aquí se prueba el 404 de un id inexistente en la organización.
+    expect(ajenaConv.status).toBe(200); // cvReal sí es de org1 y la sesión es org1
+    await sesionDe(org2);
+    const convAjena = await evento({
+      tipo: "conversation.deleted",
+      conversationId: cvReal,
+      contactDeleted: true,
+    });
+    expect(convAjena.status).toBe(404);
+
+    await sesionDe(org1);
+    const antesOrg1 = await db().select({ id: schema.lead.id }).from(schema.lead).where(sql`${schema.lead.organizationId} = ${org1}`);
+    const antesOrg2 = await db().select({ id: schema.lead.id }).from(schema.lead).where(sql`${schema.lead.organizationId} = ${org2}`);
+    const propia = await evento({ tipo: "pipeline.retirado", leadId: filas[0]!.id });
+    expect(propia.status).toBe(200);
+    const despuesOrg1 = await db().select({ id: schema.lead.id }).from(schema.lead).where(sql`${schema.lead.organizationId} = ${org1}`);
+    const despuesOrg2 = await db().select({ id: schema.lead.id }).from(schema.lead).where(sql`${schema.lead.organizationId} = ${org2}`);
+    expect(despuesOrg1.length).toBe(antesOrg1.length);
+    expect(despuesOrg2.length).toBe(antesOrg2.length);
+    expect(despuesOrg2.some((r) => r.id === otroLead)).toBe(true);
+    expect(despuesOrg1.some((r) => r.id === filas[0]!.id)).toBe(true);
+    const convPropia = await evento({
+      tipo: "conversation.deleted",
+      conversationId: cvReal,
+      contactDeleted: true,
+    });
+    expect(convPropia.status).toBe(200);
+    const despuesConv = await db()
+      .select({ id: schema.conversation.id })
+      .from(schema.conversation)
+      .where(eq(schema.conversation.id, cvReal));
+    expect(despuesConv).toHaveLength(1);
+    const despuesContactos = await db()
+      .select({ id: schema.contact.id })
+      .from(schema.contact)
+      .where(eq(schema.contact.id, filas[0]!.contactId));
+    expect(despuesContactos).toHaveLength(1);
   }, 60_000);
 });

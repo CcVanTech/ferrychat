@@ -196,6 +196,7 @@ export function PipelineClient({
   const cuerposRef = useRef<Record<string, HTMLDivElement | null>>({});
   const columnasElsRef = useRef<Record<string, HTMLElement | null>>({});
   const scrollRefs = useRef<Record<string, number>>({});
+  const limiteCargadoRef = useRef(20);
   const avisoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const vivoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arrastrandoRef = useRef(false);
@@ -247,8 +248,13 @@ export function PipelineClient({
           0,
           ...Object.values(columnasRef.current).map((c) => c.leads.length)
         );
+        if (!opciones.limiteDinamico) {
+          limiteCargadoRef.current = 20;
+        } else {
+          limiteCargadoRef.current = Math.max(limiteCargadoRef.current, cargadas);
+        }
         const limite = opciones.limiteDinamico
-          ? Math.min(TABLERO_LIMITE_MAX, Math.max(20, cargadas))
+          ? Math.min(TABLERO_LIMITE_MAX, Math.max(20, limiteCargadoRef.current))
           : undefined;
         const res = await fetch(
           `/api/pipeline/board?${consultaTablero(est, ord, { limite })}`,
@@ -558,6 +564,10 @@ export function PipelineClient({
       if (!res.ok) throw new Error("respuesta");
       const data = (await res.json().catch(() => null)) as RespuestaPagina | null;
       if (!data || !Array.isArray(data.leads)) throw new Error("forma");
+      limiteCargadoRef.current = Math.max(
+        limiteCargadoRef.current,
+        (columnasRef.current[stageId]?.leads.length ?? 0) + data.leads.length
+      );
       setColumnas((prev) => {
         const actual = prev[stageId];
         if (!actual) return prev;
@@ -1352,7 +1362,7 @@ function StageColumn({
             onClick={onLoadMore}
             className="h-8 w-full rounded-md border border-border-strong bg-background text-[12px] font-semibold text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Cargar 20 más
+            Cargar más
           </button>
         )}
         {!hayMas && leads.length > 0 && !cargandoMas && (
@@ -1492,10 +1502,10 @@ function LeadCard({
       <div className="flex min-w-0 items-center gap-2">
         <ContactAvatar name={lead.contact.name} seed={lead.contact.id} size="sm" />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1">
-            <p className="min-w-0 truncate text-[13px] font-semibold">{lead.contact.name}</p>
+          <div className="flex h-[18px] min-w-0 items-center gap-1">
+            <p className="min-w-0 truncate text-[13px] font-semibold leading-[18px]">{lead.contact.name}</p>
             {lead.priority && (
-              <span className="shrink-0">
+              <span className="flex h-[18px] shrink-0 items-center">
                 <PriorityBadge value={lead.priority} />
               </span>
             )}

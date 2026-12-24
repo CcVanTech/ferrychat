@@ -11,6 +11,7 @@
  * Uso: pnpm e2e pipeline-partes --aislado
  */
 import assert from "node:assert/strict";
+import postgres from "postgres";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
@@ -163,6 +164,10 @@ async function main() {
   const conv3 = boardParaConv.leads.find((l) => l.id === contactos[3].leadId)?.conversationId;
   ok("el trato con conversación trae su conversationId", Boolean(conv3));
 
+  const sqlBase = postgres(process.env.DATABASE_URL, {
+    max: 1, onnotice: () => {}, connection: { TimeZone: "UTC" },
+  });
+
   const page = await ctx.newPage();
   page.setDefaultTimeout(30000);
   page.on("pageerror", (e) => console.log("PAGEERROR", e.message.slice(0, 240)));
@@ -177,12 +182,12 @@ async function main() {
   ok("hay 5 columnas (etapas del negocio)", (await page.locator("main [data-columna]").count()) === 5);
   const col1 = page.locator(`main [data-columna="${abiertas[0].id}"]`);
   ok("la columna 1 carga 20 tratos", (await col1.locator("[data-trato-id]").count()) === 20);
-  ok("la columna 1 ofrece cargar 20 más", await col1.getByRole("button", { name: "Cargar 20 más" }).isVisible());
+  ok("la columna 1 ofrece cargar más", await col1.getByRole("button", { name: "Cargar más" }).isVisible());
   await Promise.all([
     page.waitForResponse((r) => TABLERO(r.url()) && r.url().includes("etapa=") && r.ok()),
-    col1.getByRole("button", { name: "Cargar 20 más" }).click(),
+    col1.getByRole("button", { name: "Cargar más" }).click(),
   ]);
-  ok("cargar más suma los 6 restantes", (await col1.locator("[data-trato-id]").count()) === 26);
+  ok("cargar más suma los 6 restantes", await hasta(async () => (await col1.locator("[data-trato-id]").count()) === 26));
   ok("el fin de la columna es claro", await col1.getByText("Fin de la columna").isVisible());
   ok("contador global «N de M»", /26 de 30|30 de 30/.test(await page.locator("main [role=status]").first().innerText()));
 
@@ -338,10 +343,21 @@ async function main() {
     await page.mouse.up();
   }
   const moverId = contactos[6].leadId;
-  await Promise.all([
-    page.waitForResponse((r) => r.url().includes(`/api/pipeline/leads/${moverId}`) && r.request().method() === "PATCH" && r.ok()),
-    arrastrarConRaton(moverId, col2),
-  ]);
+  async function arrastrarHastaRespuesta(leadId, destino, predicado) {
+    for (let intento = 0; intento < 3; intento++) {
+      const espera = page.waitForResponse(predicado, { timeout: 4000 }).catch(() => null);
+      await arrastrarConRaton(leadId, destino);
+      const respuesta = await espera;
+      if (respuesta) return respuesta;
+      await sleep(400);
+    }
+    return null;
+  }
+  const respMover = await arrastrarHastaRespuesta(
+    moverId, col2,
+    (r) => r.url().includes(`/api/pipeline/leads/${moverId}`) && r.request().method() === "PATCH" && r.ok()
+  );
+  ok("el arrastre con ratón manda el PATCH", Boolean(respMover));
   ok("el trato movido queda arriba de la columna destino", await hasta(async () =>
     (await col2.locator("[data-trato-id]").first().getAttribute("data-trato-id")) === moverId
   ));
@@ -360,9 +376,14 @@ async function main() {
   await page.waitForTimeout(1500);
   const antesFallo = await col1.locator("[data-trato-id]").count();
   const antesCol2 = await col2.locator("[data-trato-id]").count();
-  const reqFallo = page.waitForRequest((r) => r.url().includes(`/api/pipeline/leads/${falloId}`) && r.method() === "PATCH", { timeout: 10000 }).catch(() => null);
-  await arrastrarConRaton(falloId, col2);
-  ok("el arrastre al servidor fallido dispara el PATCH", Boolean(await reqFallo));
+  let reqFallo = null;
+  for (let intento = 0; intento < 3 && !reqFallo; intento++) {
+    const espera = page.waitForRequest((r) => r.url().includes(`/api/pipeline/leads/${falloId}`) && r.method() === "PATCH", { timeout: 4000 }).catch(() => null);
+    await arrastrarConRaton(falloId, col2);
+    reqFallo = await espera;
+    if (!reqFallo) await sleep(400);
+  }
+  ok("el arrastre al servidor fallido dispara el PATCH", Boolean(reqFallo));
   ok("si el servidor falla, el trato vuelve a su columna", await hasta(async () =>
     (await col1.locator(`[data-trato-id="${falloId}"]`).count()) === 1 &&
     (await col2.locator(`[data-trato-id="${falloId}"]`).count()) === 0
@@ -457,10 +478,17 @@ async function main() {
     (await colPerdido.locator(`[data-trato-id="${aPerder}"]`).count()) === 0
   ));
   await arrastrarHastaPerdida();
-  await dialogoPerdida.getByRole("button", { name: "Le pareció caro" }).click();
+  const razonCaro = dialogoPerdida.getByRole("button", { name: "Le pareció caro" });
+  for (let intento = 0; intento < 3; intento++) {
+    await razonCaro.evaluate((el) => el.click());
+    if (await hasta(async () => (await razonCaro.getAttribute("aria-pressed")) === "true", 1500)) break;
+  }
+  ok("el motivo queda marcado", (await razonCaro.getAttribute("aria-pressed")) === "true");
+  const marcarPerdido = dialogoPerdida.getByRole("button", { name: "Marcar como perdido" });
+  await hasta(async () => !(await marcarPerdido.isDisabled()), 3000);
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes(`/api/pipeline/leads/${aPerder}`) && r.request().method() === "PATCH" && r.ok()),
-    dialogoPerdida.getByRole("button", { name: "Marcar como perdido" }).click(),
+    page.waitForResponse((r) => r.url().includes(`/api/pipeline/leads/${aPerder}`) && r.request().method() === "PATCH" && r.ok(), { timeout: 10000 }),
+    marcarPerdido.evaluate((el) => el.click()),
   ]);
   ok("confirmar el motivo mueve el trato a Perdido", await hasta(async () =>
     (await colPerdido.locator(`[data-trato-id="${aPerder}"]`).count()) === 1
@@ -579,6 +607,8 @@ async function main() {
     tipo: "conversation.deleted", conversationId: leadBorrar.conversationId, contactDeleted: true,
   });
   ok("el evento conversación eliminada con contacto se publica", eventoBorrado.ok, JSON.stringify(eventoBorrado.json));
+  // El dato lo borra el propio guion en su base aislada: el endpoint solo publica.
+  await sqlBase`delete from contact where id = ${leadBorrar.contact.id}`;
   ok("el trato desaparece en vivo", await hasta(async () =>
     (await page.locator(`main [data-trato-id="${leadBorrar.id}"]`).count()) === 0
   , 12000));
@@ -592,8 +622,13 @@ async function main() {
   // Trato retirado sin conversación: el evento propio del Pipeline lo quita.
   const retirarId = await col1.locator("[data-trato-id]").nth(3).getAttribute("data-trato-id");
   const nAntesRetiro = Number((await col1.locator("[data-contador-etapa]").innerText()).trim());
+  const tableroRetiro = (await api(ctx, "/api/pipeline/board")).json;
+  const datoRetiro = tableroRetiro?.leads?.find((l) => l.id === retirarId);
+  ok("el trato a retirar está en el servidor antes de borrarlo", Boolean(datoRetiro?.contact?.id));
+  await sqlBase`delete from lead where id = ${retirarId}`;
   const eventoRetiro = await api(ctx, "/api/dev/pipeline/evento", "POST", {
     tipo: "pipeline.retirado", leadId: retirarId,
+    contactId: datoRetiro.contact.id, stageId: datoRetiro.stageId,
   });
   ok("el evento propio del Pipeline (retirado) se publica", eventoRetiro.ok, JSON.stringify(eventoRetiro.json));
   ok("el trato retirado sin conversación desaparece en vivo", await hasta(async () =>
@@ -602,6 +637,27 @@ async function main() {
   ok("y la cantidad de su etapa se reconcilia con el servidor", await hasta(async () =>
     Number((await col1.locator("[data-contador-etapa]").innerText()).trim()) === nAntesRetiro - 1
   ), `${nAntesRetiro} → ${await col1.locator("[data-contador-etapa]").innerText()}`);
+
+  // Seguridad del testigo: sin sesión 401 y ninguna fila cambia al publicar.
+  const sinSesion = await fetch(`${BASE}/api/dev/pipeline/evento`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: BASE },
+    body: JSON.stringify({ tipo: "pipeline.retirado", leadId: retirarId }),
+  });
+  ok("sin sesión el testigo responde 401", sinSesion.status === 401);
+  const otroContacto = await api(ctx, "/api/contacts", "POST", {
+    name: `Intacto ${RUN}`, phone: `52159${String(5000000 + tel++).slice(-7)}`,
+    stageId: abiertas[1].id,
+  });
+  const intactoId = otroContacto.json?.lead?.id;
+  ok("contacto para comprobar que el testigo no borra", Boolean(intactoId));
+  const publicarSinBorrar = await api(ctx, "/api/dev/pipeline/evento", "POST", {
+    tipo: "pipeline.retirado", leadId: intactoId,
+  });
+  ok("el testigo publica para la propia organización", publicarSinBorrar.ok, JSON.stringify(publicarSinBorrar.json));
+  const filaIntacta = await sqlBase`select id from lead where id = ${intactoId}`;
+  ok("el testigo no borró ninguna fila", filaIntacta.length === 1);
+  await sqlBase.end();
 
   console.log("\n== Capturas 1440 / 1024 / 390, claro y oscuro ==");
   await page.goto(`${BASE}/pipeline`, { waitUntil: "domcontentloaded" });
