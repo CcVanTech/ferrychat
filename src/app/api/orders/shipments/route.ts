@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { cambioDeEnvioSchema } from "@/lib/envios";
-import { MENSAJE_DESPACHO_CON_SALDO } from "@/lib/modalidades-cobro";
+import { mensajeDespachoConSaldo } from "@/lib/modalidades-cobro";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import {
   cambiarEnvios, contarEnviosBase, listarEnvios, listarEnviosPagina, type FiltrosDeEnvio,
@@ -102,7 +102,7 @@ export const PATCH = withAuth(async (session, request: Request) => {
   if (resultado.ok) return Response.json({ orders: resultado.orders });
   // Solo llega aquí con envíos que quien pregunta ya ve; el aviso no lleva importes.
   if (resultado.reason === "pago_anticipado_pendiente") {
-    return apiError(409, "pago_anticipado_pendiente", MENSAJE_DESPACHO_CON_SALDO, { orderIds: resultado.orderIds });
+    return apiError(409, "pago_anticipado_pendiente", mensajeDespachoConSaldo(resultado.orderIds), { orderIds: resultado.orderIds });
   }
   if (!permite(session, "pedidos.ver")) {
     return apiError(404, "not_found", "Algún envío no está disponible. No se cambió ninguno.");

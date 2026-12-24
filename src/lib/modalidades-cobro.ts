@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { folioPedido } from "@/lib/eventos-hilo";
 import { esEnvioElegible, type EstadoDeEnvio } from "@/lib/envios";
 import { cobroPorRevisar, type PedidoParaRevisar } from "@/lib/seguimiento-cobro";
 
@@ -40,6 +41,20 @@ type PedidoParaDespacho = {
 };
 
 export const MENSAJE_DESPACHO_CON_SALDO = "Registra el pago completo antes de marcar el envío «En camino».";
+
+/** Hasta tres folios del lote y el resto resumido; nunca importes (Bodega también lee el aviso). */
+export function foliosQueBloquean(orderIds: readonly string[]): string {
+  const mostrados = orderIds.slice(0, 3).map(folioPedido);
+  const restantes = orderIds.length - mostrados.length;
+  return restantes > 0 ? `${mostrados.join(", ")} y ${restantes} más` : mostrados.join(", ");
+}
+
+/** Rechazo 409 `pago_anticipado_pendiente`: nombra los folios que impiden el lote, sin importes. */
+export function mensajeDespachoConSaldo(orderIds: readonly string[]): string {
+  if (orderIds.length === 0) return MENSAJE_DESPACHO_CON_SALDO;
+  const pronombre = orderIds.length === 1 ? "marcarlo" : "marcarlos";
+  return `No se cambió ningún envío. Registra el pago completo de ${foliosQueBloquean(orderIds)} para ${pronombre} «En camino».`;
+}
 
 /** Guarda adicional: no sustituye la comprobación previa de elegibilidad 092. */
 export function bloqueoAlDespachar(
