@@ -19,7 +19,7 @@ import { lineaSinCosto } from "@/server/permisos/datos";
  * exacto y, si no aparece, sin distinguir mayúsculas contra la forma normalizada.
  * 115 — `unitCostMinor` de las líneas solo se incluye si `verCostos` es verdadero.
  */
-export async function detalleDePedido(organizationId: string, id: string, role?: string, verCostos = false) {
+export async function detalleDePedido(organizationId: string, id: string, role?: string, verCostos = false, autorizaBajoCosto = false) {
   // El total, los abonos y su historial deben pertenecer al mismo corte.
   const detalle = await getDb().transaction(async (tx) => {
     const buscar = (condicion: SQL) =>
@@ -82,7 +82,11 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
         puedeAnularDevolucion: puedeAnularDevolucion(role),
         ...(datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
       } : {}),
-      promo: { preview: promoPreview, redemptions: promoRedemptions },
+      promo: {
+        preview: promoPreview, redemptions: promoRedemptions,
+        puedeAutorizarCosto: autorizaBajoCosto,
+        puedeVerCosto: verCostos,
+      },
       fiscal,
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });

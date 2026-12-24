@@ -27,6 +27,7 @@ export function SalesSection({
   loading,
   error,
   currency,
+  pedidosHabilitados = false,
 }: {
   data: SalesBlockDto | null;
   anterior: SalesBlockDto | null;
@@ -34,6 +35,8 @@ export function SalesSection({
   loading: boolean;
   error: string | null;
   currency: string;
+  /** Con PEDIDOS y permiso: el esqueleto ya no repite la fila principal de pedidos. */
+  pedidosHabilitados?: boolean;
 }) {
   const zona = useZonaNegocio();
   const money = (c: number | null) => formatMoneyCents(c, currency) ?? "—";
@@ -51,10 +54,12 @@ export function SalesSection({
         </section>
       );
     }
-    return <VentasSkeleton />;
+    return <VentasSkeleton conPedidos={pedidosHabilitados} />;
   }
 
-  if (data.empty) {
+  const conPedidos = data.pedidos !== null;
+
+  if (data.empty && !conPedidos) {
     return (
       <section className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5">
         <h2 id="t-ventas" className="text-[15px] font-bold tracking-tight">
@@ -76,7 +81,16 @@ export function SalesSection({
       aria-busy={loading}
       className={cn("space-y-3 transition-opacity", loading && "opacity-60")}
     >
-      <KpiRow data={data} currency={currency} />
+      {conPedidos ? (
+        <section aria-labelledby="t-pipeline" className="space-y-2.5">
+          <h2 id="t-pipeline" className="text-[15px] font-bold tracking-tight">
+            Pipeline
+          </h2>
+          <KpiRow data={data} currency={currency} secundario />
+        </section>
+      ) : (
+        <KpiRow data={data} currency={currency} />
+      )}
 
       <section
         aria-labelledby="t-grafica"

@@ -490,6 +490,14 @@ export const conversation = pgTable(
       .on(t.organizationId, t.contactId)
       .where(sql`${t.isTest} = false`),
     index("conversation_org_last_idx").on(t.organizationId, t.lastMessageAt),
+    // 113 — Orden de la Bandeja: cubre la página por cursor y el top-N.
+    index("conversation_org_orden_idx")
+      .on(
+        t.organizationId,
+        sql`coalesce(${t.lastMessageAt}, ${t.createdAt}) DESC`,
+        sql`${t.id} DESC`
+      )
+      .where(sql`${t.isTest} = false`),
   ]
 );
 
@@ -2172,6 +2180,14 @@ export const promoCode = pgTable(
     validTo: date("valid_to", { mode: "string" }),
     timeZone: text("time_zone").notNull().default("UTC"),
     maxUses: integer("max_uses"),
+    /** 117 — manual (`codigo`, por defecto y legado) o automática explícita. */
+    origin: text("origin", { enum: ["codigo", "automatica"] }).notNull().default("codigo"),
+    /** 117 — fijo global o por línea; `NULL` en fijos legados se interpreta global. */
+    fixedScope: text("fixed_scope", { enum: ["global", "linea"] }),
+    /** 117 — límite por cliente; `NULL` = sin límite (legado 094 y automáticas repetibles). */
+    perCustomerLimit: integer("per_customer_limit"),
+    /** 117 — base elegible mínima antes de descontar; `NULL` = sin mínimo. */
+    minimumEligibleMinor: bigint("minimum_eligible_minor", { mode: "number" }),
     /** Trazabilidad de publicación (red social); jamás restringe elegibilidad ni toca el origen observado. */
     network: text("network"),
     createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
@@ -2192,6 +2208,10 @@ export const promoCode = pgTable(
         OR (${t.kind} = 'fixed' AND ${t.percentBps} IS NULL AND ${t.fixedValueMinor} > 0 AND ${t.currency} IS NOT NULL)`,
     ),
     check("promo_code_max_uses_nonnegative", sql`${t.maxUses} IS NULL OR ${t.maxUses} >= 0`),
+    check("promo_code_origin_check", sql`${t.origin} IN ('codigo', 'automatica')`),
+    check("promo_code_fixed_scope_check", sql`${t.fixedScope} IS NULL OR ${t.fixedScope} IN ('global', 'linea')`),
+    check("promo_code_per_customer_nonnegative", sql`${t.perCustomerLimit} IS NULL OR ${t.perCustomerLimit} >= 0`),
+    check("promo_code_minimum_nonnegative", sql`${t.minimumEligibleMinor} IS NULL OR ${t.minimumEligibleMinor} >= 0`),
     check("promo_code_valid_range", sql`${t.validFrom} IS NULL OR ${t.validTo} IS NULL OR ${t.validFrom} <= ${t.validTo}`),
     check("promo_code_time_zone_nonempty", sql`char_length(${t.timeZone}) BETWEEN 1 AND 64`),
   ],
@@ -2240,6 +2260,143 @@ export const promoCodeFamily = pgTable(
       columns: [t.organizationId, t.familyId],
       foreignColumns: [inventoryFamily.organizationId, inventoryFamily.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/** 117 — Categorías seleccionadas directamente por una promoción. */
+export const promoCodeCategory = pgTable(
+  "promo_code_category",
+  {
+    promoId: text("promo_id").notNull(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    categoryId: text("category_id").notNull().references(() => inventoryCategory.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "promo_code_category_pk", columns: [t.promoId, t.categoryId] }),
+    index("promo_code_category_org_category_idx").on(t.organizationId, t.categoryId),
+    foreignKey({
+      name: "promo_code_category_promo_fk",
+      columns: [t.organizationId, t.promoId],
+      foreignColumns: [promoCode.organizationId, promoCode.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** 117 — Artículos excluidos de una promoción (la exclusión prevalece dentro de ella). */
+export const promoCodeExclusionItem = pgTable(
+  "promo_code_exclusion_item",
+  {
+    promoId: text("promo_id").notNull(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id").notNull().references(() => inventoryItem.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "promo_code_exclusion_item_pk", columns: [t.promoId, t.inventoryItemId] }),
+    index("promo_code_exclusion_item_org_item_idx").on(t.organizationId, t.inventoryItemId),
+    foreignKey({
+      name: "promo_code_exclusion_item_promo_fk",
+      columns: [t.organizationId, t.promoId],
+      foreignColumns: [promoCode.organizationId, promoCode.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** 117 — Nodos de familia excluidos (cubren el nodo y su descendencia). */
+export const promoCodeExclusionFamily = pgTable(
+  "promo_code_exclusion_family",
+  {
+    promoId: text("promo_id").notNull(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    familyId: text("family_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "promo_code_exclusion_family_pk", columns: [t.promoId, t.familyId] }),
+    index("promo_code_exclusion_family_org_family_idx").on(t.organizationId, t.familyId),
+    foreignKey({
+      name: "promo_code_exclusion_family_promo_fk",
+      columns: [t.organizationId, t.promoId],
+      foreignColumns: [promoCode.organizationId, promoCode.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "promo_code_exclusion_family_family_fk",
+      columns: [t.organizationId, t.familyId],
+      foreignColumns: [inventoryFamily.organizationId, inventoryFamily.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** 117 — Categorías excluidas de una promoción. */
+export const promoCodeExclusionCategory = pgTable(
+  "promo_code_exclusion_category",
+  {
+    promoId: text("promo_id").notNull(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    categoryId: text("category_id").notNull().references(() => inventoryCategory.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "promo_code_exclusion_category_pk", columns: [t.promoId, t.categoryId] }),
+    index("promo_code_exclusion_category_org_category_idx").on(t.organizationId, t.categoryId),
+    foreignKey({
+      name: "promo_code_exclusion_category_promo_fk",
+      columns: [t.organizationId, t.promoId],
+      foreignColumns: [promoCode.organizationId, promoCode.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * 117 — Historial por ganador de una confirmación. Aditivo a `promo_redemption`
+ * (que permanece intacto para el histórico 094): permite varias promociones
+ * ganadoras por pedido/ciclo, una fila por promoción, sin duplicar canjes.
+ * La identidad del cliente para cupos se obtiene por `customer_order.contact_id`.
+ */
+export const promoAward = pgTable(
+  "promo_award",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    promoId: text("promo_id").notNull(),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    cycle: integer("cycle").notNull().default(0),
+    code: text("code").notNull(),
+    origin: text("origin", { enum: ["codigo", "automatica"] }).notNull(),
+    kind: text("kind", { enum: ["percent", "fixed"] }).notNull(),
+    percentBps: integer("percent_bps"),
+    fixedValueMinor: bigint("fixed_value_minor", { mode: "number" }),
+    currency: text("currency").notNull(),
+    subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull(),
+    discountMinor: bigint("discount_minor", { mode: "number" }).notNull(),
+    taxMinor: bigint("tax_minor", { mode: "number" }).notNull(),
+    totalMinor: bigint("total_minor", { mode: "number" }).notNull(),
+    breakdown: jsonb("breakdown").notNull(),
+    status: text("status", { enum: ["activo", "liberado"] }).notNull().default("activo"),
+    createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    releasedAt: timestamp("released_at"),
+    releasedByUserId: text("released_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    releaseReason: text("release_reason"),
+  },
+  (t) => [
+    index("promo_award_org_order_idx").on(t.organizationId, t.orderId, t.createdAt),
+    index("promo_award_org_promo_status_idx").on(t.organizationId, t.promoId, t.status),
+    uniqueIndex("promo_award_active_promo_order_uq")
+      .on(t.organizationId, t.orderId, t.promoId)
+      .where(sql`${t.status} = 'activo'`),
+    uniqueIndex("promo_award_order_cycle_promo_uq").on(t.organizationId, t.orderId, t.cycle, t.promoId),
+    foreignKey({
+      name: "promo_award_promo_fk",
+      columns: [t.organizationId, t.promoId],
+      foreignColumns: [promoCode.organizationId, promoCode.id],
+    }).onDelete("restrict"),
+    check("promo_award_status_check", sql`${t.status} IN ('activo', 'liberado')`),
+    check("promo_award_origin_check", sql`${t.origin} IN ('codigo', 'automatica')`),
+    check("promo_award_totals_check", sql`${t.subtotalMinor} >= 0 AND ${t.discountMinor} >= 0 AND ${t.discountMinor} <= ${t.subtotalMinor} AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0`),
+    check("promo_award_release_check", sql`(${t.status} = 'activo' AND ${t.releasedAt} IS NULL AND ${t.releaseReason} IS NULL)
+      OR (${t.status} = 'liberado' AND ${t.releasedAt} IS NOT NULL AND ${t.releaseReason} IN ('cancelado', 'borrador'))`),
   ],
 );
 
@@ -2429,6 +2586,56 @@ export const permissionReview = pgTable("permission_review", {
   confirmedAt: timestamp("confirmed_at"),
   confirmedByUserId: text("confirmed_by_user_id").references(() => user.id, { onDelete: "set null" }),
 });
+
+/**
+ * 117 — Autorización auditada de una venta con descuento bajo costo conocido.
+ * Solo inserción, en la misma transacción que confirma el pedido. Guarda actor,
+ * pedido, momento y motivo corto; nunca importes de costo ni márgenes.
+ */
+export const orderCostAuthorization = pgTable(
+  "order_cost_authorization",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("order_cost_authorization_org_order_idx").on(t.organizationId, t.orderId, t.createdAt),
+    check("order_cost_authorization_reason_length", sql`char_length(${t.reason}) BETWEEN 1 AND 200`),
+  ],
+);
+
+/**
+ * 117 — Autorización de venta a precio normal por debajo del costo, por artículo.
+ * Solo inserción; al cambiar precio/costo se marca `revoked_at` y nunca revive.
+ * El índice único parcial garantiza una sola autorización vigente por artículo.
+ */
+export const priceCostAuthorization = pgTable(
+  "price_cost_authorization",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id").notNull().references(() => inventoryItem.id, { onDelete: "cascade" }),
+    priceMinor: bigint("price_minor", { mode: "number" }).notNull(),
+    costMinor: bigint("cost_minor", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at"),
+    revokedReason: text("revoked_reason"),
+    revokedByUserId: text("revoked_by_user_id").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    index("price_cost_authorization_org_item_created_idx").on(t.organizationId, t.inventoryItemId, t.createdAt),
+    uniqueIndex("price_cost_authorization_active_item_uq").on(t.organizationId, t.inventoryItemId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    check("price_cost_authorization_nonnegative", sql`${t.priceMinor} >= 0 AND ${t.costMinor} >= 0`),
+    check("price_cost_authorization_reason_length", sql`char_length(${t.reason}) BETWEEN 1 AND 200`),
+  ],
+);
 
 /** Solo inserción y sin PII (docs/contratos/permisos/auditoria.md). Los actores y objetivos no llevan FK. */
 export const authorizationAudit = pgTable(

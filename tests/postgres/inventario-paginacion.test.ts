@@ -166,7 +166,7 @@ describe("108 — Inventario paginado", () => {
       texto: "", disponibilidad: ["agotado", "bajo"] as const, estado: "activos" as const,
       iva: [] as const, precioMinMinor: 2000, precioMaxMinor: 5000,
       fecha: { tipo: "todas" as const }, fechaReposicion: null, categorias: ["cat_a"],
-      sinCategoria: true, familia: "",
+      sinCategoria: true, familia: "", perdida: false,
     };
     const facetasEsperadas = contarFacetas(
       filas.map((f) => ({
@@ -251,7 +251,7 @@ describe("108 — Inventario paginado", () => {
       ["pantalla", "inventario"], ["q", undefined], ["disponibilidad", ""], ["estado", "todos"],
       ["iva", ""], ["precioMin", undefined], ["precioMax", undefined], ["desde", undefined],
       ["hasta", undefined], ["reposicion", undefined], ["categorias", ""], ["sinCategoria", false],
-      ["familia", undefined], ["orden", "nombre"], ["dir", "asc"], ["limit", 24],
+      ["familia", undefined], ["perdida", false], ["orden", "nombre"], ["dir", "asc"], ["limit", 24],
     ]);
     const vencida = crearReferencia({
       consulta: consultaExp, corte: new Date().toISOString(),

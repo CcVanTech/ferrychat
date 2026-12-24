@@ -2,7 +2,7 @@ import { apiError, parseBody, withAuth } from "@/lib/api";
 import { pedidoDeCobroSchema } from "@/lib/cobro";
 import { seguimientoCobroSchema } from "@/lib/seguimiento-cobro";
 import { detalleDePedido } from "@/server/orders/detalle";
-import { veCostos } from "@/server/permisos/datos";
+import { puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { fijarSeguimientoCobro } from "@/server/orders/seguimiento-cobro";
 
@@ -38,7 +38,7 @@ export const PATCH = withAuth(async (
         return apiError(422, "invalid_body", "Fecha inválida (usa AAAA-MM-DD).");
     }
   }
-  const detalle = await detalleDePedido(session.organizationId, ruta.data.id, session.role, veCostos(session, session.role));
+  const detalle = await detalleDePedido(session.organizationId, ruta.data.id, session.role, veCostos(session, session.role), puedeAutorizarBajoCosto(session, session.role));
   return Response.json({
     orderId: result.orderId,
     changed: result.changed,

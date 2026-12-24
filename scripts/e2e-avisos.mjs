@@ -103,6 +103,14 @@ await until(async () => {
   return [A, B].every((q) => convs.some((c) => c.contact.name === q.name));
 }, 60000);
 ok("las dos conversaciones existen", [A, B].every((q) => convs.some((c) => c.contact.name === q.name)));
+const idDe = (quien) => convs.find((c) => c.contact.name === quien.name)?.id ?? "";
+const A_ID = idDe(A);
+const B_ID = idDe(B);
+ok("cada chat tiene id", Boolean(A_ID && B_ID), `A=${A_ID} B=${B_ID}`);
+const previewDe = async (quien) => {
+  const d = await (await req.get(`${BASE}/api/conversations`)).json();
+  return (d.conversations ?? []).find((c) => c.contact.name === quien.name)?.preview ?? "";
+};
 // Que solo cuenten las de este guion: las demás de la base, leídas.
 for (const c of convs) {
   if (c.unreadCount > 0 && ![A.name, B.name].includes(c.contact.name)) {
@@ -116,6 +124,20 @@ page.on("pageerror", (e) => errores.push(e.message));
 await page.goto(`${BASE}/inbox`);
 const notas = () => page.evaluate(() => window.__notas);
 const titulo = () => page.title();
+const cabeceraDelHilo = () =>
+  page.evaluate(() => {
+    const caja = document.querySelector('[placeholder^="Escribe una respuesta"]');
+    const seccion = caja?.closest("section");
+    return seccion?.querySelector("header .truncate")?.textContent?.trim() ?? "";
+  });
+/** Pulsa la fila exacta por id y comprueba que el hilo abierto es ese chat. */
+const abrirChat = async (quien, id) => {
+  await page.locator(`li[data-chat="${id}"] button`).first().click();
+  await page.getByPlaceholder("Escribe una respuesta").waitFor({ timeout: 20000 });
+  const bien = await until(async () => (await cabeceraDelHilo()) === quien.name, 5000, 50);
+  ok(`abrir «${quien.name}» deja ese chat en la cabecera`, bien, await cabeceraDelHilo());
+  if (!bien) throw new Error(`La cabecera no es el chat pulsado (${quien.name})`);
+};
 
 console.log("\n== Título de la pestaña ==");
 ok(
@@ -125,9 +147,8 @@ ok(
 );
 
 // El primer clic despierta el audio (antes el navegador no deja sonar).
-await page.getByText(A.name).first().click();
+await abrirChat(A, A_ID);
 const box = page.getByPlaceholder("Escribe una respuesta");
-await box.waitFor({ timeout: 20000 });
 ok(
   "abrir un chat lo marca leído y el título baja a «(1) …»",
   await until(async () => (await titulo()).startsWith("(1) "), 10000),
@@ -159,7 +180,8 @@ antes = await notas();
 await page.bringToFront();
 const conFoco = await page.evaluate(() => document.visibilityState === "visible" && document.hasFocus());
 await entra(A);
-await until(async () => (await page.getByText(`hola ${n} ${S}`).count()) > 0, 8000);
+const llegoAbierto = await until(async () => (await page.getByText(`hola ${n} ${S}`).count()) > 0, 8000);
+ok("el mensaje del chat abierto aparece en el hilo", llegoAbierto);
 await sleep(800);
 if (conFoco) {
   ok("un mensaje en el chat que estás mirando no suena", (await notas()) === antes, `notas=${(await notas()) - antes}`);
@@ -170,8 +192,12 @@ if (conFoco) {
 await sleep(1700);
 antes = await notas();
 await Promise.all([entra(B), entra(B), entra(B)]);
-await sleep(2500);
-ok("una ráfaga de tres mensajes suena una sola vez", (await notas()) === antes + 2, `notas=${(await notas()) - antes}`);
+ok(
+  "una ráfaga de tres mensajes suena una sola vez",
+  Boolean(await until(async () => (await notas()) >= antes + 2, 8000))
+);
+await sleep(500);
+ok("y no repite el sonido por cada mensaje de la ráfaga", (await notas()) === antes + 2, `notas=${(await notas()) - antes}`);
 
 await sleep(1700);
 antes = await notas();
@@ -182,26 +208,34 @@ await sleep(1500);
 ok("lo que mandas tú no suena", (await notas()) === antes);
 
 console.log("\n== Silenciar ==");
-const campana = page.getByRole("button", { name: /^Sonido de mensajes/ });
-ok("la campana dice activado", (await campana.getAttribute("aria-label")) === "Sonido de mensajes: activado");
-await campana.click();
-ok("un clic la silencia", (await campana.getAttribute("aria-label")) === "Sonido de mensajes: silenciado");
+const CAMPANA =
+  '[data-nav-escritorio="lateral"] > nav[aria-label="Secciones"] button[aria-label^="Sonido de mensajes"]';
+const campanaSilencio = () => page.locator(CAMPANA);
+ok("la campana dice activado", (await campanaSilencio().getAttribute("aria-label")) === "Sonido de mensajes: activado");
+await campanaSilencio().click();
+ok("un clic la silencia", (await campanaSilencio().getAttribute("aria-label")) === "Sonido de mensajes: silenciado");
 await sleep(1700);
 antes = await notas();
-await entra(B);
-await sleep(2500);
+const textoSilencio = `silencio ${S}`;
+await entra(B, textoSilencio);
+await until(async () => (await previewDe(B)).includes(textoSilencio), 8000, 200);
+await sleep(400);
 ok("silenciado, un mensaje nuevo no suena", (await notas()) === antes);
 await page.reload();
-await page.getByText(A.name).first().click();
+await abrirChat(A, A_ID);
 ok(
   "al recargar sigue silenciado",
-  (await page.getByRole("button", { name: /^Sonido de mensajes/ }).getAttribute("aria-label")) ===
-    "Sonido de mensajes: silenciado"
+  (await campanaSilencio().getAttribute("aria-label")) === "Sonido de mensajes: silenciado"
 );
-await page.getByRole("button", { name: /^Sonido de mensajes/ }).click();
+await campanaSilencio().click();
+
+// El riel de escritorio pinta a la vez el panel expandido (inert) y la barra
+// de iconos: los enlaces se buscan en la barra visible.
+const riel = () => page.locator('[data-nav-escritorio="lateral"] > nav[aria-label="Secciones"]');
+const irA = (nombre) => riel().getByRole("link", { name: nombre }).click();
 
 console.log("\n== Fuera de la Bandeja ==");
-await page.getByRole("link", { name: "Pipeline" }).click();
+await irA("Pipeline");
 await page.waitForURL(/\/pipeline/);
 ok(
   "en otra pantalla el título sigue contando",
@@ -226,9 +260,12 @@ await req.post(`${BASE}/api/dev/wa-mock/inbound`, {
   data: { phoneNumberId: PN, from: F.from, name: F.name, type: "image", mediaId: `media-imagen-${S}`, mimeType: "image/png" },
 });
 await entra(F, `última ${S}`);
+let F_ID = "";
 await until(async () => {
   const d = await (await req.get(`${BASE}/api/conversations`)).json();
-  return (d.conversations ?? []).some((c) => c.contact.name === F.name);
+  const f = (d.conversations ?? []).find((c) => c.contact.name === F.name);
+  F_ID = f?.id ?? "";
+  return Boolean(f);
 }, 30000);
 await sleep(2500);
 await page.route("**/api/media/**", async (route) => {
@@ -240,17 +277,17 @@ const alFondo = () =>
     const el = document.querySelector(".thread-bg");
     return el ? el.scrollHeight - el.scrollTop - el.clientHeight : -1;
   });
-await page.getByRole("link", { name: /Bandeja/ }).click();
+await irA(/Bandeja/);
 await page.waitForURL(/\/inbox/);
-await page.getByText(F.name).first().click();
+await abrirChat(F, F_ID);
 await page.getByText(`última ${S}`).last().waitFor({ timeout: 15000 });
 await sleep(3500);
 ok("con una foto que tarda, abre abajo", Math.abs(await alFondo()) < 4, `faltan ${await alFondo()} px`);
-await page.getByRole("link", { name: "Pipeline" }).click();
+await irA("Pipeline");
 await page.waitForURL(/\/pipeline/);
-await page.getByRole("link", { name: /Bandeja/ }).click();
+await irA(/Bandeja/);
 await page.waitForURL(/\/inbox/);
-await page.getByText(F.name).first().click();
+await abrirChat(F, F_ID);
 await page.getByText(`última ${S}`).last().waitFor({ timeout: 15000 });
 await sleep(3500);
 ok("al salir a otra pantalla y volver, también", Math.abs(await alFondo()) < 4, `faltan ${await alFondo()} px`);

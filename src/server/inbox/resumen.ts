@@ -1,7 +1,7 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import type { Channel } from "@/lib/channels";
+import { isChannel, type Channel } from "@/lib/channels";
 import {
   aFecha,
   esperaConVentana,
@@ -23,6 +23,10 @@ export type ResumenConversacionesDto = {
   noLeidos: number;
   /** Conversaciones con `unread_count > 0`. */
   chatsSinLeer: number;
+  /** Todas las conversaciones reales de la organización. */
+  total: number;
+  /** Conversaciones reales por canal (solo los canales con alguna). */
+  porCanal: Partial<Record<Channel, number>>;
   esperando: {
     total: number;
     /** El `desde` más antiguo (el que más lleva esperando), o null. */
@@ -45,9 +49,23 @@ export async function resumenConversaciones(
       chatsSinLeer: sql<number>`count(*) filter (where ${c.unreadCount} > 0)`.mapWith(
         Number
       ),
+      total: sql<number>`count(*)`.mapWith(Number),
     })
     .from(c)
     .where(scoped(c.organizationId, organizationId, eq(c.isTest, false)));
+
+  const filasCanal = await db
+    .select({
+      channel: c.channel,
+      total: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(c)
+    .where(scoped(c.organizationId, organizationId, eq(c.isTest, false)))
+    .groupBy(c.channel);
+  const porCanal: Partial<Record<Channel, number>> = {};
+  for (const fila of filasCanal) {
+    if (isChannel(fila.channel)) porCanal[fila.channel] = fila.total;
+  }
 
   const filas = await db
     .select({
@@ -95,6 +113,8 @@ export async function resumenConversaciones(
   return {
     noLeidos: conteo?.noLeidos ?? 0,
     chatsSinLeer: conteo?.chatsSinLeer ?? 0,
+    total: conteo?.total ?? 0,
+    porCanal,
     esperando: {
       total: clientes.length,
       masAntiguoDesde: clientes[0]?.desde ?? null,

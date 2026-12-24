@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ajusteDeScroll } from "@/lib/lista-por-partes";
+import type { useListaChats } from "./use-lista-chats";
 import { useSearchParams } from "next/navigation";
 import { Clock3, Hourglass, Inbox, Megaphone, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
 import type { ConversationDto } from "@/lib/types";
 import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
 import { ChannelBadge } from "@/components/channel-badge";
-import { matchesQuery } from "@/lib/search";
 import { DEMO_OPCIONES, type DemoOpcionClave } from "@/lib/demos";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
@@ -22,7 +23,6 @@ import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import { etiquetaVence, porVencer } from "@/lib/filtros-bandeja";
-import { fijadosPrimero } from "@/lib/fijados";
 import { PinMark, PinRowButton } from "./pin-toggle";
 import { ResultadosMensajes, TituloSeccion } from "./resultados-mensajes";
 import { buscaEnMensajes } from "@/lib/busqueda-mensajes";
@@ -35,6 +35,7 @@ import {
 } from "@/lib/esperando";
 import { useReloj } from "@/components/esperando/estado";
 import { COLOR_NIVEL } from "@/components/esperando/aviso-esperando";
+import { marcarLeidoEnResumen, useResumen } from "@/lib/resumen-bandeja";
 
 /* Puntos de etapa: los tokens del tema, no hex copiados del tema claro —
    así siguen al acento white-label y se recalculan en oscuro. */
@@ -112,7 +113,7 @@ function InboxEmptyState({
 }
 
 export function ConversationList({
-  conversations: conversationsProp,
+  lista,
   channels,
   selectedId,
   onSelect,
@@ -121,7 +122,8 @@ export function ConversationList({
   onOpenMessage,
   agenteIa = false,
 }: {
-  conversations: ConversationDto[] | null;
+  /** 113 — La lista por partes: filtra el servidor. */
+  lista: ReturnType<typeof useListaChats>;
   /** Canales encendidos en esta instancia (ADR-001). */
   channels: readonly Channel[];
   selectedId: string | null;
@@ -205,8 +207,18 @@ export function ConversationList({
         inputRef.current?.focus();
         return;
       }
-      const id = vecina(visibleRef.current, selectedRef.current, atajo === "siguiente" ? 1 : -1);
-      if (id) onSelectRef.current(id);
+      const dir = atajo === "siguiente" ? 1 : -1;
+      const actual = selectedRef.current;
+      const id = vecina(visibleRef.current, actual, dir);
+      if (id) return onSelectRef.current(id);
+      // 113 — Al final de lo cargado, «siguiente» trae más.
+      if (dir === 1) {
+        void cargarMasRef.current().then((chats) => {
+          if (!chats || selectedRef.current !== actual) return;
+          const sig = vecina(chats.map((c) => c.id), actual, 1);
+          if (sig) onSelectRef.current(sig);
+        });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -231,52 +243,90 @@ export function ConversationList({
     if (typed) setQuery(typed);
   }, []);
 
-  const loading = conversationsProp === null;
+  // 113 — El teclado espera un poco antes de preguntar al servidor.
+  const [qPedida, setQPedida] = useState("");
+  useEffect(() => {
+    if (!query.trim()) return setQPedida("");
+    const t = setTimeout(() => setQPedida(query), 250);
+    return () => clearTimeout(t);
+  }, [query]);
+  const { setFiltros } = lista;
+  useEffect(() => {
+    setFiltros({
+      vista: filter,
+      q: qPedida,
+      stage,
+      canal: inbox,
+      porVencer: soloPorVencer,
+      anuncios: soloAnuncios,
+    });
+  }, [setFiltros, filter, qPedida, stage, inbox, soloPorVencer, soloAnuncios]);
+
+  const loading = lista.chats === null;
   // Primera carga de la bandeja: esqueleto tras ~150 ms en vez de «Cargando…».
-  const esqueletoVisible = useDiferido(loading);
-  const conversations = conversationsProp ?? [];
-  // Solo NOMBRE y TELÉFONO, como cualquier filtro de contactos. Antes también
-  // miraba el preview, y como el agente nombra al dueño en sus propios
-  // mensajes, buscar ese nombre devolvía media bandeja. Encima era una
-  // búsqueda de mensajes a medias: solo el último de cada hilo, no el historial.
-  const searched = conversations.filter(
-    (c) =>
-      matchesQuery(query, {
-        text: [c.contact.name],
-        phone: c.contact.phone,
-      }) && (stage === "all" || c.stageName === stage)
-  );
-  // La bandeja elegida es el filtro de AFUERA: "Todas" y "No leídas" cuentan
-  // dentro de ella, no sobre la suma de los dos canales.
-  const inInbox =
-    inbox === "all" ? searched : searched.filter((c) => c.channel === inbox);
-  const inboxCount = (ch: Channel) =>
-    searched.filter((c) => c.channel === ch).length;
-  // 018: las que abrió un anuncio (o una publicación con botón de WhatsApp).
-  const deAnuncios = inInbox.filter((c) => c.anuncio !== null);
-  // 052 — A la ventana le quedan 2 h o menos.
-  const venciendo = inInbox.filter(porVencer);
-  // Lo del menú «Filtrar» se aplica antes de las pestañas: «Todas» y «No
-  // leídas» cuentan dentro de lo filtrado.
-  const filtrado = inInbox.filter(
-    (c) => (!soloPorVencer || porVencer(c)) && (!soloAnuncios || c.anuncio !== null)
-  );
-  const unreadCount = filtrado.filter((c) => c.unreadCount > 0).length;
-  // 070 — Los fijados del usuario arriba, en cualquier pestaña y filtro.
-  // 077 — La misma regla que el cintillo, de la que más lleva a la que menos
-  // (aquí los fijados no suben: manda quién lleva más esperando).
-  const esperando = filtrado
-    .filter((c) => estaEsperando(c, ahora))
-    .sort((a, b) => Date.parse(a.espera!.desde) - Date.parse(b.espera!.desde));
-  const visible =
-    filter === "esperando"
-      ? esperando
-      : fijadosPrimero(filter === "unread" ? filtrado.filter((c) => c.unreadCount > 0) : filtrado);
-  visibleRef.current = visible.map((c) => c.id);
-  const pestanas: { id: typeof filter; label: string; count: number }[] = [
-    { id: "all", label: "Todas", count: filtrado.length },
-    { id: "unread", label: "No leídas", count: unreadCount },
-    { id: "esperando", label: "Esperando", count: esperando.length },
+  const esqueletoVisible = useDiferido(loading && !lista.errorInicial);
+  // El orden es el del servidor: aquí no se filtra ni se reordena.
+  const visible = lista.chats ?? [];
+  const vieja = !loading && (lista.atenuada || query.trim() !== qPedida.trim());
+  visibleRef.current = vieja ? [] : visible.map((c) => c.id);
+  // 113 — Los números salen del resumen del servidor.
+  const resumen = useResumen();
+
+  // Más chats al acercarse al final.
+  const cargarMasRef = useRef(lista.cargarMas);
+  cargarMasRef.current = lista.cargarMas;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const finRef = useRef<HTMLDivElement>(null);
+  const { hayMas, errorMas } = lista;
+  useEffect(() => {
+    const fin = finRef.current;
+    if (!fin || !hayMas || errorMas || vieja) return;
+    const o = new IntersectionObserver(
+      (e) => e[0]?.isIntersecting && void cargarMasRef.current(),
+      { root: scrollRef.current, rootMargin: "300px" }
+    );
+    o.observe(fin);
+    return () => o.disconnect();
+  }, [hayMas, errorMas, vieja, visible.length]);
+
+  // Lo que se está leyendo no se mueve cuando un chat sube arriba.
+  const aLaVista = useRef<{ id: string; top: number }[]>([]);
+  const anotar = () => {
+    const caja = scrollRef.current;
+    if (!caja) return;
+    const techo = caja.getBoundingClientRect().top;
+    aLaVista.current = [];
+    for (const li of caja.querySelectorAll<HTMLElement>("li[data-chat]")) {
+      const top = li.getBoundingClientRect().top - techo;
+      if (top < 0) continue;
+      aLaVista.current.push({ id: li.dataset.chat!, top });
+      if (aLaVista.current.length === 4) break;
+    }
+  };
+  const vistaPintada = useRef(lista.aplicados);
+  useLayoutEffect(() => {
+    const caja = scrollRef.current;
+    if (!caja) return;
+    if (vistaPintada.current !== lista.aplicados) {
+      const otra = JSON.stringify(vistaPintada.current) !== JSON.stringify(lista.aplicados);
+      vistaPintada.current = lista.aplicados;
+      if (otra) caja.scrollTop = 0;
+    }
+    if (caja.scrollTop > 0) {
+      const techo = caja.getBoundingClientRect().top;
+      const deltas = aLaVista.current.flatMap(({ id, top }) => {
+        const li = caja.querySelector(`li[data-chat="${id}"]`);
+        return li ? [li.getBoundingClientRect().top - techo - top] : [];
+      });
+      caja.scrollTop += ajusteDeScroll(deltas);
+    }
+    anotar();
+  }, [lista.chats, lista.aplicados]);
+
+  const pestanas: { id: typeof filter; label: string; count: number | null }[] = [
+    { id: "all", label: "Todas", count: resumen?.total ?? null },
+    { id: "unread", label: "No leídas", count: resumen?.chatsSinLeer ?? null },
+    { id: "esperando", label: "Esperando", count: resumen?.esperando.total ?? null },
   ];
   const nFiltros = (stage !== "all" ? 1 : 0) + (soloPorVencer ? 1 : 0) + (soloAnuncios ? 1 : 0);
   function limpiarFiltros() {
@@ -289,11 +339,8 @@ export function ConversationList({
   const multiChannel = channels.length > 1;
   const enMensajes = onOpenMessage !== undefined && buscaEnMensajes(query);
 
-  // Etapas presentes en la bandeja, en el orden en que llegan del pipeline.
-  const stages: string[] = [];
-  for (const c of conversations) {
-    if (c.stageName && !stages.includes(c.stageName)) stages.push(c.stageName);
-  }
+  const stages = lista.etapas;
+  const sinFiltros = filter === "all" && inbox === "all" && !query && nFiltros === 0;
 
   function clearQuery() {
     if (inputRef.current) inputRef.current.value = "";
@@ -332,7 +379,7 @@ export function ConversationList({
         <div className="flex items-center gap-2">
           <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
           <span className="font-mono text-[12px] text-text-3">
-            {loading ? <SkeletonDato ancho="w-6" /> : conversations.length}
+            {resumen ? resumen.total : <SkeletonDato ancho="w-6" />}
           </span>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
@@ -361,7 +408,7 @@ export function ConversationList({
                       channel={ch}
                       className="h-[13px] w-[13px] rounded-[4px]"
                     />
-                    {loading ? <SkeletonDato ancho="w-4" /> : inboxCount(ch)}
+                    {resumen ? (resumen.porCanal[ch] ?? 0) : <SkeletonDato ancho="w-4" />}
                   </button>
                 );
               })}
@@ -397,10 +444,10 @@ export function ConversationList({
                   data-pestana-count={f.id}
                   className={cn(
                     "font-mono text-[11px] font-medium",
-                    f.id === "esperando" && f.count > 0 ? "font-bold text-danger-text" : "text-text-3"
+                    f.id === "esperando" && (f.count ?? 0) > 0 ? "font-bold text-danger-text" : "text-text-3"
                   )}
                 >
-                  {loading ? <SkeletonDato ancho="w-5" /> : f.count}
+                  {f.count ?? <SkeletonDato ancho="w-5" />}
                 </span>
               </button>
             ))}
@@ -449,34 +496,24 @@ export function ConversationList({
                     </Select>
                   </label>
                 )}
-                {/* Como antes: sin ninguna, la casilla no aparece (salvo que esté marcada). */}
-                {(venciendo.length > 0 || soloPorVencer) && (
-                  <label className="flex cursor-pointer items-center gap-2 text-[13px]">
-                    <input
-                      type="checkbox"
-                      checked={soloPorVencer}
-                      onChange={(e) => setSoloPorVencer(e.target.checked)}
-                      className="h-4 w-4 accent-[var(--accent)]"
-                    />
-                    <span className="flex-1">Por vencer</span>
-                    <span className="font-mono text-[11px] text-text-3">{venciendo.length}</span>
-                  </label>
-                )}
-                {(deAnuncios.length > 0 || soloAnuncios) && (
-                  <label className="flex cursor-pointer items-center gap-2 text-[13px]">
-                    <input
-                      type="checkbox"
-                      checked={soloAnuncios}
-                      onChange={(e) => setSoloAnuncios(e.target.checked)}
-                      className="h-4 w-4 accent-[var(--accent)]"
-                    />
-                    <span className="flex-1">De anuncios</span>
-                    <span className="font-mono text-[11px] text-text-3">{deAnuncios.length}</span>
-                  </label>
-                )}
-                {stages.length === 0 && venciendo.length === 0 && deAnuncios.length === 0 && nFiltros === 0 && (
-                  <p className="text-[13px] text-text-3">Todavía no hay nada por qué filtrar.</p>
-                )}
+                <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+                  <input
+                    type="checkbox"
+                    checked={soloPorVencer}
+                    onChange={(e) => setSoloPorVencer(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--accent)]"
+                  />
+                  <span className="flex-1">Por vencer</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+                  <input
+                    type="checkbox"
+                    checked={soloAnuncios}
+                    onChange={(e) => setSoloAnuncios(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--accent)]"
+                  />
+                  <span className="flex-1">De anuncios</span>
+                </label>
                 {nFiltros > 0 && (
                   <button
                     type="button"
@@ -506,22 +543,28 @@ export function ConversationList({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={anotar} className="flex-1 overflow-y-auto [overflow-anchor:none]">
         {/* 079 — Desde 3 letras, los mensajes van en su propia sección, debajo:
             nunca filtran la lista de chats. */}
         {enMensajes && <TituloSeccion>Chats</TituloSeccion>}
+        {lista.errorInicial && (loading || vieja) && (
+          <div role="alert" className="p-6 text-center text-xs text-text-3">
+            No se pudieron cargar los chats.{" "}
+            <button type="button" className="font-semibold text-brand-ink underline" onClick={() => void lista.reconciliar()}>
+              Reintentar
+            </button>
+          </div>
+        )}
+        {/* 113 — Con otra vista en camino, la anterior queda atenuada e inerte. */}
+        <div inert={vieja} aria-busy={vieja} className={cn("transition-opacity", vieja && "opacity-50")}>
         {loading ? (
           esqueletoVisible ? <EsqueletoConversaciones texto="Cargando conversaciones…" /> : null
-        ) : conversations.length === 0 ? (
+        ) : visible.length === 0 && sinFiltros && !vieja ? (
           <InboxEmptyState onSeeded={onSeeded} channels={channels} />
         ) : visible.length === 0 ? (
           <p className="p-6 text-center text-xs text-text-3">
             {/* 028: un canal en el que nadie ha escrito no es una búsqueda fallida. */}
-            {inbox !== "all" &&
-            !query &&
-            filter === "all" &&
-            nFiltros === 0 &&
-            !conversations.some((c) => c.channel === inbox)
+            {inbox !== "all" && !query && filter === "all" && nFiltros === 0 && resumen && !resumen.porCanal[inbox]
               ? `Nadie ha escrito por ${CHANNEL_LABEL[inbox]} todavía.`
               : filter === "esperando"
                 ? "Nadie espera a una persona ahora mismo."
@@ -534,9 +577,12 @@ export function ConversationList({
               const active = selectedId === c.id;
               const minutos = estaEsperando(c, ahora) ? minutosDeEspera(c.espera!.desde, ahora) : null;
               return (
-                <li key={c.id} className="group relative border-b border-border">
+                <li key={c.id} data-chat={c.id} className="group relative border-b border-border">
                   <button
-                    onClick={() => onSelect(c.id)}
+                    onClick={() => {
+                      if (c.unreadCount > 0) marcarLeidoEnResumen(c.id, c.unreadCount);
+                      onSelect(c.id);
+                    }}
                     // 055 — Cuál está abierta, para Alt+J/K y los lectores de pantalla.
                     aria-current={active ? "true" : undefined}
                     className={cn(
@@ -663,6 +709,25 @@ export function ConversationList({
             })}
           </ul>
         )}
+        {!loading && visible.length > 0 && (
+          <div ref={finRef} data-fin-lista className="px-4 py-3 text-center text-xs text-text-3">
+            {lista.errorMas ? (
+              <span role="alert">
+                No se pudieron cargar más chats.{" "}
+                <button type="button" className="font-semibold text-brand-ink underline" onClick={() => void lista.cargarMas()}>
+                  Reintentar
+                </button>
+              </span>
+            ) : lista.hayMas ? (
+              <Button size="sm" variant="ghost" disabled={lista.cargandoMas} onClick={() => void lista.cargarMas()}>
+                {lista.cargandoMas ? "Cargando…" : "Cargar más chats"}
+              </Button>
+            ) : (
+              "No hay más chats"
+            )}
+          </div>
+        )}
+        </div>
         {enMensajes && (
           <ResultadosMensajes query={query} multiChannel={multiChannel} onOpen={onOpenMessage!} />
         )}

@@ -5,6 +5,8 @@ import { agendaEnabled } from "@/server/agenda/flag";
 import { businessTimezone } from "@/server/analytics/period";
 import { ResultsClient } from "@/components/results/results-client";
 import { moduloAgenteActivado } from "@/server/agent/estado";
+import { pedidosEnabled } from "@/server/orders/flag";
+import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +34,7 @@ export default async function ResultsPage() {
       today={todayInTz(new Date(), timezone)}
       timezone={timezone}
       agente={agente}
+      pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}
     />
   );
 }

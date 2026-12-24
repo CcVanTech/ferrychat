@@ -330,6 +330,7 @@ export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
               <ul className="envios-grupo">
                 {grupo.pedidos.map((e) => (
                   <FilaDeEnvio key={e.id} envio={e} elegido={seleccion.has(e.id)} seleccionando={n > 0} ocupado={ocupado}
+                    soloLogistica={soloLogistica}
                     onElegir={() => alternar(e.id)} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
                 ))}
               </ul>
@@ -366,40 +367,68 @@ type AccionesDeEnvio = {
   onCambiarEnvio: (id: string, estado: EstadoDeEnvio) => void;
 };
 
-function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
-  envio: Envio; elegido: boolean; seleccionando: boolean; onElegir: () => void;
+/** Líneas fijas de artículos que se ven en la tarjeta logística (el resto se resume en «+N más»). */
+const LINEAS_DE_ARTICULOS = 2;
+
+function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, soloLogistica, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
+  envio: Envio; elegido: boolean; seleccionando: boolean; soloLogistica: boolean; onElegir: () => void;
 }) {
   const folio = folioPedido(e.id);
   const saldo = saldoDeEnvio(e);
   const direccion = direccionDeEnvio(e);
+  const monto = !soloLogistica && saldo !== null && e.currency ? formatMoneyCents(saldo, e.currency) : null;
+  const articulos = soloLogistica ? (e.articulos ?? []) : [];
+  const sobranArticulos = articulos.length > LINEAS_DE_ARTICULOS;
+  const articulosVisibles = articulos.slice(0, sobranArticulos ? LINEAS_DE_ARTICULOS - 1 : LINEAS_DE_ARTICULOS);
+  const restantes = sobranArticulos ? articulos.length - articulosVisibles.length : 0;
+  const textoDeArticulo = (a: NonNullable<Envio["articulos"]>[number]) => `${a.quantity} ${a.unit} · ${a.name}`;
   return (
     // Mismo contrato de estados que las demás tarjetas de lista (`.tarjeta-lista`, globals.css): reposo, hover, selección y foco.
     // Sin `title` nativo en la tarjeta: un tooltip del navegador taparía la barra de selección.
     <li onClick={(ev) => alClicCuerpo(ev, onElegir)} data-envio={e.id} data-seleccionada={elegido || undefined}
-      className="tarjeta-lista relative flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card">
+      className="tarjeta-lista tarjeta-envio relative flex min-w-0 cursor-pointer flex-col rounded-2xl border bg-card">
 
-      <div className="flex flex-1 flex-col gap-1.5 px-3 pb-2.5 pt-1">
-        {/* El hueco de la esquina (casilla o «⋮») está siempre reservado: el nombre no pasa por debajo. */}
-        <div className="flex min-h-[var(--area-seleccion)] items-center pr-[calc(var(--area-seleccion)-8px)]">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 pb-2 pt-0.5">
+        {/* El hueco de la esquina (casilla o «⋮») está siempre reservado: el nombre no pasa por debajo.
+            Nombre en una línea con puntos suspensivos; folio siempre visible. */}
+        <div className="flex min-h-[var(--area-seleccion)] min-w-0 items-center gap-2 pr-[calc(var(--area-seleccion)-8px)]">
           <span className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-foreground">
             {e.contactName}
-            <span className="sr-only">, {folio}</span>
+          </span>
+          <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold leading-[18px] text-text-2">
+            <span className="sr-only">Folio </span>{folio}
           </span>
         </div>
         <SeleccionEnEsquina visible={seleccionando} checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={onElegir} />
         <div className={cn(CLASE_ESQUINA, CLASE_RANURA_ESQUINA, "peer-has-[:focus-visible]:opacity-0", seleccionando && "invisible")}>
           <MenuAcciones envio={e} folio={folio} ocupado={ocupado} onAbrir={onAbrir} onCambiarEnvio={onCambiarEnvio} />
         </div>
-        <ChipsDeEnvio envio={e} />
-        {e.articulos?.map((a, i) => <p key={i} className="text-xs text-text-2">{a.quantity} {a.unit} · {a.name}</p>)}
-        <div className="flex min-h-10 flex-1 items-end gap-3">
+        {/* Zona de chips de dos líneas en TODAS las tarjetas: si en el ancho mínimo envuelven, nada se mueve. */}
+        <ChipsDeEnvio envio={e} soloLogistica={soloLogistica} className="envios-chips" />
+        {soloLogistica && (
+          <div className="flex min-h-[32px] min-w-0 flex-col text-xs leading-4 text-text-2">
+            {articulos.length > 0 && (
+              <>
+                <span aria-hidden className="flex min-w-0 flex-col">
+                  {articulosVisibles.map((a, i) => <span key={i} className="truncate">{textoDeArticulo(a)}</span>)}
+                  {restantes > 0 && <span className="truncate font-semibold">+{restantes} más</span>}
+                </span>
+                {/* La lista completa sigue disponible para lectores de pantalla y en el detalle. */}
+                <span className="sr-only">Artículos: {articulos.map(textoDeArticulo).join("; ")}</span>
+              </>
+            )}
+          </div>
+        )}
+        {/* Dirección en dos líneas con el sitio reservado; saldo abajo a la derecha, también reservado aunque no haya. */}
+        <div className="flex min-h-[36px] items-end gap-3">
           {direccion
-            ? <span className="line-clamp-2 min-w-0 flex-1 text-[12.8px] leading-[18px] text-text-2 [overflow-wrap:anywhere]">{direccion}</span>
-            : <span className="min-w-0 flex-1 text-[12.8px] font-semibold leading-[18px] text-warning-text">Falta la dirección</span>}
-          {saldo !== null && e.currency && (
-            <span className="ml-auto flex shrink-0 flex-col items-end whitespace-nowrap leading-tight tabular-nums">
+            ? <span className="line-clamp-2 min-h-[36px] min-w-0 flex-1 text-[12.8px] leading-[18px] text-text-2 [overflow-wrap:anywhere]">{direccion}</span>
+            : <span className="min-h-[36px] min-w-0 flex-1 text-[12.8px] font-semibold leading-[18px] text-warning-text">Falta la dirección</span>}
+          {!soloLogistica && (
+            <span aria-hidden={monto === null ? true : undefined}
+              className={cn("ml-auto flex shrink-0 flex-col items-end whitespace-nowrap leading-tight tabular-nums", monto === null && "invisible")}>
               <span className="text-[11.5px] font-semibold text-text-3">Saldo</span>
-              <span className="text-[15px] font-bold text-foreground">{formatMoneyCents(saldo, e.currency)}</span>
+              <span className="text-[15px] font-bold text-foreground">{monto ?? formatMoneyCents(0, e.currency ?? "MXN")}</span>
             </span>
           )}
         </div>
@@ -451,7 +480,7 @@ function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMa
                   {e.articulos?.map((a, i) => <span key={i} className="block text-xs font-normal">{a.quantity} {a.unit} · {a.name}</span>)}
                 </td>
                 {!soloLogistica && <td className="te-saldo whitespace-nowrap px-2.5 py-2 text-right font-bold tabular-nums">{saldo !== null && e.currency ? formatMoneyCents(saldo, e.currency) : "—"}</td>}
-                <td className="te-est px-2.5 py-2"><ChipsDeEnvio envio={e} /></td>
+                <td className="te-est px-2.5 py-2"><ChipsDeEnvio envio={e} soloLogistica={soloLogistica} /></td>
                 <td className="te-dir min-w-[200px] max-w-[300px] px-2.5 py-2 text-text-2">
                   {direccion
                     ? <span className="line-clamp-2 [overflow-wrap:anywhere]">{direccion}</span>

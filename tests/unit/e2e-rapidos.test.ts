@@ -292,12 +292,12 @@ describe("sesión compartida E2E (scripts/aux-sesion.mjs)", () => {
 describe("ejecutor E2E (scripts/lib/e2e-run.mjs)", () => {
   it("acepta varios nombres, alias, argumentos y --paralelo", () => {
     const r = analizarArgumentos(
-      ["pedidos", "familias", "lista", "--paralelo=3", "--sin-ui", "--solo-cajones", "setup"],
-      { alias: ALIAS_DEFECTO, disponibles: [...DISPONIBLES, "lista-compartida"] }
+      ["pedidos", "familias", "fijar", "--paralelo=3", "--sin-ui", "--solo-cajones", "setup"],
+      { alias: ALIAS_DEFECTO, disponibles: [...DISPONIBLES, "fijar-chats"] }
     );
     expect(r.errores).toEqual([]);
     expect(r.desconocido).toBeNull();
-    expect(r.nombres).toEqual(["pedidos", "familias", "lista-compartida"]);
+    expect(r.nombres).toEqual(["pedidos", "familias", "fijar-chats"]);
     expect(r.paralelo).toBe(3);
     expect(r.sinUi).toBe(true);
     expect(r.args).toEqual(["--solo-cajones", "setup"]);

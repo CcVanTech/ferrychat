@@ -14,7 +14,12 @@ import type { PromoEntrada, PromoPatch } from "@/server/promos-http";
 const p = schema.promoCode;
 const pi = schema.promoCodeItem;
 const pf = schema.promoCodeFamily;
+const pc = schema.promoCodeCategory;
+const pei = schema.promoCodeExclusionItem;
+const pef = schema.promoCodeExclusionFamily;
+const pec = schema.promoCodeExclusionCategory;
 const canje = schema.promoRedemption;
+const award = schema.promoAward;
 
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Lector = ReturnType<typeof getDb> | Transaccion;
@@ -32,6 +37,7 @@ function mensaje(code: string): { status: number; code: string; message: string 
     case "seleccion_invalida": return { status: 422, code, message: "Algún producto o familia seleccionada no existe en este negocio" };
     case "con_historial": return { status: 409, code, message: "El código tiene canjes históricos: pausa el código en vez de eliminarlo" };
     case "fechas_invalidas": return { status: 422, code, message: "La vigencia no puede terminar antes de empezar" };
+    case "fechas_obligatorias": return { status: 422, code, message: "Las promociones nuevas exigen fecha de inicio y de fin" };
     case "zona_invalida": return { status: 422, code, message: "La zona horaria no es IANA válida" };
     default: return { status: 422, code: "datos_invalidos", message: "Los datos del código no son válidos" };
   }
@@ -43,6 +49,12 @@ function filaADto(
   familyIds: string[],
   uses: number,
   hasHistory: boolean,
+  extra: {
+    categoryIds?: string[];
+    exclusionItemIds?: string[];
+    exclusionFamilyIds?: string[];
+    exclusionCategoryIds?: string[];
+  } = {},
 ): PromoDto {
   return {
     id: fila.id,
@@ -56,6 +68,14 @@ function filaADto(
     appliesToAll: fila.appliesToAll,
     itemIds: items,
     familyIds,
+    categoryIds: extra.categoryIds ?? [],
+    exclusionItemIds: extra.exclusionItemIds ?? [],
+    exclusionFamilyIds: extra.exclusionFamilyIds ?? [],
+    exclusionCategoryIds: extra.exclusionCategoryIds ?? [],
+    origin: fila.origin,
+    fixedScope: fila.fixedScope,
+    perCustomerLimit: fila.perCustomerLimit,
+    minimumEligibleMinor: fila.minimumEligibleMinor,
     active: fila.active,
     validFrom: fila.validFrom,
     validTo: fila.validTo,
@@ -69,53 +89,86 @@ function filaADto(
 }
 
 async function conteosDeCanjes(db: Lector, organizationId: string) {
-  const [activos, historial] = await Promise.all([
+  const [activos, historial, activosAward, historialAward] = await Promise.all([
     db.select({ promoId: canje.promoId, n: sql<number>`count(*)::int` }).from(canje)
       .where(scoped(canje.organizationId, organizationId, eq(canje.status, "activo")))
       .groupBy(canje.promoId),
     db.select({ promoId: canje.promoId, n: sql<number>`count(*)::int` }).from(canje)
       .where(scoped(canje.organizationId, organizationId))
       .groupBy(canje.promoId),
+    db.select({ promoId: award.promoId, n: sql<number>`count(*)::int` }).from(award)
+      .where(scoped(award.organizationId, organizationId, eq(award.status, "activo")))
+      .groupBy(award.promoId),
+    db.select({ promoId: award.promoId, n: sql<number>`count(*)::int` }).from(award)
+      .where(scoped(award.organizationId, organizationId))
+      .groupBy(award.promoId),
   ]);
-  return {
-    activos: new Map(activos.map((f) => [f.promoId, f.n])),
-    historial: new Map(historial.map((f) => [f.promoId, f.n])),
-  };
+  const activosMap = new Map<string, number>();
+  const historialMap = new Map<string, number>();
+  for (const f of [...activos, ...activosAward]) {
+    activosMap.set(f.promoId, (activosMap.get(f.promoId) ?? 0) + f.n);
+  }
+  for (const f of [...historial, ...historialAward]) {
+    historialMap.set(f.promoId, (historialMap.get(f.promoId) ?? 0) + f.n);
+  }
+  return { activos: activosMap, historial: historialMap };
 }
 
 async function seleccionesDePromos(db: Lector, organizationId: string) {
-  const [items, familias] = await Promise.all([
+  const [items, familias, categorias, exItems, exFamilias, exCategorias] = await Promise.all([
     db.select({ promoId: pi.promoId, itemId: pi.inventoryItemId }).from(pi)
       .where(scoped(pi.organizationId, organizationId)),
     db.select({ promoId: pf.promoId, familyId: pf.familyId }).from(pf)
       .where(scoped(pf.organizationId, organizationId)),
+    db.select({ promoId: pc.promoId, categoryId: pc.categoryId }).from(pc)
+      .where(scoped(pc.organizationId, organizationId)),
+    db.select({ promoId: pei.promoId, itemId: pei.inventoryItemId }).from(pei)
+      .where(scoped(pei.organizationId, organizationId)),
+    db.select({ promoId: pef.promoId, familyId: pef.familyId }).from(pef)
+      .where(scoped(pef.organizationId, organizationId)),
+    db.select({ promoId: pec.promoId, categoryId: pec.categoryId }).from(pec)
+      .where(scoped(pec.organizationId, organizationId)),
   ]);
   const itemsPor = new Map<string, string[]>();
   const familiasPor = new Map<string, string[]>();
-  for (const i of items) {
-    const lista = itemsPor.get(i.promoId);
-    if (lista) lista.push(i.itemId); else itemsPor.set(i.promoId, [i.itemId]);
-  }
-  for (const f of familias) {
-    const lista = familiasPor.get(f.promoId);
-    if (lista) lista.push(f.familyId); else familiasPor.set(f.promoId, [f.familyId]);
-  }
-  return { itemsPor, familiasPor };
+  const categoriasPor = new Map<string, string[]>();
+  const exItemsPor = new Map<string, string[]>();
+  const exFamiliasPor = new Map<string, string[]>();
+  const exCategoriasPor = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, promoId: string, value: string) => {
+    const lista = map.get(promoId);
+    if (lista) lista.push(value); else map.set(promoId, [value]);
+  };
+  for (const i of items) add(itemsPor, i.promoId, i.itemId);
+  for (const f of familias) add(familiasPor, f.promoId, f.familyId);
+  for (const c of categorias) add(categoriasPor, c.promoId, c.categoryId);
+  for (const i of exItems) add(exItemsPor, i.promoId, i.itemId);
+  for (const f of exFamilias) add(exFamiliasPor, f.promoId, f.familyId);
+  for (const c of exCategorias) add(exCategoriasPor, c.promoId, c.categoryId);
+  return {
+    itemsPor, familiasPor, categoriasPor, exItemsPor, exFamiliasPor, exCategoriasPor,
+  };
 }
 
 export async function listarPromos(organizationId: string): Promise<PromoDto[]> {
   const db = getDb();
-  const [filas, { activos, historial }, { itemsPor, familiasPor }] = await Promise.all([
+  const [filas, { activos, historial }, sel] = await Promise.all([
     db.select().from(p).where(scoped(p.organizationId, organizationId)).orderBy(asc(p.createdAt), asc(p.id)),
     conteosDeCanjes(db, organizationId),
     seleccionesDePromos(db, organizationId),
   ]);
   return filas.map((fila) => filaADto(
     fila,
-    itemsPor.get(fila.id) ?? [],
-    familiasPor.get(fila.id) ?? [],
+    sel.itemsPor.get(fila.id) ?? [],
+    sel.familiasPor.get(fila.id) ?? [],
     activos.get(fila.id) ?? 0,
     (historial.get(fila.id) ?? 0) > 0,
+    {
+      categoryIds: sel.categoriasPor.get(fila.id) ?? [],
+      exclusionItemIds: sel.exItemsPor.get(fila.id) ?? [],
+      exclusionFamilyIds: sel.exFamiliasPor.get(fila.id) ?? [],
+      exclusionCategoryIds: sel.exCategoriasPor.get(fila.id) ?? [],
+    },
   ));
 }
 
@@ -126,15 +179,37 @@ export async function promoPorId(
   const consulta = db.select().from(p).where(scoped(p.organizationId, organizationId, eq(p.id, id))).limit(1);
   const [fila] = bloquear ? await consulta.for("update") : await consulta;
   if (!fila) return null;
-  const [items, fams, activos, historial] = await Promise.all([
+  const [items, fams, cats, exItems, exFams, exCats, activos, historial] = await Promise.all([
     db.select({ itemId: pi.inventoryItemId }).from(pi).where(scoped(pi.organizationId, organizationId, eq(pi.promoId, id))),
     db.select({ familyId: pf.familyId }).from(pf).where(scoped(pf.organizationId, organizationId, eq(pf.promoId, id))),
+    db.select({ categoryId: pc.categoryId }).from(pc).where(scoped(pc.organizationId, organizationId, eq(pc.promoId, id))),
+    db.select({ itemId: pei.inventoryItemId }).from(pei).where(scoped(pei.organizationId, organizationId, eq(pei.promoId, id))),
+    db.select({ familyId: pef.familyId }).from(pef).where(scoped(pef.organizationId, organizationId, eq(pef.promoId, id))),
+    db.select({ categoryId: pec.categoryId }).from(pec).where(scoped(pec.organizationId, organizationId, eq(pec.promoId, id))),
     db.select({ n: sql<number>`count(*)::int` }).from(canje)
       .where(scoped(canje.organizationId, organizationId, eq(canje.promoId, id), eq(canje.status, "activo"))),
     db.select({ n: sql<number>`count(*)::int` }).from(canje)
       .where(scoped(canje.organizationId, organizationId, eq(canje.promoId, id))),
   ]);
-  return filaADto(fila, items.map((x) => x.itemId), fams.map((x) => x.familyId), activos[0]?.n ?? 0, (historial[0]?.n ?? 0) > 0);
+  const [aActive, aHist] = await Promise.all([
+    db.select({ n: sql<number>`count(*)::int` }).from(award)
+      .where(scoped(award.organizationId, organizationId, eq(award.promoId, id), eq(award.status, "activo"))),
+    db.select({ n: sql<number>`count(*)::int` }).from(award)
+      .where(scoped(award.organizationId, organizationId, eq(award.promoId, id))),
+  ]);
+  return filaADto(
+    fila,
+    items.map((x) => x.itemId),
+    fams.map((x) => x.familyId),
+    (activos[0]?.n ?? 0) + (aActive[0]?.n ?? 0),
+    (historial[0]?.n ?? 0) + (aHist[0]?.n ?? 0) > 0,
+    {
+      categoryIds: cats.map((x) => x.categoryId),
+      exclusionItemIds: exItems.map((x) => x.itemId),
+      exclusionFamilyIds: exFams.map((x) => x.familyId),
+      exclusionCategoryIds: exCats.map((x) => x.categoryId),
+    },
+  );
 }
 
 /**
@@ -142,19 +217,30 @@ export async function promoPorId(
  * de la transacción; las FK compuestas son la defensa final ante una carrera.
  */
 async function validarSelecciones(
-  tx: Transaccion, organizationId: string, itemIds: string[], familyIds: string[],
+  tx: Transaccion,
+  organizationId: string,
+  itemIds: string[],
+  familyIds: string[],
+  categoryIds: string[] = [],
+  excludeItemIds: string[] = [],
+  excludeFamilyIds: string[] = [],
+  excludeCategoryIds: string[] = [],
 ): Promise<"ok" | "seleccion_invalida"> {
-  if (itemIds.length > 0) {
-    const filas = await tx.select({ id: schema.inventoryItem.id }).from(schema.inventoryItem)
-      .where(scoped(schema.inventoryItem.organizationId, organizationId, inArray(schema.inventoryItem.id, itemIds)));
-    if (filas.length !== itemIds.length) return "seleccion_invalida";
-  }
-  if (familyIds.length > 0) {
-    const filas = await tx.select({ id: schema.inventoryFamily.id }).from(schema.inventoryFamily)
-      .where(scoped(schema.inventoryFamily.organizationId, organizationId, inArray(schema.inventoryFamily.id, familyIds)));
-    if (filas.length !== familyIds.length) return "seleccion_invalida";
-  }
-  return "ok";
+  const comprobar = async (
+    tabla: typeof schema.inventoryItem | typeof schema.inventoryFamily | typeof schema.inventoryCategory,
+    ids: string[],
+  ): Promise<boolean> => {
+    if (ids.length === 0) return true;
+    const filas = await tx.select({ id: tabla.id }).from(tabla)
+      .where(scoped(tabla.organizationId, organizationId, inArray(tabla.id, ids)));
+    return filas.length === ids.length;
+  };
+  const ok = await Promise.all([
+    comprobar(schema.inventoryItem, [...new Set([...itemIds, ...excludeItemIds])]),
+    comprobar(schema.inventoryFamily, [...new Set([...familyIds, ...excludeFamilyIds])]),
+    comprobar(schema.inventoryCategory, [...new Set([...categoryIds, ...excludeCategoryIds])]),
+  ]);
+  return ok.every(Boolean) ? "ok" : "seleccion_invalida";
 }
 
 function validarDatos(dto: PromoDto): string | null {
@@ -164,6 +250,10 @@ function validarDatos(dto: PromoDto): string | null {
   if (dto.validTo !== null && !esFechaValida(dto.validTo)) return "datos_invalidos";
   if (dto.validFrom !== null && dto.validTo !== null && dto.validFrom > dto.validTo) return "fechas_invalidas";
   if (dto.maxUses !== null && (!Number.isInteger(dto.maxUses) || dto.maxUses < 1)) return "datos_invalidos";
+  if (dto.origin !== undefined && dto.origin !== "codigo" && dto.origin !== "automatica") return "datos_invalidos";
+  if (dto.fixedScope !== undefined && dto.fixedScope !== null && dto.fixedScope !== "global" && dto.fixedScope !== "linea") return "datos_invalidos";
+  if (dto.perCustomerLimit !== undefined && dto.perCustomerLimit !== null && (!Number.isInteger(dto.perCustomerLimit) || dto.perCustomerLimit < 0)) return "datos_invalidos";
+  if (dto.minimumEligibleMinor !== undefined && dto.minimumEligibleMinor !== null && (!Number.isSafeInteger(dto.minimumEligibleMinor) || dto.minimumEligibleMinor < 0)) return "datos_invalidos";
   if (dto.kind === "percent") {
     if (!dto.percentBps || !Number.isInteger(dto.percentBps) || dto.percentBps < 1 || dto.percentBps > 10_000) return "datos_invalidos";
     if (dto.fixedValueMinor !== null || dto.currency !== null) return "datos_invalidos";
@@ -171,28 +261,60 @@ function validarDatos(dto: PromoDto): string | null {
     if (!dto.fixedValueMinor || !Number.isSafeInteger(dto.fixedValueMinor) || dto.fixedValueMinor <= 0) return "datos_invalidos";
     if (!dto.currency || !isCurrency(dto.currency)) return "datos_invalidos";
     if (dto.percentBps !== null) return "datos_invalidos";
+    if (dto.fixedScope === null) return "datos_invalidos";
   }
-  if (!dto.appliesToAll && dto.itemIds.length === 0 && dto.familyIds.length === 0) return "datos_invalidos";
+  if (!dto.appliesToAll && dto.itemIds.length === 0 && dto.familyIds.length === 0 && (dto.categoryIds?.length ?? 0) === 0) return "datos_invalidos";
   return null;
 }
 
-function normalizarSeleccion(dto: Pick<PromoDto, "appliesToAll">, items: string[], familyIds: string[]) {
-  if (dto.appliesToAll) return { itemIds: [] as string[], familyIds: [] as string[] };
-  return { itemIds: [...new Set(items)], familyIds: [...new Set(familyIds)] };
+function normalizarSeleccion(dto: Pick<PromoDto, "appliesToAll">, items: string[], familyIds: string[], categoryIds: string[] = []): {
+  itemIds: string[]; familyIds: string[]; categoryIds: string[];
+} {
+  if (dto.appliesToAll) return { itemIds: [], familyIds: [], categoryIds: [] };
+  return {
+    itemIds: [...new Set(items)],
+    familyIds: [...new Set(familyIds)],
+    categoryIds: [...new Set(categoryIds)],
+  };
 }
 
 async function reemplazarSelecciones(tx: Transaccion, organizationId: string, promoId: string, dto: PromoDto) {
   await tx.delete(pi).where(scoped(pi.organizationId, organizationId, eq(pi.promoId, promoId)));
   await tx.delete(pf).where(scoped(pf.organizationId, organizationId, eq(pf.promoId, promoId)));
-  if (dto.appliesToAll) return;
-  if (dto.itemIds.length > 0) {
-    await tx.insert(pi).values(dto.itemIds.map((inventoryItemId) => ({
+  await tx.delete(pc).where(scoped(pc.organizationId, organizationId, eq(pc.promoId, promoId)));
+  await tx.delete(pei).where(scoped(pei.organizationId, organizationId, eq(pei.promoId, promoId)));
+  await tx.delete(pef).where(scoped(pef.organizationId, organizationId, eq(pef.promoId, promoId)));
+  await tx.delete(pec).where(scoped(pec.organizationId, organizationId, eq(pec.promoId, promoId)));
+  if (!dto.appliesToAll) {
+    if (dto.itemIds.length > 0) {
+      await tx.insert(pi).values(dto.itemIds.map((inventoryItemId) => ({
+        promoId, organizationId, inventoryItemId,
+      })));
+    }
+    if (dto.familyIds.length > 0) {
+      await tx.insert(pf).values(dto.familyIds.map((familyId) => ({
+        promoId, organizationId, familyId,
+      })));
+    }
+    if ((dto.categoryIds ?? []).length > 0) {
+      await tx.insert(pc).values((dto.categoryIds ?? []).map((categoryId) => ({
+        promoId, organizationId, categoryId,
+      })));
+    }
+  }
+  if ((dto.exclusionItemIds ?? []).length > 0) {
+    await tx.insert(pei).values((dto.exclusionItemIds ?? []).map((inventoryItemId) => ({
       promoId, organizationId, inventoryItemId,
     })));
   }
-  if (dto.familyIds.length > 0) {
-    await tx.insert(pf).values(dto.familyIds.map((familyId) => ({
+  if ((dto.exclusionFamilyIds ?? []).length > 0) {
+    await tx.insert(pef).values((dto.exclusionFamilyIds ?? []).map((familyId) => ({
       promoId, organizationId, familyId,
+    })));
+  }
+  if ((dto.exclusionCategoryIds ?? []).length > 0) {
+    await tx.insert(pec).values((dto.exclusionCategoryIds ?? []).map((categoryId) => ({
+      promoId, organizationId, categoryId,
     })));
   }
 }
@@ -201,12 +323,35 @@ function codigoDeErrorDb(error: unknown): string | undefined {
   return (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
 }
 
+type ConfiguracionPromoParaNueva = Pick<
+  PromoDto,
+  | "origin" | "fixedScope" | "perCustomerLimit" | "minimumEligibleMinor"
+  | "categoryIds" | "exclusionItemIds" | "exclusionFamilyIds" | "exclusionCategoryIds"
+>;
+
+/** 117 — ¿la promoción usa configuración nueva (no heredada de 094)? */
+function usaConfiguracionNueva(d: ConfiguracionPromoParaNueva): boolean {
+  return d.origin === "automatica"
+    || d.fixedScope === "linea"
+    || (d.perCustomerLimit !== undefined && d.perCustomerLimit !== null)
+    || (d.minimumEligibleMinor !== undefined && d.minimumEligibleMinor !== null)
+    || (d.categoryIds?.length ?? 0) > 0
+    || (d.exclusionItemIds?.length ?? 0) > 0
+    || (d.exclusionFamilyIds?.length ?? 0) > 0
+    || (d.exclusionCategoryIds?.length ?? 0) > 0;
+}
+
 function desdeEntrada(d: PromoEntrada): PromoDto {
   const ahora = new Date().toISOString();
-  const seleccion = normalizarSeleccion(d, d.itemIds, d.familyIds);
+  const seleccion = normalizarSeleccion(d, d.itemIds, d.familyIds, d.categoryIds);
+  const id = newId("promoCode");
+  // Las automáticas no se teclean: su clave es interna y estable, fuera de la UI.
+  const code = d.code
+    ? normalizarCodigo(d.code)
+    : `AUT-${id.replace(/[^a-z0-9]/gi, "").slice(-12).toUpperCase()}`;
   return {
-    id: newId("promoCode"),
-    code: normalizarCodigo(d.code),
+    id,
+    code,
     description: d.description?.trim() || null,
     network: d.network?.trim() || null,
     kind: d.kind,
@@ -216,6 +361,14 @@ function desdeEntrada(d: PromoEntrada): PromoDto {
     appliesToAll: d.appliesToAll,
     itemIds: seleccion.itemIds,
     familyIds: seleccion.familyIds,
+    categoryIds: seleccion.categoryIds,
+    exclusionItemIds: [...new Set(d.excludeItemIds ?? [])],
+    exclusionFamilyIds: [...new Set(d.excludeFamilyIds ?? [])],
+    exclusionCategoryIds: [...new Set(d.excludeCategoryIds ?? [])],
+    origin: d.origin ?? "codigo",
+    fixedScope: d.kind === "fixed" ? (d.fixedScope ?? "global") : null,
+    perCustomerLimit: d.perCustomerLimit ?? null,
+    minimumEligibleMinor: d.minimumEligibleMinor ?? null,
     active: d.active ?? true,
     validFrom: d.validFrom ?? null,
     validTo: d.validTo ?? null,
@@ -234,10 +387,16 @@ export async function crearPromo(
   const dto = desdeEntrada(entrada);
   const invalido = validarDatos(dto);
   if (invalido) return { ok: false, ...mensaje(invalido) };
+  if (usaConfiguracionNueva(dto) && (!dto.validFrom || !dto.validTo)) {
+    return { ok: false, ...mensaje("fechas_obligatorias") };
+  }
   try {
     return await getDb().transaction(async (tx): Promise<ResultadoAdminPromo> => {
       await bloquearFamilias(tx, organizationId);
-      const seleccion = await validarSelecciones(tx, organizationId, dto.itemIds, dto.familyIds);
+      const seleccion = await validarSelecciones(
+        tx, organizationId, dto.itemIds, dto.familyIds, dto.categoryIds ?? [],
+        dto.exclusionItemIds ?? [], dto.exclusionFamilyIds ?? [], dto.exclusionCategoryIds ?? [],
+      );
       if (seleccion !== "ok") return { ok: false, ...mensaje(seleccion) };
       const [fila] = await tx.insert(p).values({
         id: dto.id, organizationId, code: dto.code, codeKey: dto.code,
@@ -245,6 +404,9 @@ export async function crearPromo(
         percentBps: dto.percentBps, fixedValueMinor: dto.fixedValueMinor, currency: dto.currency,
         appliesToAll: dto.appliesToAll, active: dto.active,
         validFrom: dto.validFrom, validTo: dto.validTo, timeZone: dto.timeZone, maxUses: dto.maxUses,
+        origin: dto.origin ?? "codigo", fixedScope: dto.fixedScope ?? null,
+        perCustomerLimit: dto.perCustomerLimit ?? null,
+        minimumEligibleMinor: dto.minimumEligibleMinor ?? null,
         createdByUserId: actorUserId, updatedByUserId: actorUserId,
       }).onConflictDoNothing({ target: [p.organizationId, p.codeKey] }).returning();
       if (!fila) return { ok: false, ...mensaje("codigo_existe") };
@@ -275,6 +437,7 @@ export async function editarPromo(
         { appliesToAll: patch.appliesToAll ?? actual.appliesToAll },
         patch.itemIds ?? actual.itemIds,
         patch.familyIds ?? actual.familyIds,
+        patch.categoryIds ?? actual.categoryIds ?? [],
       );
       const kind = patch.kind ?? actual.kind;
       const dto: PromoDto = {
@@ -295,6 +458,16 @@ export async function editarPromo(
         appliesToAll: patch.appliesToAll ?? actual.appliesToAll,
         itemIds: seleccion.itemIds,
         familyIds: seleccion.familyIds,
+        categoryIds: seleccion.categoryIds,
+        exclusionItemIds: patch.excludeItemIds !== undefined ? [...new Set(patch.excludeItemIds)] : (actual.exclusionItemIds ?? []),
+        exclusionFamilyIds: patch.excludeFamilyIds !== undefined ? [...new Set(patch.excludeFamilyIds)] : (actual.exclusionFamilyIds ?? []),
+        exclusionCategoryIds: patch.excludeCategoryIds !== undefined ? [...new Set(patch.excludeCategoryIds)] : (actual.exclusionCategoryIds ?? []),
+        origin: patch.origin ?? actual.origin ?? "codigo",
+        fixedScope: kind === "fixed"
+          ? (patch.fixedScope !== undefined ? patch.fixedScope : (actual.fixedScope ?? "global"))
+          : null,
+        perCustomerLimit: patch.perCustomerLimit !== undefined ? patch.perCustomerLimit : (actual.perCustomerLimit ?? null),
+        minimumEligibleMinor: patch.minimumEligibleMinor !== undefined ? patch.minimumEligibleMinor : (actual.minimumEligibleMinor ?? null),
         active: patch.active ?? actual.active,
         validFrom: patch.validFrom !== undefined ? patch.validFrom : actual.validFrom,
         validTo: patch.validTo !== undefined ? patch.validTo : actual.validTo,
@@ -303,6 +476,11 @@ export async function editarPromo(
       };
       const invalido = validarDatos(dto);
       if (invalido) return { ok: false, ...mensaje(invalido) };
+      // Cualquier resultado con configuración nueva exige ambas fechas; un
+      // heredado sin configuración nueva conserva su vigencia abierta.
+      if (usaConfiguracionNueva(dto) && (!dto.validFrom || !dto.validTo)) {
+        return { ok: false, ...mensaje("fechas_obligatorias") };
+      }
       if (dto.maxUses !== null && dto.maxUses < actual.uses) return { ok: false, ...mensaje("cupo_menor_usos") };
       if (codigoPedido !== actual.code) {
         const [choque] = await tx.select({ id: p.id }).from(p).where(scoped(
@@ -310,13 +488,19 @@ export async function editarPromo(
         )).limit(1);
         if (choque) return { ok: false, ...mensaje("codigo_existe") };
       }
-      const seleccionValida = await validarSelecciones(tx, organizationId, dto.itemIds, dto.familyIds);
+      const seleccionValida = await validarSelecciones(
+        tx, organizationId, dto.itemIds, dto.familyIds, dto.categoryIds ?? [],
+        dto.exclusionItemIds ?? [], dto.exclusionFamilyIds ?? [], dto.exclusionCategoryIds ?? [],
+      );
       if (seleccionValida !== "ok") return { ok: false, ...mensaje(seleccionValida) };
       await tx.update(p).set({
         code: dto.code, codeKey: dto.code, description: dto.description, network: dto.network,
         kind: dto.kind, percentBps: dto.percentBps, fixedValueMinor: dto.fixedValueMinor,
         currency: dto.currency, appliesToAll: dto.appliesToAll, active: dto.active,
         validFrom: dto.validFrom, validTo: dto.validTo, timeZone: dto.timeZone, maxUses: dto.maxUses,
+        origin: dto.origin ?? "codigo", fixedScope: dto.fixedScope ?? null,
+        perCustomerLimit: dto.perCustomerLimit ?? null,
+        minimumEligibleMinor: dto.minimumEligibleMinor ?? null,
         updatedByUserId: actorUserId, updatedAt: new Date(),
       }).where(scoped(p.organizationId, organizationId, eq(p.id, id)));
       await reemplazarSelecciones(tx, organizationId, id, dto);
@@ -343,7 +527,9 @@ export async function eliminarPromo(
       if (!fila) return { ok: false as const, ...mensaje("no_encontrado") };
       const [historial] = await tx.select({ n: sql<number>`count(*)::int` }).from(canje)
         .where(scoped(canje.organizationId, organizationId, eq(canje.promoId, id)));
-      if ((historial?.n ?? 0) > 0) return { ok: false as const, ...mensaje("con_historial") };
+      const [historialAward] = await tx.select({ n: sql<number>`count(*)::int` }).from(award)
+        .where(scoped(award.organizationId, organizationId, eq(award.promoId, id)));
+      if ((historial?.n ?? 0) + (historialAward?.n ?? 0) > 0) return { ok: false as const, ...mensaje("con_historial") };
       await tx.delete(p).where(scoped(p.organizationId, organizationId, eq(p.id, id)));
       return { ok: true as const };
     });
@@ -374,6 +560,7 @@ export async function promosPorArticulo(
       .from(schema.inventoryFamily).where(scoped(schema.inventoryFamily.organizationId, organizationId)),
   ]);
   const disponibles = promos.filter((promo) => {
+    if (promo.origin === "automatica") return false;
     if (!promo.active) return false;
     if (estadoDeVentana(promo, ahora) !== null) return false;
     if (promo.maxUses !== null && promo.uses >= promo.maxUses) return false;
@@ -397,27 +584,33 @@ export async function promosPorArticulo(
 }
 
 async function listarPromosDesde(db: Lector, organizationId: string): Promise<PromoDto[]> {
-  const [filas, { activos, historial }, { itemsPor, familiasPor }] = await Promise.all([
+  const [filas, { activos, historial }, sel] = await Promise.all([
     db.select().from(p).where(scoped(p.organizationId, organizationId)).orderBy(asc(p.createdAt), asc(p.id)),
     conteosDeCanjes(db, organizationId),
     seleccionesDePromos(db, organizationId),
   ]);
   return filas.map((fila) => filaADto(
     fila,
-    itemsPor.get(fila.id) ?? [],
-    familiasPor.get(fila.id) ?? [],
+    sel.itemsPor.get(fila.id) ?? [],
+    sel.familiasPor.get(fila.id) ?? [],
     activos.get(fila.id) ?? 0,
     (historial.get(fila.id) ?? 0) > 0,
+    {
+      categoryIds: sel.categoriasPor.get(fila.id) ?? [],
+      exclusionItemIds: sel.exItemsPor.get(fila.id) ?? [],
+      exclusionFamilyIds: sel.exFamiliasPor.get(fila.id) ?? [],
+      exclusionCategoryIds: sel.exCategoriasPor.get(fila.id) ?? [],
+    },
   ));
 }
 
-/** Resuelve un código normalizado y lo arma para el motor de cotización. */
+/** Resuelve un código normalizado (solo códigos manuales) y lo arma para el motor. */
 export async function promoParaCotizarPorCodigo(
   db: Lector, organizationId: string, code: string, bloquear = false,
 ): Promise<PromoParaCotizar | null> {
   const clave = normalizarCodigo(code);
   const consulta = db.select({ id: p.id }).from(p)
-    .where(scoped(p.organizationId, organizationId, eq(p.codeKey, clave))).limit(1);
+    .where(scoped(p.organizationId, organizationId, eq(p.codeKey, clave), eq(p.origin, "codigo"))).limit(1);
   const [fila] = bloquear ? await consulta.for("update") : await consulta;
   if (!fila) return null;
   return promoParaCotizar(db, organizationId, fila.id, false);
@@ -430,15 +623,24 @@ export async function promoParaCotizar(
   const consulta = db.select().from(p).where(scoped(p.organizationId, organizationId, eq(p.id, id))).limit(1);
   const [fila] = bloquear ? await consulta.for("update") : await consulta;
   if (!fila) return null;
-  const [items, fams, usos] = await Promise.all([
+  const [
+    items, fams, cats, exItems, exFams, exCats, usosOld, usosNew,
+  ] = await Promise.all([
     db.select({ itemId: pi.inventoryItemId }).from(pi).where(scoped(pi.organizationId, organizationId, eq(pi.promoId, id))),
     db.select({ familyId: pf.familyId }).from(pf).where(scoped(pf.organizationId, organizationId, eq(pf.promoId, id))),
+    db.select({ categoryId: pc.categoryId }).from(pc).where(scoped(pc.organizationId, organizationId, eq(pc.promoId, id))),
+    db.select({ itemId: pei.inventoryItemId }).from(pei).where(scoped(pei.organizationId, organizationId, eq(pei.promoId, id))),
+    db.select({ familyId: pef.familyId }).from(pef).where(scoped(pef.organizationId, organizationId, eq(pef.promoId, id))),
+    db.select({ categoryId: pec.categoryId }).from(pec).where(scoped(pec.organizationId, organizationId, eq(pec.promoId, id))),
     db.select({ n: sql<number>`count(*)::int` }).from(canje)
       .where(scoped(canje.organizationId, organizationId, eq(canje.promoId, id), eq(canje.status, "activo"))),
+    db.select({ n: sql<number>`count(*)::int` }).from(award)
+      .where(scoped(award.organizationId, organizationId, eq(award.promoId, id), eq(award.status, "activo"))),
   ]);
   return {
     id: fila.id,
     code: fila.code,
+    description: fila.description,
     kind: fila.kind,
     percentBps: fila.percentBps,
     fixedValueMinor: fila.fixedValueMinor,
@@ -446,11 +648,33 @@ export async function promoParaCotizar(
     appliesToAll: fila.appliesToAll,
     itemIds: items.map((x) => x.itemId),
     familyIds: fams.map((x) => x.familyId),
+    origin: fila.origin,
+    fixedScope: fila.fixedScope,
+    perCustomerLimit: fila.perCustomerLimit,
+    minimumEligibleMinor: fila.minimumEligibleMinor,
+    categoryIds: cats.map((x) => x.categoryId),
+    exclusionItemIds: exItems.map((x) => x.itemId),
+    exclusionFamilyIds: exFams.map((x) => x.familyId),
+    exclusionCategoryIds: exCats.map((x) => x.categoryId),
     active: fila.active,
     validFrom: fila.validFrom,
     validTo: fila.validTo,
     timeZone: fila.timeZone,
     maxUses: fila.maxUses,
-    uses: usos[0]?.n ?? 0,
+    uses: (usosOld[0]?.n ?? 0) + (usosNew[0]?.n ?? 0),
   };
+}
+
+/** 117 — Promociones automáticas explícitas de la organización para el motor. */
+export async function promocionesAutomaticasParaPolitica(
+  db: Lector, organizationId: string,
+): Promise<Array<PromoParaCotizar & { organizationId: string }>> {
+  const filas = await db.select({ id: p.id, organizationId: p.organizationId }).from(p)
+    .where(scoped(p.organizationId, organizationId, eq(p.origin, "automatica")));
+  const resultado: Array<PromoParaCotizar & { organizationId: string }> = [];
+  for (const fila of filas) {
+    const promo = await promoParaCotizar(db, organizationId, fila.id, false);
+    if (promo) resultado.push({ ...promo, organizationId: fila.organizationId });
+  }
+  return resultado;
 }

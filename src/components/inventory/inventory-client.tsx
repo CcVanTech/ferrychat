@@ -116,9 +116,11 @@ const CONTEOS_VACIOS: ConteosInventario = {
 
 type Pestana = "articulos" | "movimientos" | "organizacion" | "categorias";
 
-export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true, puedeAjustar = true, puedeExportar = true, veImpuestos = true, puedeImpuestos, puedeEditarCosto = false }: {
+export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true, puedeAjustar = true, puedeExportar = true, veImpuestos = true, puedeImpuestos, puedeEditarCosto = false, puedeAutorizarPrecio = false }: {
   currency: string; puedeAdministrar: boolean; puedeEditar?: boolean; puedeAjustar?: boolean; puedeExportar?: boolean;
   veImpuestos?: boolean; puedeImpuestos?: boolean; puedeEditarCosto?: boolean;
+  /** 117 — permiso independiente para autorizar precio normal bajo costo. */
+  puedeAutorizarPrecio?: boolean;
 }) {
   const zona = useZonaNegocio();
   // 081 — las categorías se cargan una vez por pantalla y las comparten pestaña, selectores y filtro.
@@ -571,6 +573,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
           ) : <>
         {creating && (
           <CrearArticuloDialog currency={currency} categorias={categoriasSelector} familias={familiasSelector}
+            puedeEditarCosto={puedeEditarCosto}
             onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}
         <div className="inv-area flex min-h-0 flex-1 gap-4">
@@ -583,6 +586,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
             conteos={conteos}
             sinDatos={pagina === null && !errorCarga}
             moneda={currency}
+            puedeVerCostos={puedeEditarCosto}
             onCambio={setFiltros}
             onFecha={cambiarFecha}
             hayFiltros={hayFiltros}
@@ -822,6 +826,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
             conteos={conteos}
             sinDatos={pagina === null && !errorCarga}
             moneda={currency}
+            puedeVerCostos={puedeEditarCosto}
             onCambio={setFiltros}
             onFecha={cambiarFecha}
             hayFiltros={hayFiltros}
@@ -854,6 +859,8 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
             puedeAdministrar={puedeImpuestos ?? puedeAdministrar}
             veImpuestos={veImpuestos}
             puedeEditarCosto={puedeEditarCosto}
+            puedeAutorizarPrecio={puedeAutorizarPrecio}
+            puedeEditarPrecio={puedeEditar}
             insignias={<>{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <Chip tono="neutral">Inactivo</Chip>}</>}
             intencion={intencion?.id === seleccionado.id ? intencion.tipo : null}
             onIntencionAtendida={intencionAtendida}

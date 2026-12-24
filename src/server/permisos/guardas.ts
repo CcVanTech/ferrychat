@@ -30,35 +30,8 @@ export async function moduloAgenteAusente(ruta: string, organizationId: string):
   return es(ruta, "/api/settings/agent") ? politica.estado === "deshabilitado" : !politica.activo;
 }
 
-/**
- * Ruta con cada segmento percent-decodificado, solo para clasificar: un id con
- * caracteres codificados (`mal%20id`) sigue siendo un segmento opaco que la ruta
- * valida (422), pero nunca se admite una barra u otro separador codificado que
- * cambie el número de segmentos.
- */
-function rutaConSegmentosDecodificados(ruta: string): string | null {
-  if (!ruta.includes("%")) return ruta;
-  const segmentos: string[] = [];
-  for (const segmento of ruta.split("/")) {
-    let decodificado: string;
-    try {
-      decodificado = decodeURIComponent(segmento);
-    } catch {
-      return null;
-    }
-    if (/[\\/\u0000-\u001f\u007f%]/.test(decodificado)) return null;
-    segmentos.push(decodificado);
-  }
-  return segmentos.join("/");
-}
-
 export function permiteRutaSesion(actor: Autorizacion, ruta: string, metodo: string): boolean {
-  let regla = clasificarRuta(SESION, ruta, metodo);
-  if (regla === undefined && ruta.includes("%")) {
-    const decodificada = rutaConSegmentosDecodificados(ruta);
-    if (decodificada) regla = clasificarRuta(SESION, decodificada, metodo);
-  }
-  return reglaCumplida(regla, (p) => permite(actor, p), tienePerfil(actor));
+  return reglaCumplida(clasificarRuta(SESION, ruta, metodo), (p) => permite(actor, p), tienePerfil(actor));
 }
 
 export function permiteRutaV1(actor: Autorizacion, ruta: string, metodo: string): boolean {

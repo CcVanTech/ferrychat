@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /**
  * 080 — Confirmación modal de Pedidos (cancelar, reabrir). Sustituye a
@@ -13,8 +14,10 @@ import { Button } from "@/components/ui/button";
 const FOCALIZABLES = "button:not([disabled])";
 
 export function ConfirmDialog({
-  titulo, children, etiquetaConfirmar, etiquetaOcupado = "Un momento…", destructivo = false, ocupado = false, onCancelar, onConfirmar, etiquetaSecundaria, onSecundaria,
+  titulo, children, etiquetaConfirmar, etiquetaOcupado = "Un momento…", destructivo = false, ocupado = false, onCancelar, onConfirmar, etiquetaSecundaria, onSecundaria, capa = "z-[70]",
 }: {
+  /** Capa del diálogo; súbela si se abre sobre otro modal (p. ej. `z-[90]`). */
+  capa?: string;
   /** Texto del botón mientras la petición está en vuelo («Cancelando…»). */
   etiquetaOcupado?: string;
   titulo: string;
@@ -68,7 +71,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-overlay p-4"
+      className={cn("fixed inset-0 flex items-center justify-center bg-overlay p-4", capa)}
       onClick={ocupado ? undefined : onCancelar}
     >
       <div

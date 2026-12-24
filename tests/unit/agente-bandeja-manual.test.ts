@@ -22,6 +22,7 @@ vi.mock("next/link", () => ({
 
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { ContactPanel } from "@/components/inbox/contact-panel";
+import { FILTROS_VACIOS } from "@/lib/lista-por-partes";
 
 const AHORA = Date.now();
 const haceMin = (m: number) => new Date(AHORA - m * 60_000).toISOString();
@@ -69,7 +70,25 @@ const esperando = conv({
 function lista(agenteIa: boolean, conversaciones: ConversationDto[]) {
   return renderToStaticMarkup(
     createElement(ConversationList, {
-      conversations: conversaciones,
+      // 113 — La lista llega ya filtrada y ordenada del servidor.
+      lista: {
+        chats: conversaciones.map((c) => ({ ...c, orden: c.lastMessageAt ?? "" })),
+        hayMas: false,
+        etapas: [],
+        aplicados: FILTROS_VACIOS,
+        atenuada: false,
+        cargandoMas: false,
+        errorMas: false,
+        errorInicial: false,
+        seleccionada: null,
+        recordar: () => {},
+        setFiltros: () => {},
+        cargarMas: async () => null,
+        refrescarLista: async () => {},
+        reconciliar: async () => true,
+        quitar: () => {},
+        marcar: () => {},
+      },
       channels: ["whatsapp"],
       selectedId: null,
       onSelect: () => {},
@@ -102,7 +121,6 @@ describe("Bandeja manual — lista", () => {
     expect(html).not.toContain("Atención humana");
     expect(html).toContain("Espera ·");
     expect(html).toContain("data-espera=");
-    expect(html).toMatch(/data-pestana-count="esperando"[^>]*>1</);
   });
 
   it("con módulo activado, el traspaso conserva su etiqueta", () => {

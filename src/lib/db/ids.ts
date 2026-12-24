@@ -63,6 +63,9 @@ const prefixes = {
   // 094 — códigos de descuento y sus canjes
   promoCode: "prom",
   promoRedemption: "pcan",
+  promoAward: "paw",
+  orderCostAuthorization: "oca",
+  priceCostAuthorization: "pca",
   // 081 — categorías del catálogo
   inventoryCategory: "icat",
   inventoryFamily: "ifam",

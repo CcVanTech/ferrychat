@@ -251,6 +251,9 @@ export type ParametrosConversaciones =
       deAnuncios?: boolean;
       filter?: "esperando" | "no_leidas";
       since?: Date;
+      contacto?: string;
+      /** Ids que se quieren de vuelta aunque no caigan en la página. */
+      incluir?: string[];
     };
 
 export function leerParametrosConversaciones(
@@ -262,7 +265,7 @@ export function leerParametrosConversaciones(
     return error("filtro_desconocido", "Los filtros válidos son «esperando» y «no_leidas».");
   }
 
-  const nuevos = ["limit", "cursor", "q", "stage", "channel", "porVencer", "deAnuncios"] as const;
+  const nuevos = ["limit", "cursor", "q", "stage", "channel", "porVencer", "deAnuncios", "contacto", "incluir"] as const;
   const usaNuevos =
     nuevos.some((nombre) => p.get(nombre) !== null) || filterRaw === "no_leidas";
   if (!usaNuevos) {
@@ -315,6 +318,15 @@ export function leerParametrosConversaciones(
   const deAnuncios = leerBooleano(p.get("deAnuncios"), "deAnuncios");
   if (!deAnuncios.ok) return deAnuncios;
 
+  const contactoRaw = p.get("contacto");
+  if (contactoRaw !== null && !ID_CURSOR_RE.test(contactoRaw)) {
+    return error("parametros_invalidos", "El contacto no es válido.");
+  }
+  const incluir = [...new Set((p.get("incluir") ?? "").split(",").filter(Boolean))];
+  if (incluir.length > CONVERSACIONES_LIMITE_MAX || !incluir.every((id) => ID_CURSOR_RE.test(id))) {
+    return error("parametros_invalidos", "La lista «incluir» no es válida.");
+  }
+
   const since = leerSince(p.get("since"));
   const filter =
     filterRaw === "esperando" || filterRaw === "no_leidas" ? filterRaw : undefined;
@@ -339,6 +351,8 @@ export function leerParametrosConversaciones(
       ...(deAnuncios.valor !== undefined ? { deAnuncios: deAnuncios.valor } : {}),
       ...(filter ? { filter } : {}),
       ...(since ? { since } : {}),
+      ...(contactoRaw ? { contacto: contactoRaw } : {}),
+      ...(incluir.length ? { incluir } : {}),
     },
   };
 }

@@ -5,7 +5,7 @@ import { clasificarRuta, paginaPermitida, SESION, V1 } from "@/lib/permisos/supe
 import { permiteRutaSesion, permiteRutaV1 } from "@/server/permisos/guardas";
 import { envioMinimo, permiteCambiarArticulo } from "@/server/permisos/datos";
 import type { Efectivos } from "@/server/permisos/efectivos";
-import type { Permiso } from "@/lib/permisos/catalogo";
+import { PERMISOS, type Permiso } from "@/lib/permisos/catalogo";
 import { PERMISO_EVENTO } from "@/server/events/sesion";
 
 function actor(...permitidos: Permiso[]) {
@@ -67,6 +67,14 @@ describe("098 — matriz y DTO", () => {
     expect(permiteCambiarArticulo(actor("inventario.catalogo"), { priceMinor: 20 })).toBe(false);
     expect(clasificarRuta(SESION, "/api/orders/shipments", "GET")).toBe("envios.operar");
     expect(clasificarRuta(SESION, "/api/orders/%73hipments", "GET")).toBeUndefined();
+  });
+
+  it("rechaza rutas con alias codificados incluso con todos los permisos", () => {
+    const todo = actor(...PERMISOS);
+    for (const ruta of ["/api/orders/mal%20id", "/api/orders/%70ending-balances", "/api/%61gent/profile"]) {
+      expect(permiteRutaSesion(todo, ruta, "GET"), ruta).toBe(false);
+      expect(permiteRutaSesion(todo, ruta, "PATCH"), ruta).toBe(false);
+    }
   });
 
   it("proyecta envíos sin cobro, id de contacto ni campos añadidos al DTO original", () => {

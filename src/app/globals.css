@@ -638,14 +638,26 @@
 /* 092 — Rejilla de tarjetas de Envíos (ver abajo) y su tabla. */
 .envios-lista { container: envios-lista / inline-size; }
 /*
- * Tarjetas de Envíos: TODAS miden lo mismo (también la última fila incompleta) porque cada día usa la misma
- * plantilla de columnas: tantas columnas de 320 px como quepan, repartiendo el sobrante (`1fr`).
+ * Tarjetas de Envíos: tantas columnas de 300 px como quepan y el sobrante se reparte (`1fr`), así todas
+ * miden lo mismo y llenan el contenedor también con 1–2 tarjetas. El contenido reserva las mismas zonas
+ * (nombre, chips, dirección y saldo) en todas, de modo que el alto es el mismo entre filas y días.
  */
 .envios-grupo {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   align-items: stretch;
-  gap: 10px;
+  gap: 12px;
+}
+/*
+ * Zona de chips de la tarjeta de Envío: una línea si la tarjeta alcanza para los tres chips más largos
+ * («Confirmado», «Por cobrar», «Por enviar»: 263.98 px + 24 px de relleno = 287.98 px de contenido);
+ * por debajo, dos líneas reservadas en TODAS. La container query va en cada tarjeta porque todas miden lo
+ * mismo: todas las visibles comparten la misma regla y ninguna se corta (los chips envuelven).
+ */
+.tarjeta-envio { container: envio-tarjeta / inline-size; }
+.envios-chips { align-content: flex-start; min-height: 22px; }
+@container envio-tarjeta (max-width: 287.5px) {
+  .envios-chips { min-height: 47px; }
 }
 /*
  * Envíos (tanda 1): UNA sola medida decide la forma de la pestaña, el ÁREA DE CONTENIDO de `.envios-raiz`
