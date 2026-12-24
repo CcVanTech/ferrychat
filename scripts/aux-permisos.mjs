@@ -11,7 +11,8 @@ export async function asignarPerfilSiAplica(pedir, correo, clave = "vendedor") {
   if (estado.status !== 200) throw new Error(`No se pudo leer el estado de permisos: ${estado.status}`);
   if (!estado.json?.politicaActiva) return false;
   const equipo = await pedir("GET", "/api/settings/team");
-  const miembro = equipo.json?.members?.find((m) => m.email === correo);
+  // Better Auth guarda el correo en minúsculas; el RUN de los guiones va en mayúsculas.
+  const miembro = equipo.json?.members?.find((m) => String(m.email ?? "").toLowerCase() === correo.toLowerCase());
   if (!miembro) throw new Error("No se encontró a la persona recién dada de alta");
   const r = await pedir("PUT", `/api/settings/team/permisos/miembros/${miembro.id}`, {
     destino: { tipo: "sistema", clave },

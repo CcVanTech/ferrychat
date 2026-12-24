@@ -10,7 +10,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import postgres from "postgres";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
-import { aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas } from "./aux-pedidos-cajones.mjs";
+import { aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, esperarSinCarga, estadoDeCasillas } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
 
@@ -415,6 +415,7 @@ try {
   const cajaListaSinBuscar = await panel.getByRole("list").first().boundingBox();
   const cajaPrimeraSinBuscar = await panel.locator("li[data-envio]").first().boundingBox();
   await buscadorEnvios.fill(run);
+  await esperarSinCarga(panel);
   // «Limpiar filtros» aparece cuando el debounce aplica la búsqueda: esperarlo evita medir antes de tiempo.
   await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).waitFor();
   await panel.getByRole("status")
@@ -660,6 +661,7 @@ try {
   const totalConSinTel = (await api("GET", "/api/orders/shipments", undefined, 200)).orders.length;
   const propiosConSinTel = (await api("GET", `/api/orders/shipments?q=${encodeURIComponent(run)}`, undefined, 200)).orders.length;
   await panel.getByRole("searchbox", { name: "Buscar por folio, cliente o dirección" }).fill(run);
+  await esperarSinCarga(panel);
   await panel.getByRole("status")
     .filter({ hasText: new RegExp(`^\\s*${propiosConSinTel} de ${totalConSinTel}\\s*$`) }).first().waitFor();
   await fila(sinTel).waitFor();
@@ -744,34 +746,43 @@ try {
   assert.ok(M > 0 && M <= 24, `los envíos de la corrida caben en una página (${M} de ${TOTAL})`);
   assert.equal((await cuenta()).trim(), `${M} de ${TOTAL}`, "N de M con la búsqueda de la corrida");
   await buscadorEnvios.fill(folio(a1));
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*1 de ${TOTAL}\\s*$`) }).first().waitFor();
   assert.equal(await fila(a1).count(), 1);
   assert.equal(await fila(b1).count(), 0, "buscar por folio oculta lo demás");
   await buscadorEnvios.fill(`ana envios ${run}`);
+  await esperarSinCarga(panel);
   const deAna = enviosTodos.filter((o) => o.contactName === `Ana Envíos ${run}`).length;
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAna} de ${TOTAL}\\s*$`) }).first().waitFor();
   await buscadorEnvios.fill(`Km 2 ${run}`);
+  await esperarSinCarga(panel);
   await fila(corta).waitFor();
   assert.equal(await fila(a1).count(), 0, "buscar por dirección oculta lo que no coincide");
   await buscadorEnvios.fill("");
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
   await buscadorEnvios.fill(run);
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
   const conSaldoN = enviosApi.filter((o) => o.cobro.saldoMinor > 0).length;
   const chipSaldo = panel.getByRole("button", { name: "Con saldo", exact: true });
   await chipSaldo.click();
+  await esperarSinCarga(panel);
   assert.equal(await chipSaldo.getAttribute("aria-pressed"), "true");
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${conSaldoN} de ${TOTAL}\\s*$`) }).first().waitFor();
   assert.equal(await panel.locator("li[data-envio]").count(), conSaldoN, "«Con saldo» deja solo los envíos con saldo");
   await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
   assert.equal(await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).count(), 0, "sin filtros no hay «Limpiar»");
   // Con texto de búsqueda y «Con saldo» activos, elegir una tarjeta cambia el buscador por la barra de lote (que lo sustituye
   // en su sitio): la selección sigue, el buscador deja de estar disponible (ni se ve ni recibe Tab) y, al cancelar, vuelve con su
   // texto, el filtro «Con saldo» y el foco.
   await buscadorEnvios.fill(`Ana Envíos ${run}`);
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAna} de ${TOTAL}\\s*$`) }).first().waitFor();
   await chipSaldo.click();
+  await esperarSinCarga(panel);
   const deAnaConSaldo = enviosApi.filter((o) => o.contactName === `Ana Envíos ${run}` && o.cobro.saldoMinor > 0).length;
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAnaConSaldo} de ${TOTAL}\\s*$`) }).first().waitFor();
   await elegir(page, a1);
@@ -805,13 +816,17 @@ try {
   assert.equal(await buscadorEnvios.inputValue(), `Ana Envíos ${run}`, "Escape: el buscador conserva su texto");
   assert.equal(await buscadorEnvios.evaluate((el) => el === document.activeElement), true, "Escape en la barra: el foco vuelve al buscador");
   await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
   await buscadorEnvios.fill("zzz-sin-coincidencias");
+  await esperarSinCarga(panel);
   await panel.getByText("Ningún envío coincide").waitFor();
   await buscadorEnvios.fill("");
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
   // De vuelta al alcance de esta corrida para los recorridos siguientes.
   await buscadorEnvios.fill(run);
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
   // El buscador crece sin tope en la fila ancha y llena el ancho en la estrecha.
   const medidaBuscador = () => panel.locator(".barra-pedidos").evaluate((barra) => {
@@ -929,6 +944,7 @@ try {
   assert.equal(await btnTabla.getAttribute("aria-checked"), "true", "la vista Tabla se recuerda tras recargar");
   // La recarga empieza sin búsqueda: se vuelve al alcance de esta corrida.
   await buscadorEnvios.fill(run);
+  await esperarSinCarga(panel);
   await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
   // ── Umbral de 760 px del ÁREA DE CONTENIDO (`.envios-raiz`): conmutador, tabla y tarjetas se deciden con la misma medida ──
   // Con la preferencia «tabla» guardada: ≥ 760 px se ve la tabla; por debajo, solo tarjetas, sin conmutador (ni en el árbol
@@ -1251,6 +1267,7 @@ try {
   const panel2 = page.getByRole("tabpanel", { name: "Envíos" });
   await panel2.getByRole("list").first().waitFor();
   await panel2.getByRole("searchbox", { name: "Buscar por folio, cliente o dirección" }).fill(run);
+  await esperarSinCarga(panel2);
   await panel2.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
   await panel2.getByRole("listitem").filter({ hasText: folio(a1) }).waitFor();
   const total = (await api("GET", `/api/orders/shipments?q=${encodeURIComponent(run)}`, undefined, 200)).orders.length;
@@ -1443,26 +1460,31 @@ try {
   await tabPedidos.getByRole("searchbox").or(tabPedidos.getByPlaceholder("Buscar por ID o cliente")).first().waitFor();
   const buscar = tabPedidos.getByPlaceholder("Buscar por ID o cliente");
   await buscar.fill(`Ana Envíos ${run}`);
+  await esperarSinCarga(tabPedidos);
   await tabPedidos.getByText(folio(a1)).first().waitFor();
   assert.equal(await tabPedidos.getByText(folio(b1)).count(), 0, "el buscador filtra por cliente");
   assert.ok((await tabPedidos.getByText(folio(a2)).count()) >= 1, "varios pedidos por cliente");
   await buscar.fill("");
+  await esperarSinCarga(tabPedidos);
   await tabPedidos.getByText(folio(retiro)).first().waitFor();
   await tabPedidos.getByRole("combobox", { name: "Filtrar por estado" }).selectOption("borrador").catch(async () => {
     await tabPedidos.getByLabel("Filtrar por estado").selectOption("borrador");
   });
   await tabPedidos.getByText(folio(borrador)).first().waitFor();
   // 112 — Cambiar el filtro conserva las filas anteriores atenuadas (`aria-busy`) hasta que llega la respuesta.
-  await page.locator('[aria-busy="true"]').waitFor({ state: "detached", timeout: 10000 });
+  await esperarSinCarga(tabPedidos);
   assert.equal(await tabPedidos.getByText(folio(a1)).count(), 0, "el filtro por estado funciona");
   await tabPedidos.getByLabel("Filtrar por estado").selectOption({ index: 0 });
+  await esperarSinCarga(tabPedidos);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/orders?conSaldo=true")),
     tabPedidos.getByRole("button", { name: "Con saldo", exact: true }).click(),
   ]);
+  await esperarSinCarga(tabPedidos);
   await tabPedidos.getByText(folio(a1)).first().waitFor();
   assert.equal(await tabPedidos.getByText(folio(borrador)).count(), 0, "«Con saldo» excluye borradores");
   await tabPedidos.getByRole("button", { name: "Con saldo", exact: true }).click();
+  await esperarSinCarga(tabPedidos);
   const vistas = tabPedidos.getByRole("radiogroup", { name: "Vista del listado" });
   assert.ok((await vistas.getByRole("radio").count()) >= 2, "la vista del listado es conmutable");
   await vistas.getByRole("radio").nth(1).click();

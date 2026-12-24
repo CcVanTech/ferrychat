@@ -12,7 +12,7 @@
  * llega a WhatsApp real (el wa-mock intercepta la Graph API).
  */
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
-import { abrirCatalogo, cerrarAvisoEsperando } from "./aux-pedidos-cajones.mjs";
+import { abrirCatalogo, cerrarAvisoEsperando, esperarSinCarga } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 
 const BASE = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
@@ -409,7 +409,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
     await page.getByRole("status")
       .filter({ hasText: new RegExp(`^\\s*${visibles} de ${total}\\s*$`) })
       .waitFor({ timeout: 10000 });
-    await page.locator('[aria-busy="true"]').waitFor({ state: "detached", timeout: 10000 });
+    await esperarSinCarga(page);
   };
 
   await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
@@ -504,6 +504,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
   const limpiar = page.getByRole("button", { name: "Limpiar filtros", exact: true }).last();
   ok("UI: el estado vacío ofrece «Limpiar filtros»", (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) >= 1);
   await limpiar.click();
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*${todos.length} de ${todos.length}\\s*$`) }).waitFor({ timeout: 10000 });
   ok("UI: «Limpiar filtros» limpia la búsqueda, el estado y el tipo de entrega",
     (await buscador.inputValue()) === "" && (await selEstado.inputValue()) === "todos" && (await selEntrega.inputValue()) === "todos");

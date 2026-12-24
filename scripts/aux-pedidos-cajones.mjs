@@ -32,6 +32,25 @@ const agregar = (cajon) => boton(cajon, /^(?:Agregar(?: artículos)?|Buscar en c
  * tapar el pie del cajón («Crear borrador»). Si está, se cierra antes de pulsar;
  * no se cambia la app para esto.
  */
+/**
+ * 112 — Al cambiar búsqueda o filtro las filas anteriores siguen visibles atenuadas
+ * (`aria-busy` + `inert`) hasta que llega la respuesta; `elementFromPoint` y los
+ * clics no ven las filas viejas. Espera a que el ámbito (el panel o la página)
+ * quede sin ninguna región `aria-busy`: primero a que el aviso se encienda (el
+ * debounce de búsqueda lo enciende ~150 ms después de teclear) y luego a que se
+ * apague. Sin tiempos fijos; solo topes de espera.
+ */
+export async function esperarSinCarga(ambito, { aparecer = 2000, total = 30000 } = {}) {
+  const ocupado = ambito.locator('[aria-busy="true"]');
+  await ocupado.first().waitFor({ state: "attached", timeout: aparecer }).catch(() => {});
+  let limite = Date.now() + total;
+  while ((await ambito.locator('[aria-busy="true"]').count()) > 0) {
+    if (Date.now() > limite) throw new Error("La lista sigue ocupada (aria-busy)");
+    await ambito.locator('[aria-busy="true"]').first().waitFor({ state: "detached", timeout: Math.max(1, limite - Date.now()) });
+    limite = Date.now() + total;
+  }
+}
+
 export async function cerrarAvisoEsperando(page) {
   const aviso = page.getByRole("alertdialog");
   if (await aviso.isVisible().catch(() => false)) {

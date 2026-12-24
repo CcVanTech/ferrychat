@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
+import { esperarSinCarga } from "./aux-pedidos-cajones.mjs";
 
 const base = new URL(process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3104");
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(base.hostname), "Usa una instancia local de pruebas.");
@@ -56,6 +57,7 @@ try {
   const fila = page.locator(`li[data-clave="${item.id}"], button[data-detalle-id="${item.id}"]:not([data-puntos])`);
   const buscar = page.getByPlaceholder("Buscar por SKU o producto");
   await buscar.fill(sku);
+  await esperarSinCarga(page);
   await fila.waitFor();
 
   await page.getByRole("radio", { name: "Tabla", exact: true }).click();
@@ -81,6 +83,7 @@ try {
 
   const agotados = page.getByRole("button", { name: /^Agotados · / });
   await agotados.click();
+  await esperarSinCarga(page);
   await fila.waitFor();
   await fila.click();
   const ficha = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "Resumen" }) });
@@ -129,8 +132,10 @@ try {
 
   const filtroFecha = page.getByRole("complementary", { name: "Filtros" }).getByLabel("Fecha de reposición");
   await filtroFecha.fill("2028-03-01");
+  await esperarSinCarga(page);
   await fila.waitFor({ state: "hidden" });
   await filtroFecha.fill("2028-02-29");
+  await esperarSinCarga(page);
   await fila.waitFor();
   console.log("✓ Planificar guarda la fecha sin mover stock; el filtro compara el día exacto");
 
@@ -148,7 +153,9 @@ try {
   await dialogo.getByRole("button", { name: "Registrar llegada" }).click();
   await page.getByText("Llegada registrada. Se actualizó la existencia.").waitFor();
   await filtroFecha.fill("");
+  await esperarSinCarga(page);
   await page.getByRole("button", { name: /^Bajo stock · / }).click();
+  await esperarSinCarga(page);
   await fila.getByText("Reposición: 2 mar, 2028").waitFor();
   const actualizado = await cargar();
   assert.equal(actualizado.stock, 2);

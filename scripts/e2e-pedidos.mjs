@@ -39,7 +39,7 @@
 import { createHmac } from "node:crypto";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import {
-  abrirCatalogo, aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, estadoDeCasillas, recorridoCajones,
+  abrirCatalogo, aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, esperarSinCarga, estadoDeCasillas, recorridoCajones,
 } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
@@ -469,19 +469,23 @@ async function recorridoMovimientos(page) {
   ok("UI: ir a la página 2 actualiza el pie", true);
   ok("UI: la página 2 marca aria-current", (await nav.getByRole("button", { name: "Página 2", exact: true }).getAttribute("aria-current")) === "page");
   await page.getByLabel("Filtrar por tipo de movimiento").selectOption("ajuste");
+  await esperarSinCarga(page);
   const apiAjustes = (await api("/api/inventory/movements?pagina=1&tipo=ajuste")).json;
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiAjustes.total} movimientos · Página 1 de ${apiAjustes.paginas}`) }).waitFor({ timeout: 10000 });
   ok("UI: cambiar el filtro vuelve a la página 1 con el total filtrado", true);
 
   // Búsqueda por SKU del primer movimiento de la API (misma barra que Pedidos).
   await page.getByLabel("Filtrar por tipo de movimiento").selectOption("");
+  await esperarSinCarga(page);
   const buscador = page.getByRole("searchbox");
   const sku = apiTotal.items?.[0]?.itemSku;
   const apiBusqueda = (await api(`/api/inventory/movements?pagina=1&q=${encodeURIComponent(sku)}`)).json;
   await buscador.fill(sku);
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiBusqueda.total} movimientos · Página 1 de ${apiBusqueda.paginas}`) }).waitFor({ timeout: 10000 });
   ok("UI: la búsqueda de movimientos por SKU filtra y vuelve a la página 1", true, `${apiBusqueda.total} movimientos`);
   await buscador.press("Escape");
+  await esperarSinCarga(page);
   await pie.filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
   const textoPieEsc = ((await pie.textContent()) ?? "").trim();
   ok("UI: Esc limpia la búsqueda y vuelve a la página 1 sin filtros",
@@ -491,9 +495,11 @@ async function recorridoMovimientos(page) {
   // Filtro de fecha (días locales): «Hoy» no rompe el pie.
   ok("UI: Movimientos ofrece el filtro por fecha", (await page.getByLabel("Filtrar por fecha").count()) === 1);
   await page.getByLabel("Filtrar por fecha").selectOption("hoy");
+  await esperarSinCarga(page);
   await pie.waitFor({ timeout: 10000 });
   ok("UI: cambiar la fecha deja el pie «N movimientos · Página 1 de Y»", /movimientos? · Página 1 de \d+/.test(((await pie.textContent()) ?? "").trim()));
   await page.getByLabel("Filtrar por fecha").selectOption("todas");
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
 
   // «Personalizado» abre su popover; ningún campo admite fechas futuras.
@@ -593,12 +599,15 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.keyboard.press("/");
   ok("UI: «/» enfoca la búsqueda", await buscador.evaluate((el) => el === document.activeElement));
   await buscador.fill(orderId);
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*1 de ${total}\\s*$`) }).waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por ID deja un resultado", (await page.locator("[data-detalle-id]").count()) === 1);
   await buscador.fill("zzz-no-existe");
+  await esperarSinCarga(page);
   await page.getByText("Sin resultados").waitFor({ timeout: 5000 });
   ok("UI: sin coincidencias, estado vacío con acción", (await page.getByRole("button", { name: "Limpiar búsqueda" }).count()) > 0);
   await buscador.press("Escape");
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*${total} de ${total}\\s*$`) }).waitFor({ timeout: 5000 });
   ok("UI: Esc limpia la búsqueda", (await buscador.inputValue()) === "");
 
@@ -615,6 +624,7 @@ async function recorridoListadoPedidos(page, orderId) {
     }),
     page.getByLabel("Filtrar por estado").selectOption("confirmado"),
   ]);
+  await esperarSinCarga(page);
   const cuerpoEstado = await respuestaEstado.json().catch(() => null);
   if (Number.isInteger(cuerpoEstado?.total) && Number.isInteger(cuerpoEstado?.totalGeneral)) {
     await page.getByRole("status")
@@ -626,6 +636,7 @@ async function recorridoListadoPedidos(page, orderId) {
   const confirmados = Number(((await contador.textContent()) ?? "").match(/^\s*(\d+)/)?.[1] ?? "-1");
   ok("UI: el filtro por estado reduce el contador", confirmados >= 1 && confirmados <= total, await contador.textContent());
   await page.getByLabel("Filtrar por estado").selectOption("todos");
+  await esperarSinCarga(page);
 
   // Conmutador Lista | Tabla con persistencia.
   const botonTabla = page.getByRole("radio", { name: "Tabla", exact: true });
@@ -693,6 +704,7 @@ async function recorridoBarraYFilaPedidos(page) {
         const panel = page.getByRole("dialog", { name: "Filtros" });
         await panel.waitFor();
         await panel.getByLabel("Filtrar por estado").selectOption("confirmado");
+  await esperarSinCarga(page);
         await page.keyboard.press("Escape");
         ok("UI: Escape cierra los filtros y devuelve el foco al botón", await filtros.evaluate((el) => el === document.activeElement));
         ok("UI: con un filtro activo, «Filtros, 1 activos» con insignia «1» y aparece «Limpiar»",
@@ -700,6 +712,7 @@ async function recorridoBarraYFilaPedidos(page) {
           && (await filtros.locator("[data-forma]").textContent()) === "1"
           && (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) === 1);
         await page.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await esperarSinCarga(page);
         ok("UI: «Limpiar» deja los filtros en cero (sin insignia)",
           (await filtros.getAttribute("aria-label")) === "Filtros" && (await filtros.locator("[data-forma]").count()) === 0);
       }
@@ -1001,6 +1014,7 @@ async function recorridoBarraInventario(page) {
     }
   }
   await barra.getByRole("button", { name: "Limpiar filtros" }).click();
+  await esperarSinCarga(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(400);
   await page.getByRole("radio", { name: "Tabla", exact: true }).click();
@@ -1022,17 +1036,21 @@ async function recorridoListadoInventario(page, nombre) {
   const unArticulo = page.getByRole("status").filter({ hasText: /^1 de \d+ artículos?$/ });
   await filas.first().waitFor({ timeout: 20000 });
   await buscador.fill(UI_SKU.toLowerCase());
+  await esperarSinCarga(page);
   await unArticulo.waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por SKU encuentra el artículo", (await filas.count()) === 1, String(await filas.count()));
   await buscador.fill("");
+  await esperarSinCarga(page);
   await filas.nth(2).waitFor({ timeout: 10000 });
   const nombreNormalizado = nombre.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   await buscador.fill(nombreNormalizado);
+  await esperarSinCarga(page);
   await unArticulo.waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por nombre (sin acentos ni mayúsculas) también", (await filas.count()) === 1);
 
   // Tercera vista: Tarjetas (solo Inventario).
   await buscador.fill("");
+  await esperarSinCarga(page);
   await filas.nth(2).waitFor({ timeout: 10000 });
   const botonTarjetas = page.getByRole("radio", { name: "Tarjetas", exact: true });
   ok("UI: Inventario ofrece la vista Tarjetas", (await botonTarjetas.count()) === 1);
