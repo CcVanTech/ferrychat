@@ -12,3 +12,8 @@
 export function canConfigure(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
+
+/** 117 — Autorizar una venta con descuento por debajo del costo conocido. */
+export function puedeAutorizarCosto(role: string | null | undefined): boolean {
+  return role === "owner" || role === "admin";
+}

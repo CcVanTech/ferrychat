@@ -484,6 +484,22 @@ export type PromoLineaDto = {
   taxMinor: number;
 };
 
+export type PromoGanadorLineaDto = {
+  lineId: string;
+  promoId: string;
+  code: string;
+  origin: "codigo" | "automatica";
+  discountMinor: number;
+};
+
+export type PromoDescarteDto = {
+  promoId: string;
+  code: string;
+  origin: "codigo" | "automatica";
+  motivo: string;
+  mensaje: string;
+};
+
 export type PromoPreviewDto =
   | {
       status: "valida";
@@ -498,6 +514,10 @@ export type PromoPreviewDto =
       taxMinor: number;
       totalMinor: number;
       previewToken: string;
+      /** 117 — avisos y detalle por línea (sin costos ni márgenes). */
+      requiereAutorizacion?: boolean;
+      ganadoresPorLinea?: PromoGanadorLineaDto[];
+      descartes?: PromoDescarteDto[];
     }
   | { status: "invalida"; code: string; motivo: MotivoRechazoPromo; mensaje: string };
 

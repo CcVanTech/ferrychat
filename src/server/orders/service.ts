@@ -24,9 +24,11 @@ import { cotejarVentaFiscal } from "@/lib/venta-fiscal";
 import { bloquearConfiguracionFiscal, contextoFiscalDelNegocio, tokenRevisionFiscal } from "./fiscal";
 import {
   familiasDeLaOrganizacion, liberarCanjeActivo, previewDtoDeCotizacion, previewInvalida,
-  registrarCanje, tokenDeCotizacion,
+  registrarCanje, requiereAutorizacionLegacy,
   evaluarPoliticaDelPedido, previewDtoDePolitica, registrarGanadoresPolitica, usaPolitica117,
 } from "@/server/orders/promo";
+import { puedeAutorizarCosto } from "@/lib/auth/roles";
+import { registrarAuditoria } from "@/server/permisos/auditoria";
 import type { PromoPreviewDto as PromoPreview } from "@/lib/promos";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
@@ -49,6 +51,7 @@ export type OrderResult =
       /** Vista previa vigente para explicar o revisar antes de reintentar. */
       promo: PromoPreview;
     }
+  | { ok: false; reason: "motivo_autorizacion_requerido"; message: string }
   | {
       ok: false;
       reason: "fiscal_incoherente" | "fiscal_requiere_revision";
@@ -90,6 +93,9 @@ export async function confirmOrder(input: {
   /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
   promoToken?: string;
   fiscalToken?: string;
+  /** 117 — rol de la sesión y motivo corto para autorizar venta bajo costo. */
+  actorRole?: string | null;
+  motivoAutorizacion?: string;
 }): Promise<OrderResult> {
   try {
     return await getDb().transaction(async (tx) => {
@@ -137,7 +143,7 @@ export async function confirmOrder(input: {
       schema.orderStatusEvent.organizationId, input.organizationId,
       and(eq(schema.orderStatusEvent.orderId, order.id), eq(schema.orderStatusEvent.toStatus, "confirmado"))
     ));
-    const lineasCotizacion: LineaParaPromo[] = [];
+    const lineasCotizacion: Array<LineaParaPromo & { costMinor: number | null }> = [];
     const itemsPorLinea = new Map<string, { item: typeof schema.inventoryItem.$inferSelect; line: typeof schema.customerOrderLine.$inferSelect }>();
     const snapshots: Array<{
       id: string; itemId: string; qty: number; sku: string; name: string; unit: string;
@@ -173,6 +179,7 @@ export async function confirmOrder(input: {
       lineasCotizacion.push({
         lineId: line.id, inventoryItemId: item.id, quantity: line.quantity,
         unitPriceMinor: item.priceMinor, taxRateBps: item.taxRateBps, familyId: item.familyId,
+        costMinor: item.costMinor ?? null,
       });
       await tx.insert(schema.inventoryMovement).values({
         id: newId("inventoryMovement"), organizationId: input.organizationId,
@@ -189,6 +196,23 @@ export async function confirmOrder(input: {
     let total = 0;
     let cotizacionConfirmada: Extract<ReturnType<typeof cotizarPromo>, { ok: true }> | null = null;
     let previewPoliticaConfirmada: PromoPreview | null = null;
+    let motivoAutorizado: string | null = null;
+    const exigirAutorizacion = () => {
+      if (!puedeAutorizarCosto(input.actorRole)) {
+        throw new OrderAbort({
+          ok: false, reason: "promo_requiere_autorizacion",
+          promo: previewPoliticaConfirmada ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
+        });
+      }
+      const motivo = (input.motivoAutorizacion ?? "").trim();
+      if (motivo.length < 3 || motivo.length > 200) {
+        throw new OrderAbort({
+          ok: false, reason: "motivo_autorizacion_requerido",
+          message: "Escribe un motivo breve (3 a 200 caracteres) para autorizar la venta con descuento bajo costo.",
+        });
+      }
+      motivoAutorizado = motivo;
+    };
     const sumarSinPromo = () => {
       for (const l of lineasCotizacion) {
         const { item, line } = itemsPorLinea.get(l.lineId)!;
@@ -212,12 +236,6 @@ export async function confirmOrder(input: {
       const preview = previewDtoDePolitica(politicaCtx, order);
       const tieneGanadores = res.estado === "aplicada" && res.ahorroTotalMinor > 0;
       if (tieneGanadores) {
-        if (res.senalCosto.requiereAutorizacion) {
-          throw new OrderAbort({
-            ok: false, reason: "promo_requiere_autorizacion",
-            promo: preview ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
-          });
-        }
         const tokenEsperado = preview?.status === "valida" ? preview.previewToken : null;
         if (!input.promoToken || !tokenEsperado || input.promoToken !== tokenEsperado) {
           throw new OrderAbort({
@@ -226,6 +244,7 @@ export async function confirmOrder(input: {
           });
         }
         previewPoliticaConfirmada = preview;
+        if (res.senalCosto.requiereAutorizacion) exigirAutorizacion();
         discount = res.ahorroTotalMinor;
         for (const l of res.lineas) {
           const { item, line } = itemsPorLinea.get(l.lineId)!;
@@ -258,16 +277,21 @@ export async function confirmOrder(input: {
       const cotizacion = cotizarPromo({
         promo, lineas: lineasCotizacion, currency: order.currency, ahora, familias,
       });
+      const previewCot = previewDtoDeCotizacion(cotizacion, codigoAplicado!, lineasCotizacion);
       if (!cotizacion.ok) {
         throw new OrderAbort({
-          ok: false, reason: "promo_invalida", promo: previewDtoDeCotizacion(cotizacion, codigoAplicado!),
+          ok: false, reason: "promo_invalida", promo: previewCot,
         });
       }
-      const tokenEsperado = tokenDeCotizacion(cotizacion);
-      if (!input.promoToken || input.promoToken !== tokenEsperado) {
+      if (previewCot.status !== "valida" || !input.promoToken || input.promoToken !== previewCot.previewToken) {
         throw new OrderAbort({
-          ok: false, reason: "promo_requiere_revision", promo: previewDtoDeCotizacion(cotizacion, codigoAplicado!),
+          ok: false, reason: "promo_requiere_revision", promo: previewCot,
         });
+      }
+      if (requiereAutorizacionLegacy(cotizacion, lineasCotizacion)) {
+        previewPoliticaConfirmada = previewCot;
+        exigirAutorizacion();
+        previewPoliticaConfirmada = null;
       }
       cotizacionConfirmada = cotizacion;
       subtotal = cotizacion.subtotalMinor;
@@ -295,7 +319,7 @@ export async function confirmOrder(input: {
           lineas: lineasFiscales, currency: order.currency, ahora,
           ...await contextoFiscalDelNegocio(tx, input.organizationId),
           promo: cotizacionConfirmada
-            ? previewDtoDeCotizacion(cotizacionConfirmada, cotizacionConfirmada.code)
+            ? previewDtoDeCotizacion(cotizacionConfirmada, cotizacionConfirmada.code, lineasCotizacion)
             : previewPoliticaConfirmada,
         })
       : null;
@@ -348,6 +372,24 @@ export async function confirmOrder(input: {
       await registrarGanadoresPolitica({
         tx, organizationId: input.organizationId, orderId: order.id, actorUserId: input.actorUserId,
         cycle: ciclo, currency: order.currency, ctx: politicaCtx,
+      });
+    }
+    if (motivoAutorizado) {
+      await tx.insert(schema.orderCostAuthorization).values({
+        id: newId("orderCostAuthorization"),
+        organizationId: input.organizationId,
+        orderId: order.id,
+        actorUserId: input.actorUserId,
+        reason: motivoAutorizado,
+        createdAt: sql`clock_timestamp()`,
+      });
+      await registrarAuditoria(tx, {
+        organizationId: input.organizationId,
+        actor: { tipo: "sesion", id: input.actorUserId },
+        accion: "pedido.autorizacion_costo",
+        resultado: "permitido",
+        objetivoTipo: "pedido",
+        objetivoId: order.id,
       });
     }
     return { ok: true, orderId: order.id, changed: true };

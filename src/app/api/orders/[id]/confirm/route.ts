@@ -12,6 +12,8 @@ const confirmarSchema = z.strictObject({
   /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
   promoToken: z.string().min(1).max(200).optional(),
   fiscalToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+  /** 117 — motivo corto obligatorio si la venta con descuento queda bajo costo. */
+  motivoAutorizacion: z.string().trim().min(1).max(200).optional(),
 });
 
 export const POST = withAuth(async (session, request: Request, context: Context) => {
@@ -36,11 +38,15 @@ export const POST = withAuth(async (session, request: Request, context: Context)
   const { id } = await context.params;
   const result = await confirmOrder({
     organizationId: session.organizationId, orderId: id, actorUserId: session.userId,
+    actorRole: session.role, motivoAutorizacion: datos.motivoAutorizacion,
     promoToken: datos.promoToken, fiscalToken: datos.fiscalToken,
   });
   if (!result.ok) {
     if (result.reason === "fiscal_incoherente" || result.reason === "fiscal_requiere_revision") {
       return apiError(409, result.reason, result.message, result.codigo ? { motivo: result.codigo } : undefined);
+    }
+    if (result.reason === "motivo_autorizacion_requerido") {
+      return apiError(422, result.reason, result.message);
     }
     if (result.reason === "promo_invalida" || result.reason === "promo_requiere_revision" || result.reason === "promo_requiere_autorizacion") {
       return apiError(
@@ -48,7 +54,7 @@ export const POST = withAuth(async (session, request: Request, context: Context)
         result.reason === "promo_requiere_revision"
           ? "El descuento cambió o falta revisar la vista previa. Revísala y confirma de nuevo."
           : result.reason === "promo_requiere_autorizacion"
-            ? "La venta quedaría por debajo del costo conocido y requiere autorización del propietario o administrador."
+            ? "Este pedido necesita que el propietario o un administrador lo confirme."
             : "El código ya no es válido para este pedido. Corrígelo o quítalo antes de confirmar.",
         {
           promo: result.promo,

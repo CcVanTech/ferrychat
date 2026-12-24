@@ -28,6 +28,8 @@ export const ACCIONES_AUDITORIA = [
   // 109 — devoluciones manuales (C05)
   "devolucion.registrar",
   "devolucion.anular",
+  // 117 — autorización de venta bajo costo
+  "pedido.autorizacion_costo",
 ] as const;
 
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];

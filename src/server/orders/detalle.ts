@@ -7,6 +7,7 @@ import { puedeAnularAbono, resumenDeCobro } from "@/lib/cobro";
 import { puedeAnularDevolucion, puedeRegistrarDevolucion } from "@/lib/devoluciones";
 import { abonosDelPedido, leerAjustesDePagos } from "./pagos";
 import { datosDeDevolucionDePedido } from "./devoluciones";
+import { puedeAutorizarCosto } from "@/lib/auth/roles";
 import { previewDeBorrador, redencionesDePedido } from "./promo";
 import { vistaFiscalDeBorrador } from "./fiscal";
 import { fotografiaCuadra } from "@/lib/impuestos";
@@ -82,7 +83,10 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
         puedeAnularDevolucion: puedeAnularDevolucion(role),
         ...(datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
       } : {}),
-      promo: { preview: promoPreview, redemptions: promoRedemptions },
+      promo: {
+        preview: promoPreview, redemptions: promoRedemptions,
+        puedeAutorizarCosto: puedeAutorizarCosto(role),
+      },
       fiscal,
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });

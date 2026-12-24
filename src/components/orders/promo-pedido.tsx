@@ -47,6 +47,69 @@ function etiquetaValor(
  * guardar se pide guardar para recalcular. En estados posteriores se muestra
  * el snapshot histórico del canje (aunque la promoción cambie o se libere).
  */
+/** 117 — Ganadores por línea, motivo de descartes y aviso de autorización (sin costos). */
+export function DetallePromocionesPreview({
+  preview, nombres, currency, puedeAutorizarCosto,
+}: {
+  preview: PromoPreviewDto;
+  nombres?: ReadonlyMap<string, string>;
+  currency: string;
+  puedeAutorizarCosto?: boolean;
+}) {
+  if (preview.status !== "valida") return null;
+  const dinero = (minor: number) => formatMoneyCents(minor, preview.currency || currency) ?? "";
+  const ganadores = preview.ganadoresPorLinea ?? [];
+  const descartes = preview.descartes ?? [];
+  const nombreLinea = (lineId: string) => nombres?.get(lineId) ?? `Línea ${lineId.slice(-4)}`;
+  return (
+    <div className="space-y-2 text-[13px]">
+      {ganadores.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold text-text-2">Qué promoción ganó en cada línea</p>
+          <ul className="mt-1 divide-y divide-border/60 rounded-lg border">
+            {ganadores.map((g) => (
+              <li key={`${g.lineId}-${g.promoId}`} className="flex flex-wrap items-baseline justify-between gap-x-2 px-2.5 py-1.5">
+                <span className="min-w-0 break-words text-foreground">{nombreLinea(g.lineId)}</span>
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-text-2">
+                  <Chip tono={g.origin === "automatica" ? "info" : "neutral"}>
+                    {g.origin === "automatica" ? "Automática" : `Código ${g.code}`}
+                  </Chip>
+                  <span className="font-semibold tabular-nums text-success-text">−{dinero(g.discountMinor)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {descartes.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold text-text-2">Por qué no se aplicó el código</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-text-2">
+            {descartes.map((d) => (
+              <li key={`${d.promoId}-${d.motivo}`}>
+                {d.origin === "codigo" && d.code ? <span className="font-mono">{d.code}</span> : "Promoción automática"}: {d.mensaje}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {preview.requiereAutorizacion && (
+        <div role="note" className="rounded-lg border border-warning-soft bg-warning-tint px-3 py-2 text-[13px] text-warning-text">
+          <p className="font-semibold">Este pedido necesita que el propietario o un administrador lo confirme.</p>
+          <p className="mt-0.5 text-xs">
+            {puedeAutorizarCosto
+              ? "Al confirmar escribe un motivo breve; la autorización queda auditada."
+              : "Pide a un propietario o administrador que lo confirme."}
+          </p>
+        </div>
+      )}
+      <p className="text-[13px] font-semibold tabular-nums text-success-text">
+        Ahorro total: −{dinero(preview.discountMinor)}
+      </p>
+    </div>
+  );
+}
+
 export function PromoDelPedido({
   orderId,
   estado,
@@ -56,6 +119,8 @@ export function PromoDelPedido({
   currency,
   promoCode,
   promo,
+  nombres,
+  puedeAutorizarCosto,
   onRespuesta,
   onAviso,
 }: {
@@ -67,6 +132,8 @@ export function PromoDelPedido({
   currency: string;
   promoCode: string | null;
   promo: PromoDelPedidoDto | null | undefined;
+  nombres?: ReadonlyMap<string, string>;
+  puedeAutorizarCosto?: boolean;
   onRespuesta: (r: Response) => Promise<void>;
   onAviso: (texto: string) => void;
 }) {
@@ -133,10 +200,11 @@ export function PromoDelPedido({
     );
   }
 
-  const codigoAplicado = preview?.code ?? promoCode;
+  const codigoAplicado = promoCode ?? (preview?.status === "valida" ? preview.code : null);
+  const esAutomatica = !promoCode && preview?.status === "valida";
   const bloqueado = ocupado || enviando;
 
-  if (!codigoAplicado) {
+  if (!codigoAplicado && !esAutomatica) {
     return (
       <section aria-label="Código de descuento" className="space-y-1.5 rounded-xl border bg-card px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -162,20 +230,26 @@ export function PromoDelPedido({
     <section aria-label="Código de descuento" className="space-y-2 rounded-xl border bg-card px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <Tag className="h-4 w-4 shrink-0 text-text-3" aria-hidden />
-        <span className="text-[13px] font-semibold text-foreground">Código <span className="font-mono">{codigoAplicado}</span></span>
+        <span className="text-[13px] font-semibold text-foreground">
+          {esAutomatica ? "Promoción automática" : <>Código <span className="font-mono">{codigoAplicado}</span></>}
+        </span>
         {preview?.status === "valida" && (
           <Chip tono="success">
             {etiquetaValor(preview.kind, preview.percentBps, preview.fixedValueMinor, preview.currency, (m, c) => formatMoneyCents(m, c ?? currency) ?? "")}
           </Chip>
         )}
-        <Button variant="ghost" className="ml-auto h-9" disabled={bloqueado || hayCambios}
-          onClick={() => void enviar(null)}>Quitar</Button>
+        {!esAutomatica && (
+          <Button variant="ghost" className="ml-auto min-h-11 sm:min-h-0 sm:h-9" disabled={bloqueado || hayCambios}
+            onClick={() => void enviar(null)}>Quitar</Button>
+        )}
       </div>
       {preview?.status === "valida" ? (
         <>
           <ResumenImportes currency={preview.currency}
             subtotalMinor={preview.subtotalMinor} discountMinor={preview.discountMinor}
             taxMinor={preview.taxMinor} totalMinor={preview.totalMinor} />
+          <DetallePromocionesPreview preview={preview} nombres={nombres} currency={currency}
+            puedeAutorizarCosto={puedeAutorizarCosto} />
           <p className="text-xs text-text-3">
             Descuento antes del IVA por línea; la vista previa no consume cupo. Al confirmar se revalida el cupo, la vigencia y este cálculo.
           </p>

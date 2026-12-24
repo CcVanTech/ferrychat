@@ -13,6 +13,7 @@ import { useZonaNegocio } from "@/components/zona-negocio";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { esEnvioElegible, hrefEtiquetaDePedido } from "@/lib/envios";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { PistaProgreso } from "@/components/ui/pista-progreso";
@@ -47,7 +48,7 @@ import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton"
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
-import { PromoDelPedido } from "@/components/orders/promo-pedido";
+import { DetallePromocionesPreview, PromoDelPedido } from "@/components/orders/promo-pedido";
 import { FiscalDelPedido, ImportesFotografia } from "@/components/orders/fiscal-pedido";
 import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
@@ -89,7 +90,7 @@ type DetalleDto = {
   puedeRegistrarDevolucion?: boolean;
   puedeAnularDevolucion?: boolean;
   /** 094 — vista previa del borrador y canjes históricos del pedido. */
-  promo?: { preview: PromoPreviewDto | null; redemptions: PromoRedemptionDto[] };
+  promo?: { preview: PromoPreviewDto | null; redemptions: PromoRedemptionDto[]; puedeAutorizarCosto?: boolean };
   fiscal?: FiscalPedidoDto;
 };
 const TEXTO_ANULA_ABONOS = "Anula los abonos para volver a borrador";
@@ -239,6 +240,8 @@ export function PanelPedidosDetalle({
   const [guardandoYPreparando, setGuardandoYPreparando] = useState(false);
   /** 094 — confirmación explícita cuando el borrador lleva código de descuento. */
   const [confirmacionPromo, setConfirmacionPromo] = useState(false);
+  /** 117 — motivo corto para autorizar una venta con descuento bajo costo. */
+  const [motivoAutorizacion, setMotivoAutorizacion] = useState("");
   /** Error del guardado de dirección/nota: se muestra junto a los campos, no arriba. */
   const [errorEdicion, setErrorEdicion] = useState("");
   const [folioCopiado, setFolioCopiado] = useState(false);
@@ -387,6 +390,7 @@ export function PanelPedidosDetalle({
   const dinero = (c: number) => (detalle ? formatMoneyCents(c, detalle.order.currency) : null);
   /** 094 — vista previa del código (se evalúa vigente tras declarar `hayCambios`). */
   const promoPreview = detalle?.promo?.preview ?? null;
+  const requiereAutorizacionPreview = promoPreview?.status === "valida" && Boolean(promoPreview.requiereAutorizacion);
   const fiscalPreview = detalle?.fiscal?.preview ?? null;
 
   /** Marca la primera edición y guarda las líneas locales. `forzar` reenvía aunque las cantidades no cambien. */
@@ -617,8 +621,9 @@ export function PanelPedidosDetalle({
       // Confirmar (o avanzar) guarda primero lo editado, en un solo PATCH; si falla, la acción no corre.
       if (hayCambios && !(await guardarTodo({ intermedio: true }))) return;
       const guardado = detalleAplicado.current;
-      if (accion === "confirmar" && (guardado?.order.promoCode || guardado?.fiscal?.preview)) {
+      if (accion === "confirmar" && (guardado?.order.promoCode || guardado?.fiscal?.preview || guardado?.promo?.preview?.status === "valida")) {
         // Primero se revisa la vista vigente devuelta después del último guardado.
+        setMotivoAutorizacion("");
         setConfirmacionPromo(true);
         return;
       }
@@ -626,16 +631,18 @@ export function PanelPedidosDetalle({
     } finally { enVuelo.current = false; }
   }
 
-  async function transicionar(accion: AccionPedido) {
+  async function transicionar(accion: AccionPedido, motivo?: string) {
     setOcupado(true); setError(""); setAccionEnCurso(accion);
     const preview = detalle?.promo?.preview;
     const promoToken = preview?.status === "valida" ? preview.previewToken : undefined;
     const fiscalToken = fiscalPreview?.estado === "revisable" ? fiscalPreview.token : undefined;
+    const motivoAutorizacion = motivo?.trim() || undefined;
     const r = accion === "confirmar"
       ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, {
           method: "POST",
-          ...(promoToken || fiscalToken ? {
-            headers: { "content-type": "application/json" }, body: JSON.stringify({ promoToken, fiscalToken }),
+          ...(promoToken || fiscalToken || motivoAutorizacion ? {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ promoToken, fiscalToken, ...(motivoAutorizacion ? { motivoAutorizacion } : {}) }),
           } : {}),
         }).catch(() => null)
       : await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
@@ -646,10 +653,15 @@ export function PanelPedidosDetalle({
     if (!r?.ok) {
       const { code, items, message } = await leerError(r);
       if (code === "promo_requiere_revision" || code === "promo_invalida" ||
+          code === "promo_requiere_autorizacion" ||
           code === "fiscal_incoherente" || code === "fiscal_requiere_revision") {
         // El descuento cambió o ya no es válido: se queda en borrador y se muestra la vista nueva.
         setError(message ?? "La vista previa cambió; revísala antes de confirmar.");
         await cargar();
+        return;
+      }
+      if (code === "motivo_autorizacion_requerido") {
+        setError(message ?? "Escribe un motivo breve para autorizar la venta.");
         return;
       }
       setError(code === "insufficient_stock"
@@ -661,11 +673,11 @@ export function PanelPedidosDetalle({
     await aplicarRespuesta(r);
   }
 
-  /** 094 — Confirma con el código solo tras revisar la vista previa vigente. */
-  async function ejecutarConfirmacionPromo() {
+  /** 094/117 — Confirma con la vista previa vigente (y motivo si autoriza bajo costo). */
+  async function ejecutarConfirmacionPromo(motivo?: string) {
     if (enVuelo.current) return;
     enVuelo.current = true;
-    try { await transicionar("confirmar"); } finally { enVuelo.current = false; }
+    try { await transicionar("confirmar", motivo); } finally { enVuelo.current = false; }
   }
 
   async function cambiarEstado(a: "cancelado" | "borrador") {
@@ -980,6 +992,8 @@ export function PanelPedidosDetalle({
           currency={detalle.order.currency}
           promoCode={detalle.order.promoCode ?? null}
           promo={detalle.promo}
+          nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))}
+          puedeAutorizarCosto={detalle.promo?.puedeAutorizarCosto ?? false}
           onRespuesta={aplicarRespuesta}
           onAviso={onAviso}
         />
@@ -1157,7 +1171,7 @@ export function PanelPedidosDetalle({
       </div>
 
       {confirmacionPromo && esBorrador && (
-        <DialogoModal role="alertdialog" etiqueta={fiscalPreview ? "Revisar impuestos del pedido" : "Confirmar pedido con código"}
+        <DialogoModal role="alertdialog" etiqueta={fiscalPreview ? "Revisar impuestos del pedido" : requiereAutorizacionPreview ? "Autorizar venta con descuento" : "Confirmar pedido con código"}
           onCerrar={() => { if (!ocupado) setConfirmacionPromo(false); }}
           className="max-h-[85dvh] max-w-md overflow-y-auto p-5">
           {fiscalPreview ? <>
@@ -1185,16 +1199,33 @@ export function PanelPedidosDetalle({
                 Revisa el descuento antes de confirmar. Si el cupo, la vigencia o el cálculo cambiaron, el pedido seguirá en borrador y te pedirá revisar de nuevo.
               </p>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
-                <div><dt className="text-xs text-text-3">Código</dt><dd className="font-mono font-semibold">{promoPreview.code}</dd></div>
+                <div><dt className="text-xs text-text-3">Código</dt><dd className="break-all font-mono font-semibold">{promoPreview.code && promoPreview.ganadoresPorLinea?.every((g) => g.origin === "automatica") && !detalle.order.promoCode ? "Automática" : promoPreview.code}</dd></div>
                 <div><dt className="text-xs text-text-3">Descuento</dt><dd className="font-semibold tabular-nums text-success-text">−{dinero(promoPreview.discountMinor)}</dd></div>
                 <div><dt className="text-xs text-text-3">Subtotal</dt><dd className="font-semibold tabular-nums">{dinero(promoPreview.subtotalMinor)}</dd></div>
                 <div><dt className="text-xs text-text-3">IVA</dt><dd className="font-semibold tabular-nums">{dinero(promoPreview.taxMinor)}</dd></div>
                 <div><dt className="text-xs text-text-3">Total</dt><dd className="font-bold tabular-nums">{dinero(promoPreview.totalMinor)}</dd></div>
               </dl>
+              <div className="mt-3">
+                <DetallePromocionesPreview preview={promoPreview}
+                  nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))}
+                  currency={detalle.order.currency}
+                  puedeAutorizarCosto={detalle.promo?.puedeAutorizarCosto ?? false} />
+              </div>
+              {error && <p role="alert" className="mt-2 rounded-lg border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
+              {promoPreview.requiereAutorizacion && detalle.promo?.puedeAutorizarCosto && (
+                <div className="mt-3">
+                  <label htmlFor={`ped-motivo-${id}`} className="block text-xs font-semibold text-text-2">Motivo de la autorización *</label>
+                  <Input id={`ped-motivo-${id}`} className="mt-1 h-11 sm:h-9" maxLength={200}
+                    value={motivoAutorizacion} onChange={(e) => setMotivoAutorizacion(e.target.value)}
+                    placeholder="Ej. Liquidación aprobada por gerencia" aria-describedby={`ped-motivo-ayuda-${id}`} />
+                  <p id={`ped-motivo-ayuda-${id}`} className="mt-1 text-[11px] text-text-3">Obligatorio, breve; queda en la auditoría junto con tu usuario, el pedido y la fecha.</p>
+                </div>
+              )}
               <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <Button variant="ghost" disabled={ocupado} onClick={() => setConfirmacionPromo(false)}>Volver</Button>
-                <Button disabled={deshabilitado} onClick={() => void ejecutarConfirmacionPromo()}>
-                  {ocupado ? "Confirmando…" : "Confirmar con este descuento"}
+                <Button variant="ghost" className="min-h-11 sm:min-h-0 sm:h-9" disabled={ocupado} onClick={() => setConfirmacionPromo(false)}>Volver</Button>
+                <Button className="min-h-11 sm:min-h-0 sm:h-9" disabled={deshabilitado || (promoPreview.requiereAutorizacion && detalle.promo?.puedeAutorizarCosto && motivoAutorizacion.trim().length < 3)}
+                  onClick={() => void ejecutarConfirmacionPromo(promoPreview.requiereAutorizacion ? motivoAutorizacion : undefined)}>
+                  {ocupado ? "Confirmando…" : promoPreview.requiereAutorizacion && detalle.promo?.puedeAutorizarCosto ? "Autorizar y confirmar" : "Confirmar con este descuento"}
                 </Button>
               </div>
             </>

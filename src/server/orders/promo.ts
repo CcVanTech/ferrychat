@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { getEnv } from "@/lib/env";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import {
@@ -23,12 +24,45 @@ type Lector = ReturnType<typeof getDb> | Transaccion;
 const { customerOrder, customerOrderLine, inventoryItem, inventoryFamily, promoRedemption } = schema;
 const promoAward = schema.promoAward;
 
+/** HMAC con secreto del servidor: el token no permite probar costos por fuerza bruta. */
 export function tokenDeHuella(huella: string): string {
-  return createHash("sha256").update(huella).digest("base64url");
+  return createHmac("sha256", getEnv().BETTER_AUTH_SECRET).update(huella).digest("base64url");
 }
 
-export function tokenDeCotizacion(cotizacion: CotizacionPromoOk): string {
-  return tokenDeHuella(cotizacion.huella);
+type LineaConCosto = {
+  lineId: string;
+  quantity?: number;
+  unitPriceMinor?: number;
+  taxRateBps?: number | null;
+  costMinor?: number | null;
+};
+
+function materialCostos(lineas: readonly LineaConCosto[]) {
+  return [...lineas].map((l) => ({
+    lineId: l.lineId,
+    quantity: l.quantity ?? null,
+    unitPriceMinor: l.unitPriceMinor ?? null,
+    taxRateBps: l.taxRateBps ?? null,
+    costMinor: l.costMinor ?? null,
+  })).sort((a, b) => (a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0));
+}
+
+export function tokenDeCotizacion(cotizacion: CotizacionPromoOk, lineas: readonly LineaConCosto[] = []): string {
+  return tokenDeHuella(JSON.stringify({ v: 2, huella: cotizacion.huella, lineas: materialCostos(lineas) }));
+}
+
+/** 094 legado — pérdida conocida sobre las líneas cotizadas (costo 0 es conocido, null no). */
+export function requiereAutorizacionLegacy(
+  cotizacion: CotizacionPromoOk, lineas: readonly LineaConCosto[],
+): boolean {
+  const porLinea = new Map(lineas.map((l) => [l.lineId, l]));
+  return cotizacion.lines.some((l) => {
+    const fuente = porLinea.get(l.lineId);
+    const costo = fuente?.costMinor;
+    if (costo === null || costo === undefined) return false;
+    const cantidad = fuente?.quantity ?? l.quantity;
+    return l.netBaseMinor < costo * cantidad;
+  });
 }
 
 export async function familiasDeLaOrganizacion(
@@ -46,7 +80,7 @@ export async function familiasDeLaOrganizacion(
  */
 export async function lineasDePedidoParaPromo(
   db: Lector, organizationId: string, orderId: string,
-): Promise<Array<LineaParaPromo & { periodosFiscales: VigenciaArticulo[] | null }>> {
+): Promise<Array<LineaParaPromo & { costMinor: number | null; periodosFiscales: VigenciaArticulo[] | null }>> {
   const lineas = await db.select({
     id: customerOrderLine.id,
     inventoryItemId: customerOrderLine.inventoryItemId,
@@ -97,7 +131,9 @@ export function lineaCotizadaADto(linea: LineaCotizadaPromo): PromoLineaDto {
   };
 }
 
-export function previewDtoDeCotizacion(cotizacion: CotizacionPromo, code: string): PromoPreviewDto {
+export function previewDtoDeCotizacion(
+  cotizacion: CotizacionPromo, code: string, lineas: readonly LineaConCosto[] = [],
+): PromoPreviewDto {
   if (!cotizacion.ok) {
     return { status: "invalida", code, motivo: cotizacion.motivo, mensaje: cotizacion.mensaje };
   }
@@ -113,7 +149,15 @@ export function previewDtoDeCotizacion(cotizacion: CotizacionPromo, code: string
     discountMinor: cotizacion.discountMinor,
     taxMinor: cotizacion.taxMinor,
     totalMinor: cotizacion.totalMinor,
-    previewToken: tokenDeCotizacion(cotizacion),
+    previewToken: tokenDeCotizacion(cotizacion, lineas),
+    requiereAutorizacion: requiereAutorizacionLegacy(cotizacion, lineas),
+    ganadoresPorLinea: cotizacion.lines
+      .filter((l) => l.discountMinor > 0)
+      .map((l) => ({
+        lineId: l.lineId, promoId: cotizacion.promoId, code: cotizacion.code,
+        origin: "codigo", discountMinor: l.discountMinor,
+      })),
+    descartes: [],
   };
 }
 
@@ -227,16 +271,20 @@ export async function usaPolitica117(
   return (cats[0]?.n ?? 0) + (exI[0]?.n ?? 0) + (exF[0]?.n ?? 0) + (exC[0]?.n ?? 0) > 0;
 }
 
-export function tokenDePoliticaPura(resultado: ResultadoPolitica): string {
+export function tokenDePoliticaPura(resultado: ResultadoPolitica, lineas: readonly LineaConCosto[] = []): string {
+  const porLinea = new Map(lineas.map((l) => [l.lineId, l]));
   const material = resultado.estado === "aplicada"
     ? {
-        v: 1,
+        v: 2,
         estado: resultado.estado,
         lineas: resultado.lineas.map((l) => ({
           lineId: l.lineId,
           baseMinor: l.baseMinor,
           discountMinor: l.discountMinor,
           netBaseMinor: l.netBaseMinor,
+          quantity: porLinea.get(l.lineId)?.quantity ?? null,
+          taxRateBps: porLinea.get(l.lineId)?.taxRateBps ?? null,
+          costMinor: porLinea.get(l.lineId)?.costMinor ?? null,
           ganador: l.ganador ? {
             promoId: l.ganador.promoId, origen: l.ganador.origen, codigo: l.ganador.codigo,
             kind: l.ganador.kind, percentBps: l.ganador.percentBps,
@@ -251,7 +299,7 @@ export function tokenDePoliticaPura(resultado: ResultadoPolitica): string {
         })),
         senalCosto: resultado.senalCosto,
       }
-    : { v: 1, estado: resultado.estado, motivos: resultado.motivos.map((m) => m.codigo) };
+    : { v: 2, estado: resultado.estado, motivos: resultado.motivos.map((m) => m.codigo), lineas: materialCostos(lineas) };
   return tokenDeHuella(JSON.stringify(material));
 }
 
@@ -346,6 +394,23 @@ export function previewDtoDePolitica(
   const discountMinor = resultado.ahorroTotalMinor;
   const taxMinor = lines.reduce((s, l) => s + l.taxMinor, 0);
   const totalMinor = subtotalMinor - discountMinor + taxMinor;
+  const MENSAJE_DESCARTE: Record<string, string> = {
+    no_mejora: "No mejora el descuento que ya aplica el pedido.",
+    empate_automatica: "En empate se conserva la promoción automática y el código no se consume.",
+    superada_por_otra: "Otra promoción da un mejor beneficio.",
+    superada_por_global: "Un monto fijo global da un mejor beneficio total.",
+    sin_alcance: "No alcanza ningún artículo de este pedido.",
+    no_elegible: "No es elegible para los artículos de este pedido.",
+    agotado: "Ya alcanzó su cupo total.",
+    limite_cliente: "Este cliente ya alcanzó el límite de usos.",
+    pausada: "La promoción está pausada.",
+    vencida: "La promoción ya venció.",
+    aun_no: "La promoción todavía no está vigente.",
+    minimo_no_alcanzado: "No se alcanza la compra mínima elegible.",
+    moneda_incompatible: "Es de otra moneda y no se convierte.",
+    sin_beneficio: "No genera un descuento mayor que cero.",
+    valor_invalido: "La configuración de la promoción no es válida.",
+  };
   return {
     status: "valida",
     code: meta.code,
@@ -358,7 +423,26 @@ export function previewDtoDePolitica(
     discountMinor,
     taxMinor,
     totalMinor,
-    previewToken: tokenDePoliticaPura(resultado),
+    previewToken: tokenDePoliticaPura(resultado, ctx.lineasFuente),
+    requiereAutorizacion: resultado.senalCosto.requiereAutorizacion,
+    ganadoresPorLinea: resultado.lineas.flatMap((l) => {
+      if (!l.ganador || l.discountMinor <= 0) return [];
+      const m = ctx.metas.get(l.ganador.promoId);
+      return [{
+        lineId: l.lineId, promoId: l.ganador.promoId,
+        code: m?.code ?? l.ganador.codigo ?? "", origin: l.ganador.origen, discountMinor: l.discountMinor,
+      }];
+    }),
+    descartes: resultado.descartes.map((d) => {
+      const m = ctx.metas.get(d.promoId);
+      return {
+        promoId: d.promoId,
+        code: m?.code ?? "",
+        origin: d.origen,
+        motivo: d.motivo,
+        mensaje: MENSAJE_DESCARTE[d.motivo] ?? "No se aplicó esta promoción.",
+      };
+    }),
   };
 }
 
@@ -445,7 +529,7 @@ export async function previewDeBorrador(
     familiasDeLaOrganizacion(db, organizationId),
   ]);
   const cotizacion = cotizarPromo({ promo, lineas, currency: order.currency, ahora, familias });
-  return previewDtoDeCotizacion(cotizacion, code);
+  return previewDtoDeCotizacion(cotizacion, code, lineas);
 }
 
 export type ResultadoAplicarPromo =

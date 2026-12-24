@@ -2587,6 +2587,27 @@ export const permissionReview = pgTable("permission_review", {
   confirmedByUserId: text("confirmed_by_user_id").references(() => user.id, { onDelete: "set null" }),
 });
 
+/**
+ * 117 — Autorización auditada de una venta con descuento bajo costo conocido.
+ * Solo inserción, en la misma transacción que confirma el pedido. Guarda actor,
+ * pedido, momento y motivo corto; nunca importes de costo ni márgenes.
+ */
+export const orderCostAuthorization = pgTable(
+  "order_cost_authorization",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull().references(() => customerOrder.id, { onDelete: "cascade" }),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("order_cost_authorization_org_order_idx").on(t.organizationId, t.orderId, t.createdAt),
+    check("order_cost_authorization_reason_length", sql`char_length(${t.reason}) BETWEEN 1 AND 200`),
+  ],
+);
+
 /** Solo inserción y sin PII (docs/contratos/permisos/auditoria.md). Los actores y objetivos no llevan FK. */
 export const authorizationAudit = pgTable(
   "authorization_audit",

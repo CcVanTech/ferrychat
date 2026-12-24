@@ -34,6 +34,7 @@ async function item(sku: string, priceMinor: number, costMinor: number | null = 
 async function automatica(input: {
   code: string; percentBps: number; itemId: string; scope?: "item" | "linea";
   fixedValueMinor?: number; perCustomerLimit?: number | null; orgId?: string;
+  maxUses?: number | null;
 }) {
   const orgId = input.orgId ?? org;
   const id = newId("promoCode");
@@ -46,6 +47,7 @@ async function automatica(input: {
     fixedScope: input.fixedValueMinor ? (input.scope === "linea" ? "linea" : "global") : null,
     perCustomerLimit: input.perCustomerLimit ?? null,
     appliesToAll: false, active: true, timeZone: "UTC", origin: "automatica",
+    maxUses: input.maxUses ?? null,
   });
   await db().insert(schema.promoCodeItem).values({
     promoId: id, organizationId: orgId, inventoryItemId: input.itemId,
@@ -259,5 +261,188 @@ describe("117 — política persistida, ganadores múltiples y canje transaccion
     const trasDevolver = await db().select().from(schema.promoAward).where(eq(schema.promoAward.id, awards[0]!.id));
     expect(trasDevolver[0]).toMatchObject({ status: "liberado", releaseReason: "borrador", discountMinor: 500 });
     expect(trasDevolver).toHaveLength(1);
+  });
+});
+
+describe("117 — autorización auditada de venta bajo costo y cupón heredado", () => {
+  async function bajoCosto(precio = 10000, costo: number | null = 9000) {
+    const c = await item(`BC-${newId("inventoryItem").slice(-4)}`, precio, costo);
+    await automatica({ code: `AUTO-${newId("inventoryItem").slice(-4)}`, percentBps: 2000, itemId: c });
+    const orderId = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: c, quantity: 1 }],
+    }))!.id;
+    const preview = await previewDeBorrador(db(), org, { id: orderId, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!preview || preview.status !== "valida") throw new Error("Preview esperada válida");
+    return { itemId: c, orderId, preview };
+  }
+
+  it("vendedor bloqueado; admin sin motivo rechazado; admin con motivo confirma y audita una sola vez", async () => {
+    const c = await item("BC-ROL", 10000, 9000);
+    await automatica({ code: "AUTO-ROL", percentBps: 2000, itemId: c });
+    const orderId = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: c, quantity: 1 }],
+    }))!.id;
+    const preview = await previewDeBorrador(db(), org, { id: orderId, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!preview || preview.status !== "valida") throw new Error("Preview esperada");
+    expect(preview.requiereAutorizacion).toBe(true);
+    expect(JSON.stringify(preview)).not.toContain("9000");
+
+    const vendedor = await confirmOrder({
+      organizationId: org, orderId, actorUserId: actor, actorRole: "member", promoToken: preview.previewToken,
+    });
+    expect(vendedor).toMatchObject({ ok: false, reason: "promo_requiere_autorizacion" });
+    expect(JSON.stringify(vendedor)).not.toMatch(/9000|margen|costo/i);
+
+    const sinMotivo = await confirmOrder({
+      organizationId: org, orderId, actorUserId: actor, actorRole: "admin", promoToken: preview.previewToken,
+    });
+    expect(sinMotivo).toMatchObject({ ok: false, reason: "motivo_autorizacion_requerido" });
+
+    const ok = await confirmOrder({
+      organizationId: org, orderId, actorUserId: actor, actorRole: "admin",
+      motivoAutorizacion: "Liquidación aprobada por gerencia", promoToken: preview.previewToken,
+    });
+    expect(ok).toMatchObject({ ok: true, changed: true });
+    const autorizaciones = await db().select().from(schema.orderCostAuthorization).where(and(
+      eq(schema.orderCostAuthorization.organizationId, org), eq(schema.orderCostAuthorization.orderId, orderId),
+    ));
+    expect(autorizaciones).toHaveLength(1);
+    expect(autorizaciones[0]).toMatchObject({ actorUserId: actor, reason: "Liquidación aprobada por gerencia" });
+    expect(autorizaciones[0]!.createdAt).toBeInstanceOf(Date);
+    const auditoria = await db().select().from(schema.authorizationAudit).where(and(
+      eq(schema.authorizationAudit.organizationId, org),
+      eq(schema.authorizationAudit.action, "pedido.autorizacion_costo"),
+      eq(schema.authorizationAudit.targetId, orderId),
+    ));
+    expect(auditoria).toHaveLength(1);
+
+    const reintento = await confirmOrder({
+      organizationId: org, orderId, actorUserId: actor, actorRole: "admin",
+      motivoAutorizacion: "Otro motivo", promoToken: preview.previewToken,
+    });
+    expect(reintento).toMatchObject({ ok: true, changed: false });
+    expect(await db().select().from(schema.orderCostAuthorization).where(eq(schema.orderCostAuthorization.orderId, orderId))).toHaveLength(1);
+    const movs = await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.orderId, orderId));
+    expect(movs).toHaveLength(1);
+    const [it] = await db().select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, c));
+    expect(it?.stock).toBe(19);
+  });
+
+  it("cambio de costo o precio entre vista previa y confirmación exige revisar de nuevo", async () => {
+    const { itemId, orderId, preview } = await bajoCosto();
+    await db().update(schema.inventoryItem).set({ costMinor: 9500 }).where(eq(schema.inventoryItem.id, itemId));
+    const r = await confirmOrder({
+      organizationId: org, orderId, actorUserId: actor, actorRole: "owner",
+      motivoAutorizacion: "Motivo válido", promoToken: preview.previewToken,
+    });
+    expect(r).toMatchObject({ ok: false, reason: "promo_requiere_revision" });
+    expect(await db().select().from(schema.orderCostAuthorization).where(eq(schema.orderCostAuthorization.orderId, orderId))).toHaveLength(0);
+    const [orden] = await db().select().from(schema.customerOrder).where(eq(schema.customerOrder.id, orderId));
+    expect(orden?.status).toBe("borrador");
+  });
+
+  it("cupón heredado 094 bajo costo también exige autorización", async () => {
+    const c = await item("BC-LEGACY", 10000, 9000);
+    const promoId = newId("promoCode");
+    await db().insert(schema.promoCode).values({
+      id: promoId, organizationId: org, code: "LEG-BC", codeKey: "LEG-BC",
+      kind: "percent", percentBps: 2000, appliesToAll: true, active: true,
+      timeZone: "UTC", origin: "codigo",
+    });
+    const orderId = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: c, quantity: 1 }],
+    }))!.id;
+    expect(await aplicarCodigoEnBorrador({ organizationId: org, orderId, code: "LEG-BC" })).toMatchObject({ ok: true });
+    const preview = await previewDeBorrador(db(), org, { id: orderId, promoCode: "LEG-BC", currency: "MXN", contactId: contact }, new Date());
+    if (!preview || preview.status !== "valida") throw new Error("Preview legada esperada");
+    expect(preview.requiereAutorizacion).toBe(true);
+    expect(JSON.stringify(preview)).not.toContain("9000");
+    expect(await confirmOrder({
+      organizationId: org, orderId, actorUserId: actor, actorRole: "member", promoToken: preview.previewToken,
+    })).toMatchObject({ ok: false, reason: "promo_requiere_autorizacion" });
+    expect(await confirmOrder({
+      organizationId: org, orderId, actorUserId: actor, actorRole: "owner",
+      motivoAutorizacion: "Autorizado mostrador", promoToken: preview.previewToken,
+    })).toMatchObject({ ok: true, changed: true });
+    expect(await db().select().from(schema.promoRedemption).where(eq(schema.promoRedemption.orderId, orderId))).toHaveLength(1);
+    expect(await db().select().from(schema.orderCostAuthorization).where(eq(schema.orderCostAuthorization.orderId, orderId))).toHaveLength(1);
+  });
+
+  it("venta sin descuento no bloquea; costo null no bloquea; costo 0 conocido no bloquea", async () => {
+    const sinDesc = await item("BC-SIN", 8000, 9500);
+    const p1 = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: sinDesc, quantity: 1 }],
+    }))!.id;
+    expect(await confirmOrder({ organizationId: org, orderId: p1, actorUserId: actor, actorRole: "member" }))
+      .toMatchObject({ ok: true, changed: true });
+
+    const nulo = await item("BC-NULL", 10000, null);
+    await automatica({ code: "AUTO-NULL", percentBps: 2000, itemId: nulo });
+    const p2 = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: nulo, quantity: 1 }],
+    }))!.id;
+    const prev2 = await previewDeBorrador(db(), org, { id: p2, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!prev2 || prev2.status !== "valida") throw new Error("Preview nula esperada");
+    expect(await confirmOrder({
+      organizationId: org, orderId: p2, actorUserId: actor, actorRole: "member", promoToken: prev2.previewToken,
+    })).toMatchObject({ ok: true, changed: true });
+
+    const cero = await item("BC-CERO", 10000, 0);
+    await automatica({ code: "AUTO-CERO", percentBps: 2000, itemId: cero });
+    const p3 = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: cero, quantity: 1 }],
+    }))!.id;
+    const prev3 = await previewDeBorrador(db(), org, { id: p3, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!prev3 || prev3.status !== "valida") throw new Error("Preview cero esperada");
+    expect(await confirmOrder({
+      organizationId: org, orderId: p3, actorUserId: actor, actorRole: "member", promoToken: prev3.previewToken,
+    })).toMatchObject({ ok: true, changed: true });
+  });
+
+  it("otra organización no puede confirmar ni autorizar el pedido ajeno", async () => {
+    const { orderId, preview } = await bajoCosto();
+    const org2 = await organizacion();
+    const outro = await usuario();
+    const r = await confirmOrder({
+      organizationId: org2, orderId, actorUserId: outro, actorRole: "owner",
+      motivoAutorizacion: "Intento ajeno", promoToken: preview.previewToken,
+    });
+    expect(r).toMatchObject({ ok: false, reason: "not_found" });
+    expect(await db().select().from(schema.orderCostAuthorization).where(eq(schema.orderCostAuthorization.orderId, orderId))).toHaveLength(0);
+  });
+
+  it("dos confirmaciones simultáneas por el último cupo GLOBAL maxUses en camino 117", async () => {
+    const c = await item("BC-GLOBAL", 10000, null);
+    await automatica({ code: "AUTO-GLOBAL", percentBps: 1000, itemId: c, maxUses: 1 });
+    const a = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: c, quantity: 1 }],
+    }))!.id;
+    const b = (await createDraftOrder({
+      organizationId: org, contactId: contact, currency: "MXN",
+      lines: [{ inventoryItemId: c, quantity: 1 }],
+    }))!.id;
+    const prevA = await previewDeBorrador(db(), org, { id: a, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    const prevB = await previewDeBorrador(db(), org, { id: b, promoCode: null, currency: "MXN", contactId: contact }, new Date());
+    if (!prevA || prevA.status !== "valida" || !prevB || prevB.status !== "valida") throw new Error("Previews esperadas");
+    const [rA, rB] = await Promise.all([
+      confirmOrder({ organizationId: org, orderId: a, actorUserId: actor, actorRole: "member", promoToken: prevA.previewToken }),
+      confirmOrder({ organizationId: org, orderId: b, actorUserId: actor, actorRole: "member", promoToken: prevB.previewToken }),
+    ]);
+    expect([rA, rB].filter((r) => r.ok && r.changed)).toHaveLength(1);
+    expect([rA, rB].filter((r) => !r.ok && r.reason === "promo_requiere_revision")).toHaveLength(1);
+    const awards = await db().select().from(schema.promoAward).where(and(
+      eq(schema.promoAward.organizationId, org), eq(schema.promoAward.status, "activo"),
+    ));
+    expect(awards).toHaveLength(1);
+    expect(await db().select().from(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, org))).toHaveLength(1);
+    const [it] = await db().select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, c));
+    expect(it?.stock).toBe(19);
   });
 });
