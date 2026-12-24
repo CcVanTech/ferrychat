@@ -24,19 +24,18 @@ export async function onLeadActivity(
     .limit(1);
 
   if (existing[0]) {
+    // El aviso se arma antes del update y se publica después del commit.
+    const aviso = {
+      leadId: existing[0].id,
+      stageId: existing[0].stageId,
+      contactId,
+      motivo: "editado" as const,
+    };
     await db
       .update(schema.lead)
       .set({ lastActivityAt: at, updatedAt: new Date() })
       .where(eq(schema.lead.id, existing[0].id));
-    publish(organizationId, {
-      type: "pipeline.updated",
-      data: {
-        leadId: existing[0].id,
-        stageId: existing[0].stageId,
-        contactId,
-        motivo: "editado",
-      },
-    });
+    publish(organizationId, { type: "pipeline.updated", data: aviso });
     return;
   }
 
