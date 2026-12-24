@@ -41,6 +41,7 @@ export const ETIQUETA_PERMISO: Record<Permiso, string> = {
   "inventario.ver": "Ver inventario",
   "inventario.existencias": "Ajustar y reponer existencias",
   "inventario.precios": "Cambiar precios e IVA",
+  "inventario.costos": "Ver y editar costos y márgenes",
   "inventario.catalogo": "Gestionar catálogo",
   "datos.exportar": "Exportar datos",
   "resultados.ver": "Ver resultados globales",

@@ -135,7 +135,7 @@ export async function confirmOrder(input: {
     const itemsPorLinea = new Map<string, { item: typeof schema.inventoryItem.$inferSelect; line: typeof schema.customerOrderLine.$inferSelect }>();
     const snapshots: Array<{
       id: string; itemId: string; qty: number; sku: string; name: string; unit: string;
-      price: number; rate: number | null; lineSubtotal: number; lineDiscount: number; lineTax: number;
+      price: number; cost: number | null; rate: number | null; lineSubtotal: number; lineDiscount: number; lineTax: number;
     }> = [];
 
     for (const line of ordered) {
@@ -207,7 +207,7 @@ export async function confirmOrder(input: {
         const { item, line } = itemsPorLinea.get(l.lineId)!;
         snapshots.push({
           id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
-          unit: item.unit, price: item.priceMinor, rate: item.taxRateBps,
+          unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
           lineSubtotal: l.baseMinor, lineDiscount: l.discountMinor, lineTax: l.taxMinor,
         });
       }
@@ -221,7 +221,7 @@ export async function confirmOrder(input: {
         tax += lineTax;
         snapshots.push({
           id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
-          unit: item.unit, price: item.priceMinor, rate: item.taxRateBps,
+          unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
           lineSubtotal, lineDiscount: 0, lineTax,
         });
       }
@@ -265,6 +265,7 @@ export async function confirmOrder(input: {
     for (const s of snapshots) {
       await tx.update(schema.customerOrderLine).set({
         sku: s.sku, name: s.name, unit: s.unit, unitPriceMinor: s.price,
+        unitCostMinor: s.cost,
         taxRateBps: s.rate, lineSubtotalMinor: s.lineSubtotal,
         lineDiscountMinor: s.lineDiscount, lineTaxMinor: s.lineTax,
       }).where(scoped(schema.customerOrderLine.organizationId, input.organizationId, eq(schema.customerOrderLine.id, s.id)));
@@ -713,7 +714,7 @@ export class SkuDuplicadoError extends Error {
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch;
 }): Promise<typeof schema.inventoryItem.$inferSelect | null> {
-  const { name, sku, description, priceMinor, taxRateBps, minimumStock, active, categoryId, familyId, icon, imageFit, imageBg } = input.patch;
+  const { name, sku, description, priceMinor, costMinor, taxRateBps, minimumStock, active, categoryId, familyId, icon, imageFit, imageBg } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
   const cambios = {
@@ -724,6 +725,7 @@ export async function updateInventoryItem(input: {
     ...(imageFit !== undefined && { imageFit }),
     ...(imageBg !== undefined && { imageBg }),
     ...(priceMinor !== undefined && { priceMinor }),
+    ...(costMinor !== undefined && { costMinor }),
     ...(taxRateBps !== undefined && { taxRateBps }),
     ...(minimumStock !== undefined && { minimumStock }),
     ...(active !== undefined && { active }),
@@ -825,6 +827,8 @@ export async function deleteInventoryItem(input: {
 export async function createInventoryItem(input: {
   organizationId: string; sku: string; name: string; unit: string;
   priceMinor: number; taxRateBps: number | null; stock: number; minimumStock: number;
+  /** 115 — costo unitario opcional; `null` o ausente = sin costo registrado. */
+  costMinor?: number | null;
   description?: string | null;
   categoryId?: string | null;
   familyId?: string | null;
@@ -842,7 +846,7 @@ export async function createInventoryItem(input: {
       await validarAsignacionFamilia(tx, input.organizationId, input.familyId);
     }
     const [item] = await tx.insert(schema.inventoryItem).values({
-      id, ...input,
+      id, ...input, costMinor: input.costMinor ?? null,
     }).onConflictDoNothing({
       target: [schema.inventoryItem.organizationId, schema.inventoryItem.sku],
     }).returning({

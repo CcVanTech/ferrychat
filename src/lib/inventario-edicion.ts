@@ -1,4 +1,5 @@
 import { formularioDe, validarEdicion, type FormularioArticulo } from "@/lib/inventario-editar";
+import { parseMoneyToCents } from "@/lib/money";
 import { ajusteSeguro, fondoSeguro, type AjusteImagen, type FondoArticulo } from "@/lib/inventario-apariencia";
 import { esClaveIcono, type ClaveIcono } from "@/lib/inventario-iconos";
 import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
@@ -19,6 +20,8 @@ export type EstadoEdicion = {
   sku: string;
   description: string;
   form: FormularioArticulo;
+  /** 115 — costo unitario en texto («12.50») o `""` = sin costo registrado. */
+  cost: string;
   /** Id de la categoría o `""` (sin categoría). */
   categoryId: string;
   familyId: string;
@@ -29,6 +32,7 @@ export function estadoInicial(item: {
   name: string; sku: string;
   description?: string | null;
   priceMinor: number; taxRateBps: number | null; minimumStock: number;
+  costMinor?: number | null;
   categoryId?: string | null; familyId?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 }): EstadoEdicion {
   return {
@@ -36,6 +40,7 @@ export function estadoInicial(item: {
     sku: item.sku,
     description: item.description ?? "",
     form: formularioDe(item),
+    cost: item.costMinor === null || item.costMinor === undefined ? "" : (item.costMinor / 100).toFixed(2),
     categoryId: item.categoryId ?? "",
     familyId: item.familyId ?? "",
     apariencia: {
@@ -61,6 +66,7 @@ const identidadCambiada = (a: EstadoEdicion, b: EstadoEdicion) => a.name.trim() 
 export function hayCambios(inicial: EstadoEdicion, actual: EstadoEdicion, conCategorias: boolean): boolean {
   return identidadCambiada(inicial, actual)
     || inicial.description.trim() !== actual.description.trim()
+    || inicial.cost.trim() !== actual.cost.trim()
     || datosCambiados(inicial.form, actual.form)
     || (conCategorias && inicial.categoryId !== actual.categoryId)
     || inicial.familyId !== actual.familyId
@@ -68,7 +74,7 @@ export function hayCambios(inicial: EstadoEdicion, actual: EstadoEdicion, conCat
 }
 
 /** Campo al que pertenece un error de validación (para mostrarlo junto a él). */
-export type CampoEdicion = "name" | "sku" | "description" | "price" | "taxPercent" | "minimumStock";
+export type CampoEdicion = "name" | "sku" | "description" | "price" | "taxPercent" | "minimumStock" | "cost";
 
 export type CuerpoDeCambios =
   | { ok: true; cuerpo: Record<string, unknown> | null }
@@ -103,6 +109,15 @@ export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, c
     const descripcion = descripcionArticuloSchema.safeParse(actual.description);
     if (!descripcion.success) return { ok: false, campo: "description", mensaje: descripcion.error.issues[0]!.message };
     cuerpo.description = descripcion.data;
+  }
+  if (actual.cost.trim() !== inicial.cost.trim()) {
+    const crudo = actual.cost.trim();
+    if (!crudo) cuerpo.costMinor = null;
+    else {
+      const costo = parseMoneyToCents(crudo);
+      if (costo === null) return { ok: false, campo: "cost", mensaje: "Revisa el costo." };
+      cuerpo.costMinor = costo;
+    }
   }
   if (conCategorias && inicial.categoryId !== actual.categoryId) cuerpo.categoryId = actual.categoryId || null;
   if (inicial.familyId !== actual.familyId) cuerpo.familyId = actual.familyId || null;

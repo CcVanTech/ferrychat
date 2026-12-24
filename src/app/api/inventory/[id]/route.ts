@@ -6,7 +6,9 @@ import { rechazoDeEliminar, rechazoDePatch } from "@/server/orders/permisos";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
 import { SkuDuplicadoError, deleteInventoryItem, updateInventoryItem } from "@/server/orders/service";
 import { FamiliaInvalidaError } from "@/server/orders/familias";
-import { inventarioSinPrecios, permiteCambiarArticulo, vePrecios } from "@/server/permisos/datos";
+import {
+  articuloSegunCosto, inventarioSinPrecios, permiteCambiarArticulo, veCostos, vePrecios,
+} from "@/server/permisos/datos";
 
 type Context = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
@@ -41,7 +43,8 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
     throw error;
   }
   if (!item) return apiError(404, "not_found", "No existe un artículo con ese ID");
-  return Response.json({ item: vePrecios(session) ? item : inventarioSinPrecios(item) });
+  const visible = vePrecios(session) ? item : inventarioSinPrecios(item);
+  return Response.json({ item: articuloSegunCosto(visible, veCostos(session, session.role)) });
 });
 
 /** Borra solo un artículo sin movimientos ni pedidos; si tiene historial, 409 (se desactiva). */

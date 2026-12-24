@@ -15,6 +15,7 @@ import {
   bigint,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { ESTADOS_EVENTO_CONSENTIMIENTO, ORIGENES_CONSENTIMIENTO } from "@/lib/consentimiento";
 
 /**
  * Tiempo: todas las columnas son `timestamp without time zone` y el marco es
@@ -217,6 +218,35 @@ export const contact = pgTable(
       sql`${t.origin} IS NULL OR ${t.origin} IN ('instagram', 'facebook', 'tiktok', 'whatsapp', 'otro')`
     ),
   ]
+);
+
+/** 114 — Evidencia mínima de las decisiones promocionales; no se edita. */
+export const contactConsentEvent = pgTable(
+  "contact_consent_event",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    contactId: text("contact_id").notNull()
+      .references(() => contact.id, { onDelete: "cascade" }),
+    finalidad: text("finalidad", { enum: ["promocional"] }).notNull().default("promocional"),
+    estado: text("estado", { enum: ESTADOS_EVENTO_CONSENTIMIENTO }).notNull(),
+    ocurridoEn: timestamp("occurred_at", { precision: 3 }).notNull(),
+    origen: text("origen", { enum: ORIGENES_CONSENTIMIENTO }).notNull(),
+    nota: text("nota"),
+    registradoPor: text("recorded_by_user_id").notNull(),
+    registradoEn: timestamp("recorded_at", { precision: 3 }).notNull().defaultNow(),
+    clave: text("idempotency_key").notNull(),
+  },
+  (t) => [
+    uniqueIndex("contact_consent_event_clave_uq").on(t.organizationId, t.contactId, t.clave),
+    index("contact_consent_event_historial_idx").on(t.organizationId, t.contactId, t.ocurridoEn.desc()),
+    check("contact_consent_event_finalidad_ck", sql`${t.finalidad} = 'promocional'`),
+    check("contact_consent_event_estado_ck", sql`${t.estado} in ('otorgado', 'retirado')`),
+    check("contact_consent_event_origen_ck", sql`${t.origen} in ('whatsapp', 'otro_canal_escrito', 'llamada', 'presencial', 'formulario')`),
+    check("contact_consent_event_nota_ck", sql`char_length(${t.nota}) <= 240`),
+    check("contact_consent_event_fecha_ck", sql`${t.ocurridoEn} <= ${t.registradoEn}`),
+  ],
 );
 
 /**
@@ -1822,6 +1852,8 @@ export const inventoryItem = pgTable(
     priceMinor: bigint("price_minor", { mode: "number" }).notNull(),
     /** Tasa en puntos base; null significa que no se calcula IVA. */
     taxRateBps: integer("tax_rate_bps"),
+    /** 115 — costo unitario opcional (unidades menores, moneda del negocio, sin impuesto). NULL = sin costo; distinto de 0. */
+    costMinor: bigint("cost_minor", { mode: "number" }),
     /** 099 — programación separada de la tasa comercial 080/094. */
     periodosFiscales: jsonb("periodos_fiscales").$type<import("@/lib/fiscal-pedido").VigenciaArticulo[]>(),
     stock: integer("stock").notNull().default(0),
@@ -1859,6 +1891,7 @@ export const inventoryItem = pgTable(
       foreignColumns: [inventoryFamily.organizationId, inventoryFamily.id],
     }),
     check("inventory_item_price_nonnegative", sql`${t.priceMinor} >= 0`),
+    check("inventory_item_cost_nonnegative", sql`${t.costMinor} IS NULL OR ${t.costMinor} >= 0`),
     check("inventory_item_tax_range", sql`${t.taxRateBps} IS NULL OR (${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000)`),
     check("inventory_item_periodos_fiscales_array", sql`jsonb_typeof(${t.periodosFiscales}) = 'array'`),
     check("inventory_item_stock_nonnegative", sql`${t.stock} >= 0`),
@@ -1950,6 +1983,8 @@ export const customerOrderLine = pgTable(
     name: text("name").notNull(),
     unit: text("unit").notNull(),
     unitPriceMinor: bigint("unit_price_minor", { mode: "number" }).notNull(),
+    /** 115 — costo unitario congelado al confirmar. NULL = sin costo registrado entonces (no se rellena). */
+    unitCostMinor: bigint("unit_cost_minor", { mode: "number" }),
     taxRateBps: integer("tax_rate_bps"),
     lineSubtotalMinor: bigint("line_subtotal_minor", { mode: "number" }).notNull(),
     /** 094 — Descuento repartido a esta línea (antes de IVA); snapshot de la confirmación. */
@@ -1960,6 +1995,7 @@ export const customerOrderLine = pgTable(
     index("customer_order_line_org_order_idx").on(t.organizationId, t.orderId),
     index("customer_order_line_inventory_item_idx").on(t.inventoryItemId),
     check("customer_order_line_quantity_positive", sql`${t.quantity} > 0`),
+    check("customer_order_line_cost_nonnegative", sql`${t.unitCostMinor} IS NULL OR ${t.unitCostMinor} >= 0`),
     check("customer_order_line_discount_bounds", sql`${t.lineDiscountMinor} >= 0 AND ${t.lineDiscountMinor} <= ${t.lineSubtotalMinor}`),
   ]
 );

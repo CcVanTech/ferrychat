@@ -6,6 +6,7 @@ import {
   puedeAnularDevolucion,
 } from "@/lib/devoluciones";
 import { detalleDePedido } from "@/server/orders/detalle";
+import { veCostos } from "@/server/permisos/datos";
 import { anularDevolucion } from "@/server/orders/devoluciones";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 
@@ -44,7 +45,7 @@ export const POST = withAuth(async (session, request: Request, context: Context)
         return apiError(409, result.reason, "Esa clave de idempotencia ya se usó con otro motivo o devolución.");
     }
   }
-  const detalle = await detalleDePedido(session.organizationId, ruta.data.id, session.role);
+  const detalle = await detalleDePedido(session.organizationId, ruta.data.id, session.role, veCostos(session, session.role));
   if (!detalle) return apiError(404, "not_found", "Pedido no encontrado.");
   return Response.json({ refund: result.refund, detalle, created: result.created });
 });

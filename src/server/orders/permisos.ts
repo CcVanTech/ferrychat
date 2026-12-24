@@ -10,6 +10,7 @@ import type { ArticuloPatch } from "@/server/orders/articulo-patch";
 
 export const MENSAJE_SOLO_ADMIN_ELIMINAR = "Solo un administrador puede eliminar artículos";
 export const MENSAJE_SOLO_ADMIN_ACTIVO = "Solo un administrador puede desactivar o reactivar artículos";
+export const MENSAJE_SOLO_ADMIN_COSTO = "Solo un administrador puede editar costos";
 
 /** ¿Este PATCH ya validado exige administrador? Sí si trae la clave `active` (aunque venga con más campos). */
 export function requiereAdminParaPatch(patch: ArticuloPatch): boolean {
@@ -22,7 +23,11 @@ export function requiereAdminParaEliminar(): boolean {
 
 /** Mensaje de rechazo para un PATCH, o `null` si el rol puede aplicarlo entero. */
 export function rechazoDePatch(role: string | null | undefined, patch: ArticuloPatch): string | null {
-  return requiereAdminParaPatch(patch) && !canConfigure(role) ? MENSAJE_SOLO_ADMIN_ACTIVO : null;
+  if (!canConfigure(role)) {
+    if (requiereAdminParaPatch(patch)) return MENSAJE_SOLO_ADMIN_ACTIVO;
+    if (patch.costMinor !== undefined) return MENSAJE_SOLO_ADMIN_COSTO;
+  }
+  return null;
 }
 
 /**

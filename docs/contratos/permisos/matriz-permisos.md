@@ -29,6 +29,7 @@ El Propietario (**Prop**) tiene todo el catálogo dentro de los módulos habilit
 | `inventario.ver` | ✔ | ✔ | ✔ | ✔ | ✔ |
 | `inventario.existencias` (ajustar, reponer, movimientos) | ✔ | ✔ | ✔ | ✘A | ✔A |
 | `inventario.precios` (precio, IVA) | ✔ | ✔ | ✘ | ✘A | ✘ |
+| `inventario.costos` (ver y editar costo y margen) | ✔ | ✔ | ✘ | ✘ | ✘ |
 | `inventario.catalogo` (crear, activar, borrar, familias, categorías, fotos, importar) | ✔ | ✔ | ✘ | ✘ | ✘ |
 | `datos.exportar` | ✔ | ✔ | ✘ | ✘A | ✘ |
 | `resultados.ver` (globales) | ✔ | ✔ | ✔ | ✘A | ✘ |
@@ -67,6 +68,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `[id]/pin` | miembro (personal) | `conversaciones.ver` | — |
 | `[id]` DELETE | configura | `conversaciones.eliminar` | Supervisor 403 |
 | `contacts`, `contacts/[id]`, `addresses/**` | miembro | `contactos.ver` → `.editar` | Bodega 403 |
+| `contacts/[id]/consentimiento` | nuevo (sin acceso por rol legado) | `contactos.ver` → `.editar` | Bodega 403 |
 | `contacts/import` | miembro | `contactos.importar` | Vendedor 403, cero filas |
 | `pipeline/board` · `pipeline/leads/**` | miembro | `ventas.operar` | — |
 | `pipeline/stages/**` | miembro | GET `ventas.operar`; mutación `negocio.configurar` | Vendedor no crea ni borra etapas |
@@ -80,7 +82,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `promos/**` | GET miembro; mutación configura | GET `promociones.aplicar`; mutación `promociones.gestionar` | Vendedor 403 al crear |
 | `inventory` GET, `categories` GET, `families` GET | miembro | `inventario.ver` | — |
 | `inventory` POST, `[id]` DELETE, `active`, `image`, `categories/**`, `families/**`, `import/**` | mixto (alta y foto: miembro) | `inventario.catalogo` | Vendedor y Bodega 403 |
-| `inventory/[id]` PATCH | miembro (`active`: configura) | Por campo: precio/IVA `.precios`; resto `.catalogo` | PATCH mezclado se rechaza entero |
+| `inventory/[id]` PATCH | miembro (`active`: configura) | Por campo: precio/IVA `.precios`; costo `.costos`; resto `.catalogo` | PATCH mezclado se rechaza entero |
 | `[id]/adjust`, `[id]/restock`, `movements` | miembro | `inventario.existencias` | Vendedor 403, existencia intacta |
 | `inventory/export.csv`, `movements/export.csv`, `imports/[id]/backup.csv` | miembro | `datos.exportar` | Vendedor 403 sin cuerpo CSV |
 | `analytics/{sales,bot,ads,hygiene}` | miembro | `resultados.ver` | Vendedor 403 |

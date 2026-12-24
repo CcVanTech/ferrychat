@@ -38,10 +38,12 @@ import { ContactoPanel } from "./contacto-panel";
 export function ContactsClient({
   pedidos = false,
   agenteIa = false,
+  consentimiento,
 }: {
   pedidos?: boolean;
   /** 2.2 — Módulo de agente de IA activado: sin él no hay «Sin agente» ni pausa de IA. */
   agenteIa?: boolean;
+  consentimiento: { ver: boolean; editar: boolean };
 }) {
   const router = useRouter();
   const [contacts, setContacts] = useState<ContactDto[]>([]);
@@ -57,7 +59,7 @@ export function ContactsClient({
   /** Primera carga del directorio: hasta que responde `/api/contacts` no dice «Sin contactos». */
   const [cargado, setCargado] = useState(false);
   const esqueletoVisible = useDiferido(!cargado);
-  // 080 — Panel lateral del contacto (Detalles / Pedidos); solo con PEDIDOS=on.
+  // Ficha de contacto; la pestaña Pedidos sigue detrás de su propio permiso y bandera.
   const [panel, setPanel] = useState<{ contactoId: string; pestana: "detalles" | "pedidos" } | null>(null);
   const contactoAbierto = panel ? contacts.find((c) => c.id === panel.contactoId) : undefined;
   const retornoPanel = useRef<HTMLElement | null>(null);
@@ -219,10 +221,10 @@ export function ContactsClient({
                     renglón en el teléfono en vez de exprimir el nombre. */}
                 <div className="min-w-[60%] flex-1 sm:min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    {pedidos ? (
+                    {pedidos || consentimiento.ver ? (
                       <button
                         type="button"
-                        className="truncate rounded text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="min-h-11 min-w-0 truncate rounded text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={(e) => {
                           retornoPanel.current = e.currentTarget;
                           setPanel({ contactoId: c.id, pestana: "detalles" });
@@ -324,12 +326,14 @@ export function ContactsClient({
         )}
       </div>
 
-      {pedidos && panel && contactoAbierto && (
+      {panel && contactoAbierto && (
         <ContactoPanel
           key={`${panel.contactoId}:${panel.pestana}`}
           agenteIa={agenteIa}
           contacto={contactoAbierto}
           currency={currency}
+          pedidos={pedidos}
+          consentimiento={consentimiento}
           pestanaInicial={panel.pestana}
           retorno={retornoPanel}
           onCerrar={() => setPanel(null)}

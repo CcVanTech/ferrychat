@@ -21,6 +21,8 @@ export const articuloPatchSchema = z.object({
   sku: z.string().trim().min(1).max(80).optional(),
   description: descripcionArticuloSchema.optional(),
   priceMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  /** 115 — costo unitario opcional; `null` quita el costo registrado. Solo con `inventario.costos`. */
+  costMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   /** Tasa en puntos base; `null` quita el IVA del artículo. */
   taxRateBps: z.number().int().min(0).max(10_000).nullable().optional(),
   minimumStock: z.number().int().min(0).max(2_000_000_000).optional(),
