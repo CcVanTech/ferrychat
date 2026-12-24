@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { esRangoMensual } from "@/lib/analytics";
-import { armarPedidosPorMoneda } from "@/server/analytics/pedidos";
+import { armarPedidosPorMoneda, armarSeriePedidos, sumarSerie } from "@/server/analytics/pedidos";
+import { comparacionEnPalabras, ejeCompacto, trazoMini } from "@/components/results/resultados";
 
 describe("#14 · Resultados — aritmética de pedidos por moneda", () => {
   it("calcula Vendido y Cobrado, deja la moneda del negocio primero y no suma monedas", () => {
@@ -54,6 +55,61 @@ describe("#14 · Resultados — aritmética de pedidos por moneda", () => {
     );
     expect(mxn?.vendidoMinor).toBe(-9_000);
     expect(mxn?.cobradoMinor).toBe(-2_000);
+  });
+
+  it("la serie de la moneda del negocio suma exactamente sus tarjetas, con días negativos", () => {
+    const series = armarSeriePedidos(
+      {
+        confirmado: [
+          { bucket: "2026-12-01", currency: "MXN", totalMinor: 10_000 },
+          { bucket: "2026-12-03", currency: "MXN", totalMinor: 4_000 },
+          { bucket: "2026-12-01", currency: "USD", totalMinor: 9_000 },
+        ],
+        cancelado: [
+          { bucket: "2026-12-03", currency: "MXN", totalMinor: 6_000, antesMinor: 6_000 },
+        ],
+        recibido: [
+          { bucket: "2026-12-02", currency: "MXN", totalMinor: 3_000 },
+          { bucket: "2026-12-03", currency: "MXN", totalMinor: 1_000 },
+        ],
+        devuelto: [
+          { bucket: "2026-12-03", currency: "MXN", totalMinor: 5_000 },
+        ],
+      },
+      "MXN",
+      {
+        dto: {
+          from: "2026-12-01",
+          to: "2026-12-03",
+          previousFrom: "2026-11-28",
+          previousTo: "2026-11-30",
+          timezone: "America/Mexico_City",
+          granularity: "day",
+          days: 3,
+        },
+      }
+    );
+    expect(series).toEqual([
+      { bucket: "2026-12-01", vendidoMinor: 10_000, cobradoMinor: 0 },
+      { bucket: "2026-12-02", vendidoMinor: 0, cobradoMinor: 3_000 },
+      { bucket: "2026-12-03", vendidoMinor: -2_000, cobradoMinor: -4_000 },
+    ]);
+    expect(sumarSerie(series, "vendidoMinor")).toBe(8_000);
+    expect(sumarSerie(series, "cobradoMinor")).toBe(-1_000);
+  });
+
+  it("no compara con porcentajes cuando el anterior es cero o negativo y muestra negativos en eje y mini gráfica", () => {
+    expect(comparacionEnPalabras({ current: 100, previous: 0 })).toBeNull();
+    expect(comparacionEnPalabras({ current: 100, previous: -50 })).toBeNull();
+    const cruza = comparacionEnPalabras({ current: -10, previous: 100 }, { formatoAnterior: (v) => `$${v}` });
+    expect(cruza?.texto).toBe("antes $100");
+    expect(cruza?.texto).not.toContain("%");
+    expect(ejeCompacto(-12_000, true)).toBe("-$120");
+    expect(ejeCompacto(12_000, true)).toBe("$120");
+    const mini = trazoMini([-10, 5, -5]);
+    expect(mini).not.toBeNull();
+    expect(mini!.puntos[0]!.y).toBeGreaterThan(mini!.puntos[1]!.y);
+    expect(trazoMini([-5, -10])).not.toBeNull();
   });
 
   it("reconoce solo un mes natural completo", () => {

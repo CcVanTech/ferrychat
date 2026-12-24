@@ -44,10 +44,15 @@ export function comparacionEnPalabras(
   c: Comparable | null | undefined,
   opts: { formatoAnterior?: (n: number) => string; invertir?: boolean } = {}
 ): Comparacion | null {
-  if (!c || c.previous === 0) return null;
+  if (!c || c.previous <= 0) return null;
   const d = delta(c);
   if (d === null) return null;
   const antes = opts.formatoAnterior ? opts.formatoAnterior(c.previous) : String(c.previous);
+  // Pasar de positivo a negativo no se resume con un porcentaje: un -150 %
+  // engaña. Se muestra el valor anterior sin porcentaje, en tono neutro/peor.
+  if (c.current < 0) {
+    return { texto: `antes ${antes}`, direccion: "baja", tono: "peor", variacion: 0 };
+  }
   const variacion = d;
   if (variacion === 0) {
     return { texto: `igual · antes ${antes}`, direccion: "igual", tono: "neutro", variacion };
@@ -154,7 +159,7 @@ export function mayorCaida(steps: FunnelStepDto[]): number | null {
 /** Menos de dos días con datos no es una serie: no se dibuja. */
 export function haySerie(valores: number[]): boolean {
   let dias = 0;
-  for (const v of valores) if (Number.isFinite(v) && v > 0) dias += 1;
+  for (const v of valores) if (Number.isFinite(v) && v !== 0) dias += 1;
   return dias >= 2;
 }
 
@@ -171,19 +176,22 @@ export function trazoMini(
   margen = 3
 ): { linea: string; area: string; puntos: Punto[] } | null {
   if (!haySerie(valores)) return null;
-  const max = Math.max(...valores);
-  if (max <= 0) return null;
+  const max = Math.max(0, ...valores);
+  const min = Math.min(0, ...valores);
+  if (max === 0 && min === 0) return null;
   const n = valores.length;
   const utiles = alto - margen * 2;
+  const rango = max - min;
+  const yDe = (v: number) => margen + utiles - ((v - min) / rango) * utiles;
   const puntos = valores.map((v, i) => ({
     x: n === 1 ? ancho : (i / (n - 1)) * ancho,
-    y: margen + utiles - (Math.max(0, v) / max) * utiles,
+    y: yDe(v),
   }));
   const linea = puntos
     .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
     .join(" ");
-  const base = alto - margen / 2;
-  const area = `${linea} L${ancho},${base} L0,${base} Z`;
+  const base = yDe(0);
+  const area = `${linea} L${ancho},${base.toFixed(1)} L0,${base.toFixed(1)} Z`;
   return { linea, area, puntos };
 }
 
@@ -291,14 +299,16 @@ export function techoBonito(max: number): number {
 
 /** Valor del eje en compacto: «$0», «$5k», «$1.2M» (dinero en centavos). */
 export function ejeCompacto(valor: number, esDinero: boolean): string {
+  const signo = valor < 0 ? "-" : "";
+  const abs = Math.abs(valor);
   if (!esDinero) {
-    if (valor >= 1_000_000) return `${Math.round((valor / 1_000_000) * 10) / 10}M`;
-    if (valor >= 1_000) return `${Math.round((valor / 1_000) * 10) / 10}k`;
-    return String(Math.round(valor));
+    if (abs >= 1_000_000) return `${signo}${Math.round((abs / 1_000_000) * 10) / 10}M`;
+    if (abs >= 1_000) return `${signo}${Math.round((abs / 1_000) * 10) / 10}k`;
+    return `${signo}${Math.round(abs)}`;
   }
-  const unidades = valor / 100;
+  const unidades = abs / 100;
   if (unidades === 0) return "$0";
-  if (Math.abs(unidades) >= 1_000_000) return `$${Math.round((unidades / 1_000_000) * 10) / 10}M`;
-  if (Math.abs(unidades) >= 1_000) return `$${Math.round((unidades / 1_000) * 10) / 10}k`;
-  return `$${Math.round(unidades)}`;
+  if (unidades >= 1_000_000) return `${signo}$${Math.round((unidades / 1_000_000) * 10) / 10}M`;
+  if (unidades >= 1_000) return `${signo}$${Math.round((unidades / 1_000) * 10) / 10}k`;
+  return `${signo}$${Math.round(unidades)}`;
 }

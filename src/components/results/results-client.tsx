@@ -205,6 +205,7 @@ export function ResultsClient({
             loading={sales.loading}
             error={sales.error}
             currency={currency}
+            pedidosHabilitados={pedidos}
           />
 
           <AdsSection data={ads.data} loading={ads.loading} error={ads.error} />

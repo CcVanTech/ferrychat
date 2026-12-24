@@ -159,12 +159,24 @@ export type PedidosMonedaDto = {
   porCobrarMinor: number;
   /** Pendiente de devolver ahora en pedidos cancelados; 0 si no hay. */
   porDevolverMinor: number;
+  /** Vendido del periodo anterior (misma duración), para la comparación. */
+  vendidoAnteriorMinor: number;
+  /** Cobrado del periodo anterior (misma duración), para la comparación. */
+  cobradoAnteriorMinor: number;
+};
+
+export type PedidosSerieDto = {
+  bucket: string;
+  vendidoMinor: number;
+  cobradoMinor: number;
 };
 
 export type PedidosBlockDto = {
   /** Siempre incluye la moneda del negocio primero; nunca suma monedas distintas. */
   monedas: PedidosMonedaDto[];
-  /** Pedidos cancelados que estuvieron confirmados y no tienen evento de cancelación. */
+  /** Serie diaria (o mensual en rangos largos) SOLO de la moneda del negocio. */
+  series: PedidosSerieDto[];
+  /** Pedidos cancelados que estuvieron confirmados y no tienen fecha de cancelación. */
   canceladosSinEvento: number;
 };
 

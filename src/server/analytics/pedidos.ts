@@ -1,7 +1,7 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import type { PedidosBlockDto, PedidosMonedaDto } from "@/lib/analytics";
+import { bucketsDelPeriodo, type PedidosBlockDto, type PedidosMonedaDto, type PedidosSerieDto } from "@/lib/analytics";
 import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
 import { datosDeDevolucionDePedidos } from "@/server/orders/devoluciones";
 import type { ResolvedPeriod } from "@/server/analytics/period";
@@ -18,9 +18,10 @@ import { notLabContact } from "@/server/analytics/shared";
  *    y reconfirmado cuenta una sola vez, en su última confirmación. Un borrador
  *    nunca cuenta como venta, aunque conserve `confirmedAt`.
  *  - Cancelado usa el último `order_status_event` con `to_status = 'cancelado'`
- *    de los pedidos HOY cancelados que estuvieron confirmados. Un borrador
- *    cancelado no cuenta. Un cancelado sin evento no se inventa fecha: se
- *    cuenta aparte y no entra ni como venta ni como cancelación.
+ *    y `from_status` confirmado/preparando de los pedidos HOY cancelados que
+ *    estuvieron confirmados. Un borrador cancelado no cuenta. Un cancelado sin
+ *    esa fecha no se inventa: se cuenta aparte y no entra ni como venta ni como
+ *    cancelación.
  *  - Cobrado = abonos vigentes − devoluciones vigentes, cada uno por su fecha,
  *    aunque el pedido esté cancelado. Se suma en consultas separadas para no
  *    duplicar filas. Las devoluciones bajan Cobrado, nunca Vendido.
@@ -34,6 +35,7 @@ const { customerOrder: pedido, orderPayment: pago, orderRefund: devolucion, orde
 /** Referencia calificada: en SELECT de una sola tabla drizzle quitaría la tabla. */
 const PEDIDO_ID = sql.raw(`"customer_order"."id"`);
 const PEDIDO_CONV = sql.raw(`"customer_order"."conversation_id"`);
+const ESTADOS_CANCELACION_VALIDA = ["confirmado", "preparando"] as const;
 
 function visibleSinLab(organizationId: string) {
   return and(
@@ -45,6 +47,22 @@ function visibleSinLab(organizationId: string) {
         and lab."is_test" = true
     )`
   );
+}
+
+/** El último evento de cancelación cuenta solo si venía de confirmado o preparando. */
+function eventoCancelacionValido(organizationId: string) {
+  return sql`exists (
+    select 1 from "order_status_event" ose
+    where ose."order_id" = ${PEDIDO_ID}
+      and ose."organization_id" = ${organizationId}
+      and ose."to_status" = 'cancelado'
+      and ose."from_status" in ('confirmado', 'preparando')
+  )`;
+}
+
+function bucketExpr(column: SQL | ReturnType<typeof sql>, timezone: string, byMonth: boolean): SQL<string> {
+  const format = byMonth ? "YYYY-MM" : "YYYY-MM-DD";
+  return sql<string>`to_char((${column} at time zone 'UTC' at time zone ${timezone}), ${format})`;
 }
 
 export type FilaConfirmado = { currency: string; totalMinor: number };
@@ -59,6 +77,8 @@ export type FilasPedidos = {
   porDevolver: FilaConfirmado[];
 };
 
+export type AnteriorPorMoneda = Record<string, { vendidoMinor: number; cobradoMinor: number }>;
+
 /**
  * Combinación PURA de las filas agrupadas por moneda. Calcula Vendido y
  * Cobrado y deja la moneda del negocio siempre presente (aunque sea en cero),
@@ -66,7 +86,8 @@ export type FilasPedidos = {
  */
 export function armarPedidosPorMoneda(
   filas: FilasPedidos,
-  businessCurrency: string
+  businessCurrency: string,
+  anterior: AnteriorPorMoneda = {}
 ): PedidosMonedaDto[] {
   const porMoneda = new Map<string, {
     confirmadoMinor: number;
@@ -119,6 +140,8 @@ export function armarPedidosPorMoneda(
       devueltoMinor: m.devueltoMinor,
       porCobrarMinor: m.porCobrarMinor,
       porDevolverMinor: m.porDevolverMinor,
+      vendidoAnteriorMinor: anterior[currency]?.vendidoMinor ?? 0,
+      cobradoAnteriorMinor: anterior[currency]?.cobradoMinor ?? 0,
     }))
     .sort((a, b) => {
       if (a.currency === businessCurrency) return -1;
@@ -127,9 +150,103 @@ export function armarPedidosPorMoneda(
     });
 }
 
+/** Suma exacta de la serie al indicador: pura para probar contra Postgres. */
+export function sumarSerie(series: readonly PedidosSerieDto[], campo: "vendidoMinor" | "cobradoMinor"): number {
+  return series.reduce((total, punto) => total + punto[campo], 0);
+}
+
 function bigintNumber(valor: string | number | null | undefined): number {
   const n = Number(valor ?? 0);
   return Number.isFinite(n) ? n : 0;
+}
+
+type FilaMovimiento = { bucket: string; currency: string; totalMinor: string | number };
+type FilaCancelacion = { bucket: string; currency: string; totalMinor: string | number; antesMinor: string | number };
+type Movimientos = {
+  confirmado: FilaMovimiento[];
+  cancelado: FilaCancelacion[];
+  recibido: FilaMovimiento[];
+  devuelto: FilaMovimiento[];
+};
+
+async function movimientosDelRango(
+  organizationId: string,
+  start: Date,
+  end: Date,
+  timezone: string,
+  porMes: boolean,
+  sinLab: ReturnType<typeof visibleSinLab>
+): Promise<Movimientos> {
+  const motivoCancelacion = eventoCancelacionValido(organizationId);
+  const [confirmado, cancelado, recibido, devuelto] = await Promise.all([
+    getDb()
+      .select({
+        bucket: bucketExpr(sql`${pedido.confirmedAt}`, timezone, porMes),
+        currency: pedido.currency,
+        totalMinor: sql<string>`coalesce(sum(${pedido.totalMinor}), 0)::bigint`,
+      })
+      .from(pedido)
+      .where(
+        scoped(
+          pedido.organizationId,
+          organizationId,
+          gte(pedido.confirmedAt, start),
+          lt(pedido.confirmedAt, end),
+          inArray(pedido.status, ["confirmado", "preparando", "entregado", "cancelado"]),
+          sql`(${pedido.status} <> 'cancelado' or ${motivoCancelacion})`,
+          sinLab
+        )
+      )
+      .groupBy(sql`1`, pedido.currency),
+    ultimasCancelaciones(getDb(), organizationId, start, end, timezone, porMes, sinLab),
+    getDb()
+      .select({
+        bucket: bucketExpr(sql`${pago.paidAt}`, timezone, porMes),
+        currency: pedido.currency,
+        totalMinor: sql<string>`coalesce(sum(${pago.amountMinor}), 0)::bigint`,
+      })
+      .from(pago)
+      .innerJoin(
+        pedido,
+        and(eq(pedido.id, pago.orderId), eq(pedido.organizationId, pago.organizationId))
+      )
+      .where(
+        scoped(
+          pago.organizationId,
+          organizationId,
+          isNull(pago.voidedAt),
+          gte(pago.paidAt, start),
+          lt(pago.paidAt, end),
+          eq(pedido.organizationId, organizationId),
+          sinLab
+        )
+      )
+      .groupBy(sql`1`, pedido.currency),
+    getDb()
+      .select({
+        bucket: bucketExpr(sql`${devolucion.paidAt}`, timezone, porMes),
+        currency: pedido.currency,
+        totalMinor: sql<string>`coalesce(sum(${devolucion.amountMinor}), 0)::bigint`,
+      })
+      .from(devolucion)
+      .innerJoin(
+        pedido,
+        and(eq(pedido.id, devolucion.orderId), eq(pedido.organizationId, devolucion.organizationId))
+      )
+      .where(
+        scoped(
+          devolucion.organizationId,
+          organizationId,
+          isNull(devolucion.voidedAt),
+          gte(devolucion.paidAt, start),
+          lt(devolucion.paidAt, end),
+          eq(pedido.organizationId, organizationId),
+          sinLab
+        )
+      )
+      .groupBy(sql`1`, pedido.currency),
+  ]);
+  return { confirmado, cancelado, recibido, devuelto };
 }
 
 export async function pedidosBlock(
@@ -137,152 +254,111 @@ export async function pedidosBlock(
   period: ResolvedPeriod,
   businessCurrency: string
 ): Promise<PedidosBlockDto> {
-  const { start, end } = period;
+  const { start, end, previousStart, previousEnd, timezone } = period;
+  const porMes = period.dto.granularity === "month";
   const sinLab = visibleSinLab(organizationId);
 
-  const eventoCancelacion = sql`exists (
-    select 1 from "order_status_event" ose
-    where ose."order_id" = ${PEDIDO_ID}
-      and ose."organization_id" = ${organizationId}
-      and ose."to_status" = 'cancelado'
-  )`;
+  const [actual, anterior, porCobrarRows, canceladosSinEvento, porDevolver] = await Promise.all([
+    movimientosDelRango(organizationId, start, end, timezone, porMes, sinLab),
+    movimientosDelRango(organizationId, previousStart, previousEnd, timezone, porMes, sinLab),
+    getDb()
+      .select({
+        currency: pedido.currency,
+        totalMinor: sql<string>`coalesce(sum(${pedido.totalMinor} - ${sumaDeAbonos(organizationId, PEDIDO_ID)}), 0)::bigint`,
+      })
+      .from(pedido)
+      .where(scoped(pedido.organizationId, organizationId, pedidoConSaldo(organizationId), sinLab))
+      .groupBy(pedido.currency),
+    getDb()
+      .select({ n: sql<number>`count(*)::int` })
+      .from(pedido)
+      .where(
+        scoped(
+          pedido.organizationId,
+          organizationId,
+          eq(pedido.status, "cancelado"),
+          isNotNull(pedido.confirmedAt),
+          sql`not ${eventoCancelacionValido(organizationId)}`,
+          sinLab
+        )
+      ),
+    porDevolverAhora(organizationId, sinLab),
+  ]);
 
-  const [confirmadoRows, canceladoRows, recibidoRows, devueltoRows, porCobrarRows, canceladosSinEvento, porDevolver] =
-    await Promise.all([
-      getDb()
-        .select({
-          currency: pedido.currency,
-          totalMinor: sql<string>`coalesce(sum(${pedido.totalMinor}), 0)::bigint`,
-        })
-        .from(pedido)
-        .where(
-          scoped(
-            pedido.organizationId,
-            organizationId,
-            gte(pedido.confirmedAt, start),
-            lt(pedido.confirmedAt, end),
-            inArray(pedido.status, ["confirmado", "preparando", "entregado", "cancelado"]),
-            sql`(${pedido.status} <> 'cancelado' or ${eventoCancelacion})`,
-            sinLab
-          )
-        )
-        .groupBy(pedido.currency),
-      ultimasCancelaciones(getDb(), organizationId, start, end, sinLab),
-      getDb()
-        .select({
-          currency: pedido.currency,
-          totalMinor: sql<string>`coalesce(sum(${pago.amountMinor}), 0)::bigint`,
-        })
-        .from(pago)
-        .innerJoin(
-          pedido,
-          and(eq(pedido.id, pago.orderId), eq(pedido.organizationId, pago.organizationId))
-        )
-        .where(
-          scoped(
-            pago.organizationId,
-            organizationId,
-            isNull(pago.voidedAt),
-            gte(pago.paidAt, start),
-            lt(pago.paidAt, end),
-            eq(pedido.organizationId, organizationId),
-            sinLab
-          )
-        )
-        .groupBy(pedido.currency),
-      getDb()
-        .select({
-          currency: pedido.currency,
-          totalMinor: sql<string>`coalesce(sum(${devolucion.amountMinor}), 0)::bigint`,
-        })
-        .from(devolucion)
-        .innerJoin(
-          pedido,
-          and(eq(pedido.id, devolucion.orderId), eq(pedido.organizationId, devolucion.organizationId))
-        )
-        .where(
-          scoped(
-            devolucion.organizationId,
-            organizationId,
-            isNull(devolucion.voidedAt),
-            gte(devolucion.paidAt, start),
-            lt(devolucion.paidAt, end),
-            eq(pedido.organizationId, organizationId),
-            sinLab
-          )
-        )
-        .groupBy(pedido.currency),
-      getDb()
-        .select({
-          currency: pedido.currency,
-          totalMinor: sql<string>`coalesce(sum(${pedido.totalMinor} - ${sumaDeAbonos(organizationId, PEDIDO_ID)}), 0)::bigint`,
-        })
-        .from(pedido)
-        .where(
-          scoped(
-            pedido.organizationId,
-            organizationId,
-            pedidoConSaldo(organizationId),
-            sinLab
-          )
-        )
-        .groupBy(pedido.currency),
-      getDb()
-        .select({ n: sql<number>`count(*)::int` })
-        .from(pedido)
-        .where(
-          scoped(
-            pedido.organizationId,
-            organizationId,
-            eq(pedido.status, "cancelado"),
-            isNotNull(pedido.confirmedAt),
-            sql`not ${eventoCancelacion}`,
-            sinLab
-          )
-        ),
-      porDevolverAhora(organizationId, sinLab),
-    ]);
+  const filas: FilasPedidos = {
+    confirmado: actual.confirmado.map((r) => ({ currency: r.currency, totalMinor: bigintNumber(r.totalMinor) })),
+    cancelado: actual.cancelado.map((r) => ({
+      currency: r.currency,
+      totalMinor: bigintNumber(r.totalMinor),
+      antesMinor: bigintNumber(r.antesMinor),
+    })),
+    recibido: actual.recibido.map((r) => ({ currency: r.currency, totalMinor: bigintNumber(r.totalMinor) })),
+    devuelto: actual.devuelto.map((r) => ({ currency: r.currency, totalMinor: bigintNumber(r.totalMinor) })),
+    porCobrar: porCobrarRows.map((r) => ({ currency: r.currency, totalMinor: bigintNumber(r.totalMinor) })),
+    porDevolver,
+  };
+
+  const anteriorMap: AnteriorPorMoneda = {};
+  const acumularAnterior = (currency: string) => {
+    if (!anteriorMap[currency]) anteriorMap[currency] = { vendidoMinor: 0, cobradoMinor: 0 };
+    return anteriorMap[currency]!;
+  };
+  for (const r of anterior.confirmado) acumularAnterior(r.currency).vendidoMinor += bigintNumber(r.totalMinor);
+  for (const r of anterior.cancelado) acumularAnterior(r.currency).vendidoMinor -= bigintNumber(r.totalMinor);
+  for (const r of anterior.recibido) acumularAnterior(r.currency).cobradoMinor += bigintNumber(r.totalMinor);
+  for (const r of anterior.devuelto) acumularAnterior(r.currency).cobradoMinor -= bigintNumber(r.totalMinor);
 
   return {
-    monedas: armarPedidosPorMoneda(
-      {
-        confirmado: confirmadoRows.map((r) => ({
-          currency: r.currency,
-          totalMinor: bigintNumber(r.totalMinor),
-        })),
-        cancelado: canceladoRows.map((r) => ({
-          currency: r.currency,
-          totalMinor: bigintNumber(r.totalMinor),
-          antesMinor: bigintNumber(r.antesMinor),
-        })),
-        recibido: recibidoRows.map((r) => ({
-          currency: r.currency,
-          totalMinor: bigintNumber(r.totalMinor),
-        })),
-        devuelto: devueltoRows.map((r) => ({
-          currency: r.currency,
-          totalMinor: bigintNumber(r.totalMinor),
-        })),
-        porCobrar: porCobrarRows.map((r) => ({
-          currency: r.currency,
-          totalMinor: bigintNumber(r.totalMinor),
-        })),
-        porDevolver,
-      },
-      businessCurrency
-    ),
+    monedas: armarPedidosPorMoneda(filas, businessCurrency, anteriorMap),
+    series: armarSeriePedidos(actual, businessCurrency, period),
     canceladosSinEvento: canceladosSinEvento[0]?.n ?? 0,
   };
 }
 
-/** Pedidos hoy cancelados que estuvieron confirmados, por su ÚLTIMA cancelación en el rango. */
+/** Serie diaria (o por bucket del periodo) de la moneda del negocio. */
+export function armarSeriePedidos(
+  movimientos: Movimientos,
+  businessCurrency: string,
+  period: Pick<ResolvedPeriod, "dto">
+): PedidosSerieDto[] {
+  const mapa = new Map<string, { vendidoMinor: number; cobradoMinor: number }>();
+  const obtener = (bucket: string) => {
+    let fila = mapa.get(bucket);
+    if (!fila) {
+      fila = { vendidoMinor: 0, cobradoMinor: 0 };
+      mapa.set(bucket, fila);
+    }
+    return fila;
+  };
+  for (const r of movimientos.confirmado) {
+    if (r.currency === businessCurrency) obtener(r.bucket).vendidoMinor += bigintNumber(r.totalMinor);
+  }
+  for (const r of movimientos.cancelado) {
+    if (r.currency === businessCurrency) obtener(r.bucket).vendidoMinor -= bigintNumber(r.totalMinor);
+  }
+  for (const r of movimientos.recibido) {
+    if (r.currency === businessCurrency) obtener(r.bucket).cobradoMinor += bigintNumber(r.totalMinor);
+  }
+  for (const r of movimientos.devuelto) {
+    if (r.currency === businessCurrency) obtener(r.bucket).cobradoMinor -= bigintNumber(r.totalMinor);
+  }
+  return bucketsDelPeriodo(period.dto).map((bucket) => ({
+    bucket,
+    vendidoMinor: mapa.get(bucket)?.vendidoMinor ?? 0,
+    cobradoMinor: mapa.get(bucket)?.cobradoMinor ?? 0,
+  }));
+}
+
+/** Pedidos hoy cancelados que estuvieron confirmados, por su ÚLTIMA cancelación válida. */
 async function ultimasCancelaciones(
   db: ReturnType<typeof getDb>,
   organizationId: string,
   start: Date,
   end: Date,
+  timezone: string,
+  porMes: boolean,
   sinLab: ReturnType<typeof visibleSinLab>
-): Promise<Array<{ currency: string; totalMinor: string; antesMinor: string }>> {
+): Promise<FilaCancelacion[]> {
   const ultimos = db
     .selectDistinctOn([evento.orderId], {
       orderId: evento.orderId,
@@ -293,7 +369,8 @@ async function ultimasCancelaciones(
       scoped(
         evento.organizationId,
         organizationId,
-        eq(evento.toStatus, "cancelado")
+        eq(evento.toStatus, "cancelado"),
+        inArray(evento.fromStatus, [...ESTADOS_CANCELACION_VALIDA])
       )
     )
     .orderBy(evento.orderId, desc(evento.occurredAt), desc(evento.id))
@@ -301,6 +378,7 @@ async function ultimasCancelaciones(
 
   return db
     .select({
+      bucket: bucketExpr(sql`${ultimos.at}`, timezone, porMes),
       currency: pedido.currency,
       totalMinor: sql<string>`coalesce(sum(${pedido.totalMinor}), 0)::bigint`,
       antesMinor: sql<string>`coalesce(sum(${pedido.totalMinor}) filter (where ${pedido.confirmedAt} < ${start.toISOString()}::timestamp), 0)::bigint`,
@@ -321,7 +399,7 @@ async function ultimasCancelaciones(
         sinLab
       )
     )
-    .groupBy(pedido.currency);
+    .groupBy(sql`1`, pedido.currency);
 }
 
 /** Lo pendiente de devolver AHORA, con `resumenDeDevolucion` de Pedidos. */
@@ -329,7 +407,7 @@ async function porDevolverAhora(
   organizationId: string,
   sinLab: ReturnType<typeof visibleSinLab>
 ): Promise<FilaConfirmado[]> {
-  const cancelados = await getDb()
+  const conAbonos = await getDb()
     .select({
       id: pedido.id,
       status: pedido.status,
@@ -342,11 +420,11 @@ async function porDevolverAhora(
         pedido.organizationId,
         organizationId,
         eq(pedido.status, "cancelado"),
+        sql`${sumaDeAbonos(organizationId, PEDIDO_ID)} > 0`,
         sinLab
       )
     );
 
-  const conAbonos = cancelados.filter((p) => p.pagadoMinor > 0);
   if (conAbonos.length === 0) return [];
 
   const porPedido = await datosDeDevolucionDePedidos({

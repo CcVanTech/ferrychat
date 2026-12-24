@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
 import { resolvePeriod } from "@/server/analytics/period";
-import { pedidosBlock } from "@/server/analytics/pedidos";
+import { pedidosBlock, sumarSerie } from "@/server/analytics/pedidos";
 import { saldosPendientes } from "@/server/orders/pagos";
 import { cancelOrder, confirmOrder, createDraftOrder, pasarABorrador } from "@/server/orders/service";
 import { requireSession } from "@/lib/auth/session";
@@ -133,6 +133,44 @@ describe("#14 · Resultados — dinero desde Pedidos contra Postgres", () => {
     });
   });
 
+  it("cancelado en diciembre, reabierto a borrador en enero y cancelado desde borrador en febrero: la cancelación sigue en diciembre", async () => {
+    const id = await pedido({
+      status: "cancelado",
+      totalMinor: 10_000,
+      confirmedAt: "2026-11-15T18:00:00Z",
+    });
+    const eventos: Array<[string | null, string, string]> = [
+      ["borrador", "confirmado", "2026-11-15T18:00:00Z"],
+      ["confirmado", "cancelado", "2026-12-05T18:00:00Z"],
+      ["cancelado", "borrador", "2027-01-10T18:00:00Z"],
+      ["borrador", "cancelado", "2027-02-05T18:00:00Z"],
+    ];
+    for (const [from, to, at] of eventos) {
+      await db().insert(schema.orderStatusEvent).values({
+        id: newId("orderStatusEvent"),
+        organizationId: org1,
+        orderId: id,
+        fromStatus: from as "borrador" | "confirmado" | "cancelado",
+        toStatus: to as "borrador" | "confirmado" | "cancelado",
+        occurredAt: new Date(at),
+      });
+    }
+
+    const diciembre = await pedidosBlock(org1, periodo("2026-12-01", "2026-12-31"), "MXN");
+    const enero = await pedidosBlock(org1, periodo("2027-01-01", "2027-01-31"), "MXN");
+    const febrero = await pedidosBlock(org1, periodo("2027-02-01", "2027-02-28"), "MXN");
+
+    expect(mxn(diciembre)).toMatchObject({
+      confirmadoMinor: 0,
+      canceladoMinor: 10_000,
+      vendidoMinor: -10_000,
+      canceladoAntesMinor: 10_000,
+    });
+    expect(mxn(enero)).toMatchObject({ confirmadoMinor: 0, canceladoMinor: 0, vendidoMinor: 0 });
+    expect(mxn(febrero)).toMatchObject({ confirmadoMinor: 0, canceladoMinor: 0, vendidoMinor: 0 });
+    expect(febrero.canceladosSinEvento).toBe(0);
+  });
+
   it("pagado y devuelto en meses distintos: cada movimiento por su fecha y las devoluciones bajan Cobrado, no Vendido", async () => {
     const id = await pedido({
       status: "cancelado",
@@ -254,6 +292,33 @@ describe("#14 · Resultados — dinero desde Pedidos contra Postgres", () => {
     expect(mxn(diciembre).canceladoMinor).toBe(0);
     expect(noviembre.canceladosSinEvento).toBe(1);
     expect(diciembre.canceladosSinEvento).toBe(1);
+  });
+
+  it("la serie diaria de Vendido y Cobrado suma exactamente la tarjeta, con día negativo y solo la moneda del negocio", async () => {
+    await pedido({ status: "confirmado", totalMinor: 10_000, confirmedAt: "2026-12-01T18:00:00Z" });
+    const cancelado = await pedido({
+      status: "cancelado",
+      totalMinor: 4_000,
+      confirmedAt: "2026-11-20T18:00:00Z",
+      cancellationAt: "2026-12-03T18:00:00Z",
+      event: true,
+    });
+    await abono(cancelado, 5_000, "2026-12-02T18:00:00Z");
+    await devolucion(cancelado, 2_000, "2026-12-03T18:00:00Z");
+    await pedido({ status: "confirmado", totalMinor: 99_000, currency: "USD", confirmedAt: "2026-12-04T18:00:00Z" });
+
+    const diciembre = await pedidosBlock(org1, periodo("2026-12-01", "2026-12-31"), "MXN");
+    const m = mxn(diciembre);
+    expect(diciembre.series).toHaveLength(31);
+    expect(sumarSerie(diciembre.series, "vendidoMinor")).toBe(m.vendidoMinor);
+    expect(sumarSerie(diciembre.series, "cobradoMinor")).toBe(m.cobradoMinor);
+    expect(diciembre.series.find((d) => d.bucket === "2026-12-03")).toMatchObject({
+      vendidoMinor: -4_000,
+      cobradoMinor: -2_000,
+    });
+    // La moneda ajena no entra a la serie de la moneda del negocio.
+    expect(sumarSerie(diciembre.series, "vendidoMinor")).toBe(6_000);
+    expect(sumarSerie(diciembre.series, "cobradoMinor")).toBe(3_000);
   });
 
   it("separa monedas y organizaciones", async () => {

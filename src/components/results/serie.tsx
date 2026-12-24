@@ -11,13 +11,7 @@ import {
   techoBonito,
 } from "./resultados";
 
-type ClaveSerie = "dinero" | "prospectos" | "tratos";
-
-const OPCIONES: { clave: ClaveSerie; label: string }[] = [
-  { clave: "dinero", label: "Dinero ganado" },
-  { clave: "prospectos", label: "Prospectos" },
-  { clave: "tratos", label: "Tratos ganados" },
-];
+type ClaveSerie = "dinero" | "prospectos" | "tratos" | "vendido" | "cobrado";
 
 /**
  * #14 — Una sola gráfica ancha con selector de serie. La serie del periodo
@@ -40,7 +34,21 @@ export function SerieChart({
   comparar: boolean;
   currency: string;
 }) {
-  const [clave, setClave] = useState<ClaveSerie>("dinero");
+  const opciones = useMemo<{ clave: ClaveSerie; label: string }[]>(() => {
+    const pista = data.pedidos ? "Ganado en Pipeline" : "Dinero ganado";
+    return [
+      ...(data.pedidos
+        ? ([
+            { clave: "vendido", label: "Vendido" },
+            { clave: "cobrado", label: "Cobrado" },
+          ] as const)
+        : []),
+      { clave: "dinero", label: pista },
+      { clave: "prospectos", label: "Prospectos" },
+      { clave: "tratos", label: "Tratos ganados" },
+    ];
+  }, [data.pedidos]);
+  const [clave, setClave] = useState<ClaveSerie>(() => (data.pedidos ? "vendido" : "dinero"));
   const [idx, setIdx] = useState<number | null>(null);
   const [tabla, setTabla] = useState(false);
   const [ancho, setAncho] = useState(0);
@@ -52,20 +60,28 @@ export function SerieChart({
   const anioHoy = Number(period.to.slice(0, 4));
 
   const actual = useMemo(() => {
+    if (clave === "vendido") return data.pedidos?.series.map((s) => s.vendidoMinor) ?? [];
+    if (clave === "cobrado") return data.pedidos?.series.map((s) => s.cobradoMinor) ?? [];
     if (clave === "dinero") return data.series.map((s) => s.wonCents);
     if (clave === "tratos") return data.series.map((s) => s.won);
     return data.series.map((s) => s.newLeads);
-  }, [clave, data.series]);
+  }, [clave, data]);
 
   const previa = useMemo(() => {
-    if (!comparar || !anterior || anterior.empty) return null;
+    if (!comparar || !anterior) return null;
+    if ((clave === "vendido" || clave === "cobrado") && !anterior.pedidos) return null;
+    if (clave !== "vendido" && clave !== "cobrado" && anterior.empty) return null;
     const vals =
-      clave === "dinero"
-        ? anterior.series.map((s) => s.wonCents)
-        : clave === "tratos"
-          ? anterior.series.map((s) => s.won)
-          : anterior.series.map((s) => s.newLeads);
-    if (vals.every((v) => v === 0)) return null;
+      clave === "vendido"
+        ? (anterior.pedidos?.series.map((s) => s.vendidoMinor) ?? [])
+        : clave === "cobrado"
+          ? (anterior.pedidos?.series.map((s) => s.cobradoMinor) ?? [])
+          : clave === "dinero"
+            ? anterior.series.map((s) => s.wonCents)
+            : clave === "tratos"
+              ? anterior.series.map((s) => s.won)
+              : anterior.series.map((s) => s.newLeads);
+    if (vals.length === 0 || vals.every((v) => v === 0)) return null;
     return vals;
   }, [clave, comparar, anterior]);
 
@@ -89,7 +105,7 @@ export function SerieChart({
   }, []);
 
   const n = actual.length;
-  const esDinero = clave === "dinero";
+  const esDinero = clave !== "prospectos" && clave !== "tratos";
   const alto = ancho > 0 && ancho < 560 ? 212 : 248;
   const mL = esDinero ? 56 : 34;
   const mR = 14;
@@ -98,14 +114,19 @@ export function SerieChart({
   const iw = Math.max(1, ancho - mL - mR);
   const ih = alto - mT - mB;
   const valores = previa ? actual.concat(previa) : actual;
-  const tope = techoBonito(Math.max(1, ...valores));
+  const maxPos = Math.max(0, ...valores);
+  const minNeg = Math.min(0, ...valores);
+  const limite = techoBonito(Math.max(1, maxPos, Math.abs(minNeg)));
+  const piso = minNeg < 0 ? -limite : 0;
+  const tope = limite;
+  const rango = tope - piso;
   const X = (i: number) => mL + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
-  const Y = (v: number) => mT + ih - (Math.max(0, v) / tope) * ih;
+  const Y = (v: number) => mT + ih - ((v - piso) / rango) * ih;
 
   const fmt = (v: number) => (esDinero ? money(v) : String(v));
   const suma = actual.reduce((a, b) => a + b, 0);
   const sumaPrevia = previa ? previa.reduce((a, b) => a + b, 0) : null;
-  const nombre = OPCIONES.find((o) => o.clave === clave)?.label ?? "";
+  const nombre = opciones.find((o) => o.clave === clave)?.label ?? "";
   const lista = n > 0 ? Array.from({ length: n }, (_, i) => i) : [];
   const linea = lista.map((i) => `${i === 0 ? "M" : "L"}${X(i).toFixed(1)},${Y(actual[i] ?? 0).toFixed(1)}`).join(" ");
   const area = n > 0 ? `${linea} L${X(n - 1).toFixed(1)},${Y(0).toFixed(1)} L${X(0).toFixed(1)},${Y(0).toFixed(1)} Z` : "";
@@ -168,6 +189,12 @@ export function SerieChart({
             Cada punto es {period.granularity === "month" ? "un mes" : "un día"} · la suma da{" "}
             <span className="font-medium text-text-2">{fmt(suma)}</span> de {nombre.toLowerCase()}
           </p>
+          {data.pedidos && data.pedidos.monedas.length > 1 && (
+            <p className="mt-0.5 text-[11.5px] text-text-3">
+              Las series de pedidos usan {currency}, la moneda del negocio; las demás monedas
+              van aparte en las tarjetas.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div
@@ -175,7 +202,7 @@ export function SerieChart({
             aria-label="Serie de la gráfica"
             className="flex flex-wrap gap-1 rounded-full border border-border-strong bg-subtle p-1"
           >
-            {OPCIONES.map((o) => (
+            {opciones.map((o) => (
               <button
                 key={o.clave}
                 type="button"
@@ -255,8 +282,9 @@ export function SerieChart({
               className="block max-w-full touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {[0, 1, 2, 3, 4].map((k) => {
-                const v = (tope / 4) * k;
+                const v = piso + (rango / 4) * k;
                 const y = Y(v);
+                const esCero = Math.abs(v) < 1e-6;
                 return (
                   <g key={k}>
                     <line
@@ -264,7 +292,7 @@ export function SerieChart({
                       x2={ancho - mR}
                       y1={y}
                       y2={y}
-                      stroke={k === 0 ? "var(--border-strong)" : "var(--border)"}
+                      stroke={esCero ? "var(--border-strong)" : "var(--border)"}
                       strokeWidth={1}
                     />
                     <text
@@ -327,8 +355,8 @@ export function SerieChart({
                   <line
                     x1={X(punto.i)}
                     x2={X(punto.i)}
-                    y1={mT}
-                    y2={Y(0)}
+                    y1={Math.min(Y(0), Y(punto.v))}
+                    y2={Math.max(Y(0), Y(punto.v))}
                     stroke="var(--text-3)"
                     strokeWidth={1}
                     strokeDasharray="3 3"

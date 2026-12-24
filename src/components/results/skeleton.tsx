@@ -30,18 +30,45 @@ export function HoySkeleton() {
 
 export function PedidosSkeleton() {
   return (
-    <div className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5">
-      <Hueso className="h-5 w-44" />
-      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <Hueso key={i} className="h-[92px]" />
-        ))}
+    <SkeletonRegion texto="Cargando pedidos y cobros">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        <Hueso className="col-span-full h-[124px] sm:col-span-1" />
+        <Hueso className="col-span-full h-[124px] sm:col-span-1" />
+        <Hueso className="h-[84px]" />
+        <Hueso className="h-[84px]" />
       </div>
-    </div>
+    </SkeletonRegion>
   );
 }
 
-export function VentasSkeleton() {
+export function VentasSkeleton({ conPedidos = false }: { conPedidos?: boolean }) {
+  if (conPedidos) {
+    return (
+      <div className="space-y-3">
+        <SkeletonRegion texto="Cargando pipeline" className="space-y-2.5">
+          <Hueso className="h-5 w-24" />
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Hueso key={i} className="h-[94px]" />
+            ))}
+          </div>
+        </SkeletonRegion>
+        <Marco etiqueta="Cargando la gráfica">
+          <Hueso className="h-5 w-56" />
+          <Hueso className="mt-4 h-[212px] w-full sm:h-[248px]" />
+        </Marco>
+        <Marco etiqueta="Cargando el embudo">
+          <Hueso className="h-5 w-72" />
+          <div className="mt-4 space-y-3">
+            {[0, 1, 2, 3].map((i) => (
+              <Hueso key={i} className="h-9 w-full" />
+            ))}
+          </div>
+          <Hueso className="mt-5 h-7 w-full max-w-lg" />
+        </Marco>
+      </div>
+    );
+  }
   return (
     <Marco etiqueta="Cargando ventas y embudo">
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1fr]">

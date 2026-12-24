@@ -4,19 +4,17 @@ import type { PedidosBlockDto, PedidosMonedaDto, PeriodDto } from "@/lib/analyti
 import { esRangoMensual } from "@/lib/analytics";
 import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { ComparacionLinea, Marco, TrazoLateral } from "./kpis";
+import { comparacionEnPalabras } from "./resultados";
 import { PedidosSkeleton } from "./skeleton";
 
 /**
- * #14 — Dinero de Pedidos dentro de Resultados.
+ * #14 — Dinero de Pedidos, la fila principal de Resultados.
  *
- * Convive con los KPI de siempre (Dinero ganado, Tratos ganados, Prospectos
- * nuevos y Tasa de cierre): aquellos miden el embudo de leads; estas tarjetas
- * miden pedidos y cobros reales, que no siempre coinciden con los leads.
- *
- * Cada moneda va en su propio grupo: nunca se suma una moneda con otra.
- * Las devoluciones bajan Cobrado, nunca Vendido; un Vendido negativo se muestra
- * tal cual (con su signo) porque significa que en el periodo se canceló más de
- * lo que se vendió.
+ * Sin caja exterior: son tarjetas con el mismo marco que los KPI. Debajo va
+ * «Pipeline» (los KPI de leads) más discreto. Cada moneda va en su propio
+ * grupo: nunca se suma una moneda con otra, y solo se identifica cuando hay
+ * más de una. Las devoluciones bajan Cobrado, nunca Vendido.
  */
 export function PedidosSection({
   data,
@@ -44,19 +42,11 @@ export function PedidosSection({
       id="pedidos-cobros"
       aria-labelledby="t-pedidos"
       aria-busy={loading}
-      className={cn(
-        "rounded-2xl border border-border-strong bg-card p-4 transition-opacity sm:p-5",
-        loading && "opacity-60"
-      )}
+      className={cn("space-y-3 transition-opacity", loading && "opacity-60")}
     >
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="t-pedidos" className="text-[15px] font-bold tracking-tight">
-          Pedidos y cobros
-        </h2>
-        <p className="text-[11.5px] text-text-3">
-          Calculado desde Pedidos · por moneda, sin mezclarlas
-        </p>
-      </div>
+      <h2 id="t-pedidos" className="sr-only">
+        Pedidos y cobros
+      </h2>
 
       <div className="space-y-4">
         {data.monedas.map((moneda) => (
@@ -66,15 +56,23 @@ export function PedidosSection({
             mostrarMoneda={variasMonedas}
             monedaDelNegocio={moneda.currency === currency}
             mensual={mensual}
+            series={
+              moneda.currency === currency
+                ? {
+                    vendido: data.series.map((s) => s.vendidoMinor),
+                    cobrado: data.series.map((s) => s.cobradoMinor),
+                  }
+                : null
+            }
           />
         ))}
       </div>
 
       {data.canceladosSinEvento > 0 && (
-        <p className="mt-3 rounded-lg border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
+        <p className="rounded-lg border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
           {data.canceladosSinEvento === 1
-            ? "1 pedido cancelado no tiene evento de cancelación: no cuenta como venta ni como cancelación."
-            : `${data.canceladosSinEvento} pedidos cancelados no tienen evento de cancelación: no cuentan como venta ni como cancelación.`}
+            ? "1 pedido cancelado no tiene fecha de cancelación. No se cuenta en Vendido."
+            : `${data.canceladosSinEvento} pedidos cancelados no tienen fecha de cancelación. No se cuentan en Vendido.`}
         </p>
       )}
     </section>
@@ -86,14 +84,23 @@ function MonedaBloque({
   mostrarMoneda,
   monedaDelNegocio,
   mensual,
+  series,
 }: {
   moneda: PedidosMonedaDto;
   mostrarMoneda: boolean;
   monedaDelNegocio: boolean;
   mensual: boolean;
+  series: { vendido: number[]; cobrado: number[] } | null;
 }) {
   const money = (cents: number) => formatMoneyCents(cents, moneda.currency) ?? "—";
   const mostrarDevolver = moneda.porDevolverMinor > 0;
+  const vendido = money(moneda.vendidoMinor);
+  const cobrado = money(moneda.cobradoMinor);
+  const porCobrar = money(moneda.porCobrarMinor);
+  const porDevolver = money(moneda.porDevolverMinor);
+  // En móvil, Por cobrar y Por devolver van en dos columnas solo si los
+  // importes caben sin recortarse; si no, se apilan.
+  const cabenDosColumnas = Math.max(porCobrar.length, porDevolver.length) <= 11;
 
   return (
     <div>
@@ -105,17 +112,24 @@ function MonedaBloque({
       )}
       <div
         className={cn(
-          "grid grid-cols-1 gap-2.5 sm:grid-cols-2",
-          mostrarDevolver
-            ? "xl:grid-cols-4"
-            : "xl:grid-cols-3"
+          "grid gap-2.5",
+          cabenDosColumnas ? "grid-cols-2" : "grid-cols-1",
+          "sm:grid-cols-2",
+          mostrarDevolver ? "xl:grid-cols-4" : "xl:grid-cols-3"
         )}
       >
-        <Tarjeta
+        <Marco
           label="Vendido"
-          valor={money(moneda.vendidoMinor)}
-          negativo={moneda.vendidoMinor < 0}
+          valor={vendido}
+          lateral={series ? <TrazoLateral serie={series.vendido} valor={vendido} /> : null}
+          className="col-span-full sm:col-span-1"
         >
+          <ComparacionLinea
+            c={comparacionEnPalabras(
+              { current: moneda.vendidoMinor, previous: moneda.vendidoAnteriorMinor },
+              { formatoAnterior: (v) => money(v) }
+            )}
+          />
           {moneda.canceladoMinor > 0 && (
             <>
               <p className="mt-2 text-[11.5px] text-text-3">
@@ -138,9 +152,20 @@ function MonedaBloque({
               )}
             </>
           )}
-        </Tarjeta>
+        </Marco>
 
-        <Tarjeta label="Cobrado" valor={money(moneda.cobradoMinor)} negativo={moneda.cobradoMinor < 0}>
+        <Marco
+          label="Cobrado"
+          valor={cobrado}
+          lateral={series ? <TrazoLateral serie={series.cobrado} valor={cobrado} /> : null}
+          className="col-span-full sm:col-span-1"
+        >
+          <ComparacionLinea
+            c={comparacionEnPalabras(
+              { current: moneda.cobradoMinor, previous: moneda.cobradoAnteriorMinor },
+              { formatoAnterior: (v) => money(v) }
+            )}
+          />
           {moneda.devueltoMinor > 0 && (
             <p className="mt-2 text-[11.5px] text-text-3">
               Recibido{" "}
@@ -153,42 +178,22 @@ function MonedaBloque({
               </span>
             </p>
           )}
-        </Tarjeta>
+        </Marco>
 
-        <Tarjeta label="Por cobrar hoy" valor={money(moneda.porCobrarMinor)} />
+        <Marco
+          label="Por cobrar hoy"
+          valor={porCobrar}
+          className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
+        />
 
         {mostrarDevolver && (
-          <Tarjeta label="Por devolver hoy" valor={money(moneda.porDevolverMinor)} />
+          <Marco
+            label="Por devolver hoy"
+            valor={porDevolver}
+            className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
+          />
         )}
       </div>
     </div>
-  );
-}
-
-function Tarjeta({
-  label,
-  valor,
-  negativo = false,
-  children,
-}: {
-  label: string;
-  valor: string;
-  negativo?: boolean;
-  children?: React.ReactNode;
-}) {
-  return (
-    <article className="flex h-full min-w-0 flex-col rounded-xl border border-border-strong bg-card px-3.5 py-3">
-      <p className="text-xs font-semibold text-text-2">{label}</p>
-      <p
-        className={cn(
-          "mt-1.5 whitespace-nowrap font-bold leading-none tracking-tight tabular-nums",
-          valor.length <= 11 ? "text-[24px]" : "text-[20px]",
-          negativo && "text-danger-text"
-        )}
-      >
-        {valor}
-      </p>
-      {children}
-    </article>
   );
 }
