@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, todayInTz, tzOffsetMinutes, zonedWallClockToUtc } from "@/lib/time/slots";
@@ -135,11 +135,12 @@ export function finDePausa(duracion: DuracionPausa, tz: string, now = new Date()
 export async function anotarSalidaDelEquipo(
   organizationId: string,
   conversationId: string,
-  at: Date = new Date()
+  at: Date = new Date(),
+  db: Ejecutor = getDb()
 ): Promise<void> {
   const c = schema.conversation;
   const ts = at.toISOString();
-  await getDb()
+  await db
     .update(c)
     .set({
       lastTeamOutAt: sql`greatest(coalesce(${c.lastTeamOutAt}, ${ts}::timestamp), ${ts}::timestamp)`,
@@ -152,9 +153,9 @@ export async function anotarSalidaDelEquipo(
  * agente apagado en la pantalla Agente la IA no «vuelve» a ningún lado: el
  * hilo diría que volvió y nadie contestaría.
  */
-async function ajusteDeReactivacion(organizationId: string) {
+async function ajusteDeReactivacion(organizationId: string, db: Ejecutor) {
   const p = schema.agentProfile;
-  const [row] = await getDb()
+  const [row] = await db
     .select({ horas: p.reactivateAfterHours, encendido: p.enabled })
     .from(p)
     .where(scoped(p.organizationId, organizationId))
@@ -167,26 +168,34 @@ async function ajusteDeReactivacion(organizationId: string) {
  *
  * Con la fila bloqueada (`FOR UPDATE`): una persona que contesta en el mismo
  * instante espera a que esto termine y vuelve a pausar, o ya pausó y aquí se
- * ve. Nunca lanza: un fallo deja la conversación en pausa, que es lo de antes.
+ * ve. Suelta, nunca lanza: un fallo deja la conversación en pausa. Dentro de
+ * la transacción de la ingesta (`enIngesta`) sí lanza, para que se reintente.
  */
 export async function devolverALaIaSiToca(
   organizationId: string,
   conversationId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  enIngesta?: { db: Ejecutor; moduloActivo: boolean }
 ): Promise<Vuelta | null> {
+  const db = enIngesta?.db ?? getDb();
   try {
     // 2.2 — Sin módulo de agente activado la IA no vuelve sola: la conversación
     // sigue en manos de una persona y no se escribe un evento de «volvió».
-    if (!(await moduloAgenteActivado(organizationId))) return null;
-    const { horas, encendido } = await ajusteDeReactivacion(organizationId);
+    const activo = enIngesta
+      ? enIngesta.moduloActivo
+      : await moduloAgenteActivado(organizationId);
+    if (!activo) return null;
+    const { horas, encendido } = await ajusteDeReactivacion(organizationId, db);
     if (!encendido) return null;
     const c = schema.conversation;
-    return await getDb().transaction(async (tx) => {
+    return await db.transaction(async (tx) => {
       const [conv] = await tx
         .select()
         .from(c)
         .where(scoped(c.organizationId, organizationId, eq(c.id, conversationId)))
-        .for("update");
+        // `no key update`: no choca con las llaves foráneas de quien inserta
+        // en esta conversación (se bloquearían mutuamente con la ingesta).
+        .for("no key update");
       if (!conv) return null;
       const vuelta = decidirVuelta(conv, { horas, now });
       if (!vuelta) return null;
@@ -216,6 +225,7 @@ export async function devolverALaIaSiToca(
       return vuelta;
     });
   } catch (err) {
+    if (enIngesta) throw err;
     console.warn(
       `[ia] no se pudo evaluar si la IA vuelve a ${conversationId}:`,
       err instanceof Error ? err.message : err

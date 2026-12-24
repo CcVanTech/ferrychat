@@ -61,6 +61,7 @@ const SUITES = {
   bandeja: "Bandeja (113): paginación por cursor de mensajes y conversaciones, resumen y aislamiento",
   costos: "Costos y margen (115): permiso, congelado al confirmar, reconfirmar, CSV y aislamiento",
   webhooks: "Webhooks (047): reloj de la base adelantado, reclamo único, entrega repetida y espera del reintento",
+  ingesta: "Ingesta (047): fallo a medias y reintento, reentrega, entregas simultáneas y ecos manuales",
 };
 
 const argv = process.argv.slice(2);
@@ -1783,6 +1784,7 @@ const ejecutar = {
     "--exclude", "tests/postgres/promociones.test.ts", "--exclude", "tests/postgres/seguimiento-cobro.test.ts",
     "--exclude", "tests/postgres/bandeja-cursor.test.ts",
     "--exclude", "tests/postgres/webhooks.test.ts",
+    "--exclude", "tests/postgres/ingesta-reintento.test.ts",
   ], "panel"),
   cobro: () => suiteVitest(["tests/postgres/cobro.test.ts"], "cobro"),
   envios: () => suiteVitest(["tests/postgres/envios.test.ts"], "envios"),
@@ -1791,6 +1793,7 @@ const ejecutar = {
   bandeja: () => suiteVitest(["tests/postgres/bandeja-cursor.test.ts"], "bandeja"),
   costos: () => suiteVitest(["tests/postgres/costos.test.ts"], "costos"),
   webhooks: () => suiteVitest(["tests/postgres/webhooks.test.ts"], "webhooks"),
+  ingesta: () => suiteVitest(["tests/postgres/ingesta-reintento.test.ts"], "ingesta"),
   "contactos-paginas": () => suiteVitest(["tests/postgres/contactos-paginas.test.ts"], "contactos-paginas"),
   "pipeline-partes": () => suiteVitest(["tests/postgres/pipeline-partes.test.ts"], "pipeline-partes"),
 };

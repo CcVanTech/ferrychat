@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { recordLeadCreated } from "@/server/leads/stage-history";
 import { publish } from "@/server/events/bus";
@@ -13,9 +13,14 @@ import type { StageChangeSource } from "@/lib/types";
 export async function onLeadActivity(
   organizationId: string,
   contactId: string,
-  at: Date
+  at: Date,
+  /** La transacción de la ingesta; el aviso sale después de su commit. */
+  enIngesta?: { db: Ejecutor; trasCommit: (efecto: () => void) => void }
 ): Promise<void> {
-  const db = getDb();
+  const db = enIngesta?.db ?? getDb();
+  const publicar = enIngesta
+    ? (efecto: () => void) => enIngesta.trasCommit(efecto)
+    : (efecto: () => void) => efecto();
 
   const existing = await db
     .select({ id: schema.lead.id, stageId: schema.lead.stageId })
@@ -33,13 +38,17 @@ export async function onLeadActivity(
     };
     await db
       .update(schema.lead)
-      .set({ lastActivityAt: at, updatedAt: new Date() })
+      // Un evento reintentado tarde no retrocede la actividad.
+      .set({
+        lastActivityAt: sql`greatest(${schema.lead.lastActivityAt}, ${at.toISOString()}::timestamp)`,
+        updatedAt: new Date(),
+      })
       .where(eq(schema.lead.id, existing[0].id));
-    publish(organizationId, { type: "pipeline.updated", data: aviso });
+    publicar(() => publish(organizationId, { type: "pipeline.updated", data: aviso }));
     return;
   }
 
-  await createLeadForContact({ organizationId, contactId, at });
+  await createLeadForContact({ organizationId, contactId, at, enIngesta });
 }
 
 /**
@@ -68,8 +77,9 @@ export async function createLeadForContact(input: {
    */
   amountCents?: number | null;
   currency?: string | null;
+  enIngesta?: { db: Ejecutor; trasCommit: (efecto: () => void) => void };
 }): Promise<{ id: string; stageId: string } | null> {
-  const db = getDb();
+  const db = input.enIngesta?.db ?? getDb();
 
   let stageId = input.stageId;
   if (!stageId) {
@@ -133,19 +143,23 @@ export async function createLeadForContact(input: {
     occurredAt: input.at,
     actorUserId: input.actorUserId ?? null,
     source: input.source ?? "sistema",
+    ...(input.enIngesta ? { db: input.enIngesta.db } : {}),
   });
 
   // 120 — Aviso mínimo (ids) para que el tablero se actualice en vivo sin
   // depender de que el trato tenga conversación.
-  publish(input.organizationId, {
-    type: "pipeline.updated",
-    data: {
-      leadId: creado.id,
-      stageId: creado.stageId,
-      contactId: input.contactId,
-      motivo: "creado",
-    },
-  });
+  const avisar = () =>
+    publish(input.organizationId, {
+      type: "pipeline.updated",
+      data: {
+        leadId: creado.id,
+        stageId: creado.stageId,
+        contactId: input.contactId,
+        motivo: "creado",
+      },
+    });
+  if (input.enIngesta) input.enIngesta.trasCommit(avisar);
+  else avisar();
 
   return creado;
 }

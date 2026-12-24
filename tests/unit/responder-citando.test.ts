@@ -78,6 +78,7 @@ function chain(result: () => unknown[]) {
     "orderBy",
     "set",
     "onConflictDoNothing",
+    "for",
   ]) {
     c[m] = () => c;
   }
@@ -93,7 +94,10 @@ vi.mock("@/lib/db", async (importOriginal) => {
   let seq = 0;
   return {
     ...original,
-    getDb: () => ({
+    getDb: () => {
+      const db = {
+      // La ingesta guarda dentro de una transacción: aquí es la misma conexión.
+      transaction: (fn: (tx: unknown) => unknown) => fn(db),
       select: () => {
         const rows = h.selectRows.shift() ?? [];
         return chain(() => rows);
@@ -102,7 +106,6 @@ vi.mock("@/lib/db", async (importOriginal) => {
         let values: Record<string, unknown> = {};
         const c = chain(() => [
           {
-            createdAt: new Date("2026-10-21T12:00:00Z"),
             waTimestamp: null,
             error: null,
             aiGenerated: false,
@@ -110,6 +113,8 @@ vi.mock("@/lib/db", async (importOriginal) => {
             mediaAssetId: null,
             replyToWaMessageId: null,
             ...values,
+            // La ingesta manda una expresión SQL; la base devuelve una fecha.
+            createdAt: new Date("2026-10-21T12:00:00Z"),
             id: values.id ?? `row_${++seq}`,
           },
         ]);
@@ -121,7 +126,9 @@ vi.mock("@/lib/db", async (importOriginal) => {
         return c;
       },
       update: () => chain(() => []),
-    }),
+      };
+      return db;
+    },
   };
 });
 
@@ -224,6 +231,7 @@ function webhookValue(msg: Record<string, unknown>) {
 describe("ingesta de WhatsApp con context", () => {
   it("guarda el wamid citado en reply_to_wa_message_id y lo publica resuelto", async () => {
     // select de resolverCita: el original existe en el CRM.
+    h.selectRows.push([]); // bloqueo de la conversación
     h.selectRows.push([
       {
         message: {
