@@ -69,6 +69,8 @@ export const GET = conSesion(async (session, req: Request) => {
             : 0,
         }));
   return Response.json({
+    ...(pagina.incluidas ? { incluidas: pagina.incluidas } : {}),
+    ...(pagina.etapas ? { etapas: pagina.etapas } : {}),
     conversations,
     hayMas: pagina.hayMas,
     cursorSiguiente: pagina.cursorSiguiente,

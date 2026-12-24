@@ -9,7 +9,6 @@ import type { NotaDto } from "@/lib/notas";
 import type { EventoHiloDto } from "@/lib/eventos-hilo";
 import { CAMBIO_DE_COBRO } from "@/lib/cobro";
 import type {
-  ConversationDto,
   MessageDto,
   QuotedMessageDto,
 } from "@/lib/types";
@@ -27,7 +26,8 @@ import {
   setConversacionAbierta,
 } from "@/components/avisos-de-mensajes";
 import { citaDe, PEDIR_EN_TEXTO } from "./helpers";
-import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-compartida";
+import { marcarBandejaMontada } from "@/lib/lista-compartida";
+import { buscarChat, useListaChats } from "./use-lista-chats";
 import { ContactPanel } from "./contact-panel";
 import { conversacionDeUrl, escribirUrlDeBandeja } from "@/lib/url-bandeja";
 import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
@@ -84,10 +84,10 @@ export function InboxClient({
   agenteIa?: boolean;
 }) {
   const multiChannel = channels.length > 1;
-  const [conversations, setConversations] = useState<ConversationDto[] | null>(
-    null
-  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // 113 — La lista llega por partes y filtrada desde el servidor.
+  const lista = useListaChats(selectedId);
+  const { refrescarLista, quitar: quitarDeLista, recordar } = lista;
   // 113 — El hilo se carga por partes (últimos 50, anteriores, alrededor…).
   const [hilo, setHilo] = useState<EstadoHilo>(ESTADO_HILO_VACIO);
   const messages = useMemo(() => mensajesDelHilo(hilo), [hilo]);
@@ -144,32 +144,14 @@ export function InboxClient({
     setConversacionAbierta(selectedId);
     return () => setConversacionAbierta(null);
   }, [selectedId]);
-  const lastFetchRef = useRef<string | null>(null);
   const tmpSeq = useRef(0);
   // Los envíos salen en fila: el compositor ya no espera, pero WhatsApp debe
   // recibir "hola" antes que el renglón siguiente. Sin esta cadena, dos POST
   // simultáneos pueden llegar a Meta en desorden.
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const refetchConversations = useCallback(async () => {
-    const res = await fetch("/api/conversations").catch(() => null);
-    if (!res?.ok) return null;
-    const data = (await res.json()) as { conversations: ConversationDto[] };
-    setConversations(data.conversations);
-    lastFetchRef.current = new Date().toISOString();
-    // 064 — El menú y Ctrl+K toman la lista de aquí en vez de pedir otra.
-    publicarLista(data.conversations);
-    return data.conversations;
-  }, []);
-  const releerLista = useCallback(async () => {
-    await refetchConversations();
-  }, [refetchConversations]);
   // 070 — Chats fijados (de cada usuario).
-  const fijar = useFijar(conversations, setConversations, releerLista);
-
-  // 064 — Los eventos en vivo recargan la lista juntos: una ráfaga de
-  // mensajes es una petición, no una por evento, y nunca dos a la vez.
-  const refetchJunta = useMemo(() => unaALaVez(releerLista), [releerLista]);
+  const fijar = useFijar(lista.chats, lista.marcar, refrescarLista);
   useEffect(() => marcarBandejaMontada(), []);
 
   /**
@@ -358,10 +340,6 @@ export function InboxClient({
     return () => window.removeEventListener(CAMBIO_DE_COBRO, actualizar);
   }, [refetchEventos]);
 
-  useEffect(() => {
-    void refetchConversations();
-  }, [refetchConversations]);
-
   const select = useCallback(
     (id: string, opciones?: { alrededor?: string }) => {
       // 103 — El pedido del hash es de la conversación que dice la dirección:
@@ -426,7 +404,7 @@ export function InboxClient({
 
   /** 026 — Saca una conversación eliminada de todo lo que esta pestaña recuerda. */
   const quitarConversacion = useCallback((id: string) => {
-    setConversations((prev) => prev?.filter((c) => c.id !== id) ?? prev);
+    quitarDeLista(id);
     setPending((prev) => prev.filter((p) => p.conversationId !== id));
     setPedida((p) => (p === id ? null : p));
     if (selectedIdRef.current === id) {
@@ -445,14 +423,12 @@ export function InboxClient({
       setReplyTo(null);
       setCargandoHilo(false);
     }
-  }, []);
+  }, [quitarDeLista]);
 
   // 103 — La dirección manda: `?conversation=` (enlace, recarga o aviso) y
   // `?contact=` (Contactos/Pipeline). `searchParams` solo avisa de que cambió:
   // se lee `window.location`, que ya tiene lo último que escribimos.
   const searchParams = useSearchParams();
-  const pedidaRef = useRef(pedida);
-  pedidaRef.current = pedida;
   useEffect(() => {
     const enUrl = conversacionDeUrl(window.location.search);
     // Lo que escribimos nosotros ya está abierto: pedirlo otra vez pisaría un
@@ -471,35 +447,53 @@ export function InboxClient({
     window.addEventListener(EVENTO_ABRIR_CONVERSACION, alPedir);
     return () => window.removeEventListener(EVENTO_ABRIR_CONVERSACION, alPedir);
   }, []);
-  /** La conversación por la que ya se releyó la lista (una sola vez). */
-  const releida = useRef<string | null>(null);
+  const chatsRef = useRef(lista.chats);
+  chatsRef.current = lista.chats;
+  const hayLista = lista.chats !== null;
   useEffect(() => {
-    if (!pedida || !conversations) return;
-    if (conversations.some((c) => c.id === pedida)) {
-      releida.current = null;
+    if (!pedida) return;
+    let vigente = true;
+    const abrir = () => {
       setPedida(null);
       if (selectedIdRef.current !== pedida) select(pedida);
+    };
+    if (chatsRef.current?.some((c) => c.id === pedida)) {
+      abrir();
       return;
     }
-    // Puede ser nueva: se relee la lista. Si tampoco está, no existe (o se
-    // eliminó) y se olvida, para que no salte más tarde.
-    if (releida.current === pedida) return;
-    releida.current = pedida;
-    void refetchConversations().then((lista) => {
-      releida.current = null;
-      if (!lista || pedidaRef.current !== pedida || lista.some((c) => c.id === pedida)) return;
+    // 113 — No está entre los cargados: se pide aparte. Si no existe (o se
+    // eliminó) se olvida, para que no salte más tarde.
+    void buscarChat({ id: pedida }).then((chat) => {
+      if (!vigente || chat === undefined) return;
+      if (chat) {
+        recordar(chat);
+        return abrir();
+      }
       setPedida(null);
       if (conversacionDeUrl(window.location.search) === pedida) {
         escribirUrlDeBandeja({ conversacion: selectedIdRef.current, pedido: null });
       }
     });
-  }, [pedida, conversations, select, refetchConversations]);
+    return () => {
+      vigente = false;
+    };
+  }, [pedida, select, recordar]);
   const contactParam = searchParams.get("contact");
   useEffect(() => {
-    if (!contactParam || selectedIdRef.current || conversacionDeUrl(window.location.search)) return;
-    const match = conversations?.find((c) => c.contact.id === contactParam);
-    if (match) select(match.id);
-  }, [contactParam, conversations, select]);
+    if (!contactParam || !hayLista || selectedIdRef.current || conversacionDeUrl(window.location.search)) return;
+    const match = chatsRef.current?.find((c) => c.contact.id === contactParam);
+    if (match) return select(match.id);
+    let vigente = true;
+    void buscarChat({ contacto: contactParam }).then((chat) => {
+      if (vigente && chat && !selectedIdRef.current) {
+        recordar(chat);
+        select(chat.id);
+      }
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [contactParam, hayLista, select, recordar]);
 
   /** 103 — Un enlace a un pedido abre el panel sin tocar la preferencia guardada. */
   const abrirPanelPorEnlace = useCallback(() => setPanelOpen(true), []);
@@ -527,7 +521,7 @@ export function InboxClient({
           });
         }
       }
-      void refetchJunta();
+      void refrescarLista(conversationId);
       // Un entrante nuevo puede crear/mover el lead: refresca el panel.
       setDetailRev((v) => v + 1);
     },
@@ -543,7 +537,7 @@ export function InboxClient({
     },
     // 074 — El cliente (o el negocio desde el teléfono) editó un mensaje.
     onMessageUpdated: ({ conversationId, messageId, text, caption, editedAt, originalText }) => {
-      void refetchJunta(); // la vista previa de la lista puede ser ese mensaje
+      void refrescarLista(conversationId); // la vista previa de la lista puede ser ese mensaje
       if (selectedIdRef.current !== conversationId) return;
       setHilo((prev) =>
         actualizarMensaje(prev, messageId, (m) => ({
@@ -577,8 +571,8 @@ export function InboxClient({
         })
       );
     },
-    onConversationUpdated: () => {
-      void refetchJunta();
+    onConversationUpdated: (data) => {
+      void refrescarLista((data as { conversation?: { id?: string } } | undefined)?.conversation?.id);
       // 054 — Cambió la etapa o la IA: el hilo pinta el evento en vivo.
       if (selectedIdRef.current) void refetchEventos(selectedIdRef.current);
       // El agente movió de etapa o cambió el handoff: refresca el panel en vivo.
@@ -589,11 +583,11 @@ export function InboxClient({
       // ya, sin esperar al refetch, para que nadie le escriba a un hilo que
       // no existe.
       quitarConversacion(conversationId);
-      void refetchJunta();
+      void refrescarLista();
     },
     onReconnect: () => {
       // 113 — Catch-up del hilo con `since` (sin bajar el historial entero).
-      void refetchJunta();
+      void lista.reconciliar();
       if (selectedIdRef.current) {
         void reconciliarHilo(selectedIdRef.current);
         void refetchEventos(selectedIdRef.current);
@@ -602,7 +596,7 @@ export function InboxClient({
     },
   });
 
-  const selected = conversations?.find((c) => c.id === selectedId) ?? null;
+  const selected = lista.seleccionada;
 
   /**
    * Hilo visible = lo confirmado + lo que aún viaja. El mensaje real puede
@@ -723,7 +717,7 @@ export function InboxClient({
         // revés, la burbuja parpadearía. Se fusiona con lo ya cargado.
         await sincronizarUltimos(conversationId);
         drop();
-        void refetchConversations();
+        void refrescarLista(conversationId);
         return null;
       };
 
@@ -731,7 +725,7 @@ export function InboxClient({
       sendQueue.current = queued.catch(() => null);
       return queued;
     },
-    [sincronizarUltimos, refetchConversations]
+    [sincronizarUltimos, refrescarLista]
   );
 
   const patchConversation = useCallback(
@@ -747,9 +741,9 @@ export function InboxClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(patch),
       }).catch(() => null);
-      void refetchConversations();
+      void refrescarLista(selectedIdRef.current ?? undefined);
     },
-    [refetchConversations, agenteIa]
+    [refrescarLista, agenteIa]
   );
 
   /** 026 — Devuelve el mensaje de error, o null si la conversación ya no existe. */
@@ -770,10 +764,10 @@ export function InboxClient({
         return data?.error?.message ?? "No se pudo eliminar la conversación";
       }
       quitarConversacion(id);
-      void refetchConversations();
+      void refrescarLista();
       return null;
     },
-    [quitarConversacion, refetchConversations]
+    [quitarConversacion, refrescarLista]
   );
 
   return (
@@ -794,13 +788,13 @@ export function InboxClient({
           </p>
         )}
         <ConversationList
-          conversations={conversations}
+          lista={lista}
           channels={channels}
           selectedId={selectedId}
           agenteIa={agenteIa}
           onSelect={elegirConversacion}
           onTogglePin={(c) => void fijar.toggle(c)}
-          onSeeded={() => void refetchConversations()}
+          onSeeded={() => void lista.reconciliar()}
           onOpenMessage={abrirMensaje}
         />
       </section>
@@ -891,7 +885,7 @@ export function InboxClient({
               onSent={() => {
                 if (selectedIdRef.current)
                   void sincronizarUltimos(selectedIdRef.current);
-                void refetchConversations();
+                void refrescarLista();
               }}
               onNota={async (texto) => {
                 const id = selected.id;
@@ -967,11 +961,10 @@ export function InboxClient({
                         })
                     : undefined
                 }
-                conversations={conversations ?? []}
                 onForwarded={() => {
                   if (selectedIdRef.current)
                     void sincronizarUltimos(selectedIdRef.current);
-                  void refetchConversations();
+                  void refrescarLista();
                 }}
               />
               )}

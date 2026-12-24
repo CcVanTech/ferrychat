@@ -8,7 +8,6 @@ import { urlDeConversacion } from "@/lib/avisos-sistema";
 import { appNavGroups, type NavItem } from "@/lib/nav";
 import type { Permiso } from "@/lib/permisos/catalogo";
 import { matchesQuery } from "@/lib/search";
-import { listaVigente } from "@/lib/lista-compartida";
 import { cn } from "@/lib/utils";
 import { abrirConversacionDeAviso } from "./avisos-de-mensajes";
 
@@ -120,14 +119,7 @@ function BarraDeComandos({
 
   useEffect(() => {
     if (!veBandeja) return;
-    // 064 — Con la Bandeja abierta, su lista ya está al día: no se pide otra.
-    const vigente = listaVigente();
-    if (vigente) {
-      setCargando(false);
-      setConversaciones(vigente);
-      return;
-    }
-    // 113 — Fuera de la Bandeja, la página del servidor: `limit` + `q`, con
+    // 113 — Siempre la página del servidor: `limit` + `q`, con
     // espera al teclear y descarte de respuestas viejas. Sin texto, los más
     // recientes. Nunca se baja la lista completa solo para buscar.
     const texto = q.trim();

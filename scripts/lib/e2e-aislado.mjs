@@ -140,7 +140,7 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos 
       headers: cabeceras,
       body: JSON.stringify({ email, password, name: "Dueña E2E" }),
     });
-    if (alta.ok) return;
+    if (alta.ok) return sembrarModuloAgente(base, env, alta);
     const texto = await alta.text().catch(() => "");
     const entrada = await fetch(`${base}/api/auth/sign-in/email`, {
       method: "POST",
@@ -150,6 +150,50 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos 
     if (!entrada.ok) {
       throw new Error(
         `No se pudo sembrar la cuenta ${email} en ${base}: sign-up ${alta.status} ${texto.slice(0, 160)}; sign-in ${entrada.status}`
+      );
+    }
+    return sembrarModuloAgente(base, env, entrada);
+  }
+
+  /**
+   * 2.2 — La siembra deja el módulo de agente de IA activado: con `AGENTE_IA=on`
+   * el operador lo habilita comercialmente (aquí, directo en la base local) y
+   * el responsable lo activa por la ruta real; en modo de actualización
+   * (`AGENTE_IA` ausente) la fila queda como la dejaría la migración. Sin esto,
+   * la app responde `module_disabled` y los guiones del agente no pueden correr.
+   */
+  async function sembrarModuloAgente(base, env, respuesta) {
+    const nivel = (env.AGENTE_IA ?? "").trim().toLowerCase();
+    if (["off", "0", "false", "no"].includes(nivel)) return;
+    const enLinea = ["on", "1", "true", "si", "sí"].includes(nivel);
+    if (!enLinea && nivel !== "") return;
+    if (!env.DATABASE_URL) return;
+    const galletas = respuesta.headers.getSetCookie?.() ?? [];
+    const cookie = galletas.map((c) => c.split(";")[0]).join("; ");
+    const sql = postgres(env.DATABASE_URL, { max: 1, onnotice: () => {} });
+    try {
+      await sql`
+        insert into agent_module (organization_id, commercial_enabled, commercial_enabled_at, activated, activated_at, created_at, updated_at)
+        select id, true, now(), ${!enLinea}, ${enLinea ? null : sql`now()`}, now(), now() from organization
+        on conflict (organization_id) do update
+          set commercial_enabled = true,
+              commercial_enabled_at = coalesce(agent_module.commercial_enabled_at, now()),
+              activated = excluded.activated,
+              activated_at = excluded.activated_at,
+              updated_at = now()
+      `;
+    } finally {
+      await sql.end({ timeout: 2 }).catch(() => {});
+    }
+    if (!enLinea) return;
+    const r = await fetch(`${base}/api/settings/agent/activar`, {
+      method: "POST",
+      headers: { origin: base, ...(cookie ? { cookie } : {}) },
+    });
+    if (!r.ok) {
+      const texto = await r.text().catch(() => "");
+      throw new Error(
+        `No se pudo activar el módulo de agente de IA en ${base}: ${r.status} ${texto.slice(0, 160)}`
       );
     }
   }
@@ -205,7 +249,7 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos 
     const app = { indice, nombre, base, puerto, hijo, log, env, reiniciar: false };
     apps.set(indice, app);
     await esperarSalud(app);
-    await sembrarCuenta(base, envBase);
+    await sembrarCuenta(base, env);
     return app;
   }
 

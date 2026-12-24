@@ -24,9 +24,12 @@ import {
 export function KpiRow({
   data,
   currency,
+  secundario = false,
 }: {
   data: SalesBlockDto;
   currency: string;
+  /** Con pedidos disponibles el pipeline va debajo, más discreto y sin tarjeta principal. */
+  secundario?: boolean;
 }) {
   const money = (c: number | null) => formatMoneyCents(c, currency) ?? "—";
   const k = data.kpis;
@@ -35,9 +38,9 @@ export function KpiRow({
   const tarjetas = [
     {
       clave: "dinero",
-      label: "Dinero ganado",
+      label: data.pedidos ? "Ganado en Pipeline" : "Dinero ganado",
       valor: money(k.wonCents.current),
-      principal: true,
+      principal: !secundario,
       comparacion: comparacionEnPalabras(k.wonCents, { formatoAnterior: (v) => money(v) }),
       extra:
         k.avgTicketCents !== null
@@ -74,9 +77,10 @@ export function KpiRow({
           comparacion={t.comparacion}
           extra={t.extra}
           serie={t.serie}
+          compacto={secundario}
         />
       ))}
-      <TarjetaTasa rate={k.winRate} ganados={k.won.current} perdidos={k.lost.current} />
+      <TarjetaTasa rate={k.winRate} ganados={k.won.current} perdidos={k.lost.current} compacto={secundario} />
     </div>
   );
 }
@@ -87,35 +91,51 @@ type TarjetaBase = {
   principal?: boolean;
 };
 
-function Marco({
+export function Marco({
   label,
   valor,
   principal = false,
+  compacto = false,
   lateral,
   children,
-}: TarjetaBase & { lateral?: React.ReactNode; children?: React.ReactNode }) {
+  className,
+  claseValor: claseValorFija,
+  llenarAncho = false,
+}: TarjetaBase & { lateral?: React.ReactNode; children?: React.ReactNode; compacto?: boolean; className?: string; claseValor?: string; llenarAncho?: boolean }) {
   const largo = valor.length;
-  const claseValor = principal
+  const claseValor = claseValorFija ?? (compacto
     ? largo <= 10
-      ? "text-[30px] sm:text-[32px]"
-      : largo <= 12
-        ? "text-[25px] sm:text-[27px]"
-        : "text-[21px] sm:text-[22px]"
-    : largo <= 8
-      ? "text-[24px]"
-      : largo <= 11
-        ? "text-[21px]"
-        : "text-[19px]";
+      ? "text-[20px]"
+      : largo <= 13
+        ? "text-[17px]"
+        : "text-[15px]"
+    : principal
+      ? largo <= 10
+        ? "text-[30px] sm:text-[32px]"
+        : largo <= 12
+          ? "text-[25px] sm:text-[27px]"
+          : "text-[21px] sm:text-[22px]"
+      : largo <= 8
+        ? "text-[24px]"
+        : largo <= 11
+          ? "text-[21px]"
+          : "text-[19px]");
   return (
     <article
       className={cn(
         "flex h-full min-w-0 flex-col rounded-xl border border-border-strong bg-card px-3.5 py-3",
-        principal && "card-principal sm:col-span-2 xl:col-span-1"
+        principal && "card-principal sm:col-span-2 xl:col-span-1",
+        className
       )}
     >
       <p className="text-xs font-semibold text-text-2">{label}</p>
-      <div className="mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2.5">
-        <div className="min-w-0">
+      <div
+        className={cn(
+          "mt-1.5 flex min-w-0 flex-1 justify-between gap-2.5",
+          llenarAncho ? "items-stretch" : "items-start"
+        )}
+      >
+        <div className={cn("min-w-0", llenarAncho && "flex flex-1 flex-col")}>
           <p
             className={cn(
               "whitespace-nowrap font-bold leading-none tracking-tight tabular-nums",
@@ -132,29 +152,30 @@ function Marco({
   );
 }
 
-function TarjetaCifra({
-  label,
-  valor,
-  principal = false,
-  comparacion,
-  extra,
+export function TrazoLateral({
   serie,
-}: TarjetaBase & {
-  comparacion: ReturnType<typeof comparacionEnPalabras>;
-  extra?: string;
+  valor,
+  ancho = "lateral",
+}: {
   serie: number[];
+  valor: string;
+  /** `fijo` = 96 px anclada abajo en una tarjeta de pedidos; no compite con el texto. */
+  ancho?: "lateral" | "fijo";
 }) {
-  // Una cifra muy larga ($1,234,567.89) no deja aire para la gráfica: se
-  // queda sola y no se parte. «Si cabe sin apretar el número».
-  const trazo = valor.length <= 11 ? trazoMini(serie) : null;
-  const lateral = trazo ? (
-    <div className="w-[38%] min-w-[52px] max-w-[104px] shrink-0 self-end" aria-hidden>
+  // En un KPI lateral una cifra muy larga ($1,234,567.89) no deja aire para
+  // la gráfica: se queda sola y no se parte. Anclada abajo eso no aplica.
+  const trazo = ancho === "fijo" || valor.length <= 11 ? trazoMini(serie) : null;
+  if (!trazo) return null;
+  return (
+    <div
+      className={cn(
+        "shrink-0",
+        ancho === "fijo" ? "w-24" : "w-[38%] min-w-[52px] max-w-[104px] self-end"
+      )}
+      aria-hidden
+    >
       <svg viewBox="0 0 100 36" preserveAspectRatio="none" className="block h-9 w-full">
-        <path
-          d={trazo.area}
-          fill="var(--accent)"
-          fillOpacity={0.1}
-        />
+        <path d={trazo.area} fill="var(--accent)" fillOpacity={0.1} />
         <path
           d={trazo.linea}
           fill="none"
@@ -166,17 +187,35 @@ function TarjetaCifra({
         />
       </svg>
     </div>
-  ) : null;
+  );
+}
+
+function TarjetaCifra({
+  label,
+  valor,
+  principal = false,
+  compacto = false,
+  comparacion,
+  extra,
+  serie,
+}: TarjetaBase & {
+  compacto?: boolean;
+  comparacion: ReturnType<typeof comparacionEnPalabras>;
+  extra?: string;
+  serie: number[];
+}) {
+  const lateral = <TrazoLateral serie={serie} valor={valor} />;
 
   return (
-    <Marco label={label} valor={valor} principal={principal} lateral={lateral}>
+    <Marco label={label} valor={valor} principal={principal} compacto={compacto} lateral={lateral}>
       {comparacion && <ComparacionLinea c={comparacion} />}
       {extra && <p className="mt-1 text-[11.5px] text-text-3">{extra}</p>}
     </Marco>
   );
 }
 
-function ComparacionLinea({ c }: { c: NonNullable<ReturnType<typeof comparacionEnPalabras>> }) {
+export function ComparacionLinea({ c }: { c: ReturnType<typeof comparacionEnPalabras> }) {
+  if (!c) return null;
   const color: Record<Tono, string> = {
     mejor: "text-success-text",
     peor: "text-danger-text",
@@ -185,7 +224,7 @@ function ComparacionLinea({ c }: { c: NonNullable<ReturnType<typeof comparacionE
   const Icono = c.direccion === "sube" ? ArrowUpRight : c.direccion === "baja" ? ArrowDownRight : ArrowRight;
   return (
     <p className={cn("mt-2 flex items-center gap-1 text-[11.5px] font-medium", color[c.tono])}>
-      <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      {c.direccion !== "sin" && <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />}
       <span className="whitespace-nowrap">{c.texto}</span>
     </p>
   );
@@ -195,10 +234,12 @@ function TarjetaTasa({
   rate,
   ganados,
   perdidos,
+  compacto = false,
 }: {
   rate: RateDto;
   ganados: number;
   perdidos: number;
+  compacto?: boolean;
 }) {
   const total = ganados + perdidos;
   const valor = rate.value === null ? "—" : `${rate.value} %`;
@@ -224,7 +265,7 @@ function TarjetaTasa({
   ) : null;
 
   return (
-    <Marco label="Tasa de cierre" valor={valor} lateral={lateral}>
+    <Marco label="Tasa de cierre" valor={valor} lateral={lateral} compacto={compacto}>
       {rate.value === null ? (
         <p className="mt-2 text-[11.5px] text-text-3">sin tratos cerrados en el periodo</p>
       ) : (

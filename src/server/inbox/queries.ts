@@ -4,6 +4,7 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   notInArray,
   sql,
   type SQL,
@@ -505,10 +506,22 @@ export type ParametrosListaConversaciones = {
   deAnuncios?: boolean;
   filter?: "esperando" | "no_leidas";
   since?: Date;
+  contacto?: string;
+  incluir?: string[];
 };
 
+/**
+ * `orden` es la clave EXACTA (microsegundos) con la que la base ordenó: la
+ * misma del cursor. El cliente intercala con ella y no con otra hora.
+ */
+export type ConversacionDePagina = ConversationDto & { orden: string };
+
 export type PaginaConversaciones = {
-  conversations: ConversationDto[];
+  /** Solo con `incluir`: esos chats, y si cumplen los filtros de la vista. */
+  incluidas?: (ConversacionDePagina & { cumple: boolean })[];
+  /** Solo en la primera página de la Bandeja: las etapas del embudo. */
+  etapas?: string[];
+  conversations: ConversacionDePagina[];
   hayMas: boolean;
   cursorSiguiente: string | null;
 };
@@ -535,7 +548,8 @@ function condicionBaseLista(
     params.filter === "no_leidas"
       ? gt(schema.conversation.unreadCount, 0)
       : undefined,
-    params.filter === "esperando" ? condicionEsperando(ahora) : undefined
+    params.filter === "esperando" ? condicionEsperando(ahora) : undefined,
+    params.contacto ? eq(schema.conversation.contactId, params.contacto) : undefined
   );
 }
 
@@ -644,6 +658,60 @@ async function consultarFijados(
     .limit(limite);
 }
 
+async function extrasDePagina(
+  organizationId: string,
+  userId: string | null,
+  params: ParametrosListaConversaciones,
+  condiciones: SQL,
+  orden: OrdenLista,
+  ahora: Date
+): Promise<Pick<PaginaConversaciones, "incluidas" | "etapas">> {
+  const extras: Pick<PaginaConversaciones, "incluidas" | "etapas"> = {};
+  if (userId !== null && !params.cursor) {
+    const etapas = await getDb()
+      .select({ name: schema.pipelineStage.name })
+      .from(schema.pipelineStage)
+      .where(scoped(schema.pipelineStage.organizationId, organizationId))
+      .orderBy(asc(schema.pipelineStage.position));
+    extras.etapas = [...new Set(etapas.map((e) => e.name))];
+  }
+  if (!params.incluir?.length) return extras;
+  const pedidas = inArray(schema.conversation.id, params.incluir);
+  const filas = await consultarLista(
+    scoped(
+      schema.conversation.organizationId,
+      organizationId,
+      eq(schema.conversation.isTest, false),
+      pedidas
+    ),
+    orden,
+    undefined,
+    params.incluir.length,
+    ahora
+  );
+  const cumplen = new Set(
+    (await consultarLista(and(condiciones, pedidas)!, orden, undefined, params.incluir.length, ahora)).map(
+      (f) => f.conversation.id
+    )
+  );
+  const fijados = new Map(
+    userId === null
+      ? []
+      : (await consultarFijados(organizationId, userId, and(eq(schema.conversation.isTest, false), pedidas)!, null, params.incluir.length, ahora)).map(
+          (f) => [f.conversation.id, f] as const
+        )
+  );
+  extras.incluidas = filas.map((fila) => {
+    const pin = fijados.get(fila.conversation.id);
+    return {
+      ...aDtoDeLista(fila, ahora, userId === null ? undefined : (pin?.pinnedAt.toISOString() ?? null)),
+      orden: pin?.cursorPin ?? fila.cursorOrden ?? "",
+      cumple: cumplen.has(fila.conversation.id),
+    };
+  });
+  return extras;
+}
+
 /**
  * 113 — Página de conversaciones por cursor, con los filtros de la Bandeja
  * resueltos en SQL y los fijados del usuario primero, sin repetirse.
@@ -686,7 +754,8 @@ export async function listConversationsPagina(
     ? and(condiciones, notInArray(schema.conversation.id, idsFijados))!
     : condiciones;
 
-  const salida: ConversationDto[] = [];
+  const salida: ConversacionDePagina[] = [];
+  const extras = await extrasDePagina(organizationId, userId, params, condiciones, orden, ahora);
   let restante = params.limit;
   let ultimoFijado: { p: string; id: string } | null = null;
 
@@ -707,10 +776,11 @@ export async function listConversationsPagina(
     if (filasPin.length > restante) {
       const tomadas = filasPin.slice(0, restante);
       for (const fila of tomadas) {
-        salida.push(aDtoDeLista(fila, ahora, fila.pinnedAt.toISOString()));
+        salida.push({ ...aDtoDeLista(fila, ahora, fila.pinnedAt.toISOString()), orden: fila.cursorPin });
       }
       const ultima = tomadas.at(-1)!;
       return {
+        ...extras,
         conversations: salida,
         hayMas: true,
         cursorSiguiente: crearCursorConversacionFijado(
@@ -720,7 +790,7 @@ export async function listConversationsPagina(
       };
     }
     for (const fila of filasPin) {
-      salida.push(aDtoDeLista(fila, ahora, fila.pinnedAt.toISOString()));
+      salida.push({ ...aDtoDeLista(fila, ahora, fila.pinnedAt.toISOString()), orden: fila.cursorPin });
     }
     restante -= filasPin.length;
     const ultimaPin = filasPin.at(-1);
@@ -741,9 +811,10 @@ export async function listConversationsPagina(
         ahora
       );
       if (sonda.length === 0) {
-        return { conversations: salida, hayMas: false, cursorSiguiente: null };
+        return { ...extras, conversations: salida, hayMas: false, cursorSiguiente: null };
       }
       return {
+        ...extras,
         conversations: salida,
         hayMas: true,
         cursorSiguiente: crearCursorConversacionFijado(
@@ -763,13 +834,10 @@ export async function listConversationsPagina(
   );
   const tomadas = filas.slice(0, restante);
   for (const fila of tomadas) {
-    salida.push(
-      aDtoDeLista(
-        fila,
-        ahora,
-        userId !== null ? null : undefined
-      )
-    );
+    salida.push({
+      ...aDtoDeLista(fila, ahora, userId !== null ? null : undefined),
+      orden: fila.cursorOrden,
+    });
   }
   const hayMas = filas.length > restante;
   const ultima = tomadas.at(-1);
@@ -784,7 +852,7 @@ export async function listConversationsPagina(
     // No hay lista debajo y la página acabó justo en fijados: no hay más.
     cursorSiguiente = null;
   }
-  return { conversations: salida, hayMas, cursorSiguiente };
+  return { ...extras, conversations: salida, hayMas, cursorSiguiente };
 }
 
 export function serializeConversation(

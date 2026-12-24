@@ -168,11 +168,9 @@ describe("112 — sin ceros falsos en la primera carga", () => {
 
   it("Bandeja cambia «Bandeja N», canales y pestañas por esqueletos mientras carga; un cero real sigue saliendo", () => {
     const lista = fuente("src/components/inbox/conversation-list.tsx");
-    expect(lista).toContain("{loading ? <SkeletonDato ancho=\"w-6\" /> : conversations.length}");
-    expect(lista).toContain("{loading ? <SkeletonDato ancho=\"w-4\" /> : inboxCount(ch)}");
-    expect(lista).toContain("{loading ? <SkeletonDato ancho=\"w-5\" /> : f.count}");
-    // La cadena de los canales y pestañas devuelve el número real cuando ya cargó.
-    expect(lista).toContain(": f.count}");
-    expect(lista).toContain(": inboxCount(ch)}");
+    // 113 — Los números salen del resumen: sin él, esqueleto; con él, el real.
+    expect(lista).toContain("{resumen ? resumen.total : <SkeletonDato ancho=\"w-6\" />}");
+    expect(lista).toContain("{resumen ? (resumen.porCanal[ch] ?? 0) : <SkeletonDato ancho=\"w-4\" />}");
+    expect(lista).toContain("{f.count ?? <SkeletonDato ancho=\"w-5\" />}");
   });
 });

@@ -35,7 +35,7 @@ import {
   sueltaYCita,
   TOLERANCIA_PULSACION_PX,
 } from "@/lib/reenvio";
-import type { ConversationDto, MessageDto, MessageMediaDto } from "@/lib/types";
+import type { MessageDto, MessageMediaDto } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fechaCivilEnZona, formatearFecha, formatearHora } from "@/lib/fechas";
 import { useZonaNegocio } from "@/components/zona-negocio";
@@ -385,7 +385,6 @@ export function MessageThread({
   messages,
   contactName,
   onReply,
-  conversations = [],
   onForwarded,
   notas = [],
   onBorrarNota,
@@ -439,7 +438,6 @@ export function MessageThread({
   /** 039: presente solo si el canal permite responder citando. */
   onReply?: (m: MessageDto) => void;
   /** 042 — Destinos posibles del reenvío; sin `onForwarded` no se ofrece. */
-  conversations?: ConversationDto[];
   onForwarded?: () => void;
   /** 050 — Notas internas de la conversación, intercaladas por hora. */
   notas?: NotaDto[];
@@ -729,7 +727,6 @@ export function MessageThread({
       {forwarding && (
         <ForwardDialog
           message={forwarding}
-          conversations={conversations}
           onClose={() => setForwarding(null)}
           onSent={(name) => {
             setNotice(`${nombreReenvio(forwarding).hecho} a ${name}`);

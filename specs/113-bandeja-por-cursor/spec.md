@@ -3,14 +3,13 @@
 **Feature Branch**: `feat/14-bandeja-cursor` (desde `feat/issue-14-tanda-1`)
 
 **Status**: Fase A implementada (servidor, lógica pura, pruebas y spec). Fase B
-del **hilo** implementada en esta entrega; la lista de chats y el menú de la
-Fase B quedan pendientes.
+del **hilo**, del menú/contadores y de la **lista de chats** implementada. Nadie
+pide ya `GET /api/conversations` completa desde la interfaz.
 
 **Carril**: ligero. Aditivo: no cambia respuestas ni orden sin parámetros
-nuevos; **sin migración en esta entrega**: el índice de conversación queda
-pendiente y documentado en §4 para generarse después de integrar las
-migraciones de impuestos y entrega; sin cambios en `/api/bot/*` ni en
-componentes de la UI.
+nuevos; incluye la migración aditiva `0053_common_hydra.sql` (solo el índice
+`conversation_org_orden_idx`, §4); sin cambios en `/api/bot/*` ni en
+componentes de la UI fuera de la Fase B.
 
 ## Problema
 
@@ -23,8 +22,8 @@ pestañas sobre esa lista completa.
 ## Alcance de esta fase (Fase A)
 
 Solo servidor y lógica pura: parámetros, cursores, consultas, resumen, pruebas
-y este spec. El índice queda pendiente (§4) y no condiciona el funcionamiento.
-**No se edita `src/components/**`** (la fase B los adapta).
+y este spec. El índice de la Fase A se añadió después con la migración 0053
+(§4). **No se edita `src/components/**`** (la fase B los adapta).
 
 ## Contrato
 
@@ -127,61 +126,56 @@ Para el menú y «Esperando», sin bajar la lista:
   libre en el canal. `masAntiguoDesde` = `clientes[0].desde` o null.
 - Ruta de UI con `withAuth` (no se añade a `/api/v1` en esta fase).
 
-### 4. Índice pendiente (sin migración en esta entrega)
+### 4. Índice `conversation_org_orden_idx` (migración 0053)
 
-**No se incluye migración.** El código funciona igual (página con orden por
-`coalesce` + top-N sort, aceptable con los volúmenes medidos) y las pruebas de
-Postgres no la exigen.
+**Migración `0053_common_hydra.sql`** (generada con `pnpm db:generate`, `when =
+1798084871699` > `0052_yellow_nebula` `1798077387342`): solo crea el índice y
+se probó aplicada desde 0052 y desde una base vacía. Es aditiva y el código
+funciona igual sin ella (página con orden por `coalesce` + top-N sort,
+aceptable con los volúmenes medidos); las pruebas de Postgres no la exigen.
 
-**Por qué queda pendiente.** Drizzle solo aplica migraciones cuyo `when` es
-mayor que el de la última aplicada (`drizzle-orm/pg-core/dialect.js:62`). La
-migración de este índice se había generado con `when = 1798072476069`, posterior
-a `0049_impuestos_por_articulo` (`when = 1798071439904`, rama
-`feat/14-t5-impuestos`, aún sin integrar). Una base que aplicara la nuestra
-primero se saltaría la de impuestos **sin avisar**. Por eso se retiró
-`0050_bandeja_por_cursor.sql`, su entrada en `_journal.json`, su snapshot y la
-definición del índice en `src/lib/db/schema.ts`.
+Antes se había retirado una `0050` con el mismo índice porque su `when` era
+anterior a `0049_impuestos_por_articulo` y una base se habría saltado la de
+impuestos sin avisar; ya integradas impuestos y entrega, la migración tiene su
+número y `when` posterior a 0052 sin choque con ninguna rama.
 
-**Cuándo generarla.** **DESPUÉS de integrar las migraciones de impuestos y de
-entrega** en la rama principal, para que el `when` de nuestro índice sea mayor
-que el de todas ellas. Entonces ejecutar `pnpm db:generate` con el índice de
-nuevo en `schema.ts` y comprobar que el número de migración resultante no choca
-con ninguna rama.
-
-**SQL exacto que se generará** (aditivo; `schema.ts` debe volver a declararlo):
+**SQL exacto** (aditivo; también declarado en `src/lib/db/schema.ts`):
 
 ```sql
 CREATE INDEX "conversation_org_orden_idx" ON "conversation" USING btree ("organization_id",coalesce("last_message_at", "created_at") DESC,"id" DESC) WHERE "conversation"."is_test" = false;
 ```
 
-Declaración equivalente en `schema.ts` (dentro de los índices de `conversation`):
+Declaración en `schema.ts` (dentro de los índices de `conversation`):
 
 ```ts
-index("conversation_org_orden_idx").on(
-  t.organizationId,
-  sql`coalesce(${t.lastMessageAt}, ${t.createdAt}) DESC`,
-  sql`${t.id} DESC`
-).where(sql`${t.isTest} = false`),
+index("conversation_org_orden_idx")
+  .on(
+    t.organizationId,
+    sql`coalesce(${t.lastMessageAt}, ${t.createdAt}) DESC`,
+    sql`${t.id} DESC`
+  )
+  .where(sql`${t.isTest} = false`),
 ```
 
-**Medidas que lo justifican** (base nueva propia del contenedor
-`ferrychat-14-esquina-pg`, 127.0.0.1:55914, sembrada con **5.000 conversaciones,
-5.000 contactos, 5.000 leads, 2 etapas y 200.000 mensajes**, borrada al
-terminar; el índice se probó en esa base antes de retirar la migración):
+**Medidas que lo justifican** (base propia `ferry_14_bandeja_idx52` del
+contenedor `ferrychat-14-esquina-pg`, 127.0.0.1:55914, migrada desde 0052 y
+sembrada con **3.000 conversaciones, 3.000 contactos, 3.000 leads, 2 etapas y
+60.000 mensajes**; borrada al terminar):
 
 - **`conversation_org_orden_idx`**: índice parcial
   `(organization_id, coalesce(last_message_at, created_at) DESC, id DESC) WHERE is_test = false`.
-  Antes, la página de 30 conversaciones era `Seq Scan` de 5.000 filas + top-N
-  heapsort (~1,4 ms en frío/quieto; hasta ~34 ms con carga) y coste creciente
-  con el número de conversaciones; con el índice es `Index Scan` que lee 31
-  filas (~0,2–0,8 ms en el nodo; consulta con join ~0,98 ms y `Buffers` ~94).
-  El índice viejo `(organization_id, last_message_at)` no sirve para `coalesce`
-  ni para el desempate `id`. Tamaño: ~304 kB sobre 63 MB de base.
+  `EXPLAIN (ANALYZE, BUFFERS)` de la consulta actual (`de460c1`) con `limit=31`:
+  **primera página** sin índice `Seq Scan` + `top-N heapsort` (7,60 ms, 3000
+  filas); con índice `Index Scan using conversation_org_orden_idx` (1,03 ms,
+  31 filas). **Página con cursor** `(coalesce, id) < (t, id)`: sin índice 6,96
+  ms; con índice `Index Scan` con `Index Cond` del row comparison (0,61 ms, 31
+  filas). El índice viejo `(organization_id, last_message_at)` no sirve para
+  `coalesce` ni para el desempate `id`.
 - **Sin índice nuevo de mensajes**: `message_org_conv_idx`
   `(organization_id, conversation_id, created_at)` ya resuelve las páginas y
-  `alrededor`; añadir `id` eliminaría el `Incremental Sort` (0,29 → 0,08 ms por
-  consulta) pero duplicaría un índice de **13 MB** sobre 200.000 mensajes y
-  costaría en cada alta. La medida no lo justifica.
+  `alrededor`; añadir `id` eliminaría el `Incremental Sort` pero duplicaría un
+  índice grande sobre los mensajes y costaría en cada alta. La medida no lo
+  justifica.
 
 **Tamaño de la respuesta y tiempos con esos datos**:
 - Lista completa de conversaciones: **2.477.247 bytes** (~2,4 MB) y ~164–394 ms
@@ -268,22 +262,29 @@ Solo el hilo; la lista de chats y el menú no se tocan en esta entrega.
   (chat de 180 mensajes con empates de instante, imágenes, nota y evento
   anteriores, cita al mensaje 10, capturas a 1440 y 390).
 
-### Resto de consumidores (pendiente)
+### Lista de chats (implementado)
 
-Cada consumidor de la lista completa y cómo se adapta:
-
-| Consumidor | Hoy | Fase B |
-|---|---|---|
-| `src/components/inbox/inbox-client.tsx` (lista) | `fetch("/api/conversations")` sin límite y `setConversations` reemplaza todo | Primera página con `limit=30` y filtros activos (`q`, `stage`, `channel`, `porVencer`, `deAnuncios`, `filter`); «Cargar más»/scroll con `cursorSiguiente`; dedup por `id`; en `message.new`/`conversation.updated`/reconexión recargar la primera página y fusionar (no reemplazar lo cargado), o recargar la ventana visible |
-| `conversation-list.tsx` (filtros y pestañas) | filtra, busca, ordena y cuenta en memoria sobre toda la lista; `fijadosPrimero` en cliente | Mandar los filtros al servidor (mismos nombres del contrato); conservar borradores/estado local; los contadores de pestañas salen de `resumen` (sin filtros) o de totales que se añadan al modo página si se exigen exactos con filtros; los fijados ya llegan arriba |
-| `app-nav.tsx` (menú) | `fetch("/api/conversations")` completa para `unread`, `chats` y `publicarParaEsperando` | `GET /api/conversations/resumen` para `noLeidos`, `chatsSinLeer` y `esperando.clientes`; `publicarParaEsperando` acepta la forma reducida `{id,nombre,desde,hasta}` (o se adapta en `esperando/estado.ts`); refresco por eventos/`RESPALDO_MS` solo del resumen |
-| `components/esperando/aviso-esperando.tsx` + `estado.ts` (cintillo y aviso 15 min) | esperas derivadas de la lista completa publicada por Bandeja/menú | `useEsperas`/aviso toman `resumen.esperando.clientes` (misma forma que `Espera`); la pestaña «Esperando» de la Bandeja pide `?filter=esperando&limit=…` paginado; se conserva la cookie `ferrychat-esperando` |
-| `app-nav.tsx` avisos del sistema (`onMessageNew`) | busca el nombre del contacto en la lista completa | Resolver el nombre con la página cargada si la Bandeja está abierta o con una consulta acotada; si no está, aviso genérico; no volver a bajar la lista entera |
-| `atajos-globales.tsx` (Ctrl+K) | `fetch("/api/conversations")` completa si no hay lista vigente | consulta acotada `GET /api/conversations?q=<texto>&limit=8` con debounce (o la página ya cargada); búsqueda por nombre/teléfono en servidor |
-| `components/inbox/forward-dialog.tsx` (reenviar) | recibe `conversations` completas del padre y filtra destinos en cliente | Selector paginado/buscable: `limit=30` con `q` y `cursorSiguiente`; conserva filtros de `composer.media` y `windowOpen` |
-| `components/inbox/use-fijar.ts` (fijar/desfijar) | actualiza `pinnedAt` local y recarga completa | Aplicar la respuesta al chat y recargar la primera página del modo paginado (o mover localmente) sin bajar toda la lista; el servidor ya fija el orden y no repite |
-| URL `?conversation=` (y `?contact=`) en `inbox-client.tsx` | espera a que la conversación esté en la lista completa; relee la lista una vez si no está | Resolver por id contra el servidor (añadir `GET /api/conversations/{id}` o un filtro puntual) y no depender de la página cargada; `?contact=` con búsqueda/consulta acotada; si no existe, limpiar la URL como hoy |
-| `inbox-client.tsx` hilo de mensajes | `GET /messages` completo; SSE añade y `refetch` total; salto busca el mensaje en el DOM | `limit=50` inicial (últimos, ascendentes); scroll hacia arriba con `antes=cursorAnterior`; `despues=cursorSiguiente` para huecos; `alrededor=<messageId>` para el buscador de mensajes y citas fuera de lo cargado; fusionar SSE/pendientes deduplicando por `id` y recargar solo si el evento cae fuera de la ventana |
-| Catch-up con `since` (reconexión SSE: lista e hilo) | `refetch` completo de lista y mensajes | Lista: `GET /api/conversations?since=<ISO>&limit=…` recorriendo `cursorSiguiente` si hay cambios y fusionando por `id` (los fijados y el orden los decide el servidor; recargar primera página si se movió arriba). Hilo: `GET /messages?since=<ISO>` + página/`alrededor` según haga falta; dedup por `id`; nunca cargar el historial entero |
-| `components/inbox/resultados-mensajes.tsx` / citas | al tocar un resultado se abre el chat y `refetchMessages` completo; `message-thread` hace scroll al nodo | `abrirMensaje` pide la ventana `alrededor=<messageId>` y centra en ese mensaje; si la cita apunta a un mensaje fuera de la ventana, cargar su `alrededor` o un tramo adyacente |
-| Pruebas/arnés de Fase B | e2e esperan la lista completa en una petición y filtros en cliente | Añadir e2e de scroll/«cargar más», filtro/búsqueda en servidor, fijados entre páginas, salto a mensaje antiguo por `alrededor`, y aviso/cintillo con `/resumen` |
+- **Contrato, aditivo (modo página)**:
+  - cada conversación lleva `orden`: la clave exacta (microsegundos) con la que
+    la base la ordenó, la misma del cursor. El cliente intercala solo con ella.
+  - `incluir=cv_a,cv_b` (máximo 100): devuelve esos chats en `incluidas`, con
+    `cumple` según los filtros de la vista, en la misma petición. Sirve para el
+    chat abierto, los tocados por un evento y el aviso del sistema.
+  - `contacto=ct_…`: las conversaciones de ese contacto (enlace `?contact=`).
+  - la primera página de la UI trae `etapas` (nombres del embudo, para «Filtrar»).
+  - No hay ruta nueva: mismos permisos (`conversaciones.ver`).
+- **Lógica pura** en `src/lib/lista-por-partes.ts`
+  (`tests/unit/lista-por-partes.test.ts`): orden exacto, anexar, fundir la
+  primera página tras un evento, fijar y ajuste de scroll.
+- **Pantalla**: 30 por página; más al acercarse al final, con «Cargar más chats»,
+  «Reintentar» y «No hay más chats». Filtros, pestañas y búsqueda (con espera al
+  teclear) van al servidor; la lista anterior queda atenuada e `inert` y las
+  respuestas de otra vista se descartan. Los números salen de `resumen`.
+- **En vivo**: una petición por ráfaga (`unaALaVez`). Si la página nueva no toca
+  nada de lo cargado, o al reconectar, se relee la ventana cargada entera.
+- **Chat abierto no cargado**: se pide con `incluir` (URL, aviso, búsqueda de
+  mensajes). Reenviar busca destinos en el servidor. Ctrl+K siempre consulta al
+  servidor. Alt+J al final carga más.
+- **Cambios visibles**: «Por vencer» y «De anuncios» se ofrecen siempre y sin
+  número; en «Esperando» los fijados también van arriba (orden del servidor).
+- **E2E**: `scripts/e2e-lista-por-partes.mjs` y `tests/e2e/us-lista-por-partes.md`.

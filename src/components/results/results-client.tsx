@@ -9,6 +9,7 @@ import type {
 } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { AdsSection } from "./ads-section";
+import { PedidosSection } from "./pedidos-section";
 import { BotSection } from "./bot-section";
 import { HygieneSection } from "./hygiene-section";
 import { PeriodPicker, defaultRange, type Range } from "./range-picker";
@@ -71,6 +72,7 @@ export function ResultsClient({
   today,
   timezone,
   agente = false,
+  pedidos = false,
 }: {
   currency: string;
   agenda: boolean;
@@ -79,6 +81,8 @@ export function ResultsClient({
   timezone: string;
   /** 2.2 — El módulo de agente de IA está activado: solo entonces hay bloque del agente. */
   agente?: boolean;
+  /** #14 — Con PEDIDOS y permiso para ver pedidos: tarjetas de Vendido/Cobrado. */
+  pedidos?: boolean;
 }) {
   const [range, setRange] = useState<Range>(() => defaultRange(today));
   const [comparar, setComparar] = useState(true);
@@ -184,6 +188,16 @@ export function ResultsClient({
             currency={currency}
           />
 
+          {pedidos && (
+            <PedidosSection
+              data={sales.data?.pedidos ?? null}
+              period={sales.data?.period ?? null}
+              loading={sales.loading}
+              error={sales.error}
+              currency={currency}
+            />
+          )}
+
           <SalesSection
             data={sales.data}
             anterior={anterior}
@@ -191,6 +205,7 @@ export function ResultsClient({
             loading={sales.loading}
             error={sales.error}
             currency={currency}
+            pedidosHabilitados={pedidos}
           />
 
           <AdsSection data={ads.data} loading={ads.loading} error={ads.error} />
