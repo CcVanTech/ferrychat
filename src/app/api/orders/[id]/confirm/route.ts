@@ -2,6 +2,7 @@ import { z } from "zod";
 import { withAuth, apiError } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
+import { veCostos } from "@/server/permisos/datos";
 import { confirmOrder } from "@/server/orders/service";
 
 type Context = { params: Promise<{ id: string }> };
@@ -60,6 +61,6 @@ export const POST = withAuth(async (session, request: Request, context: Context)
     );
   }
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.
-  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role);
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role));
   return Response.json({ orderId: result.orderId, changed: result.changed, ...(detalle ? { detalle } : {}) });
 });

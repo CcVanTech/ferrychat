@@ -2,6 +2,7 @@ import { apiError, parseBody, withAuth } from "@/lib/api";
 import { pedidoDeCobroSchema } from "@/lib/cobro";
 import { responsableCobroSchema } from "@/lib/modalidades-cobro";
 import { detalleDePedido } from "@/server/orders/detalle";
+import { veCostos } from "@/server/permisos/datos";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { fijarResponsableCobro } from "@/server/orders/modalidades-cobro";
 
@@ -28,7 +29,7 @@ export const PATCH = withAuth(async (
     if (result.reason === "not_found") return apiError(404, "not_found", "Pedido no encontrado.");
     return apiError(422, "miembro_invalido", "El responsable debe pertenecer a la organización.");
   }
-  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role);
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role));
   return Response.json({
     orderId: result.orderId,
     changed: result.changed,

@@ -12,11 +12,14 @@ import { vistaFiscalDeBorrador } from "./fiscal";
 import { fotografiaCuadra } from "@/lib/impuestos";
 import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
 
+import { lineaSinCosto } from "@/server/permisos/datos";
+
 /**
  * DTO de detalle de un pedido (GET y PATCH comparten forma). El ID se busca
  * exacto y, si no aparece, sin distinguir mayúsculas contra la forma normalizada.
+ * 115 — `unitCostMinor` de las líneas solo se incluye si `verCostos` es verdadero.
  */
-export async function detalleDePedido(organizationId: string, id: string, role?: string) {
+export async function detalleDePedido(organizationId: string, id: string, role?: string, verCostos = false) {
   // El total, los abonos y su historial deben pertenecer al mismo corte.
   const detalle = await getDb().transaction(async (tx) => {
     const buscar = (condicion: SQL) =>
@@ -84,7 +87,10 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   if (!detalle) return null;
-  return { ...detalle, lines: await conApariencia(organizationId, detalle.lines) };
+  return {
+    ...detalle,
+    lines: await conApariencia(organizationId, verCostos ? detalle.lines : detalle.lines.map(lineaSinCosto)),
+  };
 }
 
 /**

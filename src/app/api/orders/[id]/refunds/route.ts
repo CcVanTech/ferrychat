@@ -6,6 +6,7 @@ import {
   registrarDevolucionSchema,
 } from "@/lib/devoluciones";
 import { detalleDePedido } from "@/server/orders/detalle";
+import { veCostos } from "@/server/permisos/datos";
 import { registrarDevolucion } from "@/server/orders/devoluciones";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 
@@ -53,7 +54,7 @@ export const POST = withAuth(async (session, request: Request, context: Context)
         return apiError(422, result.reason, "La fecha de la devolución no puede ser anterior a la creación del pedido.");
     }
   }
-  const detalle = await detalleDePedido(session.organizationId, ruta.data.id, session.role);
+  const detalle = await detalleDePedido(session.organizationId, ruta.data.id, session.role, veCostos(session, session.role));
   if (!detalle) return apiError(404, "not_found", "Pedido no encontrado.");
   return Response.json({ refund: result.refund, detalle }, { status: result.created ? 201 : 200 });
 });

@@ -1852,6 +1852,8 @@ export const inventoryItem = pgTable(
     priceMinor: bigint("price_minor", { mode: "number" }).notNull(),
     /** Tasa en puntos base; null significa que no se calcula IVA. */
     taxRateBps: integer("tax_rate_bps"),
+    /** 115 — costo unitario opcional (unidades menores, moneda del negocio, sin impuesto). NULL = sin costo; distinto de 0. */
+    costMinor: bigint("cost_minor", { mode: "number" }),
     /** 099 — programación separada de la tasa comercial 080/094. */
     periodosFiscales: jsonb("periodos_fiscales").$type<import("@/lib/fiscal-pedido").VigenciaArticulo[]>(),
     stock: integer("stock").notNull().default(0),
@@ -1889,6 +1891,7 @@ export const inventoryItem = pgTable(
       foreignColumns: [inventoryFamily.organizationId, inventoryFamily.id],
     }),
     check("inventory_item_price_nonnegative", sql`${t.priceMinor} >= 0`),
+    check("inventory_item_cost_nonnegative", sql`${t.costMinor} IS NULL OR ${t.costMinor} >= 0`),
     check("inventory_item_tax_range", sql`${t.taxRateBps} IS NULL OR (${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000)`),
     check("inventory_item_periodos_fiscales_array", sql`jsonb_typeof(${t.periodosFiscales}) = 'array'`),
     check("inventory_item_stock_nonnegative", sql`${t.stock} >= 0`),
@@ -1980,6 +1983,8 @@ export const customerOrderLine = pgTable(
     name: text("name").notNull(),
     unit: text("unit").notNull(),
     unitPriceMinor: bigint("unit_price_minor", { mode: "number" }).notNull(),
+    /** 115 — costo unitario congelado al confirmar. NULL = sin costo registrado entonces (no se rellena). */
+    unitCostMinor: bigint("unit_cost_minor", { mode: "number" }),
     taxRateBps: integer("tax_rate_bps"),
     lineSubtotalMinor: bigint("line_subtotal_minor", { mode: "number" }).notNull(),
     /** 094 — Descuento repartido a esta línea (antes de IVA); snapshot de la confirmación. */
@@ -1990,6 +1995,7 @@ export const customerOrderLine = pgTable(
     index("customer_order_line_org_order_idx").on(t.organizationId, t.orderId),
     index("customer_order_line_inventory_item_idx").on(t.inventoryItemId),
     check("customer_order_line_quantity_positive", sql`${t.quantity} > 0`),
+    check("customer_order_line_cost_nonnegative", sql`${t.unitCostMinor} IS NULL OR ${t.unitCostMinor} >= 0`),
     check("customer_order_line_discount_bounds", sql`${t.lineDiscountMinor} >= 0 AND ${t.lineDiscountMinor} <= ${t.lineSubtotalMinor}`),
   ]
 );

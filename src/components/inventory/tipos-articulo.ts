@@ -3,6 +3,8 @@ export type Articulo = {
   id: string; sku: string; name: string; unit: string; priceMinor: number;
   taxRateBps: number | null; stock: number; minimumStock: number; active: boolean;
   updatedAt: string;
+  /** 115 — costo unitario opcional; solo llega si quien consulta puede verlo. `null` = sin costo registrado. */
+  costMinor?: number | null;
   description?: string | null;
   restockDate?: string | null;
   /** 081 — categoría, vista previa y foto. */

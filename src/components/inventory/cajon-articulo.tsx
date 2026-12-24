@@ -31,7 +31,7 @@ type IdPestana = "resumen" | "editar" | "impuestos" | "historial";
 export function CajonArticulo({
   item, categorias, familias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
   puedeEditar = true, puedeAjustar = true, veImpuestos = true,
-  puedeAdministrar,
+  puedeAdministrar, puedeEditarCosto = false,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
@@ -41,6 +41,8 @@ export function CajonArticulo({
   puedeAjustar?: boolean;
   veImpuestos?: boolean;
   puedeAdministrar: boolean;
+  /** 115 — mostrar y editar costo/margen solo con permiso. */
+  puedeEditarCosto?: boolean;
   /** Estado de existencias (y «Inactivo») para la cabecera del Resumen. */
   insignias?: ReactNode;
   /** Lo que pidió el «⋯» de la fila: abrir en «Editar» o llevar al ajuste de existencia. */
@@ -124,6 +126,7 @@ export function CajonArticulo({
               familias={familias}
               currency={currency}
               precioRef={precioRef}
+              puedeEditarCosto={puedeEditarCosto}
               onFotoCambio={() => { void onCambio(); }}
               onGuardado={() => {
                 if (!veImpuestos || !sucios.current.impuestos) { onGuardado(); return; }

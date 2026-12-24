@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MAX_DESCRIPCION_ARTICULO, formatearPrecioArticulo, precioConIva } from "@/lib/inventario-ficha";
+import { margenDeArticulo, calcularMargen } from "@/lib/margen";
+import { parseMoneyToCents } from "@/lib/money";
 import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -40,6 +42,8 @@ import { useZonaNegocio } from "@/components/zona-negocio";
 export type ArticuloDatos = {
   id: string; sku: string; unit: string; priceMinor: number; taxRateBps: number | null;
   stock: number; minimumStock: number;
+  /** 115 — presente solo si quien mira puede ver costos. */
+  costMinor?: number | null;
   description?: string | null;
   restockDate?: string | null;
   /** 081 — categoría actual del artículo. */
@@ -50,10 +54,31 @@ export type ArticuloDatos = {
 export function DatosArticulo({ item, currency }: { item: ArticuloDatos & { updatedAt: string }; currency: string }) {
   const zona = useZonaNegocio();
   const ahora = new Date();
+  const margen = typeof item.costMinor === "number"
+    ? margenDeArticulo(item.priceMinor, item.costMinor)
+    : null;
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
       <div><dt className="kicker">Precio sin IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{formatearPrecioArticulo(BigInt(item.priceMinor), currency)}</dd></div>
       <div><dt className="kicker">Precio con IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{formatearPrecioArticulo(precioConIva(item.priceMinor, item.taxRateBps), currency)}</dd></div>
+      {item.costMinor !== undefined && (
+        <div className="col-span-2 space-y-1 rounded-lg border border-border bg-muted/40 p-3">
+          <dt className="kicker">Costo y margen</dt>
+          {item.costMinor === null ? (
+            <dd className="text-sm text-text-2">Sin costo registrado. No se calcula el margen.</dd>
+          ) : (
+            <dd className="space-y-1 text-sm">
+              <p className="text-text-2">Costo unitario: <strong className="font-semibold tabular-nums text-foreground">{formatearPrecioArticulo(BigInt(item.costMinor), currency)}</strong></p>
+              {margen && (margen.perdida ? (
+                <p className="font-semibold text-danger-text">Se vende a pérdida: {formatearPrecioArticulo(BigInt(-margen.margenMinor), currency)}{margen.porcentaje !== null ? ` (${Math.abs(margen.porcentaje)} %)` : ""} por unidad.</p>
+              ) : (
+                <p className="text-text-2">Margen estimado: <strong className="font-semibold tabular-nums text-foreground">{formatearPrecioArticulo(BigInt(margen.margenMinor), currency)}</strong>{margen.porcentaje !== null ? ` (${margen.porcentaje} %)` : ""} por unidad.</p>
+              ))}
+              <p className="text-[11px] text-text-3">Margen bruto estimado sin impuestos, con el precio actual y sin descuentos.</p>
+            </dd>
+          )}
+        </div>
+      )}
       <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.stock} {item.unit}</dd></div>
       <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{textoIva(item.taxRateBps)}</dd></div>
       <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.minimumStock}</dd></div>
@@ -112,10 +137,13 @@ export function EditarArticulo({
   categorias = null,
   familias = null,
   precioRef,
+  puedeEditarCosto = false,
 }: {
   /** 081 — `null` si no se pudieron cargar: no se ofrece cambiar la categoría. */
   categorias?: readonly CategoriaDto[] | null;
   familias?: IndiceFamilias | null;
+  /** 115 — solo quien puede ver/editar costos recibe el campo de costo. */
+  puedeEditarCosto?: boolean;
   item: Articulo;
   currency: string;
   /** Tras guardar con éxito: el cajón se cierra y la pantalla recarga y avisa. */
@@ -198,6 +226,11 @@ export function EditarArticulo({
 
   const apariencia = { icon: actual.apariencia.icon, imageFit: actual.apariencia.imageFit, imageBg: actual.apariencia.imageBg };
   const error = Boolean(mensaje) && sucio;
+  const precioVivo = parseMoneyToCents(form.price);
+  const costoVivo = puedeEditarCosto && actual.cost.trim() ? parseMoneyToCents(actual.cost) : null;
+  const margenVivo = precioVivo !== null && costoVivo !== null
+    ? calcularMargen({ precioUnitarioMinor: precioVivo, costoUnitarioMinor: costoVivo })
+    : null;
 
   return (
     <form className="space-y-8" onSubmit={guardar} noValidate aria-busy={ocupado || undefined}>
@@ -267,6 +300,18 @@ export function EditarArticulo({
               aria-invalid={errores.minimumStock ? true : undefined} aria-describedby={errores.minimumStock ? "editar-minimo-error" : undefined}
               onChange={(e) => setForm({ minimumStock: e.target.value }, "minimumStock")} />
           </Campo>
+          {puedeEditarCosto && (
+            <Campo id="editar-costo" etiqueta={`Costo (${currency}, sin impuesto)`} error={errores.cost}>
+              <Input id="editar-costo" name="cost" inputMode="decimal" placeholder="Sin costo" className="h-11 text-[13px] md:h-8"
+                value={actual.cost} disabled={ocupado}
+                aria-invalid={errores.cost ? true : undefined}
+                aria-describedby={errores.cost ? "editar-costo-error" : "editar-costo-ayuda"}
+                onChange={(e) => { setActual((a) => ({ ...a, cost: e.target.value })); limpiar("cost"); }} />
+              <p id="editar-costo-ayuda" className="text-[11px] text-text-3">
+                Lo que te cuesta cada unidad. Déjalo vacío si no lo conoces: no se estima el margen.
+              </p>
+            </Campo>
+          )}
           {categorias && (
             <Campo id="editar-categoria" etiqueta="Categoría">
               <Select id="editar-categoria" size="xs" value={actual.categoryId} disabled={ocupado}
@@ -286,6 +331,13 @@ export function EditarArticulo({
             </div>
           )}
         </div>
+        {margenVivo && (
+          <p role="status" className={cn("text-xs", margenVivo.perdida ? "font-semibold text-danger-text" : "text-text-2")}>
+            {margenVivo.perdida
+              ? `Se vende a pérdida: pierdes ${formatearPrecioArticulo(BigInt(-margenVivo.margenMinor), currency)} por unidad${margenVivo.porcentaje !== null ? ` (${Math.abs(margenVivo.porcentaje)} %)` : ""}.`
+              : `Margen estimado: ${formatearPrecioArticulo(BigInt(margenVivo.margenMinor), currency)} por unidad${margenVivo.porcentaje !== null ? ` (${margenVivo.porcentaje} %)` : ""}.`}
+          </p>
+        )}
         <p className="text-[11px] text-text-3">
           El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante; los confirmados conservan el suyo.
           La existencia solo cambia con «Ajustar existencia» (pestaña Resumen).

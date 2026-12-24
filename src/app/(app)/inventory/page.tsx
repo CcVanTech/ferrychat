@@ -6,7 +6,7 @@ import { getBranding } from "@/server/branding";
 import { pedidosEnabled } from "@/server/orders/flag";
 import { InventoryClient } from "@/components/inventory/inventory-client";
 import { StockSinPrecios } from "@/components/inventory/stock-sin-precios";
-import { vePrecios } from "@/server/permisos/datos";
+import { veCostos, vePrecios } from "@/server/permisos/datos";
 
 export const dynamic = "force-dynamic";
 
@@ -22,5 +22,6 @@ export default async function InventoryPage() {
     puedeAjustar={puedeAjustar}
     veImpuestos={permite(session, "inventario.precios")}
     puedeImpuestos={permite(session, "inventario.precios", canConfigure(session.role))}
+    puedeEditarCosto={veCostos(session, session.role)}
     puedeExportar={permite(session, "datos.exportar")} />;
 }

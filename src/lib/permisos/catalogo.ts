@@ -52,6 +52,7 @@ export const CATALOGO = {
   "inventario.ver": pedidos,
   "inventario.existencias": pedidos,
   "inventario.precios": pedidos,
+  "inventario.costos": pedidos,
   "inventario.catalogo": pedidos,
   "datos.exportar": {},
   "resultados.ver": {},

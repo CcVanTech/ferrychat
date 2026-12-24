@@ -35,7 +35,7 @@ describe("perfiles predefinidos (matriz §2)", () => {
     for (const p of ["conversaciones.responder", "pedidos.operar", "abonos.registrar", "envios.operar", "promociones.aplicar"]) {
       expect(evaluar(v, p, instancia).permitido, p).toBe(true);
     }
-    for (const p of ["inventario.precios", "inventario.existencias", "datos.exportar", "resultados.ver", "abonos.anular", "negocio.configurar", "integraciones.configurar"]) {
+    for (const p of ["inventario.precios", "inventario.costos", "inventario.existencias", "datos.exportar", "resultados.ver", "abonos.anular", "negocio.configurar", "integraciones.configurar"]) {
       expect(motivo(v, p), p).toBe("sin_permiso");
     }
   });
