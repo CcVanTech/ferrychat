@@ -62,6 +62,9 @@ pnpm dev                                                   # http://localhost:30
 | `pnpm init-env [--domain x]` | Crea `.env` desde `.env.example` con los secretos generados y `DOMAIN=localhost` (o el dominio dado); nunca pisa uno existente. Lógica en `src/server/doctor/init-env.ts` |
 | `pnpm doctor` | Una línea ✓/✗ por comprobación con el arreglo exacto: variables (mismo esquema zod de `src/lib/env.ts`), `select 1` a `DATABASE_URL`, escritura en `MEDIA_DIR` (y en el bucket con `MEDIA_STORE=bucket`) y, si hay número conectado, el token contra Meta. Sale con 1 si algo obligatorio falla. Lógica en `src/server/doctor/checks.ts` |
 
+- E2E `--aislado`: Turbopack, `--max-old-space-size=1536` y tope de RSS 3 GB (reinicia la app entre guiones); topes de 5 min por guion y 90 s de arranque (`E2E_TIMEOUT_GUION_MS`, `E2E_TIMEOUT_APP_MS`, `E2E_APP_RSS_MB`, `E2E_APP_HEAP_MB`). Una sola corrida E2E a la vez entre worktrees (bloqueo en `os.tmpdir()`, `E2E_BLOQUEO_ESPERA_MS`; `--sin-espera` falla al momento); con memoria libre < 4 GB o carga alta baja a `--paralelo=1` y el pico de RSS por trabajador sale en la tabla.
+- `pnpm test` limita a `maxWorkers` 4 en local (`VITEST_MAX_WORKERS` para cambiarlo); en CI no hay límite.
+
 Variables obligatorias (`src/lib/env.ts` las valida en el primer uso; cada una trae su comando `openssl` en `.env.example`):
 
 | Variable | Para qué |

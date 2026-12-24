@@ -21,7 +21,7 @@
  * los guiones elegidos (`.env.e2e.example` es la configuración lista) y sale
  * con la lista de las que faltan.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   existsSync,
   closeSync,
@@ -30,6 +30,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
@@ -52,9 +53,25 @@ import {
   variablesFaltantes,
 } from "./lib/e2e-run.mjs";
 import { crearGestorAislado } from "./lib/e2e-aislado.mjs";
+import {
+  ESPERA_BLOQUEO_MS,
+  HEAP_APP_MB,
+  RSS_APP_MB,
+  TOPE_APP_MS,
+  TOPE_GUION_MS,
+  bloqueoActivo,
+  describirBloqueo,
+  evaluarMemoria,
+  numeroPositivo,
+  rutaBloqueo,
+} from "./lib/e2e-recursos.mjs";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(aqui, "..");
+
+/** Topes efectivos (se leen de `.env` / entorno cuando ya se cargó). */
+let topeGuionMs = TOPE_GUION_MS;
+let progresoMs = 5000;
 
 /** Nombres cortos históricos → nombre real del archivo (sin `e2e-` ni `.mjs`). */
 const ALIAS = ALIAS_DEFECTO;
@@ -87,19 +104,83 @@ function sugerencias(nombre) {
     .map((x) => x.c);
 }
 
-function correr(nombre, args, env) {
-  const archivo = path.join("scripts", `e2e-${nombre}.mjs`);
-  const flags = existsSync(path.join(raiz, ".env")) ? ["--env-file=.env"] : [];
-  const r = spawnSync(process.execPath, [...flags, archivo, ...args], {
-    cwd: raiz,
-    stdio: "inherit",
-    env: { ...env, E2E_GUION_NOMBRE: nombre },
-  });
-  if (r.error) {
-    console.error(`No se pudo ejecutar ${archivo}: ${r.error.message}`);
-    return 1;
+/** Mata el proceso y su grupo (los guiones van en su propio grupo). */
+function matarArbol(pid, senal = "SIGKILL") {
+  if (!pid) return;
+  try {
+    process.kill(-pid, senal);
+  } catch {
+    try {
+      process.kill(pid, senal);
+    } catch {
+      // ya cerró
+    }
   }
-  return r.status ?? 1;
+}
+
+/** Última línea no vacía del log: el paso en el que se quedó el guion. */
+function ultimoPasoDeLog(log) {
+  try {
+    const lineas = readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.trim());
+    const ultima = lineas.at(-1)?.trim() ?? "";
+    return ultima ? ultima.slice(0, 160) : "(log vacío)";
+  } catch {
+    return "(sin log)";
+  }
+}
+
+/** Una línea periódica con el tiempo transcurrido del guion. */
+function iniciarProgreso(nombre) {
+  const inicio = Date.now();
+  const temporizador = setInterval(() => {
+    console.log(`  ⏳ ${nombre}  ${formatearDuracion(Date.now() - inicio)}`);
+  }, progresoMs);
+  temporizador.unref?.();
+  return () => clearInterval(temporizador);
+}
+
+function correr(nombre, args, env) {
+  return new Promise((resolve) => {
+    const archivo = path.join("scripts", `e2e-${nombre}.mjs`);
+    const flags = existsSync(path.join(raiz, ".env")) ? ["--env-file=.env"] : [];
+    const inicio = Date.now();
+    const pararProgreso = iniciarProgreso(nombre);
+    let terminado = false;
+    let vencido = null;
+    const cerrar = (codigo, extra = {}) => {
+      if (terminado) return;
+      terminado = true;
+      clearTimeout(vencido);
+      pararProgreso();
+      resolve({ nombre, codigo, ms: Date.now() - inicio, ...extra });
+    };
+    let hijo;
+    try {
+      hijo = spawn(process.execPath, [...flags, archivo, ...args], {
+        cwd: raiz,
+        stdio: "inherit",
+        env: { ...env, E2E_GUION_NOMBRE: nombre },
+        detached: true,
+      });
+    } catch (error) {
+      console.error(`No se pudo ejecutar ${archivo}: ${error.message}`);
+      cerrar(1);
+      return;
+    }
+    hijo.on("error", (error) => {
+      console.error(`No se pudo ejecutar ${archivo}: ${error.message}`);
+      cerrar(1);
+    });
+    vencido = setTimeout(() => {
+      matarArbol(hijo.pid);
+      console.error(
+        `\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeGuionMs)}; ` +
+          "mato su árbol de procesos (paso: la salida va en vivo, sin log)."
+      );
+      cerrar(124, { timeout: true, paso: "salida en vivo (sin log)" });
+    }, topeGuionMs);
+    hijo.on("close", (codigo) => cerrar(codigo ?? 1));
+  });
 }
 
 function buscarCaptura(dir, nombre) {
@@ -121,17 +202,21 @@ function correrEnLog(nombre, args, env, dirLogs, gestor = null) {
     const log = path.join(dirLogs, `${nombre}.log`);
     const fd = openSync(log, "w", 0o600);
     const inicio = Date.now();
+    const pararProgreso = iniciarProgreso(nombre);
     let terminado = false;
-    const cerrar = (codigo) => {
+    let vencido = null;
+    const cerrar = (codigo, extra = {}) => {
       if (terminado) return;
       terminado = true;
+      clearTimeout(vencido);
+      pararProgreso();
       try {
         closeSync(fd);
       } catch {
         // ya cerrado
       }
       const captura = codigo === 0 ? undefined : buscarCaptura(env.E2E_CAPTURA_FALLO_DIR, nombre);
-      resolve({ nombre, codigo, ms: Date.now() - inicio, log, ...(captura ? { captura } : {}) });
+      resolve({ nombre, codigo, ms: Date.now() - inicio, log, ...(captura ? { captura } : {}), ...extra });
     };
     let hijo;
     try {
@@ -139,7 +224,7 @@ function correrEnLog(nombre, args, env, dirLogs, gestor = null) {
         cwd: raiz,
         env: { ...env, E2E_GUION_NOMBRE: nombre },
         stdio: ["ignore", fd, fd],
-        detached: Boolean(gestor),
+        detached: true,
       });
       if (gestor) gestor.rastrear(hijo);
     } catch (error) {
@@ -161,18 +246,33 @@ function correrEnLog(nombre, args, env, dirLogs, gestor = null) {
       console.error(`No se pudo ejecutar ${archivo}: ${error.message}`);
       cerrar(1);
     });
+    vencido = setTimeout(() => {
+      const paso = ultimoPasoDeLog(log);
+      matarArbol(hijo.pid);
+      try {
+        writeSync(
+          fd,
+          `\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeGuionMs)}; ` +
+            `árbol terminado. Último paso: ${paso}\n`
+        );
+      } catch {
+        // log ya cerrado
+      }
+      console.error(`\n⏱ e2e ${nombre}: agotó el tope de ${formatearDuracion(topeGuionMs)} (último paso: ${paso})`);
+      cerrar(124, { timeout: true, paso });
+    }, topeGuionMs);
     hijo.on("close", (codigo) => cerrar(codigo ?? 1));
   });
 }
 
-function correrSerie(lista, args, env) {
+async function correrSerie(lista, args, env) {
   const resultados = [];
   const inicio = Date.now();
   for (const nombre of lista) {
     console.log(`\n=== e2e ${nombre} ===`);
-    const t0 = Date.now();
-    const codigo = correr(nombre, args, env);
-    resultados.push({ nombre, codigo, ms: Date.now() - t0 });
+    const r = await correr(nombre, args, env);
+    resultados.push(r);
+    console.log(`${r.codigo === 0 ? "✓" : "✗"} ${r.nombre}  ${formatearDuracion(r.ms)}`);
   }
   return { resultados, totalMs: Date.now() - inicio };
 }
@@ -212,13 +312,17 @@ async function correrParalelo(lista, args, env, paralelo, dirLogs, aislado = fal
 async function correrCubo(nombres, indice, gestor, args, dirLogs, dirCapturas) {
   const resultados = [];
   for (const nombre of nombres) {
+    await gestor.asegurarTrabajador(indice);
     const envGuion = gestor.envDeTrabajador(indice, {
       E2E_CAPTURA_FALLO_DIR: dirCapturas,
       E2E_GUION_NOMBRE: nombre,
     });
     const r = await correrEnLog(nombre, args, envGuion, dirLogs, gestor);
+    r.picoMB = gestor.picoDeTrabajador(indice);
+    r.trabajador = indice;
     resultados.push(r);
-    console.log(`${r.codigo === 0 ? "✓" : "✗"} ${r.nombre}  ${formatearDuracion(r.ms)}`);
+    const memo = r.picoMB > 0 ? `  pico ${r.picoMB} MB` : "";
+    console.log(`${r.codigo === 0 ? "✓" : "✗"} ${r.nombre}  ${formatearDuracion(r.ms)}${memo}`);
   }
   return resultados;
 }
@@ -231,6 +335,73 @@ function preguntar(texto) {
       resolve(r.trim());
     })
   );
+}
+
+/**
+ * Bloqueo único de la máquina (en `os.tmpdir()`) para que no corran dos E2E a
+ * la vez entre todos los worktrees. Se libera si el PID dueño murió.
+ */
+async function tomarBloqueo({ raiz, guiones, esperaMs, sinEspera }) {
+  const ruta = rutaBloqueo();
+  const inicioEspera = Date.now();
+  let avisado = false;
+  for (;;) {
+    try {
+      const fd = openSync(ruta, "wx", 0o600);
+      writeSync(fd, JSON.stringify({ pid: process.pid, inicio: Date.now(), raiz, guiones }));
+      closeSync(fd);
+      let liberado = false;
+      const liberar = () => {
+        if (liberado) return;
+        liberado = true;
+        try {
+          const actual = JSON.parse(readFileSync(ruta, "utf8"));
+          if (actual?.pid === process.pid) unlinkSync(ruta);
+        } catch {
+          // ya no está o no es nuestro
+        }
+      };
+      process.once("exit", liberar);
+      return liberar;
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      let actual = null;
+      try {
+        actual = JSON.parse(readFileSync(ruta, "utf8"));
+      } catch {
+        // bloqueo corrupto: se considera libre
+      }
+      if (!bloqueoActivo(actual)) {
+        try {
+          unlinkSync(ruta);
+        } catch {
+          // otra corrida lo tomó o lo soltó a la vez
+        }
+        continue;
+      }
+      const guionesAjenos = Array.isArray(actual?.guiones) && actual.guiones.length
+        ? ` · guiones: ${actual.guiones.join(", ")}`
+        : "";
+      const describe = `${describirBloqueo(actual)}${guionesAjenos}`;
+      if (sinEspera) {
+        console.error(`Otra corrida E2E está en marcha (${describe}). --sin-espera: no ejecuto nada.`);
+        process.exit(2);
+      }
+      if (Date.now() - inicioEspera > esperaMs) {
+        console.error(
+          `Otra corrida E2E sigue en marcha tras ${formatearDuracion(esperaMs)} (${describe}). No se ejecutó nada.`
+        );
+        process.exit(2);
+      }
+      if (!avisado) {
+        avisado = true;
+        console.error(
+          `Otra corrida E2E está en marcha (${describe}); espero a que termine (máx ${formatearDuracion(esperaMs)}).`
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
 }
 
 function baseUrlDelEntorno() {
@@ -302,11 +473,15 @@ if (analisis.desconocido) {
   process.exit(2);
 }
 
-const { todos, fallidos, yes, sinUi, paralelo, aislado, ver } = analisis;
+const { todos, fallidos, yes, sinUi, aislado, ver } = analisis;
+let paralelo = analisis.paralelo;
+const sinEspera = analisis.sinEspera;
 // `baseUrlDelEntorno` carga `.env` en process.env: se llama ANTES de copiar el
 // entorno para que `--aislado` vea DATABASE_URL y E2E_EMAIL/PASSWORD.
 const baseActual = baseUrlDelEntorno();
 const env = { ...process.env };
+topeGuionMs = numeroPositivo(env.E2E_TIMEOUT_GUION_MS, TOPE_GUION_MS);
+progresoMs = numeroPositivo(env.E2E_PROGRESO_MS, 5000);
 if (sinUi) env.E2E_SIN_UI = "1";
 if (ver) env.E2E_VER = "1";
 const args = analisis.args;
@@ -381,11 +556,37 @@ if (todos && !yes) {
   }
 }
 
+// Recursos de la máquina antes de arrancar: si no alcanzan, un solo trabajador.
+const nucleos = os.cpus().length || 1;
+const memoriaLibreMB = Math.round(os.freemem() / 1048576);
+const carga1m = os.loadavg()[0] ?? 0;
+const decision = evaluarMemoria({
+  paralelo,
+  memoriaLibreMB,
+  carga1m,
+  nucleos,
+  minimoMemoriaMB: numeroPositivo(env.E2E_MIN_MEM_MB, 4096),
+  cargaMaxima: numeroPositivo(env.E2E_CARGA_MAX, nucleos),
+});
+if (decision.bajado) {
+  console.log(`Recursos justos: --paralelo ${paralelo} → 1 (${decision.motivos.join("; ")}).`);
+  paralelo = decision.paralelo;
+}
+
+// Una sola corrida E2E a la vez en la máquina, entre todos los worktrees.
+await tomarBloqueo({
+  raiz,
+  guiones: lista,
+  esperaMs: numeroPositivo(env.E2E_BLOQUEO_ESPERA_MS, ESPERA_BLOQUEO_MS),
+  sinEspera,
+});
+
 // Un solo guion en serie: comportamiento idéntico al de siempre (salida en vivo
 // y código del hijo), pero anotando si falló para `--fallidos`.
 if (!todos && !fallidos && lista.length === 1 && paralelo === 1 && !aislado) {
   const nombre = lista[0];
-  const codigo = correr(nombre, args, env);
+  const r = await correr(nombre, args, env);
+  const codigo = r.codigo;
   if (codigo !== 0) {
     const captura = buscarCaptura(dirCapturas, nombre);
     if (captura) console.error(`Captura del fallo: ${captura}`);
@@ -416,16 +617,28 @@ for (const senal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 
 let resultados;
 let totalMs;
+let trabajadoresUsados = 0;
 if (aislado) {
   const dirLogs = mkdtempSync(path.join(os.tmpdir(), "ferrychat-e2e-logs-"));
   const trabajadores = trabajadoresPara(lista, paralelo, true);
+  trabajadoresUsados = trabajadores;
   console.log(
     `Ejecutando ${lista.length} guion(es) con --aislado · ${trabajadores} trabajador(es) · logs en ${dirLogs}`
   );
   if (ver) console.log("--ver: Chromium con ventana y más despacio (--paralelo=1).");
   let errorAislado = null;
   try {
-    gestorAislado = crearGestorAislado({ raiz, envBase: env, cantidad: trabajadores, dirLogs });
+    gestorAislado = crearGestorAislado({
+      raiz,
+      envBase: env,
+      cantidad: trabajadores,
+      dirLogs,
+      recursos: {
+        topeAppMs: numeroPositivo(env.E2E_TIMEOUT_APP_MS, TOPE_APP_MS),
+        rssMb: numeroPositivo(env.E2E_APP_RSS_MB, RSS_APP_MB),
+        heapMb: numeroPositivo(env.E2E_APP_HEAP_MB, HEAP_APP_MB),
+      },
+    });
     const inicio = Date.now();
     await gestorAislado.iniciar();
     console.log(
@@ -456,10 +669,19 @@ if (aislado) {
   }
   ({ resultados, totalMs } = await correrParalelo(lista, args, env, paralelo, dirLogs));
 } else {
-  ({ resultados, totalMs } = correrSerie(lista, args, env));
+  ({ resultados, totalMs } = await correrSerie(lista, args, env));
 }
 
 console.log(formatearTabla(resultados, { totalMs }));
+if (aislado) {
+  const picos = Array.from({ length: trabajadoresUsados }, (_, i) => {
+    const delTrabajador = resultados.filter((r) => r.trabajador === i + 1);
+    return Math.max(0, ...delTrabajador.map((r) => Number(r.picoMB) || 0));
+  });
+  if (picos.some((p) => p > 0)) {
+    console.log(`Pico de RSS por trabajador: ${picos.map((p, i) => `w${i + 1} ${p} MB`).join(" · ")}`);
+  }
+}
 const fallidosAhora = resultados.filter((r) => r.codigo !== 0).map((r) => r.nombre);
 guardarFallidos(fallidosAhora, baseActual);
 if (!fallidosAhora.length) {
