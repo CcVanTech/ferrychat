@@ -58,6 +58,7 @@ const SUITES = {
   seguimiento: "Seguimiento de cobro (095): fecha, elegibilidad, pagar/cancelar/anular, permisos, bandera y carrera con abono",
   bandeja: "Bandeja (113): paginación por cursor de mensajes y conversaciones, resumen y aislamiento",
   costos: "Costos y margen (115): permiso, congelado al confirmar, reconfirmar, CSV y aislamiento",
+  webhooks: "Webhooks (047): reloj de la base adelantado, reclamo único, entrega repetida y espera del reintento",
 };
 
 const argv = process.argv.slice(2);
@@ -1783,6 +1784,7 @@ const ejecutar = {
     "--exclude", "tests/postgres/cobro.test.ts", "--exclude", "tests/postgres/envios.test.ts",
     "--exclude", "tests/postgres/promociones.test.ts", "--exclude", "tests/postgres/seguimiento-cobro.test.ts",
     "--exclude", "tests/postgres/bandeja-cursor.test.ts",
+    "--exclude", "tests/postgres/webhooks.test.ts",
   ], "panel"),
   cobro: () => suiteVitest(["tests/postgres/cobro.test.ts"], "cobro"),
   envios: () => suiteVitest(["tests/postgres/envios.test.ts"], "envios"),
@@ -1790,6 +1792,7 @@ const ejecutar = {
   seguimiento: () => suiteVitest(["tests/postgres/seguimiento-cobro.test.ts"], "seguimiento"),
   bandeja: () => suiteVitest(["tests/postgres/bandeja-cursor.test.ts"], "bandeja"),
   costos: () => suiteVitest(["tests/postgres/costos.test.ts"], "costos"),
+  webhooks: () => suiteVitest(["tests/postgres/webhooks.test.ts"], "webhooks"),
 };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 

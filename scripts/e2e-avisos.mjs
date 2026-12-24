@@ -166,7 +166,7 @@ let antes = await notas();
 await entra(B);
 ok(
   "un mensaje en otro chat suena (dos notas)",
-  await until(async () => (await notas()) === antes + 2, 15000),
+  await until(async () => (await notas()) === antes + 2, 8000),
   `notas=${(await notas()) - antes}`
 );
 ok(
@@ -180,7 +180,7 @@ antes = await notas();
 await page.bringToFront();
 const conFoco = await page.evaluate(() => document.visibilityState === "visible" && document.hasFocus());
 await entra(A);
-const llegoAbierto = await until(async () => (await page.getByText(`hola ${n} ${S}`).count()) > 0, 15000);
+const llegoAbierto = await until(async () => (await page.getByText(`hola ${n} ${S}`).count()) > 0, 8000);
 ok("el mensaje del chat abierto aparece en el hilo", llegoAbierto);
 await sleep(800);
 if (conFoco) {
@@ -194,7 +194,7 @@ antes = await notas();
 await Promise.all([entra(B), entra(B), entra(B)]);
 ok(
   "una ráfaga de tres mensajes suena una sola vez",
-  Boolean(await until(async () => (await notas()) >= antes + 2, 15000))
+  Boolean(await until(async () => (await notas()) >= antes + 2, 8000))
 );
 await sleep(500);
 ok("y no repite el sonido por cada mensaje de la ráfaga", (await notas()) === antes + 2, `notas=${(await notas()) - antes}`);
@@ -218,7 +218,7 @@ await sleep(1700);
 antes = await notas();
 const textoSilencio = `silencio ${S}`;
 await entra(B, textoSilencio);
-await until(async () => (await previewDe(B)).includes(textoSilencio), 15000, 200);
+await until(async () => (await previewDe(B)).includes(textoSilencio), 8000, 200);
 await sleep(400);
 ok("silenciado, un mensaje nuevo no suena", (await notas()) === antes);
 await page.reload();
@@ -247,7 +247,7 @@ antes = await notas();
 await entra(A);
 ok(
   "y un mensaje nuevo suena también ahí",
-  await until(async () => (await notas()) === antes + 2, 15000),
+  await until(async () => (await notas()) === antes + 2, 8000),
   `notas=${(await notas()) - antes}`
 );
 
@@ -280,7 +280,7 @@ const alFondo = () =>
 await irA(/Bandeja/);
 await page.waitForURL(/\/inbox/);
 await abrirChat(F, F_ID);
-await page.getByText(`última ${S}`).last().waitFor({ timeout: 20000 });
+await page.getByText(`última ${S}`).last().waitFor({ timeout: 15000 });
 await sleep(3500);
 ok("con una foto que tarda, abre abajo", Math.abs(await alFondo()) < 4, `faltan ${await alFondo()} px`);
 await irA("Pipeline");
@@ -288,7 +288,7 @@ await page.waitForURL(/\/pipeline/);
 await irA(/Bandeja/);
 await page.waitForURL(/\/inbox/);
 await abrirChat(F, F_ID);
-await page.getByText(`última ${S}`).last().waitFor({ timeout: 20000 });
+await page.getByText(`última ${S}`).last().waitFor({ timeout: 15000 });
 await sleep(3500);
 ok("al salir a otra pantalla y volver, también", Math.abs(await alFondo()) < 4, `faltan ${await alFondo()} px`);
 await page.evaluate(() => {
