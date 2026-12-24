@@ -208,7 +208,7 @@ describe("Pedidos: barra por ancho del contenido", () => {
   it("el botón «Filtros» compartido con Inventario: píldora, insignia solo con filtros y nombre accesible", () => {
     const boton = fuente("src/components/lista/boton-filtros.tsx");
     expect(boton).toContain("h-[38px]");
-    expect(boton).toContain("before:-inset-y-[3px]"); // área táctil de 44 px
+    expect(boton).toContain("before:-inset-y-[4px]"); // área táctil de 44 px (38 - 2 de borde + 8)
     expect(boton).toContain("rounded-full");
     expect(boton).toContain("bg-primary text-primary-foreground");
     expect(boton).toContain("{n > 0 && <InsigniaConteo cantidad={n} tamano=\"sm\" />}");

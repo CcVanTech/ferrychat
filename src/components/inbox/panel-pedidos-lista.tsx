@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { GrupoChipsFiltro } from "@/components/ui/chip-filtro";
 import { PopoverFiltros } from "@/components/ui/popover-filtros";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
+import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import {
   ESTADOS_PEDIDO, ETIQUETA_ESTADO, agruparPedidos, filtrosActivos, filtrosPorDefecto,
   pedidosAnteriores, vacioDeLista,
@@ -40,6 +41,7 @@ export function PanelPedidosLista({
 }) {
   const ahora = new Date();
   const { fijados, alternar } = usePedidosFijados();
+  const esqueletoVisible = useDiferido(!cargado);
   const grupos = agruparPedidos(pedidos, filtros, ahora);
   const fila = (p: PedidoPanelDto) => (
     <FilaPedidoCompacta
@@ -92,7 +94,16 @@ export function PanelPedidosLista({
   );
 
   if (!cargado) {
-    return <div>{encabezado}<p className="px-4 py-6 text-sm text-text-3" role="status">Cargando pedidos…</p></div>;
+    return (
+      <div>
+        {encabezado}
+        {esqueletoVisible && (
+          <SkeletonRegion texto="Cargando pedidos…" className="flex flex-col gap-2 px-3 py-2">
+            {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[88px] w-full rounded-xl" />)}
+          </SkeletonRegion>
+        )}
+      </div>
+    );
   }
   if (pedidos.length === 0) {
     return (

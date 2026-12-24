@@ -30,6 +30,7 @@ import { citaDe, PEDIR_EN_TEXTO } from "./helpers";
 import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-compartida";
 import { ContactPanel } from "./contact-panel";
 import { conversacionDeUrl, escribirUrlDeBandeja } from "@/lib/url-bandeja";
+import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 
 /**
  * Texto que ya salió del compositor pero cuyo POST todavía viaja. Existe solo
@@ -75,6 +76,8 @@ export function InboxClient({
   const [messages, setMessages] = useState<MessageDto[]>([]);
   // 050 — Las notas internas de la conversación abierta.
   const [notas, setNotas] = useState<NotaDto[]>([]);
+  // Hilo vacío mientras carga la conversación recién abierta (esqueleto tras ~150 ms).
+  const [cargandoHilo, setCargandoHilo] = useState(false);
   // 054 — Cambios de etapa y traspaso, para pintarlos en el hilo.
   const [eventos, setEventos] = useState<EventoHiloDto[]>([]);
   const [pending, setPending] = useState<PendingOut[]>([]);
@@ -191,7 +194,10 @@ export function InboxClient({
       setNotas([]);
       setEventos([]);
       setReplyTo(null);
-      void refetchMessages(id);
+      setCargandoHilo(true);
+      void refetchMessages(id).finally(() => {
+        if (selectedIdRef.current === id) setCargandoHilo(false);
+      });
       void refetchNotas(id);
       void refetchEventos(id);
       void fetch(`/api/conversations/${id}`, {
@@ -236,6 +242,7 @@ export function InboxClient({
       setNotas([]);
       setEventos([]);
       setReplyTo(null);
+      setCargandoHilo(false);
     }
   }, []);
 
@@ -464,6 +471,8 @@ export function InboxClient({
       })),
     ];
   }, [messages, pending, selectedId]);
+  // El hilo vacío durante la carga de otra conversación muestra su esqueleto tras ~150 ms.
+  const esqueletoHiloVisible = useDiferido(cargandoHilo && thread.length === 0);
 
   /**
    * El compositor NO espera a que esto termine: limpia su campo al instante y
@@ -700,6 +709,9 @@ export function InboxClient({
                 return null;
               }}
             >
+              {cargandoHilo && thread.length === 0 ? (
+                esqueletoHiloVisible ? <EsqueletoHilo texto="Cargando mensajes…" /> : null
+              ) : (
               <MessageThread
                 irA={salto?.conversationId === selected.id ? salto : null}
                 messages={thread}
@@ -743,6 +755,7 @@ export function InboxClient({
                   void refetchConversations();
                 }}
               />
+              )}
             </Composer>
           </>
         ) : (
@@ -800,5 +813,28 @@ export function InboxClient({
         )}
       </section>
     </div>
+  );
+}
+
+/** Hilo vacío mientras carga una conversación: burbujas alternas con su alto aproximado. */
+function EsqueletoHilo({ texto }: { texto: string }) {
+  const filas: Array<{ lado: "izq" | "der"; alto: string; ancho: string }> = [
+    { lado: "izq", alto: "h-[52px]", ancho: "w-[52%]" },
+    { lado: "der", alto: "h-[44px]", ancho: "w-[44%]" },
+    { lado: "izq", alto: "h-[70px]", ancho: "w-[60%]" },
+    { lado: "izq", alto: "h-[40px]", ancho: "w-[38%]" },
+    { lado: "der", alto: "h-[58px]", ancho: "w-[50%]" },
+  ];
+  return (
+    <SkeletonRegion texto={texto} className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 py-5 sm:px-[6%]">
+      <div className="flex justify-center">
+        <Skeleton className="h-5 w-20 rounded-full" />
+      </div>
+      {filas.map((f, i) => (
+        <div key={i} className={f.lado === "der" ? "flex justify-end" : "flex justify-start"}>
+          <Skeleton className={`${f.alto} ${f.ancho} max-w-[78%] rounded-2xl`} />
+        </div>
+      ))}
+    </SkeletonRegion>
   );
 }

@@ -109,6 +109,10 @@ export function useListaPaginadaInventario<T>({
     setVersion((v) => v + 1);
   }, [clave, coordinador]);
 
-  const vigente = datos && datos.clave === clave ? datos : null;
-  return { datos: vigente, cargando, error, irA, recargar, reiniciar };
+  // Mientras llega la consulta o página nueva se conserva lo anterior atenuado
+  // (`obsoleto`), para no vaciar la lista ni pasar por «0 de 0». `desfasado`
+  // se detecta en el primer render tras cambiar filtro o página.
+  const desfasado = datos !== null && (datos.clave !== clave || datos.pagina !== pedida);
+  const obsoleto = datos !== null && !error && (cargando || desfasado);
+  return { datos, cargando, error, obsoleto, irA, recargar, reiniciar };
 }

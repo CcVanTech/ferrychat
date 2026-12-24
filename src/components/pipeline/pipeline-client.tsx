@@ -29,6 +29,8 @@ import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatTime } from "@/components/inbox/helpers";
+import { useDiferido } from "@/components/ui/skeleton";
+import { EsqueletoPipeline } from "@/components/lista/esqueletos";
 import { StageManager } from "./stage-manager";
 import { LossReasonDialog } from "./loss-reason-dialog";
 import { AmountDialog } from "./amount-dialog";
@@ -93,6 +95,9 @@ export function PipelineClient({
   const [filtros, setFiltros] = useState<FiltrosPipeline>(FILTROS_VACIOS);
   /** Diálogo «Nuevo trato». */
   const [creando, setCreando] = useState(false);
+  /** Primera carga del tablero (hasta que responde `/api/pipeline/board`). */
+  const [cargado, setCargado] = useState(false);
+  const esqueletoVisible = useDiferido(!cargado && vista === "pipeline");
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -100,7 +105,7 @@ export function PipelineClient({
 
   const refetch = useCallback(async () => {
     const res = await fetch("/api/pipeline/board").catch(() => null);
-    if (!res?.ok) return;
+    if (!res?.ok) { setCargado(true); return; }
     const data = (await res.json()) as {
       stages: StageDto[];
       leads: BoardLead[];
@@ -109,6 +114,7 @@ export function PipelineClient({
     if (isCurrency(data.currency)) setCurrency(data.currency);
     setStages(data.stages);
     setLeads(data.leads);
+    setCargado(true);
   }, []);
 
   useEffect(() => {
@@ -268,6 +274,9 @@ export function PipelineClient({
       {/* El tablero se arrastra en horizontal; en el teléfono cada columna
           se detiene en su sitio (snap) para no quedar a medio camino. */}
       <div className="flex-1 snap-x snap-mandatory overflow-x-auto p-3 sm:snap-none sm:p-4">
+        {!cargado ? (
+          esqueletoVisible && <EsqueletoPipeline texto="Cargando pipeline…" />
+        ) : (
         <DndContext
           sensors={sensors}
           onDragStart={onDragStart}
@@ -296,6 +305,7 @@ export function PipelineClient({
             ) : null}
           </DragOverlay>
         </DndContext>
+        )}
       </div>
 
       {managing && (
