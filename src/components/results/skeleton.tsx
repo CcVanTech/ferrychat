@@ -28,6 +28,19 @@ export function HoySkeleton() {
   );
 }
 
+export function PedidosSkeleton() {
+  return (
+    <div className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5">
+      <Hueso className="h-5 w-44" />
+      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Hueso key={i} className="h-[92px]" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function VentasSkeleton() {
   return (
     <Marco etiqueta="Cargando ventas y embudo">

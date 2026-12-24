@@ -74,6 +74,15 @@ export type PeriodDto = {
  * la gráfica, no un hueco: sin él, las barras del martes y del viernes quedarían
  * juntas y la serie mentiría sobre el ritmo.
  */
+/** Un rango que abarca exactamente un mes natural (del día 1 al último día). */
+export function esRangoMensual(p: Pick<PeriodDto, "from" | "to">): boolean {
+  if (!/^\d{4}-\d{2}-01$/.test(p.from)) return false;
+  const anio = Number(p.from.slice(0, 4));
+  const mes = Number(p.from.slice(5, 7));
+  const ultimo = new Date(Date.UTC(anio, mes, 0)).toISOString().slice(0, 10);
+  return p.to === ultimo;
+}
+
 export function bucketsDelPeriodo(
   p: Pick<PeriodDto, "from" | "to" | "granularity">
 ): string[] {
@@ -130,6 +139,35 @@ export type LossReasonRowDto = {
   count: number;
 };
 
+/* ── Pedidos y cobros (calculado desde Pedidos) ─────────────────── */
+
+export type PedidosMonedaDto = {
+  currency: string;
+  /** Confirmado menos cancelado del periodo; puede ser negativo. */
+  vendidoMinor: number;
+  /** totalMinor de pedidos con confirmedAt en el periodo, aunque se hayan cancelado después. */
+  confirmadoMinor: number;
+  /** totalMinor de pedidos hoy cancelados que estuvieron confirmados, por la fecha de su última cancelación. */
+  canceladoMinor: number;
+  /** Parte del cancelado anterior cuyo pedido se confirmó antes del inicio del periodo. */
+  canceladoAntesMinor: number;
+  /** Abonos vigentes menos devoluciones vigentes, cada uno por su fecha. */
+  cobradoMinor: number;
+  recibidoMinor: number;
+  devueltoMinor: number;
+  /** Saldo actual de pedidos por cobrar, con la misma regla que Pedidos. */
+  porCobrarMinor: number;
+  /** Pendiente de devolver ahora en pedidos cancelados; 0 si no hay. */
+  porDevolverMinor: number;
+};
+
+export type PedidosBlockDto = {
+  /** Siempre incluye la moneda del negocio primero; nunca suma monedas distintas. */
+  monedas: PedidosMonedaDto[];
+  /** Pedidos cancelados que estuvieron confirmados y no tienen evento de cancelación. */
+  canceladosSinEvento: number;
+};
+
 export type SalesBlockDto = {
   period: PeriodDto;
   kpis: {
@@ -164,6 +202,11 @@ export type SalesBlockDto = {
   lossReasons: LossReasonRowDto[];
   /** true = no hubo NADA en el periodo; la UI lo dice en vez de pintar ceros. */
   empty: boolean;
+  /**
+   * Dinero desde Pedidos. `null` con PEDIDOS apagado o sin permiso para ver
+   * pedidos: en ese caso la API no calcula ni devuelve estas cifras.
+   */
+  pedidos: PedidosBlockDto | null;
 };
 
 /* ── Origen y anuncios (solo conteos) ───────────────────────────── */
