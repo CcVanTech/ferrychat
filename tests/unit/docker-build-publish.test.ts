@@ -167,23 +167,51 @@ describe("docker-build-publish: estructura y permisos", () => {
     expect(WF.slice(0, jobs)).not.toContain("packages: write");
     const release = job("release");
     const preview = job("preview");
+    expect(job("version")).toContain("permissions:\n      contents: read\n    steps:");
     expect(release).toContain("permissions:\n      contents: read\n      packages: write");
+    expect(job("manifiesto")).toContain("permissions:\n      packages: write\n    steps:");
     expect(preview).toContain("permissions:\n      contents: read\n      packages: write");
   });
 
   it("release por push no usa el entorno preview ni credenciales de Coolify", () => {
+    for (const nombre of ["version", "release", "manifiesto"]) {
+      const seccion = job(nombre);
+      expect(seccion, nombre).toContain("if: ${{ github.event_name == 'push' }}");
+      expect(seccion, nombre).not.toContain("environment:");
+      expect(seccion, nombre).not.toContain("COOLIFY");
+      expect(seccion, nombre).not.toContain("preview");
+    }
+  });
+
+  it("construye amd64 y arm64 en runners nativos, por digest, sin QEMU ni etiquetas", () => {
     const release = job("release");
-    expect(release).toContain("if: ${{ github.event_name == 'push' }}");
-    expect(release).not.toContain("environment:");
-    expect(release).not.toContain("COOLIFY");
-    expect(release).not.toContain("preview");
+    expect(release).toContain("needs: version");
+    expect(release).toMatch(/arch: amd64\n\s+runner: ubuntu-latest\n/);
+    expect(release).toMatch(/arch: arm64\n\s+runner: ubuntu-24\.04-arm\n/);
+    expect(release).toContain("platforms: linux/${{ matrix.arch }}");
+    expect(release).toContain("push-by-digest=true,name-canonical=true,push=true");
+    expect(release).not.toMatch(/^\s+tags: \$\{\{/m);
+    expect(release).toContain("SOURCE_COMMIT=${{ steps.commit.outputs.sha }}");
+    expect(release).toContain("labels: ${{ steps.meta.outputs.labels }}");
+    expect(release).toContain("cache-to: type=gha,scope=${{ runner.arch }},mode=max");
     expect(release).toContain("ref: ${{ github.sha }}");
     expect(release).toContain("tr '[:upper:]' '[:lower:]'");
-    expect(release).toContain("type=semver,pattern={{version}}");
-    expect(release).toContain("type=semver,pattern={{major}}.{{minor}}");
-    expect(release).toContain("type=raw,value=sha-${{ steps.commit.outputs.corto }}");
-    expect(release).toContain("platforms: linux/amd64");
-    expect(release).toContain("push: true");
+    expect(WF).not.toContain("setup-qemu-action");
+  });
+
+  it("las etiquetas de versión solo se crean cuando las dos arquitecturas terminaron bien", () => {
+    const manifiestoJob = job("manifiesto");
+    expect(manifiestoJob).toContain("needs: release");
+    expect(manifiestoJob).not.toContain("always()");
+    expect(manifiestoJob).toContain("type=semver,pattern={{version}}");
+    expect(manifiestoJob).toContain("type=semver,pattern={{major}}.{{minor}}");
+    expect(manifiestoJob).toContain("type=raw,value=sha-${{ steps.imagen.outputs.corto }}");
+    // `latest` queda en manos de metadata-action (no lo mueve un prerelease).
+    expect(WF).not.toContain("value=latest");
+    expect(WF).not.toContain("latest=true\n            type=");
+    expect(manifiestoJob.indexOf("- name: Unir el manifiesto")).toBeLessThan(
+      manifiestoJob.indexOf("- name: Comprobar que el manifiesto trae ambas plataformas"),
+    );
   });
 
   it("preview es un único job manual, protegido por entorno y sin versiones ni latest", () => {
@@ -401,6 +429,59 @@ describe("docker-build-publish: scripts ejercitados con stubs", () => {
     const http = ejecutar(script, { env: { ...base, COOLIFY_URL: "http://coolify.example", ACCION: "automatico" } });
     expect(http.status).not.toBe(0);
     expect(http.curl.trim()).toBe("");
+  });
+});
+
+describe("docker-build-publish: scripts de la release con stubs", () => {
+  const OTRO = "b".repeat(64);
+
+  it("el tag debe ser exactamente v + version de package.json", () => {
+    const script = scriptDePaso("Exigir que el tag coincida con package.json", job("version"));
+    const dir = mkdtempSync(join(tmpdir(), "docker-wf-version-"));
+    sobres.push(dir);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "3.0.0" }));
+    const ok = ejecutar(script, { cwd: dir, env: { GITHUB_REF: "refs/tags/v3.0.0" } });
+    expect(ok.status, ok.stderr).toBe(0);
+    for (const ref of ["refs/tags/v3.0.1", "refs/tags/v3.0", "refs/tags/v3.0.0-rc.1", "refs/heads/main"]) {
+      const mal = ejecutar(script, { cwd: dir, env: { GITHUB_REF: ref } });
+      expect(mal.status, ref).not.toBe(0);
+      expect(mal.stderr).toContain("no coincide");
+    }
+  });
+
+  it("une los dos digests con todas las etiquetas y falla si falta uno", () => {
+    const script = scriptDePaso("Unir el manifiesto y etiquetar", job("manifiesto"));
+    const digests = (nombres: string[]) => {
+      const dir = mkdtempSync(join(tmpdir(), "docker-wf-digests-"));
+      sobres.push(dir);
+      for (const n of nombres) writeFileSync(join(dir, n), "");
+      return dir;
+    };
+    const env = { IMAGE, TAGS: `${IMAGE}:3.0.0\n${IMAGE}:latest` };
+    const uno = "a".repeat(64);
+    const ok = ejecutar(script, { env: { ...env, DIGESTS: digests([uno, OTRO]) } });
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(ok.docker.trim()).toBe(
+      `buildx imagetools create --tag ${IMAGE}:3.0.0 --tag ${IMAGE}:latest ${IMAGE}@sha256:${uno} ${IMAGE}@sha256:${OTRO}`,
+    );
+    for (const nombres of [[uno], ["no-es-digest", uno]]) {
+      const mal = ejecutar(script, { env: { ...env, DIGESTS: digests(nombres) } });
+      expect(mal.status, nombres.join()).not.toBe(0);
+      expect(mal.docker.trim()).toBe("");
+    }
+  });
+
+  it("falla si el manifiesto publicado no trae las dos plataformas", () => {
+    const script = scriptDePaso("Comprobar que el manifiesto trae ambas plataformas", job("manifiesto"));
+    const indice = (...archs: string[]) =>
+      JSON.stringify({ manifests: archs.map((architecture) => ({ platform: { os: "linux", architecture } })) });
+    const ok = ejecutar(script, { env: { REF: `${IMAGE}:3.0.0`, FAKE_MANIFEST_JSON: indice("amd64", "arm64", "unknown") } });
+    expect(ok.status, ok.stderr).toBe(0);
+    for (const solo of ["amd64", "arm64"]) {
+      const mal = ejecutar(script, { env: { REF: `${IMAGE}:3.0.0`, FAKE_MANIFEST_JSON: indice(solo) } });
+      expect(mal.status, solo).not.toBe(0);
+      expect(mal.stderr).toContain("no contiene linux/");
+    }
   });
 });
 
