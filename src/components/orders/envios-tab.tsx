@@ -330,6 +330,7 @@ export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
               <ul className="envios-grupo">
                 {grupo.pedidos.map((e) => (
                   <FilaDeEnvio key={e.id} envio={e} elegido={seleccion.has(e.id)} seleccionando={n > 0} ocupado={ocupado}
+                    soloLogistica={soloLogistica}
                     onElegir={() => alternar(e.id)} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
                 ))}
               </ul>
@@ -366,8 +367,8 @@ type AccionesDeEnvio = {
   onCambiarEnvio: (id: string, estado: EstadoDeEnvio) => void;
 };
 
-function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
-  envio: Envio; elegido: boolean; seleccionando: boolean; onElegir: () => void;
+function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, soloLogistica, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
+  envio: Envio; elegido: boolean; seleccionando: boolean; soloLogistica: boolean; onElegir: () => void;
 }) {
   const folio = folioPedido(e.id);
   const saldo = saldoDeEnvio(e);
@@ -380,10 +381,12 @@ function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, onElegir, onAb
 
       <div className="flex flex-1 flex-col gap-1.5 px-3 pb-2.5 pt-1">
         {/* El hueco de la esquina (casilla o «⋮») está siempre reservado: el nombre no pasa por debajo. */}
-        <div className="flex min-h-[var(--area-seleccion)] items-center pr-[calc(var(--area-seleccion)-8px)]">
+        <div className="flex min-h-[var(--area-seleccion)] min-w-0 items-center gap-2 pr-[calc(var(--area-seleccion)-8px)]">
           <span className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-foreground">
             {e.contactName}
-            <span className="sr-only">, {folio}</span>
+          </span>
+          <span className="shrink-0 font-mono text-xs font-semibold leading-[18px] text-text-2">
+            <span className="sr-only">Folio </span>{folio}
           </span>
         </div>
         <SeleccionEnEsquina visible={seleccionando} checked={elegido} etiqueta={`Seleccionar ${folio}`} onChange={onElegir} />
@@ -396,7 +399,7 @@ function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, onElegir, onAb
           {direccion
             ? <span className="line-clamp-2 min-w-0 flex-1 text-[12.8px] leading-[18px] text-text-2 [overflow-wrap:anywhere]">{direccion}</span>
             : <span className="min-w-0 flex-1 text-[12.8px] font-semibold leading-[18px] text-warning-text">Falta la dirección</span>}
-          {saldo !== null && e.currency && (
+          {!soloLogistica && saldo !== null && e.currency && (
             <span className="ml-auto flex shrink-0 flex-col items-end whitespace-nowrap leading-tight tabular-nums">
               <span className="text-[11.5px] font-semibold text-text-3">Saldo</span>
               <span className="text-[15px] font-bold text-foreground">{formatMoneyCents(saldo, e.currency)}</span>
