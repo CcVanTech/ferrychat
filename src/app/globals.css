@@ -823,12 +823,36 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  height: 148px;
+  height: 164px;
   min-width: 0;
-  overflow: hidden;
   padding: 10px;
   text-align: left;
   border-color: var(--border-card);
+  container: tarjeta-contacto / inline-size;
+}
+.contactos-segunda-linea { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 22px; overflow-x: hidden; overflow-y: hidden; white-space: nowrap; }
+.contactos-tabla table { table-layout: fixed; width: 100%; }
+.contactos-tabla .col-telefono { width: 150px; }
+.contactos-tabla .col-etapa { width: 112px; }
+.contactos-tabla .col-prioridad { width: 104px; }
+.contactos-tabla .col-pedidos { width: 74px; }
+.contactos-tabla .col-saldo { width: 160px; }
+.contactos-tabla .col-acciones { width: 88px; }
+.solo-replegado { display: none; }
+.contactos-repliegue { display: none; }
+@container tarjeta-contacto (max-width: 280px) {
+  .contactos-abrir { width: 32px; padding-left: 0; padding-right: 0; }
+  .contactos-abrir-texto { display: none; }
+}
+@container contactos-raiz (max-width: 1179px) {
+  .contactos-tabla .col-etapa, .contactos-tabla .col-prioridad { display: none; }
+  .contactos-tabla .solo-replegado.repliegue-etapa,
+  .contactos-tabla .solo-replegado.repliegue-prioridad { display: inline-flex; align-items: center; }
+  .contactos-repliegue { display: flex; }
+}
+@container contactos-raiz (max-width: 899px) {
+  .contactos-tabla .col-telefono { display: none; }
+  .contactos-tabla .solo-replegado.repliegue-telefono { display: inline-flex; }
 }
 .contactos-pie nav { margin-left: auto; }
 .contactos-tarjeta > * { min-width: 0; }
@@ -845,11 +869,12 @@
 /* 118 — Cajón de detalle ajustable: variable común y cuerpo de Contactos a dos columnas. */
 :root { --cajon-ancho: 480px; }
 .cajon-panel { container: cajon / inline-size; }
+.contacto-datos { display: flex; flex-direction: column; gap: 12px; }
 @container cajon (min-width: 560px) {
   .cajon-panel .contacto-datos {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px 18px;
   }
-  .cajon-panel .contacto-datos > div { min-width: 0; }
+  .cajon-panel .contacto-datos > div { min-width: 0; margin: 0; }
 }

@@ -1,4 +1,4 @@
-# 117 — Contactos paginados (tabla, tarjetas y filtros)
+# 119 — Contactos paginados (tabla, tarjetas y filtros)
 
 Ligero. Sin migración. `GET /api/contacts` estrena modo página aditivo
 (`page`, 25 por página, `total`, `totalGeneral`, `pagina`, `paginas`, `desde`,

@@ -11,7 +11,7 @@ import { permite } from "@/server/permisos/politica";
 import { parsearListaPrioridades } from "@/lib/contactos-paginacion";
 
 /**
- * 118 — Consulta de `GET /api/contacts`.
+ * 119 — Consulta de `GET /api/contacts`.
  *
  * `page` activa el modo paginado (25 por página, total filtrado, total general
  * y páginas). Sin `page`, la respuesta conserva EXACTAMENTE la forma histórica
@@ -41,7 +41,11 @@ export const GET = conSesion(async (session, req: Request) => {
   const parsed = consultaSchema.safeParse(params);
   if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de contactos inválidos");
   const { q, stage, archived, page, conSaldo, priority } = parsed.data;
-  const puedeVerSaldo = permite(session, "pedidos.ver");
+  // La API v1 (llave/OAuth) y el MCP conservan el contrato histórico: sin
+  // `page` recibían siempre el saldo aunque la llave no tenga `pedidos.ver`.
+  // Las sesiones internas sin `pedidos.ver` dejan de recibir el importe.
+  const esCredencialV1 = Array.isArray((session as { capabilities?: unknown }).capabilities);
+  const puedeVerSaldo = esCredencialV1 || permite(session, "pedidos.ver");
   if (esVerdadero(conSaldo) && !puedeVerSaldo) {
     return apiError(403, "forbidden", "No tienes permiso para filtrar por saldo");
   }

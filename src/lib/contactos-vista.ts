@@ -1,5 +1,5 @@
 /**
- * 118 — Vista de Contactos (Tabla | Tarjetas), preferencia de este navegador.
+ * 119 — Vista de Contactos (Tabla | Tarjetas), preferencia de este navegador.
  *
  * Igual que la vista de Pedidos (080): clave propia, nada viaja al servidor y
  * un almacenamiento roto o un valor desconocido cae a «tabla», la vista de

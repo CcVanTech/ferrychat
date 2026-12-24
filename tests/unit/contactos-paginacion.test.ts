@@ -25,7 +25,7 @@ function memoria() {
   };
 }
 
-describe("118 — URL y filtros del directorio de contactos", () => {
+describe("119 — URL y filtros del directorio de contactos", () => {
   it("lee y escribe una URL estable; solo guarda lo distinto del defecto", () => {
     const url = "?q= Ana &stage=Cliente&priority=baja,alta,alta&conSaldo=1&archived=true&page=3";
     const estado = leerEstadoDirectorio(url);
@@ -74,7 +74,7 @@ describe("118 — URL y filtros del directorio de contactos", () => {
   });
 });
 
-describe("118 — páginas del directorio", () => {
+describe("119 — páginas del directorio", () => {
   it("25 por página, con rango visible y última página si se pasa", () => {
     expect(CONTACTOS_POR_PAGINA).toBe(25);
     expect(paginaDeContactos(1, 450)).toEqual({ pagina: 1, paginas: 18, desde: 1, hasta: 25 });
@@ -84,7 +84,7 @@ describe("118 — páginas del directorio", () => {
   });
 });
 
-describe("118 — vista de contactos en el navegador", () => {
+describe("119 — vista de contactos en el navegador", () => {
   it("por defecto tabla; recuerda tarjetas y tolera valores rotos o almacenamiento caído", () => {
     const a = memoria();
     expect(leerVistaContactosEn(a)).toBe("tabla");

@@ -80,7 +80,7 @@ export function CajonDetalle({
   const alCerrar = useRef(onCerrar);
   alCerrar.current = onCerrar;
 
-  // 118 — ancho ajustable: una sola variable CSS compartida por todos los cajones.
+  // 119 — ancho ajustable: una sola variable CSS compartida por todos los cajones.
   const [ancho, setAncho] = useState(CAJON_ANCHO_INICIAL);
   const [rango, setRango] = useState(() => rangoDeCajon(1440));
   const [arrastrando, setArrastrando] = useState(false);
@@ -310,14 +310,14 @@ export function CajonDetalle({
                 }}
                 onDoubleClick={(e) => { e.preventDefault(); restablecerAncho(); }}
                 onKeyDown={teclasSeparador}
-                className="group flex h-full w-full cursor-col-resize touch-none select-none items-stretch justify-center focus-visible:outline-none"
+                className="group flex h-full w-full cursor-col-resize touch-none select-none items-center justify-center focus-visible:outline-none"
               >
                 <span
                   aria-hidden
                   className={cn(
-                    "w-[3px] rounded-full bg-border-strong opacity-0 transition-opacity duration-150 motion-reduce:transition-none",
-                    "group-hover:opacity-100 group-focus-visible:opacity-100",
-                    arrastrando && "opacity-100"
+                    "h-12 w-[3px] rounded-full bg-text-3 opacity-70 transition-all duration-150 motion-reduce:transition-none",
+                    "group-hover:bg-foreground group-hover:opacity-100 group-focus-visible:bg-foreground group-focus-visible:opacity-100",
+                    arrastrando && "bg-foreground opacity-100"
                   )}
                 />
               </div>

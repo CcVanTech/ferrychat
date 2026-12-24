@@ -2,7 +2,7 @@ import type { PriorityValue } from "@/lib/types";
 import { paginaEfectiva, totalDePaginas } from "@/lib/movimientos-pagina";
 
 /**
- * 118 — Directorio de Contactos paginado en servidor.
+ * 119 — Directorio de Contactos paginado en servidor.
  *
  * Puro, sin React ni red: tamaño de página, filtros de la URL y la forma de
  * los chips activos. El orden de trabajo (Alta, Media, Baja, sin prioridad;

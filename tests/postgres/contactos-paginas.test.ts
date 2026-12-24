@@ -57,6 +57,7 @@ async function sembrar() {
   await pedido("ord_cp_cancel", base(2), "cancelado", 5000);
   await pedido("ord_cp_anulado", base(3), "entregado", 5000);
   await pedido("ord_cp_borrador", base(4), "borrador", 5000);
+  await pedido("ord_cp_reciente", base(442), "confirmado", 4000);
   await db().insert(schema.orderPayment).values([
     { id: newId("orderPayment"), organizationId: org1, orderId: "ord_cp_saldo", amountMinor: 3000, method: "efectivo", paidAt: new Date() },
     { id: newId("orderPayment"), organizationId: org1, orderId: "ord_cp_pagado", amountMinor: 5000, method: "efectivo", paidAt: new Date() },
@@ -64,7 +65,7 @@ async function sembrar() {
   ]);
 }
 
-describe("118 — Contactos paginados contra Postgres con 450 contactos", () => {
+describe("119 — Contactos paginados contra Postgres con 450 contactos", () => {
   it("recorre todas las páginas sin repetir ni perder, con orden, empates, prioridad antigua, archivados, saldo, aislamiento, permisos y modo antiguo", async () => {
     await sembrar();
     const primera = await listarDirectorio(org1, { pagina: 1 });
@@ -106,7 +107,7 @@ describe("118 — Contactos paginados contra Postgres con 450 contactos", () => 
     expect((await listarDirectorio(org1, { pagina: 1, priority: ["ninguna"] })).total).toBe(446);
 
     const conSaldo = await listarDirectorio(org1, { pagina: 1, conSaldo: true });
-    expect(conSaldo.contacts.map((c) => c.id).sort()).toEqual([base(0), base(3)].sort());
+    expect(conSaldo.contacts.map((c) => c.id).sort()).toEqual([base(0), base(3), base(442)].sort());
     const pedidos = await listarPedidosPagina({
       organizationId: org1, limite: 100, pagina: 1, filtros: { conSaldo: true }, corte: await corteDeConsulta(),
     });
@@ -143,9 +144,26 @@ describe("118 — Contactos paginados contra Postgres con 450 contactos", () => 
     expect((await GET(req("?page=abc"))).status).toBe(422);
     expect((await GET(req("?priority=urgente"))).status).toBe(422);
 
+    // Contrato v1/MCP: la misma ruta con sesión de llave de lectura (capabilities/alcances)
+    // conserva el modo antiguo exacto, incluido saldoMinor, aunque su rol recortado no tenga pedidos.ver.
+    const apiKey = {
+      organizationId: org1, userId: "u_cp_key", role: "member",
+      efectivos: { permitidos: ["contactos.ver"] },
+      capabilities: ["read"], alcances: ["read"],
+    };
+    vi.mocked(requireSession).mockResolvedValue(apiKey as never);
+    const antiguoApi = await GET(req("?q=Base%20442"));
+    const cuerpoApi = await antiguoApi.json();
+    expect(Object.keys(cuerpoApi).sort()).toEqual(["contacts", "currency"]);
+    expect(cuerpoApi.contacts.find((c: { id: string }) => c.id === base(442))?.saldoMinor).toBe(4000);
+    const antiguoApiLleno = await (await GET(req(""))).json();
+    expect(antiguoApiLleno.contacts).toHaveLength(200);
+    // El MCP usa el mismo handler (contacts.GET) con la misma sesión de llave.
+    expect(JSON.stringify(cuerpoApi)).toContain("saldoMinor");
+
     vi.mocked(requireSession).mockResolvedValue(owner as never);
     const paginaConSaldo = await (await GET(req("?page=1&conSaldo=true"))).json();
-    expect(paginaConSaldo.total).toBe(2);
+    expect(paginaConSaldo.total).toBe(3);
     expect(paginaConSaldo.contacts.find((c: { id: string }) => c.id === base(0)).saldoMinor).toBe(7000);
   });
 });

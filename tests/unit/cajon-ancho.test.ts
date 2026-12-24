@@ -14,7 +14,7 @@ function memoria() {
   };
 }
 
-describe("118 — límites del cajón ajustable", () => {
+describe("119 — límites del cajón ajustable", () => {
   it("entre 400 y 760, dejando al menos 480 px de contenido", () => {
     expect(CAJON_ANCHO_MIN).toBe(400);
     expect(CAJON_ANCHO_MAX).toBe(760);

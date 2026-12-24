@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -71,9 +71,9 @@ export function ContactsClient({
   /** 2.2 — Módulo de agente de IA activado: sin él no hay «Sin agente» ni pausa de IA. */
   agenteIa?: boolean;
   consentimiento: { ver: boolean; editar: boolean };
-  /** 118 — Ver/filtrar saldo requiere `pedidos.ver`; por defecto, lo mismo que Pedidos. */
+  /** 119 — Ver/filtrar saldo requiere `pedidos.ver`; por defecto, lo mismo que Pedidos. */
   puedeVerSaldo?: boolean;
-  /** 118 — `conversaciones.responder`: abrir el diálogo de plantilla. */
+  /** 119 — `conversaciones.responder`: abrir el diálogo de plantilla. */
   puedeEnviarPlantilla?: boolean;
 }) {
   const [inicial, setInicial] = useState<EstadoDirectorio | null>(null);
@@ -459,7 +459,7 @@ function DirectorioContactos({
               </button>
               <MenuContacto contacto={c} {...accionesBase(c)} />
             </div>
-            <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+            <div className="flex min-w-0 items-center gap-1">
               {c.priority && <PriorityBadge value={c.priority} />}
               {c.stageName && <Badge variant="outline">{c.stageName}</Badge>}
               {c.archivedAt && <Badge variant="secondary">Archivado</Badge>}
@@ -479,14 +479,22 @@ function DirectorioContactos({
             </div>
             <LineaDatosCard c={c} />
             <div className="mt-auto flex min-w-0 items-center justify-between gap-2">
-              <Link
-                href={`/inbox?contact=${c.id}`}
-                className="inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-background px-2.5 text-[11.5px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <MessageSquareText className="h-3.5 w-3.5" aria-hidden /> Abrir conversación
-              </Link>
+              <Tooltip texto={`Abrir conversación con ${c.name}`}>
+                {(descrito) => (
+                  <Link
+                    href={`/inbox?contact=${c.id}`}
+                    data-accion-conversacion
+                    aria-label={`Abrir conversación con ${c.name}`}
+                    aria-describedby={descrito}
+                    className="contactos-abrir inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border-strong bg-background px-2.5 text-[11.5px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <MessageSquareText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span className="contactos-abrir-texto">Abrir conversación</span>
+                  </Link>
+                )}
+              </Tooltip>
               {verSaldo && (
-                <span className="flex shrink-0 items-baseline gap-1 whitespace-nowrap">
+                <span data-contacto-saldo className="flex shrink-0 items-baseline gap-1 whitespace-nowrap">
                   <span className="kicker">Saldo</span>
                   <span className={cn("text-xs font-bold tabular-nums", saldo ? "text-foreground" : "text-text-3")}>
                     {saldo && datos?.currency ? formatMoneyCents(saldo, datos.currency) : "—"}
@@ -537,20 +545,20 @@ function DirectorioContactos({
             className={cn("space-y-3", obsoleto && "opacity-60 transition-opacity")}
           >
             {vista === "tabla" && (
-              <div className="contactos-tabla overflow-x-auto rounded-xl border bg-card">
-                <table className="w-full text-left text-[13.5px]">
+              <div className="contactos-tabla overflow-x-hidden rounded-xl border bg-card">
+                <table className="w-full table-fixed text-left text-[13.5px]">
                   <caption className="sr-only">
                     Contactos ordenados por prioridad: alta, media, baja y sin prioridad; después los actualizados más recientemente.
                   </caption>
                   <thead className="bg-subtle text-[11.5px] uppercase tracking-wide text-text-3">
                     <tr>
-                      <th scope="col" className="px-3.5 py-2.5 font-bold">Contacto</th>
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold">Teléfono</th>
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold">Etapa</th>
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold">Prioridad</th>
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-right font-bold">Pedidos</th>
-                      {verSaldo && <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-right font-bold">Saldo</th>}
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-bold"><span className="sr-only">Acciones</span></th>
+                      <th scope="col" className="col-contacto px-3.5 py-2.5 font-bold">Contacto</th>
+                      <th scope="col" className="col-telefono whitespace-nowrap px-3.5 py-2.5 font-bold">Teléfono</th>
+                      <th scope="col" className="col-etapa whitespace-nowrap px-3.5 py-2.5 font-bold">Etapa</th>
+                      <th scope="col" className="col-prioridad whitespace-nowrap px-3.5 py-2.5 font-bold">Prioridad</th>
+                      <th scope="col" className="col-pedidos whitespace-nowrap px-3.5 py-2.5 text-right font-bold">Pedidos</th>
+                      {verSaldo && <th scope="col" className="col-saldo whitespace-nowrap px-3 py-2.5 text-right font-bold">Saldo</th>}
+                      <th scope="col" className="col-acciones whitespace-nowrap px-3.5 py-2.5 font-bold"><span className="sr-only">Acciones</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -558,51 +566,52 @@ function DirectorioContactos({
                       const saldo = c.saldoMinor && c.saldoMinor > 0 ? c.saldoMinor : null;
                       return (
                         <tr key={c.id} data-contacto-id={c.id} className="fila-lista border-b last:border-0">
-                          <td className="min-w-[220px] px-3.5 py-1.5 align-middle">
-                            <div className="flex items-center gap-2">
+                          <td className="col-contacto px-3.5 py-1.5 align-middle">
+                            <div className="flex min-w-0 items-center gap-2">
                               <ContactAvatar name={c.name} seed={c.id} />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex min-w-0 items-center gap-1.5">
                                   {pedidos || consentimiento.ver ? (
                                     <button
                                       type="button"
                                       data-detalle-id={c.id}
                                       onClick={(e) => abrirDetalle(c, e.currentTarget)}
-                                      className="min-h-0 truncate rounded text-left text-sm font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      className="min-h-0 min-w-0 truncate rounded text-left text-sm font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                     >
                                       {c.name}
                                     </button>
                                   ) : (
-                                    <span className="truncate text-sm font-semibold">{c.name}</span>
+                                    <span className="min-w-0 truncate text-sm font-semibold">{c.name}</span>
                                   )}
-                                  {c.archivedAt && <Badge variant="secondary">Archivado</Badge>}
+                                  {c.archivedAt && <Badge className="shrink-0" variant="secondary">Archivado</Badge>}
                                   {agenteIa && c.aiPaused && (
-                                    <Badge variant="warning" title="El agente no le responde a este contacto: lo atiendes tú">Sin agente</Badge>
+                                    <Badge className="shrink-0" variant="warning" title="El agente no le responde a este contacto: lo atiendes tú">Sin agente</Badge>
                                   )}
                                 </div>
-                                <SegundaLineaContacto c={c} />
+                                <SegundaLineaTabla c={c} />
                               </div>
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle text-text-2">{formatPhone(c.phone)}</td>
-                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle">
+                          <td className="col-telefono whitespace-nowrap px-3.5 py-1.5 align-middle text-text-2">{formatPhone(c.phone)}</td>
+                          <td className="col-etapa whitespace-nowrap px-3.5 py-1.5 align-middle">
                             {c.stageName ? <Badge variant="outline">{c.stageName}</Badge> : <span className="text-text-3">—</span>}
                           </td>
-                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle">
+                          <td className="col-prioridad whitespace-nowrap px-3.5 py-1.5 align-middle">
                             {c.priority ? <PriorityBadge value={c.priority} /> : <span className="text-text-3">—</span>}
                           </td>
-                          <td className="whitespace-nowrap px-3.5 py-1.5 text-right align-middle tabular-nums">{c.pedidos ?? 0}</td>
+                          <td className="col-pedidos whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums">{c.pedidos ?? 0}</td>
                           {verSaldo && (
-                            <td className="whitespace-nowrap px-3.5 py-1.5 text-right align-middle font-bold tabular-nums">
+                            <td className="col-saldo whitespace-nowrap px-3 py-1.5 text-right align-middle font-bold tabular-nums">
                               {saldo && datos?.currency ? formatMoneyCents(saldo, datos.currency) : <span className="font-normal text-text-3">—</span>}
                             </td>
                           )}
-                          <td className="whitespace-nowrap px-3.5 py-1.5 align-middle">
+                          <td className="col-acciones whitespace-nowrap px-3.5 py-1.5 align-middle">
                             <div className="flex items-center justify-end gap-0.5">
                               <Tooltip texto="Abrir conversación">
                                 {(descrito) => (
                                   <Link
                                     href={`/inbox?contact=${c.id}`}
+                                    data-accion-conversacion
                                     aria-label={`Abrir conversación con ${c.name}`}
                                     aria-describedby={descrito}
                                     className="grid h-8 w-8 place-items-center rounded-full text-text-2 hover:bg-brand-soft hover:text-brand-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -709,8 +718,7 @@ function DirectorioContactos({
   );
 }
 
-/** Una sola línea (reservada siempre) para ciudad, origen, fuente o notas; se trunca sin crecer. */
-function LineaDatosCard({ c }: { c: ContactoDirectorio }) {
+function partesDeContacto(c: ContactoDirectorio): string[] {
   const partes: string[] = [];
   const ciudad = c.ciudad?.trim();
   if (ciudad) partes.push(ciudad);
@@ -719,39 +727,54 @@ function LineaDatosCard({ c }: { c: ContactoDirectorio }) {
   if (c.source?.source === "capturada") partes.push(SOURCE_LABELS[c.source.value]);
   const notas = c.notes?.trim();
   if (notas) partes.push(notas);
-  if (partes.length === 0) return <p className="h-[14px]" aria-hidden />;
+  return partes;
+}
+
+function PartesEnLinea({ partes }: { partes: string[] }) {
   return (
-    <p className="flex h-[14px] min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-[11px] leading-[14px] text-text-3">
+    <>
       {partes.map((parte, i) => (
-        <span key={i} className="inline-flex min-w-0 items-baseline gap-1.5">
-          {i > 0 && <span aria-hidden>·</span>}
-          <span className={i === partes.length - 1 ? "truncate" : "shrink-0"}>{parte}</span>
-        </span>
+        <Fragment key={i}>
+          {i > 0 && <span aria-hidden className="shrink-0">·</span>}
+          <span className={i === partes.length - 1 ? "min-w-0 truncate" : "shrink-0"}>{parte}</span>
+        </Fragment>
       ))}
+    </>
+  );
+}
+
+/** Una sola línea para ciudad, origen, fuente o notas; se trunca sin crecer ni cortar trazos. */
+function LineaDatosCard({ c }: { c: ContactoDirectorio }) {
+  const partes = partesDeContacto(c);
+  return (
+    <p className="contactos-segunda-linea h-[22px] min-w-0 text-[11px] leading-5 text-text-3">
+      {partes.length > 0 ? <PartesEnLinea partes={partes} /> : <span aria-hidden>&nbsp;</span>}
     </p>
   );
 }
 
-/** Segunda línea discreta con lo que hoy ya se veía: ciudad, origen, fuente capturada y notas. */
-function SegundaLineaContacto({ c, className }: { c: ContactoDirectorio; className?: string }) {
-  const partes: string[] = [];
-  const ciudad = c.ciudad?.trim();
-  if (ciudad) partes.push(ciudad);
-  const origen = etiquetaOrigen(c.origin);
-  if (origen) partes.push(origen);
-  if (c.source?.source === "capturada") partes.push(SOURCE_LABELS[c.source.value]);
-  const notas = c.notes?.trim();
-  if (notas) partes.push(notas.slice(0, 80));
-  if (partes.length === 0) return null;
+/** Segunda línea de la tabla: una sola, truncada. Etapa/Prioridad y Teléfono se repliegan aquí si no caben las columnas. */
+function SegundaLineaTabla({ c }: { c: ContactoDirectorio }) {
+  const partes = partesDeContacto(c);
+  const replegados = (
+    <>
+      <span className="solo-replegado repliegue-telefono shrink-0 whitespace-nowrap">{formatPhone(c.phone)}</span>
+      <span className="solo-replegado repliegue-etapa shrink-0">
+        {c.stageName ? <Badge variant="outline">{c.stageName}</Badge> : <span className="text-text-3">—</span>}
+      </span>
+      <span className="solo-replegado repliegue-prioridad shrink-0">
+        {c.priority ? <PriorityBadge value={c.priority} /> : <span className="text-text-3">—</span>}
+      </span>
+    </>
+  );
+  if (partes.length === 0) {
+    return <div className="contactos-repliegue contactos-segunda-linea mt-0.5 h-7 min-w-0 text-[11.5px] leading-5 text-text-3">{replegados}</div>;
+  }
   return (
-    <p className={cn("mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[11.5px] text-text-3", className)}>
-      {partes.map((parte, i) => (
-        <span key={i} className="inline-flex min-w-0 items-baseline gap-1.5">
-          {i > 0 && <span aria-hidden>·</span>}
-          <span className="max-w-[260px] truncate">{parte}</span>
-        </span>
-      ))}
-    </p>
+    <div className="contactos-segunda-linea mt-0.5 flex h-7 min-w-0 text-[11.5px] leading-5 text-text-3">
+      {replegados}
+      <PartesEnLinea partes={partes} />
+    </div>
   );
 }
 

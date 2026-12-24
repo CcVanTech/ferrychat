@@ -16,7 +16,7 @@ import {
 import type { ContactDto } from "@/lib/types";
 
 /**
- * 091 / 118 — Directorio ampliado de Contactos (ciudad, origen, pedidos y saldo).
+ * 091 / 119 — Directorio ampliado de Contactos (ciudad, origen, pedidos y saldo).
  *
  * La lista sale de una consulta con subconsultas escalares (ciudad de la
  * dirección principal, conteo de pedidos no borrador/cancelado y el lead
@@ -42,18 +42,18 @@ export type FiltrosDirectorio = {
   stage?: string;
   /** Si viene, true = incluye archivados (la pantalla lo pide). */
   includeArchived?: boolean;
-  /** 118 — prioridades filtradas (Alta/Media/Baja/sin prioridad). */
+  /** 119 — prioridades filtradas (Alta/Media/Baja/sin prioridad). */
   priority?: readonly PrioridadFiltro[];
-  /** 118 — solo contactos con al menos un pedido con saldo (regla de Pedidos). */
+  /** 119 — solo contactos con al menos un pedido con saldo (regla de Pedidos). */
   conSaldo?: boolean;
-  /** 118 — false omite el importe de saldo (sin permiso para verlo). */
+  /** 119 — false omite el importe de saldo (sin permiso para verlo). */
   incluirSaldo?: boolean;
 };
 
 export type FiltrosDirectorioPagina = FiltrosDirectorio & {
-  /** 118 — modo página (1-based). Sin `pagina`, modo histórico de 200. */
+  /** 119 — modo página (1-based). Sin `pagina`, modo histórico de 200. */
   pagina: number;
-  /** 118 — tamaño de página; por defecto 25. */
+  /** 119 — tamaño de página; por defecto 25. */
   limite?: number;
 };
 

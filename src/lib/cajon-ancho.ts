@@ -1,5 +1,5 @@
 /**
- * 118 — Ancho ajustable del cajón de detalle (compartido por Contactos,
+ * 119 — Ancho ajustable del cajón de detalle (compartido por Contactos,
  * Pedidos e Inventario).
  *
  * Puro: límites según la ventana, valor guardado tolerante y pasos de

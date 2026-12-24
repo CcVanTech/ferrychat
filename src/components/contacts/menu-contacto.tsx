@@ -26,7 +26,7 @@ export type AccionesDeContacto = {
 };
 
 /**
- * 118 — Menú «⋮» de una fila o tarjeta de Contactos. Mismo comportamiento que
+ * 119 — Menú «⋮» de una fila o tarjeta de Contactos. Mismo comportamiento que
  * el de Envíos: portal con posición fija, foco al primer ítem, ↑↓/Inicio/Fin,
  * Escape cierra y devuelve el foco, el puntero mueve un solo resaltado y el
  * botón lleva tooltip («Más acciones») además de `aria-label`.
