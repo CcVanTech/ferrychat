@@ -1,6 +1,6 @@
 # Datos personales y consentimiento · contrato funcional v1 (issue #14, C11)
 
-**Borrador verificable, 23/12/2026.** Concreta C11 del [contrato funcional](../issue-14/contrato-v1.md) y P11 de [decisiones](../issue-14/decisiones.md) para el paso 2.3 (`privacidad`). No hay código de privacidad ni de consentimiento en `feat/issue-14-tanda-1` (`0390a0e`). **No es asesoría legal**: retención y bases legales quedan en D-1. [Ficha de rama](../issue-14/ramas/privacidad.md) · [Plan](../issue-14/plan.md) · [Permisos](../permisos/contrato-v1.md) · [Audiencias](../audiencias/contrato-v1.md).
+**Contrato funcional, 23/12/2026.** Concreta C11 del [contrato funcional](../issue-14/contrato-v1.md) y P11 de [decisiones](../issue-14/decisiones.md). [114](../../../specs/114-consentimiento-promocional/spec.md) ya registra consentimiento y bajas; [116](../../../specs/116-evaluacion-previa-borrado/spec.md) solo evalúa el borrado posterior. **No es asesoría legal**: retención y bases legales quedan en D-1. [Ficha de rama](../issue-14/ramas/privacidad.md) · [Plan](../issue-14/plan.md) · [Permisos](../permisos/contrato-v1.md) · [Audiencias](../audiencias/contrato-v1.md).
 
 Marcas: **[A]** acuerdo aprobado · **[P]** propuesta por defecto, no acordada · **D-n** decisión abierta (§4).
 
@@ -10,11 +10,13 @@ Marcas: **[A]** acuerdo aprobado · **[P]** propuesta por defecto, no acordada �
 |---|---|---|
 | `contact` | `wa_identity` (llave de identidad), `phone`, `wa_user_id`, `name`, `notes`, `ficha` (jsonb libre), `origin`, `source`, `channel`, `ai_paused`, `archived_at` | `DELETE /api/conversations/:id?contacto=1` borra el contacto; bloqueado con pedidos (`contacto_con_pedidos`) o cita agendada futura |
 | `contact_address` | `label`, `street`, `city`, `sector`, `reference` | Cascada al borrar contacto |
-| `customer_order` | `delivery_address` (texto copiado), `note`, `contact_id` | `contact_id` es RESTRICT: los pedidos se conservan y bloquean borrar al contacto |
+| `contact_consent_event` | `contact_id`, decisión, `nota`, origen, tiempos y actor | Cascada al borrar contacto; la baja no sobrevive hoy al borrado |
+| `customer_order` | `delivery_address` (texto copiado), `delivery_address_id`, `note`, `contact_id`, `conversation_id`, fechas, folio y datos de envío/cobro | `contact_id` es NOT NULL y RESTRICT: los pedidos se conservan y bloquean borrar al contacto |
 | `order_payment` | `reference` (texto libre), `created_by_user_id`, `voided_by_user_id`, `void_reason` | Cascada del pedido; abonos no se borran por devolución (ver [devoluciones](../devoluciones/contrato-v1.md)) |
-| `order_status_event`, `order_change_event` | actor; sin texto libre | Cascada del pedido |
+| `order_refund` | `reference`, `reason`, `void_reason`, actor, claves de idempotencia | Cascada del pedido; el motivo de alta es obligatorio hoy |
+| `order_status_event`, `order_change_event`, `customer_order_line` | actor, fecha, fotografía fiscal; la bitácora de cambios no copia el texto de nota/dirección; la línea congela SKU, nombre, precio, impuesto y costo | Cascada del pedido; podrían enlazarse por folio, fechas o combinación de hechos |
 | `lead`, `lead_stage_event` | `loss_note`, `amount_cents`, `priority`, actor; `contact_id` | Cascada al borrar contacto (deja de contar en Resultados) |
-| `booking` | `contact_id`, `notes`, `meeting_link`, `external_ref`, `scheduled_at`, `conversation_id` | Cascada contacto; `conversation_id` SET NULL; cita futura bloquea borrado |
+| `booking`, `offered_slot` | `contact_id`, `notes`, `meeting_link`, `external_ref`, hora, `conversation_id`, `lead_id`, etiqueta ofrecida | Cita: cascada por contacto y SET NULL por conversación/lead; oferta: cascada por conversación. Cita futura bloquea 026 |
 | `conversation`, `conversation_note`, `conversation_pin`, `message_reaction`, `ia_vuelta`, `dispatch` | `channel_thread_ref`, pausa/handoff, `message_ids`, texto de notas, reacciones, `last_error` | Cascada conversación/contacto; 026 borra por alcance |
 | `message` | `text`, `original_text`, `wa_message_id`, `reply_to_wa_message_id`, `edited_at`, estado; `buscar-mensajes` busca sobre `text` | Cascada conversación |
 | `media_asset` | `caption`, `payload` (ubicación/contactos), `file_name`, `storage_path`, archivo en disco o bucket | Fila y archivo al eliminar hilo/contacto (026); copia de imagen de anuncio compartida se conserva |
@@ -24,14 +26,14 @@ Marcas: **[A]** acuerdo aprobado · **[P]** propuesta por defecto, no acordada �
 | `user`, `session`, `account`, `verification`, `member`, `invitation` | Personal: nombre, correo, `image`, `token` de sesión, `ip_address`, `user_agent`, tokens OAuth, contraseña con hash, invitación | Better Auth; sin baja de personal en la app |
 | `authorization_audit` | `actor_id`, `target_id` (seudónimos), acción, resultado; **sin PII** por contrato | Solo inserción; no se borra al eliminar contacto |
 | `api_key`, `oauth_client`, `oauth_grant`, `oauth_token` | `prefix`, `last4`, hashes, alcances; sin secreto completo | Revocación lógica |
-| `promo_redemption`, `inventory_*` | Enlaces a pedido/usuario por ID; catálogo sin PII del cliente | Cascada del pedido |
+| `promo_redemption`, `inventory_*` | Canje con código/desglose; movimiento con `reason`, clave de idempotencia y enlaces; foto de catálogo puede compartir infraestructura de medios | Canje en cascada; `inventory_movement.order_id` es RESTRICT. Revisar texto libre y datos enlazables, no borrar stock |
 | Credenciales (`*_credentials`, `capi_settings`, `business_setting`) | Secretos cifrados AES-256-GCM (`*_cipher/iv/tag`); ajustes del negocio, no PII del cliente | Fuera del inventario de PII; siguen bajo Principio I |
 
 **Brechas observadas:**
 
 | # | Hallazgo | Fuente |
 |---|---|---|
-| B1 | No existe tabla ni campo de consentimiento, baja ni supresión. La simulación de Campañas usa `consentimiento`/`baja` ficticios en `localStorage`. | `schema.ts`, `src/lib/campanas/` |
+| B1 | 114 registra consentimiento y baja, pero no hay supresión tras borrar. La simulación de Campañas usa datos ficticios en `localStorage`. | `schema.ts`, `src/lib/campanas/` |
 | B2 | No hay exportación de contactos ni de datos de una persona; solo CSV de inventario/movimientos y respaldo de importación. `datos.exportar` está en el catálogo 098 pero ninguna ruta lo aplica. | `src/app/api/inventory/**`, `src/lib/permisos/catalogo.ts` |
 | B3 | Eliminación 026: `hilo`/`contacto`, exige `canConfigure`, bloquea con cita futura o pedidos; sin anonimización ni borrado selectivo que conserve el historial comercial. | `src/server/inbox/eliminar.ts`, [spec 026](../../../specs/026-eliminar-conversacion/spec.md) |
 | B4 | PII en claro en Postgres (nombre, teléfono, direcciones, mensajes, notas, ficha). `src/lib/crypto/` solo cifra secretos; sin AAD, rotación ni búsqueda sobre cifrado. | `src/lib/crypto/index.ts`, `schema.ts` |
@@ -57,7 +59,7 @@ Marcas: **[A]** acuerdo aprobado · **[P]** propuesta por defecto, no acordada �
 
 ### 2.3 Consentimiento y bajas (persistencia de 2.3; la consume 4.1)
 
-- [A P12] Se registra cuándo y cómo se obtuvo consentimiento y se respetan las bajas. [P] Tablas propuestas: registro de consentimiento (`organization_id`, `contact_id`, finalidad `promocional`, estado `otorgado`/`retirado`, `occurred_at`, `source`/origen, evidencia corta, `recorded_by_user_id`) y de baja/supresión (`organization_id`, identidad o contacto, `occurred_at`, canal, origen, `recorded_by_user_id`). Historial append-only; el vigente por finalidad es el último evento.
+- [A P12, 114] Se registra cuándo y cómo se obtuvo consentimiento y se respetan las bajas. `contact_consent_event` guarda los hechos de otorgamiento y retiro; a igual instante prevalece el retiro. No existe tabla de supresión posterior al borrado.
 - Sin consentimiento vigente o con baja = excluido; la baja prevalece sobre el consentimiento y nunca se revierte por una importación. Importar contactos ([spec 027](../../../specs/027-importar-contactos/spec.md)) **no** crea consentimiento por defecto [P].
 - Registrar consentimiento/baja desde la ficha del contacto queda bajo `contactos.editar` (D-5). No guardar documentos ni evidencias voluminosas; solo fecha, origen y nota corta.
 - **Supresión tras borrar:** al eliminar un contacto, conservar solo un hash con clave de su `wa_identity` (con sal de la organización) para impedir que una importación o audiencia futura lo readmita [P; D-4]. Ese hash no es un contacto ni un perfil; no se usa para ninguna otra finalidad.
@@ -71,10 +73,11 @@ Marcas: **[A]** acuerdo aprobado · **[P]** propuesta por defecto, no acordada �
 ### 2.5 Eliminación, anonimización y retención
 
 - [A/actual] Borrado definitivo 026 por alcance (`hilo`/`contacto`), con aviso al cerebro (`conversation.deleted`), borrado de adjuntos (fila y archivo tras commit) y bloqueos por cita futura y pedidos. Se conserva.
-- [P] Para contacto con pedidos, evaluar y ofrecer **anonimización**: sustituir identificadores directos (`name` → «Cliente eliminado», `wa_identity`/`phone`/`wa_user_id` → token no enlazable o seudónimo sin relación con la persona, `notes`/`ficha`/direcciones/notas), borrar o anonimizar conversación/mensajes/lead events según D-7, y conservar pedidos, totales, pagos y devoluciones por contabilidad. Alternativa actual (rechazar con `contacto_con_pedidos`) es segura pero no siempre suficiente para C11. La anonimización no deja un ID enlazable a la persona.
-- No se borran pagos/abonos ni devoluciones (integridad financiera) ni `authorization_audit` (solo IDs seudónimos, ver [auditoría](../permisos/auditoria.md)); los textos libres asociados se anonimizan o cifran.
+- [A, Christian] Ante una solicitud de borrado, **eliminar la información personal del cliente y conservar los pedidos para evaluarlos después**. Conservar no significa conservar el vínculo con el cliente, las copias de sus datos o dar el pedido por anónimo. El tratamiento y la retención aplicables al historial financiero, fiscal y de auditoría se validan antes de ejecutar (D-1, D-7, D-9).
+- [P, primer tramo 116] Evaluación interna, sin ejecución ni cambio al 026. Clasifica qué se propone eliminar, desvincular o conservar y enumera impedimentos; «candidato a prueba sintética» no autoriza acciones reales. Se suspende ante operaciones/citas sin cerrar, retención no resuelta, baja vigente sin continuidad aprobada, inventario incompleto o rastros locales no resueltos. No se guardan nuevas identidades ni se alteran saldos, métricas o documentos.
+- Consultar el [inventario por ruta y tareas de 116](../../../specs/116-evaluacion-previa-borrado/spec.md). La separación del historial comercial y la identidad requiere decidir estructura y transición ([ADR propuesto](../../adr/0008-separar-pedidos-de-identidad.md)); no se utiliza un contacto ficticio compartido como sustituto sin resolver vínculos indirectos.
 - `webhook_event`: mantener purga 7/30 días [spec 047](../../../specs/047-webhook-a-prueba-de-fallos/spec.md); su `payload` crudo es PII y entra en la retención. `agent_test_run`/`agent_test_case`: definir retención (D-8) y aislar del CRM real.
-- **Respaldos y terceros:** la eliminación es efectiva en la BD y medios gestionados; el CRM no puede garantizar borrado en respaldos del operador, copias ya enviadas a Meta/Zernio, ni en la memoria del proveedor LLM/cerebro (solo pide olvido vía `conversation.deleted`). Documentarlo sin prometer lo contrario.
+- **Respaldos y terceros:** un futuro borrado local solo podrá acreditarse tras comprobar la BD y ambos almacenes gestionados. No garantiza eliminación de respaldos, impresiones, archivos descargados, Meta/Zernio, calendarios, cerebro ni proveedor LLM. `conversation.deleted` es un intento de olvido del 026, no evidencia de eliminación. Los procedimientos de restauración deben impedir reintroducir datos ya tratados.
 
 ### 2.6 Estadísticas permitidas
 
@@ -90,7 +93,7 @@ Marcas: **[A]** acuerdo aprobado · **[P]** propuesta por defecto, no acordada �
 | C11-02 | Escenario con secretos/tokens centinela: ningún DTO, log, evento SSE, exportación ni fila de auditoría los contiene. |
 | C11-03 | Exportar datos de un contacto: con permiso responde solo su organización y alcance definido (excluye notas internas, costos y secretos); sin permiso 403; otra organización 404; auditoría sin PII. |
 | C11-04 | Eliminar hilo: desaparecen conversación, mensajes, adjuntos (fila y archivo) y ficha; contacto, lead y pedidos quedan; segunda petición 404. |
-| C11-05 | Contacto con pedidos: según D-1 se anonimiza o se rechaza con motivo; si se anonimiza, no queda identificador directo enlazable y pedidos/abonos siguen íntegros. |
+| C11-05 | La evaluación identifica impedimentos y enlaces/copias a tratar antes de eliminar datos personales y conservar pedidos; el futuro ejecutor deberá demostrar que los hechos financieros quedan íntegros. Esta etapa no ejecuta ni certifica anonimización. |
 | C11-06 | Antes/después de eliminar o anonimizar una persona, los agregados permitidos cuadran; ninguna métrica que exigía identidad se presenta como completa. |
 | C11-07 | Consentimiento/baja: registro con finalidad, fecha, origen y actor; sin consentimiento o con baja queda excluido en la evaluación de 4.1; importar un contacto no crea consentimiento por defecto. |
 | C11-08 | Campos cifrados según D-2 no aparecen en claro en BD, volcado ni log; leerlos funciona; dato alterado falla GCM; búsquedas/joins existentes no se rompen. |
@@ -115,4 +118,4 @@ Marcas: **[A]** acuerdo aprobado · **[P]** propuesta por defecto, no acordada �
   - **D-10 ¿Bandera de despliegue?** Propuesta: no; es política de datos, no módulo opcional. Si el negocio quiere activarlo por etapas, bandera explícita apagada por defecto.
 - **ADR propuestos antes de código:** «separación de identidad y estadísticas» ([decisiones](../issue-14/decisiones.md)); política de retención/anónimos si D-1 la exige. El ADR de habilitación local y el de fotografía financiera no cambian aquí.
 - **Fuera de alcance:** envío real, marketing/consentimiento automatizado (4.1–4.2), borrado en respaldos del operador, Meta/Zernio o proveedor LLM, portabilidad entre instancias, DSR completo con plazos legales, certificaciones, geolocalización nueva.
-- **Evidencia actual:** ninguna prueba de privacidad; solo existen pruebas de 026 (`tests/unit/eliminar-contacto-con-pedidos.test.ts`) y de retención de webhook. Este contrato no toca código, esquema, migraciones, rutas ni `plan.md`.
+- **Evidencia actual:** pruebas de 026, webhook, 114 y evaluación sintética 116. No se ha verificado un borrado de privacidad con pedidos en vivo.
