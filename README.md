@@ -469,6 +469,69 @@ en el archivo (Render sincroniza el Blueprint; Fly, `fly deploy`; Railway
 construye desde el código: `git pull` y `railway up`). Las migraciones corren
 solas al arrancar.
 
+### Preview y releases de la imagen
+
+El workflow `Docker Build & Publish` tiene dos caminos separados:
+
+- **Release:** solo al empujar un tag `vX.Y.Z` publica
+  `ghcr.io/ccvantech/ferrychat:X.Y.Z`, `X.Y` y `latest` si no es prerelease, en
+  `linux/amd64`. No pasa por el entorno de preview ni pide aprobación.
+- **Preview manual:** `workflow_dispatch` con el selector nativo de rama/tag
+  («Use workflow from»), siempre sobre el commit exacto `github.sha`, y una
+  acción. Todo el job `preview` corre dentro del entorno protegido `preview`:
+  la aprobación ocurre **antes** de cualquier escritura en GHCR, incluido
+  mover la etiqueta `:preview`. El repositorio se normaliza a minúsculas
+  (`ghcr.io/${GITHUB_REPOSITORY,,}`; en los scripts se usa `tr` para funcionar
+  también con bash 3.2) para inspección y creación.
+
+| Acción | Qué hace |
+|---|---|
+| `automatico` | Inspecciona `sha-arm64-<7>`; distingue un manifiesto ausente de un error de red/autenticación (estos fallan y se muestran). Si existe, valida digest y label `org.opencontainers.image.revision` = `github.sha` sobre la referencia inmutable `@sha256:…`; si es ARM64 válida mueve `:preview` al mismo digest sin reconstruir. Si falta o no es válida, construye. Después pide el reinicio. |
+| `construir` | Construye de nuevo `linux/arm64` y publica `sha-arm64-<7>` y `preview`; después pide el reinicio. |
+| `usar_existente` | Exige la imagen exacta ARM64 ya publicada; si falta o no valida falla con error explícito y no construye. Si existe, reutiliza el digest validado en `:preview` sin construir. |
+| `solo_reiniciar` | No consulta GHCR ni construye ni publica: pide a Coolify `/restart?latest=false`. Según la API documentada de Coolify, `latest=false` no pide descargar imágenes; el workflow no lo probó en vivo y **no garantiza** una versión o digest exacto: reinicia con la imagen local que tenga el servidor. |
+
+Un disparo manual nunca publica versiones (`X.Y.Z`, `X.Y`) ni `latest`, ni
+siquiera si se elige un tag en el selector; solo `sha-arm64-<7>` y `preview`
+(los tags `sha-<7>` y las versiones quedan reservados a las releases amd64 del
+push de tag).
+
+**Configuración manual obligatoria en GitHub (una vez):**
+
+1. Settings → Environments → **New environment** con el nombre `preview`.
+2. Activa **obligatoriamente** **Required reviewers** y limita **Deployment
+   branches and tags**; no dejes el entorno abierto. Permite `main` y, solo si
+   se quiere, añade explícitamente `feat/issue-14-tanda-1` (el selector sigue
+   siendo el nativo de ramas/tags de GitHub).
+3. En ese entorno (no en el repo), crea la variable propia de habilitación
+   explícita `PREVIEW_ENABLED=true`. Sin ella el workflow **falla cerrado**
+   antes de tocar GHCR. Define también `COOLIFY_URL` (debe empezar por
+   `https://`) y `COOLIFY_SERVICE_UUID`, y el secreto `COOLIFY_TOKEN`. El
+   token de Coolify solo se pasa a los pasos de validación y `curl`, nunca a
+   los builds.
+4. **Antes de activar esto**, retira `COOLIFY_TOKEN` y demás credenciales de
+   Coolify del nivel repositorio: las sucursales y tags viejos conservan su
+   workflow anterior y podrían seguir usando esas credenciales de repo.
+5. Revisa el código de la rama o tag antes de lanzar o aprobar: GitHub usa el
+   archivo de workflow de la referencia seleccionada, así que una rama
+   autorizada ejecuta su propio código.
+6. La preview debe usar una **base de datos aislada** (no la de producción) y
+   un servicio Coolify con la imagen `ghcr.io/ccvantech/ferrychat:preview` (o
+   la del fork), puerto 3000 y volumen `/data`; en «Docker Image» deja la
+   etiqueta `preview`.
+
+**Migraciones:** el workflow no consulta la base de datos ni simula una
+comprobación de migraciones pendientes. Coolify no expone una API para
+consultar SQL y abrir la base a GitHub exigiría exponer la red y credenciales
+nuevas; no se hace. Las migraciones siguen corriendo solas al arrancar el
+contenedor (`node migrate.mjs && node server.js`) en cada despliegue y
+reinicio; por eso la preview necesita su BD aislada. Revisa los logs del
+contenedor y `/api/health` para confirmar que arrancó. `latest=false` es el
+valor documentado por el endpoint `/restart` de Coolify para no pedir pull,
+pero no se verificó contra una instancia real ni garantiza una versión exacta;
+si necesitas desplegar una imagen concreta usa `automatico`, `construir` o
+`usar_existente`.
+
 ### Primer arranque
 
 1. Entra y **regístrate**: el primer registro crea tu organización y cierra el
