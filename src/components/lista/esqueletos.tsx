@@ -331,7 +331,10 @@ export function EsqueletoPipeline({ texto, columnas = 4, tarjetas = 3 }: { texto
         <Skeleton className="h-9 w-44 rounded-full" />
         <Skeleton className="ml-auto h-4 w-20" />
       </div>
-      <div className="flex min-h-0 flex-1 gap-3">
+      {/* El tablero de verdad se desliza en su propio contenedor; el esqueleto
+          hace lo mismo: si no, en el teléfono desborda `main` (que recorta) y
+          las columnas quedan cortadas sin poder alcanzarlas. */}
+      <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto">
         {Array.from({ length: columnas }, (_, c) => (
           <div key={c} className="flex min-h-0 min-w-[240px] flex-1 basis-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-subtle">
             <Skeleton className="h-1 w-full rounded-none" />
