@@ -65,7 +65,8 @@ describe("#14 — Envíos: folio visible en tarjetas, también para Bodega", () 
     expect(tarjeta).toContain("<span className=\"sr-only\">Folio </span>{folio}");
     expect(tarjeta).not.toContain("<span className=\"sr-only\">, {folio}</span>");
     expect(tarjeta).toContain("shrink-0 whitespace-nowrap font-mono text-xs font-semibold");
-    expect(tarjeta).toContain("min-w-0 flex-1 break-words text-[15px] font-bold");
+    expect(tarjeta).toContain("min-w-0 flex-1 truncate text-[15px] font-bold");
+    expect(tarjeta).not.toContain("break-words text-[15px]");
     expect(tarjeta).toContain("soloLogistica: boolean");
   });
 
@@ -73,7 +74,12 @@ describe("#14 — Envíos: folio visible en tarjetas, también para Bodega", () 
     const tarjeta = tab.slice(tab.indexOf("function FilaDeEnvio"), tab.indexOf("function TablaDeEnvios"));
     expect(tab).toContain("soloLogistica={soloLogistica}");
     expect(tarjeta).toContain("!soloLogistica && saldo !== null && e.currency");
+    expect(tarjeta).toContain("!soloLogistica && (");
     expect(tarjeta).not.toContain("e.totalMinor");
+    // En modo logística los artículos muestran un máximo fijo de líneas y «+N más».
+    expect(tarjeta).toContain("soloLogistica && (");
+    expect(tab).toContain("LINEAS_DE_ARTICULOS = 2");
+    expect(tarjeta).toContain("LINEAS_DE_ARTICULOS");
     expect(fuente("src/server/permisos/datos.ts")).toContain("folio: folioPedido(e.id)");
   });
 });
