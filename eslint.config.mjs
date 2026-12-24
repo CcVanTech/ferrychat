@@ -10,6 +10,7 @@ const config = [
       "dist/**",
       "drizzle/**",
       "scripts/**",
+      "previa-aistudio/**",
       "next-env.d.ts",
       ".tmp-*.mjs",
     ],
