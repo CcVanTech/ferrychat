@@ -29,6 +29,7 @@ permissions:
 jobs:
   typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/preparar
@@ -42,6 +43,7 @@ jobs:
   # La caché de ESLint va por contenido: cada checkout cambia las fechas.
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/preparar
@@ -56,15 +58,17 @@ jobs:
         if: ${{ !cancelled() }}
 
   # Las pruebas corren con los módulos opcionales apagados y encendidos.
-  test:
+  test-modulos-off:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/preparar
       - run: pnpm test
 
-  test-completo:
+  test-modulos-on:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       CHANNELS: whatsapp,instagram,messenger,tiktok
       AGENDA: "on"
@@ -78,6 +82,7 @@ jobs:
   # configuración, y siempre al llegar a `main`.
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       CHANNELS: whatsapp,instagram,messenger,tiktok
       AGENDA: "on"
