@@ -16,10 +16,15 @@ const FOCALIZABLES =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 export function DialogoModal({
-  role = "dialog", etiquetadoPor, etiqueta, onCerrar, cerrarConFondo = true, focoInicial, pantallaCompleta = false, className, children,
+  role = "dialog", etiquetadoPor, etiqueta, onCerrar, cerrarConFondo = true, focoInicial, pantallaCompleta = false,
+  pantallaCompletaMovil = false, scrollEnPanel = true, className, children,
 }: {
   /** Ocupa toda la pantalla (sin margen ni esquinas), respetando las zonas seguras. */
   pantallaCompleta?: boolean;
+  /** En móvil ocupa toda la pantalla; desde `sm` vuelve a ser diálogo centrado. */
+  pantallaCompletaMovil?: boolean;
+  /** `false` cuando el cuerpo interno hace el scroll (cabecera y pie fijos). */
+  scrollEnPanel?: boolean;
   role?: "dialog" | "alertdialog";
   /** Id del título (preferido) o, si no hay, `etiqueta` como nombre accesible. */
   etiquetadoPor?: string;
@@ -70,7 +75,8 @@ export function DialogoModal({
   }
 
   return createPortal(
-    <div className={cn("fixed inset-0 z-[80] flex items-center justify-center", pantallaCompleta ? "p-0" : "p-4")} onKeyDown={alTeclear}>
+    <div className={cn("fixed inset-0 z-[80] flex items-center justify-center",
+      pantallaCompleta ? "p-0" : pantallaCompletaMovil ? "p-0 sm:p-4" : "p-4")} onKeyDown={alTeclear}>
       <div aria-hidden className="absolute inset-0 bg-overlay" onClick={() => { if (cerrarConFondo) alCerrar.current(); }} />
       <div
         ref={panel}
@@ -79,10 +85,13 @@ export function DialogoModal({
         aria-labelledby={etiquetadoPor}
         aria-label={etiquetadoPor ? undefined : etiqueta}
         className={cn(
-          "relative max-h-full w-full overflow-y-auto bg-background",
+          "relative max-h-full w-full bg-background",
+          scrollEnPanel ? "overflow-y-auto" : "overflow-hidden",
           pantallaCompleta
             ? "h-full rounded-none border-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]"
-            : "rounded-2xl border shadow-lg",
+            : pantallaCompletaMovil
+              ? "h-[100dvh] max-h-none rounded-none border-0 pt-[env(safe-area-inset-top)] sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:shadow-lg sm:pt-0"
+              : "rounded-2xl border shadow-lg",
           className
         )}
       >
