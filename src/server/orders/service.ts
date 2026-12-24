@@ -16,7 +16,7 @@ import { totalAbonado } from "@/server/orders/pagos";
 import { bloquearFamilias, validarAsignacionFamilia } from "@/server/orders/familias";
 import {
   ivaMitadArriba, cotizarPromo, normalizarCodigo,
-  type LineaParaPromo, type PromoPreviewDto,
+  type LineaParaPromo,
 } from "@/lib/promos";
 import { promoParaCotizarPorCodigo } from "@/server/promos";
 import { evaluarFiscalPedido } from "@/lib/fiscal-pedido";
@@ -25,7 +25,9 @@ import { bloquearConfiguracionFiscal, contextoFiscalDelNegocio, tokenRevisionFis
 import {
   familiasDeLaOrganizacion, liberarCanjeActivo, previewDtoDeCotizacion, previewInvalida,
   registrarCanje, tokenDeCotizacion,
+  evaluarPoliticaDelPedido, previewDtoDePolitica, registrarGanadoresPolitica, usaPolitica117,
 } from "@/server/orders/promo";
+import type { PromoPreviewDto as PromoPreview } from "@/lib/promos";
 
 type AccionSobrePedido = { organizationId: string; orderId: string; actorUserId: string };
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -43,9 +45,9 @@ export type OrderResult =
     }
   | {
       ok: false;
-      reason: "promo_invalida" | "promo_requiere_revision";
+      reason: "promo_invalida" | "promo_requiere_revision" | "promo_requiere_autorizacion";
       /** Vista previa vigente para explicar o revisar antes de reintentar. */
-      promo: PromoPreviewDto;
+      promo: PromoPreview;
     }
   | {
       ok: false;
@@ -114,6 +116,8 @@ export async function confirmOrder(input: {
     // Coherencia del árbol de familias durante toda la evaluación (mismo lock que sus mutaciones).
     await bloquearFamilias(tx, input.organizationId);
 
+    const ahora = new Date();
+    const usaPolitica = await usaPolitica117(tx, input.organizationId, order.promoCode);
     const codigoAplicado = order.promoCode ? normalizarCodigo(order.promoCode) : null;
     const promo = codigoAplicado
       ? await promoParaCotizarPorCodigo(tx, input.organizationId, codigoAplicado, true)
@@ -123,6 +127,9 @@ export async function confirmOrder(input: {
         ok: false, reason: "promo_invalida", promo: previewInvalida(codigoAplicado, "no_existe"),
       });
     }
+    const politicaCtx = usaPolitica
+      ? await evaluarPoliticaDelPedido(tx, input.organizationId, order, ahora, true)
+      : null;
     await bloquearConfiguracionFiscal(tx, input.organizationId);
 
     // Ciclo: cuántas veces se confirmó antes de volver a borrador o reabrir.
@@ -130,7 +137,6 @@ export async function confirmOrder(input: {
       schema.orderStatusEvent.organizationId, input.organizationId,
       and(eq(schema.orderStatusEvent.orderId, order.id), eq(schema.orderStatusEvent.toStatus, "confirmado"))
     ));
-    const ahora = new Date();
     const lineasCotizacion: LineaParaPromo[] = [];
     const itemsPorLinea = new Map<string, { item: typeof schema.inventoryItem.$inferSelect; line: typeof schema.customerOrderLine.$inferSelect }>();
     const snapshots: Array<{
@@ -182,7 +188,66 @@ export async function confirmOrder(input: {
     let tax = 0;
     let total = 0;
     let cotizacionConfirmada: Extract<ReturnType<typeof cotizarPromo>, { ok: true }> | null = null;
-    if (promo) {
+    let previewPoliticaConfirmada: PromoPreview | null = null;
+    const sumarSinPromo = () => {
+      for (const l of lineasCotizacion) {
+        const { item, line } = itemsPorLinea.get(l.lineId)!;
+        const lineSubtotal = item.priceMinor * line.quantity;
+        const lineTax = taxFor(lineSubtotal, item.taxRateBps);
+        if (!cents(lineSubtotal) || !cents(lineTax)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+        subtotal += lineSubtotal;
+        tax += lineTax;
+        snapshots.push({
+          id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
+          unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
+          lineSubtotal, lineDiscount: 0, lineTax,
+        });
+      }
+      const totalCalculado = subtotal + tax;
+      if (![subtotal, tax, totalCalculado].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
+      total = totalCalculado;
+    };
+    if (usaPolitica && politicaCtx) {
+      const res = politicaCtx.resultado;
+      const preview = previewDtoDePolitica(politicaCtx, order);
+      const tieneGanadores = res.estado === "aplicada" && res.ahorroTotalMinor > 0;
+      if (tieneGanadores) {
+        if (res.senalCosto.requiereAutorizacion) {
+          throw new OrderAbort({
+            ok: false, reason: "promo_requiere_autorizacion",
+            promo: preview ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
+          });
+        }
+        const tokenEsperado = preview?.status === "valida" ? preview.previewToken : null;
+        if (!input.promoToken || !tokenEsperado || input.promoToken !== tokenEsperado) {
+          throw new OrderAbort({
+            ok: false, reason: "promo_requiere_revision",
+            promo: preview ?? previewInvalida(codigoAplicado ?? "", "sin_beneficio"),
+          });
+        }
+        previewPoliticaConfirmada = preview;
+        discount = res.ahorroTotalMinor;
+        for (const l of res.lineas) {
+          const { item, line } = itemsPorLinea.get(l.lineId)!;
+          const lineTax = taxFor(l.netBaseMinor, item.taxRateBps);
+          subtotal += l.baseMinor;
+          tax += lineTax;
+          snapshots.push({
+            id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
+            unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
+            lineSubtotal: l.baseMinor, lineDiscount: l.discountMinor, lineTax,
+          });
+        }
+        total = subtotal - discount + tax;
+      } else if (codigoAplicado) {
+        throw new OrderAbort({
+          ok: false, reason: "promo_invalida",
+          promo: preview ?? previewInvalida(codigoAplicado, "sin_beneficio"),
+        });
+      } else {
+        sumarSinPromo();
+      }
+    } else if (promo) {
       const familias = await familiasDeLaOrganizacion(tx, input.organizationId);
       const cotizacion = cotizarPromo({
         promo, lineas: lineasCotizacion, currency: order.currency, ahora, familias,
@@ -212,22 +277,7 @@ export async function confirmOrder(input: {
         });
       }
     } else {
-      for (const l of lineasCotizacion) {
-        const { item, line } = itemsPorLinea.get(l.lineId)!;
-        const lineSubtotal = item.priceMinor * line.quantity;
-        const lineTax = taxFor(lineSubtotal, item.taxRateBps);
-        if (!cents(lineSubtotal) || !cents(lineTax)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
-        subtotal += lineSubtotal;
-        tax += lineTax;
-        snapshots.push({
-          id: line.id, itemId: item.id, qty: line.quantity, sku: item.sku, name: item.name,
-          unit: item.unit, price: item.priceMinor, cost: item.costMinor ?? null, rate: item.taxRateBps,
-          lineSubtotal, lineDiscount: 0, lineTax,
-        });
-      }
-      const totalCalculado = subtotal + tax;
-      if (![subtotal, tax, totalCalculado].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
-      total = totalCalculado;
+      sumarSinPromo();
     }
     if (![subtotal, discount, tax, total].every(cents)) throw new OrderAbort({ ok: false, reason: "invalid_state" });
 
@@ -238,7 +288,9 @@ export async function confirmOrder(input: {
       ? evaluarFiscalPedido({
           lineas: lineasFiscales, currency: order.currency, ahora,
           ...await contextoFiscalDelNegocio(tx, input.organizationId),
-          promo: cotizacionConfirmada ? previewDtoDeCotizacion(cotizacionConfirmada, cotizacionConfirmada.code) : null,
+          promo: cotizacionConfirmada
+            ? previewDtoDeCotizacion(cotizacionConfirmada, cotizacionConfirmada.code)
+            : previewPoliticaConfirmada,
         })
       : null;
     if (fiscal?.estado === "bloqueada") {
@@ -285,6 +337,11 @@ export async function confirmOrder(input: {
       await registrarCanje({
         tx, organizationId: input.organizationId, orderId: order.id, actorUserId: input.actorUserId,
         cycle: ciclo, promoId: promo.id, cotizacion: cotizacionConfirmada,
+      });
+    } else if (previewPoliticaConfirmada && politicaCtx) {
+      await registrarGanadoresPolitica({
+        tx, organizationId: input.organizationId, orderId: order.id, actorUserId: input.actorUserId,
+        cycle: ciclo, currency: order.currency, ctx: politicaCtx,
       });
     }
     return { ok: true, orderId: order.id, changed: true };

@@ -132,12 +132,34 @@ export function lineaPedidoAPolitica(linea: LineaPedidoFuente): LineaPolitica {
 
 /** Ámbito 094 (`appliesToAll`, artículos y nodos de familia) → alcance 117. */
 export function alcance094APolitica(
-  promo: Pick<PromoParaCotizar, "appliesToAll" | "itemIds" | "familyIds">,
+  promo: Pick<PromoParaCotizar, "appliesToAll" | "itemIds" | "familyIds"> & {
+    categoryIds?: readonly string[];
+  },
 ): AlcancePromocion {
   return {
     todoCatalogo: promo.appliesToAll,
     itemIds: [...promo.itemIds],
     familyIds: [...promo.familyIds],
+    ...(promo.categoryIds && promo.categoryIds.length > 0
+      ? { categoryIds: [...promo.categoryIds] }
+      : {}),
+  };
+}
+
+/** Exclusiones 117 persistidas o ausentes en el legado 094. */
+export function exclusiones094APolitica(
+  promo: Pick<PromoParaCotizar, "exclusionItemIds" | "exclusionFamilyIds" | "exclusionCategoryIds">,
+): PromocionPolitica["exclusiones"] {
+  const itemIds = promo.exclusionItemIds ?? [];
+  const familyIds = promo.exclusionFamilyIds ?? [];
+  const categoryIds = promo.exclusionCategoryIds ?? [];
+  if (itemIds.length === 0 && familyIds.length === 0 && categoryIds.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(itemIds.length > 0 ? { itemIds: [...itemIds] } : {}),
+    ...(familyIds.length > 0 ? { familyIds: [...familyIds] } : {}),
+    ...(categoryIds.length > 0 ? { categoryIds: [...categoryIds] } : {}),
   };
 }
 
@@ -150,15 +172,17 @@ export function cupon094APolitica(
   promo: PromoParaCotizar,
   opciones: OpcionesCupon094 = {},
 ): PromocionPolitica {
+  const exclusiones = exclusiones094APolitica(promo);
   return {
     id: promo.id,
     code: promo.code,
     kind: promo.kind,
     percentBps: promo.percentBps,
     fixedValueMinor: promo.fixedValueMinor,
-    fixedScope: promo.kind === "fixed" ? "global" : null,
+    fixedScope: promo.kind === "fixed" ? (promo.fixedScope ?? "global") : null,
     currency: promo.currency,
     alcance: alcance094APolitica(promo),
+    ...(exclusiones ? { exclusiones } : {}),
     active: promo.active,
     nueva: opciones.nueva ?? false,
     validFrom: promo.validFrom,
@@ -167,8 +191,11 @@ export function cupon094APolitica(
     maxUses: promo.maxUses,
     uses: promo.uses,
     perCustomerLimit:
-      opciones.perCustomerLimit !== undefined ? opciones.perCustomerLimit : null,
-    customerUses: opciones.customerUses ?? 0,
+      opciones.perCustomerLimit !== undefined
+        ? opciones.perCustomerLimit
+        : (promo.perCustomerLimit ?? null),
+    customerUses: opciones.customerUses ?? promo.customerUses ?? 0,
+    minimoElegibleMinor: promo.minimumEligibleMinor ?? null,
   };
 }
 

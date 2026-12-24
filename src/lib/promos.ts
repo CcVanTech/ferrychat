@@ -41,6 +41,16 @@ export type PromoParaCotizar = {
   appliesToAll: boolean;
   itemIds: readonly string[];
   familyIds: readonly string[];
+  /** 117 — configuración ampliada; ausente en llamadas y legados 094. */
+  origin?: "codigo" | "automatica";
+  fixedScope?: "global" | "linea" | null;
+  perCustomerLimit?: number | null;
+  customerUses?: number;
+  minimumEligibleMinor?: number | null;
+  categoryIds?: readonly string[];
+  exclusionItemIds?: readonly string[];
+  exclusionFamilyIds?: readonly string[];
+  exclusionCategoryIds?: readonly string[];
   active: boolean;
   validFrom: string | null;
   validTo: string | null;
@@ -439,6 +449,15 @@ export type PromoDto = {
   appliesToAll: boolean;
   itemIds: string[];
   familyIds: string[];
+  /** 117 — campos de la política persistida; los legados conservan valores conservadores. */
+  origin?: "codigo" | "automatica";
+  fixedScope?: "global" | "linea" | null;
+  perCustomerLimit?: number | null;
+  minimumEligibleMinor?: number | null;
+  categoryIds?: string[];
+  exclusionItemIds?: string[];
+  exclusionFamilyIds?: string[];
+  exclusionCategoryIds?: string[];
   active: boolean;
   validFrom: string | null;
   validTo: string | null;

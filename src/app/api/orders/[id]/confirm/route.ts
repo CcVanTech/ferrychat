@@ -42,12 +42,14 @@ export const POST = withAuth(async (session, request: Request, context: Context)
     if (result.reason === "fiscal_incoherente" || result.reason === "fiscal_requiere_revision") {
       return apiError(409, result.reason, result.message, result.codigo ? { motivo: result.codigo } : undefined);
     }
-    if (result.reason === "promo_invalida" || result.reason === "promo_requiere_revision") {
+    if (result.reason === "promo_invalida" || result.reason === "promo_requiere_revision" || result.reason === "promo_requiere_autorizacion") {
       return apiError(
         409, result.reason,
         result.reason === "promo_requiere_revision"
           ? "El descuento cambió o falta revisar la vista previa. Revísala y confirma de nuevo."
-          : "El código ya no es válido para este pedido. Corrígelo o quítalo antes de confirmar.",
+          : result.reason === "promo_requiere_autorizacion"
+            ? "La venta quedaría por debajo del costo conocido y requiere autorización del propietario o administrador."
+            : "El código ya no es válido para este pedido. Corrígelo o quítalo antes de confirmar.",
         {
           promo: result.promo,
           ...(result.promo.status === "invalida" ? { motivo: result.promo.motivo } : {}),

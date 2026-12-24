@@ -1,6 +1,6 @@
 # 117 — Política pura de promociones (C06 / C06b)
 
-**Estado:** motor puro y primer tramo de adaptador interno en rama `feat/14-promos-politica`, sin wiring de producción ni integración. `0054` queda reservada para la etapa de persistencia de canjes por cliente, manuales y automáticas; no se generó migración.
+**Estado:** motor puro, adaptador interno y primer tramo de persistencia `0054` + flujo transaccional de vista previa/confirmación en rama `feat/14-promos-politica`; UI de configuración múltiple/aprobación por costo pendiente. Ver [plan](plan.md), [tareas](tasks.md), [modelo](data-model.md) y [contrato interno](contracts/politica-promociones.md).
 **Alcance del motor:** `src/lib/promos-politica.ts` y `tests/unit/promos-politica.test.ts`.
 **Alcance del adaptador (sin cambiar 094, pedidos, rutas ni UI):** `src/server/orders/politica-promociones.ts` y `tests/unit/promociones-politica-adaptador.test.ts`. No modifica respuestas públicas, permisos, resultados ni demo.
 **Base original:** `dc83b4f` (`feat/issue-14-tanda-1`). Reutiliza `src/lib/promos.ts` y `src/lib/promos-fechas.ts`.
