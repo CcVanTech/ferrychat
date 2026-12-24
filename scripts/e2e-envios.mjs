@@ -1452,6 +1452,8 @@ try {
     await tabPedidos.getByLabel("Filtrar por estado").selectOption("borrador");
   });
   await tabPedidos.getByText(folio(borrador)).first().waitFor();
+  // 112 — Cambiar el filtro conserva las filas anteriores atenuadas (`aria-busy`) hasta que llega la respuesta.
+  await page.locator('[aria-busy="true"]').waitFor({ state: "detached", timeout: 10000 });
   assert.equal(await tabPedidos.getByText(folio(a1)).count(), 0, "el filtro por estado funciona");
   await tabPedidos.getByLabel("Filtrar por estado").selectOption({ index: 0 });
   await Promise.all([

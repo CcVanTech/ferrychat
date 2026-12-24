@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CasillaSeleccion, CLASE_ESQUINA, SeleccionEnEsquina } from "@/components/ui/casilla";
+import { useDiferido } from "@/components/ui/skeleton";
 import { alClicCuerpo } from "@/components/lista/clic-cuerpo";
 import { ConmutadorVista } from "@/components/lista/conmutador-vista";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
@@ -101,6 +102,9 @@ export function VistaConmutable<T>({
   agrupar = true,
   ordenControlado,
   onCambiarOrden,
+  cargando = false,
+  obsoleto = false,
+  esqueletos,
 }: {
   /**
    * Agrupa Lista y Tarjetas por día (con su encabezado). Con `false` va una sola
@@ -184,6 +188,12 @@ export function VistaConmutable<T>({
   /** 102 — orden leído por la pantalla para consultarlo al servidor; sin esto se lee aquí de la URL. */
   ordenControlado?: EstadoOrden | null;
   onCambiarOrden?: (id: string) => void;
+  /** Primera carga (sin datos todavía): pinta el esqueleto de la vista activa tras ~150 ms. */
+  cargando?: boolean;
+  /** Hay datos de una solicitud anterior y otra está en curso: se conservan atenuados y sin interacción. */
+  obsoleto?: boolean;
+  /** Esqueletos por vista, con la forma y el alto reales de la vista activa. */
+  esqueletos?: { lista?: ReactNode; tabla?: ReactNode; tarjetas?: ReactNode };
 }) {
   const zona = useZonaNegocio();
   const permiteTarjetas = Boolean(tarjetas);
@@ -252,6 +262,8 @@ export function VistaConmutable<T>({
     : [{ clave: "todos", etiqueta: titulo, items: servidor ? [...filas] : filas }];
   const interactivo = Boolean(onAbrir);
   const haySeleccion = (seleccion?.ids.size ?? 0) > 0;
+  // El esqueleto espera ~150 ms para no destellar cuando la respuesta ya viene en camino.
+  const esqueletoVisible = useDiferido(cargando && items.length === 0);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -262,11 +274,22 @@ export function VistaConmutable<T>({
       )}
       {/* Cuatro píxeles de pintura para el foco fuera de la tarjeta. El
           margen negativo mantiene alineados los elementos con la barra. */}
-      <div className={cn(
-        "min-h-0 flex-1 overflow-auto",
-        interactivo && vista !== "tabla" && items.length > 0 && "-mx-1 px-1 pt-1 scroll-p-1"
-      )}>
-        {items.length === 0 ? (
+      <div
+        aria-busy={obsoleto || undefined}
+        inert={obsoleto || undefined}
+        className={cn(
+          "min-h-0 flex-1 overflow-auto",
+          interactivo && vista !== "tabla" && items.length > 0 && "-mx-1 px-1 pt-1 scroll-p-1",
+          obsoleto && "opacity-60 transition-opacity"
+        )}
+      >
+        {cargando && items.length === 0 ? (
+          esqueletoVisible ? (
+            <div className="-mx-1 px-1 pt-1">
+              {vista === "tabla" ? esqueletos?.tabla : vista === "tarjetas" ? esqueletos?.tarjetas : esqueletos?.lista}
+            </div>
+          ) : null
+        ) : items.length === 0 ? (
           <div className="rounded-xl border bg-card">{vacio}</div>
         ) : vista === "tabla" ? (
           <div className="w-fit min-w-full rounded-xl border bg-card [&>table>thead>tr>th:first-child]:rounded-tl-[11px] [&>table>thead>tr>th:last-child]:rounded-tr-[11px]">

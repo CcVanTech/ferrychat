@@ -8,6 +8,7 @@ import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
+import { EsqueletoLista, EsqueletoTabla } from "@/components/lista/esqueletos";
 import { cn } from "@/lib/utils";
 import { fechaCortaRelativa, horaDePedido } from "@/lib/pedidos-fechas";
 import { MOVIMIENTOS_POR_PAGINA } from "@/lib/movimientos-pagina";
@@ -68,7 +69,7 @@ export function useMovimientos({
     return params.toString();
   }, [itemId, tipo, q, desde, hasta]);
   const {
-    datos, cargando, error, irA: irBase, recargar: recargarBase, reiniciar,
+    datos, cargando, error, obsoleto, irA: irBase, recargar: recargarBase, reiniciar,
   } = useListaPaginadaInventario<Movimiento>({
     url: "/api/inventory/movements",
     consulta,
@@ -84,7 +85,7 @@ export function useMovimientos({
     setAviso("");
     recargarBase();
   }, [recargarBase]);
-  return { datos: datos ? { ...datos, items: datos.items as Movimiento[] } : null, cargando, error, irA, recargar, reiniciar, aviso };
+  return { datos: datos ? { ...datos, items: datos.items as Movimiento[] } : null, cargando, error, obsoleto, irA, recargar, reiniciar, aviso };
 }
 
 function Delta({ valor }: { valor: number }) {
@@ -241,7 +242,7 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
   const desde = rango && Number.isFinite(rango.desde) ? new Date(rango.desde).toISOString() : undefined;
   const hasta = rango && Number.isFinite(rango.hasta) ? new Date(rango.hasta).toISOString() : undefined;
   const q = texto.trim() || undefined;
-  const { datos, cargando, error, irA, recargar, aviso } = useMovimientos({ tipo, q, desde, hasta });
+  const { datos, cargando, error, obsoleto, irA, recargar, aviso } = useMovimientos({ tipo, q, desde, hasta });
   const ahora = new Date();
 
   const columnas: ColumnaVista<Movimiento>[] = [
@@ -314,6 +315,12 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
         columnas={columnas}
         fila={(m) => <FilaMovimiento m={m} conArticulo />}
         vacio={vacio}
+        cargando={cargando && datos === null}
+        obsoleto={obsoleto}
+        esqueletos={{
+          lista: <EsqueletoLista texto="Cargando movimientos…" filas={6} alto="h-[68px]" />,
+          tabla: <EsqueletoTabla texto="Cargando movimientos…" filas={8} columnas={6} />,
+        }}
         sustantivo={{ singular: "movimiento", plural: "movimientos" }}
         servidor={{
           total: datos?.total ?? 0,

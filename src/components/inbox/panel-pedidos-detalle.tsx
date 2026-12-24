@@ -43,6 +43,7 @@ import {
 } from "@/lib/pedidos-entrega";
 import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
 import { useDireccionesContacto } from "./use-direcciones-contacto";
+import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
@@ -193,6 +194,7 @@ export function PanelPedidosDetalle({
   const [quitado, setQuitado] = useState<{ clave: string; texto: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [vista, setVista] = useVistaCajon();
+  const esqueletoVisible = useDiferido(!detalle && !error);
   /** Lo que el cajón muestra: las líneas del servidor con las ediciones locales encima. */
   const lineasVista = useMemo<LineDto[]>(() => {
     const base = detalle?.lines ?? [];
@@ -796,7 +798,24 @@ export function PanelPedidosDetalle({
     return (
       <div>
         {cabecera}
-        <p role="status" className="px-4 py-6 text-sm text-text-3">{error || "Cargando pedido…"}</p>
+        {!error && esqueletoVisible ? (
+          <SkeletonRegion texto="Cargando pedido…" className="flex flex-col gap-3 px-4 py-3">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+              <div className="flex flex-1 flex-col gap-2">
+                <Skeleton className="h-3.5 w-40" />
+                <Skeleton className="h-3 w-56" />
+              </div>
+            </div>
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <div className="flex flex-col gap-2">
+              {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-12 w-full rounded-lg" />)}
+            </div>
+            <Skeleton className="h-24 w-full rounded-xl" />
+          </SkeletonRegion>
+        ) : (
+          <p role="status" className="px-4 py-6 text-sm text-text-3">{error || "Cargando pedido…"}</p>
+        )}
       </div>
     );
   }

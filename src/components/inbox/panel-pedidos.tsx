@@ -18,6 +18,7 @@ import { AlertaSaldos } from "@/components/orders/alerta-saldos";
 import type { SaldosVista } from "@/components/orders/use-saldos-contacto";
 import { sinDeudaConfirmada } from "@/lib/saldos-contacto";
 import { MENSAJE_ABONOS_ACTIVOS } from "@/lib/cobro";
+import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 
 const CLAVE_FILTROS = "panel-pedidos-filtros";
 
@@ -69,6 +70,7 @@ export function PanelPedidos({
   const filtrosLeidos = useRef(false);
   const navegado = useRef(false);
   const solicitudAtendida = useRef(0);
+  const esqueletoVisible = useDiferido(!cargado);
 
   // Filtros guardados por pestaña del navegador; se leen tras montar.
   useEffect(() => {
@@ -198,7 +200,11 @@ export function PanelPedidos({
       )}
       </div>}
       {vista.tipo === "nuevo" && puedeCrear && !cargado && (
-        <p role="status" className="px-4 py-6 text-sm text-text-3">Cargando pedidos…</p>
+        esqueletoVisible ? (
+          <SkeletonRegion texto="Cargando pedidos…" className="flex flex-col gap-2 px-4 py-3">
+            {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
+          </SkeletonRegion>
+        ) : null
       )}
       {vista.tipo === "nuevo" && puedeCrear && cargado && !monedaNuevo && (
         <div className="px-4 py-6 text-sm text-text-2">

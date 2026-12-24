@@ -112,6 +112,11 @@ export function useListaPaginada<T>({
     setVersion((v) => v + 1);
   }, [clave, coordinador]);
 
-  const vigente = datos && datos.clave === clave ? datos : null;
-  return { datos: vigente, cargando, error, irA, recargar, reiniciar };
+  // `datos` puede ser de la consulta o página ANTERIOR mientras llega la nueva:
+  // se conserva atenuado (`obsoleto`) en vez de vaciar la lista y volver a «0 de 0».
+  // `desfasado` lo detecta ya en el primer render tras cambiar filtro o página,
+  // antes de que el efecto marque `cargando`.
+  const desfasado = datos !== null && (datos.clave !== clave || datos.pagina !== pedida);
+  const obsoleto = datos !== null && !error && (cargando || desfasado);
+  return { datos, cargando, error, obsoleto, irA, recargar, reiniciar };
 }
