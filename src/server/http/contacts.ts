@@ -7,19 +7,62 @@ import { normalizeMx } from "@/lib/meta/client";
 import { serializeContact } from "@/server/contacts";
 import { listarDirectorio } from "@/server/contactos-directorio";
 import { createLeadForContact } from "@/server/inbox/lead-activity";
+import { permite } from "@/server/permisos/politica";
+import { parsearListaPrioridades } from "@/lib/contactos-paginacion";
+
+/**
+ * 119 — Consulta de `GET /api/contacts`.
+ *
+ * `page` activa el modo paginado (25 por página, total filtrado, total general
+ * y páginas). Sin `page`, la respuesta conserva EXACTAMENTE la forma histórica
+ * `{ contacts, currency }` que consumen la API v1, el MCP y el resto.
+ * El filtro de saldo y su importe requieren `pedidos.ver` (hoy los ve quien
+ * puede ver Pedidos): sin permiso el filtro responde 403 y el importe no sale.
+ */
+export const consultaSchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  stage: z.string().trim().max(120).optional(),
+  archived: z.enum(["true", "false", "1", "0"]).optional(),
+  page: z.coerce.number().int().min(1).max(1_000_000).optional(),
+  conSaldo: z.enum(["true", "false", "1", "0"]).optional(),
+  priority: z
+    .string()
+    .trim()
+    .regex(/^(?:(?:alta|media|baja|ninguna)(?:,(?:alta|media|baja|ninguna))*)?$/)
+    .optional(),
+});
+
+function esVerdadero(valor: string | undefined): boolean {
+  return valor === "true" || valor === "1";
+}
 
 export const GET = conSesion(async (session, req: Request) => {
-  const url = new URL(req.url);
-  const q = url.searchParams.get("q")?.trim();
-  const stage = url.searchParams.get("stage")?.trim();
-  const includeArchived = url.searchParams.get("archived") === "true";
-
-  const { contacts, currency } = await listarDirectorio(session.organizationId, {
-    q,
-    stage,
-    includeArchived,
-  });
-  return Response.json({ contacts, currency });
+  const params = Object.fromEntries(new URL(req.url).searchParams);
+  const parsed = consultaSchema.safeParse(params);
+  if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de contactos inválidos");
+  const { q, stage, archived, page, conSaldo, priority } = parsed.data;
+  // La API v1 (llave/OAuth) y el MCP conservan el contrato histórico: sin
+  // `page` recibían siempre el saldo aunque la llave no tenga `pedidos.ver`.
+  // Las sesiones internas sin `pedidos.ver` dejan de recibir el importe.
+  const esCredencialV1 = Array.isArray((session as { capabilities?: unknown }).capabilities);
+  const puedeVerSaldo = esCredencialV1 || permite(session, "pedidos.ver");
+  if (esVerdadero(conSaldo) && !puedeVerSaldo) {
+    return apiError(403, "forbidden", "No tienes permiso para filtrar por saldo");
+  }
+  const filtros = {
+    q: q?.trim() || undefined,
+    stage: stage?.trim() || undefined,
+    includeArchived: esVerdadero(archived),
+    priority: parsearListaPrioridades(priority),
+    conSaldo: esVerdadero(conSaldo),
+    incluirSaldo: puedeVerSaldo,
+  };
+  if (page !== undefined) {
+    const resultado = await listarDirectorio(session.organizationId, { ...filtros, pagina: page });
+    return Response.json(resultado);
+  }
+  const resultado = await listarDirectorio(session.organizationId, filtros);
+  return Response.json(resultado);
 });
 
 const createSchema = z.object({

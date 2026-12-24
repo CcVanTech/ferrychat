@@ -1,8 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { evaluarFiscalPedido, ordenarVigencias, configurarArticuloFiscalSchema, type VigenciaArticulo } from "@/lib/fiscal-pedido";
 import { cotizarPromo, type LineaParaPromo } from "@/lib/promos";
 import { huellaMaterial } from "@/lib/impuestos";
 import { previewDtoDeCotizacion } from "@/server/orders/promo";
+
+beforeAll(() => {
+  // El token HMAC de la cotización usa getEnv(); en una copia local/CI sin .env se fijan los mínimos.
+  process.env.APP_BASE_URL ??= "http://localhost:3000";
+  process.env.DATABASE_URL ??= "postgresql://localhost/ferrychat_test";
+  process.env.BETTER_AUTH_SECRET ??= "secret-de-test-suficiente";
+  process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
+  process.env.META_WEBHOOK_VERIFY_TOKEN ??= "verify-de-test";
+});
 
 const ahora = new Date("2026-12-23T15:00:00Z");
 const zona = "America/Guayaquil";

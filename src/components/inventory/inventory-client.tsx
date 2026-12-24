@@ -511,7 +511,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
   const enOrganizacion = pestana === "organizacion" || pestana === "categorias";
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", selectedId && pestana === "articulos" && "lg:pr-[444px]")}>
+    <div className={cn("flex h-full min-h-0 flex-col", selectedId && pestana === "articulos" && "lg:pr-[calc(var(--cajon-ancho)+24px)]")}>
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:py-4">
         <div>
           <h1 className="text-xl font-semibold text-foreground">Inventario</h1>

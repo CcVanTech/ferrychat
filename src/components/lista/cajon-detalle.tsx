@@ -1,9 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hashDeDetalle, leerParametroHash } from "@/lib/listado";
+import { Tooltip } from "@/components/ui/tooltip";
+import {
+  CAJON_ANCHO_INICIAL, anchoAlArrastrar, guardarAnchoCajonEn, leerAnchoCajonEn,
+  limitarAnchoCajon, moverCajonConTecla, rangoDeCajon,
+} from "@/lib/cajon-ancho";
+
+function almacenLocal(): Pick<Storage, "getItem" | "setItem"> | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 080 — Cajón lateral de detalle (Pedidos, Inventario).
@@ -63,8 +76,136 @@ export function CajonDetalle({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const cerrarRef = useRef<HTMLButtonElement>(null);
+  const separadorRef = useRef<HTMLDivElement>(null);
   const alCerrar = useRef(onCerrar);
   alCerrar.current = onCerrar;
+
+  // 119 — ancho ajustable: una sola variable CSS compartida por todos los cajones.
+  const [ancho, setAncho] = useState(CAJON_ANCHO_INICIAL);
+  const [rango, setRango] = useState(() => rangoDeCajon(1440));
+  const [arrastrando, setArrastrando] = useState(false);
+  const anchoRef = useRef(CAJON_ANCHO_INICIAL);
+  const arrastre = useRef<{
+    pointerId: number; startX: number; startAncho: number; ultimo: number;
+  } | null>(null);
+
+  const aplicarAncho = useCallback((valor: number, persistir = true) => {
+    anchoRef.current = valor;
+    setAncho(valor);
+    document.documentElement.style.setProperty("--cajon-ancho", `${valor}px`);
+    if (persistir) {
+      const almacen = almacenLocal();
+      if (almacen) guardarAnchoCajonEn(almacen, valor);
+    }
+  }, []);
+
+  const terminarArrastre = useCallback((commit: boolean, pointerId?: number) => {
+    const actual = arrastre.current;
+    if (!actual || (pointerId !== undefined && actual.pointerId !== pointerId)) return;
+    arrastre.current = null;
+    setArrastrando(false);
+    document.body.style.userSelect = "";
+    document.body.style.cursor = "";
+    try {
+      if (separadorRef.current?.hasPointerCapture?.(actual.pointerId)) {
+        separadorRef.current.releasePointerCapture(actual.pointerId);
+      }
+    } catch {
+      // el puntero ya no existe
+    }
+    if (commit) {
+      aplicarAncho(actual.ultimo);
+    } else {
+      aplicarAncho(actual.startAncho, false);
+    }
+  }, [aplicarAncho]);
+
+  // La variable existe aunque el cajón esté cerrado: al abrir ya mide lo recordado (sin 420→480).
+  useEffect(() => {
+    const corregir = () => {
+      const ventana = window.innerWidth;
+      const limites = rangoDeCajon(ventana);
+      setRango(limites);
+      const almacen = almacenLocal();
+      const guardado = almacen ? leerAnchoCajonEn(almacen) : CAJON_ANCHO_INICIAL;
+      const efectivo = limitarAnchoCajon(guardado, ventana);
+      if (almacen && efectivo !== guardado) guardarAnchoCajonEn(almacen, efectivo);
+      if (!arrastre.current) {
+        anchoRef.current = efectivo;
+        setAncho(efectivo);
+        document.documentElement.style.setProperty("--cajon-ancho", `${efectivo}px`);
+      }
+    };
+    corregir();
+    window.addEventListener("resize", corregir);
+    return () => window.removeEventListener("resize", corregir);
+  }, []);
+
+  // Escape a mitad del arrastre cancela y restaura; no cierra el cajón ni deja estado colgado.
+  useEffect(() => {
+    if (!arrastrando) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      terminarArrastre(false);
+    };
+    document.addEventListener("keydown", alTeclear, true);
+    return () => document.removeEventListener("keydown", alTeclear, true);
+  }, [arrastrando, terminarArrastre]);
+
+  // Si el cajón se cierra a mitad del arrastre, se suelta todo.
+  useEffect(() => {
+    if (!abierto && arrastre.current) terminarArrastre(false);
+  }, [abierto, terminarArrastre]);
+  useEffect(() => () => {
+    if (arrastre.current) {
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      try { separadorRef.current?.releasePointerCapture?.(arrastre.current.pointerId); } catch { /* ya no existe */ }
+      arrastre.current = null;
+    }
+  }, []);
+
+  function iniciarArrastre(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const limites = rangoDeCajon(window.innerWidth);
+    setRango(limites);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* sin captura: sigue el puntero */ }
+    arrastre.current = {
+      pointerId: e.pointerId, startX: e.clientX, startAncho: anchoRef.current, ultimo: anchoRef.current,
+    };
+    setArrastrando(true);
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+  }
+
+  function moverArrastre(e: ReactPointerEvent<HTMLDivElement>) {
+    const actual = arrastre.current;
+    if (!actual || actual.pointerId !== e.pointerId) return;
+    const siguiente = anchoAlArrastrar(actual.startAncho, e.clientX - actual.startX, window.innerWidth);
+    if (siguiente === actual.ultimo) return;
+    actual.ultimo = siguiente;
+    anchoRef.current = siguiente;
+    document.documentElement.style.setProperty("--cajon-ancho", `${siguiente}px`);
+    separadorRef.current?.setAttribute("aria-valuenow", String(siguiente));
+  }
+
+  function restablecerAncho() {
+    const limites = rangoDeCajon(window.innerWidth);
+    setRango(limites);
+    aplicarAncho(limitarAnchoCajon(CAJON_ANCHO_INICIAL, window.innerWidth));
+  }
+
+  function teclasSeparador(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const siguiente = moverCajonConTecla(anchoRef.current, e.key, window.innerWidth);
+    if (siguiente === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setRango(rangoDeCajon(window.innerWidth));
+    aplicarAncho(siguiente);
+  }
 
   // Foco al abrir; de vuelta al disparador al cerrar.
   useEffect(() => {
@@ -142,10 +283,47 @@ export function CajonDetalle({
         aria-label={typeof titulo === "string" ? titulo : kicker}
         data-cajon
         className={cn(
-          "pointer-events-auto relative flex h-full w-full min-w-0 flex-col bg-background shadow-lg",
-          "sm:max-w-[420px] sm:border-l lg:max-w-[420px] lg:rounded-2xl lg:border"
+          "cajon-panel pointer-events-auto relative flex h-full w-full min-w-0 flex-col bg-background shadow-lg",
+          "sm:max-w-[420px] sm:border-l lg:w-[var(--cajon-ancho)] lg:max-w-none lg:rounded-2xl lg:border"
         )}
       >
+        <div className="absolute inset-y-0 -left-3 z-20 hidden w-3 lg:flex">
+          <Tooltip texto="Arrastra para ajustar · doble clic para restablecer" oculto={arrastrando} className="flex h-full w-full">
+            {(descrito) => (
+              <div
+                ref={separadorRef}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Ancho del panel"
+                aria-valuenow={ancho}
+                aria-valuemin={rango.min}
+                aria-valuemax={rango.max}
+                aria-describedby={descrito}
+                data-divisor-cajon
+                tabIndex={0}
+                onPointerDown={iniciarArrastre}
+                onPointerMove={moverArrastre}
+                onPointerUp={(e) => terminarArrastre(true, e.pointerId)}
+                onPointerCancel={(e) => terminarArrastre(false, e.pointerId)}
+                onLostPointerCapture={(e) => {
+                  if (arrastre.current?.pointerId === e.pointerId) terminarArrastre(false, e.pointerId);
+                }}
+                onDoubleClick={(e) => { e.preventDefault(); restablecerAncho(); }}
+                onKeyDown={teclasSeparador}
+                className="group flex h-full w-full cursor-col-resize touch-none select-none items-center justify-center focus-visible:outline-none"
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "h-12 w-[3px] rounded-full bg-text-3 opacity-70 transition-all duration-150 motion-reduce:transition-none",
+                    "group-hover:bg-foreground group-hover:opacity-100 group-focus-visible:bg-foreground group-focus-visible:opacity-100",
+                    arrastrando && "bg-foreground opacity-100"
+                  )}
+                />
+              </div>
+            )}
+          </Tooltip>
+        </div>
         {!sinCabecera && (
           <div className="flex flex-none items-start justify-between gap-3 border-b px-[18px] pb-3.5 pt-4">
             <div className="min-w-0">

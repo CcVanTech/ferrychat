@@ -30,10 +30,13 @@ export function Tooltip({
   texto,
   oculto = false,
   alinear = "fin",
+  className,
   children,
 }: {
   texto: string;
   oculto?: boolean;
+  /** Clases extra del envoltorio (p. ej. posicionar el divisor del cajón). */
+  className?: string;
   /** «fin»: el tooltip termina en el borde derecho del control; «inicio»: empieza en el izquierdo. */
   alinear?: "inicio" | "fin";
   /** Recibe el id del tooltip para `aria-describedby` del control. */
@@ -86,7 +89,7 @@ export function Tooltip({
   return (
     <span
       ref={envoltorio}
-      className="inline-flex"
+      className={cn("inline-flex", className)}
       onMouseEnter={() => mostrar("hover")}
       onMouseLeave={ocultar}
       onFocus={(e) => { if (e.target.matches(":focus-visible")) mostrar("foco"); }}

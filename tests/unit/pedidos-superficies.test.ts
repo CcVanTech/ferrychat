@@ -48,7 +48,10 @@ describe("080 — Pedidos y Contactos comparten el formulario y el detalle de la
     expect(fuente("src/app/(app)/contacts/page.tsx")).toContain('pedidosEnabled() && permite(session, "pedidos.ver")');
     const cc = fuente("src/components/contacts/contacts-client.tsx");
     expect(cc).toContain("pedidos || consentimiento.ver");
-    expect(cc).toMatch(/\{pedidos && \(\s*<Button[\s\S]*?aria-label=\{`Pedidos de /);
+    expect(cc).toContain("pedidos: pedidos");
+    const menu = fuente("src/components/contacts/menu-contacto.tsx");
+    expect(menu).toContain("const pedidos = acciones.pedidos && acciones.onPedidos");
+    expect(menu).toMatch(/\{pedidos && \([\s\S]*?Pedidos del cliente/);
     const ficha = fuente("src/components/contacts/contacto-panel.tsx");
     expect(ficha).toContain("!pedidos ? detalles : <Pestanas");
     expect(ficha).toContain("{pedidos && <DireccionesContacto");

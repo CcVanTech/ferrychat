@@ -802,3 +802,79 @@
   .fila-r2 .r2-total { font-size: 13px; }
   .fila-r2 .r2-saldo { font-size: 11px; }
 }
+
+/* 118 — Contactos: barra con la forma estrecha de Envíos, tabla y tarjetas iguales. */
+.barra-contactos .bl-cont-raiz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.barra-contactos .bl-cont-buscar { flex: 1 1 100%; max-width: none; min-width: 0; }
+.barra-contactos .bl-cont-controles { display: none; }
+.barra-contactos .bp-solo-estrecha { display: flex; }
+.barra-contactos .bl-conmutador { margin-left: 0; }
+.contactos-raiz { container: contactos-raiz / inline-size; }
+.contactos-rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.contactos-tarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 164px;
+  min-width: 0;
+  padding: 10px;
+  text-align: left;
+  border-color: var(--border-card);
+  container: tarjeta-contacto / inline-size;
+}
+.contactos-segunda-linea { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 22px; overflow-x: hidden; overflow-y: hidden; white-space: nowrap; }
+.contactos-tabla table { table-layout: fixed; width: 100%; }
+.contactos-tabla .col-telefono { width: 150px; }
+.contactos-tabla .col-etapa { width: 112px; }
+.contactos-tabla .col-prioridad { width: 104px; }
+.contactos-tabla .col-pedidos { width: 74px; }
+.contactos-tabla .col-saldo { width: 160px; }
+.contactos-tabla .col-acciones { width: 88px; }
+.solo-replegado { display: none; }
+.contactos-repliegue { display: none; }
+@container tarjeta-contacto (max-width: 280px) {
+  .contactos-abrir { width: 32px; padding-left: 0; padding-right: 0; }
+  .contactos-abrir-texto { display: none; }
+}
+@container contactos-raiz (max-width: 1179px) {
+  .contactos-tabla .col-etapa, .contactos-tabla .col-prioridad { display: none; }
+  .contactos-tabla .solo-replegado.repliegue-etapa,
+  .contactos-tabla .solo-replegado.repliegue-prioridad { display: inline-flex; align-items: center; }
+  .contactos-repliegue { display: flex; }
+}
+@container contactos-raiz (max-width: 899px) {
+  .contactos-tabla .col-telefono { display: none; }
+  .contactos-tabla .solo-replegado.repliegue-telefono { display: inline-flex; }
+}
+.contactos-pie nav { margin-left: auto; }
+.contactos-tarjeta > * { min-width: 0; }
+.contactos-tabla .fila-lista { background-color: var(--bg); }
+@container contactos-raiz (max-width: 759px) {
+  .contactos-raiz .contactos-conmutador { display: none; }
+  .contactos-raiz .contactos-tabla { display: none; }
+  .contactos-raiz .contactos-cedida { display: grid; }
+}
+@container contactos-raiz (min-width: 760px) {
+  .contactos-raiz .contactos-cedida { display: none; }
+}
+
+/* 118 — Cajón de detalle ajustable: variable común y cuerpo de Contactos a dos columnas. */
+:root { --cajon-ancho: 480px; }
+.cajon-panel { container: cajon / inline-size; }
+.contacto-datos { display: flex; flex-direction: column; gap: 12px; }
+@container cajon (min-width: 560px) {
+  .cajon-panel .contacto-datos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+  }
+  .cajon-panel .contacto-datos > div { min-width: 0; margin: 0; }
+}
