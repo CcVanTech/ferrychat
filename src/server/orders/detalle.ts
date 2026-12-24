@@ -10,6 +10,9 @@ import { datosDeDevolucionDePedido } from "./devoluciones";
 import { previewDeBorrador, redencionesDePedido } from "./promo";
 import { vistaFiscalDeBorrador } from "./fiscal";
 import { fotografiaCuadra } from "@/lib/impuestos";
+import {
+  condicionContactoDelPedido, pedidoLegibleComercial, proyectarAbonoComercial, proyectarPedidoComercial,
+} from "./historial-comercial";
 import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
 
 import { lineaSinCosto } from "@/server/permisos/datos";
@@ -19,15 +22,21 @@ import { lineaSinCosto } from "@/server/permisos/datos";
  * exacto y, si no aparece, sin distinguir mayúsculas contra la forma normalizada.
  * 115 — `unitCostMinor` de las líneas solo se incluye si `verCostos` es verdadero.
  */
-export async function detalleDePedido(organizationId: string, id: string, role?: string, verCostos = false, autorizaBajoCosto = false) {
+type LectorTransaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+export async function detalleDePedido(
+  organizationId: string, id: string, role?: string, verCostos = false, autorizaBajoCosto = false,
+  /** Solo interno/pruebas: lectura dentro de una transacción con rollback. */
+  db?: LectorTransaccion,
+) {
   // El total, los abonos y su historial deben pertenecer al mismo corte.
-  const detalle = await getDb().transaction(async (tx) => {
+  const leer = async (tx: LectorTransaccion) => {
     const buscar = (condicion: SQL) =>
       tx.select({
         order: schema.customerOrder, contactName: schema.contact.name,
-      }).from(schema.customerOrder).innerJoin(schema.contact, scoped(
-        schema.contact.organizationId, organizationId, eq(schema.customerOrder.contactId, schema.contact.id)
-      )).where(scoped(schema.customerOrder.organizationId, organizationId, condicion)).limit(1);
+      }).from(schema.customerOrder)
+        .leftJoin(schema.contact, condicionContactoDelPedido(organizationId))
+        .where(scoped(schema.customerOrder.organizationId, organizationId, pedidoLegibleComercial(), condicion)).limit(1);
     let [record] = await buscar(eq(schema.customerOrder.id, id));
     if (!record && id !== id.toLowerCase()) {
       [record] = await buscar(sql`lower(${schema.customerOrder.id}) = ${normalizeOrderId(id)}`);
@@ -63,7 +72,13 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
       organizationId, orderId, estadoPedido: record.order.status,
       abonadoMinor: cobro.pagadoMinor, role, db: tx,
     });
-    const orderBase = { ...record.order, contactName: record.contactName, cobro };
+    const sinIdentidad = record.order.contactId === null;
+    const pedidoSeguro = proyectarPedidoComercial(record.order);
+    const orderBase = {
+      ...pedidoSeguro,
+      contactName: sinIdentidad ? null : (record.contactName ?? null),
+      cobro,
+    };
     const fiscal: FiscalPedidoDto = {
       preview: record.order.status === "borrador"
         ? await vistaFiscalDeBorrador(tx, organizationId, record.order, ahora, promoPreview)
@@ -71,25 +86,30 @@ export async function detalleDePedido(organizationId: string, id: string, role?:
       historial: history.flatMap(({ id, fotografiaFiscal }) =>
         fotografiaFiscal && fotografiaCuadra(fotografiaFiscal) ? [{ eventoId: id, fotografia: fotografiaFiscal }] : []),
     };
+    const pagosSeguros = payments.map((pago) => proyectarAbonoComercial(pago, sinIdentidad));
     return {
       order: datosDevolucion
         ? { ...orderBase, devolucion: datosDevolucion.resumen }
         : orderBase,
-      lines, history: history.map(({ fotografiaFiscal: _, ...evento }) => evento), changes, payments,
-      paymentMethods: ajustes.methods, puedeAnular: puedeAnularAbono(role),
+      lines, history: history.map(({ fotografiaFiscal: _, ...evento }) => evento), changes,
+      payments: pagosSeguros,
+      paymentMethods: ajustes.methods,
+      puedeAnular: !sinIdentidad && puedeAnularAbono(role),
       ...(datosDevolucion ? {
-        puedeRegistrarDevolucion: puedeRegistrarDevolucion(role),
-        puedeAnularDevolucion: puedeAnularDevolucion(role),
-        ...(datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
+        puedeRegistrarDevolucion: !sinIdentidad && puedeRegistrarDevolucion(role),
+        puedeAnularDevolucion: !sinIdentidad && puedeAnularDevolucion(role),
+        ...(!sinIdentidad && datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
       } : {}),
       promo: {
-        preview: promoPreview, redemptions: promoRedemptions,
-        puedeAutorizarCosto: autorizaBajoCosto,
+        preview: sinIdentidad ? null : promoPreview,
+        redemptions: sinIdentidad ? [] : promoRedemptions,
+        puedeAutorizarCosto: !sinIdentidad && autorizaBajoCosto,
         puedeVerCosto: verCostos,
       },
       fiscal,
     };
-  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  };
+  const detalle = db ? await leer(db) : await getDb().transaction(leer, { isolationLevel: "repeatable read", accessMode: "read only" });
   if (!detalle) return null;
   return {
     ...detalle,

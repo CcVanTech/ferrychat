@@ -36,6 +36,26 @@ export type HechosParaBorrado = {
   fuentesLocales: Readonly<Record<FuenteLocal, RevisionLocal>>;
 };
 
+/** Avance 118: el borrador solo se advierte; no fija ni ejecuta tratamiento. */
+export const ADVERTENCIA_PEDIDO_BORRADOR = "pedido_borrador_se_tratara_en_vista_previa";
+
+/**
+ * 118 — Permiso de borrado propuesto (solo servidor y con auditoría futura):
+ * antes de aplicar política, rol base owner/admin; con política aplicada,
+ * propietario o perfil comercial Admin. Ni perfiles personalizados ni
+ * excepciones individuales conceden este acceso.
+ */
+export type ActorDeBorrado = {
+  rolBase?: string | null;
+  perfilEfectivo?: string | null;
+  politicaAplicada?: boolean;
+};
+
+export function puedeSolicitarBorrado(actor: ActorDeBorrado): boolean {
+  if (!actor.politicaAplicada) return actor.rolBase === "owner" || actor.rolBase === "admin";
+  return actor.rolBase === "owner" || actor.perfilEfectivo === "admin";
+}
+
 type BloqueoGeneral =
   | "pedido_abierto"
   | "envio_pendiente"
@@ -77,13 +97,17 @@ const ELIMINAR = [
  */
 export function evaluarBorrado(hechos: HechosParaBorrado) {
   const operacion = new Set<BloqueoGeneral>();
+  let hayBorrador = false;
   function revisar(obligacion: Obligacion, motivo: BloqueoGeneral) {
     if (obligacion === "pendiente") operacion.add(motivo);
     if (obligacion === "sin_revisar") operacion.add("situacion_operativa_sin_revisar");
   }
 
   for (const pedido of hechos.pedidos) {
-    if (pedido.estado !== "entregado" && pedido.estado !== "cancelado") operacion.add("pedido_abierto");
+    // Un borrador por sí solo NO bloquea: se advierte cómo se tratará en la
+    // vista previa (sin elegir ni ejecutar borrado). Confirmado/Preparando sí.
+    if (pedido.estado === "confirmado" || pedido.estado === "preparando") operacion.add("pedido_abierto");
+    if (pedido.estado === "borrador") hayBorrador = true;
     revisar(pedido.envio, "envio_pendiente");
     revisar(pedido.cobro, "cobro_pendiente");
     revisar(pedido.devolucion, "devolucion_pendiente");
@@ -110,6 +134,7 @@ export function evaluarBorrado(hechos: HechosParaBorrado) {
   return {
     resultado: bloqueos.length > 0 ? "bloqueado" : "candidato_a_ensayo_sintetico",
     bloqueos,
+    advertencias: hayBorrador ? [ADVERTENCIA_PEDIDO_BORRADOR] : [],
     propuesta: {
       eliminar: [
         ...ELIMINAR,

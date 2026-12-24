@@ -110,6 +110,7 @@ export async function confirmOrder(input: {
     )).limit(1).for("update");
     const order = orders[0];
     if (!order) return { ok: false, reason: "not_found" };
+    if (order.status === "borrador" && order.contactId === null) return { ok: false, reason: "invalid_state" };
     if (order.status !== "borrador") {
       if (order.status === "confirmado" || order.status === "preparando" || order.status === "entregado") {
         return { ok: true, orderId: order.id, changed: false };
@@ -696,6 +697,7 @@ export async function transitionOrder(input: {
       schema.customerOrder.organizationId, input.organizationId, eq(schema.customerOrder.id, input.orderId)
     )).limit(1).for("update");
     if (!order) return { ok: false, reason: "not_found" };
+    if (order.contactId === null) return { ok: false, reason: "invalid_state" };
     if (order.status === input.to) return { ok: true, orderId: order.id, changed: false };
     if (!puedeTransicionar(order.status, input.to)) return { ok: false, reason: "invalid_state" };
     await tx.update(schema.customerOrder).set({ status: input.to, updatedAt: new Date() })
@@ -730,6 +732,7 @@ async function revertirPedido(
       const pedido = scoped(schema.customerOrder.organizationId, organizationId, eq(schema.customerOrder.id, orderId));
       const [order] = await tx.select().from(schema.customerOrder).where(pedido).for("update");
       if (!order) return { ok: false, reason: "not_found" };
+      if (order.contactId === null && destino === "borrador") return { ok: false, reason: "invalid_state" };
       // PROVISIONAL PROV-01: la suma se lee con el mismo bloqueo que toman los abonos.
       const abonado = await totalAbonado(tx, organizationId, orderId);
       const aviso = destino === "cancelado" ? { abonadoAlCancelarMinor: abonado } : {};

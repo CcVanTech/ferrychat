@@ -7,6 +7,7 @@ import { admiteCobro, ESTADOS_CON_COBRO, TOLERANCIA_RELOJ_MS, puedeAnularAbono, 
 import { puedeAnularAbonoConDevoluciones } from "@/lib/devoluciones";
 import { pagosSchema, type AjustesDePagos } from "@/lib/negocio-ajustes";
 import { folioPedido } from "@/lib/eventos-hilo";
+import { condicionContactoDelPedido, pedidoLegibleComercial } from "./historial-comercial";
 
 const { customerOrder: pedido, orderPayment: pago, businessSetting: ajustes, contact } = schema;
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -82,15 +83,19 @@ export async function saldosPendientes(
     cursor ? or(sql`${pedido.createdAt} < ${cursor.createdAt}::timestamp`,
       and(sql`${pedido.createdAt} = ${cursor.createdAt}::timestamp`, lt(pedido.id, cursor.id))) : undefined);
   if (soloConteo) {
-    const [fila] = await getDb().select({ count: sql`count(*)`.mapWith(Number) }).from(pedido).where(filtro);
+    const [fila] = await getDb().select({ count: sql`count(*)`.mapWith(Number) }).from(pedido)
+      .leftJoin(contact, condicionContactoDelPedido(organizationId))
+      .where(scoped(pedido.organizationId, organizationId, pedidoLegibleComercial(), filtro));
     return { count: fila?.count ?? 0, orders: [] };
   }
   const filas = await getDb().select({
     id: pedido.id, contactId: pedido.contactId, contactName: contact.name,
     totalMinor: pedido.totalMinor, currency: pedido.currency, pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
     cursorFecha: sql<string>`to_char(${pedido.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-  }).from(pedido).innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
-    .where(filtro).orderBy(desc(pedido.createdAt), desc(pedido.id)).limit(tope + 1);
+  }).from(pedido)
+    .leftJoin(contact, condicionContactoDelPedido(organizationId))
+    .where(scoped(pedido.organizationId, organizationId, pedidoLegibleComercial(), filtro))
+    .orderBy(desc(pedido.createdAt), desc(pedido.id)).limit(tope + 1);
   const hasMore = filas.length > tope;
   const pagina = filas.slice(0, tope);
   const ultima = pagina.at(-1);

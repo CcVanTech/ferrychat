@@ -2,7 +2,7 @@ import { withAuth, apiError, parseBody } from "@/lib/api";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { and, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, desc, lt, or, sql } from "drizzle-orm";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { createDraftOrder } from "@/server/orders/service";
 import { modalidadDeCobroSchema } from "@/lib/modalidades-cobro";
@@ -12,6 +12,7 @@ import { fechaEntregaSchema } from "@/server/orders/entrega";
 import { respuestaDeErrorDePedido } from "@/server/orders/errores";
 import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
 import { resumenDeCobro } from "@/lib/cobro";
+import { condicionContactoDelPedido, pedidoLegibleComercial, proyectarPedidoComercial } from "@/server/orders/historial-comercial";
 import { datosDeDevolucionDePedidos } from "@/server/orders/devoluciones";
 import {
   ESTADOS_DE_PEDIDO, ORDENES_DE_PEDIDO, condicionesDePedido, contarPedidos, corteDeConsulta,
@@ -140,7 +141,7 @@ export const GET = withAuth(async (session, request: Request) => {
           lineCount: resumen.get(order.id)?.lineCount ?? 0,
           ...(datos ? {
             devolucion: datos.resumen,
-            ...(datos.refunds !== undefined ? { refunds: datos.refunds } : {}),
+            ...(order.contactId !== null && datos.refunds !== undefined ? { refunds: datos.refunds } : {}),
           } : {}),
         };
       }),
@@ -168,11 +169,9 @@ export const GET = withAuth(async (session, request: Request) => {
     pagadoMinor: sumaDeAbonos(session.organizationId, schema.customerOrder.id),
     cursorFecha: sql<string>`to_char(${schema.customerOrder.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
   }).from(schema.customerOrder)
-    .innerJoin(schema.contact, and(
-      eq(schema.customerOrder.contactId, schema.contact.id),
-      eq(schema.customerOrder.organizationId, schema.contact.organizationId)
-    ))
+    .leftJoin(schema.contact, condicionContactoDelPedido(session.organizationId))
     .where(scoped(schema.customerOrder.organizationId, session.organizationId,
+      pedidoLegibleComercial(),
       ...condiciones.base,
       ...condiciones.propios,
       esVerdadero(conSaldo) ? pedidoConSaldo(session.organizationId) : undefined,
@@ -181,10 +180,15 @@ export const GET = withAuth(async (session, request: Request) => {
     .orderBy(desc(schema.customerOrder.createdAt), desc(schema.customerOrder.id)).limit(limit + 1);
   const hasMore = orders.length > limit;
   orders.length = Math.min(orders.length, limit);
-  const resumen = await resumenDeLineas(session.organizationId, orders.map(({ order }) => order.id));
+  const pedidosSeguros = orders.map((fila) => ({
+    ...fila,
+    order: proyectarPedidoComercial(fila.order),
+    contactName: fila.order.contactId === null ? null : fila.contactName,
+  }));
+  const resumen = await resumenDeLineas(session.organizationId, pedidosSeguros.map(({ order }) => order.id));
   const datosDevolucion = await datosDeDevolucionDePedidos({
     organizationId: session.organizationId,
-    pedidos: orders.map(({ order, pagadoMinor }) => ({
+    pedidos: pedidosSeguros.map(({ order, pagadoMinor }) => ({
       id: order.id, status: order.status, pagadoMinor,
     })),
     role: session.role,
@@ -204,7 +208,7 @@ export const GET = withAuth(async (session, request: Request) => {
     nextCursor,
     total,
     totalGeneral,
-    orders: orders.map(({ order, contactName, pagadoMinor }) => {
+    orders: pedidosSeguros.map(({ order, contactName, pagadoMinor }) => {
       const datos = datosDevolucion?.get(order.id);
       return {
         ...order, contactName,
@@ -213,7 +217,7 @@ export const GET = withAuth(async (session, request: Request) => {
         lineCount: resumen.get(order.id)?.lineCount ?? 0,
         ...(datos ? {
           devolucion: datos.resumen,
-          ...(datos.refunds !== undefined ? { refunds: datos.refunds } : {}),
+          ...(order.contactId !== null && datos.refunds !== undefined ? { refunds: datos.refunds } : {}),
         } : {}),
       };
     }),

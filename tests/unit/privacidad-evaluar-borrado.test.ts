@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluarBorrado, type HechosParaBorrado } from "@/server/privacidad/evaluar-borrado";
+import { ADVERTENCIA_PEDIDO_BORRADOR, evaluarBorrado, puedeSolicitarBorrado, type HechosParaBorrado } from "@/server/privacidad/evaluar-borrado";
 
 const sinPendientes = {
   envio: "resuelta_o_no_aplica",
@@ -61,10 +61,38 @@ describe("118 — evaluación previa de privacidad", () => {
     ]));
   });
 
-  it.each(["borrador", "confirmado", "preparando"] as const)("bloquea el pedido %s", (estado) => {
+  it.each(["confirmado", "preparando"] as const)("bloquea el pedido en curso %s", (estado) => {
     const resultado = evaluarBorrado({ ...base, pedidos: [{ ...sinPendientes, estado }] });
     expect(resultado.resultado).toBe("bloqueado");
     expect(resultado.bloqueos).toContainEqual({ motivo: "pedido_abierto" });
+  });
+
+  it("un borrador solo se advierte en vista previa; no bloquea por sí solo", () => {
+    const resultado = evaluarBorrado({ ...base, pedidos: [{ ...sinPendientes, estado: "borrador" }] });
+    expect(resultado.resultado).toBe("candidato_a_ensayo_sintetico");
+    expect(resultado.bloqueos).toEqual([]);
+    expect(resultado.advertencias).toEqual([ADVERTENCIA_PEDIDO_BORRADOR]);
+  });
+
+  it("saldo pendiente de cobro o devolución pendiente bloquean incluso en pedido cerrado", () => {
+    const cobro = evaluarBorrado({ ...base, pedidos: [{ ...pedidoCerrado, cobro: "pendiente" }] });
+    expect(cobro.resultado).toBe("bloqueado");
+    expect(cobro.bloqueos).toEqual([{ motivo: "cobro_pendiente" }]);
+    const devolucion = evaluarBorrado({ ...base, pedidos: [{ ...pedidoCerrado, estado: "cancelado", devolucion: "pendiente" }] });
+    expect(devolucion.resultado).toBe("bloqueado");
+    expect(devolucion.bloqueos).toEqual([{ motivo: "devolucion_pendiente" }]);
+  });
+
+  it("solo propietario o admin pueden solicitar borrado; la política respeta el perfil comercial", () => {
+    expect(puedeSolicitarBorrado({ rolBase: "owner", politicaAplicada: false })).toBe(true);
+    expect(puedeSolicitarBorrado({ rolBase: "admin", politicaAplicada: false })).toBe(true);
+    expect(puedeSolicitarBorrado({ rolBase: "member", politicaAplicada: false })).toBe(false);
+    expect(puedeSolicitarBorrado({ rolBase: "owner", politicaAplicada: true, perfilEfectivo: "propietario" })).toBe(true);
+    expect(puedeSolicitarBorrado({ rolBase: "admin", politicaAplicada: true, perfilEfectivo: "admin" })).toBe(true);
+    expect(puedeSolicitarBorrado({ rolBase: "member", politicaAplicada: true, perfilEfectivo: "admin" })).toBe(true);
+    expect(puedeSolicitarBorrado({ rolBase: "admin", politicaAplicada: true, perfilEfectivo: "personalizado" })).toBe(false);
+    expect(puedeSolicitarBorrado({ rolBase: "member", politicaAplicada: true, perfilEfectivo: "vendedor" })).toBe(false);
+    expect(puedeSolicitarBorrado({ rolBase: "member", politicaAplicada: true, perfilEfectivo: "sin_asignar" })).toBe(false);
   });
 
   it("acumula y deduplica bloqueos operativos aun cuando el estado del pedido sea final", () => {

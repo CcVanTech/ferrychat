@@ -1,6 +1,6 @@
 # 118 — Evidencia del ensayo técnico de desvinculación
 
-**Fecha:** 2026-12-23 · **Base:** `459d31f` (`feat/14-privacidad-borrado`) · **Código de ensayo:** `tests/postgres/ensayo-borrado-privacidad.test.ts` (aislado; no es producción). [Spec](spec.md) · [ADR propuesto](../../docs/adr/0009-separar-pedidos-de-identidad.md).
+**Fecha:** 2026-12-24 · **Base:** `8076e7b` integrado en `feat/14-privacidad-borrado` · **Código de ensayo:** `tests/postgres/ensayo-borrado-privacidad.test.ts` (aislado; no es producción). [Spec](spec.md) · [ADR propuesto](../../docs/adr/0009-separar-pedidos-de-identidad.md).
 
 ## Reproducción
 
@@ -10,7 +10,7 @@ pnpm exec vitest run --config tests/postgres/vitest.config.ts \
   --minWorkers=1 --maxWorkers=1 --testTimeout=120000
 ```
 
-El ensayo crea su propio `postgres:16-alpine` desechable con nombre aleatorio, base aleatoria, credenciales ficticias, puerto efímero en `127.0.0.1` y datos en `tmpfs` del contenedor. No lee URL de base del entorno ni `.env`; no usa medios, servicios ni servidores externos. En `finally` cierra su conexión y borra solo su contenedor (comprobando antes id y nombre) y la carpeta temporal de migraciones. El esquema se aplica desde `drizzle/` solo hasta `0052` (53 migraciones). Toda variante se ejecuta en una transacción que termina con `ROLLBACK`.
+El ensayo crea su propio `postgres:16-alpine` desechable con nombre aleatorio, base aleatoria, credenciales ficticias, puerto efímero en `127.0.0.1` y datos en `tmpfs` del contenedor. No lee URL de base del entorno ni `.env`; no usa medios, servicios ni servidores externos. En `finally` cierra su conexión y borra solo su contenedor (comprobando antes id y nombre) y la carpeta temporal de migraciones. El esquema se aplica desde `drizzle/` hasta `0054` (55 migraciones, incluye promociones, canjes y autorizaciones 117). Toda variante se ejecuta en una transacción que termina con `ROLLBACK`.
 
 ## Resultado observado (una ejecución en verde)
 
@@ -28,3 +28,16 @@ El ensayo crea su propio `postgres:16-alpine` desechable con nombre aleatorio, b
 - No se ensayaron archivos de medios en disco/bucket, adjuntos compartidos, citas/agenda reales, Campañas, respaldos/restauración, logs, exportaciones, borradores de navegador ni eventos SSE ya emitidos. Los reenvíos de terceros y payloads de webhook quedan como **rastros no resueltos** (riesgo de identificación/reingesta); detectarlos y bloquear no equivale a eliminarlos. La reingesta posterior y la supresión tras borrar siguen pendientes.
 - `order_refund.reason` es NOT NULL y se conserva; si contiene datos personales hará falta una decisión de política. Quedan posibles identificadores indirectos (folios, fechas, combinaciones de líneas, `fotografia_fiscal`, `order_change_event`, `inventory_movement.reason`, auditoría) sin evaluar como anonimización.
 - D-1/D-3/D-4/D-7/D-9 siguen abiertas. No se fijó retención, base legal, permisos, plazos, supresión ni mecanismo de restauración; la prueba no autoriza operar sobre datos reales.
+
+
+## Ampliación 24/12/2026 — esquema 0054 y SQL real del servicio
+
+**Reproducción:** mismo ensayo (`tests/postgres/ensayo-borrado-privacidad.test.ts`) sobre su Postgres 16.15 desechable; 55 migraciones; dos organizaciones; datos sintéticos con pedidos activos (borrador, confirmado, preparando), promociones/canjes/premios (`promo_code`, `promo_redemption`, `promo_award`), autorizaciones de costo (`order_cost_authorization`, `price_cost_authorization`), pagos activos/anulados, devoluciones activa/anulada, movimientos, eventos y consentimiento.
+
+- **Lecturas reales antes/después (transacción con ROLLBACK):** `listarPedidosPagina`, `contarPedidos`, `detalleDePedido` (con rol owner) y `pedidosBlock` se ejecutan contra la misma base y ven los cambios no confirmados. Antes: pedidos vinculados normales; después de desvincular los cerrados y borrar el contacto: los dos cerrados siguen listados/contados (5 pedidos totales), con `contactId`, `conversationId`, dirección, dirección guardada, nota, `promoCode`, `contactName` y teléfono ausentes o nulos; se conservan importes, moneda, estados, fechas, líneas, costo, pagos (importes/fechas/método) y resumen de devolución. El payload del detalle no contiene centinelas de nombre/teléfono/dirección/nota/promo/referencias.
+- **Filtros/paginación:** filtro `estado` y paginación (2 por página, 3 páginas) consistentes; búsqueda por nombre del contacto eliminado y filtro `contactId` devuelven 0; un pedido con contacto ajeno/ausente no aparece aunque tenga fila en la otra organización.
+- **Métricas:** `pedidosBlock` en USD conserva exactamente Vendido, Cobrado, Por cobrar y Por devolver por moneda y serie al pasar de vinculado a cerrado desvinculado; un pedido de Laboratorio (`is_test`) y un pedido con contacto de otra organización añadidos dentro de la transacción no alteran las cifras (excluidos). `pedidoConOrigenDeLaboratorio` detecta el pedido de prueba antes de desvincular.
+- **Bloqueos y evaluador:** intentar desvincular un pedido activo falla por CHECK `23514`; `puedeSolicitarBorrado` da acceso solo a owner/admin y, con política aplicada, owner o perfil comercial Admin (ni personalizados ni excepciones); un borrador no bloquea y emite advertencia; confirmado/preparando, cobro pendiente y devolución pendiente bloquean, también en pedidos cerrados. Baja vigente sin continuidad, retención por determinar y fuentes sin revisar siguen bloqueando A y B en el ensayo.
+- **Idempotencia y rollback:** repetir el `DELETE` del contacto da 0 filas y no duplica importes; la foto financiera cruda de A y B no cambia; al salir de la transacción todo revierte (`contact_id` NOT NULL, CHECK ausente, contactos/pagos/pedidos originales). El ensayo no crea migración ni toca esquema/journal.
+- **Rastros 117 evaluados como pendientes:** canjes/premios y sus códigos, motivos libres de liberación, autorización de venta bajo costo y precio, actores y permisos pueden identificar indirectamente; la lectura sin identidad los redacta del pedido, pero no se borran ni se certifica anonimización. La conversación/contacto eliminado deja de mostrar la procedencia de Laboratorio en pedidos ya desvinculados: el futuro ejecutor debe bloquear esos pedidos antes o añadir marcador en la migración futura.
+- **Límites sin cambio:** respaldos hasta caducar, supresión duradera para bajas, no revincular por reingesta/mensajes nuevos, permiso/auditoría/confirmación escrita pendientes de rutas y UI; no hay ejecutor real.

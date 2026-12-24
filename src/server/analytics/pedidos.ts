@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { bucketsDelPeriodo, type PedidosBlockDto, type PedidosMonedaDto, type PedidosSerieDto } from "@/lib/analytics";
@@ -6,6 +6,7 @@ import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
 import { datosDeDevolucionDePedidos } from "@/server/orders/devoluciones";
 import type { ResolvedPeriod } from "@/server/analytics/period";
 import { notLabContact } from "@/server/analytics/shared";
+import { pedidoLegibleSinJoin } from "@/server/orders/historial-comercial";
 
 /**
  * #14 — El dinero de Resultados sale de Pedidos, no de los leads.
@@ -32,14 +33,25 @@ import { notLabContact } from "@/server/analytics/shared";
 
 const { customerOrder: pedido, orderPayment: pago, orderRefund: devolucion, orderStatusEvent: evento } = schema;
 
+/** Solo interno/pruebas: permite ejecutar las lecturas en una transacción con rollback. */
+type DbPedidos = ReturnType<typeof getDb>;
+
 /** Referencia calificada: en SELECT de una sola tabla drizzle quitaría la tabla. */
 const PEDIDO_ID = sql.raw(`"customer_order"."id"`);
 const PEDIDO_CONV = sql.raw(`"customer_order"."conversation_id"`);
 const ESTADOS_CANCELACION_VALIDA = ["confirmado", "preparando"] as const;
 
 function visibleSinLab(organizationId: string) {
+  // 118 — Un pedido desvinculado (`contact_id` NULL) de una persona real debe
+  // seguir contando: `notLabContact(NULL)` es verdadero; lo hacemos explícito
+  // para que un cambio futuro no convierta NULL en exclusión. La exclusión de
+  // Laboratorio se mantiene por contacto y por conversación de prueba. Si se
+  // desvincula también la conversación, la procedencia de laboratorio ya no es
+  // demostrable: el ejecutor futuro deberá bloqueo previo (ver spec 118).
+  const sinContacto = isNull(pedido.contactId);
   return and(
-    notLabContact(pedido.contactId),
+    pedidoLegibleSinJoin(organizationId),
+    or(sinContacto, notLabContact(pedido.contactId))!,
     sql`not exists (
       select 1 from "conversation" lab
       where lab."id" = ${PEDIDO_CONV}
@@ -175,11 +187,12 @@ async function movimientosDelRango(
   end: Date,
   timezone: string,
   porMes: boolean,
-  sinLab: ReturnType<typeof visibleSinLab>
+  sinLab: ReturnType<typeof visibleSinLab>,
+  db: DbPedidos
 ): Promise<Movimientos> {
   const motivoCancelacion = eventoCancelacionValido(organizationId);
   const [confirmado, cancelado, recibido, devuelto] = await Promise.all([
-    getDb()
+    db
       .select({
         bucket: bucketExpr(sql`${pedido.confirmedAt}`, timezone, porMes),
         currency: pedido.currency,
@@ -198,8 +211,8 @@ async function movimientosDelRango(
         )
       )
       .groupBy(sql`1`, pedido.currency),
-    ultimasCancelaciones(getDb(), organizationId, start, end, timezone, porMes, sinLab),
-    getDb()
+    ultimasCancelaciones(db, organizationId, start, end, timezone, porMes, sinLab),
+    db
       .select({
         bucket: bucketExpr(sql`${pago.paidAt}`, timezone, porMes),
         currency: pedido.currency,
@@ -222,7 +235,7 @@ async function movimientosDelRango(
         )
       )
       .groupBy(sql`1`, pedido.currency),
-    getDb()
+    db
       .select({
         bucket: bucketExpr(sql`${devolucion.paidAt}`, timezone, porMes),
         currency: pedido.currency,
@@ -252,16 +265,18 @@ async function movimientosDelRango(
 export async function pedidosBlock(
   organizationId: string,
   period: ResolvedPeriod,
-  businessCurrency: string
+  businessCurrency: string,
+  /** Solo interno/pruebas: lectura en una transacción con rollback. */
+  db: DbPedidos = getDb()
 ): Promise<PedidosBlockDto> {
   const { start, end, previousStart, previousEnd, timezone } = period;
   const porMes = period.dto.granularity === "month";
   const sinLab = visibleSinLab(organizationId);
 
   const [actual, anterior, porCobrarRows, canceladosSinEvento, porDevolver] = await Promise.all([
-    movimientosDelRango(organizationId, start, end, timezone, porMes, sinLab),
-    movimientosDelRango(organizationId, previousStart, previousEnd, timezone, porMes, sinLab),
-    getDb()
+    movimientosDelRango(organizationId, start, end, timezone, porMes, sinLab, db),
+    movimientosDelRango(organizationId, previousStart, previousEnd, timezone, porMes, sinLab, db),
+    db
       .select({
         currency: pedido.currency,
         totalMinor: sql<string>`coalesce(sum(${pedido.totalMinor} - ${sumaDeAbonos(organizationId, PEDIDO_ID)}), 0)::bigint`,
@@ -269,7 +284,7 @@ export async function pedidosBlock(
       .from(pedido)
       .where(scoped(pedido.organizationId, organizationId, pedidoConSaldo(organizationId), sinLab))
       .groupBy(pedido.currency),
-    getDb()
+    db
       .select({ n: sql<number>`count(*)::int` })
       .from(pedido)
       .where(
@@ -282,7 +297,7 @@ export async function pedidosBlock(
           sinLab
         )
       ),
-    porDevolverAhora(organizationId, sinLab),
+    porDevolverAhora(organizationId, sinLab, db),
   ]);
 
   const filas: FilasPedidos = {
@@ -351,7 +366,7 @@ export function armarSeriePedidos(
 
 /** Pedidos hoy cancelados que estuvieron confirmados, por su ÚLTIMA cancelación válida. */
 async function ultimasCancelaciones(
-  db: ReturnType<typeof getDb>,
+  db: DbPedidos,
   organizationId: string,
   start: Date,
   end: Date,
@@ -405,9 +420,10 @@ async function ultimasCancelaciones(
 /** Lo pendiente de devolver AHORA, con `resumenDeDevolucion` de Pedidos. */
 async function porDevolverAhora(
   organizationId: string,
-  sinLab: ReturnType<typeof visibleSinLab>
+  sinLab: ReturnType<typeof visibleSinLab>,
+  db: DbPedidos
 ): Promise<FilaConfirmado[]> {
-  const conAbonos = await getDb()
+  const conAbonos = await db
     .select({
       id: pedido.id,
       status: pedido.status,
@@ -435,6 +451,7 @@ async function porDevolverAhora(
       pagadoMinor: p.pagadoMinor,
     })),
     role: null,
+    db,
   });
   if (!porPedido) return [];
 
