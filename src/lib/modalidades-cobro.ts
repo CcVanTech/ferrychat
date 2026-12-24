@@ -52,7 +52,8 @@ export function foliosQueBloquean(orderIds: readonly string[]): string {
 /** Rechazo 409 `pago_anticipado_pendiente`: nombra los folios que impiden el lote, sin importes. */
 export function mensajeDespachoConSaldo(orderIds: readonly string[]): string {
   if (orderIds.length === 0) return MENSAJE_DESPACHO_CON_SALDO;
-  return `No se marcó ningún envío en «En camino»: registra el pago completo de ${foliosQueBloquean(orderIds)}. No se cambió ninguno.`;
+  const pronombre = orderIds.length === 1 ? "marcarlo" : "marcarlos";
+  return `No se cambió ningún envío. Registra el pago completo de ${foliosQueBloquean(orderIds)} para ${pronombre} «En camino».`;
 }
 
 /** Guarda adicional: no sustituye la comprobación previa de elegibilidad 092. */

@@ -59,9 +59,14 @@ describe("C08 · modalidad y despacho", () => {
     expect(foliosQueBloquean(ids)).toBe("PED-AA11BB, PED-CC22DD, PED-EE33FF y 2 más");
     expect(foliosQueBloquean(ids.slice(0, 1))).toBe("PED-AA11BB");
     const mensaje = mensajeDespachoConSaldo(ids);
-    expect(mensaje).toContain("PED-AA11BB, PED-CC22DD, PED-EE33FF y 2 más");
+    expect(mensaje).toBe(
+      "No se cambió ningún envío. Registra el pago completo de PED-AA11BB, PED-CC22DD, PED-EE33FF y 2 más para marcarlos «En camino»."
+    );
     expect(mensaje).not.toContain("PED-GG44HH");
     expect(mensaje).not.toMatch(/\d+[.,]\d{2}|\$\s*\d|\d+\s*(MXN|USD)/);
+    expect(mensajeDespachoConSaldo(ids.slice(0, 1))).toBe(
+      "No se cambió ningún envío. Registra el pago completo de PED-AA11BB para marcarlo «En camino»."
+    );
     expect(mensajeDespachoConSaldo([])).toBe(MENSAJE_DESPACHO_CON_SALDO);
   });
 
