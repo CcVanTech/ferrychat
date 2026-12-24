@@ -369,6 +369,22 @@
                 "false"
               ]
             }
+          },
+          {
+            "name": "contacto",
+            "in": "query",
+            "description": "Solo las conversaciones de ese contacto (modo página)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "incluir",
+            "in": "query",
+            "description": "Ids separados por coma (máximo 100) que vuelven en `incluidas` con `cumple`, aunque no caigan en la página",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

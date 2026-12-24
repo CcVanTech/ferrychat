@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { FILTROS_VACIOS, parametrosDeLista, type PaginaLista } from "@/lib/lista-por-partes";
 import { Paperclip } from "lucide-react";
 import type { ConversationDto, MessageDto } from "@/lib/types";
 import { CHANNEL_LABEL } from "@/lib/channels";
@@ -18,17 +19,21 @@ import { mediaLabel } from "./helpers";
  */
 export function ForwardDialog({
   message,
-  conversations,
   onClose,
   onSent,
 }: {
   message: MessageDto;
-  conversations: ConversationDto[];
   onClose: () => void;
   onSent: (name: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [targetId, setTargetId] = useState("");
+  const [selected, setSelected] = useState<ConversationDto | null>(null);
+  // 113 — Los destinos se buscan en el servidor, entre todos los chats.
+  const [destinos, setDestinos] = useState<ConversationDto[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [buscando, setBuscando] = useState(true);
+  const [falloLista, setFalloLista] = useState(false);
+  const turno = useRef(0);
   const [caption, setCaption] = useState(message.media?.caption ?? "");
   const { titulo } = nombreReenvio(message);
   const conPie = llevaPie(message);
@@ -37,16 +42,33 @@ export function ForwardDialog({
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
 
+  async function pedir(q: string, desde: string | null) {
+    const mio = ++turno.current;
+    setBuscando(true);
+    setFalloLista(false);
+    const params = parametrosDeLista({ ...FILTROS_VACIOS, q }, { cursor: desde });
+    const res = await fetch(`/api/conversations?${params.toString()}`).catch(() => null);
+    const data = res?.ok ? ((await res.json().catch(() => null)) as PaginaLista | null) : null;
+    if (mio !== turno.current) return;
+    setBuscando(false);
+    if (!data) return setFalloLista(true);
+    setDestinos((prev) => [
+      ...(desde ? prev : []),
+      ...data.conversations.filter((c) => !desde || !prev.some((p) => p.id === c.id)),
+    ]);
+    setCursor(data.cursorSiguiente);
+  }
+  useEffect(() => {
+    turno.current++;
+    setBuscando(true);
+    const t = setTimeout(() => void pedir(query, null), query ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [query]);
   // Un adjunto solo va a donde se pueden recibir adjuntos (hoy, WhatsApp); un
   // texto, a cualquiera. Nunca a la del propio mensaje.
-  const candidates = conversations.filter(
+  const targets = destinos.filter(
     (c) => (!adjunto || c.composer.media) && c.id !== message.conversationId
   );
-  const q = query.trim().toLocaleLowerCase("es");
-  const targets = candidates.filter((c) =>
-    `${c.contact.name} ${c.contact.phone ?? ""}`.toLocaleLowerCase("es").includes(q)
-  );
-  const selected = candidates.find((c) => c.id === targetId);
   const canSend = Boolean(selected?.windowOpen);
 
   useEffect(() => {
@@ -158,17 +180,17 @@ export function ForwardDialog({
               className={cn(
                 "flex items-center gap-3 rounded-md border p-2.5 text-sm",
                 c.windowOpen ? "cursor-pointer hover:bg-subtle" : "opacity-60",
-                targetId === c.id && "border-brand bg-brand-tint"
+                selected?.id === c.id && "border-brand bg-brand-tint"
               )}
             >
               <input
                 type="radio"
                 name="forward-destination"
                 value={c.id}
-                checked={targetId === c.id}
+                checked={selected?.id === c.id}
                 disabled={!c.windowOpen || sending}
                 onChange={() => {
-                  setTargetId(c.id);
+                  setSelected(c);
                   setError(null);
                 }}
               />
@@ -182,9 +204,19 @@ export function ForwardDialog({
               </span>
             </label>
           ))}
-          {targets.length === 0 && (
+          {buscando ? (
+            <p role="status" className="p-2.5 text-sm text-text-3">Buscando…</p>
+          ) : falloLista ? (
+            <button type="button" className="p-2.5 text-sm font-semibold text-brand-ink" onClick={() => void pedir(query, cursor)}>
+              No se pudo cargar. Reintentar
+            </button>
+          ) : cursor ? (
+            <button type="button" className="p-2.5 text-sm font-semibold text-brand-ink" onClick={() => void pedir(query, cursor)}>
+              Cargar más chats
+            </button>
+          ) : targets.length === 0 ? (
             <p className="p-2.5 text-sm text-text-3">No hay conversaciones que coincidan.</p>
-          )}
+          ) : null}
         </fieldset>
         {error && (
           <p

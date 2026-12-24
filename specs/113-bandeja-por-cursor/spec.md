@@ -3,8 +3,8 @@
 **Feature Branch**: `feat/14-bandeja-cursor` (desde `feat/issue-14-tanda-1`)
 
 **Status**: Fase A implementada (servidor, lógica pura, pruebas y spec). Fase B
-del **hilo** implementada en esta entrega; la lista de chats y el menú de la
-Fase B quedan pendientes.
+del **hilo**, del menú/contadores y de la **lista de chats** implementada. Nadie
+pide ya `GET /api/conversations` completa desde la interfaz.
 
 **Carril**: ligero. Aditivo: no cambia respuestas ni orden sin parámetros
 nuevos; **sin migración en esta entrega**: el índice de conversación queda
@@ -268,22 +268,29 @@ Solo el hilo; la lista de chats y el menú no se tocan en esta entrega.
   (chat de 180 mensajes con empates de instante, imágenes, nota y evento
   anteriores, cita al mensaje 10, capturas a 1440 y 390).
 
-### Resto de consumidores (pendiente)
+### Lista de chats (implementado)
 
-Cada consumidor de la lista completa y cómo se adapta:
-
-| Consumidor | Hoy | Fase B |
-|---|---|---|
-| `src/components/inbox/inbox-client.tsx` (lista) | `fetch("/api/conversations")` sin límite y `setConversations` reemplaza todo | Primera página con `limit=30` y filtros activos (`q`, `stage`, `channel`, `porVencer`, `deAnuncios`, `filter`); «Cargar más»/scroll con `cursorSiguiente`; dedup por `id`; en `message.new`/`conversation.updated`/reconexión recargar la primera página y fusionar (no reemplazar lo cargado), o recargar la ventana visible |
-| `conversation-list.tsx` (filtros y pestañas) | filtra, busca, ordena y cuenta en memoria sobre toda la lista; `fijadosPrimero` en cliente | Mandar los filtros al servidor (mismos nombres del contrato); conservar borradores/estado local; los contadores de pestañas salen de `resumen` (sin filtros) o de totales que se añadan al modo página si se exigen exactos con filtros; los fijados ya llegan arriba |
-| `app-nav.tsx` (menú) | `fetch("/api/conversations")` completa para `unread`, `chats` y `publicarParaEsperando` | `GET /api/conversations/resumen` para `noLeidos`, `chatsSinLeer` y `esperando.clientes`; `publicarParaEsperando` acepta la forma reducida `{id,nombre,desde,hasta}` (o se adapta en `esperando/estado.ts`); refresco por eventos/`RESPALDO_MS` solo del resumen |
-| `components/esperando/aviso-esperando.tsx` + `estado.ts` (cintillo y aviso 15 min) | esperas derivadas de la lista completa publicada por Bandeja/menú | `useEsperas`/aviso toman `resumen.esperando.clientes` (misma forma que `Espera`); la pestaña «Esperando» de la Bandeja pide `?filter=esperando&limit=…` paginado; se conserva la cookie `ferrychat-esperando` |
-| `app-nav.tsx` avisos del sistema (`onMessageNew`) | busca el nombre del contacto en la lista completa | Resolver el nombre con la página cargada si la Bandeja está abierta o con una consulta acotada; si no está, aviso genérico; no volver a bajar la lista entera |
-| `atajos-globales.tsx` (Ctrl+K) | `fetch("/api/conversations")` completa si no hay lista vigente | consulta acotada `GET /api/conversations?q=<texto>&limit=8` con debounce (o la página ya cargada); búsqueda por nombre/teléfono en servidor |
-| `components/inbox/forward-dialog.tsx` (reenviar) | recibe `conversations` completas del padre y filtra destinos en cliente | Selector paginado/buscable: `limit=30` con `q` y `cursorSiguiente`; conserva filtros de `composer.media` y `windowOpen` |
-| `components/inbox/use-fijar.ts` (fijar/desfijar) | actualiza `pinnedAt` local y recarga completa | Aplicar la respuesta al chat y recargar la primera página del modo paginado (o mover localmente) sin bajar toda la lista; el servidor ya fija el orden y no repite |
-| URL `?conversation=` (y `?contact=`) en `inbox-client.tsx` | espera a que la conversación esté en la lista completa; relee la lista una vez si no está | Resolver por id contra el servidor (añadir `GET /api/conversations/{id}` o un filtro puntual) y no depender de la página cargada; `?contact=` con búsqueda/consulta acotada; si no existe, limpiar la URL como hoy |
-| `inbox-client.tsx` hilo de mensajes | `GET /messages` completo; SSE añade y `refetch` total; salto busca el mensaje en el DOM | `limit=50` inicial (últimos, ascendentes); scroll hacia arriba con `antes=cursorAnterior`; `despues=cursorSiguiente` para huecos; `alrededor=<messageId>` para el buscador de mensajes y citas fuera de lo cargado; fusionar SSE/pendientes deduplicando por `id` y recargar solo si el evento cae fuera de la ventana |
-| Catch-up con `since` (reconexión SSE: lista e hilo) | `refetch` completo de lista y mensajes | Lista: `GET /api/conversations?since=<ISO>&limit=…` recorriendo `cursorSiguiente` si hay cambios y fusionando por `id` (los fijados y el orden los decide el servidor; recargar primera página si se movió arriba). Hilo: `GET /messages?since=<ISO>` + página/`alrededor` según haga falta; dedup por `id`; nunca cargar el historial entero |
-| `components/inbox/resultados-mensajes.tsx` / citas | al tocar un resultado se abre el chat y `refetchMessages` completo; `message-thread` hace scroll al nodo | `abrirMensaje` pide la ventana `alrededor=<messageId>` y centra en ese mensaje; si la cita apunta a un mensaje fuera de la ventana, cargar su `alrededor` o un tramo adyacente |
-| Pruebas/arnés de Fase B | e2e esperan la lista completa en una petición y filtros en cliente | Añadir e2e de scroll/«cargar más», filtro/búsqueda en servidor, fijados entre páginas, salto a mensaje antiguo por `alrededor`, y aviso/cintillo con `/resumen` |
+- **Contrato, aditivo (modo página)**:
+  - cada conversación lleva `orden`: la clave exacta (microsegundos) con la que
+    la base la ordenó, la misma del cursor. El cliente intercala solo con ella.
+  - `incluir=cv_a,cv_b` (máximo 100): devuelve esos chats en `incluidas`, con
+    `cumple` según los filtros de la vista, en la misma petición. Sirve para el
+    chat abierto, los tocados por un evento y el aviso del sistema.
+  - `contacto=ct_…`: las conversaciones de ese contacto (enlace `?contact=`).
+  - la primera página de la UI trae `etapas` (nombres del embudo, para «Filtrar»).
+  - No hay ruta nueva: mismos permisos (`conversaciones.ver`).
+- **Lógica pura** en `src/lib/lista-por-partes.ts`
+  (`tests/unit/lista-por-partes.test.ts`): orden exacto, anexar, fundir la
+  primera página tras un evento, fijar y ajuste de scroll.
+- **Pantalla**: 30 por página; más al acercarse al final, con «Cargar más chats»,
+  «Reintentar» y «No hay más chats». Filtros, pestañas y búsqueda (con espera al
+  teclear) van al servidor; la lista anterior queda atenuada e `inert` y las
+  respuestas de otra vista se descartan. Los números salen de `resumen`.
+- **En vivo**: una petición por ráfaga (`unaALaVez`). Si la página nueva no toca
+  nada de lo cargado, o al reconectar, se relee la ventana cargada entera.
+- **Chat abierto no cargado**: se pide con `incluir` (URL, aviso, búsqueda de
+  mensajes). Reenviar busca destinos en el servidor. Ctrl+K siempre consulta al
+  servidor. Alt+J al final carga más.
+- **Cambios visibles**: «Por vencer» y «De anuncios» se ofrecen siempre y sin
+  número; en «Esperando» los fijados también van arriba (orden del servidor).
+- **E2E**: `scripts/e2e-lista-por-partes.mjs` y `tests/e2e/us-lista-por-partes.md`.

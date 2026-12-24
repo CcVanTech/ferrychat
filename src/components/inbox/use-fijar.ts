@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationDto } from "@/lib/types";
 import { LIMITE_FIJADOS, MENSAJE_LIMITE_FIJADOS } from "@/lib/fijados";
 
@@ -20,8 +13,9 @@ import { LIMITE_FIJADOS, MENSAJE_LIMITE_FIJADOS } from "@/lib/fijados";
  */
 export function useFijar(
   conversations: ConversationDto[] | null,
-  setConversations: Dispatch<SetStateAction<ConversationDto[] | null>>,
-  refetch: () => Promise<void> | void
+  /** 113 — Aplica el fijado a lo cargado (y lo reordena). */
+  marcar: (id: string, pinnedAt: string | null) => void,
+  refetch: (id: string) => unknown
 ) {
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -36,14 +30,6 @@ export function useFijar(
       if (timer.current) clearTimeout(timer.current);
     },
     []
-  );
-
-  const marcar = useCallback(
-    (id: string, pinnedAt: string | null) =>
-      setConversations(
-        (prev) => prev?.map((c) => (c.id === id ? { ...c, pinnedAt } : c)) ?? prev
-      ),
-    [setConversations]
   );
 
   const toggle = useCallback(
@@ -73,6 +59,8 @@ export function useFijar(
         // recarga de toda la lista podía llegar mientras otro fijado iba en
         // camino, pisar su estado y reordenar la lista bajo el cursor.
         marcar(conversation.id, body?.pinnedAt ?? null);
+        // 113 — El chat puede no estar cargado, o quedar fuera de lo cargado.
+        void refetch(conversation.id);
         return;
       }
       marcar(conversation.id, anterior);
@@ -84,7 +72,7 @@ export function useFijar(
             : "No se pudo desfijar el chat. Intenta de nuevo."
       );
       // Algo no cuadró (otra pestaña, el tope): el servidor manda.
-      void refetch();
+      void refetch(conversation.id);
     },
     [conversations, marcar, avisar, refetch]
   );
