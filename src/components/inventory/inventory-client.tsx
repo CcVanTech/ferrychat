@@ -25,6 +25,7 @@ import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
 import { BarraInventario } from "@/components/inventory/barra-inventario";
 import { BotonFiltros } from "@/components/lista/boton-filtros";
+import { EsqueletoLista, EsqueletoTabla, EsqueletoTarjetas } from "@/components/lista/esqueletos";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
@@ -203,7 +204,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     filtros, rangoActualizado, orden: ordenEfectivo.id, dir: ordenEfectivo.dir,
   }), [filtros, rangoActualizado, ordenEfectivo.id, ordenEfectivo.dir]);
   const {
-    datos: pagina, cargando, error: errorCarga, irA, recargar, reiniciar,
+    datos: pagina, cargando, error: errorCarga, obsoleto, irA, recargar, reiniciar,
   } = useListaPaginadaInventario<Articulo>({
     url: "/api/inventory",
     consulta,
@@ -644,6 +645,13 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             );
           }}
           vacio={vacio}
+          cargando={cargando && pagina === null}
+          obsoleto={obsoleto}
+          esqueletos={{
+            lista: <EsqueletoLista texto="Cargando inventario…" filas={6} alto="h-[88px]" />,
+            tabla: <EsqueletoTabla texto="Cargando inventario…" filas={8} columnas={6} />,
+            tarjetas: <EsqueletoTarjetas texto="Cargando inventario…" tarjetas={6} alto="h-[150px]" />,
+          }}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
           reinicio={`${JSON.stringify(filtros)}|${ordenEfectivo.id}|${ordenEfectivo.dir}|${limiteInventario}`}
           servidor={{

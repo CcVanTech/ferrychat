@@ -12,6 +12,8 @@ import { AnuncioDeSeleccion, BarraDeLote, CasillaMaestra, alEscape } from "@/com
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InsigniaConteo } from "@/components/ui/insignia-conteo";
+import { useDiferido } from "@/components/ui/skeleton";
+import { EsqueletoEnvios, EsqueletoTablaEnvios } from "@/components/lista/esqueletos";
 import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
 import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { cn } from "@/lib/utils";
@@ -89,7 +91,7 @@ export function EnviosTab({ onAbrir, version }: {
   }, [conSaldo, texto]);
   const limite = vista === "tabla" ? ENVIOS_TABLA_POR_PAGINA : ENVIOS_TARJETAS_POR_PAGINA;
   const {
-    datos: paginaEnvios, cargando, error: errorCarga, irA, recargar,
+    datos: paginaEnvios, cargando, error: errorCarga, obsoleto, irA, recargar,
   } = useListaPaginada<Envio>({
     url: "/api/orders/shipments",
     consulta,
@@ -197,7 +199,17 @@ export function EnviosTab({ onAbrir, version }: {
   const marcarEnCamino = (id: string, estado: EstadoDeEnvio) => void cambiar([id], { shipmentState: estado },
     estado === "en_camino" ? "Pedido marcado En camino." : "Pedido vuelto a Por enviar.");
 
-  if (!cargado && !error && !errorCarga) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
+  // El esqueleto espera ~150 ms para no destellar cuando la respuesta ya viene en camino.
+  const esqueletoVisible = useDiferido(!cargado && !error && !errorCarga);
+  if (!cargado && !error && !errorCarga) {
+    return (
+      <div className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 pt-4 sm:px-6 sm:pt-6">
+        {esqueletoVisible && (vista === "tabla"
+          ? <EsqueletoTablaEnvios texto="Cargando envíos…" />
+          : <EsqueletoEnvios texto="Cargando envíos…" />)}
+      </div>
+    );
+  }
 
   // La raíz es la ÚNICA medida de la pestaña (`.envios-raiz`, container query): conmutador, tabla y tarjetas se deciden con ella.
   return (
@@ -286,7 +298,9 @@ export function EnviosTab({ onAbrir, version }: {
         )}
       </div>
       {/* `gap` (no `space-y`): el hueco solo cuenta lo que se ve; una vista oculta por el ancho no deja margen fantasma. */}
-      <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} className="envios-lista flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
+      <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} aria-busy={obsoleto || undefined} inert={obsoleto || undefined}
+        className={cn("envios-lista flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6",
+          obsoleto && "opacity-60 transition-opacity")}>
         {aviso && <p role="status" className="text-sm text-success-text">{aviso}</p>}
         {(error || errorCarga) && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">
           {error || "No se pudieron cargar los envíos."}

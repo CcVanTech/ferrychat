@@ -11,6 +11,7 @@ import { ChipConIcono, ICONO_COBRO, ICONO_ESTADO, TONO_COBRO } from "./chip-con-
 import { Package } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { EsqueletoLista, EsqueletoTabla } from "@/components/lista/esqueletos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
@@ -222,7 +223,7 @@ export function OrdersClient() {
     return params.toString();
   }, [conSaldo, texto, filtro, filtroEntrega, rangoFecha, orden]);
   const {
-    datos: paginaPedidos, cargando, error: errorCarga, irA, recargar, reiniciar,
+    datos: paginaPedidos, cargando, error: errorCarga, obsoleto, irA, recargar, reiniciar,
   } = useListaPaginada<Order>({
     url: "/api/orders",
     consulta,
@@ -375,6 +376,12 @@ export function OrdersClient() {
           seleccionadoId={selectedId}
           onAbrir={abrir}
           vacio={vacio}
+          cargando={cargando && paginaPedidos === null}
+          obsoleto={obsoleto}
+          esqueletos={{
+            lista: <EsqueletoLista texto="Cargando pedidos…" filas={6} alto="h-[72px]" />,
+            tabla: <EsqueletoTabla texto="Cargando pedidos…" filas={8} columnas={6} />,
+          }}
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
           reinicio={`${texto}|${filtro}|${filtroEntrega}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}|${orden?.id ?? ""}|${orden?.dir ?? ""}`}
           servidor={{

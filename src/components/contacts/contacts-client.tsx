@@ -22,6 +22,8 @@ import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useDiferido } from "@/components/ui/skeleton";
+import { EsqueletoLista } from "@/components/lista/esqueletos";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,6 +54,9 @@ export function ContactsClient({
   const [creando, setCreando] = useState(false);
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
+  /** Primera carga del directorio: hasta que responde `/api/contacts` no dice «Sin contactos». */
+  const [cargado, setCargado] = useState(false);
+  const esqueletoVisible = useDiferido(!cargado);
   // 080 — Panel lateral del contacto (Detalles / Pedidos); solo con PEDIDOS=on.
   const [panel, setPanel] = useState<{ contactoId: string; pestana: "detalles" | "pedidos" } | null>(null);
   const contactoAbierto = panel ? contacts.find((c) => c.id === panel.contactoId) : undefined;
@@ -84,9 +89,11 @@ export function ContactsClient({
     if (stage !== "all") params.set("stage", stage);
     if (showArchived) params.set("archived", "true");
     const res = await fetch(`/api/contacts?${params}`, { signal: lectura.signal }).catch(() => null);
-    if (!res?.ok) return;
+    if (lectura.signal.aborted) return;
+    if (!res?.ok) { setCargado(true); return; }
     const data = await res.json().catch(() => null) as { contacts: ContactDto[]; currency?: string } | null;
-    if (lectura.signal.aborted || !Array.isArray(data?.contacts)) return;
+    if (lectura.signal.aborted) return;
+    if (!Array.isArray(data?.contacts)) { setCargado(true); return; }
     setCurrency(data.currency ?? "USD");
     // A quién llamar primero: alta arriba, sin prioridad al final. El orden lo
     // decide esta lista, no el servidor, porque es una preferencia de trabajo y
@@ -96,6 +103,7 @@ export function ContactsClient({
         (a, b) => priorityRank(a.priority ?? null) - priorityRank(b.priority ?? null)
       )
     );
+    setCargado(true);
   }, [query, stage, showArchived]);
 
   useEffect(() => {
@@ -174,7 +182,9 @@ export function ContactsClient({
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-        {contacts.length === 0 ? (
+        {!cargado ? (
+          esqueletoVisible && <EsqueletoLista texto="Cargando contactos…" filas={6} alto="h-[64px]" conEtiqueta={false} />
+        ) : contacts.length === 0 ? (
           query.trim() || stage !== "all" ? (
             <EmptyState
               icon={Search}

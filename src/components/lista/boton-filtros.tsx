@@ -36,7 +36,8 @@ export function BotonFiltros({
       aria-label={etiquetaDeFiltros(n)}
       className={cn(
         "relative inline-flex h-[38px] shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-[13.5px] font-bold",
-        "before:absolute before:inset-x-0 before:-inset-y-[3px] before:content-['']",
+        // El pseudo se mide desde dentro del borde (1 px por lado): 4 px arriba y abajo = 36 + 8 = 44 px.
+        "before:absolute before:inset-x-0 before:-inset-y-[4px] before:content-['']",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         encendido
           ? "border-primary bg-primary text-primary-foreground hover:bg-brand-hover"

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Chip } from "@/components/ui/chip";
 import { Select } from "@/components/ui/select";
+import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
@@ -231,6 +232,8 @@ export function ConversationList({
   }, []);
 
   const loading = conversationsProp === null;
+  // Primera carga de la bandeja: esqueleto tras ~150 ms en vez de «Cargando…».
+  const esqueletoVisible = useDiferido(loading);
   const conversations = conversationsProp ?? [];
   // Solo NOMBRE y TELÉFONO, como cualquier filtro de contactos. Antes también
   // miraba el preview, y como el agente nombra al dueño en sus propios
@@ -506,7 +509,7 @@ export function ConversationList({
             nunca filtran la lista de chats. */}
         {enMensajes && <TituloSeccion>Chats</TituloSeccion>}
         {loading ? (
-          <p className="p-6 text-center text-xs text-text-3">Cargando…</p>
+          esqueletoVisible ? <EsqueletoConversaciones texto="Cargando conversaciones…" /> : null
         ) : conversations.length === 0 ? (
           <InboxEmptyState onSeeded={onSeeded} channels={channels} />
         ) : visible.length === 0 ? (
@@ -664,6 +667,26 @@ export function ConversationList({
       </div>
       </div>
     </div>
+  );
+}
+
+/** Primera carga de la lista de chats: avatar y dos líneas por fila (misma altura que la real). */
+function EsqueletoConversaciones({ texto }: { texto: string }) {
+  return (
+    <SkeletonRegion texto={texto} className="divide-y divide-border">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex items-start gap-[11px] px-4 py-3.5">
+          <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-3.5 w-32" />
+              <Skeleton className="h-2.5 w-10" />
+            </div>
+            <Skeleton className="h-3 w-full max-w-[220px]" />
+          </div>
+        </div>
+      ))}
+    </SkeletonRegion>
   );
 }
 
