@@ -15,6 +15,7 @@ import {
   bigint,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { ESTADOS_EVENTO_CONSENTIMIENTO, ORIGENES_CONSENTIMIENTO } from "@/lib/consentimiento";
 
 /**
  * Tiempo: todas las columnas son `timestamp without time zone` y el marco es
@@ -217,6 +218,35 @@ export const contact = pgTable(
       sql`${t.origin} IS NULL OR ${t.origin} IN ('instagram', 'facebook', 'tiktok', 'whatsapp', 'otro')`
     ),
   ]
+);
+
+/** 114 — Evidencia mínima de las decisiones promocionales; no se edita. */
+export const contactConsentEvent = pgTable(
+  "contact_consent_event",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    contactId: text("contact_id").notNull()
+      .references(() => contact.id, { onDelete: "cascade" }),
+    finalidad: text("finalidad", { enum: ["promocional"] }).notNull().default("promocional"),
+    estado: text("estado", { enum: ESTADOS_EVENTO_CONSENTIMIENTO }).notNull(),
+    ocurridoEn: timestamp("occurred_at", { precision: 3 }).notNull(),
+    origen: text("origen", { enum: ORIGENES_CONSENTIMIENTO }).notNull(),
+    nota: text("nota"),
+    registradoPor: text("recorded_by_user_id").notNull(),
+    registradoEn: timestamp("recorded_at", { precision: 3 }).notNull().defaultNow(),
+    clave: text("idempotency_key").notNull(),
+  },
+  (t) => [
+    uniqueIndex("contact_consent_event_clave_uq").on(t.organizationId, t.contactId, t.clave),
+    index("contact_consent_event_historial_idx").on(t.organizationId, t.contactId, t.ocurridoEn.desc()),
+    check("contact_consent_event_finalidad_ck", sql`${t.finalidad} = 'promocional'`),
+    check("contact_consent_event_estado_ck", sql`${t.estado} in ('otorgado', 'retirado')`),
+    check("contact_consent_event_origen_ck", sql`${t.origen} in ('whatsapp', 'otro_canal_escrito', 'llamada', 'presencial', 'formulario')`),
+    check("contact_consent_event_nota_ck", sql`char_length(${t.nota}) <= 240`),
+    check("contact_consent_event_fecha_ck", sql`${t.ocurridoEn} <= ${t.registradoEn}`),
+  ],
 );
 
 /**

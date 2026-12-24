@@ -45,9 +45,13 @@ describe("080 — Pedidos y Contactos comparten el formulario y el detalle de la
   });
 
   it("Contactos solo muestra pedidos con la bandera y la Bandeja sigue ligando su conversación", () => {
-    expect(fuente("src/app/(app)/contacts/page.tsx")).toContain("pedidosEnabled()");
+    expect(fuente("src/app/(app)/contacts/page.tsx")).toContain('pedidosEnabled() && permite(session, "pedidos.ver")');
     const cc = fuente("src/components/contacts/contacts-client.tsx");
-    expect(cc).toMatch(/pedidos && panel/);
+    expect(cc).toContain("pedidos || consentimiento.ver");
+    expect(cc).toMatch(/\{pedidos && \(\s*<Button[\s\S]*?aria-label=\{`Pedidos de /);
+    const ficha = fuente("src/components/contacts/contacto-panel.tsx");
+    expect(ficha).toContain("!pedidos ? detalles : <Pestanas");
+    expect(ficha).toContain("{pedidos && <DireccionesContacto");
     expect(fuente("src/components/inbox/contact-panel.tsx")).toContain("conversationId={conversation.id}");
   });
 });

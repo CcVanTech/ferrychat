@@ -14,20 +14,23 @@ import { Pestanas } from "@/components/ui/pestanas";
 import { CajonDetalle } from "@/components/lista/cajon-detalle";
 import { PedidosDeContacto } from "@/components/orders/pedidos-de-contacto";
 import { DireccionesContacto } from "./direcciones-contacto";
+import { ConsentimientoContacto } from "./consentimiento-contacto";
 
 type PestanaContacto = "detalles" | "pedidos";
 
 /**
- * 080 — Panel lateral de un contacto en Contactos (solo con `PEDIDOS=on`):
- * «Detalles» y «Pedidos». Los pedidos usan las mismas vistas que la Bandeja
+ * Panel lateral de un contacto en Contactos. Con `PEDIDOS=on`, los pedidos
+ * usan las mismas vistas que la Bandeja
  * (`PanelPedidos`) con el contacto ya elegido; el pedido nace sin chat aunque
  * el contacto tenga conversación.
  */
 export function ContactoPanel({
-  contacto, currency, retorno, pestanaInicial = "detalles", onCerrar, onEditar, agenteIa = false,
+  contacto, currency, retorno, pedidos, consentimiento, pestanaInicial = "detalles", onCerrar, onEditar, agenteIa = false,
 }: {
   agenteIa?: boolean;
   contacto: ContactDto;
+  pedidos: boolean;
+  consentimiento: { ver: boolean; editar: boolean };
   /** Moneda de la organización (para formatear el saldo). */
   currency: string;
   retorno: React.RefObject<HTMLElement | null>;
@@ -77,7 +80,8 @@ export function ContactoPanel({
         </div>
       </dl>
       {/* 091 — Direcciones de entrega: crear, editar, eliminar y marcar principal. */}
-      <DireccionesContacto contactId={contacto.id} />
+      {consentimiento.ver && <ConsentimientoContacto contactoId={contacto.id} puedeEditar={consentimiento.editar} />}
+      {pedidos && <DireccionesContacto contactId={contacto.id} />}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={() => onEditar(contacto)}>
           <Pencil className="mr-1.5 h-4 w-4" aria-hidden /> Editar
@@ -96,9 +100,9 @@ export function ContactoPanel({
       titulo={contacto.name}
       onCerrar={onCerrar}
       retorno={retorno}
-      sinDesplazamiento
+      sinDesplazamiento={pedidos}
     >
-      <Pestanas
+      {!pedidos ? detalles : <Pestanas
         className="flex min-h-0 flex-1 flex-col"
         variante="subrayada"
         etiqueta="Secciones del contacto"
@@ -117,7 +121,7 @@ export function ContactoPanel({
             contenido: <PedidosDeContacto contactId={contacto.id} solicitud={solicitud} />,
           },
         ]}
-      />
+      />}
     </CajonDetalle>
   );
 }

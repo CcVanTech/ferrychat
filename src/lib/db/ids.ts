@@ -15,6 +15,7 @@ const prefixes = {
   organization: "org",
   member: "mem",
   contact: "ct",
+  consentimientoContacto: "cons",
   conversation: "cv",
   message: "msg",
   lead: "ld",

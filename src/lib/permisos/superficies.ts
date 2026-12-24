@@ -34,6 +34,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "media/:assetId": { GET: "campos" },
   "contacts": { GET: "contactos.ver", POST: "contactos.editar" },
   "contacts/:id": { GET: "contactos.ver", PATCH: "contactos.editar" },
+  "contacts/:id/consentimiento": { GET: "contactos.ver", POST: "contactos.editar" },
   "contacts/:id/addresses": { GET: "contactos.ver", POST: "contactos.editar" },
   "contacts/:id/addresses/:addressId": { PATCH: "contactos.editar", DELETE: "contactos.editar" },
   "contacts/:id/start-conversation": { POST: responder },

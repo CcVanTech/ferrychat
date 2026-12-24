@@ -67,6 +67,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `[id]/pin` | miembro (personal) | `conversaciones.ver` | — |
 | `[id]` DELETE | configura | `conversaciones.eliminar` | Supervisor 403 |
 | `contacts`, `contacts/[id]`, `addresses/**` | miembro | `contactos.ver` → `.editar` | Bodega 403 |
+| `contacts/[id]/consentimiento` | nuevo (sin acceso por rol legado) | `contactos.ver` → `.editar` | Bodega 403 |
 | `contacts/import` | miembro | `contactos.importar` | Vendedor 403, cero filas |
 | `pipeline/board` · `pipeline/leads/**` | miembro | `ventas.operar` | — |
 | `pipeline/stages/**` | miembro | GET `ventas.operar`; mutación `negocio.configurar` | Vendedor no crea ni borra etapas |
