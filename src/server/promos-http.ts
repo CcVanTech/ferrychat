@@ -81,6 +81,36 @@ export const editarPromoSchema = z.object({
   message: "Indica al menos un campo a cambiar",
 });
 
+const analisisBase = z.object({
+  appliesToAll: z.boolean(),
+  itemIds: z.array(idCorto).max(1000).default([]),
+  familyIds: z.array(idCorto).max(1000).default([]),
+  categoryIds: z.array(idCorto).max(1000).default([]),
+  excludeItemIds: z.array(idCorto).max(1000).default([]),
+  excludeFamilyIds: z.array(idCorto).max(1000).default([]),
+  excludeCategoryIds: z.array(idCorto).max(1000).default([]),
+  minimumEligibleMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
+}).strict();
+
+/** 117 — Entrada estricta del análisis previo de promoción (sin datos de pedido). */
+export const analisisPromoSchema = z.discriminatedUnion("kind", [
+  analisisBase.extend({
+    kind: z.literal("percent"),
+    percentBps: z.number().int("El porcentaje debe ser entero en puntos base").min(1).max(10_000),
+    fixedValueMinor: z.null().optional(),
+    currency: z.null().optional(),
+    fixedScope: z.null().optional(),
+  }),
+  analisisBase.extend({
+    kind: z.literal("fixed"),
+    percentBps: z.null().optional(),
+    fixedValueMinor: z.number().int("El monto fijo debe ser entero en unidades menores").positive().max(Number.MAX_SAFE_INTEGER),
+    currency: z.enum(CURRENCIES),
+    fixedScope: z.enum(["global", "linea"]).nullable().optional(),
+  }),
+]);
+export type AnalisisPromoSchema = z.output<typeof analisisPromoSchema>;
+
 export type PromoEntrada = z.output<typeof crearPromoSchema>;
 export type PromoPatch = z.output<typeof editarPromoSchema>;
 export type { TipoPromo };

@@ -63,11 +63,13 @@ type VistaPipeline = "pipeline" | "promociones";
 export function PipelineClient({
   pedidos = false,
   puedeAdministrarPromos = false,
+  puedeAnalizarCostosPromos = false,
   currencyInicial,
 }: {
   /** 094 — con PEDIDOS se ofrece la pestaña Promociones en Pipeline. */
   pedidos?: boolean;
   puedeAdministrarPromos?: boolean;
+  puedeAnalizarCostosPromos?: boolean;
   currencyInicial?: string;
 } = {}) {
   const [vista, setVista] = useState<VistaPipeline>("pipeline");
@@ -263,7 +265,7 @@ export function PipelineClient({
 
       {vista === "promociones" ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          <Promociones currency={currency} puedeAdministrar={puedeAdministrarPromos} />
+          <Promociones currency={currency} puedeAdministrar={puedeAdministrarPromos} puedeAnalizarCostos={puedeAnalizarCostosPromos} />
         </div>
       ) : (
       <>

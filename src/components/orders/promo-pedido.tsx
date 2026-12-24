@@ -14,7 +14,7 @@ function pesos(currency: string) {
   return (minor: number) => formatMoneyCents(minor, currency) ?? `${(minor / 100).toFixed(2)} ${currency}`;
 }
 
-function ResumenImportes({
+export function ResumenImportes({
   currency, subtotalMinor, discountMinor, taxMinor, totalMinor,
 }: {
   currency: string;
@@ -49,13 +49,15 @@ function etiquetaValor(
  */
 /** 117 — Ganadores por línea, motivo de descartes y aviso de autorización (sin costos). */
 export function DetallePromocionesPreview({
-  preview, nombres, currency, puedeAutorizarCosto, puedeVerCosto,
+  preview, nombres, currency, puedeAutorizarCosto, puedeVerCosto, ocultarAviso = false,
 }: {
   preview: PromoPreviewDto;
   nombres?: ReadonlyMap<string, string>;
   currency: string;
   puedeAutorizarCosto?: boolean;
   puedeVerCosto?: boolean;
+  /** En diálogos de confirmación el aviso de autorización se muestra una sola vez. */
+  ocultarAviso?: boolean;
 }) {
   if (preview.status !== "valida") return null;
   const dinero = (minor: number) => formatMoneyCents(minor, preview.currency || currency) ?? "";
@@ -103,7 +105,7 @@ export function DetallePromocionesPreview({
           </ul>
         </div>
       )}
-      {preview.requiereAutorizacion && (
+      {preview.requiereAutorizacion && !ocultarAviso && (
         <div role="note" className="rounded-lg border border-warning-soft bg-warning-tint px-3 py-2 text-[13px] text-warning-text">
           <p className="font-semibold">
             {revelaCausa

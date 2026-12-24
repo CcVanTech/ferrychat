@@ -8,3 +8,9 @@
 - [x] Costo leído internamente para la señal de autorización; bloqueo de confirmación bajo costo (`promo_requiere_autorizacion`) a falta de flujo auditado de aprobación/UI.
 - [ ] Contrato/UI de autorización por costo (aprobación owner/admin sobre cotización vigente, auditoría y copia histórica) y UI multi-ganador.
 - [ ] Pruebas de integración ampliadas de concurrencia por cupo/cliente y E2E; ejecutar al cierre del flujo completo cuando exista UI.
+
+- [x] Ampliación 24/12/2026 · Tramo 1: análisis de costo previo en el diálogo de promoción (endpoint paginado `/api/promos/analisis`, doble permiso, scoped, Zod, avisos estimados y exclusión/reinclusión individual).
+- [ ] Siguiente tramo: permiso «Autorizar ventas por debajo del costo» (Propietario siempre; Admin/Supervisor solo concesión explícita; Vendedor/Bodega no por defecto; ningún no propietario implícito).
+- [ ] Siguiente tramo: costo junto al precio en Inventario, autorización única con motivo vinculada a precio+costo, invalidación al cambiar y no revivir al revertir, filtro «Se venden a pérdida».
+- [ ] Siguiente tramo: descuento que aumente la pérdida exige nueva autorización; revalidación de todas las confirmaciones (094, 117 y venta normal) en la transacción.
+- [ ] Siguiente tramo: regenerar una sola `0054` aditiva con persistencia propuesta, pruebas de concurrencia y revisión de API v1/bot; no crear `0055` ni tocar esquema antes de coordinación.

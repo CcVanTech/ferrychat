@@ -68,6 +68,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "orders/shipments": { GET: "envios.operar", PATCH: "envios.operar" },
   "orders/labels": { GET: "envios.operar" },
   "promos": { GET: "promociones.aplicar", POST: "promociones.gestionar" },
+  "promos/analisis": { POST: ["promociones.gestionar", "inventario.costos"] },
   "promos/:id": { PATCH: "promociones.gestionar", DELETE: "promociones.gestionar" },
   "inventory": { GET: "inventario.ver", POST: [catalogo, "inventario.precios"] },
   "inventory/:id": { PATCH: "campos", DELETE: catalogo },

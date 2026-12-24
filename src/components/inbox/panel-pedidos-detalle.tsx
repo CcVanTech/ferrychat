@@ -48,7 +48,7 @@ import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton"
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
-import { DetallePromocionesPreview, PromoDelPedido } from "@/components/orders/promo-pedido";
+import { DetallePromocionesPreview, PromoDelPedido, ResumenImportes } from "@/components/orders/promo-pedido";
 import { FiscalDelPedido, ImportesFotografia } from "@/components/orders/fiscal-pedido";
 import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
@@ -1205,7 +1205,12 @@ export function PanelPedidosDetalle({
                 <DetallePromocionesPreview preview={promoPreview}
                   nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))}
                   currency={detalle.order.currency}
-                  puedeAutorizarCosto={puedeAutorizarPreview} puedeVerCosto={puedeVerCostoPreview} />
+                  puedeAutorizarCosto={puedeAutorizarPreview} puedeVerCosto={puedeVerCostoPreview} ocultarAviso />
+              </div>
+              <div className="mt-3">
+                <ResumenImportes currency={promoPreview.currency}
+                  subtotalMinor={promoPreview.subtotalMinor} discountMinor={promoPreview.discountMinor}
+                  taxMinor={promoPreview.taxMinor} totalMinor={promoPreview.totalMinor} />
               </div>
               {!puedeAutorizarPreview ? (
                 <div className="mt-4 flex justify-end">
@@ -1283,7 +1288,7 @@ export function PanelPedidosDetalle({
                 <DetallePromocionesPreview preview={promoPreview}
                   nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))}
                   currency={detalle.order.currency}
-                  puedeAutorizarCosto={puedeAutorizarPreview} puedeVerCosto={puedeVerCostoPreview} />
+                  puedeAutorizarCosto={puedeAutorizarPreview} puedeVerCosto={puedeVerCostoPreview} ocultarAviso />
               </div>
               {error && <p role="alert" className="mt-2 rounded-lg border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
               <div className="mt-4 flex flex-wrap justify-end gap-2">

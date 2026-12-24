@@ -78,7 +78,7 @@ function textoExclusiones(p: PromoDto, familias: readonly FamiliaDto[], categori
  * y automáticas. Quien tenga el permiso efectivo `promociones.gestionar`
  * crea, edita, pausa o elimina en un diálogo modal; el resto consulta.
  */
-export function Promociones({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
+export function Promociones({ currency, puedeAdministrar, puedeAnalizarCostos = false }: { currency: string; puedeAdministrar: boolean; puedeAnalizarCostos?: boolean }) {
   const idBase = useId();
   const zona = useZonaNegocio();
   const hoy = new Date();
@@ -345,13 +345,13 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
             </div>
 
             {/* Móvil: tarjeta compacta por promoción con todos sus datos y acciones. */}
-            <ul className="grid gap-3 lg:hidden" aria-label="Promociones">
+            <ul className="grid auto-rows-fr gap-3 lg:hidden" aria-label="Promociones">
               {visibles.map((p) => {
                 const automatica = (p.origin ?? "codigo") === "automatica";
                 const nombre = nombrePromo(p);
                 const exclusion = textoExclusiones(p, familias, categorias);
                 return (
-                  <li key={p.id} className="min-w-0 rounded-xl border bg-card p-3.5">
+                  <li key={p.id} className="flex h-full w-full min-w-0 flex-col rounded-xl border bg-card p-3.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         {automatica ? (
@@ -419,7 +419,9 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
                       </div>
                     </dl>
                     {puedeAdministrar && (
-                      <div className="mt-3 flex justify-end border-t pt-2.5">{accionesDe(p, nombre)}</div>
+                      <div className="mt-3 flex flex-1 items-end">
+                        <div className="flex w-full justify-end border-t pt-2.5">{accionesDe(p, nombre)}</div>
+                      </div>
                     )}
                   </li>
                 );
@@ -438,6 +440,7 @@ export function Promociones({ currency, puedeAdministrar }: { currency: string; 
           productos={productos}
           filasFamilias={filasFamilias}
           categorias={categorias}
+          puedeAnalizarCostos={puedeAnalizarCostos}
           onCerrar={() => setDialogo(null)}
           onGuardada={async (mensaje) => {
             setDialogo(null);

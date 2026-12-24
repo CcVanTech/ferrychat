@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Tag, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CampoFecha } from "@/components/ui/campo-fecha";
@@ -11,11 +11,12 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { CURRENCY_OPTIONS, parseMoneyToCents } from "@/lib/money";
+import { CURRENCY_OPTIONS, formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import type { FamiliaDto } from "@/lib/familias";
 import {
   parsearPorcentajeABps, textoPorcentajeDeBps, type PromoDto, type TipoPromo,
 } from "@/lib/promos";
+import type { PromoAnalisisConfig, RespuestaAnalisisPromocion } from "@/lib/promos-analisis";
 
 export type ProductoPromo = { id: string; sku: string; name: string; active: boolean; familyId?: string | null };
 export type CategoriaPromo = { id: string; name: string; itemCount: number };
@@ -215,7 +216,7 @@ const ERROR = "text-[11px] leading-snug text-danger-text";
 const CONTEXTO = "h-11 w-full sm:h-9";
 
 export function PromocionDialogo({
-  promo, currency, zona, productos, filasFamilias, categorias, onCerrar, onGuardada,
+  promo, currency, zona, productos, filasFamilias, categorias, puedeAnalizarCostos = false, onCerrar, onGuardada,
 }: {
   promo: PromoDto | null;
   currency: string;
@@ -223,6 +224,7 @@ export function PromocionDialogo({
   productos: ProductoPromo[];
   filasFamilias: Array<{ familia: FamiliaDto; nivel: number }>;
   categorias: CategoriaPromo[];
+  puedeAnalizarCostos?: boolean;
   onCerrar: () => void;
   onGuardada: (aviso: string) => void | Promise<void>;
 }) {
@@ -238,6 +240,9 @@ export function PromocionDialogo({
     (form.exclusionItemIds.length + form.exclusionFamilyIds.length + form.exclusionCategoryIds.length) > 0,
   );
   const [cambiarZona, setCambiarZona] = useState(false);
+  const [analisis, setAnalisis] = useState<RespuestaAnalisisPromocion | null>(null);
+  const [analisisCargando, setAnalisisCargando] = useState(false);
+  const [analisisError, setAnalisisError] = useState("");
 
   const sucio = JSON.stringify(form) !== inicial.current;
   const editando = Boolean(form.id);
@@ -249,6 +254,92 @@ export function PromocionDialogo({
     vigencia: `${idBase}-desde`, alcance: `${idBase}-alcance`, zona: `${idBase}-tz`,
   };
   const focoInicial = form.origin === "codigo" ? `#${ids.codigo}` : `#${idBase}-description`;
+
+  const analisisPayload: PromoAnalisisConfig | null = (() => {
+    if (!puedeAnalizarCostos) return null;
+    if (!form.appliesToAll && form.itemIds.length === 0 && form.familyIds.length === 0 && form.categoryIds.length === 0) return null;
+    let minimo: number | null = null;
+    if (form.minimum.trim()) {
+      minimo = parseMoneyToCents(form.minimum);
+      if (minimo === null || minimo < 0) return null;
+    }
+    if (form.kind === "percent") {
+      const bps = parsearPorcentajeABps(form.percent);
+      if (bps === null) return null;
+      return {
+        kind: "percent", percentBps: bps, appliesToAll: form.appliesToAll,
+        itemIds: form.appliesToAll ? [] : form.itemIds,
+        familyIds: form.appliesToAll ? [] : form.familyIds,
+        categoryIds: form.appliesToAll ? [] : form.categoryIds,
+        excludeItemIds: form.exclusionItemIds,
+        excludeFamilyIds: form.exclusionFamilyIds,
+        excludeCategoryIds: form.exclusionCategoryIds,
+        minimumEligibleMinor: minimo,
+      };
+    }
+    const fijo = parseMoneyToCents(form.fixed);
+    if (fijo === null || fijo <= 0) return null;
+    return {
+      kind: "fixed", fixedValueMinor: fijo, currency: form.currency, fixedScope: form.fixedScope,
+      appliesToAll: form.appliesToAll,
+      itemIds: form.appliesToAll ? [] : form.itemIds,
+      familyIds: form.appliesToAll ? [] : form.familyIds,
+      categoryIds: form.appliesToAll ? [] : form.categoryIds,
+      excludeItemIds: form.exclusionItemIds,
+      excludeFamilyIds: form.exclusionFamilyIds,
+      excludeCategoryIds: form.exclusionCategoryIds,
+      minimumEligibleMinor: minimo,
+    };
+  })();
+  const claveAnalisis = analisisPayload ? JSON.stringify(analisisPayload) : "";
+
+  useEffect(() => {
+    if (!puedeAnalizarCostos) {
+      setAnalisis(null); setAnalisisError(""); setAnalisisCargando(false);
+      return;
+    }
+    if (!claveAnalisis) {
+      setAnalisis(null); setAnalisisError(""); setAnalisisCargando(false);
+      return;
+    }
+    let vigente = true;
+    const controlador = new AbortController();
+    setAnalisisCargando(true);
+    setAnalisisError("");
+    const temporizador = setTimeout(async () => {
+      try {
+        const config = JSON.parse(claveAnalisis) as PromoAnalisisConfig;
+        let siguiente: number | null = 1;
+        let pagina = 1;
+        let primera: RespuestaAnalisisPromocion | null = null;
+        let avisos: RespuestaAnalisisPromocion["avisos"] = [];
+        let excluidos: RespuestaAnalisisPromocion["excluidosIndividuales"] = [];
+        let vueltas = 0;
+        while (siguiente !== null && vueltas < 50) {
+          const r = await fetch(`/api/promos/analisis?pagina=${pagina}&porPagina=200`, {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify(config), signal: controlador.signal,
+          });
+          if (!r.ok) throw new Error(String(r.status));
+          const data = await r.json() as RespuestaAnalisisPromocion;
+          if (!primera) { primera = data; excluidos = data.excluidosIndividuales; }
+          avisos = avisos.concat(data.avisos);
+          siguiente = data.siguiente;
+          if (siguiente !== null) pagina = siguiente;
+          vueltas++;
+        }
+        if (!vigente || !primera) return;
+        setAnalisis({ ...primera, avisos, excluidosIndividuales: excluidos, siguiente: null });
+      } catch (error) {
+        if (!vigente || (error as Error)?.name === "AbortError") return;
+        setAnalisis(null);
+        setAnalisisError("No se pudo analizar el catálogo con los costos actuales. Puedes guardar la promoción igualmente.");
+      } finally {
+        if (vigente) setAnalisisCargando(false);
+      }
+    }, 350);
+    return () => { vigente = false; clearTimeout(temporizador); controlador.abort(); };
+  }, [puedeAnalizarCostos, claveAnalisis]);
 
   function pedirCerrar() {
     if (guardando) return;
@@ -598,6 +689,88 @@ export function PromocionDialogo({
                       />
                     )}
                   </div>
+                  {puedeAnalizarCostos && (
+                    <div className="space-y-2" aria-live="polite">
+                      {analisisCargando && <p role="status" className={AYUDA}>Analizando costos con los datos actuales…</p>}
+                      {analisisError && <p role="alert" className={ERROR}>{analisisError}</p>}
+                      {analisis?.sinEstimacion && <p className={AYUDA}>{analisis.sinEstimacion}</p>}
+                      {analisis && !analisis.sinEstimacion && (() => {
+                        const moneda = form.kind === "fixed" ? form.currency : currency;
+                        const dinero = (minor: number) => formatMoneyCents(minor, moneda) ?? "";
+                        const totalAvisos = analisis.totalPerdida + analisis.totalMargenCero;
+                        return (
+                          <>
+                            {totalAvisos > 0 ? (
+                              <div className="space-y-2 rounded-xl border border-warning-soft bg-warning-tint p-3">
+                                <p className="text-sm font-semibold text-warning-text">Artículos para revisar antes de guardar ({totalAvisos})</p>
+                                <p className="text-[11px] leading-snug text-warning-text">
+                                  Antes de IVA, con los precios y costos actuales. Es una estimación: no garantiza el resultado de todos los pedidos ni de otras promociones que compitan.
+                                </p>
+                                {analisis.supuestos.length > 0 && (
+                                  <ul className="list-disc space-y-1 pl-4 text-[11px] leading-snug text-warning-text">
+                                    {analisis.supuestos.map((s) => <li key={s}>{s}</li>)}
+                                  </ul>
+                                )}
+                                <ul className="max-h-64 space-y-2 overflow-y-auto overscroll-contain pr-1" aria-label="Artículos con posible pérdida o margen cero">
+                                  {analisis.avisos.map((a) => (
+                                    <li key={a.id} className="rounded-lg border border-warning-soft bg-background p-2.5">
+                                      <div className="flex flex-wrap items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <p className="break-words text-[13px] font-medium text-foreground">
+                                            {a.name} <span className="font-mono text-[11px] text-text-3">{a.sku}{!a.active ? " · inactivo" : ""}</span>
+                                          </p>
+                                          <p className="text-[11px] font-semibold text-warning-text">
+                                            {a.severity === "perdida" ? "Quedaría por debajo del costo" : "Quedaría en margen cero"}
+                                            {a.estimated && " · Estimación"}
+                                          </p>
+                                          <p className="mt-0.5 text-[11px] leading-snug text-text-2">
+                                            Precio {dinero(a.priceMinor)} · Costo {dinero(a.costMinor)} · Con la oferta {dinero(a.netBaseMinor)} · Diferencia {dinero(a.differenceMinor)}
+                                          </p>
+                                          {a.priceBelowCostWithoutDiscount && (
+                                            <p className="mt-0.5 text-[11px] leading-snug text-warning-text">
+                                              Su precio normal ya está por debajo del costo: excluirlo de esta oferta no corrige ese precio.
+                                            </p>
+                                          )}
+                                        </div>
+                                        <Button type="button" variant="outline" className="min-h-11 shrink-0 px-3 text-xs sm:min-h-0 sm:h-8"
+                                          onClick={() => alternar("exclusionItemIds", a.id)}>
+                                          Excluir de esta oferta
+                                        </Button>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                                <p className="text-[11px] leading-snug text-warning-text">
+                                  Excluir de esta oferta no arregla un precio normal que ya se vende a pérdida.
+                                </p>
+                              </div>
+                            ) : (
+                              <p className={AYUDA}>Sin artículos por debajo del costo ni en margen cero con esta promoción y los datos actuales.</p>
+                            )}
+                            {analisis.totalSinCosto > 0 && (
+                              <p className={AYUDA}>
+                                {analisis.totalSinCosto} {analisis.totalSinCosto === 1 ? "artículo elegible no tiene costo capturado" : "artículos elegibles no tienen costo capturado"}: no se estiman ni se bloquean.
+                              </p>
+                            )}
+                            {analisis.excluidosIndividuales.length > 0 && (
+                              <div className="space-y-1.5 rounded-lg border bg-subtle p-2.5">
+                                <p className="text-xs font-semibold text-text-2">Excluidos individualmente de esta oferta ({analisis.excluidosIndividuales.length})</p>
+                                <ul className="space-y-1">
+                                  {analisis.excluidosIndividuales.map((e) => (
+                                    <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                      <span className="min-w-0 break-words text-text-2">{e.name} <span className="font-mono text-[11px] text-text-3">{e.sku}</span></span>
+                                      <Button type="button" variant="outline" className="min-h-11 px-3 text-xs sm:min-h-0 sm:h-8"
+                                        onClick={() => alternar("exclusionItemIds", e.id)}>Reincluir</Button>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </fieldset>
               </section>
 
