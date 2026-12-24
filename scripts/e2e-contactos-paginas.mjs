@@ -662,6 +662,103 @@ async function main() {
   await esperarPanelCerrado(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  console.log("\n== Panel: cabecera estable al salir, ficha a dos columnas y salida inmediata ==");
+  await fijarTema(ctx, "light");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+  await page.locator("[data-detalle-id]").first().waitFor({ timeout: 20000 });
+  const listaLt = page.getByRole("radio", { name: "Lista", exact: true });
+  if (await listaLt.count() && await listaLt.isVisible()) {
+    if (await listaLt.getAttribute("aria-checked") !== "true") await listaLt.click();
+    await page.waitForTimeout(200);
+  }
+  await page.getByRole("searchbox").first().fill(`CP-COST-${RUN}`.toLowerCase());
+  await page.locator(`[data-detalle-id="${itemCostoId}"]`).first().waitFor({ timeout: 12000 });
+  await page.locator(`[data-detalle-id="${itemCostoId}"]`).first().click();
+  await page.getByRole("dialog").waitFor();
+  await esperarPanelDerecho(page);
+  const cabeceraAntes = await page.evaluate(() => {
+    const p = document.querySelector("[data-cajon]");
+    return p ? { titulo: p.querySelector("h2")?.textContent?.trim() ?? "", aria: p.getAttribute("aria-label") } : null;
+  });
+  ok("Inventario: la cabecera abierta lleva el nombre del artículo", Boolean(cabeceraAntes) && cabeceraAntes.titulo.includes("Compresor con autorización de precio"), JSON.stringify(cabeceraAntes));
+  await page.keyboard.press("Escape");
+  const cabeceraDurante = await page.evaluate(() => {
+    const p = document.querySelector("[data-cajon]");
+    return p ? { titulo: p.querySelector("h2")?.textContent?.trim() ?? "", aria: p.getAttribute("aria-label") } : null;
+  });
+  ok("Inventario: durante la salida se conservan título, kicker y aria-label",
+    Boolean(cabeceraDurante) && cabeceraDurante.titulo === cabeceraAntes.titulo && cabeceraDurante.aria === cabeceraAntes.aria,
+    JSON.stringify({ cabeceraAntes, cabeceraDurante }));
+  await esperarPanelCerrado(page);
+
+  await Promise.all([
+    page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()),
+    page.goto(`${BASE}/contacts?q=${encodeURIComponent(contactos[0].nombre)}`, { waitUntil: "domcontentloaded" }),
+  ]);
+  await page.locator("main tbody tr").first().waitFor();
+  await page.locator("main tbody tr").first().getByRole("button", { name: contactos[0].nombre, exact: true }).click();
+  await page.getByRole("dialog", { name: contactos[0].nombre }).waitFor();
+  await esperarPanelDerecho(page);
+  const columnasFicha = () => page.evaluate(() => {
+    const dl = document.querySelector(".cajon-panel .contacto-datos");
+    if (!dl) return null;
+    const st = getComputedStyle(dl);
+    const hijos = [...dl.children].map((el) => el.getBoundingClientRect());
+    const xs = [...new Set(hijos.map((r) => Math.round(r.left)))];
+    return { display: st.display, columnas: xs.length, n: hijos.length };
+  });
+  for (const ancho of [760, 480]) {
+    await page.evaluate((w) => document.documentElement.style.setProperty("--cajon-ancho", `${w}px`), ancho);
+    await page.waitForTimeout(280);
+    const ficha = await columnasFicha();
+    ok(`Contactos: la ficha ${ancho === 760 ? "pasa a dos columnas" : "vuelve a una columna"} a ${ancho} px`,
+      Boolean(ficha) && ficha.n >= 2 && (ancho === 760 ? ficha.columnas === 2 && ficha.display === "grid" : ficha.columnas === 1 && ficha.display === "flex"),
+      JSON.stringify(ficha));
+  }
+  await page.keyboard.press("Escape");
+  await esperarPanelCerrado(page);
+  await page.evaluate(() => document.documentElement.style.setProperty("--cajon-ancho", "480px"));
+
+  const cerrarInmediato = async (etiqueta) => {
+    const t0 = Date.now();
+    await page.keyboard.press("Escape");
+    let ausente = false;
+    while (Date.now() - t0 < 130) {
+      if ((await page.locator("[data-cajon]").count()) === 0) { ausente = true; break; }
+      await sleep(10);
+    }
+    ok(`${etiqueta}: el panel se desmonta al instante (no espera 200 ms)`, ausente && Date.now() - t0 < 180, `ms=${Date.now() - t0}`);
+  };
+  // 390 px: sin animación, salida inmediata.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.evaluate(() => localStorage.setItem("ferrychat.contactos.vista", "tarjetas"));
+  await Promise.all([
+    page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()),
+    page.goto(`${BASE}/contacts?q=${encodeURIComponent(contactos[0].nombre)}`, { waitUntil: "domcontentloaded" }),
+  ]);
+  await page.locator("main li.contactos-tarjeta").first().waitFor();
+  await page.locator("main li.contactos-tarjeta").first().getByRole("button", { name: contactos[0].nombre, exact: true }).click();
+  await page.getByRole("dialog", { name: contactos[0].nombre }).waitFor();
+  await cerrarInmediato("a 390 px");
+  await esperarPanelCerrado(page);
+  // Escritorio con movimiento reducido: tampoco anima, salida inmediata.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => localStorage.setItem("ferrychat.contactos.vista", "tabla"));
+  await Promise.all([
+    page.waitForResponse((r) => esDirectorio(r.url()) && r.ok()),
+    page.goto(`${BASE}/contacts?q=${encodeURIComponent(contactos[0].nombre)}`, { waitUntil: "domcontentloaded" }),
+  ]);
+  await page.locator("main tbody tr").first().waitFor();
+  await page.locator("main tbody tr").first().getByRole("button", { name: contactos[0].nombre, exact: true }).click();
+  await page.getByRole("dialog", { name: contactos[0].nombre }).waitFor();
+  await esperarPanelDerecho(page);
+  await cerrarInmediato("con movimiento reducido");
+  await esperarPanelCerrado(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
   console.log("\n== Privacidad y datos desde el panel y desde el menú ⋮ ==");
   await fijarTema(ctx, "light");
   await fijarMenuEscritorio(ctx, BASE, "lateral");

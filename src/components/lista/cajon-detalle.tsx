@@ -94,9 +94,15 @@ export function CajonDetalle({
   const [renderizado, setRenderizado] = useState(abierto);
   const ultimosHijos = useRef<ReactNode>(children);
   const ultimoPie = useRef<ReactNode>(pie);
+  const ultimoTitulo = useRef<ReactNode>(titulo);
+  const ultimoKicker = useRef<string>(kicker);
+  const ultimasAcciones = useRef<ReactNode>(acciones);
   if (abierto) {
     ultimosHijos.current = children;
     ultimoPie.current = pie;
+    ultimoTitulo.current = titulo;
+    ultimoKicker.current = kicker;
+    ultimasAcciones.current = acciones;
   }
 
   useLayoutEffect(() => {
@@ -114,12 +120,20 @@ export function CajonDetalle({
       return;
     }
     if (!renderizado) return;
+    // Sin animación (móvil/tableta o movimiento reducido) la salida es inmediata:
+    // el panel y su velo no se quedan 200 ms tapando los toques.
+    const anima = esEscritorio && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!anima) {
+      setRenderizado(false);
+      onSalidaRef.current?.();
+      return;
+    }
     const t = setTimeout(() => {
       setRenderizado(false);
       onSalidaRef.current?.();
     }, DURACION_ANIMACION_MS);
     return () => clearTimeout(t);
-  }, [abierto, renderizado]);
+  }, [abierto, renderizado, esEscritorio]);
 
   useLayoutEffect(() => {
     if (abierto) ABIERTOS.add(idPropio);
@@ -370,6 +384,9 @@ export function CajonDetalle({
 
   const contenido = abierto ? children : ultimosHijos.current;
   const pieVisible = abierto ? pie : ultimoPie.current;
+  const tituloVisible = abierto ? titulo : ultimoTitulo.current;
+  const kickerVisible = abierto ? kicker : ultimoKicker.current;
+  const accionesVisibles = abierto ? acciones : ultimasAcciones.current;
 
   const panel = (
     <div
@@ -387,7 +404,7 @@ export function CajonDetalle({
         ref={panelRef}
         role="dialog"
         aria-modal={esEscritorio ? undefined : true}
-        aria-label={typeof titulo === "string" ? titulo : kicker}
+        aria-label={typeof tituloVisible === "string" ? tituloVisible : kickerVisible}
         data-cajon
         className={cn(
           "pointer-events-auto relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-background shadow-lg",
@@ -395,17 +412,17 @@ export function CajonDetalle({
           "lg:tarjeta"
         )}
       >
-        <div className="flex h-full w-full min-w-0 flex-col max-lg:w-full lg:ml-auto lg:w-[var(--cajon-ancho)] lg:shrink-0">
+        <div className="cajon-panel flex h-full w-full min-w-0 flex-col max-lg:w-full lg:ml-auto lg:w-[var(--cajon-ancho)] lg:shrink-0">
           {!sinCabecera && (
             <div className="flex flex-none items-start justify-between gap-3 border-b px-[18px] pb-3.5 pt-4">
               <div className="min-w-0">
-                <p className="kicker">{kicker}</p>
+                <p className="kicker">{kickerVisible}</p>
                 <h2 className="mt-0.5 flex flex-wrap items-center gap-2 break-words text-[19px] font-semibold leading-tight text-foreground">
-                  {titulo}
+                  {tituloVisible}
                 </h2>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {acciones}
+                {accionesVisibles}
                 <button
                   ref={cerrarRef}
                   type="button"
