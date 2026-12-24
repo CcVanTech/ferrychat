@@ -3,7 +3,8 @@
 **Feature Branch**: `feat/14-bandeja-cursor` (desde `feat/issue-14-tanda-1`)
 
 **Status**: Fase A implementada (servidor, lógica pura, pruebas y spec). Fase B
-(pantalla) pendiente.
+del **hilo** implementada en esta entrega; la lista de chats y el menú de la
+Fase B quedan pendientes.
 
 **Carril**: ligero. Aditivo: no cambia respuestas ni orden sin parámetros
 nuevos; **sin migración en esta entrega**: el índice de conversación queda
@@ -222,7 +223,45 @@ terminar; el índice se probó en esa base antes de retirar la migración):
     organización.
   - Rutas: 422 con códigos documentados y formas legadas intactas.
 
-## Fase B — pantalla (pendiente; no se toca en la Fase A)
+## Fase B — pantalla
+
+### Hilo de mensajes (implementado en esta entrega)
+
+Solo el hilo; la lista de chats y el menú no se tocan en esta entrega.
+
+- **Lógica pura** en `src/lib/hilo-por-partes.ts`, probada en
+  `tests/unit/hilo-por-partes.test.ts`: `hiloInicial`, `cargarAntes`,
+  `cargarDespues`, `fusionarEnVivo`, `sincronizarConUltimaPagina`,
+  `actualizarMensaje`, `fusionarEstado`/`fusionarMensaje`, ancla de scroll
+  (`scrollTrasAncla`, `scrollTrasPrepend`). Deduplica por `id`, conserva
+  estados monotónicos, no mezcla páginas si el cursor pedido ya no es el del
+  tramo y no abre huecos: si una página de «últimos» no solapa y aún hay
+  historia anterior, reinicia a la última página.
+- **Apertura**: `GET /messages?limit=50` (últimos, al final). Al acercarse
+  arriba pide `antes=<cursorAnterior>`; conserva el ancla del mensaje visible
+  también cuando las imágenes cargan después. Arriba hay aviso pequeño de
+  carga, «Inicio de la conversación» al llegar al principio, botón accesible
+  «Cargar mensajes anteriores» y «Reintentar» si falla.
+- **Tiempo real y reconexión**: los eventos nuevos se fusionan por `id` sin
+  perder los tramos anteriores; los estados no retroceden y los optimistas se
+  reconcilian igual. Al reconectar el hilo pide `since=<último - 1 ms>` y
+  fusiona; si no hay solape y aún hay más, reinicia a la última página.
+- **Saltos**: buscar un mensaje o tocar una cita fuera de lo cargado pide
+  `alrededor=<messageId>` y centra/resalta el objetivo; desde esa ventana se
+  baja con `despues=<cursorSiguiente>` hasta el presente y hay «Ir a lo
+  último». Mientras se ve una ventana antigua, un mensaje nuevo muestra
+  «Hay mensajes nuevos» sin mover la vista ni mezclarlo con un hueco.
+- **Notas y eventos**: `intercalarNotas(..., { hayAnteriores: true })` omite lo
+  anterior al primer mensaje cargado hasta que se llega al inicio; entonces se
+  intercala por fecha antes del primer mensaje.
+- **Cambio de chat**: cada carga abre una ventana y una respuesta de una
+  ventana/chat anteriores se descarta. Se conservan borradores, leídos,
+  reenviar, responder, reacciones y la URL.
+- **E2E**: `scripts/e2e-hilo-por-partes.mjs` y `tests/e2e/us-hilo-por-partes.md`
+  (chat de 180 mensajes con empates de instante, imágenes, nota y evento
+  anteriores, cita al mensaje 10, capturas a 1440 y 390).
+
+### Resto de consumidores (pendiente)
 
 Cada consumidor de la lista completa y cómo se adapta:
 

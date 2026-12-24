@@ -32,17 +32,31 @@ export function puedeBorrarNota(
  */
 export function intercalarNotas<N extends { createdAt: string }>(
   mensajes: readonly { createdAt: string }[],
-  notas: readonly N[]
-): { antes: N[][]; alFinal: N[] } {
+  notas: readonly N[],
+  /** 113 — Con más historia arriba, lo anterior al primer mensaje cargado no
+   * se amontona en la cabecera: se omite hasta que se cargue esa parte. */
+  opciones?: { hayAnteriores?: boolean }
+): { antes: N[][]; alFinal: N[]; omitidas: N[] } {
   const ordenadas = [...notas].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const antes: N[][] = mensajes.map(() => []);
   const alFinal: N[] = [];
+  const omitidas: N[] = [];
+  const primero = mensajes[0];
+  const tiempoPrimero = primero ? Date.parse(primero.createdAt) : null;
   let j = 0;
   for (const nota of ordenadas) {
     const t = Date.parse(nota.createdAt);
+    if (
+      opciones?.hayAnteriores &&
+      tiempoPrimero !== null &&
+      t < tiempoPrimero
+    ) {
+      omitidas.push(nota);
+      continue;
+    }
     while (j < mensajes.length && Date.parse(mensajes[j]!.createdAt) <= t) j++;
     if (j < mensajes.length) antes[j]!.push(nota);
     else alFinal.push(nota);
   }
-  return { antes, alFinal };
+  return { antes, alFinal, omitidas };
 }
