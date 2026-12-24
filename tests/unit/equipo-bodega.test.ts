@@ -63,8 +63,8 @@ describe("#14 — Envíos: folio visible en tarjetas, también para Bodega", () 
     expect(tarjeta).toContain("folioPedido(e.id)");
     expect(tarjeta).toContain("<span className=\"sr-only\">Folio </span>{folio}");
     expect(tarjeta).not.toContain("<span className=\"sr-only\">, {folio}</span>");
-    expect(tarjeta).toContain("shrink-0 font-mono text-xs font-semibold");
-    expect(tarjeta).toContain("min-w-0 flex-1 truncate text-[15px] font-bold");
+    expect(tarjeta).toContain("shrink-0 whitespace-nowrap font-mono text-xs font-semibold");
+    expect(tarjeta).toContain("min-w-0 flex-1 break-words text-[15px] font-bold");
     expect(tarjeta).toContain("soloLogistica: boolean");
   });
 

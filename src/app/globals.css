@@ -638,14 +638,18 @@
 /* 092 — Rejilla de tarjetas de Envíos (ver abajo) y su tabla. */
 .envios-lista { container: envios-lista / inline-size; }
 /*
- * Tarjetas de Envíos: TODAS miden lo mismo (también la última fila incompleta) porque cada día usa la misma
- * plantilla de columnas: tantas columnas de 320 px como quepan, repartiendo el sobrante (`1fr`).
+ * Tarjetas de Envíos: columnas fijas de 310 px (hasta 4 en el contenido de escritorio) que no se estiran
+ * cuando hay 1–3; la altura la marca el contenido. En móvil, una sola columna a lo ancho disponible.
  */
 .envios-grupo {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  align-items: stretch;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 310px));
+  align-items: start;
+  justify-content: start;
+  gap: 12px;
+}
+@container envios-lista (max-width: 631px) {
+  .envios-grupo { grid-template-columns: minmax(0, 1fr); }
 }
 /*
  * Envíos (tanda 1): UNA sola medida decide la forma de la pestaña, el ÁREA DE CONTENIDO de `.envios-raiz`
