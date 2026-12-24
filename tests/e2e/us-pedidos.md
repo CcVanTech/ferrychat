@@ -267,7 +267,7 @@ catálogo del cajón. Spec: [087](../../specs/087-entrega-y-direcciones/spec.md)
 8. **Barra y fila de Pedidos (tanda 1, maqueta aprobada)**: la forma de la barra
    depende del ANCHO DEL CONTENIDO (container query `barra-pedidos`, no de la
    ventana): con 1100 px o más, buscador y filtros en una fila; por debajo, buscador
-   a todo el ancho y «Filtros (n)» a su derecha a 12 px, que abre el panel con
+   a todo el ancho y «Filtros», su derecha a 12 px, que abre el panel con
    Estado, Entrega y Fecha (Escape cierra y devuelve el foco). «Con saldo» es un
    botón-chip (`aria-pressed`) y «Limpiar filtros» solo aparece con filtros activos. La
    fila R2-b mide 72 px: línea 1 hora · folio (mono) · nombre (trunca con «…»);

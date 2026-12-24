@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { filtrosActivos } from "@/components/orders/barra-pedidos";
+import { etiquetaDeFiltros } from "@/components/lista/boton-filtros";
+import { formaDeConteo } from "@/components/ui/insignia-conteo";
 import { vistaPorDefecto, vistaPermitida } from "@/lib/pedidos-vista";
 import { ETIQUETA_DE_ENVIO } from "@/lib/envios";
 import { ETIQUETA_COBRO } from "@/lib/cobro";
@@ -183,7 +185,7 @@ describe("Envíos: tarjeta B3 con «⋯» (C2) y su menú", () => {
   });
 
   it("solo usa colores de token (sin hex ni text-white)", () => {
-    for (const ruta of ["src/components/orders/envios-tab.tsx", "src/components/orders/envio-partes.tsx", "src/components/orders/chip-con-icono.tsx", "src/components/orders/barra-pedidos.tsx", "src/components/lista/conmutador-vista.tsx"]) {
+    for (const ruta of ["src/components/orders/envios-tab.tsx", "src/components/orders/envio-partes.tsx", "src/components/orders/chip-con-icono.tsx", "src/components/orders/barra-pedidos.tsx", "src/components/lista/conmutador-vista.tsx", "src/components/lista/boton-filtros.tsx", "src/components/ui/insignia-conteo.tsx"]) {
       const f = fuente(ruta);
       expect(f, ruta).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
       expect(f, ruta).not.toContain("text-white");
@@ -198,7 +200,25 @@ describe("Pedidos: barra por ancho del contenido", () => {
   it("usa container query de 1100 px sobre el contenedor, no media query de la ventana", () => {
     expect(css).toContain("@container barra-pedidos (min-width: 1100px)");
     expect(css).toContain(".barra-pedidos { container: barra-pedidos / inline-size; }");
-    expect(barra).toContain("Filtros ({nFiltros})");
+    expect(barra).toContain("<BotonFiltros");
+    expect(barra).toContain("activos={nFiltros}");
+    expect(barra).not.toContain("Filtros ({nFiltros})");
+  });
+
+  it("el botón «Filtros» compartido con Inventario: píldora, insignia solo con filtros y nombre accesible", () => {
+    const boton = fuente("src/components/lista/boton-filtros.tsx");
+    expect(boton).toContain("h-[38px]");
+    expect(boton).toContain("before:-inset-y-[4px]"); // área táctil de 44 px (38 - 2 de borde + 8)
+    expect(boton).toContain("rounded-full");
+    expect(boton).toContain("bg-primary text-primary-foreground");
+    expect(boton).toContain("{n > 0 && <InsigniaConteo cantidad={n} tamano=\"sm\" />}");
+    expect(boton).not.toContain("(0)");
+    expect(etiquetaDeFiltros(0)).toBe("Filtros");
+    expect(etiquetaDeFiltros(2)).toBe("Filtros, 2 activos");
+    expect(formaDeConteo(9)).toBe("circulo");
+    expect(formaDeConteo(10)).toBe("capsula");
+    expect(fuente("src/components/inventory/inventory-client.tsx")).toContain("<BotonFiltros activos={nFiltros}");
+    expect(fuente("src/components/orders/envios-tab.tsx")).toContain("<InsigniaConteo cantidad={n} />");
   });
 
   it("«Con saldo» es un botón-chip (aria-pressed) y «Limpiar» solo aparece con filtros", () => {
@@ -207,7 +227,7 @@ describe("Pedidos: barra por ancho del contenido", () => {
     expect(barra).toContain(">\n      Limpiar filtros\n");
   });
 
-  it("«Filtros (n)» cuenta estado, entrega y fecha distintos del defecto", () => {
+  it("«Filtros» cuenta estado, entrega y fecha distintos del defecto", () => {
     const base = { filtro: "todos", filtroEntrega: "todas", fecha: { tipo: "todas" as const }, valorTodos: "todos", entregaTodos: "todas" };
     expect(filtrosActivos(base)).toBe(0);
     expect(filtrosActivos({ ...base, filtro: "confirmado" })).toBe(1);

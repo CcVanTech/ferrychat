@@ -19,6 +19,7 @@ const operar = [pedidos, "pedidos.operar"] as const;
 export const SESION: Readonly<Record<string, Metodos>> = {
   "conversations": { GET: hilos },
   "conversations/search-messages": { GET: hilos },
+  "conversations/resumen": { GET: hilos },
   "conversations/:id": { PATCH: [hilos, responder], DELETE: "conversaciones.eliminar" },
   "conversations/:id/eventos": { GET: hilos },
   "conversations/:id/messages": { GET: hilos, POST: responder },
@@ -49,6 +50,9 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "calendar/settings": { GET: negocio, PUT: negocio },
   "orders": { GET: pedidos, POST: operar },
   "orders/:id": { GET: pedidos, PATCH: operar },
+  "orders/:id/collection-responsible": { PATCH: [pedidos, "abonos.registrar"] },
+  // Además el servicio solo devuelve los pedidos de los que se es responsable.
+  "orders/collection-alerts": { GET: [pedidos, "abonos.registrar"] },
   "orders/:id/confirm": { POST: operar },
   "orders/:id/status": { PATCH: operar },
   "orders/:id/payment-follow-up": { PATCH: operar },
@@ -69,6 +73,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "inventory/:id/image": { PUT: catalogo, DELETE: catalogo },
   "inventory/:id/adjust": { POST: existencias },
   "inventory/:id/restock": { POST: existencias },
+  "inventory/:id/impuestos": { GET: "inventario.precios", PUT: "inventario.precios" },
   "inventory/categories": { GET: "inventario.ver", POST: catalogo },
   "inventory/categories/:categoryId": { PATCH: catalogo, DELETE: catalogo },
   "inventory/categories/order": { PUT: catalogo },
@@ -117,6 +122,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "settings/tiktok": { GET: canal, PUT: canal },
   "settings/company": { GET: negocio, PUT: negocio },
   "settings/payments": { GET: negocio, PUT: negocio },
+  "settings/payments/collection-mode": { GET: negocio, PUT: negocio },
   "settings/printing": { GET: negocio, PUT: negocio },
   "settings/capi": { GET: integra, PUT: integra, DELETE: integra },
   "settings/capi/events": { GET: integra },

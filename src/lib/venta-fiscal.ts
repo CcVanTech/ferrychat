@@ -11,7 +11,7 @@
  *   no es `exento` ni `0`. Tampoco hay moneda, zona, fecha ni tarifa por
  *   defecto.
  * - Módulo puro: sin React, BD, red, variables de entorno ni configuración.
- *   No escribe pedidos ni está conectado a producción.
+ *   Los consumidores pueden estimar o cotejar; el adaptador no escribe pedidos.
  */
 
 import {

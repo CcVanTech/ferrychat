@@ -11,6 +11,7 @@ import { ChipConIcono, ICONO_COBRO, ICONO_ESTADO, TONO_COBRO } from "./chip-con-
 import { Package } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { EsqueletoLista, EsqueletoTabla } from "@/components/lista/esqueletos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { fechaYHoraDePedido, horaDePedido } from "@/lib/pedidos-fechas";
@@ -189,6 +190,9 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [repitiendo, setRepitiendo] = useState(false);
+  /** 111 — Pendientes internos de crédito para la persona de la sesión (solo folios, sin importes). */
+  const [avisosCredito, setAvisosCredito] = useState<Array<{ tipo: "cobro_por_revisar"; pedidoId: string }>>([]);
+  const [versionAvisos, setVersionAvisos] = useState(0);
   const { id: selectedId, abrir: abrirHash, cerrar, retorno } = useDetalleHash("pedido");
   const { orden, alternar: alternarOrden } = useOrdenUrl(COLUMNAS_ORDENABLES);
   /** Pestaña en la que entra el cajón: la dirección de Envíos abre directo en Entrega. */
@@ -225,7 +229,7 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
     return params.toString();
   }, [conSaldo, texto, filtro, filtroEntrega, rangoFecha, orden]);
   const {
-    datos: paginaPedidos, cargando, error: errorCarga, irA, recargar, reiniciar,
+    datos: paginaPedidos, cargando, error: errorCarga, obsoleto, irA, recargar, reiniciar,
   } = useListaPaginada<Order>({
     url: "/api/orders",
     consulta,
@@ -240,6 +244,17 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
   useEffect(() => {
     if (errorCarga) setFeedback("No se pudieron cargar los pedidos.");
   }, [errorCarga]);
+  useEffect(() => {
+    let vivo = true;
+    void fetch("/api/orders/collection-alerts", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { alerts?: Array<{ tipo: "cobro_por_revisar"; pedidoId: string }> } | null) => {
+        if (!vivo || !data || !Array.isArray(data.alerts)) return;
+        setAvisosCredito(data.alerts.filter((a) => a.tipo === "cobro_por_revisar" && typeof a.pedidoId === "string"));
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [versionAvisos]);
   useEffect(() => {
     if (puedeVerEnvios && new URLSearchParams(window.location.search).get("vista") === "envios") setVista("envios");
   }, [puedeVerEnvios]);
@@ -262,6 +277,7 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
   const alCambiar = useCallback(() => {
     cacheCatalogoPedidos.invalidar();
     setVersionEnvios((v) => v + 1);
+    setVersionAvisos((v) => v + 1);
     recargar();
   }, [recargar]);
 
@@ -367,6 +383,24 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
         pestanas={[
           { id: "pedidos", etiqueta: "Pedidos", clasePanel: "flex min-h-0 flex-1 flex-col p-4 sm:p-6 [&[hidden]]:hidden", contenido: (
         <>
+        {avisosCredito.length > 0 && (
+          <section aria-label="Cobro por revisar" className="mb-3 rounded-xl border border-warning-soft bg-warning-tint px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip tono="warning">{ETIQUETA_COBRO_POR_REVISAR}</Chip>
+              <span className="text-sm text-warning-text">Pedidos a crédito con saldo y seguimiento vencido a tu cargo:</span>
+              {avisosCredito.map((aviso) => (
+                <button
+                  key={aviso.pedidoId}
+                  type="button"
+                  onClick={() => abrir(aviso.pedidoId)}
+                  className="inline-flex min-h-11 items-center rounded-md px-2 font-mono text-xs font-semibold text-brand-text underline underline-offset-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {folioPedido(aviso.pedidoId)}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         <VistaConmutable
           pantalla="pedidos"
           titulo="Pedidos"
@@ -378,6 +412,12 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
           seleccionadoId={selectedId}
           onAbrir={abrir}
           vacio={vacio}
+          cargando={cargando && paginaPedidos === null}
+          obsoleto={obsoleto}
+          esqueletos={{
+            lista: <EsqueletoLista texto="Cargando pedidos…" filas={6} alto="h-[72px]" />,
+            tabla: <EsqueletoTabla texto="Cargando pedidos…" filas={8} columnas={6} />,
+          }}
           sustantivo={{ singular: "pedido", plural: "pedidos" }}
           reinicio={`${texto}|${filtro}|${filtroEntrega}|${fecha.tipo}|${fecha.desde ?? ""}|${fecha.hasta ?? ""}|${conSaldo}|${orden?.id ?? ""}|${orden?.dir ?? ""}`}
           servidor={{

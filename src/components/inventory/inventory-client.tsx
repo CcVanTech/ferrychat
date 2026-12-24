@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, SlidersHorizontal, Upload } from "lucide-react";
+import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip, type TonoChip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -24,6 +24,8 @@ import { ConfirmarDescartarDialog } from "@/components/inventory/confirmar-desca
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
 import { BarraInventario } from "@/components/inventory/barra-inventario";
+import { BotonFiltros } from "@/components/lista/boton-filtros";
+import { EsqueletoLista, EsqueletoTabla, EsqueletoTarjetas } from "@/components/lista/esqueletos";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
@@ -113,8 +115,9 @@ const CONTEOS_VACIOS: ConteosInventario = {
 
 type Pestana = "articulos" | "movimientos" | "organizacion" | "categorias";
 
-export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true, puedeAjustar = true, puedeExportar = true }: {
+export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true, puedeAjustar = true, puedeExportar = true, veImpuestos = true, puedeImpuestos }: {
   currency: string; puedeAdministrar: boolean; puedeEditar?: boolean; puedeAjustar?: boolean; puedeExportar?: boolean;
+  veImpuestos?: boolean; puedeImpuestos?: boolean;
 }) {
   const zona = useZonaNegocio();
   // 081 — las categorías se cargan una vez por pantalla y las comparten pestaña, selectores y filtro.
@@ -204,7 +207,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
     filtros, rangoActualizado, orden: ordenEfectivo.id, dir: ordenEfectivo.dir,
   }), [filtros, rangoActualizado, ordenEfectivo.id, ordenEfectivo.dir]);
   const {
-    datos: pagina, cargando, error: errorCarga, irA, recargar, reiniciar,
+    datos: pagina, cargando, error: errorCarga, obsoleto, irA, recargar, reiniciar,
   } = useListaPaginadaInventario<Articulo>({
     url: "/api/inventory",
     consulta,
@@ -648,6 +651,13 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
             );
           }}
           vacio={vacio}
+          cargando={cargando && pagina === null}
+          obsoleto={obsoleto}
+          esqueletos={{
+            lista: <EsqueletoLista texto="Cargando inventario…" filas={6} alto="h-[88px]" />,
+            tabla: <EsqueletoTabla texto="Cargando inventario…" filas={8} columnas={6} />,
+            tarjetas: <EsqueletoTarjetas texto="Cargando inventario…" tarjetas={6} alto="h-[150px]" />,
+          }}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
           reinicio={`${JSON.stringify(filtros)}|${ordenEfectivo.id}|${ordenEfectivo.dir}|${limiteInventario}`}
           servidor={{
@@ -682,10 +692,8 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
               )}
               filtros={(
                 <>
-                  <button type="button" onClick={() => setHojaAbierta(true)} aria-haspopup="dialog" className="inv-filtros-hoja inv-pildora">
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden />
-                    {nFiltros > 0 ? `Filtros · ${nFiltros}` : "Filtros"}
-                  </button>
+                  <BotonFiltros activos={nFiltros} abierto={hojaAbierta} onClick={() => setHojaAbierta(true)} aria-haspopup="dialog"
+                    className="inv-filtros-hoja text-[13px]" />
                   <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros" className="inv-alternar inv-pildora">
                     {panelVisible ? <PanelLeftClose className="h-4 w-4" aria-hidden /> : <PanelLeftOpen className="h-4 w-4" aria-hidden />}
                     {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}
@@ -832,6 +840,8 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
             categorias={categoriasSelector}
             familias={familiasSelector}
             currency={currency}
+            puedeAdministrar={puedeImpuestos ?? puedeAdministrar}
+            veImpuestos={veImpuestos}
             insignias={<>{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <Chip tono="neutral">Inactivo</Chip>}</>}
             intencion={intencion?.id === seleccionado.id ? intencion.tipo : null}
             onIntencionAtendida={intencionAtendida}

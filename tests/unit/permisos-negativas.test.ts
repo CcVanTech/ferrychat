@@ -183,6 +183,9 @@ describe("098 — negativas que no dependen de la tabla", () => {
     ["agent/profile", "PUT"],
     ["contacts/import", "POST"],
     ["orders/:id/refunds", "POST"],
+    ["inventory/:id/impuestos", "GET"],
+    ["inventory/:id/impuestos", "PUT"],
+    ["settings/payments/collection-mode", "PUT"],
   ];
 
   it("Vendedor: ni precios, IVA, existencias, exportaciones, resultados ni configuración", async () => {
@@ -192,6 +195,16 @@ describe("098 — negativas que no dependen de la tabla", () => {
       expect((await llamar(patron, metodo, body)).status, `${metodo} ${patron}`).toBe(403);
     }
   }, 30_000);
+
+  it("Bodega: ni saldos, ni impuestos, ni avisos o responsable de cobro", async () => {
+    entrarComo("bodega");
+    for (const [patron, metodo] of [
+      ["orders/collection-alerts", "GET"], ["orders/:id/collection-responsible", "PATCH"],
+      ["inventory/:id/impuestos", "GET"], ["orders/:id", "GET"], ["conversations/resumen", "GET"],
+    ] as const) {
+      expect((await llamar(patron, metodo)).status, `${metodo} ${patron}`).toBe(403);
+    }
+  });
 
   it("un admin rebajado a otro perfil no conserva devoluciones por su rol base", async () => {
     entrarComo("vendedor");

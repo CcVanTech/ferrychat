@@ -11,13 +11,16 @@ import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { AnuncioDeSeleccion, BarraDeLote, CasillaMaestra, alEscape } from "@/components/lista/barra-de-lote";
 import { CampoFecha } from "@/components/ui/campo-fecha";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InsigniaConteo } from "@/components/ui/insignia-conteo";
+import { useDiferido } from "@/components/ui/skeleton";
+import { EsqueletoEnvios, EsqueletoTablaEnvios } from "@/components/lista/esqueletos";
 import { ConmutadorVista, type OpcionDeVista } from "@/components/lista/conmutador-vista";
 import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { cn } from "@/lib/utils";
 import { estadoMaestra, alPulsarMaestra, type EstadoMaestra } from "@/lib/seleccion-listado";
 import { formatMoneyCents } from "@/lib/money";
 import {
-  agruparPorDia, almacenDeSesion, badgeDeImpresion, consumirSeleccionEnvios, diaDeDespacho,
+  agruparPorDia, almacenDeSesion, consumirSeleccionEnvios, diaDeDespacho,
   etiquetaDeImpresion, fechaCortaDeDespacho, guardarSeleccionEnvios, tituloDeDia, type EstadoDeEnvio,
 } from "@/lib/envios";
 import {
@@ -89,7 +92,7 @@ export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
   }, [conSaldo, soloLogistica, texto]);
   const limite = vista === "tabla" ? ENVIOS_TABLA_POR_PAGINA : ENVIOS_TARJETAS_POR_PAGINA;
   const {
-    datos: paginaEnvios, cargando, error: errorCarga, irA, recargar,
+    datos: paginaEnvios, cargando, error: errorCarga, obsoleto, irA, recargar,
   } = useListaPaginada<Envio>({
     url: "/api/orders/shipments",
     consulta,
@@ -125,7 +128,6 @@ export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
   const ahora = new Date();
   const ids = visibles.map((e) => e.id);
   const n = seleccion.size;
-  const badge = badgeDeImpresion(n);
   const hayFiltros = Boolean(texto) || conSaldo;
 
   // Al quedarse sin selección, «Más acciones» se cierra y la barra de lote cede su sitio a la de herramientas. Si el foco
@@ -198,7 +200,17 @@ export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
   const marcarEnCamino = (id: string, estado: EstadoDeEnvio) => void cambiar([id], { shipmentState: estado },
     estado === "en_camino" ? "Pedido marcado En camino." : "Pedido vuelto a Por enviar.");
 
-  if (!cargado && !error && !errorCarga) return <p role="status" className="p-4 text-sm text-text-3">Cargando envíos…</p>;
+  // El esqueleto espera ~150 ms para no destellar cuando la respuesta ya viene en camino.
+  const esqueletoVisible = useDiferido(!cargado && !error && !errorCarga);
+  if (!cargado && !error && !errorCarga) {
+    return (
+      <div className="envios-raiz flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 pt-4 sm:px-6 sm:pt-6">
+        {esqueletoVisible && (vista === "tabla"
+          ? <EsqueletoTablaEnvios texto="Cargando envíos…" />
+          : <EsqueletoEnvios texto="Cargando envíos…" />)}
+      </div>
+    );
+  }
 
   // La raíz es la ÚNICA medida de la pestaña (`.envios-raiz`, container query): conmutador, tabla y tarjetas se deciden con ella.
   return (
@@ -234,12 +246,8 @@ export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
                   className="h-11 gap-2 rounded-full px-3 text-[14.7px] font-bold">
                   <Printer className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
                   <span className="bll-texto">Imprimir</span>
-                  <span aria-hidden className="grid justify-items-start">
-                    <span data-forma={badge.forma} aria-hidden
-                      className={cn("grid h-[26px] place-items-center rounded-full bg-background text-[13px] font-extrabold leading-none tabular-nums text-brand-ink",
-                        badge.forma === "capsula" ? "min-w-[26px] px-[7px]" : "w-[26px]")}>
-                      {badge.texto}
-                    </span>
+                  <span className="grid justify-items-center">
+                    <InsigniaConteo cantidad={n} />
                   </span>
                 </Button>
                 <Button type="button" size="sm" variant="outline" aria-label="Más acciones"
@@ -291,7 +299,9 @@ export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
         )}
       </div>
       {/* `gap` (no `space-y`): el hueco solo cuenta lo que se ve; una vista oculta por el ancho no deja margen fantasma. */}
-      <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} className="envios-lista flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6">
+      <div ref={lista} onKeyDown={(ev) => alEscape(ev, n, cancelarSeleccion)} aria-busy={obsoleto || undefined} inert={obsoleto || undefined}
+        className={cn("envios-lista flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scroll-py-2 px-4 pb-4 pt-2 sm:px-6 sm:pb-6",
+          obsoleto && "opacity-60 transition-opacity")}>
         {aviso && <p role="status" className="text-sm text-success-text">{aviso}</p>}
         {(error || errorCarga) && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text">
           {error || "No se pudieron cargar los envíos."}

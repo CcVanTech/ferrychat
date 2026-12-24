@@ -16,7 +16,7 @@ export function vePrecios(actor: Autorizacion): boolean {
   return permite(actor, "pedidos.ver") || permite(actor, "inventario.precios");
 }
 
-export function inventarioSinPrecios(item: typeof schema.inventoryItem.$inferSelect) {
+export function inventarioSinPrecios(item: Omit<typeof schema.inventoryItem.$inferSelect, "periodosFiscales">) {
   return {
     id: item.id, sku: item.sku, name: item.name, unit: item.unit, stock: item.stock,
     minimumStock: item.minimumStock, active: item.active, categoryId: item.categoryId,

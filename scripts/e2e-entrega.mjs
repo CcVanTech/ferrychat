@@ -403,9 +403,14 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
   const tipoDe = (o) => (o.deliveryType === "domicilio" ? "domicilio" : "retiro");
   const cuenta = (estado, entrega) => nuestros.filter((o) =>
     (estado === "todos" || o.status === estado) && (entrega === "todos" || tipoDe(o) === entrega)).length;
-  const esperarCuenta = (visibles, total) => page.getByRole("status")
-    .filter({ hasText: new RegExp(`^\\s*${visibles} de ${total}\\s*$`) })
-    .waitFor({ timeout: 10000 });
+  // 112 — Al cambiar filtro las filas anteriores siguen atenuadas con `aria-busy`
+  // hasta que llega la respuesta: esperar a que se retire antes de medir.
+  const esperarCuenta = async (visibles, total) => {
+    await page.getByRole("status")
+      .filter({ hasText: new RegExp(`^\\s*${visibles} de ${total}\\s*$`) })
+      .waitFor({ timeout: 10000 });
+    await page.locator('[aria-busy="true"]').waitFor({ state: "detached", timeout: 10000 });
+  };
 
   await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
@@ -526,7 +531,7 @@ async function probarEntregaYFiltro(page, { contactId, entregadoId, nuevos }) {
     await sinDesbordeHorizontal(page, `lista ${w}px`);
   }
   // En un contenido estrecho los filtros viven tras «Filtros (n)»: se abre y se mide el selector visible del panel.
-  const abrirFiltros = page.getByRole("button", { name: /^Filtros \(\d+\)$/ });
+  const abrirFiltros = page.getByRole("button", { name: /^Filtros(, \d+ activos)?$/ });
   await abrirFiltros.click();
   const selVisible = page.getByRole("dialog", { name: "Filtros" }).getByLabel("Filtrar por entrega");
   const altoSelector = (await selVisible.boundingBox())?.height ?? 0;

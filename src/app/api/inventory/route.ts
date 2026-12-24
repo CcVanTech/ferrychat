@@ -73,7 +73,7 @@ function filasAItems(
   promos: Map<string, string[]>,
   conPrecios: boolean,
 ) {
-  return filas.map(({ item: fila, categoria }) => ({
+  return filas.map(({ item: { periodosFiscales: _, ...fila }, categoria }) => ({
     ...(conPrecios ? fila : inventarioSinPrecios(fila)),
     category: categoria,
     imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),

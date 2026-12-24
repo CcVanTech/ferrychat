@@ -6,6 +6,8 @@ import {
   type Branding,
 } from "@/lib/branding";
 
+type Lector = ReturnType<typeof getDb> | Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
 /** Marca guardada en organization.metadata (JSON de Better Auth). */
 
 function parseMetadata(metadata: string | null): Record<string, unknown> {
@@ -28,9 +30,9 @@ function parseMetadata(metadata: string | null): Record<string, unknown> {
  * también tiene pestaña), donde no hay sesión de la que sacarlo.
  */
 export async function getBrandingContext(
-  organizationId?: string | null
+  organizationId?: string | null,
+  db: Lector = getDb(),
 ): Promise<{ organizationId: string | null; branding: Branding }> {
-  const db = getDb();
   const rows = organizationId
     ? await db
         .select({ id: schema.organization.id, metadata: schema.organization.metadata })
@@ -53,9 +55,10 @@ export async function getBrandingContext(
 }
 
 export async function getBranding(
-  organizationId?: string | null
+  organizationId?: string | null,
+  db?: Lector,
 ): Promise<Branding> {
-  return (await getBrandingContext(organizationId)).branding;
+  return (await getBrandingContext(organizationId, db)).branding;
 }
 
 export async function saveBranding(

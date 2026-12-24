@@ -11,6 +11,7 @@ import { permite } from "@/server/permisos/politica";
 export const dynamic = "force-dynamic";
 
 const TOPE_DE_ETIQUETAS = 200;
+const SIN_CACHE = { "Cache-Control": "private, no-store" };
 const consultaSchema = z.strictObject({
   ids: z.string().min(1).max(20_000).transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean))
     .pipe(z.array(z.string().min(1).max(100)).min(1).max(TOPE_DE_ETIQUETAS)),
@@ -26,7 +27,7 @@ export const GET = withAuth(async (session, request: Request) => {
   const parsed = consultaSchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parsed.success) return apiError(422, "invalid_query", `Indica de 1 a ${TOPE_DE_ETIQUETAS} pedidos en «ids».`);
   const ids = parsed.data.ids;
-  if (permite(session, "pedidos.ver")) return Response.json(await datosParaEtiquetas(session.organizationId, ids));
+  if (permite(session, "pedidos.ver")) return Response.json(await datosParaEtiquetas(session.organizationId, ids), { headers: SIN_CACHE });
   const p = schema.customerOrder;
   const elegibles = new Set((await getDb().select({ id: p.id }).from(p).where(scoped(
     p.organizationId, session.organizationId, inArray(p.id, ids),
@@ -40,5 +41,5 @@ export const GET = withAuth(async (session, request: Request) => {
     invisibles.add(e.orderId);
     return false;
   });
-  return Response.json({ ...datos, etiquetas, noEncontrados: [...invisibles] });
+  return Response.json({ ...datos, etiquetas, noEncontrados: [...invisibles] }, { headers: SIN_CACHE });
 });

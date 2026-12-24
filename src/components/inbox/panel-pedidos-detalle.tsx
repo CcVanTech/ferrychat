@@ -43,10 +43,13 @@ import {
 } from "@/lib/pedidos-entrega";
 import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
 import { useDireccionesContacto } from "./use-direcciones-contacto";
+import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
 import { PromoDelPedido } from "@/components/orders/promo-pedido";
+import { FiscalDelPedido, ImportesFotografia } from "@/components/orders/fiscal-pedido";
+import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
 import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { causaSinAbono, CAMBIO_DE_COBRO, MENSAJE_ABONOS_ACTIVOS, type AbonoDto, type ResumenDeCobro } from "@/lib/cobro";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
@@ -64,6 +67,10 @@ type OrderDto = {
   contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
   /** 095 */
   paymentFollowUpDate?: string | null;
+  /** 111 — modalidad de cobro, estado de envío y responsable del aviso de crédito. */
+  collectionMode?: "anticipado" | "credito" | "contraentrega" | null;
+  shipmentState?: string | null;
+  collectionResponsibleMemberId?: string | null;
   /** 109 — estado derivado de devolución; aditivo, ausente en respuestas viejas. */
   devolucion?: ResumenDeDevolucion;
 };
@@ -83,6 +90,7 @@ type DetalleDto = {
   puedeAnularDevolucion?: boolean;
   /** 094 — vista previa del borrador y canjes históricos del pedido. */
   promo?: { preview: PromoPreviewDto | null; redemptions: PromoRedemptionDto[] };
+  fiscal?: FiscalPedidoDto;
 };
 const TEXTO_ANULA_ABONOS = "Anula los abonos para volver a borrador";
 type PestanaDetalle = "pedido" | "entrega" | "cobro";
@@ -193,6 +201,7 @@ export function PanelPedidosDetalle({
   const [quitado, setQuitado] = useState<{ clave: string; texto: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [vista, setVista] = useVistaCajon();
+  const esqueletoVisible = useDiferido(!detalle && !error);
   /** Lo que el cajón muestra: las líneas del servidor con las ediciones locales encima. */
   const lineasVista = useMemo<LineDto[]>(() => {
     const base = detalle?.lines ?? [];
@@ -250,12 +259,14 @@ export function PanelPedidosDetalle({
   const secuencia = useRef({ pedida: 0, aplicada: 0 });
   /** Estado del último detalle aplicado: la lista solo fuerza otra lectura si discrepa de él. */
   const estadoAplicado = useRef<string | null>(null);
+  const detalleAplicado = useRef<DetalleDto | null>(null);
 
   /** Aplica un detalle (de una lectura o de la respuesta de una acción) salvo que ya haya uno más nuevo. */
   const aplicar = useCallback((nuevo: DetalleDto, numero: number) => {
     if (numero < secuencia.current.aplicada) return;
     secuencia.current.aplicada = numero;
     estadoAplicado.current = nuevo.order.status;
+    detalleAplicado.current = nuevo;
     setDetalle(nuevo);
   }, []);
 
@@ -376,6 +387,7 @@ export function PanelPedidosDetalle({
   const dinero = (c: number) => (detalle ? formatMoneyCents(c, detalle.order.currency) : null);
   /** 094 — vista previa del código (se evalúa vigente tras declarar `hayCambios`). */
   const promoPreview = detalle?.promo?.preview ?? null;
+  const fiscalPreview = detalle?.fiscal?.preview ?? null;
 
   /** Marca la primera edición y guarda las líneas locales. `forzar` reenvía aunque las cantidades no cambien. */
   function fijarLineas(nuevas: Renglon[], forzar = false) {
@@ -604,8 +616,9 @@ export function PanelPedidosDetalle({
     try {
       // Confirmar (o avanzar) guarda primero lo editado, en un solo PATCH; si falla, la acción no corre.
       if (hayCambios && !(await guardarTodo({ intermedio: true }))) return;
-      if (accion === "confirmar" && detalle?.order.promoCode) {
-        // Con código, primero se revisa la vista previa vigente: nunca se confirma a ciegas.
+      const guardado = detalleAplicado.current;
+      if (accion === "confirmar" && (guardado?.order.promoCode || guardado?.fiscal?.preview)) {
+        // Primero se revisa la vista vigente devuelta después del último guardado.
         setConfirmacionPromo(true);
         return;
       }
@@ -617,10 +630,13 @@ export function PanelPedidosDetalle({
     setOcupado(true); setError(""); setAccionEnCurso(accion);
     const preview = detalle?.promo?.preview;
     const promoToken = preview?.status === "valida" ? preview.previewToken : undefined;
+    const fiscalToken = fiscalPreview?.estado === "revisable" ? fiscalPreview.token : undefined;
     const r = accion === "confirmar"
       ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, {
           method: "POST",
-          ...(promoToken ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ promoToken }) } : {}),
+          ...(promoToken || fiscalToken ? {
+            headers: { "content-type": "application/json" }, body: JSON.stringify({ promoToken, fiscalToken }),
+          } : {}),
         }).catch(() => null)
       : await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
           method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: accion }),
@@ -629,9 +645,10 @@ export function PanelPedidosDetalle({
     if (accion === "confirmar") setConfirmacionPromo(false);
     if (!r?.ok) {
       const { code, items, message } = await leerError(r);
-      if (code === "promo_requiere_revision" || code === "promo_invalida") {
+      if (code === "promo_requiere_revision" || code === "promo_invalida" ||
+          code === "fiscal_incoherente" || code === "fiscal_requiere_revision") {
         // El descuento cambió o ya no es válido: se queda en borrador y se muestra la vista nueva.
-        setError(message ?? "El código cambió; revisa la vista previa antes de confirmar.");
+        setError(message ?? "La vista previa cambió; revísala antes de confirmar.");
         await cargar();
         return;
       }
@@ -796,7 +813,24 @@ export function PanelPedidosDetalle({
     return (
       <div>
         {cabecera}
-        <p role="status" className="px-4 py-6 text-sm text-text-3">{error || "Cargando pedido…"}</p>
+        {!error && esqueletoVisible ? (
+          <SkeletonRegion texto="Cargando pedido…" className="flex flex-col gap-3 px-4 py-3">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+              <div className="flex flex-1 flex-col gap-2">
+                <Skeleton className="h-3.5 w-40" />
+                <Skeleton className="h-3 w-56" />
+              </div>
+            </div>
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <div className="flex flex-col gap-2">
+              {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-12 w-full rounded-lg" />)}
+            </div>
+            <Skeleton className="h-24 w-full rounded-xl" />
+          </SkeletonRegion>
+        ) : (
+          <p role="status" className="px-4 py-6 text-sm text-text-3">{error || "Cargando pedido…"}</p>
+        )}
       </div>
     );
   }
@@ -949,6 +983,9 @@ export function PanelPedidosDetalle({
           onRespuesta={aplicarRespuesta}
           onAviso={onAviso}
         />
+        {detalle.fiscal && <FiscalDelPedido fiscal={detalle.fiscal} hayCambios={hayCambios} ocupado={ocupado}
+          onActualizar={() => void cargar()}
+          nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))} />}
 
         <SeccionPlegable
           secundaria
@@ -1033,6 +1070,9 @@ export function PanelPedidosDetalle({
           { id: "cobro", etiqueta: "Cobro", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido:
             <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={promoValida ? promoValida.totalMinor : totales.totalMinor}
               estado={estado} paymentFollowUpDate={detalle.order.paymentFollowUpDate ?? null}
+              modalidad={detalle.order.collectionMode ?? null}
+              shipmentState={detalle.order.shipmentState ?? null}
+              responsableMiembroId={detalle.order.collectionResponsibleMemberId ?? null}
               cobro={cobro} abonos={detalle.payments} metodos={detalle.paymentMethods} puedeAnular={detalle.puedeAnular}
               devolucion={detalle.order.devolucion} refunds={detalle.refunds}
               puedeRegistrarDevolucion={detalle.puedeRegistrarDevolucion}
@@ -1117,9 +1157,25 @@ export function PanelPedidosDetalle({
       </div>
 
       {confirmacionPromo && esBorrador && (
-        <DialogoModal role="alertdialog" etiqueta="Confirmar pedido con código"
+        <DialogoModal role="alertdialog" etiqueta={fiscalPreview ? "Revisar impuestos del pedido" : "Confirmar pedido con código"}
           onCerrar={() => { if (!ocupado) setConfirmacionPromo(false); }}
-          className="max-w-md p-5">
+          className="max-h-[85dvh] max-w-md overflow-y-auto p-5">
+          {fiscalPreview ? <>
+            <h3 className="font-semibold text-foreground">Revisar impuestos del pedido</h3>
+            <p className="mb-3 mt-1 text-sm text-text-2">
+              {promoPreview?.status === "valida" ? `Descuento ${promoPreview.code} aplicado antes del IVA. ` : ""}
+              Es una estimación comparada con el IVA comercial, no un documento fiscal.
+            </p>
+            {fiscalPreview.estado === "bloqueada" && <p role="alert" className="mb-2 text-sm text-danger-text">{fiscalPreview.mensaje}</p>}
+            {fiscalPreview.fotografia && <ImportesFotografia foto={fiscalPreview.fotografia}
+              nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))} />}
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" disabled={ocupado} onClick={() => setConfirmacionPromo(false)}>Volver</Button>
+              {fiscalPreview.estado === "revisable" && <Button disabled={deshabilitado} onClick={() => void ejecutarConfirmacionPromo()}>
+                {ocupado ? "Confirmando…" : "Confirmar pedido revisado"}
+              </Button>}
+            </div>
+          </> : <>
           <h3 className="font-semibold text-foreground">
             {promoPreview?.status === "valida" ? `Confirmar con el código ${promoPreview.code}` : "Revisar código de descuento"}
           </h3>
@@ -1152,6 +1208,7 @@ export function PanelPedidosDetalle({
               </div>
             </>
           )}
+          </>}
         </DialogoModal>
       )}
       {salirPendiente && (

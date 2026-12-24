@@ -19,5 +19,8 @@ export default async function InventoryPage() {
   return <InventoryClient currency={currency}
     puedeAdministrar={permite(session, "inventario.catalogo", canConfigure(session.role))}
     puedeEditar={permite(session, "inventario.catalogo") && permite(session, "inventario.precios")}
-    puedeAjustar={puedeAjustar} puedeExportar={permite(session, "datos.exportar")} />;
+    puedeAjustar={puedeAjustar}
+    veImpuestos={permite(session, "inventario.precios")}
+    puedeImpuestos={permite(session, "inventario.precios", canConfigure(session.role))}
+    puedeExportar={permite(session, "datos.exportar")} />;
 }

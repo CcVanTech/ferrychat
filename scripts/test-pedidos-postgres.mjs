@@ -56,6 +56,7 @@ const SUITES = {
   envios: "Envíos y etiquetas (092): estado de envío independiente, todo o nada, aislamiento y ajustes de Empresa/Impresión",
   promociones: "Promociones (094): alcance recursivo, importes/IVA, cupo concurrente, revisión, reversión, histórico, roles y columna Promo",
   seguimiento: "Seguimiento de cobro (095): fecha, elegibilidad, pagar/cancelar/anular, permisos, bandera y carrera con abono",
+  bandeja: "Bandeja (113): paginación por cursor de mensajes y conversaciones, resumen y aislamiento",
 };
 
 const argv = process.argv.slice(2);
@@ -1780,11 +1781,13 @@ const ejecutar = {
   panel: () => suiteVitest([
     "--exclude", "tests/postgres/cobro.test.ts", "--exclude", "tests/postgres/envios.test.ts",
     "--exclude", "tests/postgres/promociones.test.ts", "--exclude", "tests/postgres/seguimiento-cobro.test.ts",
+    "--exclude", "tests/postgres/bandeja-cursor.test.ts",
   ], "panel"),
   cobro: () => suiteVitest(["tests/postgres/cobro.test.ts"], "cobro"),
   envios: () => suiteVitest(["tests/postgres/envios.test.ts"], "envios"),
   promociones: () => suiteVitest(["tests/postgres/promociones.test.ts"], "promociones"),
   seguimiento: () => suiteVitest(["tests/postgres/seguimiento-cobro.test.ts"], "seguimiento"),
+  bandeja: () => suiteVitest(["tests/postgres/bandeja-cursor.test.ts"], "bandeja"),
 };
 const elegidas = suite === "all" ? Object.keys(ejecutar) : [suite];
 
