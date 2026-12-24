@@ -14,7 +14,7 @@ import { onboardingStatus } from "@/server/onboarding/status";
 export const GET = conSesion(async (session) => {
   const bloqueo = await bloqueoModuloAgente(session.organizationId);
   if (bloqueo) return bloqueo;
-  if (!canConfigure(session.role)) {
+  if (!session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo el propietario configura la instancia");
   }
   const status = await onboardingStatus(session.organizationId);

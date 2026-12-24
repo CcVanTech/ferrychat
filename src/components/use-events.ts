@@ -63,6 +63,10 @@ let hub: Hub | null = null;
 function hubCompartido(): Hub {
   hub ??= crearHub({
     crearFuente: () => new EventSource("/api/events") as never,
+    accesoDenegado: async () => {
+      const res = await fetch("/api/events", { method: "HEAD", cache: "no-store" });
+      return res.status === 401 || res.status === 403;
+    },
     esperaReintento,
     registrarConexion,
     entorno: {
@@ -101,12 +105,12 @@ export function reiniciarHubParaPruebas(): void {
  * volver la red o la página al frente. El estado se reporta a la banda «sin
  * conexión» (D5).
  */
-export function useEvents(handlers: EventHandlers): void {
+export function useEvents(handlers: EventHandlers, habilitado = true): void {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
   useEffect(
-    () => hubCompartido().suscribir(() => handlersRef.current as never),
-    []
+    () => habilitado ? hubCompartido().suscribir(() => handlersRef.current as never) : undefined,
+    [habilitado]
   );
 }

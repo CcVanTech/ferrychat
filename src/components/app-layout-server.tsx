@@ -19,6 +19,7 @@ import { politicaModuloAgente } from "@/server/agent/estado";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
 import { businessTimezone } from "@/server/analytics/period";
 import { ZonaNegocioProvider } from "@/components/zona-negocio";
+import { permite, tienePerfil } from "@/server/permisos/politica";
 import {
   NAV_ESCRITORIO_COOKIE,
   normalizarNavegacionEscritorio,
@@ -29,6 +30,7 @@ export async function AppLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
+  if (!tienePerfil(session)) redirect("/sin-acceso");
   const [branding, zonaNegocio, moduloAgente] = await Promise.all([
     getBranding(session.organizationId),
     businessTimezone(session.organizationId),
@@ -41,7 +43,7 @@ export async function AppLayout({
   const { apariencia } = await aparienciaActual(session.organizationId);
   // Con el módulo de agente de IA no activado no se consulta el proveedor ni
   // se pinta ninguna franja que hable del agente (2.2).
-  const aviso = agente ? await avisoIaDe(session.organizationId) : null;
+  const aviso = agente && permite(session, "integraciones.configurar") ? await avisoIaDe(session.organizationId) : null;
   // 077 — Qué ve esta persona de «Esperando» (cintillo, aviso, sonido) se
   // resuelve aquí para que el primer pintado ya lo sepa. Vive en su cookie,
   // como la apariencia; sin ella, lo de siempre: cintillo y aviso con sonido.
@@ -58,6 +60,7 @@ export async function AppLayout({
       branding={branding}
       userName={authSession?.user.name ?? "Usuario"}
       role={session.role}
+      permisos={session.efectivos?.permitidos}
       apariencia={apariencia}
       navEscritorio={navEscritorio}
       // Se resuelve aquí, en el servidor: el cliente no ve `SOURCE_COMMIT`.
@@ -79,7 +82,7 @@ export async function AppLayout({
           <AvisoIaBanner aviso={aviso} />
         </>
       )}
-      esperando={{ userId: session.userId, ...avisoEsperando }}
+      esperando={permite(session, "conversaciones.ver") ? { userId: session.userId, ...avisoEsperando } : null}
     >
       {/* 073 — La sesión la renueva el navegador: ver `leerSesion`. */}
       <SessionKeepalive />

@@ -1,6 +1,22 @@
 # Spec 098 — Permisos por perfiles
 
-**Carril:** ciclo completo (modelo de datos y contratos publicados). **Estado:** integración parcial en la tanda 1 (`660f8cb`: motor, puerto, diagnóstico, esquema y migraciones), tanda 3A (2.1.4: migración con preflight diagnóstico por defecto y aplicación transaccional; gestión owner-only de perfiles/excepciones/revisión/consulta de auditoría en servidor, rutas nuevas y pantalla de equipo) y 2.1.5 preparatorio (cargador de permisos efectivos por petición sin caché, contexto validado, módulos y recorte de credencial; vista previa owner-only marcada como prevista; aviso persistente de que las reglas aún no controlan operaciones comerciales). **Ninguna ruta de negocio aplica aún los permisos**; los accesos de producción no cambian y los cambios activos de rutas/identidad quedan pendientes de D-4/D-5/D-10. **Fecha:** 2026-12-23. **Base:** `350dd72` (tanda 3A sobre `0390a0e`).
+**Carril:** ciclo completo (modelo de datos y contratos publicados). **Estado:** la
+tanda 5A cablea 2.1.5–2.1.7 sobre `b180669`, usando el motor y la
+migración preparados en las tandas anteriores. **No publicada.** Ver
+[ficha de integración](../../docs/contratos/issue-14/ramas/permisos.md#tanda-5a--cableado-215217)
+y [tareas](tasks.md).
+
+La sesión, API v1, MCP, OAuth, páginas, navegación y SSE consultan acceso vigente.
+Bodega opera envíos y existencias sin recibir cobros, chats ni fichas de contactos;
+los filtros financieros tampoco son una vía para deducirlos. Una instalación nueva
+aplica la política con el primer owner; en una previa hay compatibilidad hasta
+aplicar la migración y aprobar expresamente la política completa en Equipo.
+La confirmación histórica, meramente informativa, no activa nada.
+
+D-4/D-5/D-10 pendientes: no se activa una migración ambigua ni se elige un tenant
+por orden, y no se extiende anulación de abonos ni gestión de equipo más allá de las
+guardas de sus servicios. No se cambia la lógica de devoluciones, cobros, entrega ni
+impuestos. Quedan verificación integral, reversión y auditoría de acciones sensibles.
 
 Comportamiento, reglas y criterios C10-01–12: [contrato v1](../../docs/contratos/permisos/contrato-v1.md). Aquí solo se ordenan como historias y requisitos.
 

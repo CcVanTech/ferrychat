@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import { withApiSettingsAuth } from "@/server/api-v1/ajustes";
+import { alcanceDePersona } from "@/server/api-v1/acceso";
 import {
   API_SCOPES,
   crearLlave,
   listarLlaves,
   MAX_LLAVES,
+  normalizarScopes,
 } from "@/server/api-v1/llaves";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +30,9 @@ const postSchema = z.object({
 export const POST = withApiSettingsAuth(async (session, req: Request) => {
   const body = await parseBody(req, postSchema);
   if (!body.ok) return body.response;
+  if (session.efectivos && normalizarScopes(body.data.scopes).some((s) => !alcanceDePersona(session, s))) {
+    return apiError(403, "forbidden", "No puedes delegar alcances que no tienes");
+  }
   const r = await crearLlave({
     organizationId: session.organizationId,
     userId: session.userId,

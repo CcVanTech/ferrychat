@@ -2,6 +2,10 @@ import { count, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { HORAS_REACTIVACION_NUEVAS } from "@/server/inbox/reactivacion";
+import { registrarAuditoria } from "@/server/permisos/auditoria";
+import { ACCION_APLICAR_POLITICA } from "@/server/permisos/politica";
+import { organizacionUnica } from "./organizacion-instancia";
+import { rolDeCompatibilidad } from "@/lib/permisos/membresia";
 
 /** Etapas sembradas del pipeline (US2). */
 const SEED_STAGES: { name: string; kind: "open" | "won" | "lost" }[] = [
@@ -43,6 +47,11 @@ export async function onUserCreated(userId: string, userName: string) {
       userId,
       role: "owner",
     });
+    // No hay accesos anteriores que preservar en una instalación nueva.
+    await registrarAuditoria(tx, {
+      organizationId: orgId, actor: { tipo: "sistema" }, accion: ACCION_APLICAR_POLITICA,
+      resultado: "permitido", objetivoTipo: "organizacion", objetivoId: orgId,
+    });
     await tx.insert(schema.pipelineStage).values(
       SEED_STAGES.map((s, i) => ({
         id: newId("stage"),
@@ -72,14 +81,15 @@ export async function resolveActiveOrganizationId(
 export async function resolveMembership(
   userId: string
 ): Promise<{ organizationId: string; role: string } | null> {
-  const db = getDb();
-  const rows = await db
+  const rows = await getDb()
     .select({
-      organizationId: schema.member.organizationId,
-      role: schema.member.role,
+      membresiaId: schema.member.id,
+      organizacionId: schema.member.organizationId,
+      rolBase: schema.member.role,
     })
     .from(schema.member)
-    .where(eq(schema.member.userId, userId))
-    .limit(1);
-  return rows[0] ?? null;
+    .where(eq(schema.member.userId, userId));
+  const organizationId = organizacionUnica.deLaPersona(rows);
+  if (!organizationId) return null;
+  return { organizationId, role: rolDeCompatibilidad(rows, organizationId) ?? "" };
 }

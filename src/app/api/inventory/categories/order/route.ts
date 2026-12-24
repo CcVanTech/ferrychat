@@ -10,7 +10,7 @@ const ordenSchema = z.object({ ids: z.array(z.string().min(1).max(64)).max(1000)
 
 export const PUT = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede ordenar categorías");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede ordenar categorías");
   const parsed = await parseBody(request, ordenSchema);
   if (!parsed.ok) return parsed.response;
   const resultado = await ordenarCategorias({ organizationId: session.organizationId, ids: parsed.data.ids });

@@ -10,13 +10,13 @@ const PROHIBIDO = "No puedes configurar los ajustes del negocio.";
 
 export const GET = withAuth(async (session) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", PROHIBIDO);
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", PROHIBIDO);
   return Response.json({ company: await leerAjustesDeEmpresa(session.organizationId) });
 });
 
 export const PUT = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", PROHIBIDO);
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", PROHIBIDO);
   const parsed = await parseBody(request, empresaSchema);
   if (!parsed.ok) return parsed.response;
   return Response.json({ company: await guardarAjustesDeEmpresa(session.organizationId, parsed.data) });

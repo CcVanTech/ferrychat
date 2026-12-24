@@ -1,5 +1,6 @@
 import type { SessionContext } from "@/lib/auth/session";
 import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import { moduloAgenteActivado } from "@/server/agent/estado";
 import {
   onboardingStatus,
@@ -144,9 +145,9 @@ export async function guideStatus(organizationId: string): Promise<Guide> {
  * Capturar `/` no encierra a nadie: el menú lleva a cualquier pantalla.
  */
 export async function guideFirst(
-  session: Pick<SessionContext, "organizationId" | "role">
+  session: Pick<SessionContext, "organizationId" | "role" | "efectivos">
 ): Promise<boolean> {
-  if (!canConfigure(session.role)) return false;
+  if (!permite(session, "negocio.configurar", canConfigure(session.role))) return false;
   // 2.2 — Con el módulo de agente de IA no activado no hay guía que mostrar:
   // la instancia es una bandeja manual y se entra directo a la Bandeja.
   if (!(await moduloAgenteActivado(session.organizationId))) return false;

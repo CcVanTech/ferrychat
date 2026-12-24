@@ -1,6 +1,7 @@
 import { conSesion } from "@/server/http/compartido";
 import { apiError, parseBody } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import {
   crearRespuesta,
   listarRespuestas,
@@ -14,13 +15,13 @@ export const GET = conSesion(async (session) => {
   return Response.json({
     respuestas: await listarRespuestas(session.organizationId),
     // El menú vacío ofrece ir a Ajustes solo a quien puede crearlas.
-    puedeEditar: canConfigure(session.role),
+    puedeEditar: permite(session, "respuestas.gestionar", canConfigure(session.role)),
   });
 });
 
 /** Crear: solo quien configura. */
 export const POST = conSesion(async (session, req: Request) => {
-  if (!canConfigure(session.role)) {
+  if (!permite(session, "respuestas.gestionar", canConfigure(session.role))) {
     return apiError(403, "forbidden", "Solo quien administra crea respuestas rápidas");
   }
   const body = await parseBody(req, respuestaSchema);

@@ -23,6 +23,7 @@ import type { NavegacionEscritorio } from "@/lib/nav-escritorio";
 import { cn, initials } from "@/lib/utils";
 import { appNavGroups, isNavActive, type NavItem } from "@/lib/nav";
 import { signOut } from "@/lib/auth/client";
+import type { Permiso } from "@/lib/permisos/catalogo";
 import { vaciarCachesCliente } from "@/lib/cache-cliente";
 import { useEvents } from "@/components/use-events";
 import { CAMBIO_DE_COBRO } from "@/lib/cobro";
@@ -104,6 +105,7 @@ export function AppNav({
   branding,
   userName,
   role,
+  permisos,
   apariencia,
   commit,
   agenda = false,
@@ -118,6 +120,7 @@ export function AppNav({
   branding: Branding;
   userName: string;
   role: string;
+  permisos?: readonly Permiso[];
   apariencia: Apariencia;
   /** Prototipo A/B — Lateral (por defecto) o barra superior en escritorio. */
   modo?: NavegacionEscritorio;
@@ -149,9 +152,11 @@ export function AppNav({
   const [chats, setChats] = useState(0);
   const [sonido, setSonido] = useState(true);
   const [saldos, setSaldos] = useState(0);
+  const vePedidos = pedidos && (permisos?.includes("pedidos.ver") ?? true);
+  const veBandeja = permisos?.includes("conversaciones.ver") ?? true;
 
   useEffect(() => {
-    if (!pedidos) return;
+    if (!vePedidos) return;
     let vigente = true;
     let turno = 0;
     const contar = async () => {
@@ -171,7 +176,7 @@ export function AppNav({
       window.removeEventListener(CAMBIO_DE_COBRO, contar);
       document.removeEventListener("visibilitychange", contar);
     };
-  }, [pedidos]);
+  }, [vePedidos]);
 
   const contar = useCallback((lista: ConversacionDeLista[]) => {
     setUnread(lista.reduce((a, c) => a + c.unreadCount, 0));
@@ -182,12 +187,13 @@ export function AppNav({
   }, []);
 
   const pedirLista = useCallback(async () => {
+    if (!veBandeja) return null;
     const res = await fetch("/api/conversations").catch(() => null);
     if (!res?.ok) return null;
     const data = (await res.json()) as { conversations: ConversacionDeLista[] };
     contar(data.conversations);
     return data.conversations;
-  }, [contar]);
+  }, [contar, veBandeja]);
 
   // 064 — Con la Bandeja abierta, el contador sale de la lista que ella ya
   // trajo: el menú no pide otra. Fuera de la Bandeja pide la suya, y las
@@ -268,12 +274,12 @@ export function AppNav({
     // 077: tras un corte, lo que pasó mientras tanto (alguien contestó, otro
     // cliente escribió) cambia quién espera.
     onReconnect: () => void refetchUnread(),
-  });
+  }, veBandeja);
 
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };
   // #87 — Qué hay en el menú y en qué grupo lo decide `appNavGroups`; aquí
   // solo se pinta.
-  const groups = appNavGroups({ agenda, pedidos, campanas, agente, role });
+  const groups = appNavGroups({ agenda, pedidos, campanas, agente, role, permisos });
 
   const contadorDe = (item: NavItem) =>
     item.badge === "saldos" ? saldos : item.badge ? unread : 0;

@@ -45,9 +45,10 @@ const OPCIONES_DE_VISTA: ReadonlyArray<OpcionDeVista<VistaDeEnvios>> = [
   ["tabla", "Tabla", Table2],
 ];
 
-export function EnviosTab({ onAbrir, version }: {
+export function EnviosTab({ onAbrir, version, soloLogistica = false }: {
   /** Abre el cajón de detalle; `pestana` elige dónde entra. */
-  onAbrir: (id: string, origen?: HTMLElement | null, pestana?: "pedido" | "entrega") => void;
+  onAbrir?: (id: string, origen?: HTMLElement | null, pestana?: "pedido" | "entrega") => void;
+  soloLogistica?: boolean;
   /** Cambia cuando algo del pedido cambió fuera de esta pestaña (el detalle): vuelve a leer. */
   version: number;
 }) {
@@ -82,10 +83,10 @@ export function EnviosTab({ onAbrir, version }: {
   // 102 — Buscador, «Con saldo», grupos por día, totales y página se resuelven en el servidor.
   const consulta = useMemo(() => {
     const params = new URLSearchParams();
-    if (conSaldo) params.set("conSaldo", "true");
+    if (conSaldo && !soloLogistica) params.set("conSaldo", "true");
     if (texto.trim()) params.set("q", texto.trim());
     return params.toString();
-  }, [conSaldo, texto]);
+  }, [conSaldo, soloLogistica, texto]);
   const limite = vista === "tabla" ? ENVIOS_TABLA_POR_PAGINA : ENVIOS_TARJETAS_POR_PAGINA;
   const {
     datos: paginaEnvios, cargando, error: errorCarga, irA, recargar,
@@ -220,7 +221,7 @@ export function EnviosTab({ onAbrir, version }: {
           }}>
             <BarraPedidos
               texto={texto} onTexto={setTexto} placeholder="Buscar por folio, cliente o dirección" buscadorLibre
-              conSaldo={conSaldo} onConSaldo={() => setConSaldo((v) => !v)}
+              conSaldo={conSaldo} onConSaldo={soloLogistica ? undefined : () => setConSaldo((v) => !v)}
               visibles={totalFiltrado} total={totalGeneral}
               hayFiltros={hayFiltros} onLimpiar={() => { setTexto(""); setConSaldo(false); }}
               conmutador={<ConmutadorVista etiqueta="Vista de envíos" opciones={OPCIONES_DE_VISTA} valor={vista} onCambio={cambiarVista} />}
@@ -301,7 +302,7 @@ export function EnviosTab({ onAbrir, version }: {
         )}
         {cargado && totalGeneral > 0 && totalFiltrado === 0 && (
           <EmptyState icon={Truck} title="Ningún envío coincide"
-            description="Cambia la búsqueda o quita «Con saldo»."
+            description={soloLogistica ? "Cambia la búsqueda." : "Cambia la búsqueda o quita «Con saldo»."}
             action={<Button size="sm" variant="outline" onClick={() => { setTexto(""); setConSaldo(false); }}>Limpiar filtros</Button>} />
         )}
         {/* Las tarjetas están siempre: con la preferencia «tabla» cede su sitio a la tabla desde 760 px (`.envios-cedida`),
@@ -326,7 +327,7 @@ export function EnviosTab({ onAbrir, version }: {
         })}
         {vista === "tabla" && visibles.length > 0 && (
           <TablaDeEnvios envios={grupos.flatMap((g) => g.pedidos)} seleccion={seleccion} ocupado={ocupado}
-            estadoMaestra={estadoLote} onMaestra={() => alMaestra(alPulsarMaestra(estadoLote))} onElegir={alternar} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} />
+            estadoMaestra={estadoLote} onMaestra={() => alMaestra(alPulsarMaestra(estadoLote))} onElegir={alternar} onAbrir={onAbrir} onCambiarEnvio={marcarEnCamino} soloLogistica={soloLogistica} />
         )}
       </div>
       <PiePaginacion
@@ -349,7 +350,7 @@ export function EnviosTab({ onAbrir, version }: {
 
 type AccionesDeEnvio = {
   ocupado: boolean;
-  onAbrir: (id: string, origen?: HTMLElement | null, pestana?: "pedido" | "entrega") => void;
+  onAbrir?: (id: string, origen?: HTMLElement | null, pestana?: "pedido" | "entrega") => void;
   onCambiarEnvio: (id: string, estado: EstadoDeEnvio) => void;
 };
 
@@ -378,11 +379,12 @@ function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, onElegir, onAb
           <MenuAcciones envio={e} folio={folio} ocupado={ocupado} onAbrir={onAbrir} onCambiarEnvio={onCambiarEnvio} />
         </div>
         <ChipsDeEnvio envio={e} />
+        {e.articulos?.map((a, i) => <p key={i} className="text-xs text-text-2">{a.quantity} {a.unit} · {a.name}</p>)}
         <div className="flex min-h-10 flex-1 items-end gap-3">
           {direccion
             ? <span className="line-clamp-2 min-w-0 flex-1 text-[12.8px] leading-[18px] text-text-2 [overflow-wrap:anywhere]">{direccion}</span>
             : <span className="min-w-0 flex-1 text-[12.8px] font-semibold leading-[18px] text-warning-text">Falta la dirección</span>}
-          {saldo !== null && (
+          {saldo !== null && e.currency && (
             <span className="ml-auto flex shrink-0 flex-col items-end whitespace-nowrap leading-tight tabular-nums">
               <span className="text-[11.5px] font-semibold text-text-3">Saldo</span>
               <span className="text-[15px] font-bold text-foreground">{formatMoneyCents(saldo, e.currency)}</span>
@@ -395,9 +397,10 @@ function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, onElegir, onAb
 }
 
 /** Vista Tabla: la selección es la misma que la de las tarjetas. Solo se ve desde 760 px del área de contenido (`.envios-tabla`, ver globals.css). */
-function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMaestra, onMaestra, onElegir, onAbrir, onCambiarEnvio }: AccionesDeEnvio & {
+function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMaestra, onMaestra, onElegir, onAbrir, onCambiarEnvio, soloLogistica }: AccionesDeEnvio & {
   envios: Envio[]; seleccion: ReadonlySet<string>; onElegir: (id: string) => void;
   estadoMaestra: EstadoMaestra; onMaestra: () => void;
+  soloLogistica: boolean;
 }) {
   return (
     <div className="envios-tabla overflow-x-auto rounded-xl border bg-card">
@@ -410,7 +413,7 @@ function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMa
               <CasillaMaestra estado={estadoDeLaMaestra} etiqueta="Seleccionar todos" onChange={onMaestra} />
             </th>
             {["Pedido", "Cliente"].map((c) => <th key={c} scope="col" className="whitespace-nowrap px-2.5 py-2.5 font-bold">{c}</th>)}
-            <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right font-bold">Saldo</th>
+            {!soloLogistica && <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right font-bold">Saldo</th>}
             {["Estados", "Dirección", "Día de despacho"].map((c) => <th key={c} scope="col" className="whitespace-nowrap px-2.5 py-2.5 font-bold">{c}</th>)}
             <th scope="col" className="px-2.5 py-2.5 font-bold"><span className="sr-only">Acciones</span></th>
           </tr>
@@ -432,8 +435,10 @@ function TablaDeEnvios({ envios, seleccion, ocupado, estadoMaestra: estadoDeLaMa
                   </label>
                 </td>
                 <td className="te-ped whitespace-nowrap px-2.5 py-2 font-mono text-xs font-semibold">{folio}</td>
-                <td className="te-cli max-w-[200px] truncate px-2.5 py-2 font-bold">{e.contactName}</td>
-                <td className="te-saldo whitespace-nowrap px-2.5 py-2 text-right font-bold tabular-nums">{saldo !== null ? formatMoneyCents(saldo, e.currency) : "—"}</td>
+                <td className="te-cli max-w-[200px] px-2.5 py-2 font-bold">{e.contactName}
+                  {e.articulos?.map((a, i) => <span key={i} className="block text-xs font-normal">{a.quantity} {a.unit} · {a.name}</span>)}
+                </td>
+                {!soloLogistica && <td className="te-saldo whitespace-nowrap px-2.5 py-2 text-right font-bold tabular-nums">{saldo !== null && e.currency ? formatMoneyCents(saldo, e.currency) : "—"}</td>}
                 <td className="te-est px-2.5 py-2"><ChipsDeEnvio envio={e} /></td>
                 <td className="te-dir min-w-[200px] max-w-[300px] px-2.5 py-2 text-text-2">
                   {direccion

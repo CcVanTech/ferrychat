@@ -1,11 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { diagnosticarAsignaciones, resolverMembresia } from "@/lib/permisos/membresia";
+import { diagnosticarAsignaciones, resolverMembresia, rolDeCompatibilidad } from "@/lib/permisos/membresia";
 
 const m = (membresiaId: string, usuarioId: string, rolBase: string, organizacionId = "o1") => ({
   membresiaId,
   usuarioId,
   rolBase,
   organizacionId,
+});
+
+describe("el rol que ven sesión, API y OAuth", () => {
+  const rol = (...roles: string[]) => rolDeCompatibilidad(roles.map((r, i) => m(String(i), "u", r)), "o1");
+
+  it("con una sola fila no se reinterpreta; con varias no eleva", () => {
+    expect(rol("admin,member")).toBe("admin,member");
+    expect(rol("member", "owner")).toBe("owner");
+    expect(rol("admin", "member")).toBe("member");
+    expect(rol("x", "y")).toBe("");
+    expect(rol()).toBeNull();
+  });
 });
 
 describe("la membresía que vale en el negocio", () => {

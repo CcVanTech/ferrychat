@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import { newId } from "@/lib/db/ids";
 import { construirEventoOlvido } from "@/server/brains/contract";
 import { avisarOlvido, type ResultadoOlvido } from "@/server/brains/deliver";
@@ -69,7 +70,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
  * (propietario o administrador) y no solo operar la bandeja.
  */
 export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+  if (!permite(session, "conversaciones.eliminar", canConfigure(session.role))) {
     return apiError(
       403,
       "forbidden",

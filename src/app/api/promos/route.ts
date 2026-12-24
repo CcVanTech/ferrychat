@@ -13,7 +13,7 @@ export const GET = withAuth(async (session) => {
 
 export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) {
+  if (!session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo el dueño o un administrador puede administrar códigos de descuento");
   }
   const parsed = await parseBody(request, crearPromoSchema);

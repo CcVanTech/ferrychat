@@ -181,11 +181,13 @@ describe("auditoría y revisión", () => {
     expect((await efectivosGet(new Request("http://localhost/x"), ctx("m1"))).status).toBe(403);
   });
 
+  const pedirRevision = () => new Request("https://crm.test/api/settings/team/permisos/revision", { method: "POST" });
+
   it("confirmar revisión solo pasa por el servicio (que exige Propietario)", async () => {
-    expect((await revisionPost()).status).toBe(200);
+    expect((await revisionPost(pedirRevision())).status).toBe(200);
     expect(mocks.revision).toHaveBeenCalledWith(actor);
     como("supervisor");
     mocks.revision.mockRejectedValueOnce(prohibido());
-    expect((await revisionPost()).status).toBe(403);
+    expect((await revisionPost(pedirRevision())).status).toBe(403);
   });
 });

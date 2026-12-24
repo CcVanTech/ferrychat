@@ -12,7 +12,7 @@ export const GET = withAuth(async (session) => {
 
 /** Solo quien configura la cambia (D5); cada persona elige la suya en su cookie. */
 export const PUT = withAuth(async (session, req: Request) => {
-  if (!canConfigure(session.role)) {
+  if (!session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo el dueño o un administrador cambia la apariencia del negocio");
   }
   const body = await parseBody(req, aparienciaSchema);

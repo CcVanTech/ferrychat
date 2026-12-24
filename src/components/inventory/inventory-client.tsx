@@ -113,7 +113,9 @@ const CONTEOS_VACIOS: ConteosInventario = {
 
 type Pestana = "articulos" | "movimientos" | "organizacion" | "categorias";
 
-export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
+export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true, puedeAjustar = true, puedeExportar = true }: {
+  currency: string; puedeAdministrar: boolean; puedeEditar?: boolean; puedeAjustar?: boolean; puedeExportar?: boolean;
+}) {
   const zona = useZonaNegocio();
   // 081 — las categorías se cargan una vez por pantalla y las comparten pestaña, selectores y filtro.
   const [categorias, setCategorias] = useState<CategoriaDto[]>([]);
@@ -517,17 +519,17 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         </div>
         {/* Exportar está en ambas pestañas; Importar y Agregar solo aplican al catálogo. */}
         <div className="flex flex-wrap items-center gap-2">
-          {pestana === "articulos" && puedeAdministrar && (
+          {pestana === "articulos" && puedeAdministrar && puedeEditar && puedeAjustar && (
             <Button size="sm" variant="outline" onClick={() => setImportando(true)}>
               <Upload className="mr-1.5 h-4 w-4" /> Importar
             </Button>
           )}
-          {!enOrganizacion && (
+          {!enOrganizacion && puedeExportar && (
             <EnlaceDescarga href={pestana === "articulos" ? "/api/inventory/export.csv" : hrefExportMovimientos}>
               <Download className="mr-1.5 h-4 w-4" /> Exportar
             </EnlaceDescarga>
           )}
-          {pestana === "articulos" && (
+          {pestana === "articulos" && puedeEditar && (
             <Button size="sm" onClick={() => setCreating(true)}>
               <Plus className="mr-1.5 h-4 w-4" /> Agregar artículo
             </Button>
@@ -540,7 +542,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       )}
       {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
       <div role="tablist" aria-label="Secciones de inventario" className="flex shrink-0 gap-1 border-b px-4 pt-2 sm:px-6">
-        {([["articulos", "Artículos"], ["organizacion", "Organización"], ["movimientos", "Movimientos"]] as const).map(([id, etiqueta]) => {
+        {([["articulos", "Artículos"], ["organizacion", "Organización"], ["movimientos", "Movimientos"]] as const)
+          .filter(([id]) => id !== "movimientos" || puedeAjustar).map(([id, etiqueta]) => {
           const activa = id === "organizacion" ? enOrganizacion : pestana === id;
           return <button key={id} type="button" role="tab" aria-selected={activa}
             onClick={() => elegirPestana(id)}
@@ -612,6 +615,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 nombre={i.name}
                 activo={i.active}
                 puedeAdministrar={puedeAdministrar}
+                puedeEditar={puedeEditar}
+                puedeAjustar={puedeAjustar}
                 className={variante === "tarjeta" ? cn(CLASE_BOTON_PUNTOS, "bg-card md:h-8 md:w-8") : undefined}
                 idDetalle={variante === "tarjeta" && conSeleccion ? i.id : undefined}
                 onVerDetalle={variante === "tarjeta" ? (disparador) => abrir(i.id, disparador) : undefined}
@@ -626,7 +631,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             if (variante === "tarjeta") {
               return (
                 <span className="flex items-center">
-                  {!i.imageUrl && (
+                  {!i.imageUrl && puedeEditar && (
                     <span className={CLASE_RANURA_ESQUINA}>
                       <BotonAgregarFoto itemId={i.id} nombre={i.name} onCambio={() => { void load(); }} className={cn(CLASE_BOTON_PUNTOS, "bg-card md:h-8 md:w-8")} />
                     </span>
@@ -822,6 +827,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           <CajonArticulo
             key={seleccionado.id}
             item={seleccionado}
+            puedeEditar={puedeEditar}
+            puedeAjustar={puedeAjustar}
             categorias={categoriasSelector}
             familias={familiasSelector}
             currency={currency}

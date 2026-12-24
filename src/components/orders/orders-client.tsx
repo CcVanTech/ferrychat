@@ -173,7 +173,10 @@ function FilaPedido({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean;
 type VistaDePedidos = "pedidos" | "envios";
 const COLUMNAS_ORDENABLES = ["id", "cliente", "fecha", "estado", "entrega", "pago", "total"] as const;
 
-export function OrdersClient() {
+export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }: {
+  puedeCrearPedido?: boolean;
+  puedeVerEnvios?: boolean;
+} = {}) {
   const zona = useZonaNegocio();
   // 092 — «Pedidos» | «Envíos». `?vista=envios` abre Envíos (y vuelve a ella tras imprimir etiquetas).
   const [vista, setVista] = useState<VistaDePedidos>("pedidos");
@@ -238,8 +241,8 @@ export function OrdersClient() {
     if (errorCarga) setFeedback("No se pudieron cargar los pedidos.");
   }, [errorCarga]);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("vista") === "envios") setVista("envios");
-  }, []);
+    if (puedeVerEnvios && new URLSearchParams(window.location.search).get("vista") === "envios") setVista("envios");
+  }, [puedeVerEnvios]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
   useEffect(() => { setFecha(leerFiltroFecha("pedidos")); }, []);
   // Compatibilidad: `?pedido=` abre el mismo cajón que el hash.
@@ -354,9 +357,9 @@ export function OrdersClient() {
         <div>
           <h1 className="text-xl font-semibold text-foreground">Pedidos</h1>
         </div>
-        <Button size="sm" onClick={abrirNuevo} disabled={!puedeCrear} className="shrink-0">
+        {puedeCrearPedido && <Button size="sm" onClick={abrirNuevo} disabled={!puedeCrear} className="shrink-0">
           <Plus className="mr-1.5 h-4 w-4" aria-hidden /> Nuevo pedido
-        </Button>
+        </Button>}
       </header>
       {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
       <Pestanas<VistaDePedidos> activa={vista} onCambio={cambiarVista} etiqueta="Vistas de pedidos" variante="subrayada"
@@ -411,9 +414,9 @@ export function OrdersClient() {
         />
         </>
           ) },
-          { id: "envios", etiqueta: "Envíos", clasePanel: "flex min-h-0 flex-1 flex-col [&[hidden]]:hidden", contenido: (
+          ...(puedeVerEnvios ? [{ id: "envios" as const, etiqueta: "Envíos", clasePanel: "flex min-h-0 flex-1 flex-col [&[hidden]]:hidden", contenido: (
             <EnviosTab onAbrir={abrirEnvio} version={versionEnvios} />
-          ) },
+          ) }] : []),
         ]} />
       <CajonDetalle
         abierto={Boolean(selectedId) && !nuevoAbierto}

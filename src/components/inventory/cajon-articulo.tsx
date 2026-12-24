@@ -29,11 +29,14 @@ type IdPestana = "resumen" | "editar" | "historial";
 
 export function CajonArticulo({
   item, categorias, familias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
+  puedeEditar = true, puedeAjustar = true,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
   familias: IndiceFamilias | null;
   currency: string;
+  puedeEditar?: boolean;
+  puedeAjustar?: boolean;
   /** Estado de existencias (y «Inactivo») para la cabecera del Resumen. */
   insignias?: ReactNode;
   /** Lo que pidió el «⋯» de la fila: abrir en «Editar» o llevar al ajuste de existencia. */
@@ -94,12 +97,12 @@ export function CajonArticulo({
                   {!item.familyId ? SIN_FAMILIA : familias?.nombreRuta(item.familyId) || "Ruta no disponible"}
                 </dd>
               </dl>
-              <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={onCambio} />
+              {puedeAjustar && <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={onCambio} />}
             </div>
           ),
         },
-        {
-          id: "editar",
+        ...(puedeEditar ? [{
+          id: "editar" as const,
           etiqueta: "Editar",
           // Sin espacio abajo: el pie «Guardar/Descartar» queda pegado al borde inferior del cajón.
           clasePanel: "pt-4",
@@ -115,13 +118,13 @@ export function CajonArticulo({
               onSucio={onSucio}
             />
           ),
-        },
-        {
-          id: "historial",
+        }] : []),
+        ...(puedeAjustar ? [{
+          id: "historial" as const,
           etiqueta: "Historial",
           clasePanel: "pb-6 pt-4",
           contenido: <TrazabilidadArticulo itemId={item.id} actualizado={item.updatedAt} />,
-        },
+        }] : []),
       ]}
     />
   );

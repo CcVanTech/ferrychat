@@ -6,6 +6,7 @@ import { listarMovimientos } from "@/server/orders/movimientos";
 import { errorDeRango, filtrosMovimientos } from "@/server/orders/movimientos-consulta";
 import { corteDeConsulta } from "@/server/orders/listado";
 import { crearReferencia, huellaDeConsulta, leerReferencia } from "@/lib/pedidos-paginacion";
+import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,8 @@ export const GET = withAuth(async (session, request: Request) => {
       .map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   }
   const { pagina, limit, ref, tipo, itemId, q, desde, hasta } = parsed.data;
+  const conReferencias = permite(session, "pedidos.ver");
+  if (q && !conReferencias) return apiError(403, "forbidden", "No puedes buscar por motivo o pedido");
   const errorRango = errorDeRango(desde, hasta);
   if (errorRango) return apiError(400, "invalid_query", errorRango);
   const consultaHuella = huellaDeConsulta([
@@ -62,5 +65,9 @@ export const GET = withAuth(async (session, request: Request) => {
     organizationId: session.organizationId, limite: limit, pagina, kind: tipo, itemId,
     q, desde, hasta, corte,
   });
-  return Response.json({ ...resultado, ref: referencia });
+  const items = conReferencias ? resultado.items : resultado.items.map((m) => ({
+    id: m.id, inventoryItemId: m.inventoryItemId, itemName: m.itemName, itemSku: m.itemSku,
+    kind: m.kind, quantityDelta: m.quantityDelta, stockAfter: m.stockAfter, createdAt: m.createdAt,
+  }));
+  return Response.json({ ...resultado, items, ref: referencia });
 });

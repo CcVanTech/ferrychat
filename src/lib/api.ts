@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { registrarErrorSeguro, respuestaInterna } from "@/lib/log-seguro";
 import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/auth/session";
+import { banderaAusente, moduloAgenteAusente, permiteRutaSesion } from "@/server/permisos/guardas";
 
 /** Respuesta de error estándar de la API interna (contrato api.md). */
 export function apiError(
@@ -24,6 +25,8 @@ export function withAuth<Args extends unknown[]>(
   handler: (session: SessionContext, ...args: Args) => Promise<Response>
 ): (...args: Args) => Promise<Response> {
   return async (...args: Args) => {
+    const req = args[0];
+    const ruta = req instanceof Request ? new URL(req.url).pathname.replace(/\/$/, "") : null;
     let session: SessionContext;
     try {
       session = await requireSession();
@@ -31,9 +34,20 @@ export function withAuth<Args extends unknown[]>(
       if (err instanceof UnauthorizedError) {
         return apiError(401, "unauthorized", "No autenticado");
       }
-      throw err;
+      const id = registrarErrorSeguro("[api] error al autenticar", err);
+      return respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
     }
     try {
+      // Con la bandera apagada responde el 404 propio de cada ruta, nunca un 403
+      // que delate el módulo.
+      if (session.efectivos && !(ruta && banderaAusente(ruta))) {
+        if (ruta && await moduloAgenteAusente(ruta, session.organizationId)) {
+          return apiError(404, "module_disabled", "El módulo de agente de IA no está habilitado en esta instancia");
+        }
+        if (!(req instanceof Request) || !ruta || !permiteRutaSesion(session, ruta, req.method)) {
+          return apiError(403, "forbidden", "No tienes permiso para esta operación");
+        }
+      }
       return await handler(session, ...args);
     } catch (err) {
       // Sin mensaje ni parámetros: pueden traer datos personales (087).

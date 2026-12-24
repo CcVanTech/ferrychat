@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  * es trabajo que no compra nada.
  */
 export const PUT = withAuth(async (session, req: Request) => {
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar la marca");
   }
 
@@ -61,7 +61,7 @@ export const PUT = withAuth(async (session, req: Request) => {
 
 /** Quitar el subido y volver al generado de la marca. */
 export const DELETE = withAuth(async (session) => {
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar la marca");
   }
 

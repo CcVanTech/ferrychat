@@ -10,7 +10,7 @@ export const GET = conFamilias(async (session) =>
 );
 
 export const POST = conFamilias(async (session, request: Request) => {
-  if (!canConfigure(session.role)) return soloAdminFamilias();
+  if (!session.efectivos && !canConfigure(session.role)) return soloAdminFamilias();
   const parsed = await parseBody(request, crearFamiliaSchema);
   if (!parsed.ok) return parsed.response;
   const resultado = await guardarFamilia({

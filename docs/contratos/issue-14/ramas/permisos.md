@@ -1,6 +1,6 @@
 # Rama: permisos · Autorización por perfiles (C10)
 
-- Estado: **integración parcial** en `feat/issue-14-tanda-1` (commits `ee54d95`, `63ef39e`, `f32d488`, `660f8cb` y `3014524` de la tanda 1): motor puro, puerto, diagnóstico, esquema y migraciones `0045`/`0046`; **sin aplicar a ninguna ruta ni tocar accesos activos**. Fecha: 23/12/2026. Responsable: `coder` (subagente de `orchestrator`). Base: `350dd72`; rama origen de solo lectura: `../14-permisos`.
+- Estado: **cableado 2.1.5–2.1.7 en `feat/14-t5-permisos`, sin publicar ni integrar** (base `b180669`). Las secciones de tandas anteriores son históricas: describen el estado de entonces, no el actual. Lo vigente está en «Tanda 5A». Responsable: `coder`. Base original: `350dd72`.
 - Issue #14 · [contrato v1](../contrato-v1.md) C10 · [contrato de permisos](../../permisos/contrato-v1.md), C10-01–12 · [spec 098](../../../../specs/098-permisos-por-perfiles/spec.md) · [ADR 0005](../../../adr/0005-autorizacion-por-perfiles.md) (propuesto).
 - Antes → después: tres roles y comprobaciones dispersas → perfiles, excepciones y un evaluador único en servidor. Alternativa descartada: ampliar los roles del plugin de organización (ver ADR).
 - Diferencias respecto de v1: C10 menciona devoluciones y campañas; sus permisos se añadirán con esas funciones (2.4 y 4.x). «Perfiles editables» se concreta como predefinidos clonables y personalizados editables [propuesto].
@@ -9,13 +9,13 @@
 - Datos, migración y reversión: [compatibilidad](../../permisos/compatibilidad.md).
 - Entradas, errores, permisos, eventos y consumidores: [matriz](../../permisos/matriz-permisos.md) y [auditoría](../../permisos/auditoria.md).
 
-| Criterio | Dado / cuando / entonces | Prueba y evidencia | Resultado y fecha |
+| Criterio | Dado / cuando / entonces | Prueba y evidencia | Resultado (tanda 5A, 23/12) |
 |---|---|---|---|
-| C10-01–04 | Matriz de permisos / petición directa / deniega o recorta | Unitarias del evaluador; faltan pruebas por ruta | Parcial: solo motor, 23/12 |
-| C10-05–07 | Admin, Vendedor o Supervisor / intentan exceder / 403 | Unitarias del motor; cierre HTTP de `/organization/*` y rutas activas pendientes (excluidos) | Parcial; último propietario y rutas sin ejecutar |
-| C10-08–09 | Bodega o revocado / lee o escucha / sin datos | E2E de SSE, API v1 y MCP | Sin ejecutar |
-| C10-10–11 | Cambio o actualización / se aplica / auditado e idempotente | Clasificación pura; migración de esquema en Postgres desechable | Parcial; asignación y auditoría sin escribir |
-| C10-12 | Proveedor sustituido / corre la batería / pasa | `permisos-identidad.test.ts` (doble y Better Auth en Postgres aislado) | Pasa: 8/8 tramo puerto, 23/12 |
+| C10-01–04 | Matriz / petición directa / deniega o recorta | `permisos-negativas`, `permisos-superficies` | Pasa con handlers reales y base cortada |
+| C10-05–07 | Admin, Vendedor o Supervisor / intentan exceder / 403 | Unitarias, `permisos-gestion-postgres`, negativas | Parcial: alta delegada sin hacer |
+| C10-08–09 | Bodega o revocado / lee o escucha / sin datos | `permisos-negativas`, `permisos-http-postgres` (sesión, SSE abierto y llave reales) | Pasa; MCP list/call coincide por perfil; OAuth solo en `permisos-identidad`; sin E2E |
+| C10-10–11 | Cambio o actualización / se aplica / auditado e idempotente | Pruebas PostgreSQL de migración, efectivos y HTTP | Pasa en base desechable |
+| C10-12 | Proveedor sustituido / corre la batería / pasa | `permisos-identidad` (doble y Better Auth) | Pasa |
 
 ## Evidencia 2.1.2–2.1.3 (23/12/2026)
 
@@ -88,3 +88,37 @@ Las decisiones D-3, D-4, D-5, D-7, D-8 y D-10 siguen abiertas. La Fase 2.1.4–2
 - **Alta delegada Admin** (`equipo.alta` en UI/alta de equipo) y pulido de accesibilidad/móvil/E2E de la pantalla quedan pendientes (2.1.8 parcial); la consulta de auditoría y el aviso de revisión están en servidor + pantalla básica (2.1.9 parcial).
 - **D-4, D-5, D-10 siguen abiertas** (también D-3/D-7 en su parte de acuerdo); el diagnóstico del arranque/`pnpm doctor` no se tocó por el alcance exclusivo de esta tanda y debe coordinarse al integrar.
 - No se modificaron `src/lib/db/schema.ts`, `drizzle/`, navegación global, pedidos/envíos ni otras ramas. Sin commit, stage ni push.
+## Tanda 5A — cableado 2.1.5–2.1.7
+
+Base `b180669`. Sin cambios de tablas, migraciones, impuestos ni motores de cobro y entrega.
+
+**Qué hace**
+
+- **Sesión:** `withAuth` aplica `src/lib/permisos/superficies.ts` por ruta y método; el PATCH de inventario exige el permiso de cada campo. Envíos, existencias y movimientos devuelven DTO mínimo. `/api/auth/organization/*` responde 404.
+- **Credenciales:** API v1 intersecta permiso y alcance; MCP lista y llama con la misma política; OAuth recorta al consentir, canjear y refrescar. `/api/bot/*` no cambia.
+- **Páginas y SSE:** guarda de servidor, menú y atajos recortados; el SSE relee el acceso antes de cada lote y en cada latido (25 s) y cierra ante revocación.
+- **Transición:** la política se aplica por organización con la marca `autorizacion.politica_aplicada`. Instalación nueva: al registrar el primer dueño. Instalación previa: solo cuando el propietario pulsa «Aplicar permisos revisados» con una sola organización y sin membresías pendientes. Migrar o confirmar la revisión no cambia accesos.
+
+**Comprobado y corregido sobre lo heredado**
+
+- Volvía a elegirse organización solo si había exactamente una (bloqueaba a todos, propietario incluido, en instalaciones anómalas y apagaba el bot): vuelve a ser como en `b180669` (D-5 abierta). Un rol ilegible único vuelve a verse tal cual sin aplicar (D-4 abierta).
+- Con la bandera apagada se respondía 404 antes de autenticar y con otro cuerpo: ahora cada ruta conserva su propio 404 y orden.
+- Un admin rebajado de perfil conservaba las devoluciones por su rol base.
+- Quien agenda no podía ver los huecos (`calendar/availability` pedía configuración).
+- La política podía aplicarse con varias organizaciones; la llave de quien quedaba con rol ilegible respondía 403 en vez de 401.
+- El SSE abría una lectura por evento y cerraba con ráfagas de más de 64.
+- Sin aplicar, `/onboarding` mandaba a un miembro a `/` en vez de `/inbox`; la ruta de revisión tenía una firma que rompía `pnpm build`.
+
+**Límites**
+
+- D-4/D-5/D-10 abiertas. Sin alta delegada. Anular abonos y registrar devoluciones siguen limitados además a owner/admin: la excepción `abonos.anular` de Supervisor no basta todavía.
+- En una instalación nueva, quien se da de alta en Equipo queda **sin acceso hasta que el propietario le asigne perfil**.
+- **Sin ejecutar E2E.** Previsiblemente fallan en base nueva (`--aislado`) los guiones que crean un miembro y esperan acceso sin asignarle perfil: `api-mcp`, `canales`, `eliminar`, `fijar-chats`, `notas-internas`, `pedidos`, `respuestas-rapidas`, `webhook-fallos`.
+- Sin ensayo de reversión ni revisión visual o de accesibilidad de las vistas de Bodega.
+- Interfaz: un personalizado con precios pero sin catálogo no tiene formulario para editarlos; a quien no puede, aún se le muestran algunos botones (demo de la bandeja vacía) que responden 403.
+
+**Verificación (23/12/2026)**
+
+- `pnpm typecheck`, `pnpm lint`, `pnpm build`: sin errores.
+- `pnpm test` (2 workers): 278 archivos pasan y 4 se omiten; 3099 pruebas pasan y 25 se omiten.
+- `node scripts/test-permisos-postgres.mjs` (Postgres 16 desechable, eliminado): 31/31 (efectivos, gestión, identidad, migración y HTTP).

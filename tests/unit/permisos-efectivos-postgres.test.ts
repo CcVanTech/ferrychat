@@ -382,7 +382,7 @@ describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
     expect(ajenoEnO1.perfil).toBe("sin_membresia");
     expect(ajenoEnO1.detalle.every((d) => d.motivo === "sin_membresia")).toBe(true);
 
-    // Filas repetidas: gana owner; discrepancia legible da member; ilegible deniega.
+    // Filas repetidas: conserva owner exacto; sin owner no elige un perfil.
     await crearMiembro(o1, "member", owner1.userId);
     const duplicadoOwner = await efectivos.cargarEfectivosDeUsuario({ organizationId: o1, userId: owner1.userId });
     expect(duplicadoOwner.perfil).toBe("propietario");
@@ -392,8 +392,8 @@ describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
     const memberDiscrepante = await crearMiembro(o1, "member");
     await crearMiembro(o1, "admin", memberDiscrepante.userId);
     const discrepante = await efectivos.cargarEfectivosDeUsuario({ organizationId: o1, userId: memberDiscrepante.userId });
-    expect(discrepante.rolBase).toBe("member");
-    expect(discrepante.perfil).toBe("sin_asignar");
+    expect(discrepante.membresiaVigenteId).toBeNull();
+    expect(discrepante.perfil).toBe("desconocido");
     expect(discrepante.permitidos).toEqual([]);
 
     const ilegible = await crearMiembro(o1, "admin,member");
@@ -428,5 +428,27 @@ describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
     await expect(
       gestion.vistaPreviaEfectivosDeMiembro(dueno1, member2.memberId)
     ).rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+
+  it("no aplica una revisión vieja; activa en bloque y relee la revocación con la misma identidad", async () => {
+    const { orgId, owner, member } = await fixture();
+    const { aplicarPoliticaRevisada, confirmarRevision, ejecutarMigracion } = await import("@/server/permisos/migracion");
+    const { cargarPolitica, politicaAplicada } = await import("@/server/permisos/politica");
+    const dueno = actor(orgId, owner);
+    await expect(aplicarPoliticaRevisada(dueno)).rejects.toMatchObject({ status: 409 });
+    await ejecutarMigracion({ aplicar: true });
+    await confirmarRevision(dueno);
+    expect(await cargarPolitica(orgId, member.userId)).toBeNull();
+    const ambiguo = await crearMiembro(orgId, "owner,admin");
+    await expect(aplicarPoliticaRevisada(dueno)).rejects.toMatchObject({ status: 409, code: "requiere_revision" });
+    expect(await politicaAplicada(orgId)).toBe(false);
+    const { eq } = await import("drizzle-orm");
+    await db.delete(schema.member).where(eq(schema.member.id, ambiguo.memberId));
+    expect(await aplicarPoliticaRevisada(dueno)).toEqual({ activa: true, sinCambios: false });
+    expect(await aplicarPoliticaRevisada(dueno)).toEqual({ activa: true, sinCambios: true });
+    expect((await cargarPolitica(orgId, owner.userId))?.permitidos).toContain("equipo.perfiles");
+    expect((await cargarPolitica(orgId, member.userId, ["read"]))?.permitidos).toContain("conversaciones.ver");
+    await gestion.asignarPerfil(dueno, member.memberId, { tipo: "sin_asignar" });
+    expect((await cargarPolitica(orgId, member.userId, ["read"]))?.permitidos).toEqual([]);
   });
 });

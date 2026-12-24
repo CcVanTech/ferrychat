@@ -83,7 +83,7 @@
         "description": "Permiso: read. Lo primero que conviene llamar para no adivinar.",
         "responses": {
           "200": {
-            "description": "`{ organization: {id, slug, name}, key: {id, name, prefix, last4}, scopes, capabilities, limits }`"
+            "description": "`{ organization: {id, slug, name}, key: {id, name, prefix, last4}, scopes, capabilities, limits, permissions? }`. Con perfiles aplicados, `permissions` contiene las claves efectivas y `scopes` excluye los alcances que la persona ya no puede delegar."
           },
           "401": {
             "$ref": "#/components/responses/Error"

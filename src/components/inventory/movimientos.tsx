@@ -221,7 +221,9 @@ export function TrazabilidadArticulo({ itemId, actualizado }: { itemId: string; 
  * `onExportar` recibe el enlace de exportación con los filtros vigentes; la
  * cabecera de la pantalla (no este componente) lo pinta junto a sus acciones.
  */
-export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) => void } = {}) {
+export function MovimientosGlobal({ onExportar, sinReferencias = false }: {
+  onExportar?: (href: string) => void; sinReferencias?: boolean;
+} = {}) {
   const zona = useZonaNegocio();
   const [tipo, setTipo] = useState("");
   const [texto, setTexto] = useState("");
@@ -240,7 +242,7 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
   });
   const desde = rango && Number.isFinite(rango.desde) ? new Date(rango.desde).toISOString() : undefined;
   const hasta = rango && Number.isFinite(rango.hasta) ? new Date(rango.hasta).toISOString() : undefined;
-  const q = texto.trim() || undefined;
+  const q = sinReferencias ? undefined : texto.trim() || undefined;
   const { datos, cargando, error, irA, recargar, aviso } = useMovimientos({ tipo, q, desde, hasta });
   const ahora = new Date();
 
@@ -324,7 +326,12 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
           onIr: irA,
           onReintentar: recargar,
         }}
-        barra={({ conmutador }) => (
+        barra={({ conmutador }) => sinReferencias ? (
+          <div className="flex items-center justify-between gap-2">
+            <FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />
+            {conmutador}
+          </div>
+        ) : (
           <BarraListado
             conmutador={conmutador}
             placeholder="Buscar por artículo, motivo o pedido"

@@ -14,6 +14,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { canConfigure } from "@/lib/auth/roles";
+import { paginaPermitida } from "@/lib/permisos/superficies";
+import type { Permiso } from "@/lib/permisos/catalogo";
 
 /**
  * #87 — El modelo del menú, separado del componente que lo pinta.
@@ -59,6 +61,7 @@ export function appNavGroups({
   simulacion,
   ia,
   role,
+  permisos,
 }: {
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
@@ -77,6 +80,7 @@ export function appNavGroups({
   ia?: boolean;
   /** #86 — La guía de inicio solo para quien puede configurar (y con IA activa). */
   role?: string | null;
+  permisos?: readonly Permiso[];
 }): NavGroup[] {
   const conSimulacion = campanas || simulacion === true;
   const conIa = agente || ia === true;
@@ -115,7 +119,7 @@ export function appNavGroups({
   // Un miembro del equipo no puede hacer ninguno de los pasos de la guía. Y la
   // guía solo existe con el módulo de agente de IA activado (2.2): con el
   // módulo deshabilitado no se menciona al agente ni se pide proveedor de IA.
-  if (conIa && canConfigure(role)) {
+  if (conIa && (permisos ? permisos.includes("negocio.configurar") : canConfigure(role))) {
     administracion.push({ href: "/onboarding", label: "Guía de inicio", icon: ListChecks });
   }
   // Ajustes siempre está y cierra la administración: nunca se duplica.
@@ -130,7 +134,12 @@ export function appNavGroups({
     groups.push({ title: "Inteligencia artificial", items: inteligencia });
   }
   groups.push({ title: "Administración", items: administracion });
-  return groups;
+  return permisos ? groups.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => paginaPermitida(i.href, permisos)).map((i) =>
+      i.badge === "saldos" && !permisos.includes("pedidos.ver") ? { ...i, badge: undefined } : i,
+    ),
+  })).filter((g) => g.items.length > 0) : groups;
 }
 
 export type SettingsLink = { href: string; label: string };
@@ -162,6 +171,7 @@ export function settingsSections({
   configura,
   agente = false,
   activarAgente = false,
+  permisos,
 }: {
   agenda?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
@@ -191,8 +201,9 @@ export function settingsSections({
    * mira es el responsable: se le ofrece el camino a Ajustes → activar.
    */
   activarAgente?: boolean;
+  permisos?: readonly Permiso[];
 }): SettingsSection[] {
-  const puedeConfigurar = configura ?? canConfigure(role);
+  const puedeConfigurar = permisos ? permisos.includes("agente.configurar") : configura ?? canConfigure(role);
   const canales: SettingsLink[] = [];
   // 023 — "Estado" reúne todos los canales; con WhatsApp solo no aporta nada
   // que su pantalla no diga, así que no existe (ADR-001).
@@ -244,7 +255,9 @@ export function settingsSections({
     });
   }
   secciones.push({ title: "Negocio", links: negocio });
-  return secciones;
+  return permisos ? secciones.map((s) => ({
+    ...s, links: s.links.filter((l) => paginaPermitida(l.href, permisos)),
+  })).filter((s) => s.links.length > 0) : secciones;
 }
 
 /** Activa si la ruta es la entrada o cuelga de ella (`/inbox/cv_123`). */

@@ -13,7 +13,10 @@
  */
 import { apiError } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { autenticarLlave, LIMITE_POR_MINUTO, limitado } from "@/server/api-v1/handler";
+import { autenticarLlave, LIMITE_POR_MINUTO, limitado, type ApiSession } from "@/server/api-v1/handler";
+import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
+import { permite } from "@/server/permisos/politica";
+import { registrarErrorSeguro } from "@/lib/log-seguro";
 import { urlMetadatosRecurso } from "@/server/oauth/nucleo";
 import { CORS, origenInstancia } from "@/server/oauth/puerta";
 import { GUIA_CONFIGURAR } from "./guia";
@@ -38,6 +41,8 @@ export const HERRAMIENTAS_MODULO_IA: ReadonlySet<string> = new Set([
   "update_knowledge",
   "delete_knowledge",
   "get_brain",
+  "get_ai_status",
+  "save_ai_key",
 ]);
 
 /** De la más nueva a la más vieja; si el cliente pide otra, se le ofrece la primera. */
@@ -85,6 +90,13 @@ function descripcionPublica(t: Herramienta) {
   return { name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } };
 }
 
+function listarHerramienta(t: Herramienta, ctx: ApiSession, scopes: readonly string[], moduloActivo: boolean) {
+  if (!permitidaPara(t, scopes) || (!moduloActivo && HERRAMIENTAS_MODULO_IA.has(t.name))) return false;
+  if (!ctx.efectivos) return true;
+  const operacion = t.armar({});
+  return !banderaAusente(operacion.path) && permiteRutaV1(ctx, operacion.path, operacion.method);
+}
+
 /** Pasa una llamada de herramienta por el handler de la API v1, con la misma llave. */
 async function ejecutar(req: Request, ll: Llamada): Promise<Response> {
   const url = new URL(ll.path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(ll.params?.[k] ?? "")), req.url);
@@ -101,6 +113,7 @@ async function ejecutar(req: Request, ll: Llamada): Promise<Response> {
 
 async function llamarHerramienta(
   req: Request,
+  ctx: ApiSession,
   scopes: readonly string[],
   moduloActivo: boolean,
   params: unknown
@@ -136,6 +149,9 @@ async function llamarHerramienta(
   }
 
   const ll = t.armar(args);
+  if (ctx.efectivos && !permiteRutaV1(ctx, ll.path, ll.method)) {
+    return { result: textoDeError({ error: { code: "insufficient_scope", message: "La persona ya no tiene permiso para esta operación" } }) };
+  }
   const res = await ejecutar(req, ll);
   const cuerpo = await res.text();
   let json: unknown = null;
@@ -163,6 +179,7 @@ function textoDeError(json: unknown) {
 
 async function atender(
   req: Request,
+  ctx: ApiSession,
   scopes: readonly string[],
   moduloActivo: boolean,
   m: Mensaje
@@ -191,10 +208,10 @@ async function atender(
       return resultado(id, {});
     case "prompts/list":
       return resultado(id, {
-        prompts: moduloActivo ? PROMPTS.map(({ texto: _texto, ...p }) => p) : [],
+        prompts: moduloActivo && permite(ctx, "agente.configurar") ? PROMPTS.map(({ texto: _texto, ...p }) => p) : [],
       });
     case "prompts/get": {
-      if (!moduloActivo) {
+      if (!moduloActivo || !permite(ctx, "agente.configurar")) {
         return fallo(id, -32602, "El módulo de agente de IA no está habilitado en esta instancia");
       }
       const nombre = (m.params as { name?: unknown } | undefined)?.name;
@@ -207,14 +224,10 @@ async function atender(
     }
     case "tools/list":
       return resultado(id, {
-        tools: HERRAMIENTAS.filter(
-          (t) =>
-            permitidaPara(t, scopes) &&
-            (moduloActivo || !HERRAMIENTAS_MODULO_IA.has(t.name))
-        ).map(descripcionPublica),
+        tools: HERRAMIENTAS.filter((t) => listarHerramienta(t, ctx, scopes, moduloActivo)).map(descripcionPublica),
       });
     case "tools/call": {
-      const r = await llamarHerramienta(req, scopes, moduloActivo, m.params);
+      const r = await llamarHerramienta(req, ctx, scopes, moduloActivo, m.params);
       return "error" in r ? fallo(id, r.error!.code, r.error!.message) : resultado(id, r.result);
     }
     default:
@@ -228,7 +241,7 @@ export async function responderMcp(req: Request): Promise<Response> {
   try {
     auth = await autenticarLlave(req, "read");
   } catch (err) {
-    console.error("[mcp] error al autenticar:", err);
+    registrarErrorSeguro("[mcp] error al autenticar", err);
     return apiError(500, "internal", "Error interno");
   }
   if (auth instanceof Response) {
@@ -274,10 +287,10 @@ export async function responderMcp(req: Request): Promise<Response> {
   const respuestas = [];
   for (const m of mensajes) {
     try {
-      const r = await atender(req, llave.scopes, moduloActivo, m);
+      const r = await atender(req, ctx, ctx.alcances ?? llave.scopes, moduloActivo, m);
       if (r) respuestas.push(r);
     } catch (err) {
-      console.error("[mcp] error no controlado:", err);
+      registrarErrorSeguro("[mcp] error no controlado", err);
       respuestas.push(fallo(m.id ?? null, -32603, "Error interno"));
     }
   }

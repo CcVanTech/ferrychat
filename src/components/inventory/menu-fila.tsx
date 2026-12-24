@@ -16,6 +16,8 @@ export function MenuFila({
   nombre,
   activo,
   puedeAdministrar,
+  puedeEditar = true,
+  puedeAjustar = true,
   onEditar,
   onAjustar,
   onReponer,
@@ -28,6 +30,8 @@ export function MenuFila({
   nombre: string;
   activo: boolean;
   puedeAdministrar: boolean;
+  puedeEditar?: boolean;
+  puedeAjustar?: boolean;
   onEditar: () => void;
   onAjustar: () => void;
   onReponer: () => void;
@@ -68,8 +72,9 @@ export function MenuFila({
       {abierto && (
         <MenuFlotante ancla={boton.current} etiqueta={`Opciones de ${nombre}`} ancho={200} onCerrar={() => setAbierto(false)}>
           <OpcionesFila onVerDetalle={onVerDetalle && elegir(() => { if (!boton.current) return; boton.current.focus(); onVerDetalle(boton.current); })}
-            activo={activo} puedeAdministrar={puedeAdministrar} onEditar={elegir(onEditar)}
-            onAjustar={elegir(onAjustar)} onReponer={elegir(() => { boton.current?.focus(); onReponer(); })}
+            activo={activo} puedeAdministrar={puedeAdministrar} onEditar={puedeEditar ? elegir(onEditar) : undefined}
+            onAjustar={puedeAjustar ? elegir(onAjustar) : undefined}
+            onReponer={puedeAjustar ? elegir(() => { boton.current?.focus(); onReponer(); }) : undefined}
             onAlternarActivo={elegir(onAlternarActivo)} onEliminar={elegir(onEliminar)} />
         </MenuFlotante>
       )}
@@ -84,9 +89,9 @@ export function OpcionesFila({
   onVerDetalle?: () => void;
   activo: boolean;
   puedeAdministrar: boolean;
-  onEditar: () => void;
-  onAjustar: () => void;
-  onReponer: () => void;
+  onEditar?: () => void;
+  onAjustar?: () => void;
+  onReponer?: () => void;
   onAlternarActivo: () => void;
   onEliminar: () => void;
 }) {
@@ -97,15 +102,15 @@ export function OpcionesFila({
               <ChevronRight className={ICONO} strokeWidth={1.8} aria-hidden />Ver detalle
             </button>
           )}
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onEditar}>
+          {onEditar && <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onEditar}>
             <Pencil className={ICONO} strokeWidth={1.8} aria-hidden />Editar
-          </button>
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onAjustar}>
+          </button>}
+          {onAjustar && <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onAjustar}>
             <ArrowUpDown className={ICONO} strokeWidth={1.8} aria-hidden />Ajustar existencia
-          </button>
-          <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onReponer}>
+          </button>}
+          {onReponer && <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onReponer}>
             <PackagePlus className={ICONO} strokeWidth={1.8} aria-hidden />Reponer
-          </button>
+          </button>}
           {puedeAdministrar && (
             <>
           <button type="button" role="menuitem" className={cn(ITEM_MENU, "gap-2.5")} onClick={onAlternarActivo}>

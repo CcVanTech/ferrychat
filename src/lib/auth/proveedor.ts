@@ -11,9 +11,7 @@ export const proveedorBetterAuth: PuertoIdentidad = {
     return sesion ? { usuarioId: sesion.user.id } : null;
   },
 
-  // Lectura directa para no alterar la resolución activa de `on-signup`
-  // mientras D-4/D-5 siguen abiertas; este adaptador aún no está cableado a
-  // sesión, API v1, OAuth ni bot.
+  // Filas tal cual: quién vale lo decide la sesión (D-4/D-5 abiertas).
   async membresiasDe(usuarioId) {
     return getDb()
       .select({

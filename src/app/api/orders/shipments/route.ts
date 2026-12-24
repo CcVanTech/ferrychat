@@ -6,6 +6,8 @@ import {
   cambiarEnvios, contarEnviosBase, listarEnvios, listarEnviosPagina, type FiltrosDeEnvio,
 } from "@/server/orders/envios";
 import { corteDeConsulta } from "@/server/orders/listado";
+import { enviosMinimos } from "@/server/permisos/datos";
+import { permite } from "@/server/permisos/politica";
 import {
   ENVIOS_TARJETAS_POR_PAGINA, LIMITE_MAXIMO_LISTADO, crearReferencia, huellaDeConsulta, leerReferencia,
 } from "@/lib/pedidos-paginacion";
@@ -35,6 +37,12 @@ export const GET = withAuth(async (session, request: Request) => {
   const parsed = consultaSchema.safeParse(params);
   if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de envíos inválidos");
   const { q, conSaldo, pagina, limit, ref } = parsed.data;
+  const puedeVerCobro = permite(session, "pedidos.ver");
+  if (!puedeVerCobro && esVerdadero(conSaldo)) {
+    return apiError(403, "forbidden", "No tienes permiso para filtrar por saldo");
+  }
+  const proyectar = (orders: Awaited<ReturnType<typeof listarEnvios>>) =>
+    puedeVerCobro ? orders : enviosMinimos(session.organizationId, orders);
   const filtros: FiltrosDeEnvio = { q, conSaldo: esVerdadero(conSaldo) };
   const paginado = pagina !== undefined || limit !== undefined;
   if (!paginado) {
@@ -43,7 +51,7 @@ export const GET = withAuth(async (session, request: Request) => {
       ? await contarEnviosBase(session.organizationId)
       : orders.length;
     return Response.json({
-      orders,
+      orders: await proyectar(orders),
       total: orders.length,
       totalGeneral,
       pagina: 1,
@@ -81,7 +89,7 @@ export const GET = withAuth(async (session, request: Request) => {
     filtros,
     corte,
   });
-  return Response.json({ ...resultado, ref: referencia });
+  return Response.json({ ...resultado, orders: await proyectar(resultado.orders), ref: referencia });
 });
 
 /** Día de despacho y/o estado de envío de uno o varios pedidos, todo o nada. No toca el estado del pedido. */
@@ -91,6 +99,9 @@ export const PATCH = withAuth(async (session, request: Request) => {
   if (!parsed.ok) return parsed.response;
   const resultado = await cambiarEnvios({ ...parsed.data, organizationId: session.organizationId });
   if (resultado.ok) return Response.json({ orders: resultado.orders });
+  if (!permite(session, "pedidos.ver")) {
+    return apiError(404, "not_found", "Algún envío no está disponible. No se cambió ninguno.");
+  }
   if (resultado.reason === "not_found") {
     return apiError(404, "not_found", "Algún pedido no existe. No se cambió ninguno.", { orderIds: resultado.orderIds });
   }

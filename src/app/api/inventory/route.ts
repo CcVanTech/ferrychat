@@ -25,6 +25,8 @@ import {
 } from "@/lib/inventario-listado";
 import type { Direccion } from "@/lib/orden-listado";
 import { esFechaValida } from "@/lib/pedidos-entrega";
+import { inventarioSinPrecios, vePrecios } from "@/server/permisos/datos";
+import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
 
@@ -68,10 +70,11 @@ function listaCategorias(valor: string | undefined): string[] | null {
 
 function filasAItems(
   filas: FilaInventario[],
-  promos: Map<string, string[]>
+  promos: Map<string, string[]>,
+  conPrecios: boolean,
 ) {
   return filas.map(({ item: fila, categoria }) => ({
-    ...fila,
+    ...(conPrecios ? fila : inventarioSinPrecios(fila)),
     category: categoria,
     imageUrl: urlDeImagenDeArticulo(fila.imageAssetId),
     promoCodes: promos.get(fila.id) ?? [],
@@ -87,6 +90,12 @@ export const GET = withAuth(async (session, request: Request) => {
       .map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   }
   const datos = parsed.data;
+  const conPrecios = vePrecios(session);
+  const conPromos = permite(session, "promociones.aplicar");
+  if ((!conPrecios && (datos.iva !== undefined || datos.precioMin !== undefined || datos.precioMax !== undefined ||
+    ["precio", "precioConIva", "iva"].some((o) => o === datos.orden))) || (!conPromos && datos.orden === "promo")) {
+    return apiError(403, "forbidden", "No tienes permiso para usar este filtro u orden");
+  }
   const disponibilidad = listaValida(datos.disponibilidad, DISPONIBILIDADES_VALIDAS);
   const iva = listaValida(datos.iva, IVAS_VALIDOS);
   const categorias = listaCategorias(datos.categorias);
@@ -122,13 +131,13 @@ export const GET = withAuth(async (session, request: Request) => {
     const filas = await listarInventarioCompleto({
       organizationId: session.organizationId, filtros, orden, dir, currency,
     });
-    const promos = await promosPorArticulo(
+    const promos = conPromos ? await promosPorArticulo(
       session.organizationId,
       filas.map(({ item: fila }) => ({ id: fila.id, familyId: fila.familyId })),
       currency,
       new Date(),
-    );
-    return Response.json({ items: filasAItems(filas, promos) });
+    ) : new Map<string, string[]>();
+    return Response.json({ items: filasAItems(filas, promos, conPrecios) });
   }
 
   const limite = datos.limit ?? INVENTARIO_TARJETAS_POR_PAGINA;
@@ -175,14 +184,15 @@ export const GET = withAuth(async (session, request: Request) => {
     dir,
     currency,
   });
-  const promos = await promosPorArticulo(
+  const promos = conPromos ? await promosPorArticulo(
     session.organizationId,
     resultado.filas.map(({ item: fila }) => ({ id: fila.id, familyId: fila.familyId })),
     currency,
     new Date(),
-  );
+  ) : new Map<string, string[]>();
+  const { iva: facetaIva, ...facetasSinIva } = resultado.facetas;
   return Response.json({
-    items: filasAItems(resultado.filas, promos),
+    items: filasAItems(resultado.filas, promos, conPrecios),
     total: resultado.total,
     totalGeneral: resultado.totalGeneral,
     pagina: resultado.pagina,
@@ -190,7 +200,7 @@ export const GET = withAuth(async (session, request: Request) => {
     desde: resultado.desde,
     hasta: resultado.hasta,
     ref: referencia,
-    facetas: resultado.facetas,
+    facetas: conPrecios ? { ...facetasSinIva, iva: facetaIva } : facetasSinIva,
   });
 });
 
@@ -215,6 +225,9 @@ export const POST = withAuth(async (session, request: Request) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
   const parsed = await parseBody(request, itemSchema);
   if (!parsed.ok) return parsed.response;
+  if (parsed.data.stock > 0 && !permite(session, "inventario.existencias")) {
+    return apiError(403, "forbidden", "No puedes cargar existencia inicial");
+  }
   const apariencia = aparienciaInvalida(parsed.data);
   if (apariencia) return apiError(422, apariencia, MENSAJES_APARIENCIA_INVALIDA[apariencia]);
   const categoria = await validarCategoriaDeArticulo({

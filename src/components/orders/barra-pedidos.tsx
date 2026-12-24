@@ -50,7 +50,7 @@ export function BarraPedidos({
   filtros?: readonly OpcionFiltro[]; filtro?: string; onFiltro?: (v: string) => void;
   filtrosEntrega?: readonly OpcionFiltro[]; filtroEntrega?: string; onFiltroEntrega?: (v: string) => void;
   fecha?: FiltroFecha; onFecha?: (f: FiltroFecha) => void;
-  conSaldo: boolean; onConSaldo: () => void;
+  conSaldo: boolean; onConSaldo?: () => void;
   visibles: number; total: number;
   /** Hay algo que limpiar (texto, estado, entrega, fecha o «Con saldo»). */
   hayFiltros: boolean; onLimpiar: () => void;
@@ -119,7 +119,7 @@ export function BarraPedidos({
         fecha={(
           <>
             {conFiltros && <FiltroFechaSelector valor={fecha!} onCambio={onFecha!} />}
-            <ChipConSaldo activo={conSaldo} onAlternar={onConSaldo} />
+            {onConSaldo && <ChipConSaldo activo={conSaldo} onAlternar={onConSaldo} />}
             {hayFiltros && <EnlaceLimpiar onLimpiar={onLimpiar} />}
           </>
         )}
@@ -129,7 +129,7 @@ export function BarraPedidos({
         reemplazo={reemplazo}
         filaEstrecha={(
           <>
-            <ChipConSaldo activo={conSaldo} onAlternar={onConSaldo} />
+            {onConSaldo && <ChipConSaldo activo={conSaldo} onAlternar={onConSaldo} />}
             {hayFiltros && <EnlaceLimpiar onLimpiar={onLimpiar} />}
           </>
         )}
