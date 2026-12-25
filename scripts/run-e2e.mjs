@@ -8,6 +8,7 @@
  *   pnpm e2e --list                  # nombres disponibles y alias
  *   pnpm e2e --all [--yes] [--excluir=a,b]   # todos, sin parar al primer fallo
  *   pnpm e2e pedidos --sin-ui        # = E2E_SIN_UI=1 en el entorno del hijo
+ *   pnpm e2e pedidos --solo=barra    # un escenario (`scripts/lib/e2e-escenarios.mjs`)
  *   pnpm e2e a b c --aislado --paralelo=3   # app y base propias por trabajador
  *   pnpm e2e corto --ver --paralelo=1       # Chromium con ventana y más despacio
  *
@@ -53,6 +54,7 @@ import {
   variablesFaltantes,
 } from "./lib/e2e-run.mjs";
 import { crearGestorAislado } from "./lib/e2e-aislado.mjs";
+import { validarEscenarioDeCorrida } from "./lib/e2e-escenarios.mjs";
 import {
   ESPERA_BLOQUEO_MS,
   HEAP_APP_MB,
@@ -443,7 +445,7 @@ function guardarFallidos(fallidos, baseActual) {
 }
 
 const Uso =
-  "Uso: pnpm e2e <nombre> [args…] | <nombre> <nombre>… [--paralelo=N] [--aislado] [--ver] | --fallidos | --list | --all [--yes] [--excluir=a,b] [--sin-ui]";
+  "Uso: pnpm e2e <nombre> [args…] | <nombre> <nombre>… [--paralelo=N] [--aislado] [--ver] | --fallidos | --list | --all [--yes] [--excluir=a,b] [--sin-ui] | pedidos|envios --solo=<escenario>";
 
 const argv = process.argv.slice(2);
 const analisis = analizarArgumentos(argv, { alias: ALIAS, disponibles });
@@ -533,6 +535,14 @@ if (todos) {
 
 if (!lista.length) {
   console.error("No quedó ningún guion por correr.");
+  process.exit(2);
+}
+
+// `--solo` y los argumentos de los guiones con escenarios se validan antes de lanzar nada.
+const errorEscenario = validarEscenarioDeCorrida({ lista, args, todos, fallidos, sinUi: env.E2E_SIN_UI });
+if (errorEscenario) {
+  console.error(errorEscenario);
+  console.error("No se ejecutó nada.");
   process.exit(2);
 }
 

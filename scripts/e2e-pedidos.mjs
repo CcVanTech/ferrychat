@@ -29,8 +29,10 @@
  *
  * `BASE_URL` también acepta el nombre histórico `APP_BASE_URL`. Para saltar el
  * smoke de UI (por ejemplo en un CI sin navegador): `E2E_SIN_UI=1`.
- * `pnpm e2e pedidos --solo-cajones` ejecuta únicamente la cobertura UI 082
- * con sus propias órdenes de prueba, sin el recorrido legado de Inventario.
+ * Escenarios parciales (no sustituyen la corrida completa; no admiten `--sin-ui`):
+ *   pnpm e2e pedidos --solo=cajones    # UI 082 (alias: `--solo-cajones`)
+ *   pnpm e2e pedidos --solo=seleccion  # Inventario: selección en tarjetas
+ *   pnpm e2e pedidos --solo=barra      # barras de Pedidos (y fila R2-b) e Inventario
  *
  * Sale con código 1 si algún check falla. No toca datos reales: todo lo que
  * crea lleva el sufijo de la corrida, y el guion no envía nada a WhatsApp real
@@ -43,6 +45,7 @@ import {
 } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { analizarEscenario } from "./lib/e2e-escenarios.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -52,7 +55,13 @@ const BASE = (
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
 const PASSWORD = process.env.E2E_PASSWORD ?? "password-e2e-pedidos";
 const SIN_UI = /^(1|true|si|sí|yes)$/i.test((process.env.E2E_SIN_UI ?? "").trim());
-const SOLO_CAJONES = process.argv.slice(2).includes("--solo-cajones");
+const { solo: SOLO, error: ERROR_ARGS } = analizarEscenario("pedidos", process.argv.slice(2), {
+  sinUi: process.env.E2E_SIN_UI,
+});
+if (ERROR_ARGS) {
+  console.error(ERROR_ARGS);
+  process.exit(2);
+}
 
 const RUN = Date.now().toString(36).toUpperCase();
 const PN = `PN-PED-${RUN}`;
@@ -383,7 +392,9 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   });
   const cajon = page.getByRole("dialog");
   await cajon.waitFor({ timeout: 20000 });
-  ok("UI: ?pedido= abre el pedido en el cajón", (await cajon.getAttribute("aria-modal")) === "true");
+  // 121 — A 1440 px el panel es un diálogo no modal: sin `aria-modal`.
+  ok("UI: ?pedido= abre el pedido en el cajón",
+    (await cajon.getAttribute("data-cajon")) !== null && (await cajon.getAttribute("aria-modal")) === null);
   const filaEstimada = cajon.getByText("Total estimado", { exact: true });
   await filaEstimada.waitFor({ timeout: 20000 });
   const textoEstimado = (await filaEstimada.locator("xpath=..").textContent()) ?? "";
@@ -670,6 +681,8 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.getByRole("dialog").waitFor({ timeout: 20000 });
   ok("UI: el enlace #pedido= abre el cajón al cargar", true);
   await page.getByRole("button", { name: "Volver a la lista de pedidos" }).click();
+  // 121 — En escritorio el panel sigue montado mientras dura la animación de salida.
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   ok("UI: «Volver a la lista» cierra el cajón", (await page.getByRole("dialog").count()) === 0);
   await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
 }
@@ -894,6 +907,31 @@ async function recorridoSeleccionInventario(page) {
   }
 }
 
+/**
+ * Espera a que el control no se mueva ni se desplace ninguno de sus contenedores (incluido el horizontal de la
+ * tabla) durante 5 fotogramas seguidos; falla si en 120 no lo consigue.
+ */
+async function esperarQuieto(control) {
+  const quieto = await control.evaluate((el) => new Promise((resolver) => {
+    let previa = "";
+    let iguales = 0;
+    let fotogramas = 0;
+    const medir = () => {
+      const r = el.getBoundingClientRect();
+      const desplazamientos = [];
+      for (let n = el.parentElement; n; n = n.parentElement) desplazamientos.push(n.scrollLeft, n.scrollTop);
+      const actual = JSON.stringify([r.x, r.y, desplazamientos]);
+      iguales = actual === previa ? iguales + 1 : 0;
+      previa = actual;
+      if (iguales >= 5) resolver(true);
+      else if (++fotogramas >= 120) resolver(false);
+      else requestAnimationFrame(medir);
+    };
+    requestAnimationFrame(medir);
+  }));
+  if (!quieto) throw new Error("El control no dejó de moverse en 120 fotogramas.");
+}
+
 /** Issue #14 — «Selección múltiple»: encendida por defecto, un solo interruptor para Tarjetas y Tabla, y recordada. */
 async function probarInterruptorDeSeleccion(page) {
   const tarjetas = page.locator("li[data-clave]");
@@ -932,7 +970,14 @@ async function probarInterruptorDeSeleccion(page) {
     (await interruptor.getAttribute("aria-disabled")) === "true" && (await interruptor.getAttribute("aria-checked")) === "false");
   await page.keyboard.press("Escape");
   await page.getByRole("radio", { name: "Tabla", exact: true }).click();
-  await conmutar();
+  // El menú se cierra con cualquier scroll: se abre una sola vez, con la tabla ya quieta.
+  await page.locator("tbody tr [data-detalle-id]").first().waitFor();
+  const engranaje = page.getByRole("button", { name: "Opciones de la tabla" });
+  await engranaje.scrollIntoViewIfNeeded();
+  await esperarQuieto(engranaje);
+  await engranaje.click();
+  await interruptor.waitFor({ state: "visible" });
+  await interruptor.click();
   await page.locator("tbody").getByRole("checkbox").first().waitFor();
   ok("UI: encendida, la Tabla recupera las casillas", (await page.locator("tbody").getByRole("checkbox").count()) > 0);
   await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
@@ -1170,9 +1215,38 @@ async function recorridoListadoInventario(page, nombre) {
   await page.evaluate(() => localStorage.removeItem("ferrychat.inventario.vista"));
 }
 
+/** Lo mínimo que piden selección y barra: tres artículos sin foto (con stock, bajo mínimo y agotado). */
+async function prepararArticulos() {
+  for (const [n, stock] of [[1, 5], [2, 1], [3, 0]]) {
+    const alta = await api("/api/inventory", {
+      method: "POST",
+      body: JSON.stringify({
+        sku: `PED-SOLO-${RUN}-${n}`, name: `Artículo ${RUN} ${n}`, unit: "pieza", priceMinor: 1000,
+        taxRateBps: null, stock, minimumStock: 2,
+      }),
+    });
+    if (!ok(`artículo ${n} preparado con stock ${stock}`, alta.res.status === 201, alta.texto)) {
+      morir("Sin los artículos no se puede correr el escenario.");
+    }
+  }
+}
+
+/** Abre la sesión de UI y corre un recorrido vigilando los errores de JavaScript. */
+async function escenarioDeInventario(recorrido) {
+  const ctx = await iniciarContextoUi();
+  if (!ctx) return;
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on("pageerror", (error) => errores.push(String(error)));
+  page.on("dialog", (dialog) => void dialog.accept());
+  // Los recorridos tocan `localStorage` antes de navegar: en `about:blank` no existe.
+  await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+  await recorrido(page);
+  ok("UI: sin errores de JavaScript en el escenario", errores.length === 0, errores.join(" | "));
+}
+
 async function main() {
-  if (SOLO_CAJONES && SIN_UI) morir("--solo-cajones necesita navegador y no admite --sin-ui.");
-  console.log(`== ${SOLO_CAJONES ? "082 · Solo cajones" : "080/082 · Pedidos e inventario"} — ${BASE} ==`);
+  console.log(`== ${SOLO ? `Solo el escenario «${SOLO}»` : "080/082 · Pedidos e inventario"} — ${BASE} ==`);
 
   const sesion = await entrar();
   if (!sesion.ok) {
@@ -1194,6 +1268,12 @@ async function main() {
       `GET /api/inventory respondió ${inventarioInicial.res.status}: ` +
         `${inventarioInicial.texto.slice(0, 300)}`
     );
+  }
+
+  if (SOLO === "seleccion") {
+    await prepararArticulos();
+    await escenarioDeInventario(recorridoSeleccionInventario);
+    return;
   }
 
   console.log("\n== Preparación: WhatsApp de prueba + artículo ==");
@@ -1250,7 +1330,27 @@ async function main() {
   });
   ok("conversación creada desde el wa-mock", !!conv);
   if (!conv) morir("No apareció la conversación: el webhook del wa-mock no la procesó.");
-  if (SOLO_CAJONES) {
+  if (SOLO === "barra") {
+    // Una fila confirmada y otra en borrador bastan para medir la fila R2-b y filtrar por estado.
+    await prepararArticulos();
+    for (const confirmar of [true, false]) {
+      const borrador = await crearBorrador({
+        contactId: conv.contact.id, conversationId: conv.id, itemId, quantity: 1, address: "Calle Falsa 123, Toluca",
+      });
+      const id = borrador.json?.order?.id;
+      if (!id) morir(`Preparar pedido para la barra: ${borrador.texto}`);
+      if (confirmar) {
+        const r = await api(`/api/orders/${id}/confirm`, { method: "POST" });
+        if (!r.res.ok) morir(`Confirmar pedido para la barra: ${r.texto}`);
+      }
+    }
+    await escenarioDeInventario(async (page) => {
+      await recorridoBarraYFilaPedidos(page);
+      await recorridoBarraInventario(page);
+    });
+    return;
+  }
+  if (SOLO === "cajones") {
     // El cancelado devuelve la unidad. Después se reservan las otras tres.
     const soloLectura = {};
     for (const estado of ["cancelado", "entregado", "preparando", "confirmado"]) {
@@ -1555,5 +1655,8 @@ try {
   await cerrarNavegador(browser, { fallo: failures > 0, nombre: "pedidos" });
 }
 
+if (SOLO) {
+  console.log(`\n${failures ? "✗" : "✓"} pedidos · escenario «${SOLO}» (parcial: no sustituye la corrida completa)`);
+}
 console.log(`\n${checks - failures}/${checks} checks OK${failures ? ` · ${failures} FALLARON` : ""}`);
 process.exit(failures ? 1 : 0);

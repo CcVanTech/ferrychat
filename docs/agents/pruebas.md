@@ -19,3 +19,35 @@
 - `pnpm test` limita a `maxWorkers` 4 en local (`VITEST_MAX_WORKERS` para cambiarlo); en CI no hay límite.
 
 - Mientras programas: `pnpm typecheck` y las pruebas de lo tocado (`pnpm test:cambios [base]`). Al terminar: una vez typecheck, lint y pruebas completas (ver «Verificación proporcional» en `AGENTS.md` o en `~/.config/opencode-profiles/Basic/AGENTS.md` si trabajas con OpenCode).
+
+## Matriz de validaciones
+
+| Qué cambias | Mientras iteras | Al cerrar (una vez) |
+|---|---|---|
+| Solo documentación o texto | Nada; revisa el diff | `pnpm typecheck && pnpm lint && pnpm test` |
+| Lógica con pruebas unitarias | `pnpm typecheck` y `pnpm test:cambios [base]` (o el archivo de prueba tocado) | Lo mismo que arriba, más `pnpm build` solo con la regla de cierre de `AGENTS.md` |
+| Comportamiento observable nuevo o cambiado | Las pruebas afectadas y el escenario E2E que lo cubra (`pnpm e2e <nombre> --solo=<escenario>`); si no hay, el guion afectado | Cierre completo de arriba + el guion afectado **completo** (sin `--solo`), una vez |
+| Migraciones, auth, permisos, pagos, seguridad, contratos públicos o versiones | Pruebas afectadas y, si existe, `--solo=<escenario>` | **Completo siempre, con build incluido**; no se salta ni se relaja el CI |
+
+Reglas de iteración:
+
+- **Una sola repetición, solo tras diagnosticar**: si una prueba o E2E falla, lee su salida, corrige y repite ese escenario una vez. No relances a ciegas ni suites enteras.
+- **Sin sleeps fijos**: espera con los ayudantes y condiciones de disponibilidad existentes; no uses `sleep` ni esperas arbitrarias.
+- **Sin perder salida ni código por pipes**: no encadenes un comando cuya salida o estado importen a `| head`, `| tail` ni similares; redirige a un archivo temporal y revísalo, o conserva `pipefail`. Un fallo no se da por bueno.
+- **Opciones**: usa solo las documentadas en esta página; no inventes banderas.
+- El cierre se decide por riesgo y por las reglas vigentes (arriba y en `AGENTS.md`); ante duda, cierre completo. CI no se relaja.
+
+### Escenarios E2E (`--solo`)
+
+| Comando | Qué cubre |
+|---|---|
+| `pnpm e2e pedidos --solo=cajones` (alias `--solo-cajones`) | Vistas del cajón, selección y avisos (082) |
+| `pnpm e2e pedidos --solo=seleccion` | Inventario: selección en tarjetas, interruptor «Selección múltiple» y miembro sin permisos |
+| `pnpm e2e pedidos --solo=barra` | Barra y fila R2-b de Pedidos, y barra de Inventario |
+| `pnpm e2e envios --solo=filtros` | Envíos: buscador, «N de M», «Con saldo», selección con filtros y anchos del buscador |
+
+- Cada escenario prepara sus propios datos y usa las mismas aserciones que el guion completo; es para iterar y **no sustituye** la corrida completa del cierre. La definición está en `scripts/lib/e2e-escenarios.mjs`.
+- Vale también la entrada directa (`node --env-file=.env scripts/e2e-envios.mjs --solo=filtros`). Se escribe siempre con `=`.
+- Salen con código 2 sin ejecutar nada: un escenario o argumento mal escrito, más de un guion, `--all`, `--fallidos`, `--sin-ui`/`E2E_SIN_UI=1` o un guion sin escenarios. `pedidos` y `envios` no aceptan otros argumentos.
+- Necesitan las mismas variables, app con mocks, base desechable y bloqueo de máquina que el guion completo (`--aislado` funciona igual).
+- `--fallidos` anota solo el nombre del guion: tras fallar un escenario, repítelo con su `--solo`.

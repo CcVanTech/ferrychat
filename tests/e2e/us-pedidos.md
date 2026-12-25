@@ -27,6 +27,11 @@ y crea datos con un sufijo por corrida. Con `pnpm e2e pedidos --sin-ui` (o `E2E_
 salta el smoke de navegador (CI sin Chromium). Sale con código 1 si algún check
 falla.
 
+Escenarios parciales para iterar (no sustituyen la corrida completa; no
+admiten `--sin-ui`): `pnpm e2e pedidos --solo=cajones` (D11; alias
+`--solo-cajones`), `--solo=seleccion` (selección en las tarjetas de Inventario)
+y `--solo=barra` (barra y fila de Pedidos, y barra de Inventario).
+
 ## D1 — El borrador no descuenta; la confirmación sí
 
 1. Se crea un artículo con stock 3 y mínimo 2.

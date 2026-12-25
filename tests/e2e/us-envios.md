@@ -13,6 +13,10 @@ node --env-file=.env scripts/capturas-envios.mjs   # capturas claro/oscuro 1440/
 
 Crea datos con un sufijo por corrida; ejecútalo solo sobre una instancia desechable. La primera vez, la ingesta del mock en `pnpm dev` puede tardar ~10 s por contacto (compilación): el arnés espera hasta 30 s.
 
+Para iterar sobre el buscador, «N de M», «Con saldo» y la selección con filtros:
+`pnpm e2e envios --solo=filtros` (tres envíos propios; no sustituye la corrida
+completa ni admite `--sin-ui`).
+
 ## E1 — Pestañas y menú
 - Pedidos tiene las pestañas «Pedidos» y «Envíos»; →/← las recorren con el foco. El menú lateral no trae «Envíos».
 

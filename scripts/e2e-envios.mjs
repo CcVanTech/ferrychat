@@ -3,6 +3,8 @@
  * Instancia de prueba con PEDIDOS y WA_MOCK_ENABLED (`pnpm dev`, no `next start`).
  * Variables opcionales: CAPTURAS_T3 (carpeta de capturas), E2E_EMAIL / E2E_PASSWORD.
  * Guion: tests/e2e/us-envios.md.
+ * Parcial (no sustituye la corrida completa; no admite `--sin-ui`):
+ *   pnpm e2e envios --solo=filtros   # buscador, «N de M», «Con saldo» y selección con filtros
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -12,7 +14,17 @@ import postgres from "postgres";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, esperarSinCarga, estadoDeCasillas } from "./aux-pedidos-cajones.mjs";
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
+import { analizarEscenario } from "./lib/e2e-escenarios.mjs";
 import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
+
+// Antes de abrir base y navegador: un argumento mal escrito no toca nada.
+const { solo: SOLO, error: errorArgs } = analizarEscenario("envios", process.argv.slice(2), {
+  sinUi: process.env.E2E_SIN_UI,
+});
+if (errorArgs) {
+  console.error(errorArgs);
+  process.exit(2);
+}
 
 const base = (process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const email = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
@@ -200,6 +212,150 @@ const medidasB3 = (li) => {
   };
 };
 
+/** Acota la lista a los pedidos de esta corrida y comprueba que buscar no mueve nada. */
+async function buscarCorrida({ panel, api, buscadorEnvios }) {
+  // La instancia puede acumular pedidos de otras corridas: se acota a los de
+  // esta (contactos y direcciones llevan `run`) para que quepan en la página
+  // de Envíos (24 tarjetas); el denominador del contador sigue siendo el total.
+  // Se espera a que el servidor responda la búsqueda antes de medir nada.
+  const totalInicial = (await api("GET", "/api/orders/shipments", undefined, 200)).orders.length;
+  const propiasInicial = (await api("GET", `/api/orders/shipments?q=${encodeURIComponent(run)}`, undefined, 200)).orders.length;
+  const cajaListaSinBuscar = await panel.getByRole("list").first().boundingBox();
+  const cajaPrimeraSinBuscar = await panel.locator("li[data-envio]").first().boundingBox();
+  await buscadorEnvios.fill(run);
+  await esperarSinCarga(panel);
+  // «Limpiar filtros» aparece cuando el debounce aplica la búsqueda: esperarlo evita medir antes de tiempo.
+  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).waitFor();
+  await panel.getByRole("status")
+    .filter({ hasText: new RegExp(`^\\s*${propiasInicial} de ${totalInicial}\\s*$`) }).first().waitFor();
+  const cajaListaBuscando = await panel.getByRole("list").first().boundingBox();
+  const cajaPrimeraBuscando = await panel.locator("li[data-envio]").first().boundingBox();
+  assert.ok(
+    !!cajaListaSinBuscar && !!cajaListaBuscando && Math.abs(cajaListaBuscando.y - cajaListaSinBuscar.y) <= 0.5,
+    `buscar no desplaza la lista (${cajaListaSinBuscar?.y} → ${cajaListaBuscando?.y})`
+  );
+  assert.ok(
+    !!cajaPrimeraSinBuscar && !!cajaPrimeraBuscando && Math.abs(cajaPrimeraBuscando.y - cajaPrimeraSinBuscar.y) <= 0.5,
+    `buscar no desplaza las tarjetas (${cajaPrimeraSinBuscar?.y} → ${cajaPrimeraBuscando?.y})`
+  );
+}
+
+/** Buscador, «N de M», «Con saldo», selección con filtros y anchos del buscador. Exige la búsqueda de la corrida ya aplicada. */
+async function recorridoFiltros({ page, panel, api, buscadorEnvios, chipSaldo, fila, a1, b1, corta }) {
+  // ── Buscador, «N de M» y «Con saldo» ──
+  const cuenta = () => panel.getByRole("status").filter({ hasText: /^\s*\d+ de \d+\s*$/ }).first().innerText();
+  const enviosTodos = (await api("GET", "/api/orders/shipments", undefined, 200)).orders;
+  const TOTAL = enviosTodos.length;
+  const enviosApi = enviosTodos.filter((o) => (o.contactName ?? "").includes(run));
+  const M = enviosApi.length;
+  assert.ok(M > 0 && M <= 24, `los envíos de la corrida caben en una página (${M} de ${TOTAL})`);
+  assert.equal((await cuenta()).trim(), `${M} de ${TOTAL}`, "N de M con la búsqueda de la corrida");
+  await buscadorEnvios.fill(folio(a1));
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*1 de ${TOTAL}\\s*$`) }).first().waitFor();
+  assert.equal(await fila(a1).count(), 1);
+  assert.equal(await fila(b1).count(), 0, "buscar por folio oculta lo demás");
+  await buscadorEnvios.fill(`ana envios ${run}`);
+  await esperarSinCarga(panel);
+  const deAna = enviosTodos.filter((o) => o.contactName === `Ana Envíos ${run}`).length;
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAna} de ${TOTAL}\\s*$`) }).first().waitFor();
+  await buscadorEnvios.fill(`Km 2 ${run}`);
+  await esperarSinCarga(panel);
+  await fila(corta).waitFor();
+  assert.equal(await fila(a1).count(), 0, "buscar por dirección oculta lo que no coincide");
+  await buscadorEnvios.fill("");
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
+  await buscadorEnvios.fill(run);
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
+  const conSaldoN = enviosApi.filter((o) => o.cobro.saldoMinor > 0).length;
+  await chipSaldo.click();
+  await esperarSinCarga(panel);
+  assert.equal(await chipSaldo.getAttribute("aria-pressed"), "true");
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${conSaldoN} de ${TOTAL}\\s*$`) }).first().waitFor();
+  assert.equal(await panel.locator("li[data-envio]").count(), conSaldoN, "«Con saldo» deja solo los envíos con saldo");
+  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
+  assert.equal(await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).count(), 0, "sin filtros no hay «Limpiar»");
+  // Con texto de búsqueda y «Con saldo» activos, elegir una tarjeta cambia el buscador por la barra de lote (que lo sustituye
+  // en su sitio): la selección sigue, el buscador deja de estar disponible (ni se ve ni recibe Tab) y, al cancelar, vuelve con su
+  // texto, el filtro «Con saldo» y el foco.
+  await buscadorEnvios.fill(`Ana Envíos ${run}`);
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAna} de ${TOTAL}\\s*$`) }).first().waitFor();
+  await chipSaldo.click();
+  await esperarSinCarga(panel);
+  const deAnaConSaldo = enviosApi.filter((o) => o.contactName === `Ana Envíos ${run}` && o.cobro.saldoMinor > 0).length;
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAnaConSaldo} de ${TOTAL}\\s*$`) }).first().waitFor();
+  await elegir(page, a1);
+  await panel.getByText("1 seleccionado", { exact: true }).waitFor();
+  assert.equal(await panel.getByRole("status").filter({ hasText: "Selección: 1 seleccionado" }).count(), 1, "región aria-live persistente: «Selección: 1 seleccionado»");
+  assert.equal(await panel.getByRole("status").filter({ hasText: "Selección: 1 seleccionado" }).getAttribute("aria-live"), "polite");
+  assert.equal(await buscadorEnvios.isVisible(), false, "con selección el buscador no está disponible");
+  assert.equal(await chipSaldo.isVisible(), false, "con selección «Con saldo» tampoco");
+  assert.equal(await panel.getByRole("status").filter({ hasText: /^\s*\d+ de \d+\s*$/ }).first().isVisible(), false, "ni el contador «N de M» (lo reemplaza «1 seleccionado»)");
+  // Tab (y Shift+Tab) nunca llegan al buscador oculto: se recorren los controles tabulables de la página.
+  await panel.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).focus();
+  const visitadosTab = new Set();
+  for (const tecla of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press(tecla);
+      visitadosTab.add(await page.evaluate(() => { const a = document.activeElement; return `${a?.tagName}:${a?.getAttribute("type") ?? ""}:${a?.getAttribute("aria-label") ?? ""}`; }));
+    }
+  }
+  assert.ok(![...visitadosTab].some((v) => v.includes(":search:")), `Tab no entra al buscador oculto: ${[...visitadosTab]}`);
+  await panel.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await sinSeleccion(panel);
+  assert.equal(await buscadorEnvios.inputValue(), `Ana Envíos ${run}`, "al cancelar, el buscador conserva su texto");
+  assert.equal(await chipSaldo.getAttribute("aria-pressed"), "true", "al cancelar, «Con saldo» sigue activo");
+  assert.equal(await buscadorEnvios.evaluate((el) => el === document.activeElement), true, "al cancelar, el foco vuelve al buscador");
+  // Escape con el foco en la barra de lote también devuelve el buscador (con texto) y el foco.
+  await elegir(page, a1);
+  await panel.getByText("1 seleccionado", { exact: true }).waitFor();
+  await panel.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).focus();
+  await page.keyboard.press("Escape");
+  await sinSeleccion(panel);
+  assert.equal(await buscadorEnvios.inputValue(), `Ana Envíos ${run}`, "Escape: el buscador conserva su texto");
+  assert.equal(await buscadorEnvios.evaluate((el) => el === document.activeElement), true, "Escape en la barra: el foco vuelve al buscador");
+  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
+  await buscadorEnvios.fill("zzz-sin-coincidencias");
+  await esperarSinCarga(panel);
+  await panel.getByText("Ningún envío coincide").waitFor();
+  await buscadorEnvios.fill("");
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
+  // De vuelta al alcance de esta corrida para los recorridos siguientes.
+  await buscadorEnvios.fill(run);
+  await esperarSinCarga(panel);
+  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
+  // El buscador crece sin tope en la fila ancha y llena el ancho en la estrecha.
+  const medidaBuscador = () => panel.locator(".barra-pedidos").evaluate((barra) => {
+    const buscador = barra.querySelector("input[type=search]").parentElement.getBoundingClientRect();
+    const raiz = barra.getBoundingClientRect();
+    const vecinos = [...barra.querySelectorAll(".bl-cont-controles, button")].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().left >= buscador.right - 0.5);
+    const siguiente = vecinos.map((e) => e.getBoundingClientRect().left).sort((a, b) => a - b)[0];
+    return { barra: Math.round(raiz.width), buscador: Math.round(buscador.width), hueco: siguiente === undefined ? null : Math.round(siguiente - buscador.right) };
+  });
+  const medidasBuscador = [];
+  for (const [ancho, alto] of [[1920, 1000], [1440, 900], [1100, 900], [768, 900], [390, 844]]) {
+    await page.setViewportSize({ width: ancho, height: alto });
+    await page.waitForTimeout(300);
+    const m = await medidaBuscador();
+    medidasBuscador.push({ ventana: ancho, ...m });
+    assert.ok(m.buscador >= 240 - 1 || m.barra < 240, `buscador ≥ 240 px (${JSON.stringify(m)})`);
+    if (m.barra >= 1100) assert.ok(m.buscador > 340 && m.hueco !== null && m.hueco <= 12, `fila ancha: buscador sin tope y sin hueco (${JSON.stringify(m)})`);
+    else assert.ok(m.buscador >= m.barra - 2, `fila estrecha: buscador a todo el ancho (${JSON.stringify(m)})`);
+  }
+  console.log("(medidas) buscador de Envíos:", JSON.stringify(medidasBuscador));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(300);
+  return { TOTAL, M };
+}
+
 const medidasMoviles = [];
 async function visitarFocoMovil(ctx, ids) {
   for (const [ancho, alto] of [[390, 844], [360, 800], [320, 800]]) {
@@ -317,7 +473,8 @@ async function visitarFocoMovil(ctx, ids) {
   }
 }
 
-try {
+// La etiqueta permite cerrar un escenario parcial pasando por el `finally`.
+corrida: try {
   const { cookie: cookieSesion } = await obtenerSesion({ base, email, password, nombre: "Dueña QA Envíos" });
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -365,6 +522,32 @@ try {
     return fecha;
   };
   const manana = enDias(1);
+  if (SOLO === "filtros") {
+    // Mínimo para los filtros: un envío de Ana, uno de Beto y otro de Beto con una dirección distinguible.
+    const envio = (cliente, deliveryAddress) =>
+      crear(cliente, { deliveryType: "domicilio", deliveryAddress, deliveryDate: manana });
+    const a1 = await envio(ana, `Av. 9 de Octubre 123\nGuayaquil ${run}`);
+    const b1 = await envio(beto, `Km 4 vía a la costa ${run}`);
+    const corta = await envio(beto, `Km 2 ${run}`);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(20_000);
+    const errores = [];
+    page.on("pageerror", (error) => errores.push(String(error)));
+    await page.goto(`${base}/orders?vista=envios`);
+    await cerrarAvisoEsperando(page);
+    const panel = page.getByRole("tabpanel", { name: "Envíos" });
+    await panel.getByRole("list").first().waitFor();
+    const buscadorEnvios = panel.getByRole("searchbox", { name: "Buscar por folio, cliente o dirección" });
+    const chipSaldo = panel.getByRole("button", { name: "Con saldo", exact: true });
+    const fila = (id) => panel.getByRole("listitem").filter({ hasText: folio(id) });
+    await buscarCorrida({ panel, api, buscadorEnvios });
+    for (const id of [a1, b1, corta]) await fila(id).waitFor();
+    await recorridoFiltros({ page, panel, api, buscadorEnvios, chipSaldo, fila, a1, b1, corta });
+    assert.deepEqual(errores, [], "sin errores de JavaScript en el escenario");
+    console.log("✓ envios · escenario «filtros» (parcial: no sustituye la corrida completa)");
+    fallo = false;
+    break corrida;
+  }
   const pasado = enDias(2);
   const dirA = `Av. 9 de Octubre 123\nGuayaquil ${run}`;
   // Dos pedidos de Ana (varios por cliente) y uno de Beto, a domicilio; uno de retiro; un borrador a domicilio.
@@ -406,30 +589,8 @@ try {
   const panel = page.getByRole("tabpanel", { name: "Envíos" });
   await panel.getByRole("list").first().waitFor();
   const buscadorEnvios = panel.getByRole("searchbox", { name: "Buscar por folio, cliente o dirección" });
-  // La instancia puede acumular pedidos de otras corridas: se acota a los de
-  // esta (contactos y direcciones llevan `run`) para que quepan en la página
-  // de Envíos (24 tarjetas); el denominador del contador sigue siendo el total.
-  // Se espera a que el servidor responda la búsqueda antes de medir nada.
-  const totalInicial = (await api("GET", "/api/orders/shipments", undefined, 200)).orders.length;
-  const propiasInicial = (await api("GET", `/api/orders/shipments?q=${encodeURIComponent(run)}`, undefined, 200)).orders.length;
-  const cajaListaSinBuscar = await panel.getByRole("list").first().boundingBox();
-  const cajaPrimeraSinBuscar = await panel.locator("li[data-envio]").first().boundingBox();
-  await buscadorEnvios.fill(run);
-  await esperarSinCarga(panel);
-  // «Limpiar filtros» aparece cuando el debounce aplica la búsqueda: esperarlo evita medir antes de tiempo.
-  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).waitFor();
-  await panel.getByRole("status")
-    .filter({ hasText: new RegExp(`^\\s*${propiasInicial} de ${totalInicial}\\s*$`) }).first().waitFor();
-  const cajaListaBuscando = await panel.getByRole("list").first().boundingBox();
-  const cajaPrimeraBuscando = await panel.locator("li[data-envio]").first().boundingBox();
-  assert.ok(
-    !!cajaListaSinBuscar && !!cajaListaBuscando && Math.abs(cajaListaBuscando.y - cajaListaSinBuscar.y) <= 0.5,
-    `buscar no desplaza la lista (${cajaListaSinBuscar?.y} → ${cajaListaBuscando?.y})`
-  );
-  assert.ok(
-    !!cajaPrimeraSinBuscar && !!cajaPrimeraBuscando && Math.abs(cajaPrimeraBuscando.y - cajaPrimeraSinBuscar.y) <= 0.5,
-    `buscar no desplaza las tarjetas (${cajaPrimeraSinBuscar?.y} → ${cajaPrimeraBuscando?.y})`
-  );
+  const chipSaldo = panel.getByRole("button", { name: "Con saldo", exact: true });
+  await buscarCorrida({ panel, api, buscadorEnvios });
   const fila = (id) => panel.getByRole("listitem").filter({ hasText: folio(id) });
   for (const id of [a1, a2, a3, b1]) await fila(id).waitFor();
   assert.equal(await fila(retiro).count(), 0, "un pedido de retiro no aparece en Envíos");
@@ -737,118 +898,7 @@ try {
   assert.ok(cajaMenu.y >= 0 && cajaMenu.y + cajaMenu.height <= vp.height, `el menú de la última tarjeta no se corta (${JSON.stringify(cajaMenu)} en ${vp.height})`);
   await page.keyboard.press("Escape");
 
-  // ── Buscador, «N de M» y «Con saldo» ──
-  const cuenta = () => panel.getByRole("status").filter({ hasText: /^\s*\d+ de \d+\s*$/ }).first().innerText();
-  const enviosTodos = (await api("GET", "/api/orders/shipments", undefined, 200)).orders;
-  const TOTAL = enviosTodos.length;
-  const enviosApi = enviosTodos.filter((o) => (o.contactName ?? "").includes(run));
-  const M = enviosApi.length;
-  assert.ok(M > 0 && M <= 24, `los envíos de la corrida caben en una página (${M} de ${TOTAL})`);
-  assert.equal((await cuenta()).trim(), `${M} de ${TOTAL}`, "N de M con la búsqueda de la corrida");
-  await buscadorEnvios.fill(folio(a1));
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*1 de ${TOTAL}\\s*$`) }).first().waitFor();
-  assert.equal(await fila(a1).count(), 1);
-  assert.equal(await fila(b1).count(), 0, "buscar por folio oculta lo demás");
-  await buscadorEnvios.fill(`ana envios ${run}`);
-  await esperarSinCarga(panel);
-  const deAna = enviosTodos.filter((o) => o.contactName === `Ana Envíos ${run}`).length;
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAna} de ${TOTAL}\\s*$`) }).first().waitFor();
-  await buscadorEnvios.fill(`Km 2 ${run}`);
-  await esperarSinCarga(panel);
-  await fila(corta).waitFor();
-  assert.equal(await fila(a1).count(), 0, "buscar por dirección oculta lo que no coincide");
-  await buscadorEnvios.fill("");
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
-  await buscadorEnvios.fill(run);
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
-  const conSaldoN = enviosApi.filter((o) => o.cobro.saldoMinor > 0).length;
-  const chipSaldo = panel.getByRole("button", { name: "Con saldo", exact: true });
-  await chipSaldo.click();
-  await esperarSinCarga(panel);
-  assert.equal(await chipSaldo.getAttribute("aria-pressed"), "true");
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${conSaldoN} de ${TOTAL}\\s*$`) }).first().waitFor();
-  assert.equal(await panel.locator("li[data-envio]").count(), conSaldoN, "«Con saldo» deja solo los envíos con saldo");
-  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
-  assert.equal(await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).count(), 0, "sin filtros no hay «Limpiar»");
-  // Con texto de búsqueda y «Con saldo» activos, elegir una tarjeta cambia el buscador por la barra de lote (que lo sustituye
-  // en su sitio): la selección sigue, el buscador deja de estar disponible (ni se ve ni recibe Tab) y, al cancelar, vuelve con su
-  // texto, el filtro «Con saldo» y el foco.
-  await buscadorEnvios.fill(`Ana Envíos ${run}`);
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAna} de ${TOTAL}\\s*$`) }).first().waitFor();
-  await chipSaldo.click();
-  await esperarSinCarga(panel);
-  const deAnaConSaldo = enviosApi.filter((o) => o.contactName === `Ana Envíos ${run}` && o.cobro.saldoMinor > 0).length;
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${deAnaConSaldo} de ${TOTAL}\\s*$`) }).first().waitFor();
-  await elegir(page, a1);
-  await panel.getByText("1 seleccionado", { exact: true }).waitFor();
-  assert.equal(await panel.getByRole("status").filter({ hasText: "Selección: 1 seleccionado" }).count(), 1, "región aria-live persistente: «Selección: 1 seleccionado»");
-  assert.equal(await panel.getByRole("status").filter({ hasText: "Selección: 1 seleccionado" }).getAttribute("aria-live"), "polite");
-  assert.equal(await buscadorEnvios.isVisible(), false, "con selección el buscador no está disponible");
-  assert.equal(await chipSaldo.isVisible(), false, "con selección «Con saldo» tampoco");
-  assert.equal(await panel.getByRole("status").filter({ hasText: /^\s*\d+ de \d+\s*$/ }).first().isVisible(), false, "ni el contador «N de M» (lo reemplaza «1 seleccionado»)");
-  // Tab (y Shift+Tab) nunca llegan al buscador oculto: se recorren los controles tabulables de la página.
-  await panel.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).focus();
-  const visitadosTab = new Set();
-  for (const tecla of ["Tab", "Shift+Tab"]) {
-    for (let i = 0; i < 10; i++) {
-      await page.keyboard.press(tecla);
-      visitadosTab.add(await page.evaluate(() => { const a = document.activeElement; return `${a?.tagName}:${a?.getAttribute("type") ?? ""}:${a?.getAttribute("aria-label") ?? ""}`; }));
-    }
-  }
-  assert.ok(![...visitadosTab].some((v) => v.includes(":search:")), `Tab no entra al buscador oculto: ${[...visitadosTab]}`);
-  await panel.getByRole("button", { name: "Cancelar", exact: true }).click();
-  await sinSeleccion(panel);
-  assert.equal(await buscadorEnvios.inputValue(), `Ana Envíos ${run}`, "al cancelar, el buscador conserva su texto");
-  assert.equal(await chipSaldo.getAttribute("aria-pressed"), "true", "al cancelar, «Con saldo» sigue activo");
-  assert.equal(await buscadorEnvios.evaluate((el) => el === document.activeElement), true, "al cancelar, el foco vuelve al buscador");
-  // Escape con el foco en la barra de lote también devuelve el buscador (con texto) y el foco.
-  await elegir(page, a1);
-  await panel.getByText("1 seleccionado", { exact: true }).waitFor();
-  await panel.getByRole("checkbox", { name: "Seleccionar o quitar todos los visibles" }).focus();
-  await page.keyboard.press("Escape");
-  await sinSeleccion(panel);
-  assert.equal(await buscadorEnvios.inputValue(), `Ana Envíos ${run}`, "Escape: el buscador conserva su texto");
-  assert.equal(await buscadorEnvios.evaluate((el) => el === document.activeElement), true, "Escape en la barra: el foco vuelve al buscador");
-  await panel.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
-  await buscadorEnvios.fill("zzz-sin-coincidencias");
-  await esperarSinCarga(panel);
-  await panel.getByText("Ningún envío coincide").waitFor();
-  await buscadorEnvios.fill("");
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${TOTAL} de ${TOTAL}\\s*$`) }).first().waitFor();
-  // De vuelta al alcance de esta corrida para los recorridos siguientes.
-  await buscadorEnvios.fill(run);
-  await esperarSinCarga(panel);
-  await panel.getByRole("status").filter({ hasText: new RegExp(`^\\s*${M} de ${TOTAL}\\s*$`) }).first().waitFor();
-  // El buscador crece sin tope en la fila ancha y llena el ancho en la estrecha.
-  const medidaBuscador = () => panel.locator(".barra-pedidos").evaluate((barra) => {
-    const buscador = barra.querySelector("input[type=search]").parentElement.getBoundingClientRect();
-    const raiz = barra.getBoundingClientRect();
-    const vecinos = [...barra.querySelectorAll(".bl-cont-controles, button")].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().left >= buscador.right - 0.5);
-    const siguiente = vecinos.map((e) => e.getBoundingClientRect().left).sort((a, b) => a - b)[0];
-    return { barra: Math.round(raiz.width), buscador: Math.round(buscador.width), hueco: siguiente === undefined ? null : Math.round(siguiente - buscador.right) };
-  });
-  const medidasBuscador = [];
-  for (const [ancho, alto] of [[1920, 1000], [1440, 900], [1100, 900], [768, 900], [390, 844]]) {
-    await page.setViewportSize({ width: ancho, height: alto });
-    await page.waitForTimeout(300);
-    const m = await medidaBuscador();
-    medidasBuscador.push({ ventana: ancho, ...m });
-    assert.ok(m.buscador >= 240 - 1 || m.barra < 240, `buscador ≥ 240 px (${JSON.stringify(m)})`);
-    if (m.barra >= 1100) assert.ok(m.buscador > 340 && m.hueco !== null && m.hueco <= 12, `fila ancha: buscador sin tope y sin hueco (${JSON.stringify(m)})`);
-    else assert.ok(m.buscador >= m.barra - 2, `fila estrecha: buscador a todo el ancho (${JSON.stringify(m)})`);
-  }
-  console.log("(medidas) buscador de Envíos:", JSON.stringify(medidasBuscador));
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(300);
+  const { TOTAL, M } = await recorridoFiltros({ page, panel, api, buscadorEnvios, chipSaldo, fila, a1, b1, corta });
 
   // ── Tarjetas del mismo ancho y misma altura por fila, a varios anchos ──
   const medidasTarjetas = [];
@@ -1511,6 +1561,7 @@ try {
   console.log("✓ envios");
   fallo = false;
 } finally {
+  if (fallo && SOLO) console.error(`✗ envios · escenario «${SOLO}» FALLÓ`);
   await sql.end({ timeout: 2 }).catch(() => {});
   await cerrarNavegador(browser, { fallo, nombre: "envios" });
 }

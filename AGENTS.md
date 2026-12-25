@@ -29,6 +29,8 @@ Esta raíz guarda los principios, los invariantes y las reglas operativas. El de
 
 Mientras programas: `pnpm typecheck` y las pruebas de lo tocado (`pnpm test:cambios [base]`). Al terminar: una vez `pnpm typecheck && pnpm lint && pnpm test`; `pnpm build` solo si el CI no lo cubre o si tocas configuración, dependencias, rutas o el build. Detalle de CI, releases y contribución en [`docs/agents/contribuir-release.md`](docs/agents/contribuir-release.md).
 
+**Validación por riesgo**: matriz de qué correr mientras iteras y al cerrar, E2E por escenario cuando exista, una sola repetición solo tras diagnosticar y sin sleeps fijos ni perder salida por pipes en [`docs/agents/pruebas.md`](docs/agents/pruebas.md) (§ Matriz de validaciones). Ante duda, cierre completo; nunca se relaja el CI.
+
 **Specs y E2E obligatorios**: si tocas el modelo de datos o un contrato publicado, ciclo completo en `specs/NNN-nombre/`; comportamiento observable nuevo sin eso, `spec.md` ligero; amplía o escribe su guion en `tests/e2e/` y, si se puede, su arnés en `scripts/e2e-*.mjs`, córrelo contra la app con mocks (`.env.e2e.example`) y prueba también el camino infeliz; arreglos, refactors y dependencias quedan exentos (Principio VI de la constitución). Detalle en `docs/agents/contribuir-release.md` (puntos 3-4).
 
 ## Invariantes al modificar
