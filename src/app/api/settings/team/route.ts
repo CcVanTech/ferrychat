@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getAuth, runInternalSignup } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
@@ -7,6 +6,7 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import type { PerfilComercial } from "@/lib/equipo-perfil";
 import { esPerfilSistema } from "@/lib/permisos/perfiles";
+import { altaPersonaSchema } from "@/server/permisos/entradas";
 import { politicaAplicada } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
@@ -81,18 +81,12 @@ export const GET = withAuth(async (session) => {
   });
 });
 
-const createSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  email: z.string().trim().email(),
-  password: z.string().min(8).max(128),
-});
-
 /** Alta de cuenta de equipo (owner only): email + contraseña temporal (FR-061). */
 export const POST = withAuth(async (session, req: Request) => {
   if (session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede crear cuentas");
   }
-  const body = await parseBody(req, createSchema);
+  const body = await parseBody(req, altaPersonaSchema);
   if (!body.ok) return body.response;
 
   const auth = getAuth();

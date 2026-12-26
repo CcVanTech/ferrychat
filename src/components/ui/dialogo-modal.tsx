@@ -13,7 +13,22 @@ import { cn } from "@/lib/utils";
  */
 
 const FOCALIZABLES =
-  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+
+type NodoPlegable = { tagName: string; open?: boolean; parentElement: NodoPlegable | null };
+
+/** Dentro de un `<details>` cerrado solo su propio `<summary>` recibe foco. */
+export function ocultoPorPlegado(nodo: NodoPlegable): boolean {
+  for (let hijo = nodo, padre = nodo.parentElement; padre; hijo = padre, padre = padre.parentElement) {
+    if (padre.tagName === "DETAILS" && !padre.open && hijo.tagName !== "SUMMARY") return true;
+  }
+  return false;
+}
+
+export function focalizables(panel: HTMLElement | null): HTMLElement[] {
+  return Array.from(panel?.querySelectorAll<HTMLElement>(FOCALIZABLES) ?? [])// `hidden`/`inert`: lo plegado de `SeccionPlegable`.
+    .filter((n) => !ocultoPorPlegado(n) && !n.closest("[hidden],[inert]"));
+}
 
 export function DialogoModal({
   role = "dialog", etiquetadoPor, etiqueta, onCerrar, cerrarConFondo = true, focoInicial, pantallaCompleta = false,
@@ -43,7 +58,7 @@ export function DialogoModal({
   useEffect(() => {
     const previo = document.activeElement as HTMLElement | null;
     const destino = (focoInicial && panel.current?.querySelector<HTMLElement>(focoInicial))
-      || panel.current?.querySelector<HTMLElement>(FOCALIZABLES);
+      || focalizables(panel.current)[0];
     destino?.focus();
     return () => { if (previo?.isConnected) previo.focus(); };
     // Solo al abrir.
@@ -65,12 +80,12 @@ export function DialogoModal({
       return;
     }
     if (e.key !== "Tab") return;
-    const nodos = panel.current?.querySelectorAll<HTMLElement>(FOCALIZABLES);
-    if (!nodos || nodos.length === 0) { e.preventDefault(); return; }
+    const nodos = focalizables(panel.current);
+    if (nodos.length === 0) { e.preventDefault(); return; }
     const primero = nodos[0]!;
     const ultimo = nodos[nodos.length - 1]!;
     const activo = document.activeElement;
-    if (e.shiftKey && (activo === primero || !panel.current?.contains(activo))) { e.preventDefault(); ultimo.focus(); }
+    if (e.shiftKey && (activo === primero || !nodos.includes(activo as HTMLElement))) { e.preventDefault(); ultimo.focus(); }
     else if (!e.shiftKey && (activo === ultimo || !panel.current?.contains(activo))) { e.preventDefault(); primero.focus(); }
   }
 

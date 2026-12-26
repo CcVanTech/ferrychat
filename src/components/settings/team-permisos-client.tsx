@@ -1,634 +1,235 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { definicionDe, PERMISOS } from "@/lib/permisos/catalogo";
-import type { ClavePerfil } from "@/lib/permisos/perfiles";
-import { ETIQUETA_PERFIL_SISTEMA, ETIQUETA_PERMISO } from "@/lib/permisos/etiquetas";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DialogoModal } from "@/components/ui/dialogo-modal";
 import { AvisoPreparatorioPermisos } from "@/components/settings/aviso-permisos-preparatorio";
+import { NuevoPerfilDialogo } from "@/components/settings/perfil-nuevo";
+import { mensajeDeError, pedir, type EstadoPermisos } from "@/components/settings/equipo-api";
+import { CLASE_FILA, CLASE_FILA_ABIERTA } from "@/components/settings/filas";
+import { fraseAuditoria, personasDePerfil, plural } from "@/lib/equipo-vista";
+import { ETIQUETA_PERFIL_SISTEMA } from "@/lib/permisos/etiquetas";
+import { cn } from "@/lib/utils";
 
-type PerfilSistema = { clave: ClavePerfil; permisos: string[] };
-type PerfilGuardado = { id: string; nombre: string; origen: "personalizado" | "migracion"; permisos: string[] };
-type Miembro = {
-  id: string;
-  userId: string;
-  nombre: string;
-  correo: string;
-  rolBase: string;
-  esPropietario: boolean;
-  perfil:
-    | { tipo: "sistema"; clave: ClavePerfil }
-    | { tipo: "personalizado"; id: string }
-    | { tipo: "sin_asignar"; motivo: string | null };
-  version: number;
-  excepciones: { permiso: string; efecto: string }[];
-};
-type Revision = {
-  migrada: boolean;
-  confirmada: boolean;
-  migradaEn: string;
-  confirmadaEn: string | null;
-};
-type Estado = {
-  politicaActiva: boolean;
-  perfilesSistema: PerfilSistema[];
-  perfiles: PerfilGuardado[];
-  permisosDelegables: string[];
-  miembros: Miembro[];
-  revision: Revision | null;
-};
-type EventoAuditoria = {
-  id: string;
-  createdAt: string;
-  actorTipo: string;
-  actorId: string | null;
-  accion: string;
-  permiso: string | null;
-  resultado: string;
-  objetivoTipo: string | null;
-  objetivoId: string | null;
-  antes: Record<string, unknown> | null;
-  despues: Record<string, unknown> | null;
-};
-type Auditoria = { eventos: EventoAuditoria[]; pagina: number; limite: number; hayMas: boolean };
-type Efectivos = {
-  perfil: string;
-  rolBase: string | null;
-  modulos: Record<string, boolean>;
-  permitidos: string[];
-};
+/** 123 — Aviso de una línea y pestañas «Perfiles» y «Actividad» (solo quien gestiona permisos). */
 
-const PERMISOS_EXCEPCION = PERMISOS.filter((p) => !definicionDe(p).protegido);
-
-const ETIQUETA_PERFIL_EFECTIVO: Record<string, string> = {
-  propietario: "Propietario",
-  admin: "Admin",
-  supervisor: "Supervisor",
-  vendedor: "Vendedor",
-  bodega: "Bodega",
-  personalizado: "Personalizado",
-  sin_asignar: "Sin asignar",
-  desconocido: "Desconocido",
-  sin_membresia: "Sin membresía",
-};
-
-async function mensajeDeError(res: Response | null): Promise<string> {
-  if (!res) return "No se pudo conectar con el servidor";
-  const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-  return data?.error?.message ?? "No se pudo completar la operación";
-}
-
-async function pedir(url: string, method: string, body?: unknown): Promise<Response | null> {
-  return fetch(url, {
-    method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch(() => null);
-}
-
-function claveMiembro(m: Miembro): string {
-  const perfil =
-    m.perfil.tipo === "sistema"
-      ? `s:${m.perfil.clave}`
-      : m.perfil.tipo === "personalizado"
-        ? `p:${m.perfil.id}`
-        : "n";
-  const excepciones = m.excepciones.map((e) => `${e.permiso}=${e.efecto}`).join(",");
-  return `${m.id}:${m.version}:${perfil}:${excepciones}`;
-}
-
-function MiembroPermisos({
-  miembro,
-  perfiles,
-  onCambio,
-}: {
-  miembro: Miembro;
-  perfiles: PerfilGuardado[];
-  onCambio: () => Promise<void>;
-}) {
-  const destinoInicial = miembro.esPropietario
-    ? "propietario"
-    : miembro.perfil.tipo === "sistema"
-      ? `sistema:${miembro.perfil.clave}`
-      : miembro.perfil.tipo === "personalizado"
-        ? `personalizado:${miembro.perfil.id}`
-        : "sin_asignar";
-  const [destino, setDestino] = useState(destinoInicial);
-  const [permiso, setPermiso] = useState<string>(PERMISOS_EXCEPCION[0] ?? "conversaciones.ver");
-  const [efecto, setEfecto] = useState("permitir");
+export function AvisoPermisos({ estado, onCambio }: { estado: EstadoPermisos; onCambio: () => Promise<void> }) {
+  const [abierto, setAbierto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [efectivos, setEfectivos] = useState<Efectivos | null>(null);
-  const [evaluacionPrevista, setEvaluacionPrevista] = useState(true);
-  const [cargandoEfectivos, setCargandoEfectivos] = useState(false);
 
-  const excepcionesDisponibles = PERMISOS_EXCEPCION.filter(
-    (p) => !miembro.excepciones.some((e) => e.permiso === p)
-  );
-
-  async function guardarPerfil() {
-    if (destino === "propietario") return;
-    setOcupado(true);
-    setError(null);
-    const cuerpo =
-      destino === "sin_asignar"
-        ? { destino: { tipo: "sin_asignar" } }
-        : destino.startsWith("sistema:")
-          ? { destino: { tipo: "sistema", clave: destino.slice("sistema:".length) } }
-          : { destino: { tipo: "personalizado", id: destino.slice("personalizado:".length) } };
-    const res = await pedir(`/api/settings/team/permisos/miembros/${miembro.id}`, "PUT", cuerpo);
-    setOcupado(false);
-    if (!res?.ok) {
-      setError(await mensajeDeError(res));
-      return;
-    }
-    await onCambio();
+  if (estado.politicaActiva) {
+    return <p role="status" className="text-sm">Los perfiles controlan los accesos de este negocio.</p>;
   }
-
-  async function guardarExcepcion(permisoElegido: string, efectoElegido: string) {
-    setOcupado(true);
-    setError(null);
-    const res = await pedir(`/api/settings/team/permisos/miembros/${miembro.id}/excepciones`, "PUT", {
-      permiso: permisoElegido,
-      efecto: efectoElegido,
-    });
-    setOcupado(false);
-    if (!res?.ok) {
-      setError(await mensajeDeError(res));
-      return;
-    }
-    await onCambio();
-  }
-
-  async function verEfectivos() {
-    if (efectivos) {
-      setEfectivos(null);
-      return;
-    }
-    setCargandoEfectivos(true);
-    setError(null);
-    const res = await fetch(`/api/settings/team/permisos/miembros/${miembro.id}/efectivos`).catch(() => null);
-    setCargandoEfectivos(false);
-    if (!res?.ok) {
-      setError(await mensajeDeError(res));
-      return;
-    }
-    const data = (await res.json()) as { prevista: boolean; controlaOperaciones: boolean; efectivos: Efectivos };
-    setEvaluacionPrevista(data.prevista);
-    setEfectivos(data.efectivos);
-  }
-
-  return (
-    <div className="space-y-3 border-t px-4 py-3 first:border-t-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{miembro.nombre}</p>
-          <p className="truncate text-xs text-muted-foreground">{miembro.correo}</p>
-        </div>
-        {miembro.esPropietario ? (
-          <Badge>Propietario (protegido por rol)</Badge>
-        ) : (
-          <>
-            <Label htmlFor={`perfil-${miembro.id}`} className="sr-only">
-              Perfil de {miembro.nombre}
-            </Label>
-            <Select
-              id={`perfil-${miembro.id}`}
-              className="w-48"
-              size="sm"
-              value={destino}
-              onChange={(e) => setDestino(e.target.value)}
-              disabled={ocupado}
-            >
-              <option value="sin_asignar">Sin asignar</option>
-              {(["admin", "supervisor", "vendedor", "bodega"] as ClavePerfil[]).map((clave) => (
-                <option key={clave} value={`sistema:${clave}`}>
-                  {ETIQUETA_PERFIL_SISTEMA[clave]}
-                </option>
-              ))}
-              {perfiles.map((p) => (
-                <option key={p.id} value={`personalizado:${p.id}`}>
-                  {p.nombre}
-                </option>
-              ))}
-            </Select>
-            <Button size="sm" variant="outline" disabled={ocupado} onClick={() => void guardarPerfil()}>
-              Guardar perfil
-            </Button>
-          </>
-        )}
-      </div>
-
-      {!miembro.esPropietario && (
-        <div className="space-y-2 pl-0 sm:pl-1">
-          {miembro.excepciones.length > 0 && (
-            <ul className="space-y-1" aria-label={`Excepciones de ${miembro.nombre}`}>
-              {miembro.excepciones.map((e) => (
-                <li key={e.permiso} className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-medium">{ETIQUETA_PERMISO[e.permiso as keyof typeof ETIQUETA_PERMISO] ?? e.permiso}</span>
-                  <Badge variant={e.efecto === "denegar" ? "destructive" : "secondary"}>
-                    {e.efecto === "denegar" ? "Denegar" : "Permitir"}
-                  </Badge>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={ocupado}
-                    onClick={() => void guardarExcepcion(e.permiso, "heredar")}
-                  >
-                    Retirar
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-[180px] flex-1 space-y-1">
-              <Label htmlFor={`exc-permiso-${miembro.id}`} className="text-xs">
-                Excepción individual
-              </Label>
-              <Select
-                id={`exc-permiso-${miembro.id}`}
-                size="xs"
-                value={permiso}
-                onChange={(e) => setPermiso(e.target.value)}
-                disabled={ocupado}
-              >
-                {(excepcionesDisponibles.length > 0 ? excepcionesDisponibles : PERMISOS_EXCEPCION).map((p) => (
-                  <option key={p} value={p}>
-                    {ETIQUETA_PERMISO[p as keyof typeof ETIQUETA_PERMISO] ?? p}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="w-32 space-y-1">
-              <Label htmlFor={`exc-efecto-${miembro.id}`} className="text-xs">
-                Efecto
-              </Label>
-              <Select
-                id={`exc-efecto-${miembro.id}`}
-                size="xs"
-                value={efecto}
-                onChange={(e) => setEfecto(e.target.value)}
-                disabled={ocupado}
-              >
-                <option value="permitir">Permitir</option>
-                <option value="denegar">Denegar</option>
-              </Select>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={ocupado || excepcionesDisponibles.length === 0}
-              onClick={() => void guardarExcepcion(permiso, efecto)}
-            >
-              Fijar excepción
-            </Button>
-          </div>
-        </div>
-      )}
-      {!miembro.esPropietario && (
-        <div className="space-y-2 border-t border-dashed pt-2">
-          <Button size="sm" variant="outline" disabled={cargandoEfectivos} onClick={() => void verEfectivos()}>
-            {cargandoEfectivos
-              ? "Calculando vista previa…"
-              : efectivos
-                ? "Ocultar permisos efectivos"
-                : "Ver permisos efectivos"}
-          </Button>
-          {efectivos && (
-            <div className="rounded-md border border-dashed bg-card p-2 text-xs">
-              <p className="font-medium">
-                {evaluacionPrevista ? "Vista previa · todavía no controla operaciones comerciales" : "Política aplicada"}
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                Perfil evaluado: {ETIQUETA_PERFIL_EFECTIVO[efectivos.perfil] ?? efectivos.perfil} ·{" "}
-                {efectivos.permitidos.length} permiso(s) permitido(s)
-              </p>
-              <ul className="mt-2 flex flex-wrap gap-1" aria-label="Permisos efectivos previstos">
-                {efectivos.permitidos.length > 0 ? (
-                  efectivos.permitidos.map((permiso) => (
-                    <li key={permiso}>
-                      <Badge variant="secondary">
-                        {ETIQUETA_PERMISO[permiso as keyof typeof ETIQUETA_PERMISO] ?? permiso}
-                      </Badge>
-                    </li>
-                  ))
-                ) : (
-                  <li className="text-muted-foreground">Ninguno con los módulos actuales.</li>
-                )}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
-    </div>
-  );
-}
-
-export function TeamPermisosPanel() {
-  const [estado, setEstado] = useState<Estado | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState(false);
-  const [editandoId, setEditandoId] = useState<string | null>(null);
-  const [nombrePerfil, setNombrePerfil] = useState("");
-  const [seleccion, setSeleccion] = useState<string[]>([]);
-  const [auditoria, setAuditoria] = useState<Auditoria | null>(null);
-
-  const cargar = useCallback(async () => {
-    const res = await fetch("/api/settings/team/permisos").catch(() => null);
-    if (!res?.ok) {
-      setEstado(null);
-      return;
-    }
-    setEstado((await res.json()) as Estado);
-  }, []);
-
-  const cargarAuditoria = useCallback(async (pagina = 1) => {
-    const res = await fetch(`/api/settings/team/permisos/auditoria?pagina=${pagina}&limite=20`).catch(() => null);
-    if (!res?.ok) return;
-    setAuditoria((await res.json()) as Auditoria);
-  }, []);
-
-  useEffect(() => {
-    void cargar();
-  }, [cargar]);
-
-  useEffect(() => {
-    if (estado) void cargarAuditoria(1);
-  }, [estado, cargarAuditoria]);
-
-  function limpiarFormulario() {
-    setEditandoId(null);
-    setNombrePerfil("");
-    setSeleccion([]);
-  }
-
-  function editar(p: PerfilGuardado) {
-    setEditandoId(p.id);
-    setNombrePerfil(p.nombre);
-    setSeleccion([...p.permisos]);
-  }
-
-  async function guardarPerfilForm() {
-    setOcupado(true);
-    setError(null);
-    const cuerpo = {
-      nombre: nombrePerfil,
-      concesiones: seleccion.map((permiso) => ({ permiso, alcance: "todos" })),
-    };
-    const res = await pedir(
-      editandoId
-        ? `/api/settings/team/permisos/perfiles/${editandoId}`
-        : "/api/settings/team/permisos/perfiles",
-      editandoId ? "PATCH" : "POST",
-      cuerpo
-    );
-    setOcupado(false);
-    if (!res?.ok) {
-      setError(await mensajeDeError(res));
-      return;
-    }
-    limpiarFormulario();
-    await cargar();
-  }
-
-  async function borrar(p: PerfilGuardado) {
-    if (!window.confirm(`¿Borrar el perfil «${p.nombre}»?`)) return;
-    setOcupado(true);
-    setError(null);
-    const res = await pedir(`/api/settings/team/permisos/perfiles/${p.id}`, "DELETE");
-    setOcupado(false);
-    if (!res?.ok) {
-      setError(await mensajeDeError(res));
-      return;
-    }
-    if (editandoId === p.id) limpiarFormulario();
-    await cargar();
-  }
-
-  async function confirmarRevision() {
-    if (!window.confirm("¿Aplicar estos perfiles a todo el negocio? Los accesos cambiarán en la siguiente petición.")) return;
-    setOcupado(true);
-    setError(null);
-    const res = await pedir("/api/settings/team/permisos/revision", "POST", { aplicar: true });
-    setOcupado(false);
-    if (!res?.ok) {
-      setError(await mensajeDeError(res));
-      return;
-    }
-    await cargar();
-  }
-
-  if (!estado) return null;
 
   const transitorios = estado.miembros.filter((m) => {
     const perfil = m.perfil;
-    return (
-      perfil.tipo === "personalizado" &&
-      estado.perfiles.find((p) => p.id === perfil.id)?.origen === "migracion"
-    );
+    return perfil.tipo === "personalizado" && estado.perfiles.find((p) => p.id === perfil.id)?.origen === "migracion";
   }).length;
   const sinAsignar = estado.miembros.filter((m) => !m.esPropietario && m.perfil.tipo === "sin_asignar").length;
 
+  async function confirmarRevision() {
+    setOcupado(true);
+    setError(null);
+    const res = await pedir("/api/settings/team/permisos/revision", "POST", { aplicar: true });
+    if (!res?.ok) setError(await mensajeDeError(res));
+    else await onCambio();
+    setConfirmando(false);
+    setOcupado(false);
+  }
+
   return (
-    <div className="max-w-2xl space-y-6">
-      {!estado.politicaActiva && <AvisoPreparatorioPermisos />}
-
-      {estado.politicaActiva ? <p role="status" className="text-sm">Los perfiles controlan los accesos de este negocio.</p>
-        : contextoRevision(estado.revision, transitorios, sinAsignar, ocupado, () => void confirmarRevision())}
-
-      {error && <p className="text-sm text-destructive">{error}</p>}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Perfiles personalizados</CardTitle>
-          <CardDescription>
-            Solo el propietario crea, edita y asigna perfiles. Los predefinidos se clonan; los
-            protegidos y lo reservado a predefinidos no se pueden añadir.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {estado.perfilesSistema.map((p) => (
-              <Badge key={p.clave} variant="secondary">
-                {ETIQUETA_PERFIL_SISTEMA[p.clave]} · {p.permisos.length}
-              </Badge>
-            ))}
-          </div>
-
-          <ul className="space-y-2" aria-label="Perfiles personalizados">
-            {estado.perfiles.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{p.nombre}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {p.origen === "migracion" ? "Migración" : "Personalizado"} · {p.permisos.length} permisos
-                  </p>
-                </div>
-                <Button size="sm" variant="outline" disabled={ocupado} onClick={() => editar(p)}>
-                  Editar
-                </Button>
-                <Button size="sm" variant="destructive" disabled={ocupado} onClick={() => void borrar(p)}>
-                  Borrar
-                </Button>
-              </li>
-            ))}
-            {estado.perfiles.length === 0 && (
-              <li className="text-sm text-muted-foreground">Todavía no hay perfiles personalizados.</li>
-            )}
-          </ul>
-
-          <div className="space-y-3 rounded-md border p-3">
-            <p className="text-sm font-medium">
-              {editandoId ? "Editar perfil" : "Nuevo perfil personalizado"}
-            </p>
-            <div className="space-y-1.5">
-              <Label htmlFor="permisos-nombre-perfil">Nombre</Label>
-              <Input
-                id="permisos-nombre-perfil"
-                value={nombrePerfil}
-                onChange={(e) => setNombrePerfil(e.target.value)}
-                maxLength={80}
-              />
-            </div>
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Permisos
-              </legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {estado.permisosDelegables.map((permiso) => {
-                  const marcado = seleccion.includes(permiso);
-                  return (
-                    <label key={permiso} className="flex items-start gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={marcado}
-                        onChange={() =>
-                          setSeleccion((actual) =>
-                            marcado ? actual.filter((p) => p !== permiso) : [...actual, permiso]
-                          )
-                        }
-                      />
-                      <span>{ETIQUETA_PERMISO[permiso as keyof typeof ETIQUETA_PERMISO] ?? permiso}</span>
-                    </label>
-                  );
-                })}
+    <div className="flex items-center justify-between gap-3 rounded-md border border-warning-soft bg-warning-tint px-3 py-1.5 text-sm text-warning-text">
+      <p role="status" className="min-w-0 truncate">Los perfiles todavía no controlan los accesos</p>
+      <Button size="sm" variant="outline" className="shrink-0" onClick={() => setAbierto(true)}>Ver detalle</Button>
+      {abierto && (
+        <DialogoModal etiqueta="Estado de los permisos" onCerrar={() => setAbierto(false)} className="max-w-md">
+          <div className="space-y-3 p-5 text-sm text-foreground">
+            <AvisoPreparatorioPermisos />
+            {estado.revision ? (
+              <div>
+                <p className="font-medium">
+                  {estado.revision.confirmada ? "Revisión anterior registrada" : "Revisión pendiente tras actualizar"}
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  {transitorios} personas quedaron con el perfil de migración «Equipo (transitorio)» y {sinAsignar} sin
+                  asignar. Revisa antes de aplicar; una confirmación anterior no activaba los perfiles.
+                </p>
               </div>
-            </fieldset>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={ocupado || !nombrePerfil.trim()}
-                onClick={() => void guardarPerfilForm()}
-              >
-                {editandoId ? "Guardar cambios" : "Crear perfil"}
-              </Button>
-              {editandoId && (
-                <Button size="sm" variant="ghost" disabled={ocupado} onClick={limpiarFormulario}>
-                  Cancelar
+            ) : (
+              <p className="text-muted-foreground">La migración de perfiles aún no se ha aplicado en este negocio.</p>
+            )}
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setAbierto(false)}>Cerrar</Button>
+              {estado.revision && (
+                <Button size="sm" disabled={ocupado} onClick={() => setConfirmando(true)}>
+                  Aplicar permisos revisados
                 </Button>
               )}
             </div>
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Perfiles y excepciones del equipo</CardTitle>
-          <CardDescription>
-            Asigna un perfil a cada persona y ajusta excepciones heredar/permitir/denegar. El
-            propietario está protegido por su rol.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          {estado.miembros.map((m) => (
-            <MiembroPermisos
-              key={claveMiembro(m)}
-              miembro={m}
-              perfiles={estado.perfiles}
-              onCambio={cargar}
-            />
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Auditoría</CardTitle>
-          <CardDescription>
-            Solo inserciones, sin nombres ni datos personales. Consulta paginada del negocio.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {auditoria ? (
-            <>
-              <ul className="space-y-1.5" aria-label="Registro de auditoría">
-                {auditoria.eventos.map((e) => (
-                  <li key={e.id} className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono text-muted-foreground">
-                      {new Date(e.createdAt).toLocaleString("es-MX")}
-                    </span>
-                    <span className="font-medium">{e.accion}</span>
-                    {e.permiso && <Badge variant="outline">{e.permiso}</Badge>}
-                    <Badge variant={e.resultado === "denegado" ? "destructive" : "success"}>
-                      {e.resultado}
-                    </Badge>
-                  </li>
-                ))}
-                {auditoria.eventos.length === 0 && (
-                  <li className="text-xs text-muted-foreground">Sin eventos todavía.</li>
-                )}
-              </ul>
-              {auditoria.hayMas && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void cargarAuditoria(auditoria.pagina + 1)}
-                >
-                  Ver más
-                </Button>
-              )}
-            </>
-          ) : (
-            <p className="text-xs text-muted-foreground">Cargando auditoría…</p>
+          {confirmando && (
+            <ConfirmDialog
+              capa="z-[90]"
+              titulo="Aplicar permisos revisados"
+              etiquetaConfirmar="Aplicar"
+              etiquetaOcupado="Aplicando…"
+              ocupado={ocupado}
+              onCancelar={() => setConfirmando(false)}
+              onConfirmar={() => void confirmarRevision()}
+            >
+              ¿Aplicar estos perfiles a todo el negocio? Los accesos cambiarán en la siguiente petición.
+            </ConfirmDialog>
           )}
-        </CardContent>
-      </Card>
+        </DialogoModal>
+      )}
     </div>
   );
 }
 
-function contextoRevision(
-  revision: Revision | null,
-  transitorios: number,
-  sinAsignar: number,
-  ocupado: boolean,
-  confirmar: () => void
-) {
-  if (!revision) {
+export function PerfilesTab({
+  estado, onCambio, abiertoId, onAbrir,
+}: {
+  estado: EstadoPermisos;
+  onCambio: () => Promise<void>;
+  /** `sistema:<clave>` o `perfil:<id>` del detalle abierto. */
+  abiertoId: string | null;
+  onAbrir: (detalleId: string, disparador: HTMLElement) => void;
+}) {
+  const [creando, setCreando] = useState(false);
+
+  const cuenta = (permisos: string[], id: string) =>
+    `${plural(permisos.length, "permiso", "permisos")} · ${plural(personasDePerfil(estado.miembros, id).length, "persona", "personas")}`;
+
+  const fila = (detalleId: string, titulo: string, detalle: string) => {
+    const abierta = abiertoId === detalleId;
     return (
-      <div className="rounded-md border bg-card p-3 text-sm text-muted-foreground">
-        La migración de perfiles aún no se ha aplicado en este negocio.
-      </div>
+      <li key={detalleId}>
+        <button
+          type="button"
+          data-detalle-id={detalleId}
+          data-abierta={abierta || undefined}
+          aria-current={abierta ? "true" : undefined}
+          className={cn(CLASE_FILA, abierta && CLASE_FILA_ABIERTA)}
+          onClick={(e) => onAbrir(detalleId, e.currentTarget)}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{titulo}</span>
+            <span className="block text-xs text-muted-foreground">{detalle}</span>
+          </span>
+          <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-text-3" />
+        </button>
+      </li>
     );
-  }
+  };
+
   return (
-    <div className="rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
-      <p className="font-medium">{revision.confirmada ? "Revisión anterior registrada" : "Revisión pendiente tras actualizar"}</p>
-      <p className="mt-1">
-        {transitorios} personas quedaron con el perfil de migración «Equipo (transitorio)» y{" "}
-        {sinAsignar} sin asignar. Revisa antes de aplicar; una confirmación anterior no activaba los perfiles.
-      </p>
-      <Button size="sm" variant="outline" className="mt-2" disabled={ocupado} onClick={confirmar}>
-        Aplicar permisos revisados
-      </Button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h4 className="text-base font-bold tracking-tight">Perfiles de acceso</h4>
+        <Button onClick={() => setCreando(true)}>
+          <Plus className="h-4 w-4" />
+          Nuevo perfil
+        </Button>
+      </div>
+
+      <div className="space-y-1.5">
+        <p className="kicker">Predefinidos</p>
+        <ul className="divide-y overflow-hidden rounded-lg border" aria-label="Perfiles predefinidos">
+          {estado.perfilesSistema.map((p) =>
+            fila(`sistema:${p.clave}`, ETIQUETA_PERFIL_SISTEMA[p.clave], cuenta(p.permisos, p.clave))
+          )}
+        </ul>
+      </div>
+
+      <div className="space-y-1.5">
+        <p className="kicker">Personalizados</p>
+        {estado.perfiles.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Todavía no hay perfiles personalizados.</p>
+        ) : (
+          <ul className="divide-y overflow-hidden rounded-lg border" aria-label="Perfiles personalizados">
+            {estado.perfiles.map((p) =>
+              fila(
+                `perfil:${p.id}`,
+                p.nombre,
+                `${p.origen === "migracion" ? "Migración" : "Personalizado"} · ${cuenta(p.permisos, p.id)}`
+              )
+            )}
+          </ul>
+        )}
+      </div>
+
+      {creando && (
+        <NuevoPerfilDialogo
+          delegables={estado.permisosDelegables}
+          onCambio={onCambio}
+          onCerrar={() => setCreando(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+type Evento = {
+  id: string;
+  createdAt: string;
+  accion: string;
+  permiso: string | null;
+  resultado: string;
+  antes: Record<string, unknown> | null;
+  despues: Record<string, unknown> | null;
+};
+type Auditoria = { eventos: Evento[]; pagina: number; hayMas: boolean };
+
+export function ActividadTab({ estado }: { estado: EstadoPermisos }) {
+  const [auditoria, setAuditoria] = useState<Auditoria | null>(null);
+  const [fallo, setFallo] = useState(false);
+
+  const cargar = useCallback(async (pagina: number) => {
+    const res = await fetch(`/api/settings/team/permisos/auditoria?pagina=${pagina}&limite=20`).catch(() => null);
+    setFallo(!res?.ok);
+    if (res?.ok) setAuditoria((await res.json()) as Auditoria);
+  }, []);
+
+  // Cada cambio de permisos vuelve a traer el estado, y con él la primera página.
+  useEffect(() => {
+    void cargar(1);
+  }, [estado, cargar]);
+
+  return (
+    <div className="space-y-3">
+      <h4 className="text-base font-bold tracking-tight">Actividad de permisos</h4>
+      {fallo && <p role="alert" className="text-sm text-destructive">No se pudo cargar la actividad.</p>}
+      {auditoria ? (
+        <>
+          <ol className="divide-y overflow-hidden rounded-lg border" aria-label="Registro de auditoría">
+            {auditoria.eventos.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm">{fraseAuditoria(e, estado.perfiles)}</p>
+                  <time dateTime={e.createdAt} className="text-xs text-muted-foreground">
+                    {new Date(e.createdAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}
+                  </time>
+                </div>
+                {e.resultado === "denegado" && <Badge variant="destructive">Rechazado</Badge>}
+              </li>
+            ))}
+            {auditoria.eventos.length === 0 && (
+              <li className="px-4 py-3 text-sm text-muted-foreground">Sin eventos todavía.</li>
+            )}
+          </ol>
+          {auditoria.hayMas && (
+            <Button size="sm" variant="outline" onClick={() => void cargar(auditoria.pagina + 1)}>Ver más</Button>
+          )}
+        </>
+      ) : (
+        !fallo && <p className="text-xs text-muted-foreground">Cargando actividad…</p>
+      )}
     </div>
   );
 }

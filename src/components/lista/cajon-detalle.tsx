@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hashDeDetalle, leerParametroHash } from "@/lib/listado";
 import { Tooltip } from "@/components/ui/tooltip";
+import { focalizables } from "@/components/ui/dialogo-modal";
 import {
   CAJON_ANCHO_INICIAL, CAJON_MARGEN, anchoAlArrastrar, anchoAlArrastrarApretado,
   anchoEfectivoDeCajon, anchoEfectivoDeCajonApretado, anchoEfectivoDeCajonEn,
@@ -15,8 +16,6 @@ import {
 } from "@/lib/cajon-ancho";
 
 const DURACION_ANIMACION_MS = 200;
-const FOCALIZABLES =
-  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 function almacenLocal(): Pick<Storage, "getItem" | "setItem"> | null {
   try {
@@ -69,6 +68,7 @@ export function CajonDetalle({
   sinDesplazamiento?: boolean;
   abierto: boolean;
   titulo: ReactNode;
+  /** Vacío: la cabecera va sin rótulo. */
   kicker: string;
   onCerrar: () => void;
   children: ReactNode;
@@ -353,8 +353,8 @@ export function CajonDetalle({
       }
       if (e.key !== "Tab") return;
       if (!window.matchMedia("(max-width: 1023px)").matches) return;
-      const nodos = panelRef.current?.querySelectorAll<HTMLElement>(FOCALIZABLES);
-      if (!nodos || nodos.length === 0) return;
+      const nodos = focalizables(panelRef.current);
+      if (nodos.length === 0) return;
       const primero = nodos[0]!;
       const ultimo = nodos[nodos.length - 1]!;
       const activo = document.activeElement;
@@ -416,7 +416,7 @@ export function CajonDetalle({
           {!sinCabecera && (
             <div className="flex flex-none items-start justify-between gap-3 border-b px-[18px] pb-3.5 pt-4">
               <div className="min-w-0">
-                <p className="kicker">{kickerVisible}</p>
+                {kickerVisible && <p className="kicker">{kickerVisible}</p>}
                 <h2 className="mt-0.5 flex flex-wrap items-center gap-2 break-words text-[19px] font-semibold leading-tight text-foreground">
                   {tituloVisible}
                 </h2>

@@ -1,0 +1,102 @@
+"use client";
+
+import { useState } from "react";
+import { UserPlus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { DialogoEquipo } from "@/components/settings/dialogo-equipo";
+import { mensajeDeError, pedir } from "@/components/settings/equipo-api";
+
+/**
+ * 123 — Alta de una cuenta. Es modal: mientras la contraseña está a la vista no
+ * se puede cambiar de pestaña, y Escape no la descarta.
+ */
+export function AltaPersona({ onCreada, onCerrar }: { onCreada: () => void; onCerrar: () => void }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [tempPassword, setTempPassword] = useState("");
+  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  function generatePassword() {
+    const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = new Uint32Array(14);
+    crypto.getRandomValues(bytes);
+    setTempPassword(Array.from(bytes, (b) => alphabet[b % alphabet.length]).join(""));
+  }
+
+  async function create() {
+    setSaving(true);
+    setError(null);
+    const res = await pedir("/api/settings/team", "POST", { name, email, password: tempPassword });
+    setSaving(false);
+    if (!res?.ok) {
+      setError(res ? await mensajeDeError(res) : "No se pudo crear la cuenta");
+      return;
+    }
+    setCreated({ email, password: tempPassword });
+    onCreada();
+  }
+
+  return (
+    <DialogoEquipo
+      titulo={created ? "Cuenta creada" : "Añadir persona"}
+      ocupado={saving}
+      cerrable={!created && !saving}
+      onCerrar={onCerrar}
+    >
+      {created ? (
+        <>
+          <div className="rounded-md border border-success-soft bg-success-tint p-3 text-sm">
+            <p className="font-medium text-success-text">Cuenta creada ✓</p>
+            <p className="mt-1 break-all text-success-text">
+              Comparte estos datos ahora (no se volverán a mostrar):
+              <br />
+              <code>{created.email}</code> · contraseña <code>{created.password}</code>
+            </p>
+          </div>
+          <Button onClick={onCerrar}>Entendido</Button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            Sin correos ni invitaciones: comparte tú mismo la contraseña temporal (se muestra UNA sola vez).
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="team-name">Nombre</Label>
+            <Input id="team-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="team-email">Correo</Label>
+            <Input id="team-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="team-password">Contraseña temporal</Label>
+            <div className="flex gap-2">
+              <Input
+                id="team-password"
+                value={tempPassword}
+                onChange={(e) => setTempPassword(e.target.value)}
+                placeholder="mínimo 8 caracteres"
+              />
+              <Button variant="outline" onClick={generatePassword}>Generar</Button>
+            </div>
+          </div>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" disabled={saving} onClick={onCerrar}>Cancelar</Button>
+            <Button
+              disabled={saving || !name.trim() || !email.trim() || tempPassword.length < 8}
+              onClick={() => void create()}
+            >
+              <UserPlus className="h-4 w-4" />
+              {saving ? "Creando…" : "Crear"}
+            </Button>
+          </div>
+        </>
+      )}
+    </DialogoEquipo>
+  );
+}

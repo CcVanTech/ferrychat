@@ -1,15 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { UserPlus } from "lucide-react";
-import { ContactAvatar } from "@/components/avatar";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, UserPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { TeamPermisosPanel } from "@/components/settings/team-permisos-client";
+import { Pestanas } from "@/components/ui/pestanas";
+import { AltaPersona } from "@/components/settings/alta-persona";
+import { PersonaPanel } from "@/components/settings/persona-panel";
+import { NuevoPerfilDialogo, type CopiaPerfil } from "@/components/settings/perfil-nuevo";
+import { PerfilPanel } from "@/components/settings/perfil-panel";
+import { CLASE_FILA, CLASE_FILA_ABIERTA } from "@/components/settings/filas";
+import { ActividadTab, AvisoPermisos, PerfilesTab } from "@/components/settings/team-permisos-client";
+import type { EstadoPermisos } from "@/components/settings/equipo-api";
+import type { Guardia } from "@/components/settings/proteccion-cambios";
+import type { ModulosDelMenu } from "@/lib/nav";
+import { ETIQUETA_PERFIL_SISTEMA } from "@/lib/permisos/etiquetas";
 import { resumenPerfilEquipo, type PerfilComercial } from "@/lib/equipo-perfil";
+import { CLASE_TONO, resumenEquipo, tonoPerfil } from "@/lib/equipo-vista";
+import { cn, initials } from "@/lib/utils";
 
 type Member = {
   id: string;
@@ -20,16 +28,39 @@ type Member = {
   perfil?: PerfilComercial | null;
 };
 
-export function TeamClient() {
+type Pestana = "personas" | "perfiles" | "actividad";
+
+export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [politicaActiva, setPoliticaActiva] = useState(true);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [tempPassword, setTempPassword] = useState("");
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [puedeGestionarPermisos, setPuedeGestionarPermisos] = useState(false);
+  const [estado, setEstado] = useState<EstadoPermisos | null>(null);
+  const [pestana, setPestana] = useState<Pestana>("personas");
+  // Un solo detalle a la vez; `abierto` en falso deja ver la salida del cajón.
+  const [detalle, setDetalle] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState(false);
+  const retorno = useRef<HTMLElement | null>(null);
+
+  // Con excepciones sin guardar, salir de la persona pregunta primero.
+  const guardia: Guardia = useRef(null);
+  const proteger = (accion: () => void) => (guardia.current ? guardia.current(accion) : accion());
+
+  function abrirDetalle(id: string, disparador: HTMLElement) {
+    const abrir = () => {
+      retorno.current = disparador;
+      setDetalle(id);
+      setAbierto(true);
+    };
+    if (abierto && id === detalle) abrir();
+    else proteger(abrir);
+  }
+  const [alta, setAlta] = useState(false);
+  const [copia, setCopia] = useState<CopiaPerfil | null>(null);
+
+  const cargarPermisos = useCallback(async () => {
+    const res = await fetch("/api/settings/team/permisos").catch(() => null);
+    setEstado(res?.ok ? ((await res.json()) as EstadoPermisos) : null);
+  }, []);
 
   const refetch = useCallback(async () => {
     const res = await fetch("/api/settings/team").catch(() => null);
@@ -42,154 +73,158 @@ export function TeamClient() {
     setMembers(data.members);
     setPuedeGestionarPermisos(data.puedeGestionarPermisos === true);
     setPoliticaActiva(data.politicaActiva !== false);
-  }, []);
+    if (data.puedeGestionarPermisos === true) await cargarPermisos();
+  }, [cargarPermisos]);
 
   useEffect(() => {
     void refetch();
   }, [refetch]);
 
-  function generatePassword() {
-    const alphabet =
-      "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = new Uint32Array(14);
-    crypto.getRandomValues(bytes);
-    setTempPassword(
-      Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")
-    );
-  }
+  const gestion = puedeGestionarPermisos ? estado : null;
+  const resumenes = members.map((m) => ({
+    miembro: m,
+    resumen: resumenPerfilEquipo({ rolBase: m.role, perfil: m.perfil }, politicaActiva),
+  }));
+  const abiertoId = abierto ? detalle : null;
+  const [tipo, clave] = detalle?.split(/:(.*)/s) ?? [];
+  const persona = tipo === "persona" ? gestion?.miembros.find((m) => m.id === clave) : undefined;
+  const sistema = tipo === "sistema" ? gestion?.perfilesSistema.find((p) => p.clave === clave) : undefined;
+  const perfil = tipo === "perfil" ? gestion?.perfiles.find((p) => p.id === clave) : undefined;
+  const cajon = {
+    abierto,
+    retorno,
+    onCerrar: () => setAbierto(false),
+    onSalida: () => setDetalle(null),
+  };
 
-  async function create() {
-    setSaving(true);
-    setError(null);
-    setCreated(null);
-    const res = await fetch("/api/settings/team", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, email, password: tempPassword }),
-    }).catch(() => null);
-    setSaving(false);
-    if (!res?.ok) {
-      const data = (await res?.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
-      setError(data?.error?.message ?? "No se pudo crear la cuenta");
-      return;
-    }
-    setCreated({ email, password: tempPassword });
-    setName("");
-    setEmail("");
-    setTempPassword("");
-    void refetch();
-  }
-
-  return (
-    <div className="max-w-2xl space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Crear cuenta de equipo</CardTitle>
-          <CardDescription>
-            Sin correos ni invitaciones: comparte tú mismo la contraseña
-            temporal con tu compañero (se muestra UNA sola vez).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="team-name">Nombre</Label>
-              <Input
-                id="team-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="team-email">Correo</Label>
-              <Input
-                id="team-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="team-password">Contraseña temporal</Label>
-            <div className="flex gap-2">
-              <Input
-                id="team-password"
-                value={tempPassword}
-                onChange={(e) => setTempPassword(e.target.value)}
-                placeholder="mínimo 8 caracteres"
-              />
-              <Button variant="outline" onClick={generatePassword}>
-                Generar
-              </Button>
-            </div>
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          {created && (
-            <div className="rounded-md border border-success-soft bg-success-tint p-3 text-sm">
-              <p className="font-medium text-success-text">Cuenta creada ✓</p>
-              <p className="mt-1 text-success-text opacity-90">
-                Comparte estos datos ahora (no se volverán a mostrar):
-                <br />
-                <code>{created.email}</code> · contraseña{" "}
-                <code>{created.password}</code>
-              </p>
-            </div>
-          )}
-          <Button
-            disabled={
-              saving || !name.trim() || !email.trim() || tempPassword.length < 8
-            }
-            onClick={() => void create()}
-          >
-            <UserPlus className="h-4 w-4" />
-            {saving ? "Creando…" : "Crear cuenta"}
-          </Button>
-        </CardContent>
-      </Card>
-
-      <div className="space-y-2">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Miembros
-        </p>
-        {!politicaActiva && members.some((m) => m.role !== "owner" && m.perfil && m.perfil.tipo !== "sin_asignar") && (
-          <p role="status" className="text-xs text-warning-text">
-            Los perfiles asignados están pendientes de aplicar: todavía no controlan los accesos.
+  const personas = (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h4 className="text-base font-bold tracking-tight">Personas del equipo</h4>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {resumenEquipo(members.length, resumenes.filter((r) => r.resumen.sinPerfil).length)}
           </p>
+        </div>
+        {/* El alta es solo del propietario (`POST /api/settings/team`): a nadie más se le ofrece. */}
+        {puedeGestionarPermisos && (
+          <Button onClick={() => proteger(() => setAlta(true))}>
+            <UserPlus className="h-4 w-4" />
+            Añadir persona
+          </Button>
         )}
-        {members.map((m) => {
-          const resumen = resumenPerfilEquipo({ rolBase: m.role, perfil: m.perfil }, politicaActiva);
-          return (
-            <div
-              key={m.id}
-              className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3"
-            >
-              <ContactAvatar name={m.name} seed={m.id} size="sm" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{m.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{m.email}</p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                <Badge variant={m.role === "owner" ? "default" : resumen.sinPerfil ? "outline" : "secondary"}>
-                  {resumen.texto}
-                </Badge>
-                {resumen.pendienteDeAplicar && (
-                  <Badge variant="outline">Pendiente de aplicar</Badge>
-                )}
+      </div>
+
+      {!gestion && !politicaActiva && resumenes.some((r) => r.resumen.pendienteDeAplicar) && (
+        <p role="status" className="text-xs text-warning-text">
+          Los perfiles asignados están pendientes de aplicar: todavía no controlan los accesos.
+        </p>
+      )}
+
+      <ul className="divide-y overflow-hidden rounded-lg border" aria-label="Personas">
+        {resumenes.map(({ miembro: m, resumen }) => {
+          const tono = CLASE_TONO[tonoPerfil(m.role, m.perfil)];
+          const contenido = (
+            <>
+              <span
+                aria-hidden
+                className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold", tono)}
+              >
+                {initials(m.name)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{m.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{m.email}</span>
+              </span>
+              <span className="flex max-w-[45%] shrink-0 flex-col items-end gap-1">
+                <Badge variant="outline" className={tono}>{resumen.texto}</Badge>
+                {resumen.pendienteDeAplicar && <Badge variant="outline">Pendiente de aplicar</Badge>}
                 {resumen.rolTecnico && (
                   <span className="text-[11px] leading-none text-muted-foreground">
                     Rol técnico: {resumen.rolTecnico}
                   </span>
                 )}
-              </div>
-            </div>
+              </span>
+            </>
+          );
+          const detalleId = `persona:${m.id}`;
+          const abierta = abiertoId === detalleId;
+          return (
+            <li key={m.id}>
+              {gestion ? (
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  data-detalle-id={detalleId}
+                  data-abierta={abierta || undefined}
+                  aria-current={abierta ? "true" : undefined}
+                  onClick={(e) => abrirDetalle(detalleId, e.currentTarget)}
+                  className={cn(CLASE_FILA, abierta && CLASE_FILA_ABIERTA)}
+                >
+                  {contenido}
+                  <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-text-3" />
+                </button>
+              ) : (
+                <div className="flex min-h-[66px] w-full items-center gap-3 px-4 py-3.5 text-left">{contenido}</div>
+              )}
+            </li>
           );
         })}
-      </div>
+      </ul>
+    </div>
+  );
 
-      {puedeGestionarPermisos && <TeamPermisosPanel />}
+  return (
+    <div className="max-w-2xl space-y-4">
+      {gestion && <AvisoPermisos estado={gestion} onCambio={refetch} />}
+
+      {gestion ? (
+        <Pestanas<Pestana>
+          etiqueta="Secciones de Equipo"
+          variante="subrayada"
+          activa={pestana}
+          onCambio={(id) => proteger(() => {
+            setPestana(id);
+            setDetalle(null);
+            setAbierto(false);
+          })}
+          pestanas={[
+            { id: "personas", etiqueta: "Personas", contenido: personas },
+            {
+              id: "perfiles",
+              etiqueta: "Perfiles",
+              contenido: <PerfilesTab estado={gestion} onCambio={refetch} abiertoId={abiertoId} onAbrir={abrirDetalle} />,
+            },
+            { id: "actividad", etiqueta: "Actividad", contenido: <ActividadTab estado={gestion} /> },
+          ]}
+        />
+      ) : (
+        personas
+      )}
+
+      {persona && gestion && modulos && (
+        <PersonaPanel key={detalle} {...cajon} modulos={modulos} guardia={guardia} miembro={persona} perfiles={gestion.perfiles} onCambio={refetch} />
+      )}
+      {gestion && modulos && (sistema || perfil) && (
+        <PerfilPanel
+          key={detalle}
+          {...cajon}
+          detalle={sistema ? { tipo: "sistema", perfil: sistema } : { tipo: "personalizado", perfil: perfil! }}
+          miembros={gestion.miembros}
+          nombres={[...Object.values(ETIQUETA_PERFIL_SISTEMA), ...gestion.perfiles.map((p) => p.nombre)]}
+          delegables={gestion.permisosDelegables}
+          modulos={modulos}
+          guardia={guardia}
+          onCambio={refetch}
+          onDuplicar={(c) => proteger(() => { setAbierto(false); setCopia(c); })}
+          // El foco sigue volviendo a la fila del perfil, que no desaparece.
+          onPersona={(id) => retorno.current && abrirDetalle(`persona:${id}`, retorno.current)}
+        />
+      )}
+      {copia && gestion && (
+        <NuevoPerfilDialogo copia={copia} delegables={gestion.permisosDelegables} onCambio={refetch} onCerrar={() => setCopia(null)} />
+      )}
+      {alta && <AltaPersona onCreada={() => void refetch()} onCerrar={() => setAlta(false)} />}
     </div>
   );
 }
