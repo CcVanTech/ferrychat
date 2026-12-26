@@ -20,6 +20,7 @@ import { ordenarConFijados } from "@/lib/pedidos-fijados";
 import { BotonFijarPedido } from "./fila-pedido-compacta";
 import { usePedidosFijados } from "./use-pedidos-fijados";
 import { AREA_44, AREA_44_CUADRADO, ChipEstadoPedido, type PedidoPanelDto } from "./panel-pedidos-partes";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 export const TAMANO_PAGINA_HISTORIAL = 10;
 
@@ -63,6 +64,7 @@ export function PanelPedidosHistorial({
   onReabrir: (id: string) => Promise<boolean>;
   ocupado: boolean;
 }) {
+  const zona = useZonaNegocio();
   const [reabrir, setReabrir] = useState<string | null>(null);
   const [reabriendo, setReabriendo] = useState(false);
   async function confirmarReabrir() {
@@ -116,7 +118,7 @@ export function PanelPedidosHistorial({
             key={p.id}
             linea1={<><span className="shrink-0 font-mono text-[13px] font-semibold text-foreground">{folioPedido(p.id)}</span><ChipEstadoPedido status={p.status} className="px-1.5 text-xs" /></>}
             derecha={totalTxt}
-            linea2={textoLinea2(p, ahora, true)}
+            linea2={textoLinea2(p, ahora, true, zona)}
             accion={<BotonFijarPedido fijado={fijados.includes(p.id)} onAlternar={() => alternar(p.id)} />}
             abierto={abiertos.has(p.id)}
             onAlternar={() => onAlternar(p.id)}

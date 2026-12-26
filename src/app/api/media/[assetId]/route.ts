@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { ensureAssetAvailable, leerAdjunto } from "@/server/whatsapp/media";
 import { mediaResponseHeaders } from "@/server/whatsapp/media-headers";
+import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,13 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   }
 
   const db = getDb();
+  if (!permite(session, "conversaciones.ver")) {
+    if (!permite(session, "inventario.ver")) return apiError(403, "forbidden", "No tienes acceso a adjuntos");
+    const tabla = schema.inventoryItem;
+    const [foto] = await db.select({ id: tabla.id }).from(tabla)
+      .where(scoped(tabla.organizationId, session.organizationId, eq(tabla.imageAssetId, assetId))).limit(1);
+    if (!foto) return apiError(404, "not_found", "Adjunto no encontrado");
+  }
   const rows = await db
     .select()
     .from(schema.mediaAsset)

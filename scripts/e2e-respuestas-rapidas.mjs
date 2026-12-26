@@ -11,6 +11,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-rapidas@ferrychat.test";
@@ -176,6 +177,10 @@ try {
   const mEmail = `miembro-qr-${S}@ferrychat.test`;
   r = await api("/api/settings/team", { method: "POST", data: { name: "Vendedor", email: mEmail, password: "password-miembro-qr" } });
   ok("alta del miembro", r.status() === 201);
+  await asignarPerfilSiAplica(async (method, ruta, data) => {
+    const x = await api(ruta, { method, data });
+    return { status: x.status(), json: await x.json().catch(() => null) };
+  }, mEmail);
   const ctxM = await browser.newContext();
   const apiM = (p, init = {}) => ctxM.request.fetch(`${BASE}${p}`, { ...init, headers: { origin: BASE, ...(init.headers ?? {}) } });
   await apiM("/api/auth/sign-in/email", { method: "POST", data: { email: mEmail, password: "password-miembro-qr" } });

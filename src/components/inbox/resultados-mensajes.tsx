@@ -9,6 +9,7 @@ import {
   BUSQUEDA_MIN_CARACTERES,
   fragmentoConCoincidencia,
 } from "@/lib/busqueda-mensajes";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatTime } from "./helpers";
 
 /**
@@ -51,6 +52,7 @@ export function ResultadosMensajes({
   onOpen: (r: { conversationId: string; messageId: string }) => void;
 }) {
   const q = query.trim();
+  const zona = useZonaNegocio();
   const [estado, setEstado] = useState<Estado>({ fase: "cargando" });
 
   useEffect(() => {
@@ -105,7 +107,7 @@ export function ResultadosMensajes({
                       <span className="truncate text-sm font-semibold">{r.contactName}</span>
                     </span>
                     <span className="shrink-0 font-mono text-[10.5px] tracking-[0.02em] text-text-3">
-                      {formatTime(r.createdAt)}
+                      {formatTime(r.createdAt, { zona })}
                     </span>
                   </span>
                   <span className="mt-0.5 line-clamp-2 break-words text-[13px] text-text-2">

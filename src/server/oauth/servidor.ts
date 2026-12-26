@@ -2,7 +2,8 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { rolPuede, rolVigente } from "@/server/api-v1/acceso";
+import { alcanceDePersona, rolVigente } from "@/server/api-v1/acceso";
+import { cargarPolitica } from "@/server/permisos/politica";
 import {
   hashToken,
   normalizar,
@@ -235,9 +236,11 @@ async function gastar(id: string): Promise<boolean> {
 
 /** Recorta los permisos a lo que la persona puede HOY. Sin acceso, null. */
 async function permisosVigentes(userId: string, organizationId: string, scopes: readonly string[]) {
-  const role = await rolVigente(userId, organizationId);
+  const efectivos = await cargarPolitica(organizationId, userId);
+  const role = efectivos ? efectivos.rolBase : await rolVigente(userId, organizationId);
   if (!role) return null;
-  return normalizar(scopes).filter((s) => rolPuede(role, s));
+  const vigentes = normalizar(scopes).filter((s) => scopes.includes(s) && alcanceDePersona({ role, efectivos }, s));
+  return vigentes.includes("read") ? vigentes : null;
 }
 
 const invalido = (descripcion: string): Fallo => ({ error: "invalid_grant", descripcion });
@@ -266,7 +269,9 @@ export async function canjearCodigo(input: {
   if (!token.codeChallenge || !verificarPkce(input.verifier, token.codeChallenge)) {
     return invalido("code_verifier no coincide (PKCE)");
   }
-  const scopes = await permisosVigentes(grant.userId, input.organizationId, token.scopes);
+  const scopes = await permisosVigentes(
+    grant.userId, input.organizationId, token.scopes.filter((s) => grant.scopes.includes(s)),
+  );
   if (!scopes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
   return emitirPar(input.organizationId, grant.id, scopes);
 }

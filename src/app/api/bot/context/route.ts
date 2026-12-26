@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import { serializeFicha } from "@/server/bot/ficha";
 import { findContactByIdentity } from "@/server/inbox/identity";
 import { isWindowOpen, windowRemainingMs } from "@/server/inbox/window";
@@ -37,6 +37,8 @@ export const dynamic = "force-dynamic";
  * aquí y no en el perfil porque depende de la etapa de este momento.
  */
 export async function GET(req: Request) {
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return moduleDenied;
   const denied = requireBotKey(req);
   if (denied) return denied;
 

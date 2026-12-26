@@ -18,6 +18,7 @@
  */
 import { createHmac } from "node:crypto";
 import postgres from "postgres";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
@@ -402,6 +403,10 @@ async function soloElPropietario() {
     body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave }),
   });
   ok("el propietario da de alta a alguien de su equipo", alta.res.status === 201, JSON.stringify(alta.json));
+  const conPerfiles = await asignarPerfilSiAplica(async (method, ruta, body) => {
+    const x = await api(ruta, { method, body: body && JSON.stringify(body) });
+    return { status: x.res.status, json: x.json };
+  }, correo);
 
   const jar = { cookie: "" };
   const entra = await api(
@@ -421,6 +426,12 @@ async function soloElPropietario() {
   }
   const reparar = await api("/api/settings/channels", { method: "POST" }, jar);
   ok("tampoco puede cambiar el webhook → 403", reparar.res.status === 403, String(reparar.res.status));
+  if (conPerfiles) {
+    // 098 — Con perfiles, el estado de los canales es de quien puede configurarlos.
+    const ve = await api("/api/settings/channels", {}, jar);
+    ok("con perfiles tampoco ve el estado de los canales → 403", ve.res.status === 403, String(ve.res.status));
+    return;
+  }
   const ve = await estado(jar);
   ok(
     "pero sí ve el estado, y la pantalla sabe que no puede cambiar nada",

@@ -11,11 +11,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CasillaSeleccion } from "@/components/ui/casilla";
+import { CasillaSeleccion, CLASE_ESQUINA, SeleccionEnEsquina } from "@/components/ui/casilla";
+import { useDiferido } from "@/components/ui/skeleton";
+import { alClicCuerpo } from "@/components/lista/clic-cuerpo";
+import { ConmutadorVista } from "@/components/lista/conmutador-vista";
 import { agruparPorDia } from "@/lib/pedidos-fechas";
-import { ariaSortDe, ordenarPor } from "@/lib/orden-listado";
+import { ariaSortDe, ordenarPor, type EstadoOrden } from "@/lib/orden-listado";
 import { cortarPagina } from "@/lib/paginacion-local";
 import { useOrdenUrl } from "@/components/lista/use-orden-url";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import {
   PiePaginacion,
   type SustantivoPaginacion,
@@ -36,8 +40,9 @@ import {
  * zona de datos tiene su propio scroll y el pie de paginación vive al fondo
  * del contenedor, siempre visible.
  *
- * - Conmutador en píldora: 30 px visibles, área táctil de 44 px (`::after`),
- *   `aria-pressed` y foco visible. La preferencia se guarda por pantalla.
+ * - Conmutador: `ConmutadorVista`, una píldora de 38 px solo con iconos (grupo de radios, área
+ *   táctil de 44 px). La preferencia se guarda por pantalla. No hay fila propia: va dentro de la barra
+ *   (`barra({ conmutador })`); `/` enfoca el buscador sin pista visible.
  * - Lista: el encabezado del día queda FUERA de las tarjetas y cada fila es
  *   una tarjeta-botón. Tabla: `scope="col"` y encabezado pegajoso.
  * - Cada pantalla aporta items, instante de agrupación, columnas y fila.
@@ -65,6 +70,12 @@ export type PaginaServidor = {
   error: boolean;
   onIr: (pagina: number) => void;
   onReintentar: () => void;
+  /** Primera carga sin datos: el contador se sustituye por un esqueleto (sin «0 de 0»). */
+  sinDatos?: boolean;
+  /** 102 — rango visible y total general para el pie compartido. */
+  desde?: number;
+  hasta?: number;
+  totalGeneral?: number;
 };
 
 export function VistaConmutable<T>({
@@ -74,6 +85,7 @@ export function VistaConmutable<T>({
   instantDe,
   columnas,
   fila,
+  claseFila,
   tarjetas,
   seleccionadoId,
   onAbrir,
@@ -90,6 +102,11 @@ export function VistaConmutable<T>({
   seleccion,
   accionFila,
   agrupar = true,
+  ordenControlado,
+  onCambiarOrden,
+  cargando = false,
+  obsoleto = false,
+  esqueletos,
 }: {
   /**
    * Agrupa Lista y Tarjetas por día (con su encabezado). Con `false` va una sola
@@ -97,7 +114,7 @@ export function VistaConmutable<T>({
    * lo decide); la Tabla sigue ordenando por clic en sus columnas.
    */
   agrupar?: boolean;
-  /** Controles extra junto al conmutador de vista (p. ej. un engranaje de opciones). */
+  /** Controles extra que la barra coloca junto al conmutador de vista (p. ej. el orden o un engranaje de opciones). */
   controles?: ReactNode;
   /**
    * Contenido del encabezado de la columna «⋯» en la vista Tabla (p. ej. el
@@ -108,7 +125,9 @@ export function VistaConmutable<T>({
   onVista?: (vista: VistaPedidos) => void;
   /**
    * Columna de casillas al inicio de la TABLA (con casilla maestra de las filas
-   * visibles) y casilla arriba a la izquierda de cada tarjeta. Sin esto no hay casillas.
+   * visibles; tocar la fila sigue abriendo el detalle) y casilla arriba a la derecha de cada tarjeta, visible
+   * mientras haya selección; ahí tocar la tarjeta selecciona y el detalle se abre desde su menú. Sin esto no
+   * hay casillas.
    */
   seleccion?: {
     ids: ReadonlySet<string>;
@@ -118,8 +137,9 @@ export function VistaConmutable<T>({
     onVarios: (ids: string[], marcar: boolean) => void;
   };
   /**
-   * «⋯» por fila: columna final en la tabla y botón superpuesto (fuera del
+   * «⋮» por fila: columna final en la tabla y botón superpuesto (fuera del
    * botón de la fila) en Lista y Tarjetas; la pantalla reserva el hueco en su contenido.
+   * En Tarjetas va en la esquina y se aparta mientras hay selección.
    */
   accionFila?: (item: T, variante: "tabla" | "lista" | "tarjeta") => ReactNode;
   pantalla: PantallaConVista;
@@ -130,6 +150,8 @@ export function VistaConmutable<T>({
   columnas: readonly ColumnaVista<T>[];
   /** Contenido de la tarjeta en la vista de lista. */
   fila: (item: T) => ReactNode;
+  /** Clases extra de la tarjeta de la vista de lista (p. ej. alto fijo de la fila de Pedidos). */
+  claseFila?: string;
   /**
    * Contenido de una tarjeta de la vista «Tarjetas». Si falta, esa vista no
    * existe para esta pantalla (Pedidos y Movimientos se quedan con Lista/Tabla).
@@ -144,8 +166,11 @@ export function VistaConmutable<T>({
   onAbrir?: (id: string, disparador: HTMLElement) => void;
   /** Id de la columna cuyo contenido abre el detalle con un botón. */
   idColumna?: string;
-  /** Va entre el conmutador y el listado (la barra de búsqueda). */
-  barra?: ReactNode;
+  /**
+   * La barra de búsqueda, sobre el listado. Recibe el conmutador de vista (una sola instancia) y los `controles`
+   * extra para colocarlos donde encajen en su fila; el listado no pinta una fila aparte para ellos.
+   */
+  barra?: (slots: { conmutador: ReactNode; controles: ReactNode }) => ReactNode;
   /** Se pinta cuando `items` está vacío (sin resultados o sin datos). */
   vacio: ReactNode;
   /** Nombre accesible del listado. */
@@ -162,7 +187,17 @@ export function VistaConmutable<T>({
    * botones vienen de fuera. Sin él, el listado se pagina aquí de 20 en 20.
    */
   servidor?: PaginaServidor;
+  /** 102 — orden leído por la pantalla para consultarlo al servidor; sin esto se lee aquí de la URL. */
+  ordenControlado?: EstadoOrden | null;
+  onCambiarOrden?: (id: string) => void;
+  /** Primera carga (sin datos todavía): pinta el esqueleto de la vista activa tras ~150 ms. */
+  cargando?: boolean;
+  /** Hay datos de una solicitud anterior y otra está en curso: se conservan atenuados y sin interacción. */
+  obsoleto?: boolean;
+  /** Esqueletos por vista, con la forma y el alto reales de la vista activa. */
+  esqueletos?: { lista?: ReactNode; tabla?: ReactNode; tarjetas?: ReactNode };
 }) {
+  const zona = useZonaNegocio();
   const permiteTarjetas = Boolean(tarjetas);
   const [vista, setVista] = useState<VistaPedidos>(() =>
     vistaPermitida(vistaPorDefecto(pantalla), permiteTarjetas)
@@ -194,9 +229,11 @@ export function VistaConmutable<T>({
   useEffect(() => { setPagina(1); }, [reinicio]);
 
   const ahora = new Date();
-  const { orden, alternar } = useOrdenUrl(
+  const ordenUrl = useOrdenUrl(
     columnas.filter((c) => c.orden).map((c) => c.id)
   );
+  const orden = ordenControlado !== undefined ? ordenControlado : ordenUrl.orden;
+  const alternar = onCambiarOrden ?? ordenUrl.alternar;
   const comparar = orden ? columnas.find((c) => c.id === orden.id)?.orden : undefined;
   // Sin orden elegido manda el de la pantalla (lo más reciente primero, o el
   // que traigan los items sin agrupar). Con él, la lista se ordena dentro de
@@ -205,7 +242,7 @@ export function VistaConmutable<T>({
     orden && comparar
       ? ordenarPor(items, comparar, orden.dir)
       : agrupar
-        ? agruparPorDia(items, instantDe, ahora).flatMap((g) => g.items)
+        ? agruparPorDia(items, instantDe, ahora, zona).flatMap((g) => g.items)
         : [...items];
   const corte = cortarPagina(ordenados, pagina);
   const filas = servidor ? items : corte.items;
@@ -221,47 +258,40 @@ export function VistaConmutable<T>({
   }, [pagina, paginas, servidor]);
 
   const grupos = agrupar
-    ? agruparPorDia(filas, instantDe, ahora).map((g) =>
+    ? agruparPorDia(filas, instantDe, ahora, zona).map((g) =>
         orden && comparar ? { ...g, items: ordenarPor(g.items, comparar, orden.dir) } : g
       )
     : [{ clave: "todos", etiqueta: titulo, items: servidor ? [...filas] : filas }];
   const interactivo = Boolean(onAbrir);
+  const haySeleccion = (seleccion?.ids.size ?? 0) > 0;
+  // El esqueleto espera ~150 ms para no destellar cuando la respuesta ya viene en camino.
+  const esqueletoVisible = useDiferido(cargando && items.length === 0);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-background pb-2">
-        <p className="hidden items-center gap-1.5 text-xs text-text-3 sm:inline-flex">
-          <kbd className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">/</kbd>
-          para buscar
-        </p>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-        {controles}
-        <div role="group" aria-label="Vista del listado" className="inline-flex gap-0.5 rounded-full border bg-secondary p-[3px]">
-          {opciones.map(([opcion, etiqueta, Icono]) => (
-            <button
-              key={opcion}
-              type="button"
-              aria-pressed={vista === opcion}
-              onClick={() => cambiar(opcion)}
-              className={cn(
-                "relative inline-flex h-9 items-center md:h-[30px] justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-bold leading-none transition-colors motion-reduce:transition-none",
-                "after:absolute after:-inset-x-px after:-inset-y-[7px] after:content-['']",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                vista === opcion
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-text-3 hover:text-foreground"
-              )}
-            >
-              <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              {etiqueta}
-            </button>
-          ))}
+      {barra && (
+        <div className="shrink-0 bg-background pb-2.5">
+          {barra({ conmutador: <ConmutadorVista opciones={opciones} valor={vista} onCambio={cambiar} />, controles })}
         </div>
-        </div>
-      </div>
-      {barra && <div className="shrink-0 bg-background pb-2.5 pt-2">{barra}</div>}
-      <div className="min-h-0 flex-1 overflow-auto">
-        {items.length === 0 ? (
+      )}
+      {/* Cuatro píxeles de pintura para el foco fuera de la tarjeta. El
+          margen negativo mantiene alineados los elementos con la barra. */}
+      <div
+        aria-busy={obsoleto || undefined}
+        inert={obsoleto || undefined}
+        className={cn(
+          "min-h-0 flex-1 overflow-auto",
+          interactivo && vista !== "tabla" && items.length > 0 && "-mx-1 px-1 pt-1 scroll-p-1",
+          obsoleto && "opacity-60 transition-opacity"
+        )}
+      >
+        {cargando && items.length === 0 ? (
+          esqueletoVisible ? (
+            <div className="-mx-1 px-1 pt-1">
+              {vista === "tabla" ? esqueletos?.tabla : vista === "tarjetas" ? esqueletos?.tarjetas : esqueletos?.lista}
+            </div>
+          ) : null
+        ) : items.length === 0 ? (
           <div className="rounded-xl border bg-card">{vacio}</div>
         ) : vista === "tabla" ? (
           <div className="w-fit min-w-full rounded-xl border bg-card [&>table>thead>tr>th:first-child]:rounded-tl-[11px] [&>table>thead>tr>th:last-child]:rounded-tr-[11px]">
@@ -328,17 +358,17 @@ export function VistaConmutable<T>({
                   return (
                     <tr
                       key={id}
+                      data-clave={id}
+                      data-interactiva={interactivo || undefined}
+                      data-abierta={(interactivo && seleccionadoId === id) || undefined}
+                      data-seleccionada={seleccion?.ids.has(id) || undefined}
+                      aria-current={interactivo && seleccionadoId === id ? "true" : undefined}
                       onClick={interactivo ? (e) => {
                         // La fila no es enfocable: el foco vuelve a su botón.
                         const boton = e.currentTarget.querySelector<HTMLElement>("[data-detalle-id]");
                         onAbrir?.(id, boton ?? e.currentTarget);
                       } : undefined}
-                      className={cn(
-                        "border-b bg-card last:border-0",
-                        interactivo && "cursor-pointer hover:bg-accent",
-                        interactivo && seleccionadoId === id && "bg-accent",
-                        seleccion?.ids.has(id) && "bg-accent"
-                      )}
+                      className={cn("fila-lista border-b last:border-0", interactivo && "cursor-pointer")}
                     >
                       {seleccion && (
                         <td className="w-10 px-2 py-1 align-middle" onClick={(e) => e.stopPropagation()}>
@@ -404,28 +434,49 @@ export function VistaConmutable<T>({
                     // su propio relleno debajo.
                     const clases =
                       "flex h-full flex-col overflow-hidden rounded-xl border bg-card text-left";
-                    return (
-                      <li key={id} className="relative min-w-0">
-                        {seleccion && (
-                          <label className="absolute left-1.5 top-1.5 z-[1] grid h-9 w-9 cursor-pointer place-items-center rounded-md bg-card md:h-8 md:w-8">
-                            <CasillaSeleccion
+                    const abierta = seleccionadoId === id || undefined;
+                    const acciones = accionFila && (
+                      // La esquina: casilla mientras hay selección, menú en reposo (y se aparta con el foco en la casilla).
+                      <span className={cn(CLASE_ESQUINA, "z-[1] flex",
+                        seleccion && "peer-has-[:focus-visible]:[&_[data-puntos]]:opacity-0",
+                        haySeleccion && "invisible")}>
+                        {accionFila(item, "tarjeta")}
+                      </span>
+                    );
+                    if (seleccion) {
+                      // Tocar la tarjeta selecciona; el teclado lo hace la casilla y el detalle se abre desde el menú.
+                      return (
+                        <li key={id} data-clave={id} className="min-w-0">
+                          <div
+                            data-seleccionada={seleccion.ids.has(id) || undefined}
+                            data-abierta={abierta}
+                            aria-current={abierta ? "true" : undefined}
+                            onClick={(e) => alClicCuerpo(e, () => seleccion.onAlternar(id))}
+                            className={cn(clases, "tarjeta-lista relative w-full cursor-pointer")}
+                          >
+                            <SeleccionEnEsquina
+                              visible={haySeleccion}
                               etiqueta={seleccion.etiqueta(item)}
                               checked={seleccion.ids.has(id)}
                               onChange={() => seleccion.onAlternar(id)}
                             />
-                          </label>
-                        )}
-                        {accionFila && <span className="absolute right-1.5 top-1.5 z-[1]">{accionFila(item, "tarjeta")}</span>}
+                            {acciones}
+                            {tarjetas(item)}
+                          </div>
+                        </li>
+                      );
+                    }
+                    return (
+                      <li key={id} data-clave={id} className="relative min-w-0">
+                        {acciones}
                         {interactivo ? (
                           <button
                             type="button"
                             data-detalle-id={id}
+                            data-abierta={abierta}
+                            aria-current={abierta ? "true" : undefined}
                             onClick={(e) => onAbrir?.(id, e.currentTarget)}
-                            className={cn(
-                              clases,
-                              "w-full transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                              (seleccionadoId === id || seleccion?.ids.has(id)) && "border-primary"
-                            )}
+                            className={cn(clases, "tarjeta-lista w-full")}
                           >
                             {tarjetas(item)}
                           </button>
@@ -452,8 +503,10 @@ export function VistaConmutable<T>({
                 <ul className="flex flex-col gap-2">
                   {grupo.items.map((item) => {
                     const id = claveDe(item);
-                    const clases =
-                      "flex w-full flex-wrap items-center gap-x-3.5 gap-y-0.5 rounded-xl border bg-card px-3.5 py-3 text-left";
+                    const clases = cn(
+                      "flex w-full flex-wrap items-center gap-x-3.5 gap-y-0.5 rounded-xl border bg-card px-3.5 py-3 text-left",
+                      claseFila,
+                    );
                     return (
                       <li key={id} className="relative">
                         {accionFila && <span className="absolute right-1.5 top-1/2 z-[1] -translate-y-1/2">{accionFila(item, "lista")}</span>}
@@ -461,13 +514,9 @@ export function VistaConmutable<T>({
                           <button
                             type="button"
                             data-detalle-id={id}
+                            data-seleccionada={seleccionadoId === id || undefined}
                             onClick={(e) => onAbrir?.(id, e.currentTarget)}
-                            className={cn(
-                              clases,
-                              "transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                              accionFila && "pr-12",
-                              seleccionadoId === id && "border-primary"
-                            )}
+                            className={cn(clases, "tarjeta-lista", accionFila && "pr-12")}
                           >
                             {fila(item)}
                           </button>
@@ -493,6 +542,11 @@ export function VistaConmutable<T>({
         onReintentar={servidor ? servidor.onReintentar : () => setPagina(1)}
         sustantivo={sustantivo}
         etiquetaNav={`Paginación de ${sustantivo?.plural ?? "elementos"}`}
+        mostrando={servidor?.desde !== undefined && servidor?.hasta !== undefined
+          ? { desde: servidor.desde, hasta: servidor.hasta }
+          : undefined}
+        totalGeneral={servidor?.totalGeneral}
+        sinDatos={servidor?.sinDatos}
         className="shrink-0 bg-background"
       />
     </div>
@@ -513,7 +567,7 @@ function CasillaMaestra({
   return (
     <label className="grid h-9 w-9 cursor-pointer place-items-center md:h-8 md:w-8">
       <CasillaSeleccion
-        etiqueta="Seleccionar todos los visibles"
+        etiqueta="Seleccionar todos"
         checked={todas}
         indeterminada={marcadas > 0 && !todas}
         onChange={() => onCambio(!todas)}

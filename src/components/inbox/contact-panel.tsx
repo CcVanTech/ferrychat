@@ -17,6 +17,7 @@ import {
   Plus,
   Power,
   Route,
+  Shield,
   StickyNote,
   Trash2,
   UserRound,
@@ -44,14 +45,21 @@ import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { Pestanas } from "@/components/ui/pestanas";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FichaPanel } from "@/components/ficha-panel";
+import { OrigenContacto } from "./origen-contacto";
+import { esOrigenContacto, type OrigenContacto as ValorOrigen } from "@/lib/origen-contacto";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
+import { DialogoPrivacidad } from "@/components/privacidad/dialogo-privacidad";
 import { resumenNotas } from "@/lib/resumen-panel";
 import { PanelPedidos } from "./panel-pedidos";
+import { usePedidoUrl } from "./use-pedido-url";
 import { PedidosActuales } from "./pedidos-actuales";
+import { saldosVistaSinDeuda, useSaldosContacto } from "@/components/orders/use-saldos-contacto";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
 import { alcanceMenu, registroVigente, type RegistroPedidoAbierto } from "@/lib/pedido-abierto-menu";
 import { RUTA_TODOS_LOS_PEDIDOS, hayBorrador, leerPestana, pedidosActuales, pedidosAnteriores, type PestanaPanel } from "@/lib/pedidos-ui";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { fechaCivilEnZona, formatearHora, hoyEnZona } from "@/lib/fechas";
 import { cachePedidosDe, debeReleerPorEvento } from "@/lib/cache-pedidos";
 
 const CLAVE_PESTANA = "panel-contacto-pestana";
@@ -65,12 +73,12 @@ const OPCIONES_PAUSA: { valor: DuracionPausa; etiqueta: string }[] = [
 ];
 
 /** «En pausa hasta las 15:30», «… hasta mañana, 09:00» o «En pausa». */
-function textoPausaHasta(iso: string | null): string {
+function textoPausaHasta(iso: string | null, zona: string): string {
   if (!iso) return "En pausa";
   const fin = new Date(iso);
   if (fin.getTime() <= Date.now()) return "En pausa · vuelve cuando el cliente escriba";
-  const hora = fin.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const mismoDia = fin.toDateString() === new Date().toDateString();
+  const hora = formatearHora(fin, { zona });
+  const mismoDia = fechaCivilEnZona(fin, zona) === hoyEnZona(new Date(), zona);
   return mismoDia ? `En pausa hasta las ${hora}` : `En pausa hasta mañana, ${hora}`;
 }
 
@@ -78,30 +86,45 @@ export function ContactPanel({
   conversation,
   refreshKey = 0,
   pedidos = false,
+  agenteIa = false,
+  panelAbierto,
+  onAbrirPanel,
   onPatchConversation,
   onDeleteConversation,
   onClose,
+  puedePrivacidad = false,
 }: {
   conversation: ConversationDto;
+  /** 118 — Propietario/Administrador: acciones de privacidad en el menú ⋮. */
+  puedePrivacidad?: boolean;
+  /** 2.2 — Módulo de agente de IA activado. Con false no hay tarjetas ni acciones de IA. */
+  agenteIa?: boolean;
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
   pedidos?: boolean;
+  /** 103 — Si el panel está a la vista: solo entonces el pedido va en la dirección. */
+  panelAbierto: boolean;
+  onAbrirPanel: () => void;
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
     /** 076 — Cuánto dura la pausa al apagar la IA. */
     pauseFor?: DuracionPausa;
   }) => Promise<void>;
-  /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. */
-  onDeleteConversation?: (alsoContact: boolean) => Promise<string | null>;
+  /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. Solo hilo. */
+  onDeleteConversation?: () => Promise<string | null>;
   onClose: () => void;
 }) {
+  const zona = useZonaNegocio();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [privacidad, setPrivacidad] = useState(false);
   // 076 — Al apagar la IA se pregunta por cuánto tiempo.
   const [eligiendoPausa, setEligiendoPausa] = useState(false);
   const [notes, setNotes] = useState("");
   const [ficha, setFicha] = useState<FichaDto>({});
   const [notesLoaded, setNotesLoaded] = useState(false);
+  // 087 — Origen del cliente (lista cerrada); null = sin dato.
+  const [origen, setOrigen] = useState<ValorOrigen | null>(null);
   const [savingNotes, setSavingNotes] = useState(false);
   const [stages, setStages] = useState<StageDto[]>([]);
   const [currentStageId, setCurrentStageId] = useState<string | null>(null);
@@ -118,13 +141,23 @@ export function ContactPanel({
   const [pestana, setPestana] = useState<PestanaPanel>("detalles");
 const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>(null);
   // Petición desde «Pedidos actuales»: qué abrir en la pestaña Pedidos.
-  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean } | null>(null);
+  const [solicitud, setSolicitud] = useState<{ id: string | null; n: number; historial?: boolean; nuevo?: boolean; cobro?: boolean; aviso?: string } | null>(null);
 
   // La pestaña elegida se recuerda; se lee tras montar para no desajustar la hidratación.
   useEffect(() => {
     try { setPestana(leerPestana(localStorage.getItem(CLAVE_PESTANA))); } catch { /* sin storage */ }
   }, []);
+  // 103 — Declarado después de leer la preferencia: el enlace manda sobre ella.
+  const urlPedido = usePedidoUrl({
+    activo: pedidos,
+    contactId: conversation.contact.id,
+    pestana,
+    panelAbierto,
+    onPedir: () => { setPestana("pedidos"); onAbrirPanel(); },
+    onAbrir: (id, aviso) => setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, aviso })),
+  });
   function elegirPestana(p: PestanaPanel) {
+    urlPedido.cancelar();
     setPestana(p);
     try { localStorage.setItem(CLAVE_PESTANA, p); } catch { /* modo privado */ }
   }
@@ -132,11 +165,15 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   const contactId = conversation.contact.id;
   const orders = ordersState?.contactId === contactId ? ordersState.list : [];
   const moneda = ordersState?.contactId === contactId ? ordersState.currency : null;
+  // Los saldos se leen aparte de la lista: no la bloquean y, si fallan, no se confunden con «sin saldo».
+  const saldosLeidos = useSaldosContacto(contactId, pedidos);
+  const saldos = conversation.isTest ? saldosVistaSinDeuda(contactId) : saldosLeidos;
+  const recargarSaldos = saldosLeidos.recargar;
 
   /** Cambia a la pestaña Pedidos y pide abrir un pedido (o la lista con `null`). */
-  function abrirPedidos(id: string | null, historial = false, nuevo = false) {
+  function abrirPedidos(id: string | null, historial = false, nuevo = false, cobro = false) {
     elegirPestana("pedidos");
-    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, historial, nuevo }));
+    setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, historial, nuevo, cobro }));
   }
   const ordersCargados = ordersState?.contactId === contactId;
 
@@ -149,12 +186,14 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     const numero = ++secPedidos.current.pedida;
     const cache = cachePedidosDe(contactId);
     if (fresco) cache.invalidar();
+    // Los saldos van por su lado: su demora o fallo no retiene la lista de pedidos.
+    void recargarSaldos();
     const data = await cache.obtener();
     if (!data || numero < secPedidos.current.aplicada) return;
     secPedidos.current.aplicada = numero;
     ultimaCargaPedidos.current = Date.now();
     setOrdersState({ contactId, list: data.orders, currency: data.currency ?? null });
-  }, [contactId, pedidos]);
+  }, [contactId, pedidos, recargarSaldos]);
 
   // Hasta donde se sabe, contesta: el CRM le despacha (agente conectado e
   // interruptor encendido) y, si hay /health, está en línea.
@@ -169,13 +208,15 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
   const sinAgente = brain !== null && !externalActive;
 
   // Aparte del resto: consultar el /health del cerebro externo puede tardar
-  // hasta 2 s, y eso no debe demorar la etapa ni la ficha.
+  // hasta 2 s, y eso no debe demorar la etapa ni la ficha. Sin módulo de IA
+  // activado no se llama a ninguna API del agente.
   const loadBrain = useCallback(async () => {
+    if (!agenteIa) return;
     const b = await fetch("/api/agent/brain-status")
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (b) setBrain(b);
-  }, []);
+  }, [agenteIa]);
 
   // Carga inicial (incluye notas): se re-ejecuta al cambiar de contacto.
   const refetch = useCallback(async () => {
@@ -187,6 +228,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     if (detail) {
       setNotes(detail.contact?.notes ?? "");
       setFicha(detail.contact?.ficha ?? {});
+      setOrigen(esOrigenContacto(detail.contact?.origin) ? detail.contact.origin : null);
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
       setAnuncio(detail.anuncio ?? null);
@@ -286,6 +328,17 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     void refreshLive();
   }
 
+  async function guardarOrigen(nuevo: ValorOrigen | null) {
+    const anterior = origen;
+    setOrigen(nuevo); // optimista; si el servidor lo rechaza, vuelve el anterior
+    const r = await fetch(`/api/contacts/${contactId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ origin: nuevo }),
+    }).catch(() => null);
+    if (!r?.ok) setOrigen(anterior);
+  }
+
   async function saveNotes() {
     setSavingNotes(true);
     await fetch(`/api/contacts/${contactId}`, {
@@ -318,7 +371,11 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </div>
           </div>
 
-          {conversation.handoffAt && (
+          {/* 2.2 · A — En modo manual no queda ninguna etiqueta de traspaso
+              por `handoffAt`: las dos tarjetas de IA y su rastro desaparecen;
+              la espera real del cliente se ve en la lista y «Esperando». */}
+
+          {agenteIa && conversation.handoffAt && (
             <div className="mt-3 rounded-md border border-warning-soft bg-warning-tint p-3">
               <p className="flex items-center gap-1.5 text-[13px] font-medium text-warning-text">
                 <UserRound className="h-4 w-4" strokeWidth={1.7} /> Atención humana
@@ -338,6 +395,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </div>
           )}
 
+          {agenteIa && (
           <div className="mt-3 rounded-md border bg-subtle px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -349,7 +407,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   {conversation.handoffAt
                     ? "En pausa · atención humana"
                     : !conversation.aiEnabled
-                      ? textoPausaHasta(conversation.aiPausedUntil)
+                      ? textoPausaHasta(conversation.aiPausedUntil, zona)
                       : externalActive
                         ? "Respondiendo"
                         : sinAgente
@@ -465,6 +523,7 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
               </p>
             ) : null}
           </div>
+          )}
 
           {anuncio && (
             <div className="mt-3">
@@ -476,6 +535,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
         {/* 080 — Pedidos en curso y resumen, entre la IA y la etapa. */}
         {pedidos && (
           <PedidosActuales
+            saldos={saldos}
+            onCobro={(id) => abrirPedidos(id, false, false, true)}
             pedidos={orders}
             cargado={ordersCargados}
             onAbrir={(id) => abrirPedidos(id)}
@@ -535,6 +596,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
             </ol>
           </SeccionPlegable>
         )}
+
+        <OrigenContacto valor={origen} onCambio={(o) => void guardarOrigen(o)} deshabilitado={!notesLoaded} />
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}
@@ -611,6 +674,14 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     });
   }
   const alcance = alcanceMenu(contactId, pestana, pedidoVigente);
+  if (puedePrivacidad) {
+    accionesMenu.push({
+      clave: "privacidad-datos",
+      etiqueta: "Privacidad y datos",
+      icono: <Shield className="h-4 w-4 text-text-3" />,
+      onSelect: () => setPrivacidad(true),
+    });
+  }
   if (onDeleteConversation) {
     accionesMenu.push({
       clave: "eliminar",
@@ -680,12 +751,15 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
                   contactId={contactId}
                   conversationId={conversation.id}
                   pedidos={orders}
+                  saldos={saldos}
                   cargado={ordersCargados}
                   onRecargar={() => loadOrders(true)}
                   moneda={moneda}
                   puedeCrear={!conversation.isTest}
                   solicitud={solicitud}
                   onPedidoAbierto={setPedidoAbierto}
+                  onDetalleVisible={urlPedido.onDetalle}
+                  onNavegacion={urlPedido.cancelar}
                 />
               ),
             },
@@ -708,8 +782,16 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
       {confirmingDelete && onDeleteConversation && (
         <DeleteConversationDialog
           contactName={conversation.contact.name}
+          agenteIa={agenteIa}
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={onDeleteConversation}
+        />
+      )}
+
+      {puedePrivacidad && privacidad && (
+        <DialogoPrivacidad
+          contactId={contactId}
+          onCerrar={() => setPrivacidad(false)}
         />
       )}
     </div>

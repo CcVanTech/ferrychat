@@ -7,9 +7,9 @@ import path from "node:path";
  * ya generados, para que `docker compose up -d` arranque sin editar nada.
  *
  * La lógica es pura (texto → texto) a propósito: se prueba sin tocar el
- * disco, y el CLI (scripts/init-env.ts) solo decide si puede escribir. Los
- * comentarios del ejemplo se conservan: el `.env` resultante sigue siendo la
- * guía inline de cada variable.
+ * disco, y el CLI (scripts/init-env.ts) solo decide si puede escribir. El
+ * ejemplo no lleva comentarios de guía: el `.env` resultante tiene las mismas
+ * variables, en el mismo orden, con sus opcionales comentadas (`# NOMBRE=`).
  */
 
 /** Prefijo de los valores de ejemplo que hay que sustituir. */

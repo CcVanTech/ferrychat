@@ -11,7 +11,8 @@ export function GrupoOpciones<Valor extends string>({
   opciones, valor, onCambio, etiqueta, deshabilitado, className, renderOpcion,
 }: {
   opciones: ReadonlyArray<Valor>;
-  valor: Valor;
+  /** null = nada elegido: la primera opción es la parada de Tab. */
+  valor: Valor | null;
   onCambio: (valor: Valor) => void;
   etiqueta: string;
   deshabilitado?: boolean;
@@ -60,7 +61,7 @@ export function GrupoOpciones<Valor extends string>({
               role: "radio",
               type: "button",
               "aria-checked": marcada,
-              tabIndex: marcada ? 0 : -1,
+              tabIndex: marcada || (valor === null && opcion === opciones[0]) ? 0 : -1,
               disabled: deshabilitado,
               onClick: () => onCambio(opcion),
               onKeyDown: (e) => alTeclear(e, opcion),

@@ -11,6 +11,8 @@ import {
 } from "@/server/contacts";
 import { upsertFicha } from "@/server/bot/ficha";
 import { pauseConversations } from "@/server/contacts-import";
+import { bloqueoModuloAgente } from "@/server/agent/http";
+import { ORIGENES_CONTACTO } from "@/lib/origen-contacto";
 import { cuentaComoAnuncio } from "@/lib/anuncios";
 import {
   anuncioDelContacto,
@@ -48,12 +50,15 @@ export const GET = conSesion(async (session, _req: Request, ctx: Params) => {
   });
 });
 
-const patchSchema = z.object({
+/** Cuerpo de `PATCH /api/contacts/[id]` (y de la v1). Exportado para probarlo. */
+export const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   notes: z.string().max(4000).nullable().optional(),
   /** 027 — El agente no le responde a esta persona; se lleva a su conversación. */
   aiPaused: z.boolean().optional(),
   archived: z.boolean().optional(),
+  /** 087 — De dónde llegó el cliente (PROV-04); null lo deja sin dato. */
+  origin: z.enum(ORIGENES_CONTACTO).nullable().optional(),
   /**
    * Parche de la ficha: solo las claves que cambian. `null` borra una clave.
    * No es un reemplazo — el agente sigue escribiendo mientras el dueño
@@ -67,6 +72,13 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
+
+  // 2.2 — Pausar/reanudar la IA de un contacto es una acción de IA: sin módulo
+  // activado no existe (404). El resto de la ficha sigue igual.
+  if (body.data.aiPaused !== undefined) {
+    const bloqueo = await bloqueoModuloAgente(session.organizationId);
+    if (bloqueo) return bloqueo;
+  }
 
   // La ficha va por su propia puerta —la MISMA que usa el cerebro externo en
   // `PUT /api/bot/ficha`— para heredar el merge y las cotas. Escribirla aquí
@@ -91,6 +103,7 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
     set.archivedAt = body.data.archived ? new Date() : null;
   }
   if (body.data.aiPaused !== undefined) set.aiPaused = body.data.aiPaused;
+  if (body.data.origin !== undefined) set.origin = body.data.origin;
 
   const db = getDb();
   const updated = await db

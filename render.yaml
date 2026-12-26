@@ -28,7 +28,7 @@
 #   trae /data/media, dentro del disco.
 # - 037: sin disco (o con varias instancias), los adjuntos pueden ir a un
 #   bucket S3-compatible: MEDIA_STORE=bucket y las MEDIA_BUCKET_* (ver
-#   .env.example). Entonces el disco deja de ser obligatorio para los
+#   README, «Adjuntos en un bucket»). Entonces el disco deja de ser obligatorio para los
 #   adjuntos.
 # ============================================================
 services:
@@ -36,8 +36,8 @@ services:
     name: ferrychat
     runtime: image
     image:
-      # Pública: sin `creds`. Es linux/amd64, lo único que corre Render.
-      url: ghcr.io/ccvantech/ferrychat:2.12.2
+      # Pública: sin `creds`. Trae linux/amd64 y linux/arm64; Render corre amd64.
+      url: ghcr.io/ccvantech/ferrychat:3.0.0
     plan: starter
     # Misma región para el servicio y la base; no se cambia después.
     # region: oregon   # ohio · virginia · frankfurt · singapore
@@ -82,7 +82,7 @@ services:
         value: http://ferrychat-nea:8000/vocero/dispatch
       - key: BRAIN_HEALTH_URL
         value: http://ferrychat-nea:8000/health
-      # Opcionales, cuando los tengas (guía en .env.example):
+      # Opcionales, cuando los tengas (qué hace cada una: docs/agents/desarrollo.md):
       # - key: OPENROUTER_API_TOKEN
       #   sync: false
       # - key: OPENROUTER_MODEL

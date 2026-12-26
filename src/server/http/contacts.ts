@@ -1,103 +1,69 @@
 import { conSesion } from "@/server/http/compartido";
-import { desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
-import { scoped } from "@/lib/db/tenant";
 import { normalizeMx } from "@/lib/meta/client";
-import { digitsOnly, normalizeText } from "@/lib/search";
 import { serializeContact } from "@/server/contacts";
+import { listarDirectorio } from "@/server/contactos-directorio";
 import { createLeadForContact } from "@/server/inbox/lead-activity";
-
+import { permite } from "@/server/permisos/politica";
+import { parsearListaPrioridades } from "@/lib/contactos-paginacion";
 
 /**
- * Búsqueda tolerante en SQL, espejo de `matchesQuery` del cliente:
- * - nombre sin acentos ni mayúsculas (`translate`, sin depender de la
- *   extensión `unaccent`, que exigiría privilegios en la BD);
- * - teléfono por DÍGITOS, para poder teclearlo como se ve ("+52 555 000…").
+ * 119 — Consulta de `GET /api/contacts`.
+ *
+ * `page` activa el modo paginado (25 por página, total filtrado, total general
+ * y páginas). Sin `page`, la respuesta conserva EXACTAMENTE la forma histórica
+ * `{ contacts, currency }` que consumen la API v1, el MCP y el resto.
+ * El filtro de saldo y su importe requieren `pedidos.ver` (hoy los ve quien
+ * puede ver Pedidos): sin permiso el filtro responde 403 y el importe no sale.
  */
-const UNACCENT_FROM = "áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ";
-const UNACCENT_TO = "aaaaaeeeeiiiiooooouuuuncAAAAAEEEEIIIIOOOOOUUUUNC";
+export const consultaSchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  stage: z.string().trim().max(120).optional(),
+  archived: z.enum(["true", "false", "1", "0"]).optional(),
+  page: z.coerce.number().int().min(1).max(1_000_000).optional(),
+  conSaldo: z.enum(["true", "false", "1", "0"]).optional(),
+  priority: z
+    .string()
+    .trim()
+    .regex(/^(?:(?:alta|media|baja|ninguna)(?:,(?:alta|media|baja|ninguna))*)?$/)
+    .optional(),
+});
+
+function esVerdadero(valor: string | undefined): boolean {
+  return valor === "true" || valor === "1";
+}
 
 export const GET = conSesion(async (session, req: Request) => {
-  const url = new URL(req.url);
-  const q = url.searchParams.get("q")?.trim();
-  const stage = url.searchParams.get("stage")?.trim();
-  const includeArchived = url.searchParams.get("archived") === "true";
-
-  const db = getDb();
-
-  // Etapa de cada contacto en una consulta aparte: una subconsulta
-  // correlacionada aquí choca con el `id` de `lead` ("column reference id is
-  // ambiguous"), y un join duplicaría contactos con más de un lead.
-  const leadStages = await db
-    .select({
-      contactId: schema.lead.contactId,
-      stageName: schema.pipelineStage.name,
-      priority: schema.lead.priority,
-    })
-    .from(schema.lead)
-    .innerJoin(
-      schema.pipelineStage,
-      eq(schema.pipelineStage.id, schema.lead.stageId)
-    )
-    .where(scoped(schema.lead.organizationId, session.organizationId));
-  const stageByContact = new Map(
-    leadStages.map((r) => [r.contactId, r.stageName])
-  );
-  const priorityByContact = new Map(
-    leadStages.map((r) => [r.contactId, r.priority])
-  );
-
-  const qDigits = q ? digitsOnly(q) : "";
-  // El patrón viaja normalizado igual que la columna, y con los comodines de
-  // LIKE escapados para que un "%" tecleado no liste todo.
-  const qLike = q ? normalizeText(q).replace(/[\\%_]/g, "\\$&") : "";
-  const search =
-    q && q.length > 0
-      ? or(
-          sql`lower(translate(${schema.contact.name}, ${UNACCENT_FROM}, ${UNACCENT_TO}))
-              like ${`%${qLike}%`}`,
-          // Un dígito suelto barrería el directorio entero: mínimo 3.
-          qDigits.length >= 3
-            ? sql`regexp_replace(coalesce(${schema.contact.phone}, ''), '\\D', '', 'g')
-                  like ${`%${qDigits}%`}`
-            : undefined
-        )
-      : undefined;
-
-  // El filtro de etapa se aplica ANTES del límite: si no, un contacto de la
-  // etapa buscada podría quedar fuera por el corte de 200.
-  const stageContactIds = stage
-    ? leadStages.filter((r) => r.stageName === stage).map((r) => r.contactId)
-    : null;
-  if (stageContactIds?.length === 0) return Response.json({ contacts: [] });
-
-  const rows = await db
-    .select()
-    .from(schema.contact)
-    .where(
-      scoped(
-        schema.contact.organizationId,
-        session.organizationId,
-        search,
-        stageContactIds ? inArray(schema.contact.id, stageContactIds) : undefined
-      )
-    )
-    .orderBy(desc(schema.contact.updatedAt))
-    .limit(200);
-
-  const contacts = rows
-    .filter((c) => includeArchived || !c.archivedAt)
-    .map((c) =>
-      serializeContact(
-        c,
-        stageByContact.get(c.id) ?? null,
-        priorityByContact.get(c.id) ?? null
-      )
-    );
-  return Response.json({ contacts });
+  const params = Object.fromEntries(new URL(req.url).searchParams);
+  const parsed = consultaSchema.safeParse(params);
+  if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de contactos inválidos");
+  const { q, stage, archived, page, conSaldo, priority } = parsed.data;
+  // Con política aplicada decide `pedidos.ver`, igual que en una sesión: la API
+  // v1 y el MCP pasan por este mismo handler y no reciben el saldo sin permiso
+  // (ninguna credencial obtiene `pedidos.ver` porque el catálogo no le declara
+  // alcance). Sin política aplicada (`efectivos` ausente/null), `permite`
+  // conserva el contrato histórico y el importe viaja como antes.
+  const puedeVerSaldo = permite(session, "pedidos.ver");
+  if (esVerdadero(conSaldo) && !puedeVerSaldo) {
+    return apiError(403, "forbidden", "No tienes permiso para filtrar por saldo");
+  }
+  const filtros = {
+    q: q?.trim() || undefined,
+    stage: stage?.trim() || undefined,
+    includeArchived: esVerdadero(archived),
+    priority: parsearListaPrioridades(priority),
+    conSaldo: esVerdadero(conSaldo),
+    incluirSaldo: puedeVerSaldo,
+  };
+  if (page !== undefined) {
+    const resultado = await listarDirectorio(session.organizationId, { ...filtros, pagina: page });
+    return Response.json(resultado);
+  }
+  const resultado = await listarDirectorio(session.organizationId, filtros);
+  return Response.json(resultado);
 });
 
 const createSchema = z.object({

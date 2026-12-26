@@ -1,4 +1,5 @@
 import { apiError, withAuth } from "@/lib/api";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { PeriodError, periodFromRequest } from "@/server/analytics/period";
 import { botBlock } from "@/server/analytics/bot";
 
@@ -6,6 +7,8 @@ export const dynamic = "force-dynamic";
 
 /** 019 — El trabajo del agente. Las citas, solo con la bandera AGENDA. */
 export const GET = withAuth(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   try {
     const period = await periodFromRequest(session.organizationId, new URL(req.url));
     return Response.json(await botBlock(session.organizationId, period));

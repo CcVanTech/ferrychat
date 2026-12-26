@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pestanas } from "@/components/ui/pestanas";
 import { AjusteExistencia } from "@/components/inventory/ajuste-existencia";
 import { DatosArticulo, EditarArticulo } from "@/components/inventory/editar-articulo-inline";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { TrazabilidadArticulo } from "@/components/inventory/movimientos";
+import { ImpuestosArticulo } from "@/components/inventory/impuestos-articulo";
+import { AutorizacionPrecio } from "@/components/inventory/autorizacion-precio";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
+import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 
 /**
  * 081 (F3b) — Contenido del cajón de un artículo, en pestañas bajo el
@@ -24,14 +27,27 @@ import type { CategoriaDto } from "@/lib/inventario-categorias-ui";
  * cambiar de pestaña, así que lo escrito no se pierde.
  */
 
-type IdPestana = "resumen" | "editar" | "historial";
+type IdPestana = "resumen" | "editar" | "impuestos" | "historial";
 
 export function CajonArticulo({
-  item, categorias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
+  item, categorias, familias, currency, insignias, intencion, onIntencionAtendida, onCambio, onGuardado, onSucio,
+  puedeEditar = true, puedeAjustar = true, veImpuestos = true,
+  puedeAdministrar, puedeEditarCosto = false, puedeAutorizarPrecio = false, puedeEditarPrecio = true,
 }: {
   item: Articulo;
   categorias: readonly CategoriaDto[] | null;
+  familias: IndiceFamilias | null;
   currency: string;
+  puedeEditar?: boolean;
+  puedeAjustar?: boolean;
+  veImpuestos?: boolean;
+  puedeAdministrar: boolean;
+  /** 115 — mostrar y editar costo/margen solo con permiso. */
+  puedeEditarCosto?: boolean;
+  /** 117 — autorizar precio vigente bajo costo (permiso independiente). */
+  puedeAutorizarPrecio?: boolean;
+  /** 117 — «Corregir precio» como alternativa a autorizar. */
+  puedeEditarPrecio?: boolean;
   /** Estado de existencias (y «Inactivo») para la cabecera del Resumen. */
   insignias?: ReactNode;
   /** Lo que pidió el «⋯» de la fila: abrir en «Editar» o llevar al ajuste de existencia. */
@@ -45,9 +61,15 @@ export function CajonArticulo({
   onSucio: (sucio: boolean) => void;
 }) {
   const [activa, setActiva] = useState<IdPestana>("resumen");
-  const [recarga, setRecarga] = useState(0);
   const precioRef = useRef<HTMLInputElement>(null);
   const cantidadRef = useRef<HTMLInputElement>(null);
+  const sucios = useRef({ articulo: false, impuestos: false });
+  const notificarSucio = useCallback((pestana: keyof typeof sucios.current, sucio: boolean) => {
+    sucios.current[pestana] = sucio;
+    onSucio(sucios.current.articulo || sucios.current.impuestos);
+  }, [onSucio]);
+  const sucioArticulo = useCallback((sucio: boolean) => notificarSucio("articulo", sucio), [notificarSucio]);
+  const sucioImpuestos = useCallback((sucio: boolean) => notificarSucio("impuestos", sucio), [notificarSucio]);
 
   useEffect(() => {
     if (!intencion) return;
@@ -64,14 +86,10 @@ export function CajonArticulo({
     });
   }, [intencion, onIntencionAtendida]);
 
-  async function ajusteAplicado() {
-    await onCambio();
-    setRecarga((n) => n + 1);
-  }
-
   return (
     <Pestanas<IdPestana>
-      className="pt-4"
+      className="pt-4 [&_[role=tab]]:px-1.5 sm:[&_[role=tab]]:px-3"
+      variante="subrayada"
       etiqueta="Secciones del artículo"
       activa={activa}
       onCambio={setActiva}
@@ -91,13 +109,35 @@ export function CajonArticulo({
                   {insignias && <div className="flex flex-wrap items-center gap-1.5">{insignias}</div>}
                 </div>
               </div>
-              <DatosArticulo item={item} currency={currency} />
-              <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={ajusteAplicado} />
+              <DatosArticulo
+                item={item}
+                currency={currency}
+                autorizacion={puedeAutorizarPrecio ? (
+                  <AutorizacionPrecio
+                    item={item}
+                    currency={currency}
+                    puedeVerCostos={puedeEditarCosto}
+                    puedeEditarPrecio={puedeEditarPrecio && puedeEditar}
+                    onAutorizada={onCambio}
+                    onCorregirPrecio={() => {
+                      setActiva("editar");
+                      requestAnimationFrame(() => precioRef.current?.focus());
+                    }}
+                  />
+                ) : null}
+              />
+              <dl className="text-sm">
+                <dt className="kicker">Familia</dt>
+                <dd className="mt-0.5 break-words text-text-2">
+                  {!item.familyId ? SIN_FAMILIA : familias?.nombreRuta(item.familyId) || "Ruta no disponible"}
+                </dd>
+              </dl>
+              {puedeAjustar && <AjusteExistencia item={item} cantidadRef={cantidadRef} onAplicado={onCambio} />}
             </div>
           ),
         },
-        {
-          id: "editar",
+        ...(puedeEditar ? [{
+          id: "editar" as const,
           etiqueta: "Editar",
           // Sin espacio abajo: el pie «Guardar/Descartar» queda pegado al borde inferior del cajón.
           clasePanel: "pt-4",
@@ -105,20 +145,34 @@ export function CajonArticulo({
             <EditarArticulo
               item={item}
               categorias={categorias}
+              familias={familias}
               currency={currency}
               precioRef={precioRef}
+              puedeEditarCosto={puedeEditarCosto}
               onFotoCambio={() => { void onCambio(); }}
-              onGuardado={onGuardado}
-              onSucio={onSucio}
+              onGuardado={() => {
+                if (!veImpuestos || !sucios.current.impuestos) { onGuardado(); return; }
+                sucioArticulo(false);
+                setActiva("impuestos");
+                void onCambio();
+              }}
+              onSucio={sucioArticulo}
             />
           ),
-        },
-        {
-          id: "historial",
+        }] : []),
+        ...(veImpuestos ? [{
+          id: "impuestos" as const,
+          etiqueta: "Impuestos",
+          clasePanel: "pb-6 pt-4",
+          contenido: <ImpuestosArticulo itemId={item.id} tasaComercial={item.taxRateBps}
+            puedeAdministrar={puedeAdministrar} onSucio={sucioImpuestos} />,
+        }] : []),
+        ...(puedeAjustar ? [{
+          id: "historial" as const,
           etiqueta: "Historial",
           clasePanel: "pb-6 pt-4",
-          contenido: <TrazabilidadArticulo itemId={item.id} recarga={recarga} />,
-        },
+          contenido: <TrazabilidadArticulo itemId={item.id} actualizado={item.updatedAt} />,
+        }] : []),
       ]}
     />
   );

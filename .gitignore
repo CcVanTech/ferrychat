@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.e2e.example
 *.pem
 *.key
 
@@ -13,6 +14,7 @@
 # --- Dependencias / build (cuando el starter ya tenga app encima) ---
 node_modules/
 .next/
+.next-e2e-*/
 out/
 dist/
 build/

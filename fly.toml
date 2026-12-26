@@ -45,7 +45,7 @@
 #   trae /data/media.
 # - 037: si prefieres no atar los adjuntos al volumen de una Machine,
 #   MEDIA_STORE=bucket y las MEDIA_BUCKET_* (`fly secrets set`) los mandan a
-#   un bucket S3-compatible (Tigris, R2, S3). Ver .env.example.
+#   un bucket S3-compatible (Tigris, R2, S3). Ver README, «Adjuntos en un bucket».
 # - La imagen va fijada a la versión (una prueba lo exige): actualizar es
 #   cambiar la etiqueta y `fly deploy`. Las migraciones corren al arrancar.
 # ============================================================
@@ -56,7 +56,7 @@ app = "ferrychat"
 primary_region = "qro"
 
 [build]
-  image = "ghcr.io/ccvantech/ferrychat:2.12.2"
+  image = "ghcr.io/ccvantech/ferrychat:3.0.0"
 
 [env]
   # No es secreta y depende del nombre de la app: cámbiala junto con `app`, o

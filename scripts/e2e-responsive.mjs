@@ -19,6 +19,10 @@
  */
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
+import {
+  levantarCerebroFalso,
+  urlDelDespacho,
+} from "./lib/cerebro-falso.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const PN = "PN-RESP-1";
@@ -168,7 +172,11 @@ ok(
 );
 // El cajón NO debe empujar el contenido: sale encima.
 const encima = await phone.evaluate(() => {
-  const aside = document.querySelector("aside");
+  // El riel de escritorio también es un `<aside>` (dentro del contenedor
+  // oculto `[data-nav-escritorio]`); el cajón del teléfono es el otro.
+  const aside = [...document.querySelectorAll("aside")].find(
+    (a) => !a.closest("[data-nav-escritorio]")
+  );
   const main = document.querySelector("main");
   if (!aside || !main) return null;
   const a = aside.getBoundingClientRect();
@@ -294,14 +302,15 @@ await desk.goto(`${BASE}/inbox`);
 await desk.getByText(NAME).first().click();
 await desk.getByPlaceholder("Escribe una respuesta").waitFor({ timeout: 20000 });
 ok(
-  "el lateral sigue fijo (sin hamburguesa)",
-  !(await desk.getByRole("button", { name: "Abrir el menú" }).isVisible()) &&
-    (await desk.getByRole("link", { name: /Bandeja/ }).isVisible())
+  "el lateral sigue fijo (riel de escritorio visible, sin hamburguesa de móvil)",
+  (await desk.locator('[data-nav-escritorio="lateral"]').isVisible()) &&
+    !(await desk.locator("header button[aria-label='Abrir el menú']").isVisible()) &&
+    (await desk.locator('[data-nav-escritorio="lateral"] a[aria-label="Bandeja"]').isVisible())
 );
 const medirColumnas = () =>
   desk.evaluate(() => {
     // 061 — En escritorio el menú es el riel de iconos (una tarjeta).
-    const riel = document.querySelector('nav[aria-label="Secciones"].tarjeta');
+    const riel = document.querySelector('[data-nav-escritorio="lateral"]');
     const secs = [...document.querySelectorAll("main > div > section")];
     return {
       aside: riel ? Math.round(riel.getBoundingClientRect().width) : 0,
@@ -309,13 +318,13 @@ const medirColumnas = () =>
     };
   });
 // El panel abre con transición de 220 ms: medir apenas aparece el compositor
-// atraparía un ancho a medio camino.
+// atraparía un ancho a medio camino. El panel de detalle mide 360 px (120).
 const columnasOk = (t) =>
-  t.aside === 76 && t.secs[0] === 340 && t.secs.at(-1) === 320;
+  t.aside === 76 && t.secs[0] === 340 && t.secs.at(-1) === 360;
 await until(async () => columnasOk(await medirColumnas()), 8000);
 const tres = await medirColumnas();
 ok(
-  "escritorio: riel 76px + lista 340px + hilo + detalles 320px",
+  "escritorio: riel 76px + lista 340px + hilo + detalles 360px",
   columnasOk(tres),
   JSON.stringify(tres)
 );
@@ -336,8 +345,10 @@ const luminancia = (rgb) => {
 // 061 — Ya no hay barra azul marino: el riel es una tarjeta clara y la
 // entrada activa va rellena con la tinta del tema.
 const barra = await desk.evaluate(() => {
-  const riel = document.querySelector('nav[aria-label="Secciones"].tarjeta');
-  const activa = riel?.querySelector('[aria-current="page"]');
+  const riel = document.querySelector('[data-nav-escritorio="lateral"]');
+  // El riel tiene dos capas (el panel expandido oculto y el riel visible):
+  // la entrada activa que se mide es la del riel visible, que lleva aria-label.
+  const activa = riel?.querySelector('a[aria-label][aria-current="page"]');
   return {
     tema: document.documentElement.dataset.theme,
     fondo: riel ? getComputedStyle(riel).backgroundColor : "",
@@ -379,7 +390,7 @@ const pomoEnSuSitio = (m) =>
   m.izq >= 0 && m.der >= 0 && m.arriba >= 0 && m.abajo >= 0 &&
   (m.on ? m.der <= 3 : m.izq <= 3);
 
-async function probarInterruptor(page, nombre) {
+async function probarInterruptor(page, nombre, { pausar = false } = {}) {
   const sw = page.locator(`[role="switch"][aria-label="${nombre}"]`);
   await sw.waitFor({ timeout: 20000 });
   const revisar = async (cuando) => {
@@ -401,6 +412,13 @@ async function probarInterruptor(page, nombre) {
     return;
   }
   await sw.click();
+  if (pausar) {
+    // 076: apagar la IA pregunta por cuánto tiempo; se elige una pausa y ahí
+    // recién el interruptor queda apagado.
+    const grupo = page.getByRole("group", { name: "Pausar la IA" });
+    await grupo.waitFor({ timeout: 15000 });
+    await grupo.getByRole("button", { name: "1 hora" }).click();
+  }
   ok(
     `«${nombre}»: un clic lo cambia`,
     await until(async () => (await medirInterruptor(page, nombre))?.on === !inicial, 15000)
@@ -415,6 +433,19 @@ async function probarInterruptor(page, nombre) {
   );
 }
 
+// El interruptor de la conversación y el del Agente solo se pueden operar con
+// un cerebro conectado y en línea: se levanta el cerebro falso del arnés y se
+// enciende el perfil (y al terminar se restaura).
+const perfilAntes = (await (await req.get(`${BASE}/api/agent/profile`)).json())?.profile?.enabled === true;
+const cerebro = await levantarCerebroFalso({
+  base: BASE,
+  botKey: process.env.BOT_API_KEY ?? "",
+  url: urlDelDespacho(),
+  responder: "ninguna",
+});
+const perfilEncendido = await req.put(`${BASE}/api/agent/profile`, { data: { enabled: true } });
+ok("el interruptor del Agente se puede encender con el cerebro falso", perfilEncendido.ok());
+
 // Estado conocido para la conversación: IA activa y sin traspaso pendiente.
 const convResp = (await (await req.get(`${BASE}/api/conversations`)).json())
   .conversations.find((c) => c.contact.name === NAME);
@@ -423,7 +454,7 @@ await req.patch(`${BASE}/api/conversations/${convResp?.id}`, {
 });
 await desk.goto(`${BASE}/inbox`);
 await desk.getByText(NAME).first().click();
-await probarInterruptor(desk, "IA en esta conversación");
+await probarInterruptor(desk, "IA en esta conversación", { pausar: true });
 
 await desk.goto(`${BASE}/agent`, { waitUntil: "domcontentloaded" });
 await probarInterruptor(desk, "Agente encendido");
@@ -479,8 +510,13 @@ await desk.setViewportSize(PHONE);
 await desk.goto(`${BASE}/inbox`, { waitUntil: "domcontentloaded" });
 await desk.getByRole("button", { name: "Abrir el menú" }).waitFor({ timeout: 20000 });
 const franja = await desk.evaluate(() => {
-  const aside = document.querySelector("aside");
-  const barra = document.querySelector("main")?.previousElementSibling;
+  const aside = [...document.querySelectorAll("aside")].find(
+    (a) => !a.closest("[data-nav-escritorio]")
+  );
+  const hamburguesa = [...document.querySelectorAll("header button")].find(
+    (b) => b.getAttribute("aria-label") === "Abrir el menú"
+  );
+  const barra = hamburguesa?.closest("header") ?? null;
   return {
     barra: barra ? getComputedStyle(barra).backgroundColor : "",
     lateral: aside ? getComputedStyle(aside).backgroundColor : "",
@@ -492,6 +528,12 @@ ok(
   JSON.stringify(franja)
 );
 await desk.screenshot({ path: `${SHOTS}/phone-inbox-oscuro.png` });
+
+// El perfil y el cerebro falso quedan como estaban.
+await req
+  .put(`${BASE}/api/agent/profile`, { data: { enabled: perfilAntes } })
+  .catch(() => {});
+await cerebro.apagar().catch(() => {});
 
 console.log(
   failures === 0

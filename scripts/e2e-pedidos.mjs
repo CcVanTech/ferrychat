@@ -29,16 +29,23 @@
  *
  * `BASE_URL` también acepta el nombre histórico `APP_BASE_URL`. Para saltar el
  * smoke de UI (por ejemplo en un CI sin navegador): `E2E_SIN_UI=1`.
- * `pnpm e2e pedidos --solo-cajones` ejecuta únicamente la cobertura UI 082
- * con sus propias órdenes de prueba, sin el recorrido legado de Inventario.
+ * Escenarios parciales (no sustituyen la corrida completa; no admiten `--sin-ui`):
+ *   pnpm e2e pedidos --solo=cajones    # UI 082 (alias: `--solo-cajones`)
+ *   pnpm e2e pedidos --solo=seleccion  # Inventario: selección en tarjetas
+ *   pnpm e2e pedidos --solo=barra      # barras de Pedidos (y fila R2-b) e Inventario
  *
  * Sale con código 1 si algún check falla. No toca datos reales: todo lo que
  * crea lleva el sufijo de la corrida, y el guion no envía nada a WhatsApp real
  * (el wa-mock intercepta la Graph API).
  */
 import { createHmac } from "node:crypto";
-import { chromium } from "playwright";
-import { abrirCatalogo, recorridoCajones } from "./aux-pedidos-cajones.mjs";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
+import {
+  abrirCatalogo, aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, esperarSinCarga, estadoDeCasillas, recorridoCajones,
+} from "./aux-pedidos-cajones.mjs";
+import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { analizarEscenario } from "./lib/e2e-escenarios.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -48,7 +55,13 @@ const BASE = (
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-pedidos@ferrychat.test";
 const PASSWORD = process.env.E2E_PASSWORD ?? "password-e2e-pedidos";
 const SIN_UI = /^(1|true|si|sí|yes)$/i.test((process.env.E2E_SIN_UI ?? "").trim());
-const SOLO_CAJONES = process.argv.slice(2).includes("--solo-cajones");
+const { solo: SOLO, error: ERROR_ARGS } = analizarEscenario("pedidos", process.argv.slice(2), {
+  sinUi: process.env.E2E_SIN_UI,
+});
+if (ERROR_ARGS) {
+  console.error(ERROR_ARGS);
+  process.exit(2);
+}
 
 const RUN = Date.now().toString(36).toUpperCase();
 const PN = `PN-PED-${RUN}`;
@@ -113,18 +126,13 @@ async function hasta(cond, ms = 20000, paso = 300) {
 }
 
 async function entrar() {
-  let r = await api("/api/auth/sign-up/email", {
-    method: "POST",
-    body: JSON.stringify({ email: EMAIL, password: PASSWORD, name: "Dueña Pedidos" }),
-  });
-  if (!r.res.ok) {
-    // Re-corrida: el registro se cierra tras la primera organización.
-    r = await api("/api/auth/sign-in/email", {
-      method: "POST",
-      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
-    });
+  try {
+    const sesion = await obtenerSesion({ base: BASE, email: EMAIL, password: PASSWORD, nombre: "Dueña Pedidos" });
+    cookie = sesion.cookie;
+    return { ok: true, error: null };
+  } catch (error) {
+    return { ok: false, error };
   }
-  return r;
 }
 
 async function articulo(id) {
@@ -168,15 +176,7 @@ let browser = null;
  * instalar si tampoco hay Chrome.
  */
 async function abrirNavegador() {
-  try {
-    return await chromium.launch();
-  } catch (error) {
-    try {
-      return await chromium.launch({ channel: "chrome" });
-    } catch {
-      throw error;
-    }
-  }
+  return await lanzarNavegador();
 }
 
 async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
@@ -185,11 +185,19 @@ async function crearBorradorDesdeCatalogo(page, formulario, nombre, direccion) {
   await catalogo.getByRole("button", { name: `Agregar ${nombre}`, exact: true }).click();
   await catalogo.getByRole("button", { name: "Listo", exact: true }).click();
   await formulario.getByRole("radio", { name: "Entrega a domicilio" }).click();
-  await formulario.getByRole("textbox", { name: "Dirección de entrega" }).fill(direccion);
+  // 087 — Un cliente sin direcciones guardadas abre «Nueva dirección» solo: la calle y número es el campo.
+  await formulario.getByRole("textbox", { name: "Calle y número" }).fill(direccion);
+  await cerrarAvisoEsperando(page);
+  const crear = formulario.getByRole("button", { name: "Crear borrador", exact: true });
   const [respuesta] = await Promise.all([
     page.waitForResponse((r) => r.url() === `${BASE}/api/orders` && r.request().method() === "POST"),
-    formulario.getByRole("button", { name: "Crear borrador", exact: true }).click(),
-  ]);
+    crear.press("Enter"),
+  ]).catch(async (error) => {
+    const invalidos = await formulario.locator(":invalid").evaluateAll((nodos) => nodos
+      .map((n) => ({ campo: n.id || n.name, mensaje: n.validationMessage })).filter((n) => n.mensaje));
+    const aviso = (await formulario.getByRole("status").allTextContents()).filter(Boolean);
+    throw new Error(`No salió la creación: ${JSON.stringify({ invalidos, aviso })}`, { cause: error });
+  });
   const pedido = (await respuesta.json()).order;
   if (respuesta.status() !== 201 || !pedido?.id?.startsWith("ord_")) {
     throw new Error(`Crear borrador por catálogo: HTTP ${respuesta.status()}, ${await respuesta.text()}`);
@@ -264,11 +272,15 @@ async function recorridoPedidoManual(page, nombreArticulo) {
     borrador.status === "borrador" && borrador.deliveryAddress === direccionInicial);
 
   const cajon = page.getByRole("dialog");
+  await cerrarAvisoEsperando(page);
   await cajon.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
   await page.getByText("Pedido confirmado y stock descontado.").waitFor();
   const antes = (await detalle(id))?.order;
   if (antes?.status !== "confirmado") throw new Error("El pedido manual no quedó confirmado.");
-  const direccion = cajon.getByRole("textbox", { name: "Dirección de entrega", exact: true });
+  await cajon.getByRole("tab", { name: "Entrega", exact: true }).click();
+  // 087 — Escribir otra dirección: «+ Nueva dirección» (sin guardarla, va solo a este pedido).
+  await cajon.getByRole("button", { name: "Nueva dirección", exact: true }).click();
+  const direccion = cajon.getByRole("textbox", { name: "Calle y número", exact: true });
   const nota = cajon.getByRole("textbox", { name: "Nota del pedido", exact: true });
   await direccion.fill(direccionNueva);
   await nota.fill(notaNueva);
@@ -314,6 +326,7 @@ async function recorridoPedidoManual(page, nombreArticulo) {
     await page.unroute(urlEstado, protegeEstado);
   }
 
+  await cerrarAvisoEsperando(page);
   await guardar.click();
   await page.getByText("Pedido en preparación.").waitFor();
   const preparado = (await detalle(id))?.order;
@@ -324,20 +337,19 @@ async function recorridoPedidoManual(page, nombreArticulo) {
 
 async function iniciarContextoUi(opciones = {}) {
   browser ??= await abrirNavegador();
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opciones });
-  const req = ctx.request;
-
-  let auth = await req.post(`${BASE}/api/auth/sign-in/email`, {
-    headers: { origin: BASE },
-    data: { email: EMAIL, password: PASSWORD },
-  });
-  if (!auth.ok()) {
-    auth = await req.post(`${BASE}/api/auth/sign-up/email`, {
-      headers: { origin: BASE },
-      data: { email: EMAIL, password: PASSWORD, name: "Dueña Pedidos" },
-    });
+  let sesion;
+  try {
+    sesion = await obtenerSesion({ base: BASE, email: EMAIL, password: PASSWORD, nombre: "Dueña Pedidos" });
+  } catch (error) {
+    ok("UI: sesión iniciada", false, error.message);
+    return null;
   }
-  if (!ok("UI: sesión iniciada", auth.ok(), `status=${auth.status()}`)) return null;
+  ok("UI: sesión iniciada", true);
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    ...opciones,
+    storageState: estadoDesdeCookie(BASE, sesion.cookie),
+  });
   return ctx;
 }
 
@@ -380,7 +392,9 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   });
   const cajon = page.getByRole("dialog");
   await cajon.waitFor({ timeout: 20000 });
-  ok("UI: ?pedido= abre el pedido en el cajón", (await cajon.getAttribute("aria-modal")) === "true");
+  // 121 — A 1440 px el panel es un diálogo no modal: sin `aria-modal`.
+  ok("UI: ?pedido= abre el pedido en el cajón",
+    (await cajon.getAttribute("data-cajon")) !== null && (await cajon.getAttribute("aria-modal")) === null);
   const filaEstimada = cajon.getByText("Total estimado", { exact: true });
   await filaEstimada.waitFor({ timeout: 20000 });
   const textoEstimado = (await filaEstimada.locator("xpath=..").textContent()) ?? "";
@@ -411,15 +425,18 @@ async function smokeDeUi({ uiItemId, uiItemName, itemId, entregadoId, canceladoI
   ok("UI: sin errores de JavaScript en el recorrido", erroresDePagina.length === 0, erroresDePagina.join(" | "));
 
   await recorridoListadoPedidos(page, uiOrderId);
+  await recorridoBarraYFilaPedidos(page);
 
   // 080 — El aviso de stock bajo es del Inventario, no un color suelto.
   await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
   await page.getByText(`Artículo ${RUN}`).first().waitFor({ timeout: 20000 });
   ok(
     "UI: Inventario avisa «Stock bajo» al llegar al mínimo",
-    (await page.locator(`button[data-detalle-id="${uiItemId}"]`).getByText("Stock bajo", { exact: true }).count()) > 0
+    (await page.locator(`li[data-clave="${uiItemId}"]`).getByText("Stock bajo", { exact: true }).count()) > 0
   );
   await recorridoListadoInventario(page, uiItemName);
+  await recorridoSeleccionInventario(page);
+  await recorridoBarraInventario(page);
   const preparandoId = await recorridoPedidoManual(page, uiItemName);
   await recorridoMovimientos(page);
   const ctxCajones = await browser.newContext({
@@ -463,30 +480,37 @@ async function recorridoMovimientos(page) {
   ok("UI: ir a la página 2 actualiza el pie", true);
   ok("UI: la página 2 marca aria-current", (await nav.getByRole("button", { name: "Página 2", exact: true }).getAttribute("aria-current")) === "page");
   await page.getByLabel("Filtrar por tipo de movimiento").selectOption("ajuste");
+  await esperarSinCarga(page);
   const apiAjustes = (await api("/api/inventory/movements?pagina=1&tipo=ajuste")).json;
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiAjustes.total} movimientos · Página 1 de ${apiAjustes.paginas}`) }).waitFor({ timeout: 10000 });
   ok("UI: cambiar el filtro vuelve a la página 1 con el total filtrado", true);
 
   // Búsqueda por SKU del primer movimiento de la API (misma barra que Pedidos).
   await page.getByLabel("Filtrar por tipo de movimiento").selectOption("");
+  await esperarSinCarga(page);
   const buscador = page.getByRole("searchbox");
   const sku = apiTotal.items?.[0]?.itemSku;
   const apiBusqueda = (await api(`/api/inventory/movements?pagina=1&q=${encodeURIComponent(sku)}`)).json;
   await buscador.fill(sku);
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiBusqueda.total} movimientos · Página 1 de ${apiBusqueda.paginas}`) }).waitFor({ timeout: 10000 });
   ok("UI: la búsqueda de movimientos por SKU filtra y vuelve a la página 1", true, `${apiBusqueda.total} movimientos`);
   await buscador.press("Escape");
-  await pie.filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 2 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
-  ok("UI: Esc limpia la búsqueda y recupera la página sin filtros", (await buscador.inputValue()) === "");
-  await nav.getByRole("button", { name: "Página 1", exact: true }).click();
-  await pie.filter({ hasText: new RegExp(`Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
+  await esperarSinCarga(page);
+  await pie.filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
+  const textoPieEsc = ((await pie.textContent()) ?? "").trim();
+  ok("UI: Esc limpia la búsqueda y vuelve a la página 1 sin filtros",
+    (await buscador.inputValue()) === "" && textoPieEsc === `${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`,
+    textoPieEsc);
 
   // Filtro de fecha (días locales): «Hoy» no rompe el pie.
   ok("UI: Movimientos ofrece el filtro por fecha", (await page.getByLabel("Filtrar por fecha").count()) === 1);
   await page.getByLabel("Filtrar por fecha").selectOption("hoy");
+  await esperarSinCarga(page);
   await pie.waitFor({ timeout: 10000 });
   ok("UI: cambiar la fecha deja el pie «N movimientos · Página 1 de Y»", /movimientos? · Página 1 de \d+/.test(((await pie.textContent()) ?? "").trim()));
   await page.getByLabel("Filtrar por fecha").selectOption("todas");
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`${apiTotal.total} movimientos · Página 1 de ${apiTotal.paginas}`) }).waitFor({ timeout: 10000 });
 
   // «Personalizado» abre su popover; ningún campo admite fechas futuras.
@@ -586,31 +610,56 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.keyboard.press("/");
   ok("UI: «/» enfoca la búsqueda", await buscador.evaluate((el) => el === document.activeElement));
   await buscador.fill(orderId);
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*1 de ${total}\\s*$`) }).waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por ID deja un resultado", (await page.locator("[data-detalle-id]").count()) === 1);
   await buscador.fill("zzz-no-existe");
+  await esperarSinCarga(page);
   await page.getByText("Sin resultados").waitFor({ timeout: 5000 });
   ok("UI: sin coincidencias, estado vacío con acción", (await page.getByRole("button", { name: "Limpiar búsqueda" }).count()) > 0);
   await buscador.press("Escape");
+  await esperarSinCarga(page);
   await page.getByRole("status").filter({ hasText: new RegExp(`^\\s*${total} de ${total}\\s*$`) }).waitFor({ timeout: 5000 });
   ok("UI: Esc limpia la búsqueda", (await buscador.inputValue()) === "");
 
-  // Filtro por estado.
-  await page.getByLabel("Filtrar por estado").selectOption("confirmado");
-  await page.waitForTimeout(100);
+  // Filtro por estado: la lista se resuelve en el servidor; se espera su
+  // respuesta y el contador ya cargado (no un tiempo fijo) antes de leerlo.
+  const [respuestaEstado] = await Promise.all([
+    page.waitForResponse((r) => {
+      try {
+        const u = new URL(r.url());
+        return u.pathname === "/api/orders" && u.searchParams.get("estado") === "confirmado" && r.ok();
+      } catch {
+        return false;
+      }
+    }),
+    page.getByLabel("Filtrar por estado").selectOption("confirmado"),
+  ]);
+  await esperarSinCarga(page);
+  const cuerpoEstado = await respuestaEstado.json().catch(() => null);
+  if (Number.isInteger(cuerpoEstado?.total) && Number.isInteger(cuerpoEstado?.totalGeneral)) {
+    await page.getByRole("status")
+      .filter({ hasText: new RegExp(`^\\s*${cuerpoEstado.total} de ${cuerpoEstado.totalGeneral}\\s*$`) })
+      .first().waitFor({ timeout: 5000 });
+  } else {
+    await page.getByRole("status").filter({ hasText: /^\s*[1-9]\d* de \d+\s*$/ }).first().waitFor({ timeout: 5000 });
+  }
   const confirmados = Number(((await contador.textContent()) ?? "").match(/^\s*(\d+)/)?.[1] ?? "-1");
   ok("UI: el filtro por estado reduce el contador", confirmados >= 1 && confirmados <= total, await contador.textContent());
   await page.getByLabel("Filtrar por estado").selectOption("todos");
+  await esperarSinCarga(page);
 
   // Conmutador Lista | Tabla con persistencia.
-  const botonTabla = page.getByRole("button", { name: "Tabla", exact: true });
-  const botonLista = page.getByRole("button", { name: "Lista", exact: true });
-  ok("UI: Pedidos no ofrece la vista Tarjetas", (await page.getByRole("button", { name: "Tarjetas", exact: true }).count()) === 0);
-  ok("UI: por defecto la vista es Lista", (await botonLista.getAttribute("aria-pressed")) === "true");
+  const botonTabla = page.getByRole("radio", { name: "Tabla", exact: true });
+  const botonLista = page.getByRole("radio", { name: "Lista", exact: true });
+  ok("UI: Pedidos no ofrece la vista Tarjetas", (await page.getByRole("radio", { name: "Tarjetas", exact: true }).count()) === 0);
+  ok("UI: por defecto la vista es Lista", (await botonLista.getAttribute("aria-checked")) === "true");
   await botonTabla.click();
-  ok("UI: Tabla queda aria-pressed", (await botonTabla.getAttribute("aria-pressed")) === "true");
+  ok("UI: Tabla queda aria-checked", (await botonTabla.getAttribute("aria-checked")) === "true");
+  // La tabla se pinta en el siguiente render: se espera antes de leer sus cabeceras.
+  await page.locator("th[scope=col]").first().waitFor({ timeout: 5000 });
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
-  ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
+  ok("UI: columnas de la tabla de Pedidos", ["Pedido", "Cliente", "Fecha y hora", "Estado", "Entrega", "Pago y saldo", "Total"].every((c, i) => cabeceras[i] === c), cabeceras.join(","));
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("table").waitFor({ timeout: 20000 });
   ok("UI: la vista Tabla persiste tras recargar", true);
@@ -632,13 +681,393 @@ async function recorridoListadoPedidos(page, orderId) {
   await page.getByRole("dialog").waitFor({ timeout: 20000 });
   ok("UI: el enlace #pedido= abre el cajón al cargar", true);
   await page.getByRole("button", { name: "Volver a la lista de pedidos" }).click();
+  // 121 — En escritorio el panel sigue montado mientras dura la animación de salida.
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   ok("UI: «Volver a la lista» cierra el cajón", (await page.getByRole("dialog").count()) === 0);
   await page.evaluate(() => localStorage.removeItem("ferrychat.pedidos.vista"));
+}
+
+/** Tanda 1: la barra decide por el ANCHO DEL CONTENIDO (1100 px) y la fila R2-b mide 72 px con columna derecha fija. */
+async function recorridoBarraYFilaPedidos(page) {
+  console.log("\n== UI: Pedidos — barra por ancho del contenido y fila R2-b ==");
+  const original = page.viewportSize();
+  try {
+    for (const [ancho, esperaCompacta] of [[1920, false], [800, true]]) {
+      await page.setViewportSize({ width: ancho, height: 900 });
+      await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+      await page.locator(".barra-pedidos").waitFor({ timeout: 20000 });
+      await page.waitForTimeout(300);
+      const caja = await page.locator(".barra-pedidos").evaluate((el) => el.clientWidth);
+      const filtros = page.getByRole("button", { name: /^Filtros(, \d+ activos)?$/ });
+      const compacta = (await filtros.count()) === 1;
+      ok(`UI: a ${ancho} px de ventana (contenido ${caja} px) la barra es ${esperaCompacta ? "compacta" : "de una fila"}`,
+        compacta === esperaCompacta && compacta === (caja < 1100), `compacta=${compacta}`);
+      ok("UI: «Con saldo» es un botón-chip con aria-pressed",
+        (await page.getByRole("button", { name: "Con saldo", exact: true }).getAttribute("aria-pressed")) === "false");
+      ok("UI: sin filtros activos no hay «Limpiar»", (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) === 0);
+      if (compacta) {
+        const r = await page.evaluate(() => {
+          const caja = document.querySelector(".barra-pedidos");
+          const buscador = caja.querySelector('input[type="search"]').parentElement.getBoundingClientRect();
+          const boton = [...caja.querySelectorAll("button")].find((b) => /^Filtros/.test(b.getAttribute("aria-label") ?? "")).getBoundingClientRect();
+          return { hueco: boton.left - buscador.right, derecha: caja.getBoundingClientRect().right - boton.right, ancho: buscador.width };
+        });
+        ok("UI: «Filtros» queda a 12 px del buscador y al borde derecho", Math.abs(r.hueco - 12) <= 1.5 && r.derecha <= 1.5, JSON.stringify(r));
+        await filtros.click();
+        const panel = page.getByRole("dialog", { name: "Filtros" });
+        await panel.waitFor();
+        await panel.getByLabel("Filtrar por estado").selectOption("confirmado");
+  await esperarSinCarga(page);
+        await page.keyboard.press("Escape");
+        ok("UI: Escape cierra los filtros y devuelve el foco al botón", await filtros.evaluate((el) => el === document.activeElement));
+        ok("UI: con un filtro activo, «Filtros, 1 activos» con insignia «1» y aparece «Limpiar»",
+          (await filtros.getAttribute("aria-label")) === "Filtros, 1 activos"
+          && (await filtros.locator("[data-forma]").textContent()) === "1"
+          && (await page.getByRole("button", { name: "Limpiar filtros", exact: true }).count()) === 1);
+        await page.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await esperarSinCarga(page);
+        ok("UI: «Limpiar» deja los filtros en cero (sin insignia)",
+          (await filtros.getAttribute("aria-label")) === "Filtros" && (await filtros.locator("[data-forma]").count()) === 0);
+      }
+    }
+    // Fila R2-b (a 1920 px la caja supera los 640 px).
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await page.goto(`${BASE}/orders`, { waitUntil: "domcontentloaded" });
+    await page.locator("button[data-detalle-id]").first().waitFor({ timeout: 20000 });
+    const filas = await page.locator("button[data-detalle-id]").evaluateAll((bs) => bs.slice(0, 6).map((b) => {
+      const r = (el) => el.getBoundingClientRect();
+      const lado = b.querySelector(".r2-lado");
+      const total = b.querySelector(".r2-total");
+      const saldo = b.querySelector(".r2-saldo");
+      const cuerpo = lado.previousElementSibling;
+      return {
+        alto: Math.round(r(b).height), ancho: Math.round(r(lado).width),
+        total_saldo: Math.round(r(saldo).top - r(total).bottom),
+        hastaTexto: Math.round(r(lado).left - Math.max(...[...cuerpo.querySelectorAll("*")].map((e) => r(e).right).filter((x) => x <= r(lado).left + 1))),
+        saldoReservado: r(saldo).height >= 15,
+      };
+    }));
+    ok("UI: todas las filas miden 72 px", filas.length > 0 && filas.every((f) => f.alto === 72), JSON.stringify(filas));
+    ok("UI: la columna derecha mide 96 px y el saldo reserva su hueco", filas.every((f) => f.ancho === 96 && f.saldoReservado), JSON.stringify(filas));
+    ok("UI: 7 px entre total y saldo", filas.every((f) => Math.abs(f.total_saldo - 7) <= 1), JSON.stringify(filas));
+    ok("UI: ≥ 16 px entre el texto y la columna derecha", filas.every((f) => f.hastaTexto >= 16 - 1), JSON.stringify(filas));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    const movil = await page.locator("button[data-detalle-id]").first().evaluate((b) => ({
+      alto: Math.round(b.getBoundingClientRect().height), lado: Math.round(b.querySelector(".r2-lado").getBoundingClientRect().width),
+      desborda: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    ok("UI: a 390 px la fila sigue en 72 px, columna de 80 px y sin desbordar", movil.alto === 72 && movil.lado === 80 && !movil.desborda, JSON.stringify(movil));
+  } finally {
+    await page.setViewportSize(original ?? { width: 1440, height: 900 });
+  }
 }
 
 /** Filas de trazabilidad visibles en la tabla del cajón del artículo. */
 async function movimientosDelUi(cajon) {
   return cajon.locator("tbody tr").count();
+}
+
+/**
+ * Issue #14 — Inventario en Tarjetas: tocar selecciona (solo quien administra), el detalle va en «⋮», seleccionar no
+ * mueve nada, y las áreas de cámara y «⋮» miden ≥ 44 px sin solaparse, también en tamaño «chico».
+ */
+async function recorridoSeleccionInventario(page) {
+  console.log("\n== UI: Inventario — selección en tarjetas ==");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.inventario.vista"));
+  await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+  const tarjetas = page.locator("li[data-clave]");
+  const casillas = tarjetas.locator('input[type="checkbox"]');
+  await casillas.nth(2).waitFor({ state: "attached", timeout: 20000 });
+  const nombre = (i) => tarjetas.nth(i).locator("span.line-clamp-2");
+  const marcadas = () => casillas.evaluateAll((cs) => cs.filter((c) => c.checked).length);
+  const barra = page.getByRole("toolbar", { name: "Acciones de la selección" });
+  const controles = tarjetas.getByRole("button", { name: /^(Opciones de|Agregar foto de) / });
+  const fotos = () => page.locator("li[data-clave] > div > div > div.relative").evaluateAll((els) => els.map((el) => el.outerHTML));
+
+  const reposo = await estadoDeCasillas(casillas);
+  ok("UI: en reposo ninguna casilla de tarjeta se ve ni recibe el puntero", reposo.every(enReposo), JSON.stringify(reposo[0]));
+  const [cajas, miniaturas, visibles] = [await cajasDe(tarjetas), await fotos(), await controles.count()];
+  await nombre(0).click();
+  await barra.waitFor();
+  ok("UI: tocar la tarjeta selecciona, un clic un cambio, sin abrir el detalle",
+    (await marcadas()) === 1 && (await page.getByRole("dialog").count()) === 0);
+  ok("UI: con una seleccionada todas enseñan su casilla", (await estadoDeCasillas(casillas)).every(aLaVista));
+  ok("UI: con selección se ocultan «⋮» y la cámara", visibles > 0 && (await controles.count()) === 0, String(await controles.count()));
+  ok("UI: seleccionar no mueve ni redimensiona ninguna tarjeta", JSON.stringify(await cajasDe(tarjetas)) === JSON.stringify(cajas),
+    JSON.stringify([cajas[0], (await cajasDe(tarjetas))[0]]));
+  const aire = await tarjetas.evaluateAll((lis) => lis.map((li) => {
+    const linea = li.querySelector(".border-t");
+    const anterior = linea.parentElement.previousElementSibling;
+    return linea.getBoundingClientRect().top - anterior.getBoundingClientRect().bottom;
+  }));
+  ok("UI: al menos 8 px entre la última línea de texto y el separador de cifras", aire.every((v) => v >= 7.9), String(Math.min(...aire)));
+  ok("UI: la miniatura no cambia al seleccionar", miniaturas.length > 0 && JSON.stringify(await fotos()) === JSON.stringify(miniaturas));
+  await nombre(1).click();
+  ok("UI: la segunda tarjeta suma una", (await marcadas()) === 2);
+  await casillas.nth(1).click();
+  ok("UI: la casilla alterna una sola vez", (await marcadas()) === 1);
+  await barra.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await barra.waitFor({ state: "detached" });
+  ok("UI: «Cancelar» limpia y deja el foco en la casilla",
+    (await marcadas()) === 0 && (await casillas.nth(0).evaluate((el) => el === document.activeElement)));
+  ok("UI: al soltar la última vuelven «⋮» y la cámara", (await controles.count()) === visibles);
+  await nombre(0).click();
+  await barra.waitFor();
+  await page.keyboard.press("Escape");
+  await barra.waitFor({ state: "detached" });
+  ok("UI: Escape limpia la selección", (await marcadas()) === 0);
+  await casillas.nth(0).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  ok("UI: la casilla en reposo se ve con el foco de teclado", aLaVista((await estadoDeCasillas(casillas.nth(0)))[0]));
+  // Con el foco, la casilla ocupa la esquina en lugar de «⋮»; Tab sigue a «⋮».
+  await page.keyboard.press("Tab");
+  ok("UI: Tab pasa de la casilla a «⋮», que vuelve a verse",
+    await tarjetas.nth(0).getByRole("button", { name: /^(Opciones de|Agregar foto de) / }).first().evaluate((el) => el === document.activeElement));
+  await page.evaluate(() => document.activeElement?.blur());
+
+  const puntos = tarjetas.nth(0).getByRole("button", { name: /^Opciones de / });
+  await puntos.click();
+  const opciones = await page.getByRole("menuitem").allInnerTexts();
+  ok("UI: «Ver detalle» es la primera opción de «⋮»", opciones[0]?.trim() === "Ver detalle", opciones.join("|"));
+  await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
+  const cajon = page.getByRole("dialog");
+  await cajon.waitFor({ timeout: 10000 });
+  ok("UI: «Ver detalle» no selecciona", (await marcadas()) === 0);
+  await page.keyboard.press("Escape");
+  await cajon.waitFor({ state: "detached", timeout: 5000 });
+  ok("UI: al cerrar el detalle el foco vuelve a «⋮»", await puntos.evaluate((el) => el === document.activeElement));
+
+  const sinFoto = tarjetas.filter({ has: page.getByRole("button", { name: /^Agregar foto de / }) }).first();
+  for (const [tamano, ancho] of [["normal", 1440], ["chico", 1440], ["chico", 390], ["normal", 390]]) {
+    await page.setViewportSize({ width: ancho, height: 900 });
+    await page.locator("html").evaluate((el, t) => { el.dataset.tamano = t; }, tamano);
+    await sinFoto.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const camara = await areaEfectiva(sinFoto.getByRole("button", { name: /^Agregar foto de / }));
+    const menu = await areaEfectiva(sinFoto.getByRole("button", { name: /^Opciones de / }));
+    ok(`UI: cámara y «⋮» con área ≥ 44 px y sin solaparse (${tamano}, ${ancho}px)`,
+      [camara.ancho, camara.alto, menu.ancho, menu.alto].every((v) => v >= 43) && camara.derecha <= menu.izquierda + 0.5,
+      JSON.stringify({ camara, menu }));
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator("html").evaluate((el) => { el.dataset.tamano = "normal"; });
+
+  // Una vista sin selección no conserva una selección invisible.
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  await page.locator("tbody").getByRole("checkbox").first().click();
+  await barra.waitFor();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
+  await barra.waitFor({ state: "detached" });
+  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
+  await casillas.nth(2).waitFor({ state: "attached" });
+  ok("UI: cambiar de vista descarta la selección", (await marcadas()) === 0 && (await barra.count()) === 0);
+
+  await probarInterruptorDeSeleccion(page);
+
+  // Un miembro sin permisos de configuración: tocar abre el detalle y no hay casillas.
+  const correo = `miembro-${RUN}@ferrychat.test`;
+  const clave = "password-e2e-miembro";
+  const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: clave }, headers: { origin: BASE } });
+  ok("se crea un miembro de prueba", alta.ok(), await alta.text());
+  await asignarPerfilSiAplica(async (method, ruta, data) => {
+    const x = await page.request.fetch(`${BASE}${ruta}`, { method, data, headers: { origin: BASE } });
+    return { status: x.status(), json: await x.json().catch(() => null) };
+  }, correo);
+  let sesionMiembro = null;
+  let errorMiembro = null;
+  try {
+    sesionMiembro = await obtenerSesion({ base: BASE, email: correo, password: clave, crear: false });
+  } catch (error) {
+    errorMiembro = error;
+  }
+  const ctxMiembro = await page.context().browser().newContext({
+    viewport: { width: 1440, height: 900 },
+    ...(sesionMiembro ? { storageState: estadoDesdeCookie(BASE, sesionMiembro.cookie) } : {}),
+  });
+  try {
+    ok("el miembro inicia sesión", Boolean(sesionMiembro), errorMiembro?.message);
+    const miembro = await ctxMiembro.newPage();
+    await miembro.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+    const suyas = miembro.locator("li[data-clave]");
+    await suyas.nth(2).waitFor({ timeout: 20000 });
+    ok("UI: el miembro no tiene casillas en Inventario", (await suyas.locator('input[type="checkbox"]').count()) === 0);
+    await cerrarAvisoEsperando(miembro);
+    await suyas.first().locator("span.line-clamp-2").click();
+    await miembro.getByRole("dialog").waitFor({ timeout: 10000 });
+    ok("UI: al miembro tocar la tarjeta le abre el detalle", miembro.url().includes("#articulo="), miembro.url());
+    await miembro.keyboard.press("Escape");
+    await miembro.getByRole("dialog").waitFor({ state: "detached" });
+    await miembro.getByRole("button", { name: "Opciones de la tabla" }).click();
+    ok("UI: el miembro no tiene el interruptor «Selección múltiple»",
+      (await miembro.getByRole("menuitemcheckbox", { name: "Selección múltiple" }).count()) === 0);
+  } finally {
+    await ctxMiembro.close();
+  }
+}
+
+/**
+ * Espera a que el control no se mueva ni se desplace ninguno de sus contenedores (incluido el horizontal de la
+ * tabla) durante 5 fotogramas seguidos; falla si en 120 no lo consigue.
+ */
+async function esperarQuieto(control) {
+  const quieto = await control.evaluate((el) => new Promise((resolver) => {
+    let previa = "";
+    let iguales = 0;
+    let fotogramas = 0;
+    const medir = () => {
+      const r = el.getBoundingClientRect();
+      const desplazamientos = [];
+      for (let n = el.parentElement; n; n = n.parentElement) desplazamientos.push(n.scrollLeft, n.scrollTop);
+      const actual = JSON.stringify([r.x, r.y, desplazamientos]);
+      iguales = actual === previa ? iguales + 1 : 0;
+      previa = actual;
+      if (iguales >= 5) resolver(true);
+      else if (++fotogramas >= 120) resolver(false);
+      else requestAnimationFrame(medir);
+    };
+    requestAnimationFrame(medir);
+  }));
+  if (!quieto) throw new Error("El control no dejó de moverse en 120 fotogramas.");
+}
+
+/** Issue #14 — «Selección múltiple»: encendida por defecto, un solo interruptor para Tarjetas y Tabla, y recordada. */
+async function probarInterruptorDeSeleccion(page) {
+  const tarjetas = page.locator("li[data-clave]");
+  const casillas = tarjetas.locator('input[type="checkbox"]');
+  const barra = page.getByRole("toolbar", { name: "Acciones de la selección" });
+  const interruptor = page.getByRole("menuitemcheckbox", { name: "Selección múltiple" });
+  const abrirMenu = () => page.getByRole("button", { name: "Opciones de la tabla" }).click();
+  const conmutar = async () => { await abrirMenu(); await interruptor.click(); };
+  await page.evaluate(() => localStorage.removeItem("ferrychat-inventario-seleccion-multiple"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await casillas.nth(2).waitFor({ state: "attached", timeout: 20000 });
+  await abrirMenu();
+  ok("UI: «Selección múltiple» viene encendida", (await interruptor.getAttribute("aria-checked")) === "true");
+  await page.keyboard.press("Escape");
+  await tarjetas.nth(0).locator("span.line-clamp-2").click();
+  await barra.waitFor();
+  await conmutar();
+  await barra.waitFor({ state: "detached" });
+  ok("UI: apagarla limpia la selección y quita las casillas de Tarjetas", (await casillas.count()) === 0);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await tarjetas.nth(2).waitFor({ timeout: 20000 });
+  await abrirMenu();
+  ok("UI: apagada se recuerda al recargar", (await interruptor.getAttribute("aria-checked")) === "false" && (await casillas.count()) === 0);
+  await page.keyboard.press("Escape");
+  await tarjetas.nth(0).locator("span.line-clamp-2").click();
+  await page.getByRole("dialog").waitFor({ timeout: 10000 });
+  ok("UI: apagada, tocar la tarjeta abre el detalle", page.url().includes("#articulo="), page.url());
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  await page.locator("tbody tr").first().waitFor();
+  ok("UI: apagada, la Tabla no tiene columna de casillas", (await page.getByRole("table").getByRole("checkbox").count()) === 0);
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
+  await abrirMenu();
+  ok("UI: en Lista el interruptor está deshabilitado y refleja lo guardado",
+    (await interruptor.getAttribute("aria-disabled")) === "true" && (await interruptor.getAttribute("aria-checked")) === "false");
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  // El menú se cierra con cualquier scroll: se abre una sola vez, con la tabla ya quieta.
+  await page.locator("tbody tr [data-detalle-id]").first().waitFor();
+  const engranaje = page.getByRole("button", { name: "Opciones de la tabla" });
+  await engranaje.scrollIntoViewIfNeeded();
+  await esperarQuieto(engranaje);
+  await engranaje.click();
+  await interruptor.waitFor({ state: "visible" });
+  await interruptor.click();
+  await page.locator("tbody").getByRole("checkbox").first().waitFor();
+  ok("UI: encendida, la Tabla recupera las casillas", (await page.locator("tbody").getByRole("checkbox").count()) > 0);
+  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
+  await casillas.nth(2).waitFor({ state: "attached" });
+  ok("UI: y Tarjetas también", (await casillas.count()) === (await tarjetas.count()));
+}
+
+/**
+ * Issue #14 — Barra de Artículos: píldoras de 38 px con área ≥ 44 sin solapes, bordes alineados con la lista, Tab en el
+ * orden que se ve, filas según el ancho del contenido y chips solo con filtros activos.
+ */
+async function recorridoBarraInventario(page) {
+  console.log("\n== UI: Inventario — barra de herramientas ==");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.inventario.vista"));
+  await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+  const barra = page.locator(".inv-barra");
+  await page.locator("li[data-clave]").nth(2).waitFor({ timeout: 20000 });
+  const medir = () => barra.evaluate((raiz) => {
+    const visibles = [...raiz.querySelectorAll('input[type="search"], select, button:not([tabindex="-1"])')]
+      .filter((el) => el.getClientRects().length > 0 && !el.closest("ul"));
+    const caja = (el) => {
+      // Lo que se ve: la píldora del buscador, del orden y del conmutador, o el propio botón.
+      const visible = el.matches("input") ? el.parentElement : el.matches("select") ? el.parentElement
+        : el.closest('[role="radiogroup"]') ?? el;
+      return visible.getBoundingClientRect();
+    };
+    const filas = [...raiz.querySelectorAll(":scope > .inv-fila")].map((f) => f.getBoundingClientRect());
+    const orden = visibles.map((el, i) => ({ i, r: el.getBoundingClientRect() }))
+      .sort((a, b) => (Math.abs((a.r.top + a.r.bottom) - (b.r.top + b.r.bottom)) > 20 ? a.r.top - b.r.top : a.r.left - b.r.left))
+      .map((x) => x.i);
+    // Con scroll horizontal, los filtros rápidos pueden quedar fuera: no cuentan para el borde derecho.
+    const rb = raiz.getBoundingClientRect();
+    const derechas = visibles.filter((el) => !el.closest(".inv-rapidos")).map((el) => caja(el).right);
+    const tarjetas = [...document.querySelectorAll("li[data-clave]")].map((li) => li.getBoundingClientRect());
+    // El borde de la lista es el de su rejilla (`ul`), no el de la última tarjeta:
+    // con menos tarjetas que columnas, la última no llega al borde derecho.
+    const rejilla = document.querySelector("li[data-clave]")?.closest("ul")?.getBoundingClientRect();
+    const izquierdaLista = rejilla ? rejilla.left : Math.min(...tarjetas.map((r) => r.left));
+    const derechaLista = rejilla ? rejilla.right : Math.max(...tarjetas.map((r) => r.right));
+    return {
+      altos: [...new Set(visibles.map((el) => Math.round(caja(el).height)))],
+      nombres: visibles.map((el) => el.getAttribute("aria-label") ?? el.textContent.trim()),
+      orden, filas: filas.length,
+      separacion: filas.slice(1).map((f, i) => Math.round(f.top - filas[i].bottom)),
+      izquierda: Math.round(rb.left), derecha: Math.round(Math.max(...derechas)),
+      listaIzquierda: Math.round(izquierdaLista), listaDerecha: Math.round(derechaLista),
+      hastaLista: tarjetas.length ? Math.round(Math.min(...tarjetas.map((r) => r.top)) - filas.at(-1).bottom) : null,
+      desborde: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      contador: raiz.querySelector(".inv-contador").getClientRects().length,
+    };
+  });
+  for (const [ancho, filtrosActivos] of [[1440, false], [830, false], [390, false], [320, false], [1440, true], [390, true]]) {
+    await page.setViewportSize({ width: ancho, height: 900 });
+    await page.waitForTimeout(400);
+    if (filtrosActivos) await barra.getByRole("button", { name: /^Agotados/ }).click();
+    else if (await barra.getByRole("button", { name: "Limpiar filtros" }).count()) await barra.getByRole("button", { name: "Limpiar filtros" }).click();
+    await page.waitForTimeout(400);
+    const m = await medir();
+    const caso = `${ancho}px${filtrosActivos ? " con filtros" : ""}`;
+    ok(`UI: barra (${caso}): todos los controles miden 38 px`, m.altos.length === 1 && m.altos[0] === 38, JSON.stringify(m));
+    ok(`UI: barra (${caso}): Tab sigue el orden que se ve`, m.orden.every((v, i) => v === i), JSON.stringify([m.orden, m.nombres]));
+    const filas = (ancho < 600 ? 3 : 2) + (filtrosActivos ? 1 : 0);
+    ok(`UI: barra (${caso}): ${filas} filas separadas 12 px y sin desborde`,
+      m.filas === filas && m.separacion.every((v) => v === 12) && m.desborde === 0 && m.contador === 1, JSON.stringify(m));
+    if (!filtrosActivos) {
+      ok(`UI: barra (${caso}): bordes alineados con la lista y ~14 px hasta ella`,
+        Math.abs(m.izquierda - m.listaIzquierda) <= 1 && Math.abs(m.derecha - m.listaDerecha) <= 1 && m.hastaLista >= 13 && m.hastaLista <= 15, JSON.stringify(m));
+      const controles = barra.locator('input[type="search"], select, button:not([tabindex="-1"])').filter({ visible: true });
+      const areas = [];
+      for (let i = 0; i < await controles.count(); i++) {
+        const control = controles.nth(i);
+        await control.scrollIntoViewIfNeeded();
+        areas.push({ n: await control.getAttribute("aria-label") ?? await control.textContent(), ...await areaEfectiva(control) });
+        await barra.locator(".inv-rapidos").evaluate((el) => { el.scrollLeft = 0; });
+      }
+      // Los filtros rápidos parcialmente fuera del desplazamiento horizontal solo enseñan una parte.
+      const cortos = areas.filter((a) => a.alto < 43 || (ancho >= 390 && a.ancho < 36));
+      ok(`UI: barra (${caso}): áreas táctiles de 44 px de alto`, areas.every((a) => a.alto >= 43 || a.ancho === 0), JSON.stringify(cortos));
+    }
+  }
+  await barra.getByRole("button", { name: "Limpiar filtros" }).click();
+  await esperarSinCarga(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(400);
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  await page.locator("tbody tr").first().waitFor();
+  const t = await medir();
+  ok("UI: barra en Tabla: sin orden ni engranaje, mismas medidas y dos filas",
+    t.filas === 2 && t.altos.join() === "38" && !t.nombres.includes("Ordenar") && !t.nombres.includes("Opciones de la tabla"), JSON.stringify(t));
+  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
 }
 
 /** Búsqueda, tabla y trazabilidad del cajón de Inventario. */
@@ -652,36 +1081,43 @@ async function recorridoListadoInventario(page, nombre) {
   const unArticulo = page.getByRole("status").filter({ hasText: /^1 de \d+ artículos?$/ });
   await filas.first().waitFor({ timeout: 20000 });
   await buscador.fill(UI_SKU.toLowerCase());
+  await esperarSinCarga(page);
   await unArticulo.waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por SKU encuentra el artículo", (await filas.count()) === 1, String(await filas.count()));
   await buscador.fill("");
+  await esperarSinCarga(page);
   await filas.nth(2).waitFor({ timeout: 10000 });
   const nombreNormalizado = nombre.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   await buscador.fill(nombreNormalizado);
+  await esperarSinCarga(page);
   await unArticulo.waitFor({ timeout: 5000 });
   ok("UI: la búsqueda por nombre (sin acentos ni mayúsculas) también", (await filas.count()) === 1);
 
   // Tercera vista: Tarjetas (solo Inventario).
   await buscador.fill("");
+  await esperarSinCarga(page);
   await filas.nth(2).waitFor({ timeout: 10000 });
-  const botonTarjetas = page.getByRole("button", { name: "Tarjetas", exact: true });
+  const botonTarjetas = page.getByRole("radio", { name: "Tarjetas", exact: true });
   ok("UI: Inventario ofrece la vista Tarjetas", (await botonTarjetas.count()) === 1);
   await botonTarjetas.click();
   await filas.nth(2).waitFor({ timeout: 10000 });
   ok("UI: la vista Tarjetas muestra varias tarjetas", (await filas.count()) >= 3, String(await filas.count()));
-  await filas.first().click();
+  // Para quien administra, tocar la tarjeta selecciona: el detalle se abre desde «⋮».
+  const puntos = page.getByRole("button", { name: /^Opciones de (?!la tabla)/ }).first();
+  await puntos.click();
+  await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
   const cajonTarjeta = page.getByRole("dialog");
   await cajonTarjeta.waitFor({ timeout: 10000 });
-  ok("UI: abrir una tarjeta abre el cajón del artículo", true);
+  ok("UI: «⋮ → Ver detalle» abre el cajón del artículo", true);
   await page.keyboard.press("Escape");
   await cajonTarjeta.waitFor({ state: "detached", timeout: 5000 });
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Tarjetas", exact: true, pressed: true }).waitFor({ timeout: 20000 });
+  await page.getByRole("radio", { name: "Tarjetas", exact: true, checked: true }).waitFor({ timeout: 20000 });
   ok("UI: la vista Tarjetas persiste tras recargar", true);
   // Inventario abre en Tarjetas por defecto: tras recargar, «Tarjetas pulsado» ya es cierto en el HTML
   // del servidor, antes de hidratar. Un clic o un `fill` previos a la hidratación se pierden, así que se
   // repite hasta que la vista Lista queda activa y el filtro aplicado; la aserción final no cambia.
-  const botonLista = page.getByRole("button", { name: "Lista", exact: true });
+  const botonLista = page.getByRole("radio", { name: "Lista", exact: true });
   for (let intento = 0; intento < 6; intento += 1) {
     await botonLista.click();
     await buscador.fill(nombre.toLowerCase());
@@ -689,12 +1125,14 @@ async function recorridoListadoInventario(page, nombre) {
   }
   await unArticulo.waitFor({ timeout: 5000 });
 
-  await page.getByRole("button", { name: "Tabla", exact: true }).click();
+  await page.getByRole("radio", { name: "Tabla", exact: true }).click();
+  // La columna de casillas llega un instante después que la tabla (la pantalla se entera de la vista al pintarse).
+  await page.locator("thead").getByRole("checkbox", { name: "Seleccionar todos" }).waitFor();
   const cabeceras = (await page.locator("th[scope=col]").allTextContents()).map((t) => t.trim());
   ok("UI: columnas de la tabla de Inventario",
-    ["Vista previa", "SKU", "Producto", "Categoría", "Existencia", "Mínimo", "Estado", "Precio", "Actualizado"].every((c, i) => cabeceras[i] === c),
+    ["", "Vista previa", "SKU", "Producto", "Categoría", "Promo", "Existencia", "Mínimo", "Estado", "Precio sin IVA", "Actualizado"].every((c, i) => cabeceras[i] === c),
     cabeceras.join(","));
-  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await page.getByRole("radio", { name: "Lista", exact: true }).click();
 
   const disparador = filas.first();
   await disparador.click();
@@ -777,16 +1215,42 @@ async function recorridoListadoInventario(page, nombre) {
   await page.evaluate(() => localStorage.removeItem("ferrychat.inventario.vista"));
 }
 
+/** Lo mínimo que piden selección y barra: tres artículos sin foto (con stock, bajo mínimo y agotado). */
+async function prepararArticulos() {
+  for (const [n, stock] of [[1, 5], [2, 1], [3, 0]]) {
+    const alta = await api("/api/inventory", {
+      method: "POST",
+      body: JSON.stringify({
+        sku: `PED-SOLO-${RUN}-${n}`, name: `Artículo ${RUN} ${n}`, unit: "pieza", priceMinor: 1000,
+        taxRateBps: null, stock, minimumStock: 2,
+      }),
+    });
+    if (!ok(`artículo ${n} preparado con stock ${stock}`, alta.res.status === 201, alta.texto)) {
+      morir("Sin los artículos no se puede correr el escenario.");
+    }
+  }
+}
+
+/** Abre la sesión de UI y corre un recorrido vigilando los errores de JavaScript. */
+async function escenarioDeInventario(recorrido) {
+  const ctx = await iniciarContextoUi();
+  if (!ctx) return;
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on("pageerror", (error) => errores.push(String(error)));
+  page.on("dialog", (dialog) => void dialog.accept());
+  // Los recorridos tocan `localStorage` antes de navegar: en `about:blank` no existe.
+  await page.goto(`${BASE}/inventory`, { waitUntil: "domcontentloaded" });
+  await recorrido(page);
+  ok("UI: sin errores de JavaScript en el escenario", errores.length === 0, errores.join(" | "));
+}
+
 async function main() {
-  if (SOLO_CAJONES && SIN_UI) morir("--solo-cajones necesita navegador y no admite --sin-ui.");
-  console.log(`== ${SOLO_CAJONES ? "082 · Solo cajones" : "080/082 · Pedidos e inventario"} — ${BASE} ==`);
+  console.log(`== ${SOLO ? `Solo el escenario «${SOLO}»` : "080/082 · Pedidos e inventario"} — ${BASE} ==`);
 
   const sesion = await entrar();
-  if (!sesion.res.ok) {
-    morir(
-      `No se pudo registrar ni iniciar sesión con ${EMAIL} (${sesion.res.status}). ` +
-        `Configura E2E_EMAIL/E2E_PASSWORD. Respuesta: ${sesion.texto.slice(0, 300)}`
-    );
+  if (!sesion.ok) {
+    morir(`No se pudo registrar ni iniciar sesión con ${EMAIL}: ${sesion.error.message}`);
   }
   ok("sesión del operador", true);
 
@@ -804,6 +1268,12 @@ async function main() {
       `GET /api/inventory respondió ${inventarioInicial.res.status}: ` +
         `${inventarioInicial.texto.slice(0, 300)}`
     );
+  }
+
+  if (SOLO === "seleccion") {
+    await prepararArticulos();
+    await escenarioDeInventario(recorridoSeleccionInventario);
+    return;
   }
 
   console.log("\n== Preparación: WhatsApp de prueba + artículo ==");
@@ -860,7 +1330,27 @@ async function main() {
   });
   ok("conversación creada desde el wa-mock", !!conv);
   if (!conv) morir("No apareció la conversación: el webhook del wa-mock no la procesó.");
-  if (SOLO_CAJONES) {
+  if (SOLO === "barra") {
+    // Una fila confirmada y otra en borrador bastan para medir la fila R2-b y filtrar por estado.
+    await prepararArticulos();
+    for (const confirmar of [true, false]) {
+      const borrador = await crearBorrador({
+        contactId: conv.contact.id, conversationId: conv.id, itemId, quantity: 1, address: "Calle Falsa 123, Toluca",
+      });
+      const id = borrador.json?.order?.id;
+      if (!id) morir(`Preparar pedido para la barra: ${borrador.texto}`);
+      if (confirmar) {
+        const r = await api(`/api/orders/${id}/confirm`, { method: "POST" });
+        if (!r.res.ok) morir(`Confirmar pedido para la barra: ${r.texto}`);
+      }
+    }
+    await escenarioDeInventario(async (page) => {
+      await recorridoBarraYFilaPedidos(page);
+      await recorridoBarraInventario(page);
+    });
+    return;
+  }
+  if (SOLO === "cajones") {
     // El cancelado devuelve la unidad. Después se reservan las otras tres.
     const soloLectura = {};
     for (const estado of ["cancelado", "entregado", "preparando", "confirmado"]) {
@@ -1162,8 +1652,11 @@ try {
   failures++;
   console.error("\n✗ El arnés se detuvo:", error);
 } finally {
-  await browser?.close().catch(() => {});
+  await cerrarNavegador(browser, { fallo: failures > 0, nombre: "pedidos" });
 }
 
+if (SOLO) {
+  console.log(`\n${failures ? "✗" : "✓"} pedidos · escenario «${SOLO}» (parcial: no sustituye la corrida completa)`);
+}
 console.log(`\n${checks - failures}/${checks} checks OK${failures ? ` · ${failures} FALLARON` : ""}`);
 process.exit(failures ? 1 : 0);

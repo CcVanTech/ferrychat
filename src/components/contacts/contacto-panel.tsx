@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { BotOff, MessageSquareText, Pencil, Plus } from "lucide-react";
+import { BotOff, MessageSquareText, Pencil, Plus, Shield } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
 import { formatPhone } from "@/lib/utils";
+import { formatMoneyCents } from "@/lib/money";
 import { SOURCE_LABELS } from "@/server/contact-source";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
 import { Badge } from "@/components/ui/badge";
@@ -12,19 +13,31 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CajonDetalle } from "@/components/lista/cajon-detalle";
 import { PedidosDeContacto } from "@/components/orders/pedidos-de-contacto";
+import { DireccionesContacto } from "./direcciones-contacto";
+import { ConsentimientoContacto } from "./consentimiento-contacto";
 
 type PestanaContacto = "detalles" | "pedidos";
 
 /**
- * 080 — Panel lateral de un contacto en Contactos (solo con `PEDIDOS=on`):
- * «Detalles» y «Pedidos». Los pedidos usan las mismas vistas que la Bandeja
+ * Panel lateral de un contacto en Contactos. Con `PEDIDOS=on`, los pedidos
+ * usan las mismas vistas que la Bandeja
  * (`PanelPedidos`) con el contacto ya elegido; el pedido nace sin chat aunque
  * el contacto tenga conversación.
  */
 export function ContactoPanel({
-  contacto, retorno, pestanaInicial = "detalles", onCerrar, onEditar,
+  contacto, currency, retorno, pedidos, consentimiento, pestanaInicial = "detalles", onCerrar, onEditar, agenteIa = false,
+  puedePrivacidad = false, onPrivacidad, abierto = true, onSalida,
 }: {
+  abierto?: boolean;
+  onSalida?: () => void;
+  puedePrivacidad?: boolean;
+  onPrivacidad?: (disparador?: HTMLElement | null) => void;
+  agenteIa?: boolean;
   contacto: ContactDto;
+  pedidos: boolean;
+  consentimiento: { ver: boolean; editar: boolean };
+  /** Moneda de la organización (para formatear el saldo). */
+  currency: string;
   retorno: React.RefObject<HTMLElement | null>;
   pestanaInicial?: PestanaContacto;
   onCerrar: () => void;
@@ -44,7 +57,7 @@ export function ContactoPanel({
         {contacto.priority && <PriorityBadge value={contacto.priority} />}
         {contacto.stageName && <Badge variant="outline">{contacto.stageName}</Badge>}
         {contacto.archivedAt && <Badge variant="secondary">Archivado</Badge>}
-        {contacto.aiPaused && (
+        {agenteIa && contacto.aiPaused && (
           <Badge variant="warning" title="El agente no le responde a este contacto: lo atiendes tú">
             <BotOff className="mr-1 h-3 w-3" strokeWidth={1.8} /> Sin agente
           </Badge>
@@ -53,16 +66,27 @@ export function ContactoPanel({
           <Badge variant="secondary">{SOURCE_LABELS[contacto.source.value]}</Badge>
         )}
       </div>
-      <dl className="space-y-3 text-sm">
+      <dl className="contacto-datos text-sm">
         <div>
           <dt className="kicker">Teléfono</dt>
           <dd className="mt-0.5">{contacto.phone ? formatPhone(contacto.phone) : "Sin teléfono"}</dd>
         </div>
+        {contacto.saldoMinor != null && contacto.saldoMinor > 0 && (
+          <div>
+            <dt className="kicker">Saldo pendiente</dt>
+            <dd className="mt-0.5 font-medium text-warning-text">
+              {formatMoneyCents(contacto.saldoMinor, currency)}
+            </dd>
+          </div>
+        )}
         <div>
           <dt className="kicker">Notas</dt>
           <dd className="mt-0.5 whitespace-pre-wrap text-text-2">{contacto.notes || "Sin notas"}</dd>
         </div>
       </dl>
+      {/* 091 — Direcciones de entrega: crear, editar, eliminar y marcar principal. */}
+      {consentimiento.ver && <ConsentimientoContacto contactoId={contacto.id} puedeEditar={consentimiento.editar} />}
+      {pedidos && <DireccionesContacto contactId={contacto.id} />}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={() => onEditar(contacto)}>
           <Pencil className="mr-1.5 h-4 w-4" aria-hidden /> Editar
@@ -71,19 +95,28 @@ export function ContactoPanel({
           <MessageSquareText className="mr-1.5 h-4 w-4" aria-hidden /> Abrir conversación
         </Link>
       </div>
+      {puedePrivacidad && onPrivacidad && (
+        <div className="border-t pt-3">
+          <p className="kicker text-text-3">Privacidad</p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={(e) => onPrivacidad(e.currentTarget)}>
+            <Shield className="mr-1.5 h-4 w-4" aria-hidden /> Privacidad y datos
+          </Button>
+        </div>
+      )}
     </div>
   );
 
   return (
     <CajonDetalle
-      abierto
+      abierto={abierto}
+      onSalida={onSalida}
       kicker="Contacto"
       titulo={contacto.name}
       onCerrar={onCerrar}
       retorno={retorno}
-      sinDesplazamiento
+      sinDesplazamiento={pedidos}
     >
-      <Pestanas
+      {!pedidos ? detalles : <Pestanas
         className="flex min-h-0 flex-1 flex-col"
         variante="subrayada"
         etiqueta="Secciones del contacto"
@@ -102,7 +135,7 @@ export function ContactoPanel({
             contenido: <PedidosDeContacto contactId={contacto.id} solicitud={solicitud} />,
           },
         ]}
-      />
+      />}
     </CajonDetalle>
   );
 }

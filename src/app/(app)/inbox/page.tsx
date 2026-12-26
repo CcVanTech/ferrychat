@@ -1,9 +1,12 @@
 import { InboxClient } from "@/components/inbox/inbox-client";
 import { canConfigure } from "@/lib/auth/roles";
-import { getSessionOrNull } from "@/lib/auth/session";
+import { sesionParaPagina } from "@/server/permisos/paginas";
+import { permite } from "@/server/permisos/politica";
 import { CHANNEL_ORDER } from "@/lib/channels";
 import { enabledChannels } from "@/server/channels/enabled";
 import { pedidosEnabled } from "@/server/orders/flag";
+import { moduloAgenteActivado } from "@/server/agent/estado";
+import { puedeUsarPrivacidad } from "@/server/privacidad/guardia";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +23,18 @@ export default async function InboxPage() {
 
   // 026 — Eliminar una conversación es de quien administra el negocio. El
   // servidor lo exige en la ruta; esto solo decide si la opción se enseña.
-  const session = await getSessionOrNull();
+  const session = await sesionParaPagina("/inbox");
+  // 2.2 — La Bandeja manual con el módulo de agente de IA no activado no
+  // pinta tarjetas ni acciones de IA; los indicadores humanos siguen.
+  const agenteIa = await moduloAgenteActivado(session.organizationId);
 
-  return <InboxClient channels={channels} canDelete={canConfigure(session?.role)} pedidos={pedidosEnabled()} />;
+  return (
+    <InboxClient
+      channels={channels}
+      canDelete={permite(session, "conversaciones.eliminar", canConfigure(session.role))}
+      pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}
+      agenteIa={agenteIa}
+      puedePrivacidad={puedeUsarPrivacidad(session)}
+    />
+  );
 }

@@ -15,6 +15,14 @@
  * Desde cuándo espera y hasta cuándo se le puede contestar sin plantilla.
  * Lo pone el servidor; null = no espera a nadie.
  */
+/** 113 — Forma reducida que da `GET /api/conversations/resumen`. */
+export type ClienteEsperando = {
+  id: string;
+  nombre: string;
+  desde: string;
+  hasta: string;
+};
+
 export type EsperaDto = {
   /** El primer mensaje del cliente que nadie ha contestado (ISO). */
   desde: string;

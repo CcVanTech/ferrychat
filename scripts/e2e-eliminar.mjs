@@ -26,6 +26,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { apagarAgente, encenderAgente, levantarCerebroFalso } from "./lib/cerebro-falso.mjs";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const BOT_KEY = process.env.BOT_API_KEY ?? "";
@@ -231,6 +232,10 @@ async function permisos() {
     method: "POST",
     body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave }),
   });
+  await asignarPerfilSiAplica(async (method, ruta, body) => {
+    const x = await api(ruta, { method, body: body && JSON.stringify(body) });
+    return { status: x.res.status, json: x.json };
+  }, correo);
   const jar = { cookie: "" };
   const entra = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email: correo, password: clave }) }, jar);
   ok("una persona del equipo inicia sesión", alta.res.status === 201 && entra.res.ok, `${alta.res.status} ${entra.res.status}`);
@@ -364,7 +369,7 @@ async function elHilo(cerebro) {
 // ---------------------------------------------------------------------------
 
 async function elContacto(cerebro) {
-  console.log("\n== AC4: eliminar también el contacto ==");
+  console.log("\n== AC4/118: eliminación completa de persona cerrada (opción A) ==");
   const p = await persona(3, "contacto");
   const contactId = p.conv.contact.id;
   const leadAntes = (await contacto(contactId)).json?.lead?.id;
@@ -372,21 +377,24 @@ async function elContacto(cerebro) {
 
   const r = await eliminar(p.conv.id, { contacto: true });
   ok(
-    "DELETE ?contacto=1 → 200 con alcance «contacto»",
-    r.res.status === 200 && r.json?.alcance === "contacto" && r.json?.agente === (cerebro ? "avisado" : "no_aplica"),
+    "DELETE ?contacto=1 → 409 eliminacion_contacto_no_disponible",
+    r.res.status === 409 && r.json?.error?.code === "eliminacion_contacto_no_disponible",
     `${r.res.status} ${JSON.stringify(r.json)}`
   );
-  ok("la conversación ya no sale en la bandeja", !(await conversaciones()).some((c) => c.id === p.conv.id));
-  ok("el contacto ya no existe → 404", (await contacto(contactId)).res.status === 404);
-  const lista = (await api(`/api/contacts?q=${encodeURIComponent(p.nombre)}`)).json?.contacts ?? [];
-  ok("ni sale en Contactos", !lista.some((c) => c.id === contactId), JSON.stringify(lista.map((c) => c.id)));
+  ok("la conversación sigue en la bandeja", (await conversaciones()).some((c) => c.id === p.conv.id));
+  ok("el contacto sigue existiendo", (await contacto(contactId)).res.status === 200);
   const tablero = JSON.stringify((await api("/api/pipeline/board")).json ?? {});
-  ok("ni en el Pipeline", !tablero.includes(contactId) && !tablero.includes(leadAntes));
-  if (cerebro) ok("el cerebro recibió su aviso", cerebro.olvidos(p.conv.id).length === 1);
+  ok("ni contacto ni lead desaparecen del Pipeline", tablero.includes(contactId) && tablero.includes(leadAntes));
+  if (cerebro) ok("el cerebro no recibió aviso de un rechazo", cerebro.olvidos(p.conv.id).length === 0);
 
-  await entranteWa(p.tel, p.nombre, `soy nuevo otra vez ${MARCA}`);
-  const nueva = await convDe(p.nombre);
-  ok("si vuelve a escribir es una persona nueva: otro contacto y otra conversación", Boolean(nueva) && nueva.contact.id !== contactId && nueva.id !== p.conv.id);
+  // Solo el hilo se puede borrar y conserva a la persona y su lead.
+  const hilo = await eliminar(p.conv.id);
+  ok(
+    "DELETE sin contacto → 200 solo hilo y el contacto sigue",
+    hilo.res.status === 200 && hilo.json?.alcance === "hilo" && (await contacto(contactId)).res.status === 200,
+    `${hilo.res.status} ${JSON.stringify(hilo.json)}`
+  );
+  if (cerebro) ok("el cerebro recibió el aviso del hilo", cerebro.olvidos(p.conv.id).length === 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -448,14 +456,18 @@ async function citaPorVenir() {
   const bookingId = cita.json?.booking?.id ?? cita.json?.id;
   ok("la persona tiene una cita agendada por venir", cita.res.status === 201 && Boolean(bookingId), `${cita.res.status} ${JSON.stringify(cita.json).slice(0, 200)}`);
 
-  for (const [nombre, opts] of [["el hilo", {}], ["el contacto", { contacto: true }]]) {
-    const r = await eliminar(p.conv.id, opts);
-    ok(
-      `eliminar ${nombre} → 409 cita_pendiente que dice la fecha y manda a Citas`,
-      r.res.status === 409 && r.json?.error?.code === "cita_pendiente" && /\d{4}/.test(r.json?.error?.message ?? "") && r.json?.error?.message?.includes("Citas"),
-      `${r.res.status} ${JSON.stringify(r.json)}`
-    );
-  }
+  const rHilo = await eliminar(p.conv.id, {});
+  ok(
+    "eliminar el hilo → 409 cita_pendiente que dice la fecha y manda a Citas",
+    rHilo.res.status === 409 && rHilo.json?.error?.code === "cita_pendiente" && /\d{1,2} [a-z]{3}/.test(rHilo.json?.error?.message ?? "") && rHilo.json?.error?.message?.includes("Citas"),
+    `${rHilo.res.status} ${JSON.stringify(rHilo.json)}`
+  );
+  const rContacto = await eliminar(p.conv.id, { contacto: true });
+  ok(
+    "eliminar el contacto → 409 eliminacion_contacto_no_disponible (cerrado hasta 118)",
+    rContacto.res.status === 409 && rContacto.json?.error?.code === "eliminacion_contacto_no_disponible",
+    `${rContacto.res.status} ${JSON.stringify(rContacto.json)}`
+  );
   ok("no se borró nada", (await conversaciones()).some((c) => c.id === p.conv.id) && (await contacto(contactId)).res.status === 200);
 
   const cancel = await api(`/api/bookings/${bookingId}`, { method: "PATCH", body: JSON.stringify({ action: "cancel" }) });

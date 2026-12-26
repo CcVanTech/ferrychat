@@ -113,6 +113,8 @@ async function api(path, opts = {}) {
     headers: { origin: BASE, "content-type": "application/json" },
     data: opts.body,
     failOnStatusCode: false,
+    // El PATCH de una cita en el servidor frío llegó a responder 200 en 29,985 s.
+    ...(opts.method === "PATCH" && path.startsWith("/api/bookings/") ? { timeout: 35_000 } : {}),
   });
   let json = null;
   try {

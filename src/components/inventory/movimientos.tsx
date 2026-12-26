@@ -1,17 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownUp } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BarraListado } from "@/components/lista/barra-listado";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { PiePaginacion } from "@/components/lista/pie-paginacion";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
+import { EsqueletoMovimientosLista, EsqueletoTabla } from "@/components/lista/esqueletos";
 import { cn } from "@/lib/utils";
 import { fechaCortaRelativa, horaDePedido } from "@/lib/pedidos-fechas";
 import { MOVIMIENTOS_POR_PAGINA } from "@/lib/movimientos-pagina";
 import { rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha } from "@/lib/pedidos-vista";
+import { useListaPaginadaInventario } from "@/components/inventory/use-lista-paginada-inventario";
 
 /**
  * 080 — Movimientos de inventario. La pestaña global y la trazabilidad del
@@ -37,14 +40,12 @@ export const FILTROS_TIPO = [
 
 const conSigno = (n: number) => `${n > 0 ? "+" : ""}${n}`;
 
-type Respuesta = { items: Movimiento[]; total: number; pagina: number; paginas: number };
-
 /**
- * Carga una página numerada. Solo se guarda la página que se ve (nada se
- * acumula). Cambiar `tipo`, `q`, las fechas o `itemId` vuelve a la página 1 sin
- * pedir la vieja; una respuesta que llega tarde (otra página o filtro ya
- * elegido) se descarta. Si la página pedida se pasó del final, el servidor
- * sirve la última y esa es la que se marca como actual.
+ * Carga una página numerada con el coordinador compartido (102/108). Solo se
+ * guarda la página que se ve (nada se acumula). Cambiar `tipo`, `q`, las fechas
+ * o `itemId` vuelve a la página 1 y descarta respuestas viejas; `ref` conserva
+ * el corte al navegar y `reiniciar` la renueva tras un ajuste. Tamaño 20 y
+ * texto histórico del pie intactos.
  */
 export function useMovimientos({
   itemId, tipo, q, desde, hasta, limite = MOVIMIENTOS_POR_PAGINA,
@@ -57,47 +58,34 @@ export function useMovimientos({
   hasta?: string;
   limite?: number;
 }) {
-  const clave = `${itemId ?? ""}|${tipo ?? ""}|${q ?? ""}|${desde ?? ""}|${hasta ?? ""}`;
-  const [elegida, setElegida] = useState({ clave, pagina: 1 });
-  const pedida = elegida.clave === clave ? elegida.pagina : 1;
-  const [datos, setDatos] = useState<(Respuesta & { clave: string }) | null>(null);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState(false);
-  const [version, setVersion] = useState(0);
-  const generacion = useRef(0);
-  const servida = useRef("");
-
-  useEffect(() => {
-    const huella = `${clave}|${pedida}|${version}`;
-    if (servida.current === huella) return;
-    const mia = ++generacion.current;
-    setCargando(true);
-    setError(false);
-    const params = new URLSearchParams({ pagina: String(pedida), limit: String(limite) });
+  const [aviso, setAviso] = useState("");
+  const consulta = useMemo(() => {
+    const params = new URLSearchParams();
     if (itemId) params.set("itemId", itemId);
     if (tipo) params.set("tipo", tipo);
     if (q) params.set("q", q);
     if (desde) params.set("desde", desde);
     if (hasta) params.set("hasta", hasta);
-    void (async () => {
-      const r = await fetch(`/api/inventory/movements?${params}`).catch(() => null);
-      const cuerpo = r?.ok ? ((await r.json().catch(() => null)) as Respuesta | null) : null;
-      if (mia !== generacion.current) return;
-      setCargando(false);
-      if (!cuerpo) { setError(true); return; }
-      servida.current = `${clave}|${cuerpo.pagina}|${version}`;
-      setDatos({ ...cuerpo, clave });
-      if (cuerpo.pagina !== pedida) setElegida({ clave, pagina: cuerpo.pagina });
-    })();
-  }, [clave, pedida, version, itemId, tipo, q, desde, hasta, limite]);
-
-  useEffect(() => () => { generacion.current++; }, []);
-
-  const irA = useCallback((pagina: number) => setElegida({ clave, pagina }), [clave]);
-  /** Vuelve a pedir la página actual (p. ej. tras un ajuste de existencia). */
-  const recargar = useCallback(() => setVersion((v) => v + 1), []);
-  const vigente = datos && datos.clave === clave ? datos : null;
-  return { datos: vigente, cargando, error, irA, recargar };
+    return params.toString();
+  }, [itemId, tipo, q, desde, hasta]);
+  const {
+    datos, cargando, error, obsoleto, irA: irBase, recargar: recargarBase, reiniciar,
+  } = useListaPaginadaInventario<Movimiento>({
+    url: "/api/inventory/movements",
+    consulta,
+    limite,
+    onReferenciaVencida: () => setAviso("La consulta se actualizó. Vuelve a la página 1."),
+  });
+  useEffect(() => { setAviso(""); }, [consulta, limite]);
+  const irA = useCallback((pagina: number) => {
+    setAviso("");
+    irBase(pagina);
+  }, [irBase]);
+  const recargar = useCallback(() => {
+    setAviso("");
+    recargarBase();
+  }, [recargarBase]);
+  return { datos: datos ? { ...datos, items: datos.items as Movimiento[] } : null, cargando, error, obsoleto, irA, recargar, reiniciar, aviso };
 }
 
 function Delta({ valor }: { valor: number }) {
@@ -148,14 +136,16 @@ function FilaMovimiento({ m, conArticulo }: { m: Movimiento; conArticulo: boolea
  * Tabla compacta a 444 px: fecha corta en una línea, motivo truncado con
  * `title` y el pie de paginación pegado al fondo del cajón.
  */
-export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; recarga: number }) {
-  const { datos, cargando, error, irA, recargar } = useMovimientos({ itemId });
+export function TrazabilidadArticulo({ itemId, actualizado }: { itemId: string; actualizado: string }) {
+  const zona = useZonaNegocio();
+  const { datos, cargando, error, irA, recargar, reiniciar, aviso } = useMovimientos({ itemId });
   const primera = useRef(true);
-  // Un ajuste aplicado (cambia `recarga`) vuelve a pedir la página actual.
+  // Un ajuste o una reposición que actualizó el artículo renueva el corte y
+  // vuelve a pedir la página 1 para que el movimiento recién creado aparezca.
   useEffect(() => {
     if (primera.current) { primera.current = false; return; }
-    recargar();
-  }, [recarga, recargar]);
+    reiniciar();
+  }, [actualizado, reiniciar]);
   const ahora = new Date();
 
   if (datos === null) {
@@ -164,6 +154,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
   if (datos.total === 0) return <p className="text-sm text-text-3">Sin movimientos todavía.</p>;
   return (
     <div className="rounded-lg border bg-card">
+      {aviso && <p role="status" className="border-b px-3 py-2 text-xs text-text-2">{aviso}</p>}
       <div className={cn("hidden md:block", cargando && "opacity-60")}>
         <table className="w-full table-fixed text-[11px]">
           <colgroup>
@@ -186,7 +177,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
             {datos.items.map((m) => (
               <tr key={m.id} className="border-b whitespace-nowrap align-middle last:border-0">
                 <td className="px-1.5 py-1.5 font-mono text-[10px] tabular-nums text-text-3">
-                  <time dateTime={m.createdAt}>{fechaCortaRelativa(m.createdAt, ahora)}</time>
+                  <time dateTime={m.createdAt}>{fechaCortaRelativa(m.createdAt, ahora, zona)}</time>
                 </td>
                 <td className="px-1.5 py-1.5 font-semibold text-foreground">
                   {ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}
@@ -207,7 +198,7 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
             <div className="min-w-0">
               <p className="font-semibold text-foreground">{ETIQUETA_MOVIMIENTO[m.kind] ?? m.kind}</p>
               <time dateTime={m.createdAt} className="block font-mono text-[11px] tabular-nums text-text-3">
-                {fechaCortaRelativa(m.createdAt, ahora)}
+                {fechaCortaRelativa(m.createdAt, ahora, zona)}
               </time>
               {m.reason && (
                 <p className="truncate text-xs text-text-3" title={m.reason}>{m.reason}</p>
@@ -231,25 +222,16 @@ export function TrazabilidadArticulo({ itemId, recarga }: { itemId: string; reca
  * `onExportar` recibe el enlace de exportación con los filtros vigentes; la
  * cabecera de la pantalla (no este componente) lo pinta junto a sus acciones.
  */
-export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) => void } = {}) {
+export function MovimientosGlobal({ onExportar, sinReferencias = false }: {
+  onExportar?: (href: string) => void; sinReferencias?: boolean;
+} = {}) {
+  const zona = useZonaNegocio();
   const [tipo, setTipo] = useState("");
   const [texto, setTexto] = useState("");
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
-  const [totalGeneral, setTotalGeneral] = useState<number | null>(null);
 
   // La preferencia de fechas se recuerda por pantalla; llega tras montar.
   useEffect(() => { setFecha(leerFiltroFecha("movimientos")); }, []);
-  // Denominador del contador «n de total»: el total sin filtros, una sola vez.
-  useEffect(() => {
-    let vivo = true;
-    void fetch("/api/inventory/movements?limit=1")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { total?: number } | null) => {
-        if (vivo && typeof d?.total === "number") setTotalGeneral(d.total);
-      })
-      .catch(() => {});
-    return () => { vivo = false; };
-  }, []);
 
   function cambiarFecha(siguiente: FiltroFecha) {
     setFecha(siguiente);
@@ -261,14 +243,14 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
   });
   const desde = rango && Number.isFinite(rango.desde) ? new Date(rango.desde).toISOString() : undefined;
   const hasta = rango && Number.isFinite(rango.hasta) ? new Date(rango.hasta).toISOString() : undefined;
-  const q = texto.trim() || undefined;
-  const { datos, cargando, error, irA, recargar } = useMovimientos({ tipo, q, desde, hasta });
+  const q = sinReferencias ? undefined : texto.trim() || undefined;
+  const { datos, cargando, error, obsoleto, irA, recargar, aviso } = useMovimientos({ tipo, q, desde, hasta });
   const ahora = new Date();
 
   const columnas: ColumnaVista<Movimiento>[] = [
     {
       id: "fecha", titulo: "Fecha y hora",
-      celda: (m) => <time dateTime={m.createdAt} className="whitespace-nowrap text-text-2">{fechaCortaRelativa(m.createdAt, ahora)}</time>,
+      celda: (m) => <time dateTime={m.createdAt} className="whitespace-nowrap text-text-2">{fechaCortaRelativa(m.createdAt, ahora, zona)}</time>,
     },
     {
       id: "tipo", titulo: "Tipo",
@@ -321,6 +303,11 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {aviso && (
+        <p role="status" className="mb-2 rounded-md border bg-subtle px-3 py-2 text-sm text-text-2">
+          {aviso}
+        </p>
+      )}
       <VistaConmutable
         pantalla="movimientos"
         titulo="Movimientos de inventario"
@@ -330,6 +317,12 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
         columnas={columnas}
         fila={(m) => <FilaMovimiento m={m} conArticulo />}
         vacio={vacio}
+        cargando={cargando && datos === null}
+        obsoleto={obsoleto}
+        esqueletos={{
+          lista: <EsqueletoMovimientosLista texto="Cargando movimientos…" />,
+          tabla: <EsqueletoTabla texto="Cargando movimientos…" filas={8} columnas={6} />,
+        }}
         sustantivo={{ singular: "movimiento", plural: "movimientos" }}
         servidor={{
           total: datos?.total ?? 0,
@@ -337,11 +330,18 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
           paginas: datos?.paginas ?? 1,
           cargando,
           error,
+          sinDatos: datos === null && !error,
           onIr: irA,
           onReintentar: recargar,
         }}
-        barra={
+        barra={({ conmutador }) => sinReferencias ? (
+          <div className="flex items-center justify-between gap-2">
+            <FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />
+            {conmutador}
+          </div>
+        ) : (
           <BarraListado
+            conmutador={conmutador}
             placeholder="Buscar por artículo, motivo o pedido"
             valor={texto}
             onCambio={setTexto}
@@ -349,10 +349,10 @@ export function MovimientosGlobal({ onExportar }: { onExportar?: (href: string) 
             filtro={tipo}
             onFiltro={setTipo}
             etiquetaFiltro="Filtrar por tipo de movimiento"
-            conteo={{ visibles: datos?.total ?? 0, total: totalGeneral ?? datos?.total ?? 0 }}
+            conteo={{ visibles: datos?.total ?? 0, total: datos?.totalGeneral ?? datos?.total ?? 0, sinDatos: datos === null && !error }}
             fecha={<FiltroFechaSelector valor={fecha} onCambio={cambiarFecha} />}
           />
-        }
+        )}
       />
     </div>
   );

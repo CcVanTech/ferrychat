@@ -4,7 +4,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SkeletonDato } from "@/components/ui/skeleton";
+import { SelectorFamilia } from "@/components/inventory/selector-familia";
+import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 import { cn } from "@/lib/utils";
 import { FiltroFechaSelector } from "@/components/lista/filtro-fecha";
 import type { EstadoDeStock } from "@/lib/inventario";
@@ -13,6 +18,7 @@ import {
   ETIQUETA_DISPONIBILIDAD,
   ETIQUETA_ESTADO_ACTIVO,
   ETIQUETA_IVA,
+  FILTRO_SIN_FAMILIA,
   precioAplicable,
   validarPrecio,
   type ChipFiltro,
@@ -25,7 +31,7 @@ import type { FiltroFecha } from "@/lib/filtro-fechas";
 
 /**
  * Panel de filtros de Artículos: Disponibilidad, Categoría (081), Estado, IVA, Precio y
- * Actualizado. A partir de 1024 px vive a la izquierda de la página (aside con
+ * Actualizado. A partir de 1100 px de área de contenido vive a la izquierda (aside con
  * scroll propio); debajo, el mismo contenido sale en una hoja inferior. Los
  * conteos vienen de los artículos ya cargados (`contarFacetas`).
  */
@@ -40,8 +46,13 @@ function alternar<T>(lista: readonly T[], valor: T): T[] {
   return lista.includes(valor) ? lista.filter((v) => v !== valor) : [...lista, valor];
 }
 
-function Conteo({ n }: { n: number }) {
-  return <span className="ml-auto pl-2 text-xs tabular-nums text-text-3">({n})</span>;
+/** Faceta de una opción del filtro. `sinDatos`: primera carga, sin ceros falsos. */
+function Conteo({ n, sinDatos = false }: { n: number; sinDatos?: boolean }) {
+  return (
+    <span className="ml-auto pl-2 text-xs tabular-nums text-text-3">
+      {sinDatos ? <SkeletonDato ancho="w-7" /> : `(${n})`}
+    </span>
+  );
 }
 
 function textoDe(centavos: number | null): string {
@@ -57,7 +68,7 @@ function CamposPrecio({
   const ultimo = useRef(filtros);
   ultimo.current = filtros;
 
-  // Quitar el chip o «Limpiar todo» cambia el filtro desde fuera: el borrador lo sigue.
+  // Quitar el chip o «Limpiar filtros» cambia el filtro desde fuera: el borrador lo sigue.
   // Un borrador ilegible no toca el filtro, así que no dispara esto.
   useEffect(() => {
     setMin((actual) => (validarPrecio(actual, "").minMinor === filtros.precioMinMinor ? actual : textoDe(filtros.precioMinMinor)));
@@ -111,18 +122,25 @@ function CamposPrecio({
 export type CategoriaDeFiltro = { id: string; name: string; active: boolean };
 
 export function ContenidoFiltros({
-  filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null,
+  filtros, conteos, moneda, onCambio, onFecha, enHoja = false, categorias = null, familias = null, sinDatos = false,
+  puedeVerCostos = false,
 }: {
+  /** 117 — «Se venden a pérdida» solo se ofrece a quien ve costos. */
+  puedeVerCostos?: boolean;
   /** `null` = no se pudieron cargar: la sección «Categoría» no se muestra. */
   categorias?: readonly CategoriaDeFiltro[] | null;
+  familias?: IndiceFamilias | null;
   filtros: FiltrosInventario;
   conteos: ConteosInventario;
+  /** Primera carga sin datos: las facetas se sustituyen por un esqueleto (ni ceros al lector). */
+  sinDatos?: boolean;
   moneda: string;
   onCambio: Cambio;
   onFecha: (fecha: FiltroFecha) => void;
   enHoja?: boolean;
 }) {
   const nombreEstado = useId();
+  const idFamilia = useId();
   const grupo = "min-w-0 border-0 p-0";
   return (
     <div className={cn("flex flex-col", enHoja ? "gap-5" : "gap-4")}>
@@ -134,7 +152,7 @@ export function ContenidoFiltros({
               checked={filtros.disponibilidad.includes(d)}
               onChange={() => onCambio({ ...filtros, disponibilidad: alternar(filtros.disponibilidad, d) })} />
             {ETIQUETA_DISPONIBILIDAD[d]}
-            <Conteo n={conteos.disponibilidad[d]} />
+            <Conteo n={conteos.disponibilidad[d]} sinDatos={sinDatos} />
           </label>
         ))}
       </fieldset>
@@ -149,7 +167,7 @@ export function ContenidoFiltros({
                   checked={filtros.categorias.includes(c.id)}
                   onChange={() => onCambio({ ...filtros, categorias: alternar(filtros.categorias, c.id) })} />
                 <span className="min-w-0 truncate">{c.name}{!c.active && <span className="text-text-3"> (inactiva)</span>}</span>
-                <Conteo n={conteos.categoria[c.id] ?? 0} />
+                <Conteo n={conteos.categoria[c.id] ?? 0} sinDatos={sinDatos} />
               </label>
             ))}
             <label className={FILA}>
@@ -157,10 +175,18 @@ export function ContenidoFiltros({
                 checked={filtros.sinCategoria}
                 onChange={() => onCambio({ ...filtros, sinCategoria: !filtros.sinCategoria })} />
               {ETIQUETA_SIN_CATEGORIA}
-              <Conteo n={conteos.sinCategoria} />
+              <Conteo n={conteos.sinCategoria} sinDatos={sinDatos} />
             </label>
           </div>
         </fieldset>
+      )}
+      {familias && (
+        <div className="min-w-0">
+          <Label htmlFor={idFamilia} className={LEYENDA}>Familia y descendientes</Label>
+          <SelectorFamilia id={idFamilia} indice={familias} value={filtros.familia}
+            onCambio={(familia) => onCambio({ ...filtros, familia })}
+            opciones={[{ valor: "", etiqueta: "Todas las familias" }, { valor: FILTRO_SIN_FAMILIA, etiqueta: SIN_FAMILIA }]} />
+        </div>
       )}
 
       <fieldset className={grupo}>
@@ -171,7 +197,7 @@ export function ContenidoFiltros({
               checked={filtros.estado === e}
               onChange={() => onCambio({ ...filtros, estado: e })} />
             {ETIQUETA_ESTADO_ACTIVO[e]}
-            <Conteo n={conteos.estado[e]} />
+            <Conteo n={conteos.estado[e]} sinDatos={sinDatos} />
           </label>
         ))}
       </fieldset>
@@ -184,7 +210,7 @@ export function ContenidoFiltros({
               checked={filtros.iva.includes(v)}
               onChange={() => onCambio({ ...filtros, iva: alternar(filtros.iva, v) })} />
             {ETIQUETA_IVA[v]}
-            <Conteo n={conteos.iva[v]} />
+            <Conteo n={conteos.iva[v]} sinDatos={sinDatos} />
           </label>
         ))}
       </fieldset>
@@ -194,27 +220,45 @@ export function ContenidoFiltros({
         <CamposPrecio filtros={filtros} moneda={moneda} onCambio={onCambio} />
       </fieldset>
 
+      {puedeVerCostos && (
+        <fieldset className={grupo}>
+          <legend className={LEYENDA}>Margen</legend>
+          <label className={FILA}>
+            <input type="checkbox" className={CASILLA}
+              checked={filtros.perdida}
+              onChange={() => onCambio({ ...filtros, perdida: !filtros.perdida })} />
+            Se venden a pérdida
+          </label>
+          <p className="px-1 text-[11px] text-text-3">Artículos con costo registrado mayor que su precio.</p>
+        </fieldset>
+      )}
+
       <fieldset className={grupo}>
         <legend className={LEYENDA}>Actualizado</legend>
         <FiltroFechaSelector valor={filtros.fecha} onCambio={onFecha} enLinea />
       </fieldset>
+      <label className={cn(grupo, "block")}>
+        <span className={cn(LEYENDA, "block")}>Fecha de reposición</span>
+        <CampoFecha className="mt-1" value={filtros.fechaReposicion ?? ""}
+          onChange={(iso) => onCambio({ ...filtros, fechaReposicion: iso || null })} />
+      </label>
     </div>
   );
 }
 
-/** Columna izquierda de la página (≥ 1024 px). Debajo de eso no se pinta. */
+/** Columna izquierda del área de contenido (≥ 1100 px de contenedor; ver `.inv-area` en `globals.css`). Debajo no se pinta. */
 export function PanelFiltros({
   id, hayFiltros, onLimpiar, ...contenido
 }: React.ComponentProps<typeof ContenidoFiltros> & { id: string; hayFiltros: boolean; onLimpiar: () => void }) {
   return (
     <aside id={id} aria-label="Filtros"
-      className="hidden max-h-full w-64 shrink-0 self-start overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 lg:block">
+      className="inv-panel max-h-full w-64 shrink-0 self-start overflow-y-auto overscroll-contain rounded-xl border bg-card p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-foreground">Filtros</h2>
         {hayFiltros && (
           <button type="button" onClick={onLimpiar}
             className="rounded-sm text-xs font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
-            Limpiar todo
+            Limpiar filtros
           </button>
         )}
       </div>
@@ -223,7 +267,7 @@ export function PanelFiltros({
   );
 }
 
-/** Hoja inferior de < 1024 px: portal a `body`, Escape y clic fuera cierran. */
+/** Hoja inferior bajo 1100 px de área de contenido: portal a `body`, Escape y clic fuera cierran. */
 export function HojaFiltros({
   resultados, hayFiltros, onLimpiar, onCerrar, ...contenido
 }: React.ComponentProps<typeof ContenidoFiltros> & {
@@ -287,7 +331,7 @@ export function HojaFiltros({
             {hayFiltros && (
               <button type="button" onClick={onLimpiar}
                 className="h-9 rounded-md px-2 text-[13px] font-semibold text-brand-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft">
-                Limpiar todo
+                Limpiar filtros
               </button>
             )}
             <button type="button" aria-label="Cerrar filtros" onClick={onCerrar}
@@ -301,7 +345,9 @@ export function HojaFiltros({
         </div>
         <footer className="shrink-0 border-t p-3">
           <Button type="button" className="h-10 w-full" onClick={onCerrar}>
-            {resultados === 1 ? "Ver 1 resultado" : `Ver ${resultados} resultados`}
+            {contenido.sinDatos
+              ? <span className="inline-flex items-center gap-1.5">Ver <SkeletonDato ancho="w-5" /> resultados</span>
+              : resultados === 1 ? "Ver 1 resultado" : `Ver ${resultados} resultados`}
           </Button>
         </footer>
       </div>
@@ -310,28 +356,23 @@ export function HojaFiltros({
   );
 }
 
-/** Chips de filtros activos, «Limpiar todo» y el contador «N de M artículos». */
+/** Fila de filtros activos: solo ocupa sitio si hay algo que quitar o limpiar. El contador vive en la barra. */
 export function BarraChips({
-  chips, onQuitar, onLimpiar, hayFiltros, visibles, total,
+  chips, onQuitar, onLimpiar, hayFiltros,
 }: {
   chips: readonly ChipFiltro[];
   onQuitar: (id: string) => void;
   onLimpiar: () => void;
   hayFiltros: boolean;
-  visibles: number;
-  total: number;
 }) {
+  if (chips.length === 0 && !hayFiltros) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 pt-2">
-      <p role="status" aria-live="polite" className="mr-1 whitespace-nowrap text-[13px] font-semibold tabular-nums text-text-2">
-        {visibles} de {total} {total === 1 ? "artículo" : "artículos"}
-      </p>
+    <div className="inv-fila inv-chips">
       {chips.length > 0 && (
         <ul aria-label="Filtros activos" className="contents">
           {chips.map((c) => (
             <li key={c.id} className="contents">
-              <button type="button" onClick={() => onQuitar(c.id)} aria-label={`Quitar filtro: ${c.etiqueta}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border bg-secondary pl-3 pr-2 text-[12.5px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft md:h-8">
+              <button type="button" onClick={() => onQuitar(c.id)} aria-label={`Quitar filtro: ${c.etiqueta}`} className="inv-pildora">
                 {c.etiqueta}
                 <X className="h-3.5 w-3.5 text-text-3" aria-hidden />
               </button>
@@ -340,9 +381,8 @@ export function BarraChips({
         </ul>
       )}
       {hayFiltros && (
-        <button type="button" onClick={onLimpiar}
-          className="h-9 rounded-md px-2 text-[12.5px] font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft md:h-8">
-          Limpiar todo
+        <button type="button" onClick={onLimpiar} className="inv-pildora border-transparent bg-transparent text-brand-ink hover:underline">
+          Limpiar filtros
         </button>
       )}
     </div>

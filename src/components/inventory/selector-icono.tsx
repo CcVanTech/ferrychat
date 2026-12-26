@@ -34,8 +34,6 @@ export function MosaicoCategoria({
 }
 
 /** «Sin ícono» primero y luego los grupos: el orden en el que se navega con flechas. */
-const OPCIONES: ReadonlyArray<ClaveIcono | null> = [null, ...GRUPOS_ICONO.flatMap((g) => g.claves)];
-
 const OPCION =
   "grid h-11 w-11 place-items-center rounded-md border text-text-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft";
 
@@ -47,7 +45,7 @@ const OPCION =
 export function SelectorIcono({
   valor, onCambio, nombre, deshabilitado, ariaLabelledBy, ariaLabel = "Ícono de la categoría",
   textoSin = "Sin ícono", descripcionSin = "Sin ícono: los artículos sin foto usarán sus iniciales.",
-  paleta, onElegir,
+  paleta, onElegir, permitirSinIcono = true,
 }: {
   valor: string | null;
   /** Solo al ELEGIR con clic, Enter o Espacio (no al moverse con las flechas): p. ej. para cerrar el selector. */
@@ -65,15 +63,25 @@ export function SelectorIcono({
   descripcionSin?: string;
   /** Color del mosaico de la vista previa (p. ej. el fondo elegido); por defecto, el estable del nombre. */
   paleta?: PaletaMonograma;
+  /**
+   * 096 — `false` oculta la opción «ninguno» para quien ya ofrece «Sin ícono»
+   * en un control aparte (p. ej. el ícono de familia). Por defecto `true`:
+   * Categorías y artículos no cambian.
+   */
+  permitirSinIcono?: boolean;
 }) {
   const refs = useRef(new Map<string, HTMLButtonElement>());
   const actual: ClaveIcono | null = esClaveIcono(valor) ? valor : null;
+  const opciones: ReadonlyArray<ClaveIcono | null> = permitirSinIcono
+    ? [null, ...GRUPOS_ICONO.flatMap((g) => g.claves)]
+    : GRUPOS_ICONO.flatMap((g) => g.claves);
 
   function mover(desde: ClaveIcono | null, delta: number | "inicio" | "fin") {
-    const i = OPCIONES.indexOf(desde);
-    const j = delta === "inicio" ? 0 : delta === "fin" ? OPCIONES.length - 1
-      : (i + delta + OPCIONES.length) % OPCIONES.length;
-    const siguiente = OPCIONES[j] ?? null;
+    const i = opciones.indexOf(desde);
+    const j = delta === "inicio" ? 0 : delta === "fin" ? opciones.length - 1
+      : i < 0 ? (delta > 0 ? 0 : opciones.length - 1)
+      : (i + delta + opciones.length) % opciones.length;
+    const siguiente = opciones[j] ?? null;
     onCambio(siguiente);
     refs.current.get(siguiente ?? "")?.focus();
   }
@@ -95,31 +103,34 @@ export function SelectorIcono({
   return (
     <div role="radiogroup" aria-labelledby={ariaLabelledBy} aria-label={ariaLabelledBy ? undefined : ariaLabel} className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button" role="radio" aria-checked={actual === null} aria-label={textoSin} disabled={deshabilitado}
-          ref={registrar("")} tabIndex={actual === null ? 0 : -1}
-          onClick={() => { onCambio(null); onElegir?.(null); }} onKeyDown={(e) => alTeclear(e, null)}
-          className={cn(OPCION, "w-auto px-3 text-[13px] font-semibold", actual === null && "border-primary bg-brand-tint text-brand-text ring-1 ring-primary")}
-        >
-          {textoSin}
-        </button>
+        {permitirSinIcono && (
+          <button
+            type="button" role="radio" aria-checked={actual === null} aria-label={textoSin} disabled={deshabilitado}
+            ref={registrar("")} tabIndex={actual === null ? 0 : -1}
+            onClick={() => { onCambio(null); onElegir?.(null); }} onKeyDown={(e) => alTeclear(e, null)}
+            className={cn(OPCION, "w-auto px-3 text-[13px] font-semibold", actual === null && "border-primary bg-brand-tint text-brand-text ring-1 ring-primary")}
+          >
+            {textoSin}
+          </button>
+        )}
         <MosaicoCategoria icono={actual} nombre={nombre || "Categoría"} className="h-12 w-12" paleta={paleta} tamanoIcono="h-6 w-6" />
         <span className="min-w-0 flex-1 text-xs text-text-3" aria-live="polite">
           {actual ? ETIQUETAS_ICONO[actual] : descripcionSin}
         </span>
       </div>
-      {GRUPOS_ICONO.map((grupo) => (
+      {GRUPOS_ICONO.map((grupo, indiceGrupo) => (
         <div key={grupo.titulo}>
           <p className="kicker mb-1.5">{grupo.titulo}</p>
           <div className="flex flex-wrap gap-1.5">
             {grupo.claves.map((clave) => {
               const Icono = iconoDeCategoria(clave)!;
               const marcada = actual === clave;
+              const primerTab = !permitirSinIcono && actual === null && indiceGrupo === 0 && grupo.claves[0] === clave;
               return (
                 <button
                   key={clave} type="button" role="radio" aria-checked={marcada}
                   aria-label={ETIQUETAS_ICONO[clave]} title={ETIQUETAS_ICONO[clave]}
-                  disabled={deshabilitado} ref={registrar(clave)} tabIndex={marcada ? 0 : -1}
+                  disabled={deshabilitado} ref={registrar(clave)} tabIndex={marcada || primerTab ? 0 : -1}
                   onClick={() => { onCambio(clave); onElegir?.(clave); }} onKeyDown={(e) => alTeclear(e, clave)}
                   className={cn(OPCION, marcada && "border-primary bg-brand-tint text-brand-text ring-1 ring-primary")}
                 >

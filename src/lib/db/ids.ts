@@ -15,6 +15,7 @@ const prefixes = {
   organization: "org",
   member: "mem",
   contact: "ct",
+  consentimientoContacto: "cons",
   conversation: "cv",
   message: "msg",
   lead: "ld",
@@ -59,8 +60,15 @@ const prefixes = {
   // 072 — reacciones a mensajes
   messageReaction: "rx",
   inventoryItem: "sku",
+  // 094 — códigos de descuento y sus canjes
+  promoCode: "prom",
+  promoRedemption: "pcan",
+  promoAward: "paw",
+  orderCostAuthorization: "oca",
+  priceCostAuthorization: "pca",
   // 081 — categorías del catálogo
   inventoryCategory: "icat",
+  inventoryFamily: "ifam",
   inventoryMovement: "imv",
   // 080 — respaldo del catálogo previo a una importación CSV
   inventoryImportBackup: "iib",
@@ -70,6 +78,11 @@ const prefixes = {
   orderChangeEvent: "ochg",
   // 076 — la IA volvió sola a una conversación en pausa
   iaVuelta: "iav",
+  // 086 — direcciones de contacto y abonos de pedido
+  contactAddress: "cad",
+  orderPayment: "pay",
+  // 109 — devoluciones manuales de un pedido
+  orderRefund: "rfd",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

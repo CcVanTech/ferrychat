@@ -1,13 +1,19 @@
 import { eq, sql } from "drizzle-orm";
 import { apiError } from "@/lib/api";
+import { registrarErrorSeguro, respuestaInterna } from "@/lib/log-seguro";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { resolveInstanceOrg } from "@/server/bot/auth";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 import { accesoPorValor, registrarUsoGrant } from "@/server/oauth/servidor";
 import { rolPuede, rolVigente, type Capacidad } from "./acceso";
 import { apiV1DisabledResponse, apiV1Enabled } from "./flag";
 import { llavePorValor, type ApiScope } from "./llaves";
+import { alcancesVigentes, cargarPolitica } from "@/server/permisos/politica";
+import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
+import { scoped } from "@/lib/db/tenant";
+import { esRolBase } from "@/lib/permisos/membresia";
 
 /**
  * 069 — Puerta de `/api/v1/*`: la API pública, autenticada con llave.
@@ -76,6 +82,16 @@ export async function credencialPorValor(valor: string): Promise<Credencial | nu
 
 type Llave = Credencial;
 
+/** Rutas de la v1 que pertenecen al módulo de agente de IA (2.2). */
+function esRutaModuloIa(req: Request): boolean {
+  try {
+    const path = new URL(req.url).pathname;
+    return /^\/api\/v1\/(?:agent|ai|brain|knowledge)(?:\/|$)/.test(path);
+  } catch {
+    return false;
+  }
+}
+
 function capacidadesDe(scopes: readonly string[]): Capacidad[] {
   const caps: Capacidad[] = ["read"];
   if (scopes.includes("operate")) caps.push("operate");
@@ -99,7 +115,7 @@ export const FALLOS_POR_MINUTO = 30;
  * llave no trae `configure`, el rol se baja a `member`, y así una llave de
  * n8n creada por el dueño no configura aunque el dueño sí pueda.
  */
-export type ApiSession = SessionContext & { capabilities: Capacidad[] };
+export type ApiSession = SessionContext & { capabilities: Capacidad[]; alcances?: ApiScope[] };
 
 export async function autenticarLlave(
   req: Request,
@@ -107,6 +123,20 @@ export async function autenticarLlave(
 ): Promise<{ ctx: ApiSession; llave: Llave } | Response> {
   // Con la API apagada no existe, ni siquiera para decir que falta la llave.
   if (!apiV1Enabled()) return apiV1DisabledResponse();
+  const ruta = new URL(req.url).pathname.replace(/\/$/, "");
+
+  // 2.2 — Las rutas v1 del módulo de agente de IA no existen sin el módulo
+  // activado: 404 antes de autenticar, igual que la bandera API_V1 apagada.
+  if (esRutaModuloIa(req)) {
+    const instancia = await resolveInstanceOrg();
+    if (!instancia || !(await moduloAgenteActivado(instancia))) {
+      return apiError(
+        404,
+        "module_disabled",
+        "El módulo de agente de IA no está habilitado en esta instancia"
+      );
+    }
+  }
 
   const auth = req.headers.get("authorization") ?? "";
   const valor = /^Bearer\s+(\S+)$/i.exec(auth)?.[1];
@@ -123,6 +153,29 @@ export async function autenticarLlave(
   const instancia = await resolveInstanceOrg();
   if (!instancia || llave.organizationId !== instancia) {
     return apiError(401, "invalid_key", "Llave o token inválido, caducado o revocado");
+  }
+
+  const efectivos = await cargarPolitica(llave.organizationId, llave.createdByUserId, llave.scopes);
+  if (efectivos) {
+    // Sin membresía o con un rol ilegible la llave ya no tiene dueño válido.
+    if (!esRolBase(efectivos.rolBase ?? "")) {
+      return apiError(401, "key_owner_without_access", "Quien creó esta llave ya no tiene acceso a la organización");
+    }
+    const alcances = alcancesVigentes(efectivos).filter((s) => llave.scopes.includes(s));
+    const ctx: ApiSession = {
+      userId: llave.createdByUserId,
+      organizationId: llave.organizationId,
+      role: efectivos.rolBase ?? "",
+      efectivos,
+      alcances,
+      capabilities: alcances.filter((s): s is Capacidad => s !== "send"),
+    };
+    // Con la bandera del módulo apagada responde su propio 404 en el handler.
+    if (!banderaAusente(ruta) && (!alcances.includes(requerido) ||
+      (requerido === "send" && !llave.scopes.includes("operate")) || !permiteRutaV1(ctx, ruta, req.method))) {
+      return apiError(403, "insufficient_scope", `Esta llave no tiene el permiso «${requerido}»`);
+    }
+    return { ctx, llave };
   }
 
   // Actúa como quien la creó, recortado a los scopes de la llave. Fuera del
@@ -153,8 +206,11 @@ async function registrarUso(llave: Llave) {
   await getDb()
     .update(schema.apiKey)
     .set({ lastUsedAt: new Date(), requestCount: sql`${schema.apiKey.requestCount} + 1` })
-    .where(eq(schema.apiKey.id, llave.id))
-    .catch((err) => console.error("[api-v1] no se pudo registrar el uso:", err));
+    .where(scoped(schema.apiKey.organizationId, llave.organizationId, eq(schema.apiKey.id, llave.id)))
+    .catch((err) => {
+      // Sin el error bruto: sus parámetros pueden traer datos personales (087).
+      registrarErrorSeguro("[api-v1] no se pudo registrar el uso", err);
+    });
 }
 
 export function limitado(): Response {
@@ -179,8 +235,8 @@ export function withApiKey<Args extends unknown[]>(
     try {
       auth = await autenticarLlave(req, requerido);
     } catch (err) {
-      console.error("[api-v1] error al autenticar:", err);
-      return apiError(500, "internal", "Error interno");
+      const id = registrarErrorSeguro("[api-v1] error al autenticar", err);
+      return respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
     }
     if (auth instanceof Response) return auth;
     const { ctx, llave } = auth;
@@ -196,8 +252,8 @@ export function withApiKey<Args extends unknown[]>(
     try {
       res = await handler(ctx, ...args);
     } catch (err) {
-      console.error("[api-v1] error no controlado:", err);
-      res = apiError(500, "internal", "Error interno");
+      const id = registrarErrorSeguro("[api-v1] error no controlado", err);
+      res = respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
     }
     await registrarUso(llave);
     console.info(`[api-v1] ${req.method} ${new URL(req.url).pathname} ${llave.prefix}… → ${res.status}`);

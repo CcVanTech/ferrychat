@@ -27,6 +27,11 @@ y crea datos con un sufijo por corrida. Con `pnpm e2e pedidos --sin-ui` (o `E2E_
 salta el smoke de navegador (CI sin Chromium). Sale con código 1 si algún check
 falla.
 
+Escenarios parciales para iterar (no sustituyen la corrida completa; no
+admiten `--sin-ui`): `pnpm e2e pedidos --solo=cajones` (D11; alias
+`--solo-cajones`), `--solo=seleccion` (selección en las tarjetas de Inventario)
+y `--solo=barra` (barra y fila de Pedidos, y barra de Inventario).
+
 ## D1 — El borrador no descuenta; la confirmación sí
 
 1. Se crea un artículo con stock 3 y mínimo 2.
@@ -180,6 +185,12 @@ produce salida 1. El resultado de J1 no sustituye ni da por pasado J3.
 > `cantidadEnChip` comprueba el nombre accesible y el texto «N piezas» de la
 > fila cerrada; la altura de la fila compacta esperada es de ≈ 48–96 px.
 
+> **Casilla en tarjetas (issue #14, enmienda de la 082).** En «Tarjetas» del
+> cajón, del catálogo y de Inventario la casilla va **arriba a la izquierda**,
+> con área real de 44 × 44 px sobre la esquina de la imagen y la marca de 22 px;
+> no pisa el nombre, el stepper ni «⋯», y marcarla no abre el detalle ni alterna
+> dos veces. Probar a 320, 375, 390 px y escritorio. Las filas y tablas no cambian.
+
 Los localizadores usan los roles del spec y los textos actuales. Puntos de
 integración si cambia el marcado: `abrirCatalogo()` acepta un disparador
 «Agregar»/«Buscar en catálogo», pero el diálogo de búsqueda se sigue llamando
@@ -220,6 +231,73 @@ en estados distintos y un total de seis cifras con símbolo.
 
 Lógica pura en `tests/unit/pedidos-fijados.test.ts`.
 
+## D13 — Entrega, direcciones del cliente, origen y modo de prueba (087)
+
+Arnés: [`scripts/e2e-entrega.mjs`](../../scripts/e2e-entrega.mjs)
+(`pnpm e2e entrega`; `E2E_SIN_UI=1` o `--sin-ui` salta el navegador). Misma
+precondición que arriba (PEDIDOS, wa-mock). El smoke de UI reutiliza el
+catálogo del cajón. Spec: [087](../../specs/087-entrega-y-direcciones/spec.md).
+
+1. **Origen**: un contacto nuevo por el wa-mock nace con origen `whatsapp`;
+   `PATCH /api/contacts/[id]` con `origin: "instagram"` lo cambia; con un valor
+   fuera de la lista da 422 y no cambia; otro entrante no pisa lo fijado a mano.
+2. **Direcciones**: la primera es principal; marcar otra deja UNA sola
+   principal; **camino infeliz**: sin calle (o solo espacios), llaves extra o
+   textos largos dan 422 y no guardan nada parcial; contacto inexistente, 404;
+   sin sesión, 401.
+3. **Pedido a domicilio**: con `deliveryAddressId` copia el texto en orden fijo
+   (calle, sector, ciudad, referencia, una línea por dato) y guarda la fecha.
+   Editar o eliminar la dirección guardada **no** cambia el pedido.
+4. **Camino infeliz del pedido**: domicilio sin dirección → 422
+   `address_required`; fecha inválida (`2026-02-30`, `24/12/2026`, `mañana`) →
+   422 y no se crea el pedido; dirección que no es del cliente → 422
+   `invalid_address`; retiro conserva la fecha pero no dirección ni vínculo.
+5. **Edición por estado**: confirmado permite cambiar fecha y dirección (otra
+   guardada copia su texto) y deja un evento `fecha` SIN la fecha ni la
+   dirección; el tipo sigue bloqueado (409 `field_locked`); entregado es de
+   solo lectura (409 `invalid_state`).
+6. **UI (smoke)**: «Modo de prueba» visible con mocks activos; en «Nuevo
+   pedido» a domicilio la principal viene preseleccionada; «Mañana» guarda la
+   fecha de mañana del navegador; «+ Nueva dirección» sin marcar «Guardar para
+   próximos pedidos» deja la dirección solo en el pedido.
+
+7. **Revisión (P1-02, P1-04, P2-06…)**: reintentar el alta con los mismos datos
+   normalizados devuelve la existente (200, `created: false`); ids de ruta inválidos,
+   422; tras editar la dirección guardada, el pedido reabierto sigue con la original y el
+   detalle la marca como «Dirección del pedido» (la viva sale aparte y sin marcar); elegir
+   de nuevo el mismo id aplica el texto actual; flechas entre Hoy/Mañana y
+   Retiro/Domicilio; foco en «Calle y número» y de vuelta al cancelar. Los avisos
+   flotantes de «clientes esperando» se cierran antes de pulsar (`cerrarAvisoEsperando`).
+
+8. **Barra y fila de Pedidos (tanda 1, maqueta aprobada)**: la forma de la barra
+   depende del ANCHO DEL CONTENIDO (container query `barra-pedidos`, no de la
+   ventana): con 1100 px o más, buscador y filtros en una fila; por debajo, buscador
+   a todo el ancho y «Filtros», su derecha a 12 px, que abre el panel con
+   Estado, Entrega y Fecha (Escape cierra y devuelve el foco). «Con saldo» es un
+   botón-chip (`aria-pressed`) y «Limpiar filtros» solo aparece con filtros activos. La
+   fila R2-b mide 72 px: línea 1 hora · folio (mono) · nombre (trunca con «…»);
+   línea 2 entrega (icono + texto), estado y cobro; columna derecha de 96 px (80 px
+   bajo 420 px de caja) con el total arriba y «Saldo $X» ámbar abajo (hueco
+   reservado sin saldo; 7 px entre ambos y ≥ 16 px hasta el texto).
+
+   **Filtro por entrega y resumen en la pestaña Pedido**: en Pedidos, el selector
+   «Filtrar por entrega» ofrece Todas / A domicilio / Retiro y se combina con la
+   búsqueda, el estado, la fecha y «Con saldo»; el contador y el estado vacío
+   respetan el filtro y «Limpiar filtros» limpia también la entrega. En Lista cada
+   fila lleva un indicador Truck/Store con `aria-label`; en Tabla hay columna
+   «Entrega» (icono + texto). El detalle (Pedidos y Bandeja) muestra arriba de la
+   pestaña Pedido una tarjeta compacta de solo lectura con tipo, fecha amigable y
+   dirección limitada a dos líneas (`line-clamp-2`), y el botón «Editar en Entrega»
+   (hitbox ≥44 px) que cambia a la pestaña Entrega llevando el foco a la pestaña
+   activa. Un domicilio sin dirección —local o guardado— se pinta con tokens de
+   warning («Falta la dirección») y los cambios locales de tipo/fecha/dirección
+   muestran el estado efectivo con «Sin guardar». En entregados/cancelados sigue
+   siendo solo lectura. Sin desborde horizontal a 1440, 390 y 360 px.
+
+Lógica pura en `tests/unit/pedidos-entrega.test.ts`, `tests/unit/listado-filtros.test.ts`,
+`log-seguro.test.ts`, `contacto-direcciones-schema.test.ts`, `origen-contacto.test.ts` y
+`borrador-pedido-local.test.ts`; Postgres: `pnpm test:pedidos:postgres --suite=entrega`.
+
 ## Cómo levantar una instancia aislada
 
 Para no tocar la instancia del dueño (3300/55432), usa puertos libres y una
@@ -259,3 +337,21 @@ BASE_URL=http://127.0.0.1:3400 pnpm e2e pedidos
 
 Al terminar: detén la app, ejecuta `docker rm -f ferrychat-pedidos-pg` y
 elimina el directorio temporal de medios creado para esta corrida.
+
+## D14 — Abonos, saldos y pestañas del pedido
+
+Con `PEDIDOS=on`, el mock de WhatsApp de la precondición y una sesión dueña,
+ejecutar `BASE_URL=http://localhost:3108 pnpm e2e cobro`. El arnés crea los
+pedidos confirmados y el chat de prueba.
+
+- Desde Pedido, pulsar → para llegar a Entrega y → para llegar a Cobro.
+  Comprobar foco y selección de pestaña, folio persistente y pie con
+  «Registrar abono». Abrir el formulario: foco en importe, valor inicial
+  igual al saldo y primera forma activa seleccionada.
+- Sobrepasar el saldo: se muestra error y no queda ningún abono. Registrar
+  un abono parcial; ver Abonado, el saldo y su referencia; completar y ver
+  Pagado. Anular con motivo: recuperar saldo y ver el abono tachado.
+- Con abonos activos, volver a borrador falla; cancelar advierte el importe
+  registrado, no devuelve dinero y conserva lo abonado.
+- Ver «Con saldo» en Pedidos. Desde el contacto en Bandeja, elegir el folio
+  específico si hay varios pendientes; la alerta abre ese pedido en Cobro.

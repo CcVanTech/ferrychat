@@ -6,21 +6,15 @@ import type { CanalDelEvento } from "@/server/brains/contract";
 import { deleteMediaFile } from "@/server/whatsapp/media";
 
 /**
- * 026 — Eliminar una conversación, por petición explícita de quien administra
- * el negocio.
+ * 026 — Eliminar SOLO una conversación, por petición explícita de quien
+ * administra el negocio.
  *
- * Dos alcances, porque son dos intenciones distintas:
- *
- * - `hilo`: se van los mensajes, sus adjuntos y la ficha. El contacto, su
- *   lugar en el pipeline y sus citas pasadas se quedan. Si la persona vuelve a
- *   escribir, es una conversación nueva.
- * - `contacto`: se va la persona entera. Todo lo que cuelga de ella cae en
- *   cascada, incluido su historial de etapas — los números de Resultados
- *   cambian, y por eso es una casilla aparte y no el comportamiento normal.
- *
- * Casi todo el trabajo lo hacen las foráneas con ON DELETE CASCADE. Lo que
- * este módulo añade es lo que una cascada no puede hacer: los adjuntos (fila y
- * archivo), la ficha y la cita por venir que detiene el borrado.
+ * 118 (cierre temporal, opción A): la eliminación completa de la persona
+ * (`alcance = "contacto"`) está deshabilitada hasta que exista el flujo seguro
+ * de Privacidad. Tanto la ruta como este servicio la rechazan antes de tocar
+ * datos; nunca se degrada a borrado de hilo. El contrato de solo hilo se
+ * conserva: se van los mensajes, sus adjuntos y la ficha; el contacto, su lead,
+ * sus etapas, su consentimiento y sus pedidos se quedan.
  */
 
 export type AlcanceBorrado = "hilo" | "contacto";
@@ -33,25 +27,28 @@ export type ConversacionEliminada = {
 export type ResultadoEliminar =
   | {
       ok: true;
-      alcance: AlcanceBorrado;
+      alcance: "hilo";
       organization: { id: string; slug: string | null };
       contact: { id: string; identity: string };
-      /** En `hilo`, una. En `contacto`, todas las reales de esa persona. */
       conversaciones: ConversacionEliminada[];
     }
   | { ok: false; motivo: "no_encontrada" }
   | { ok: false; motivo: "cita_pendiente"; cuando: Date }
-  /** Los pedidos se conservan por contabilidad: no se borra a la persona. */
-  | { ok: false; motivo: "contacto_con_pedidos"; pedidos: number };
+  | { ok: false; motivo: "eliminacion_contacto_no_disponible" };
 
 export async function eliminarConversacion(
   organizationId: string,
   conversationId: string,
   alcance: AlcanceBorrado
 ): Promise<ResultadoEliminar> {
+  // Cierre 026/118: la persona entera no se borra por esta vía ni por
+  // servicio directo. No hay transacción ni efectos previos.
+  if (alcance === "contacto") {
+    return { ok: false, motivo: "eliminacion_contacto_no_disponible" };
+  }
+
   const db = getDb();
   const archivos: string[] = [];
-  let contactoId: string | null = null;
 
   const resultado = await db.transaction(async (tx): Promise<ResultadoEliminar> => {
     const [org] = await tx
@@ -89,31 +86,11 @@ export async function eliminarConversacion(
     // existe. Sus corridas se limpian desde el Laboratorio.
     if (!fila || fila.conversation.isTest) return { ok: false, motivo: "no_encontrada" };
     const { contact } = fila;
-    contactoId = contact.id;
-    const todoElContacto = alcance === "contacto";
-
-    const conversaciones = todoElContacto
-      ? await tx
-          .select()
-          .from(schema.conversation)
-          .where(
-            scoped(
-              schema.conversation.organizationId,
-              organizationId,
-              eq(schema.conversation.contactId, contact.id)
-            )
-          )
-      : [fila.conversation];
-    const ids = conversaciones.map((c) => c.id);
 
     /**
-     * Una cita por venir detiene el borrado, en los dos alcances.
-     *
-     * La cita sobrevive al hilo (`conversation_id` queda en NULL), pero su
-     * recordatorio se manda POR la conversación: sin ella no saldría, y nadie
-     * se enteraría. Y borrar el contacto se llevaría la cita de la base
-     * dejando viva la reunión en Google o Zoom. Cancelar es el camino que
-     * avisa a quien hay que avisar.
+     * Una cita por venir detiene el borrado del hilo. La cita sobrevive
+     * (`conversation_id` queda en NULL), pero su recordatorio se manda POR la
+     * conversación: sin ella no saldría.
      */
     const [cita] = await tx
       .select({ cuando: schema.booking.scheduledAt })
@@ -125,31 +102,12 @@ export async function eliminarConversacion(
           eq(schema.booking.status, "agendada"),
           eq(schema.booking.isTest, false),
           gt(schema.booking.scheduledAt, new Date()),
-          todoElContacto
-            ? eq(schema.booking.contactId, contact.id)
-            : eq(schema.booking.conversationId, conversationId)
+          eq(schema.booking.conversationId, conversationId)
         )
       )
       .orderBy(schema.booking.scheduledAt)
       .limit(1);
     if (cita) return { ok: false, motivo: "cita_pendiente", cuando: cita.cuando };
-
-    // Los pedidos se conservan por contabilidad (customer_order.contact_id es
-    // RESTRICT): borrar a la persona fallaría con 23503. Se avisa antes, con
-    // un motivo claro; el hilo solo sí se puede eliminar.
-    if (todoElContacto) {
-      const [{ total } = { total: 0 }] = await tx
-        .select({ total: sql<number>`count(*)::int` })
-        .from(schema.customerOrder)
-        .where(
-          scoped(
-            schema.customerOrder.organizationId,
-            organizationId,
-            eq(schema.customerOrder.contactId, contact.id)
-          )
-        );
-      if (total > 0) return { ok: false, motivo: "contacto_con_pedidos", pedidos: total };
-    }
 
     // Los adjuntos se anotan ANTES de borrar: después ya no hay mensaje que
     // diga cuáles eran.
@@ -160,7 +118,7 @@ export async function eliminarConversacion(
         scoped(
           schema.message.organizationId,
           organizationId,
-          inArray(schema.message.conversationId, ids),
+          eq(schema.message.conversationId, conversationId),
           isNotNull(schema.message.mediaAssetId)
         )
       );
@@ -171,7 +129,7 @@ export async function eliminarConversacion(
         scoped(
           schema.adAttribution.organizationId,
           organizationId,
-          inArray(schema.adAttribution.conversationId, ids),
+          eq(schema.adAttribution.conversationId, conversationId),
           isNotNull(schema.adAttribution.imageAssetId)
         )
       );
@@ -183,31 +141,19 @@ export async function eliminarConversacion(
       ),
     ];
 
-    if (todoElContacto) {
-      await tx
-        .delete(schema.contact)
-        .where(
-          scoped(
-            schema.contact.organizationId,
-            organizationId,
-            eq(schema.contact.id, contact.id)
-          )
-        );
-    } else {
-      await tx
-        .delete(schema.conversation)
-        .where(
-          scoped(
-            schema.conversation.organizationId,
-            organizationId,
-            eq(schema.conversation.id, conversationId)
-          )
-        );
-      // La ficha es lo que el agente fue aprendiendo de esta persona, y viaja
-      // al cerebro en cada turno: dejarla sería borrar el hilo y conservar
-      // justo lo que el agente recordaba de él.
-      await vaciarFicha(tx, organizationId, contact.id);
-    }
+    await tx
+      .delete(schema.conversation)
+      .where(
+        scoped(
+          schema.conversation.organizationId,
+          organizationId,
+          eq(schema.conversation.id, conversationId)
+        )
+      );
+    // La ficha es lo que el agente fue aprendiendo de esta persona, y viaja
+    // al cerebro en cada turno: dejarla sería borrar el hilo y conservar
+    // justo lo que el agente recordaba de él.
+    await vaciarFicha(tx, organizationId, contact.id);
 
     if (candidatos.length > 0) {
       // Solo los adjuntos que ya nadie usa: la imagen de un anuncio puede
@@ -245,34 +191,11 @@ export async function eliminarConversacion(
 
     return {
       ok: true,
-      alcance,
+      alcance: "hilo",
       organization: org,
       contact: { id: contact.id, identity: contact.waIdentity },
-      // Al cerebro solo se le avisa de las reales: de una de prueba nunca supo.
-      conversaciones: conversaciones
-        .filter((c) => !c.isTest)
-        .map((c) => ({ id: c.id, channel: c.channel })),
+      conversaciones: [{ id: fila.conversation.id, channel: fila.conversation.channel }],
     };
-  }).catch(async (error: unknown): Promise<ResultadoEliminar> => {
-    // Red de seguridad ante una carrera: entró un pedido entre la comprobación
-    // y el borrado. La transacción ya se revirtió; no se perdió nada.
-    const code =
-      (error as { code?: string })?.code ??
-      (error as { cause?: { code?: string } })?.cause?.code;
-    if (code === "23503" && alcance === "contacto") {
-      const [{ total } = { total: 1 }] = await db
-        .select({ total: sql<number>`count(*)::int` })
-        .from(schema.customerOrder)
-        .where(
-          scoped(
-            schema.customerOrder.organizationId,
-            organizationId,
-            eq(schema.customerOrder.contactId, contactoId ?? "")
-          )
-        );
-      return { ok: false, motivo: "contacto_con_pedidos", pedidos: Math.max(total, 1) };
-    }
-    throw error;
   });
 
   // Los archivos, DESPUÉS del commit: si la transacción se revierte, las

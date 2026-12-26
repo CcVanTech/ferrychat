@@ -1,6 +1,8 @@
 import { formularioDe, validarEdicion, type FormularioArticulo } from "@/lib/inventario-editar";
+import { parseMoneyToCents } from "@/lib/money";
 import { ajusteSeguro, fondoSeguro, type AjusteImagen, type FondoArticulo } from "@/lib/inventario-apariencia";
 import { esClaveIcono, type ClaveIcono } from "@/lib/inventario-iconos";
+import { descripcionArticuloSchema } from "@/lib/inventario-ficha";
 
 /**
  * 081 (F3b/F3c) — Estado de la pestaña «Editar»: nombre, SKU, datos y apariencia
@@ -16,22 +18,31 @@ export type AparienciaEdicion = { icon: ClaveIcono | null; imageFit: AjusteImage
 export type EstadoEdicion = {
   name: string;
   sku: string;
+  description: string;
   form: FormularioArticulo;
+  /** 115 — costo unitario en texto («12.50») o `""` = sin costo registrado. */
+  cost: string;
   /** Id de la categoría o `""` (sin categoría). */
   categoryId: string;
+  familyId: string;
   apariencia: AparienciaEdicion;
 };
 
 export function estadoInicial(item: {
   name: string; sku: string;
+  description?: string | null;
   priceMinor: number; taxRateBps: number | null; minimumStock: number;
-  categoryId?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
+  costMinor?: number | null;
+  categoryId?: string | null; familyId?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 }): EstadoEdicion {
   return {
     name: item.name,
     sku: item.sku,
+    description: item.description ?? "",
     form: formularioDe(item),
+    cost: item.costMinor === null || item.costMinor === undefined ? "" : (item.costMinor / 100).toFixed(2),
     categoryId: item.categoryId ?? "",
+    familyId: item.familyId ?? "",
     apariencia: {
       icon: esClaveIcono(item.icon) ? item.icon : null,
       imageFit: ajusteSeguro(item.imageFit),
@@ -54,13 +65,16 @@ const identidadCambiada = (a: EstadoEdicion, b: EstadoEdicion) => a.name.trim() 
 /** ¿Hay algo por guardar? (Aunque lo escrito aún no sea válido, está «sucio».) */
 export function hayCambios(inicial: EstadoEdicion, actual: EstadoEdicion, conCategorias: boolean): boolean {
   return identidadCambiada(inicial, actual)
+    || inicial.description.trim() !== actual.description.trim()
+    || inicial.cost.trim() !== actual.cost.trim()
     || datosCambiados(inicial.form, actual.form)
     || (conCategorias && inicial.categoryId !== actual.categoryId)
+    || inicial.familyId !== actual.familyId
     || aparienciaCambiada(inicial.apariencia, actual.apariencia);
 }
 
 /** Campo al que pertenece un error de validación (para mostrarlo junto a él). */
-export type CampoEdicion = "name" | "sku" | "price" | "taxPercent" | "minimumStock";
+export type CampoEdicion = "name" | "sku" | "description" | "price" | "taxPercent" | "minimumStock" | "cost";
 
 export type CuerpoDeCambios =
   | { ok: true; cuerpo: Record<string, unknown> | null }
@@ -91,7 +105,22 @@ export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, c
     if (!v.ok) return { ok: false, mensaje: v.mensaje, campo: v.campo };
     Object.assign(cuerpo, v.datos);
   }
+  if (actual.description.trim() !== inicial.description.trim()) {
+    const descripcion = descripcionArticuloSchema.safeParse(actual.description);
+    if (!descripcion.success) return { ok: false, campo: "description", mensaje: descripcion.error.issues[0]!.message };
+    cuerpo.description = descripcion.data;
+  }
+  if (actual.cost.trim() !== inicial.cost.trim()) {
+    const crudo = actual.cost.trim();
+    if (!crudo) cuerpo.costMinor = null;
+    else {
+      const costo = parseMoneyToCents(crudo);
+      if (costo === null) return { ok: false, campo: "cost", mensaje: "Revisa el costo." };
+      cuerpo.costMinor = costo;
+    }
+  }
   if (conCategorias && inicial.categoryId !== actual.categoryId) cuerpo.categoryId = actual.categoryId || null;
+  if (inicial.familyId !== actual.familyId) cuerpo.familyId = actual.familyId || null;
   if (inicial.apariencia.icon !== actual.apariencia.icon) cuerpo.icon = actual.apariencia.icon;
   if (inicial.apariencia.imageFit !== actual.apariencia.imageFit) cuerpo.imageFit = actual.apariencia.imageFit;
   if (inicial.apariencia.imageBg !== actual.apariencia.imageBg) cuerpo.imageBg = actual.apariencia.imageBg;
@@ -101,6 +130,7 @@ export function cuerpoDeCambios(inicial: EstadoEdicion, actual: EstadoEdicion, c
 /** Qué mostrar (y junto a qué campo) cuando el servidor rechaza el guardado, por su código tipado. */
 export function errorDeServidor(codigo: string | null): { campo: CampoEdicion | null; mensaje: string } | null {
   switch (codigo) {
+    case "familia_invalida": return { campo: null, mensaje: "La familia ya no está disponible. Elige otra o deja el artículo sin familia." };
     case "sku_duplicado": return { campo: "sku", mensaje: "Ya existe otro artículo con ese SKU. Elige uno distinto." };
     case "icono_invalido": return { campo: null, mensaje: "Ese ícono no está en la lista. Elige otro." };
     case "ajuste_invalido": return { campo: null, mensaje: "El ajuste de la imagen no es válido." };

@@ -1,5 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { and, eq, sql, type AnyColumn } from "drizzle-orm";
+import { getDb, schema, type Ejecutor } from "@/lib/db";
+import { codigoDeError, esErrorTransitorio } from "@/lib/db/errores";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { normalizeMx } from "@/lib/meta/client";
@@ -18,6 +19,8 @@ import {
   type ResolvedIdentity,
 } from "@/server/inbox/identity";
 import { applyStatusUpdate } from "@/server/inbox/status";
+import { prellenarOrigen } from "@/server/contacts-origin";
+import { origenPrellenado } from "@/lib/origen-contacto";
 import {
   anuncioDeWhatsapp,
   type AnuncioDeOrigen,
@@ -25,7 +28,10 @@ import {
 import { registrarAnuncioDeOrigen } from "@/server/attribution/store";
 import { onLeadActivity } from "@/server/inbox/lead-activity";
 import { despachoActivo } from "@/server/brains/config";
+import { procesarTodos } from "@/server/webhooks/procesar-todos";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 import { despacharAlCerebro } from "@/server/dispatch/encolar";
+import { pasarAHumano } from "@/server/dispatch/outbox";
 import { pausarIaPorRespuestaManual } from "@/server/inbox/pausa-manual";
 import { devolverALaIaSiToca } from "@/server/inbox/reactivacion";
 import { registrarReaccionWhatsApp } from "@/server/inbox/reacciones";
@@ -203,47 +209,161 @@ export function mediaInputFrom(msg: WebhookMessage): MediaInput | null {
 }
 
 /**
- * Crea el media_asset de un mensaje recién insertado y dispara la descarga en
- * segundo plano si hay binario. Jamás lanza hacia el webhook (FR-013).
+ * Crea el media_asset de un mensaje recién insertado, en su misma transacción:
+ * o quedan los dos o ninguno, y el reintento del evento los repone juntos.
  */
-async function attachMediaAsset(
+async function registrarAdjunto(
+  db: Ejecutor,
   organizationId: string,
   messageId: string,
   media: MediaInput
 ): Promise<typeof schema.mediaAsset.$inferSelect | null> {
-  try {
-    const db = getDb();
-    const inserted = await db
-      .insert(schema.mediaAsset)
-      .values({
-        id: newId("mediaAsset"),
+  const inserted = await db
+    .insert(schema.mediaAsset)
+    .values({
+      id: newId("mediaAsset"),
+      organizationId,
+      kind: media.kind,
+      waMediaId: media.waMediaId,
+      mimeType: media.mimeType,
+      fileName: media.fileName,
+      caption: media.caption,
+      payload: media.payload ?? null,
+      fetchStatus: media.fetchStatus,
+    })
+    .returning();
+  const asset = inserted[0];
+  if (!asset) return null;
+  await db
+    .update(schema.message)
+    .set({ mediaAssetId: asset.id })
+    .where(eq(schema.message.id, messageId));
+  return asset;
+}
+
+/** Tras el commit: baja el binario sin bloquear la ingesta (FR-013). */
+function descargarAdjunto(
+  organizationId: string,
+  messageId: string,
+  asset: typeof schema.mediaAsset.$inferSelect | null
+): void {
+  if (asset?.fetchStatus !== "pending") return;
+  // Si no llega a bajar, el pedido a demanda lo reintenta.
+  // 044: al terminar se avisa a la bandeja, que pintó «descargando…».
+  void ensureAssetAvailable(organizationId, asset.id)
+    .then(() => avisarAdjuntoListo(organizationId, messageId, asset.id))
+    .catch(() => {});
+}
+
+/**
+ * 047 — La fila de la conversación, bloqueada: las ingestas de un mismo hilo
+ * van de una en una. `no key update` porque quien inserta mensajes o despachos
+ * toma la llave foránea y con `update` se bloquearían mutuamente.
+ */
+async function bloquearConversacion(
+  db: Ejecutor,
+  organizationId: string,
+  conversationId: string
+) {
+  const [fila] = await db
+    .select({
+      aiEnabled: schema.conversation.aiEnabled,
+      handoffAt: schema.conversation.handoffAt,
+    })
+    .from(schema.conversation)
+    .where(
+      scoped(
+        schema.conversation.organizationId,
         organizationId,
-        kind: media.kind,
-        waMediaId: media.waMediaId,
-        mimeType: media.mimeType,
-        fileName: media.fileName,
-        caption: media.caption,
-        payload: media.payload ?? null,
-        fetchStatus: media.fetchStatus,
-      })
-      .returning();
-    const asset = inserted[0];
-    if (!asset) return null;
-    await db
-      .update(schema.message)
-      .set({ mediaAssetId: asset.id })
-      .where(eq(schema.message.id, messageId));
-    if (asset.fetchStatus === "pending") {
-      // Descarga in-process, sin bloquear la ingesta; on-demand reintenta.
-      // 044: al terminar se avisa a la bandeja, que pintó «descargando…».
-      void ensureAssetAvailable(organizationId, asset.id)
-        .then(() => avisarAdjuntoListo(organizationId, messageId, asset.id))
-        .catch(() => {});
-    }
-    return asset;
+        eq(schema.conversation.id, conversationId)
+      )
+    )
+    .for("no key update");
+  return fila;
+}
+
+/**
+ * `created_at` ordena el hilo y alimenta el `since=` de la bandeja. `now()` es
+ * el inicio de la transacción, anterior a la espera del bloqueo: un mensaje
+ * confirmado después podría quedar con hora anterior y saltarse. Se toma ya
+ * con el bloqueo, del reloj de la base y en UTC.
+ */
+const AHORA_CON_BLOQUEO = sql`(clock_timestamp() at time zone 'UTC')`;
+
+/** La hora más nueva: un evento reintentado tarde no retrocede la conversación. */
+function laMasNueva(columna: AnyColumn, at: Date) {
+  return sql`greatest(${columna}, ${at.toISOString()}::timestamp)`;
+}
+
+type TrasCommit = (efecto: () => unknown) => void;
+
+/**
+ * 047 — Un efecto secundario del mensaje, en su savepoint: bandeja primero. Un
+ * fallo del momento se propaga (se revierte todo y el evento se reintenta); uno
+ * que se repetiría deshace solo este bloque, con sus avisos, y devuelve false.
+ */
+async function efectoSecundario(
+  tx: Ejecutor,
+  nombre: string,
+  referencia: string,
+  trasCommit: TrasCommit,
+  efecto: (db: Ejecutor, trasCommit: TrasCommit) => Promise<void>
+): Promise<boolean> {
+  const avisos: (() => unknown)[] = [];
+  try {
+    await tx.transaction((sp) => efecto(sp, (aviso) => void avisos.push(aviso)));
   } catch (err) {
-    console.warn(`[media] no se pudo registrar el adjunto de ${messageId}:`, err);
-    return null;
+    if (esErrorTransitorio(err)) throw err;
+    // Solo ids y código: el mensaje de Drizzle trae los parámetros (PII).
+    console.error(
+      `[inbox] falló «${nombre}» en ${referencia} (${codigoDeError(err) ?? "sin código"}); el mensaje se guarda igual`
+    );
+    return false;
+  }
+  avisos.forEach(trasCommit);
+  return true;
+}
+
+/**
+ * El turno que correspondía no se pudo encolar: la conversación pasa a una
+ * persona, como cuando el outbox agota sus intentos. Solo si correspondía.
+ */
+async function traspasarSiHabiaTurno(
+  db: Ejecutor,
+  organizationId: string,
+  conversationId: string,
+  trasCommit: TrasCommit
+): Promise<void> {
+  const c = schema.conversation;
+  const [conv] = await db
+    .select({ aiEnabled: c.aiEnabled, handoffAt: c.handoffAt, isTest: c.isTest })
+    .from(c)
+    .where(scoped(c.organizationId, organizationId, eq(c.id, conversationId)));
+  if (!conv || !conv.aiEnabled || conv.handoffAt || conv.isTest) return;
+  const p = schema.agentProfile;
+  const [perfil] = await db
+    .select({ enabled: p.enabled })
+    .from(p)
+    .where(scoped(p.organizationId, organizationId))
+    .limit(1);
+  if (!perfil?.enabled) return;
+  await pasarAHumano(organizationId, conversationId, { db, trasCommit });
+}
+
+/**
+ * Lo que sale después del commit (tiempo real, descargas, worker). Ya no puede
+ * reintentarse —el mensaje está guardado—, así que un fallo solo se anota.
+ */
+async function ejecutarTrasCommit(efectos: (() => unknown)[]): Promise<void> {
+  for (const efecto of efectos) {
+    try {
+      await efecto();
+    } catch (err) {
+      console.warn(
+        "[inbox] falló un aviso posterior al guardado:",
+        err instanceof Error ? err.message : err
+      );
+    }
   }
 }
 
@@ -339,27 +459,27 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
     await applyStatusUpdate(organizationId, status);
   }
 
-  for (const msg of value.messages ?? []) {
+  await procesarTodos(value.messages ?? [], async (msg) => {
     const clase = tipoDeEntrante(msg.type);
     // 072: la reacción no es un mensaje nuevo: se pega al que reacciona. No
     // abre la ventana ni despierta al cerebro.
     if (clase === "reaccion") {
       await registrarReaccionWhatsApp(organizationId, msg, value.contacts);
-      continue;
+      return;
     }
-    if (clase === "ignorar") continue;
+    if (clase === "ignorar") return;
     if (clase === "edicion") {
       await registrarEdicionWhatsApp(organizationId, msg, {
         tipo: "cliente",
         contacts: value.contacts,
       });
-      continue;
+      return;
     }
     if (clase === "sin_vista") {
       const quien = resolveIdentity(msg, value.contacts);
       if (!quien) {
         console.warn(`[webhook] mensaje ${msg.id} sin identidad utilizable: descartado`);
-        continue;
+        return;
       }
       // Solo el tipo al log: el contenido puede traer datos del cliente.
       console.log(`[webhook] mensaje ${msg.id} de tipo «${msg.type}»: se guarda sin vista propia`);
@@ -375,14 +495,14 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
         anuncio: anuncioDeWhatsapp(msg.referral),
         despertar: false,
       });
-      continue;
+      return;
     }
     const contenido = contenidoEntrante(msg);
     if (!contenido) {
       console.warn(
         `[webhook] respuesta de botón ${msg.id} (${msg.type}) sin rótulo ni identificador: descartada`
       );
-      continue;
+      return;
     }
     const resolved = resolveIdentity(msg, value.contacts);
     if (!resolved) {
@@ -391,7 +511,7 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
       console.warn(
         `[webhook] mensaje ${msg.id} sin identidad utilizable (sin from ni from_user_id): descartado`
       );
-      continue;
+      return;
     }
     await ingestInboundMessage({
       organizationId,
@@ -406,7 +526,7 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
       // de qué forma lo mandó Meta.
       anuncio: anuncioDeWhatsapp(msg.referral),
     });
-  }
+  });
 }
 
 /**
@@ -429,6 +549,7 @@ export async function processEchoesValue(value: WebhookValue): Promise<void> {
 
   // Meta documenta `message_echoes`; parser tolerante a `messages` (R1).
   const echoes = value.message_echoes ?? value.messages ?? [];
+  const fallos: unknown[] = [];
   for (const echo of echoes) {
     const clase = tipoDeEntrante(echo.type);
     // 074: alguien del negocio editó desde el teléfono un mensaje suyo.
@@ -444,10 +565,14 @@ export async function processEchoesValue(value: WebhookValue): Promise<void> {
     try {
       await ingestManualEcho(credentials.organizationId, echo);
     } catch (err) {
-      // Un echo malformado jamás tumba el webhook (edge case del spec).
+      // Un echo que falla no se lleva a los demás del mismo payload.
       console.error(`[webhook] error procesando echo ${echo.id}:`, err);
+      fallos.push(err);
     }
   }
+  // 047 — Pero el evento sí se reintenta: darlo por procesado perdería la
+  // pausa de la IA.
+  if (fallos.length) throw fallos[0];
 }
 
 async function ingestManualEcho(
@@ -470,60 +595,89 @@ async function ingestManualEcho(
   // guarda sin su contenido, como la del cliente.
   const sinVista = tipoDeEntrante(echo.type) === "sin_vista";
 
-  // Idempotencia dura: los mensajes ya registrados (o echoes repetidos) no
-  // duplican efectos — mismo wa_message_id → sin inserción ni handoff extra.
-  const inserted = await db
-    .insert(schema.message)
-    .values({
-      id: newId("message"),
-      organizationId,
-      conversationId: conversation.id,
-      waMessageId: echo.id,
-      direction: "out",
-      type: echo.type,
-      text: sinVista ? null : (echo.text?.body ?? null),
-      status: "sent",
-      origin: "manual",
-      // 039: el dueño también cita desde el teléfono.
-      replyToWaMessageId: citaDelWebhook(echo),
-      waTimestamp,
-    })
-    .onConflictDoNothing({ target: [schema.message.waMessageId] })
-    .returning();
-  const message = inserted[0];
-  if (!message) return; // duplicado
-
+  const moduloActivo = await moduloAgenteActivado(organizationId);
   const mediaInput = sinVista ? null : mediaInputFrom(echo);
-  const asset = mediaInput
-    ? await attachMediaAsset(organizationId, message.id, mediaInput)
-    : null;
 
-  // Solo lastMessageAt: un mensaje del negocio NUNCA abre la ventana de 24 h.
-  await db
-    .update(schema.conversation)
-    .set({ lastMessageAt: waTimestamp, updatedAt: new Date() })
-    .where(eq(schema.conversation.id, conversation.id));
+  // 047 — El mensaje y sus efectos, todo o nada: así un duplicado significa
+  // «ya se completó» y el reintento de un fallo empieza de cero.
+  const guardado = await db.transaction(async (tx) => {
+    await bloquearConversacion(tx, organizationId, conversation.id);
+    // Idempotencia dura: los mensajes ya registrados (o echoes repetidos) no
+    // duplican efectos — mismo wa_message_id → sin inserción ni handoff extra.
+    const inserted = await tx
+      .insert(schema.message)
+      .values({
+        id: newId("message"),
+        organizationId,
+        conversationId: conversation.id,
+        waMessageId: echo.id,
+        direction: "out",
+        type: echo.type,
+        text: sinVista ? null : (echo.text?.body ?? null),
+        status: "sent",
+        origin: "manual",
+        createdAt: AHORA_CON_BLOQUEO,
+        // 039: el dueño también cita desde el teléfono.
+        replyToWaMessageId: citaDelWebhook(echo),
+        waTimestamp,
+      })
+      .onConflictDoNothing({ target: [schema.message.waMessageId] })
+      .returning();
+    const message = inserted[0];
+    if (!message) return null; // duplicado
 
-  // Pausa automática de la IA, idempotente y atómica (solo si no hay handoff).
-  // 068: la misma que usa la Bandeja (`pausa-manual.ts`). 076: anota la hora
-  // en que escribió la persona, la de Meta.
-  await pausarIaPorRespuestaManual(organizationId, conversation.id, waTimestamp);
+    // Si el adjunto no se puede registrar, el mensaje entra sin él.
+    let asset: typeof schema.mediaAsset.$inferSelect | null = null;
+    if (mediaInput) {
+      const ok = await efectoSecundario(tx, "adjunto", message.id, () => {}, async (sp) => {
+        asset = await registrarAdjunto(sp, organizationId, message.id, mediaInput);
+      });
+      if (!ok) asset = null;
+    }
 
-  publish(organizationId, {
-    type: "message.new",
-    data: {
-      conversationId: conversation.id,
-      message: serializeMessage(
-        message,
-        asset,
-        await resolverCita(organizationId, message)
-      ),
-    },
+    // Solo lastMessageAt: un mensaje del negocio NUNCA abre la ventana de 24 h.
+    await tx
+      .update(schema.conversation)
+      .set({
+        lastMessageAt: laMasNueva(schema.conversation.lastMessageAt, waTimestamp),
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.conversation.id, conversation.id));
+
+    // Sin savepoint a propósito: guardar el eco sin la pausa dejaría a la IA
+    // contestando encima de una persona. Si falla, el evento se reintenta.
+    // Pausa automática de la IA, idempotente y atómica (solo si no hay handoff).
+    // 068: la misma que usa la Bandeja (`pausa-manual.ts`). 076: anota la hora
+    // en que escribió la persona, la de Meta.
+    await pausarIaPorRespuestaManual(organizationId, conversation.id, waTimestamp, {
+      db: tx,
+      moduloActivo,
+    });
+    return { message, asset };
   });
-  publish(organizationId, {
-    type: "conversation.updated",
-    data: { conversation: { id: conversation.id } },
-  });
+  if (!guardado) return;
+  const { message, asset } = guardado;
+
+  await ejecutarTrasCommit([
+    () => descargarAdjunto(organizationId, message.id, asset),
+    async () =>
+      publish(organizationId, {
+        type: "message.new",
+        data: {
+          conversationId: conversation.id,
+          message: serializeMessage(
+            message,
+            asset,
+            await resolverCita(organizationId, message).catch(() => null)
+          ),
+        },
+      }),
+    () =>
+      publish(organizationId, {
+        type: "conversation.updated",
+        data: { conversation: { id: conversation.id } },
+      }),
+  ]);
 }
 
 export async function ingestInboundMessage(input: {
@@ -551,10 +705,20 @@ export async function ingestInboundMessage(input: {
   const db = getDb();
   const { organizationId } = input;
 
-  const { contact } = await getOrCreateContactByIdentity(
+  const { contact, isNew } = await getOrCreateContactByIdentity(
     organizationId,
     input.identity
   );
+  // PROVISIONAL PROV-04 (087) — Al crear el contacto, su origen sale del canal (o de la red
+  // del anuncio). Solo si falta: jamás pisa un origen puesto a mano. Si falla,
+  // el mensaje entra igual.
+  if (isNew) {
+    await prellenarOrigen(
+      organizationId,
+      contact.id,
+      origenPrellenado({ canal: contact.channel, anuncioUrl: input.anuncio?.sourceUrl })
+    ).catch((err) => console.warn("[origen] no se prellenó el origen:", err instanceof Error ? err.message : err));
+  }
   const conversation = await getOrCreateConversation(
     organizationId,
     contact.id,
@@ -587,78 +751,149 @@ export async function ingestInboundMessage(input: {
 
   const waTimestamp = toDate(input.timestamp);
 
-  // Idempotencia dura: mismo wa_message_id → sin efectos adicionales.
-  const inserted = await db
-    .insert(schema.message)
-    .values({
-      id: newId("message"),
-      organizationId,
-      conversationId: conversation.id,
-      waMessageId: input.waMessageId,
-      direction: "in",
-      type: input.type,
-      text: input.text,
-      status: "delivered",
-      replyToWaMessageId: input.replyToWaMessageId ?? null,
-      waTimestamp,
-    })
-    .onConflictDoNothing({ target: [schema.message.waMessageId] })
-    .returning();
-  const message = inserted[0];
-  if (!message) return; // duplicado
+  // Antes de abrir la transacción: dentro, toda consulta va por ella (pedir
+  // otra conexión con el pool lleno de ingestas lo dejaría trabado).
+  const despertar = input.despertar !== false;
+  // Solo si hará falta: para despachar o para levantar una pausa. Si no se
+  // puede leer, el fallo se trata dentro del efecto que lo necesita.
+  let moduloActivo = false;
+  let falloDelModulo: { error: unknown } | null = null;
+  if (
+    despertar &&
+    (despachoActivo() || !conversation.aiEnabled || conversation.handoffAt)
+  ) {
+    try {
+      moduloActivo = await moduloAgenteActivado(organizationId);
+    } catch (error) {
+      if (esErrorTransitorio(error)) throw error;
+      falloDelModulo = { error };
+    }
+  }
 
-  const asset = input.media
-    ? await attachMediaAsset(organizationId, message.id, input.media)
-    : null;
+  /**
+   * 047 — Una sola transacción. El mensaje y la conversación (ventana, no
+   * leídos) van todo o nada; adjunto, lead, vuelta de la IA y turno, cada uno
+   * en su savepoint (`efectoSecundario`). Un fallo del momento revierte todo y
+   * el evento se reintenta; si el mensaje ya existe, lo suyo ya se resolvió y
+   * una reentrega no toca nada. Aquí dentro no hay red ni tiempo real.
+   */
+  const efectos: (() => unknown)[] = [];
+  const trasCommit: TrasCommit = (efecto) => void efectos.push(efecto);
+  await db.transaction(async (tx) => {
+    const actual =
+      (await bloquearConversacion(tx, organizationId, conversation.id)) ?? conversation;
 
-  await db
-    .update(schema.conversation)
-    .set({
-      lastInboundAt: waTimestamp,
-      lastMessageAt: waTimestamp,
-      unreadCount: sql`${schema.conversation.unreadCount} + 1`,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.conversation.id, conversation.id));
+    // Idempotencia dura: mismo wa_message_id → sin efectos adicionales.
+    const inserted = await tx
+      .insert(schema.message)
+      .values({
+        id: newId("message"),
+        organizationId,
+        conversationId: conversation.id,
+        waMessageId: input.waMessageId,
+        direction: "in",
+        type: input.type,
+        text: input.text,
+        status: "delivered",
+        replyToWaMessageId: input.replyToWaMessageId ?? null,
+        waTimestamp,
+        createdAt: AHORA_CON_BLOQUEO,
+      })
+      .onConflictDoNothing({ target: [schema.message.waMessageId] })
+      .returning();
+    const message = inserted[0];
+    if (!message) return; // duplicado
 
-  await onLeadActivity(organizationId, contact.id, waTimestamp);
+    await tx
+      .update(schema.conversation)
+      .set({
+        lastInboundAt: laMasNueva(schema.conversation.lastInboundAt, waTimestamp),
+        lastMessageAt: laMasNueva(schema.conversation.lastMessageAt, waTimestamp),
+        unreadCount: sql`${schema.conversation.unreadCount} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.conversation.id, conversation.id));
 
-  publish(organizationId, {
-    type: "message.new",
-    data: {
-      conversationId: conversation.id,
-      message: serializeMessage(
-        message,
-        asset,
-        await resolverCita(organizationId, message)
-      ),
-    },
-  });
-  publish(organizationId, {
-    type: "conversation.updated",
-    data: { conversation: { id: conversation.id } },
-  });
+    // Si el adjunto no se puede registrar, el mensaje entra sin él.
+    let asset: typeof schema.mediaAsset.$inferSelect | null = null;
+    const { media } = input;
+    if (media) {
+      const ok = await efectoSecundario(tx, "adjunto", message.id, trasCommit, async (sp) => {
+        asset = await registrarAdjunto(sp, organizationId, message.id, media);
+      });
+      if (!ok) asset = null;
+      trasCommit(() => descargarAdjunto(organizationId, message.id, asset));
+    }
 
-  // 074: las partes de un grupo que no son la última, y lo que el cerebro no
-  // sabe leer, se quedan en la bandeja sin abrir un turno.
-  if (input.despertar === false) return;
+    await efectoSecundario(tx, "lead", message.id, trasCommit, (sp, aviso) =>
+      onLeadActivity(organizationId, contact.id, waTimestamp, { db: sp, trasCommit: aviso })
+    );
 
-  // 076: una pausa vencida, o un traspaso que el equipo dejó de atender, se
-  // levanta con este mensaje del cliente, que es el que abre la ventana. Antes
-  // del despacho, que lee la conversación ya sin pausa.
-  if (!conversation.aiEnabled || conversation.handoffAt) {
-    const vuelta = await devolverALaIaSiToca(organizationId, conversation.id);
-    if (vuelta) {
+    const avisarConversacion = () =>
       publish(organizationId, {
         type: "conversation.updated",
         data: { conversation: { id: conversation.id } },
       });
-    }
-  }
+    trasCommit(async () =>
+      publish(organizationId, {
+        type: "message.new",
+        data: {
+          conversationId: conversation.id,
+          message: serializeMessage(
+            message,
+            asset,
+            await resolverCita(organizationId, message).catch(() => null)
+          ),
+        },
+      })
+    );
+    trasCommit(avisarConversacion);
 
-  // 036 — Quien contesta es el cerebro conectado; sin él, una persona. El
-  // 025: `message.id` es lo que el despacho le debe al cerebro.
-  if (despachoActivo()) await despacharAlCerebro(conversation.id, organizationId, message.id);
+    // 074: las partes de un grupo que no son la última, y lo que el cerebro no
+    // sabe leer, se quedan en la bandeja sin abrir un turno.
+    if (!despertar) return;
+
+    // 076: una pausa vencida, o un traspaso que el equipo dejó de atender, se
+    // levanta con este mensaje del cliente, que es el que abre la ventana.
+    // Antes del despacho, que lee la conversación ya sin pausa.
+    if (!actual.aiEnabled || actual.handoffAt) {
+      // Si falla, la conversación sigue en pausa: en manos de una persona.
+      await efectoSecundario(tx, "vuelta de la IA", message.id, trasCommit, async (sp, aviso) => {
+        if (falloDelModulo) throw falloDelModulo.error;
+        const vuelta = await devolverALaIaSiToca(organizationId, conversation.id, new Date(), {
+          db: sp,
+          moduloActivo,
+        });
+        if (vuelta) aviso(avisarConversacion);
+      });
+    }
+
+    // 036 — Quien contesta es el cerebro conectado; sin él, una persona. El
+    // 025: `message.id` es lo que el despacho le debe al cerebro.
+    if (despachoActivo()) {
+      const encolado = await efectoSecundario(
+        tx,
+        "turno del cerebro",
+        message.id,
+        trasCommit,
+        async (sp, aviso) => {
+          if (falloDelModulo) throw falloDelModulo.error;
+          await despacharAlCerebro(conversation.id, organizationId, message.id, {
+            db: sp,
+            moduloActivo,
+            trasCommit: aviso,
+          });
+        }
+      );
+      if (!encolado) {
+        // También en su savepoint: si el traspaso falla, el mensaje se queda.
+        await efectoSecundario(tx, "traspaso a una persona", message.id, trasCommit, (sp, aviso) =>
+          traspasarSiHabiaTurno(sp, organizationId, conversation.id, aviso)
+        );
+      }
+    }
+  });
+  await ejecutarTrasCommit(efectos);
 }
 
 function toDate(timestamp: string): Date {
@@ -737,5 +972,8 @@ export function serializeMessage(
     /** 074: lo que decía antes de la primera edición. */
     originalText: m.editedAt ? m.originalText : null,
     createdAt: (m.waTimestamp ?? m.createdAt).toISOString(),
+    // 113 — Aditivo: la hora de llegada del servidor, que es la que ordena y
+    // pagina (no se confunde con la hora visible de WhatsApp).
+    serverCreatedAt: m.createdAt.toISOString(),
   };
 }

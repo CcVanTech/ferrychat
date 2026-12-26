@@ -1,46 +1,120 @@
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { urlDeImagenDeArticulo } from "@/lib/inventario-imagen";
 import { normalizeOrderId } from "@/lib/pedidos";
+import { puedeAnularAbono, resumenDeCobro } from "@/lib/cobro";
+import { puedeAnularDevolucion, puedeRegistrarDevolucion } from "@/lib/devoluciones";
+import { abonosDelPedido, leerAjustesDePagos } from "./pagos";
+import { datosDeDevolucionDePedido } from "./devoluciones";
+import { previewDeBorrador, redencionesDePedido } from "./promo";
+import { vistaFiscalDeBorrador } from "./fiscal";
+import { fotografiaCuadra } from "@/lib/impuestos";
+import {
+  condicionContactoDelPedido, pedidoLegibleComercial, proyectarAbonoComercial, proyectarPedidoComercial,
+} from "./historial-comercial";
+import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
+
+import { lineaSinCosto } from "@/server/permisos/datos";
 
 /**
  * DTO de detalle de un pedido (GET y PATCH comparten forma). El ID se busca
  * exacto y, si no aparece, sin distinguir mayúsculas contra la forma normalizada.
+ * 115 — `unitCostMinor` de las líneas solo se incluye si `verCostos` es verdadero.
  */
-export async function detalleDePedido(organizationId: string, id: string) {
-  const buscar = (condicion: SQL) =>
-    getDb().select({
-      order: schema.customerOrder, contactName: schema.contact.name,
-    }).from(schema.customerOrder).innerJoin(schema.contact, and(
-      eq(schema.customerOrder.contactId, schema.contact.id),
-      eq(schema.customerOrder.organizationId, schema.contact.organizationId)
-    )).where(scoped(schema.customerOrder.organizationId, organizationId, condicion)).limit(1);
-  let [record] = await buscar(eq(schema.customerOrder.id, id));
-  if (!record && id !== id.toLowerCase()) {
-    [record] = await buscar(sql`lower(${schema.customerOrder.id}) = ${normalizeOrderId(id)}`);
-  }
-  if (!record) return null;
-  const orderId = record.order.id;
-  const [lines, history, changes] = await Promise.all([
-    getDb().select().from(schema.customerOrderLine).where(scoped(
-      schema.customerOrderLine.organizationId, organizationId,
-      eq(schema.customerOrderLine.orderId, orderId)
-    )),
-    getDb().select().from(schema.orderStatusEvent).where(scoped(
-      schema.orderStatusEvent.organizationId, organizationId,
-      eq(schema.orderStatusEvent.orderId, orderId)
-    )).orderBy(asc(schema.orderStatusEvent.occurredAt)),
-    getDb().select({
-      id: schema.orderChangeEvent.id, kind: schema.orderChangeEvent.kind,
-      actorUserId: schema.orderChangeEvent.actorUserId, occurredAt: schema.orderChangeEvent.occurredAt,
-    }).from(schema.orderChangeEvent).where(scoped(
-      schema.orderChangeEvent.organizationId, organizationId,
-      eq(schema.orderChangeEvent.orderId, orderId)
-    )).orderBy(asc(schema.orderChangeEvent.occurredAt)),
-  ]);
-  const conImagen = await conApariencia(organizationId, lines);
-  return { order: { ...record.order, contactName: record.contactName }, lines: conImagen, history, changes };
+type LectorTransaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+export async function detalleDePedido(
+  organizationId: string, id: string, role?: string, verCostos = false, autorizaBajoCosto = false,
+  /** Solo interno/pruebas: lectura dentro de una transacción con rollback. */
+  db?: LectorTransaccion,
+) {
+  // El total, los abonos y su historial deben pertenecer al mismo corte.
+  const leer = async (tx: LectorTransaccion) => {
+    const buscar = (condicion: SQL) =>
+      tx.select({
+        order: schema.customerOrder, contactName: schema.contact.name,
+      }).from(schema.customerOrder)
+        .leftJoin(schema.contact, condicionContactoDelPedido(organizationId))
+        .where(scoped(schema.customerOrder.organizationId, organizationId, pedidoLegibleComercial(), condicion)).limit(1);
+    let [record] = await buscar(eq(schema.customerOrder.id, id));
+    if (!record && id !== id.toLowerCase()) {
+      [record] = await buscar(sql`lower(${schema.customerOrder.id}) = ${normalizeOrderId(id)}`);
+    }
+    if (!record) return null;
+    const orderId = record.order.id;
+    const ahora = new Date();
+    const [lines, history, changes, payments, ajustes, promoPreview, promoRedemptions] = await Promise.all([
+      tx.select().from(schema.customerOrderLine).where(scoped(
+        schema.customerOrderLine.organizationId, organizationId,
+        eq(schema.customerOrderLine.orderId, orderId)
+      )),
+      tx.select().from(schema.orderStatusEvent).where(scoped(
+        schema.orderStatusEvent.organizationId, organizationId,
+        eq(schema.orderStatusEvent.orderId, orderId)
+      )).orderBy(asc(schema.orderStatusEvent.occurredAt)),
+      tx.select({
+        id: schema.orderChangeEvent.id, kind: schema.orderChangeEvent.kind,
+        actorUserId: schema.orderChangeEvent.actorUserId, occurredAt: schema.orderChangeEvent.occurredAt,
+      }).from(schema.orderChangeEvent).where(scoped(
+        schema.orderChangeEvent.organizationId, organizationId,
+        eq(schema.orderChangeEvent.orderId, orderId)
+      )).orderBy(asc(schema.orderChangeEvent.occurredAt)),
+      abonosDelPedido(organizationId, orderId, tx),
+      leerAjustesDePagos(organizationId, tx),
+      record.order.status === "borrador"
+        ? previewDeBorrador(tx, organizationId, record.order, ahora)
+        : Promise.resolve(null),
+      redencionesDePedido(tx, organizationId, orderId),
+    ]);
+    const cobro = resumenDeCobro(record.order.totalMinor, payments);
+    const datosDevolucion = await datosDeDevolucionDePedido({
+      organizationId, orderId, estadoPedido: record.order.status,
+      abonadoMinor: cobro.pagadoMinor, role, db: tx,
+    });
+    const sinIdentidad = record.order.contactId === null;
+    const pedidoSeguro = proyectarPedidoComercial(record.order);
+    const orderBase = {
+      ...pedidoSeguro,
+      contactName: sinIdentidad ? null : (record.contactName ?? null),
+      cobro,
+    };
+    const fiscal: FiscalPedidoDto = {
+      preview: record.order.status === "borrador"
+        ? await vistaFiscalDeBorrador(tx, organizationId, record.order, ahora, promoPreview)
+        : null,
+      historial: history.flatMap(({ id, fotografiaFiscal }) =>
+        fotografiaFiscal && fotografiaCuadra(fotografiaFiscal) ? [{ eventoId: id, fotografia: fotografiaFiscal }] : []),
+    };
+    const pagosSeguros = payments.map((pago) => proyectarAbonoComercial(pago, sinIdentidad));
+    return {
+      order: datosDevolucion
+        ? { ...orderBase, devolucion: datosDevolucion.resumen }
+        : orderBase,
+      lines, history: history.map(({ fotografiaFiscal: _, ...evento }) => evento), changes,
+      payments: pagosSeguros,
+      paymentMethods: ajustes.methods,
+      puedeAnular: !sinIdentidad && puedeAnularAbono(role),
+      ...(datosDevolucion ? {
+        puedeRegistrarDevolucion: !sinIdentidad && puedeRegistrarDevolucion(role),
+        puedeAnularDevolucion: !sinIdentidad && puedeAnularDevolucion(role),
+        ...(!sinIdentidad && datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
+      } : {}),
+      promo: {
+        preview: sinIdentidad ? null : promoPreview,
+        redemptions: sinIdentidad ? [] : promoRedemptions,
+        puedeAutorizarCosto: !sinIdentidad && autorizaBajoCosto,
+        puedeVerCosto: verCostos,
+      },
+      fiscal,
+    };
+  };
+  const detalle = db ? await leer(db) : await getDb().transaction(leer, { isolationLevel: "repeatable read", accessMode: "read only" });
+  if (!detalle) return null;
+  return {
+    ...detalle,
+    lines: await conApariencia(organizationId, verCostos ? detalle.lines : detalle.lines.map(lineaSinCosto)),
+  };
 }
 
 /**

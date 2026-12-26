@@ -8,68 +8,189 @@ import {
 
 /**
  * #87 — El menú agrupado y Ajustes en tres secciones. Lo que aparece y lo
- * que no lo deciden las banderas (`AGENDA`, `CHANNELS`, `ATRIBUCION`) y el
- * rol; aquí se afirma sobre el modelo, sin dibujar nada.
+ * que no lo deciden las banderas (`AGENDA`, `CHANNELS`, `ATRIBUCION`,
+ * `PEDIDOS`, mocks de Campañas), el interruptor real del agente y el rol;
+ * aquí se afirma sobre el modelo, sin dibujar nada.
  */
 
 const labels = (groups: { items: { label: string }[] }[]) =>
   groups.map((g) => g.items.map((i) => i.label));
 
-describe("barra lateral agrupada", () => {
-  it("con todo apagado y como miembro: Trabajo, Agente y Resultados", () => {
+const hrefs = (groups: { items: { href: string }[] }[]) =>
+  groups.flatMap((g) => g.items.map((i) => i.href));
+
+describe("menú agrupado", () => {
+  it("por defecto, sin IA ni flags, muestra Operación, Gestión comercial y Administración", () => {
     const groups = appNavGroups({ role: "member" });
-    expect(groups.map((g) => g.title)).toEqual(["Trabajo", "Agente", undefined]);
+    expect(groups.map((g) => g.title)).toEqual([
+      "Operación",
+      "Gestión comercial",
+      "Administración",
+    ]);
     expect(labels(groups)).toEqual([
-      ["Bandeja", "Pipeline", "Contactos"],
-      ["Agente", "Laboratorio"],
+      ["Bandeja", "Contactos", "Pipeline"],
       ["Resultados"],
+      ["Ajustes"],
     ]);
   });
 
-  it("AGENDA añade Citas al final de Trabajo", () => {
-    const [trabajo] = appNavGroups({ agenda: true, role: "member" });
-    expect(trabajo!.items.map((i) => i.label)).toEqual([
+  it("todas las combinaciones de flags, IA y rol dejan grupos con entradas", () => {
+    for (const agenda of [false, true]) {
+      for (const pedidos of [false, true]) {
+        for (const campanas of [false, true]) {
+          for (const agente of [false, true]) {
+            for (const role of ["owner", "admin", "member", null]) {
+              const groups = appNavGroups({ agenda, pedidos, campanas, agente, role });
+              expect(groups.length).toBeGreaterThanOrEqual(3);
+              expect(groups.every((g) => g.items.length > 0)).toBe(true);
+              expect(groups.map((g) => g.title)).not.toContain(undefined);
+              // La IA solo aparece con el interruptor real encendido.
+              expect(groups.some((g) => g.title === "Inteligencia artificial")).toBe(agente);
+              // Campañas es independiente de PEDIDOS y de IA.
+              expect(hrefs(groups).includes("/campaigns")).toBe(campanas);
+              expect(hrefs(groups).includes("/agent")).toBe(agente);
+              expect(hrefs(groups).includes("/lab")).toBe(agente);
+              // Nada duplicado.
+              const todos = hrefs(groups);
+              expect(new Set(todos).size).toBe(todos.length);
+              // Ajustes siempre al final y una sola vez.
+              expect(todos.at(-1)).toBe("/settings");
+              expect(todos.filter((h) => h === "/settings")).toHaveLength(1);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it("AGENDA añade Citas al final de Operación", () => {
+    const [operacion] = appNavGroups({ agenda: true, role: "member" });
+    expect(operacion!.items.map((i) => i.label)).toEqual([
       "Bandeja",
-      "Pipeline",
       "Contactos",
+      "Pipeline",
       "Citas",
     ]);
-    expect(trabajo!.items.at(-1)!.href).toBe("/bookings");
+    expect(operacion!.items.at(-1)!.href).toBe("/bookings");
   });
 
-  it("PEDIDOS añade Inventario y Pedidos solo con la bandera encendida", () => {
-    expect(appNavGroups({ role: "member" }).flatMap((g) => g.items.map((i) => i.href)))
-      .not.toContain("/orders");
-    expect(appNavGroups({ pedidos: true, role: "member" }).flatMap((g) => g.items.map((i) => i.href)))
-      .toContain("/inventory");
-    expect(appNavGroups({ pedidos: true, role: "member" }).flatMap((g) => g.items.map((i) => i.href)))
-      .toContain("/orders");
+  it("PEDIDOS añade Inventario y Pedidos antes de Resultados", () => {
+    const sin = appNavGroups({ role: "member" });
+    expect(hrefs(sin)).not.toContain("/inventory");
+    expect(hrefs(sin)).not.toContain("/orders");
+
+    const con = appNavGroups({ pedidos: true, role: "member" });
+    const comercial = con.find((g) => g.title === "Gestión comercial")!;
+    expect(comercial.items.map((i) => i.label)).toEqual([
+      "Inventario",
+      "Pedidos",
+      "Resultados",
+    ]);
+    expect(comercial.items.find((i) => i.href === "/orders")?.badge).toBe("saldos");
   });
 
-  it("la guía de inicio abre el grupo Agente solo para quien configura", () => {
+  it("Campañas va en Gestión comercial antes de Resultados, aunque PEDIDOS e IA estén apagados", () => {
+    const groups = appNavGroups({ campanas: true, role: "member" });
+    const comercial = groups.find((g) => g.title === "Gestión comercial")!;
+    expect(comercial.items.map((i) => i.label)).toEqual(["Campañas", "Resultados"]);
+    expect(comercial.items[0]).toMatchObject({ href: "/campaigns", label: "Campañas" });
+    expect(comercial.items[0]!.icon).toBeDefined();
+    expect(groups.flatMap((g) => g.items).map((i) => i.href)).not.toContain("/agent");
+    // También se admite el sinónimo puro `simulacion`.
+    expect(hrefs(appNavGroups({ simulacion: true }))).toContain("/campaigns");
+  });
+
+  it("con PEDIDOS y Campañas: Inventario, Pedidos, Campañas y Resultados, en ese orden", () => {
+    const comercial = appNavGroups({ pedidos: true, campanas: true }).find(
+      (g) => g.title === "Gestión comercial"
+    )!;
+    expect(comercial.items.map((i) => i.label)).toEqual([
+      "Inventario",
+      "Pedidos",
+      "Campañas",
+      "Resultados",
+    ]);
+  });
+
+  it("2.2 — la IA solo aparece con el módulo activado y se ubica antes de Administración", () => {
+    const sin = appNavGroups({ role: "owner" });
+    expect(sin.map((g) => g.title)).not.toContain("Inteligencia artificial");
+    expect(hrefs(sin)).not.toContain("/agent");
+    expect(hrefs(sin)).not.toContain("/lab");
+    // Deshabilitado: Ajustes ni siquiera menciona Agente/IA.
+    expect(settingsSections({ role: "owner" }).find((s) => s.title === "Agente")).toBeUndefined();
+
+    const con = appNavGroups({ agente: true, role: "owner" });
+    expect(con.map((g) => g.title)).toEqual([
+      "Operación",
+      "Gestión comercial",
+      "Inteligencia artificial",
+      "Administración",
+    ]);
+    expect(con[2]!.items.map((i) => i.label)).toEqual(["Agente", "Laboratorio"]);
+    expect(con.at(-1)!.items.map((i) => i.label)).toEqual(["Guía de inicio", "Ajustes"]);
+    expect(settingsSections({ role: "owner", agente: true }).find((s) => s.title === "Agente")?.links)
+      .toContainEqual({ href: "/agent", label: "Agente" });
+    // El alias `ia` es equivalente.
+    expect(hrefs(appNavGroups({ ia: true }))).toContain("/agent");
+  });
+
+  it("la guía de inicio solo la ve quien configura y con el módulo de IA activado; Ajustes al final para todos", () => {
     for (const role of ["owner", "admin"]) {
-      const agente = appNavGroups({ role })[1]!;
-      expect(agente.items[0]).toMatchObject({ href: "/onboarding", label: "Guía de inicio" });
+      const sinIa = appNavGroups({ role }).at(-1)!;
+      expect(sinIa.items.map((i) => i.href)).toEqual(["/settings"]);
+      const conIa = appNavGroups({ role, agente: true }).at(-1)!;
+      expect(conIa.items).toEqual([
+        expect.objectContaining({ href: "/onboarding", label: "Guía de inicio" }),
+        SETTINGS_ITEM,
+      ]);
     }
     for (const role of ["member", null, undefined]) {
-      const agente = appNavGroups({ role })[1]!;
-      expect(agente.items.map((i) => i.href)).not.toContain("/onboarding");
+      const admin = appNavGroups({ role, agente: true }).at(-1)!;
+      expect(admin.items.map((i) => i.href)).toEqual(["/settings"]);
+      expect(admin.items.map((i) => i.label)).not.toContain("Guía de inicio");
     }
+    expect(SETTINGS_ITEM).toMatchObject({ href: "/settings", label: "Ajustes" });
   });
 
-  it("solo la Bandeja lleva el contador y Ajustes queda fuera de los grupos", () => {
-    const todos = appNavGroups({ agenda: true, role: "owner" }).flatMap((g) => g.items);
-    expect(todos.filter((i) => i.badge).map((i) => i.href)).toEqual(["/inbox"]);
-    expect(todos.map((i) => i.href)).not.toContain("/settings");
-    expect(SETTINGS_ITEM.href).toBe("/settings");
+  it("contadores: solo Bandeja y Pedidos llevan insignia", () => {
+    const todos = appNavGroups({ agenda: true, pedidos: true, campanas: true, agente: true, role: "owner" })
+      .flatMap((g) => g.items);
+    expect(todos.filter((i) => i.badge).map((i) => [i.href, i.badge])).toEqual([
+      ["/inbox", true],
+      ["/orders", "saldos"],
+    ]);
     // Cada entrada trae su icono: el renglón lo pinta sin condicionar.
     for (const item of [...todos, SETTINGS_ITEM]) expect(item.icon).toBeDefined();
+  });
+
+  it("todas las combinaciones con todo encendido respetan el orden completo", () => {
+    const groups = appNavGroups({
+      agenda: true,
+      pedidos: true,
+      campanas: true,
+      agente: true,
+      role: "owner",
+    });
+    expect(groups.map((g) => g.title)).toEqual([
+      "Operación",
+      "Gestión comercial",
+      "Inteligencia artificial",
+      "Administración",
+    ]);
+    expect(labels(groups)).toEqual([
+      ["Bandeja", "Contactos", "Pipeline", "Citas"],
+      ["Inventario", "Pedidos", "Campañas", "Resultados"],
+      ["Agente", "Laboratorio"],
+      ["Guía de inicio", "Ajustes"],
+    ]);
   });
 
   it("una ruta hija activa su entrada, y /settings no activa nada más", () => {
     expect(isNavActive("/inbox/cv_123", "/inbox")).toBe(true);
     expect(isNavActive("/inbox", "/inbox")).toBe(true);
     expect(isNavActive("/inboxes", "/inbox")).toBe(false);
+    expect(isNavActive("/campaigns/cmp_1", "/campaigns")).toBe(true);
     expect(isNavActive("/settings/ai", "/settings")).toBe(true);
     expect(isNavActive("/settings/ai", "/agent")).toBe(false);
   });
@@ -79,21 +200,51 @@ describe("ajustes en tres secciones", () => {
   const links = (s: { title: string; links: { label: string }[] }[]) =>
     Object.fromEntries(s.map((x) => [x.title, x.links.map((l) => l.label)]));
 
-  it("con todo apagado: Canales, Agente y Negocio con lo mínimo", () => {
+  it("2.2 — con el módulo deshabilitado no hay sección Agente; con el módulo activado sigue la sección", () => {
     const sections = settingsSections({});
-    expect(sections.map((s) => s.title)).toEqual(["Canales", "Agente", "Negocio"]);
+    expect(sections.map((s) => s.title)).toEqual(["Canales", "Negocio"]);
     expect(links(sections)).toEqual({
       Canales: ["WhatsApp"],
-      Agente: ["IA"],
       Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
     });
+  });
+
+  it("2.2 — activado, quien configura ve Agente e IA; un miembro solo IA", () => {
+    for (const role of ["owner", "admin"]) {
+      const agente = settingsSections({ role, agente: true }).find((s) => s.title === "Agente")!;
+      expect(agente.links.map((l) => l.href)).toEqual(["/agent", "/settings/ai"]);
+    }
+    for (const role of ["member", null, undefined]) {
+      const agente = settingsSections({ role, agente: true }).find((s) => s.title === "Agente")!;
+      expect(agente.links.map((l) => l.href)).toEqual(["/settings/ai"]);
+    }
+    expect(settingsSections({ configura: true, agente: true }).find((s) => s.title === "Agente")?.links[0])
+      .toEqual({ href: "/agent", label: "Agente" });
+  });
+
+  it("2.2 — habilitado sin activar: solo el responsable ve el camino a activar", () => {
+    expect(settingsSections({ activarAgente: true, role: "owner" })).toEqual([
+      { title: "Canales", links: [{ href: "/settings/whatsapp", label: "WhatsApp" }] },
+      { title: "Agente", links: [{ href: "/settings/agent", label: "Activar agente" }] },
+      {
+        title: "Negocio",
+        links: [
+          { href: "/settings/branding", label: "Marca" },
+          { href: "/settings/appearance", label: "Apariencia" },
+          { href: "/settings/templates", label: "Plantillas" },
+          { href: "/settings/quick-replies", label: "Respuestas rápidas" },
+          { href: "/settings/team", label: "Equipo" },
+        ],
+      },
+    ]);
+    // Sin ser responsable no se ofrece el enlace.
+    expect(links(settingsSections({ activarAgente: true, role: "member" }))).not.toHaveProperty("Agente");
   });
 
   it("cada bandera añade su enlace en su sección y en ninguna otra", () => {
     // 023: con un canal social, "Estado" abre la sección.
     expect(links(settingsSections({ messenger: true }))).toEqual({
       Canales: ["Estado", "WhatsApp", "Messenger"],
-      Agente: ["IA"],
       Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
     });
     expect(links(settingsSections({ instagram: true })).Canales).toEqual([
@@ -104,14 +255,19 @@ describe("ajustes en tres secciones", () => {
     expect(
       links(settingsSections({ instagram: true, messenger: true, tiktok: true })).Canales
     ).toEqual(["Estado", "WhatsApp", "Instagram", "Messenger", "TikTok"]);
+    // 2.2 — Agenda sigue existiendo como módulo aparte aunque el agente no.
     expect(links(settingsSections({ agenda: true }))).toEqual({
+      Canales: ["WhatsApp"],
+      Agenda: ["Agenda"],
+      Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
+    });
+    expect(links(settingsSections({ agenda: true, agente: true }))).toEqual({
       Canales: ["WhatsApp"],
       Agente: ["IA", "Agenda"],
       Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
     });
     expect(links(settingsSections({ atribucion: true }))).toEqual({
       Canales: ["WhatsApp"],
-      Agente: ["IA"],
       Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo", "Anuncios"],
     });
   });
@@ -123,6 +279,8 @@ describe("ajustes en tres secciones", () => {
       instagram: true,
       messenger: true,
       tiktok: true,
+      role: "owner",
+      agente: true,
     })
       .flatMap((s) => s.links)
       .map((l) => l.href);
@@ -134,6 +292,7 @@ describe("ajustes en tres secciones", () => {
         "/settings/instagram",
         "/settings/messenger",
         "/settings/tiktok",
+        "/agent",
         "/settings/ai",
         "/settings/calendar",
         "/settings/branding",
@@ -146,11 +305,13 @@ describe("ajustes en tres secciones", () => {
     );
   });
 
-  it("el Laboratorio no está en Ajustes: sigue en el menú principal", () => {
-    const hrefs = settingsSections({ agenda: true, atribucion: true, messenger: true })
+  it("el Laboratorio no está en Ajustes: sigue en el menú principal cuando la IA está activa", () => {
+    const hrefsAjustes = settingsSections({ agenda: true, atribucion: true, messenger: true })
       .flatMap((s) => s.links)
       .map((l) => l.href);
-    expect(hrefs).not.toContain("/lab");
-    expect(appNavGroups({ role: "owner" }).flatMap((g) => g.items).map((i) => i.href)).toContain("/lab");
+    expect(hrefsAjustes).not.toContain("/lab");
+    expect(hrefsAjustes).not.toContain("/agent");
+    expect(hrefsAjustes).not.toContain("/settings/ai");
+    expect(hrefs(appNavGroups({ agente: true, role: "owner" }))).toContain("/lab");
   });
 });

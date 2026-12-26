@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -20,6 +21,8 @@ const bodySchema = z.object({
 });
 
 export const POST = withAuth(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;
 

@@ -20,12 +20,21 @@ export class DireccionRequeridaError extends Error {
   }
 }
 
+/** 087 — La dirección guardada elegida no existe o no es de este cliente. */
+export class DireccionGuardadaInvalidaError extends Error {
+  readonly code = "invalid_address" as const;
+  constructor() {
+    super("La dirección elegida no existe para este cliente");
+    this.name = "DireccionGuardadaInvalidaError";
+  }
+}
+
 /** Traduce el error del servicio a su respuesta HTTP; null si no es uno de los tipados. */
 export function respuestaDeErrorDePedido(error: unknown): { status: number; code: string; message: string } | null {
   if (error instanceof PedidoEnPruebaError) {
     return { status: 409, code: error.code, message: error.message };
   }
-  if (error instanceof DireccionRequeridaError) {
+  if (error instanceof DireccionRequeridaError || error instanceof DireccionGuardadaInvalidaError) {
     return { status: 422, code: error.code, message: error.message };
   }
   return null;

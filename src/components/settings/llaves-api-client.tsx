@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { formatearFechaYHora } from "@/lib/fechas";
 import { OAuthApps } from "./oauth-apps";
 
 type Scope = "read" | "operate" | "send" | "configure";
@@ -38,9 +40,9 @@ const PERMISOS: { scope: Scope; titulo: string; detalle: string }[] = [
   },
 ];
 
-function fecha(iso: string | null) {
+function fecha(iso: string | null, zona: string) {
   if (!iso) return "nunca";
-  return new Date(iso).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
+  return formatearFechaYHora(iso, { zona });
 }
 
 /**
@@ -48,6 +50,7 @@ function fecha(iso: string | null) {
  * hablan a este CRM. El valor completo se ve UNA vez, al crearla.
  */
 export function ApiKeysClient({ origen }: { origen: string }) {
+  const zona = useZonaNegocio();
   const [lista, setLista] = useState<Llave[] | null>(null);
   const [max, setMax] = useState(10);
   const [creando, setCreando] = useState(false);
@@ -173,7 +176,7 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                     </p>
                     <p className="text-xs text-text-3">
                       {l.scopes.map((s) => PERMISOS.find((p) => p.scope === s)?.titulo ?? s).join(" · ")} —
-                      último uso: {fecha(l.lastUsedAt)} · {l.requestCount} peticiones
+                      último uso: {fecha(l.lastUsedAt, zona)} · {l.requestCount} peticiones
                     </p>
                   </div>
                   <Button variant="ghost" size="icon" aria-label={`Revocar ${l.name}`} onClick={() => void revocar(l)}>

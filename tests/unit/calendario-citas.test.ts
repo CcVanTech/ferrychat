@@ -103,18 +103,22 @@ describe("shiftRange — ‹ ›", () => {
 });
 
 describe("etiquetas — lo que dice la barra", () => {
+  // Hoy fijo en 2026: los días de 2026 van sin año; los de 2027, con año.
+  const opciones = { zona: "UTC", hoy: "2026-12-21" };
+
   it("semana en un mes, entre meses y entre años", () => {
-    expect(rangeLabel("semana", "2026-09-18")).toBe("14 – 20 de sep de 2026");
-    expect(rangeLabel("semana", "2026-09-30")).toBe("28 de sep – 4 de oct de 2026");
-    expect(rangeLabel("semana", "2026-12-30")).toBe("28 de dic de 2026 – 3 de ene de 2027");
+    expect(rangeLabel("semana", "2026-09-18", undefined, opciones)).toBe("14 sep – 20 sep");
+    expect(rangeLabel("semana", "2026-09-30", undefined, opciones)).toBe("28 sep – 4 oct");
+    expect(rangeLabel("semana", "2026-12-30", undefined, opciones)).toBe("28 dic – 3 ene, 2027");
   });
 
   it("día, mes y lista", () => {
-    expect(rangeLabel("dia", "2026-09-18")).toBe("Viernes, 18 de septiembre de 2026");
-    expect(rangeLabel("mes", "2026-09-18")).toBe("Septiembre de 2026");
-    expect(rangeLabel("lista", "2026-09-18", "2026-10-17")).toBe("18 de sep – 17 de oct de 2026");
-    expect(spanLabel({ from: "2026-09-18", to: "2026-09-18" })).toBe("18 de sep de 2026");
-    expect(longDayLabel("2026-09-16")).toBe("miércoles, 16 de septiembre");
+    expect(rangeLabel("dia", "2026-09-18", undefined, opciones)).toBe("Viernes, 18 sep");
+    expect(rangeLabel("mes", "2026-09-18", undefined, opciones)).toBe("Septiembre de 2026");
+    expect(rangeLabel("lista", "2026-09-18", "2026-10-17", opciones)).toBe("18 sep – 17 oct");
+    expect(spanLabel({ from: "2026-09-18", to: "2026-09-18" }, opciones)).toBe("18 sep");
+    expect(longDayLabel("2026-09-16", opciones)).toBe("miércoles, 16 sep");
+    expect(longDayLabel("2025-09-16", opciones)).toBe("martes, 16 sep, 2025");
   });
 });
 

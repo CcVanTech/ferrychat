@@ -1,0 +1,232 @@
+import { describe, expect, it } from "vitest";
+import { CATALOGO, PERMISOS } from "@/lib/permisos/catalogo";
+import { evaluar, permisosDe, puedeAsignarEnAlta, type Instancia, type Sujeto } from "@/lib/permisos/evaluar";
+import {
+  clonarPerfil,
+  EQUIPO_TRANSITORIO,
+  PERFILES_SISTEMA,
+  PERMISOS_PERFIL,
+  validarPerfilPersonalizado,
+  type ClavePerfil,
+} from "@/lib/permisos/perfiles";
+
+const instancia: Instancia = { organizacionId: "o1", modulos: { pedidos: true, agenda: true, api: true } };
+
+function sujeto(perfil: ClavePerfil | null, extra: Partial<Sujeto> = {}): Sujeto {
+  return {
+    usuarioId: "u1",
+    membresia: { organizacionId: "o1", rolBase: "member" },
+    perfil: perfil && { tipo: "sistema", clave: perfil },
+    excepciones: [],
+    ...extra,
+  };
+}
+
+const propietario = sujeto(null, { membresia: { organizacionId: "o1", rolBase: "owner" } });
+const motivo = (s: Sujeto, p: string, i = instancia, e = {}) => evaluar(s, p, i, e).motivo;
+
+describe("perfiles predefinidos (matriz §2)", () => {
+  it("el propietario tiene todo el catálogo, también sin perfil", () => {
+    expect(permisosDe(propietario, instancia)).toEqual(PERMISOS);
+  });
+
+  it("Vendedor opera ventas y no toca lo sensible", () => {
+    const v = sujeto("vendedor");
+    for (const p of ["conversaciones.responder", "pedidos.operar", "abonos.registrar", "envios.operar", "promociones.aplicar"]) {
+      expect(evaluar(v, p, instancia).permitido, p).toBe(true);
+    }
+    for (const p of ["inventario.precios", "inventario.costos", "inventario.existencias", "datos.exportar", "resultados.ver", "abonos.anular", "negocio.configurar", "integraciones.configurar"]) {
+      expect(motivo(v, p), p).toBe("sin_permiso");
+    }
+  });
+
+  it("Bodega solo tiene envíos y existencias", () => {
+    expect(permisosDe(sujeto("bodega"), instancia)).toEqual(["envios.operar", "inventario.ver", "inventario.existencias"]);
+  });
+
+  it("Admin no gestiona perfiles, ni marca ni canales, ni da altas sin delegación", () => {
+    const a = sujeto("admin");
+    expect(motivo(a, "equipo.perfiles")).toBe("protegido");
+    expect(motivo(a, "auditoria.ver")).toBe("protegido");
+    expect(motivo(a, "marca.configurar")).toBe("sin_permiso");
+    expect(motivo(a, "canales.configurar")).toBe("sin_permiso");
+    expect(motivo(a, "equipo.alta")).toBe("sin_permiso");
+  });
+
+  it("el perfil transitorio es Vendedor más existencias", () => {
+    expect([...EQUIPO_TRANSITORIO].sort()).toEqual([...PERMISOS_PERFIL.vendedor, "inventario.existencias"].sort());
+  });
+});
+
+describe("orden de evaluación y denegación por defecto", () => {
+  it.each([
+    ["sin identidad", sujeto("admin", { usuarioId: null }), "pedidos.ver", "sin_identidad"],
+    ["sin membresía", sujeto("admin", { membresia: null }), "pedidos.ver", "sin_membresia"],
+    ["otra organización", sujeto("admin", { membresia: { organizacionId: "o2", rolBase: "owner" } }), "pedidos.ver", "sin_membresia"],
+    ["permiso desconocido", propietario, "costos.ver", "permiso_desconocido"],
+    ["sin asignar", sujeto(null), "conversaciones.ver", "sin_asignar"],
+  ])("%s", (_n, s, permiso, esperado) => {
+    expect(motivo(s, permiso)).toBe(esperado);
+  });
+
+  it("perfil desconocido o ilegible deniega", () => {
+    expect(motivo(sujeto("gerente" as ClavePerfil), "pedidos.ver")).toBe("perfil_desconocido");
+    expect(motivo(sujeto(null, { perfil: { tipo: "otro" } as never }), "pedidos.ver")).toBe("perfil_desconocido");
+  });
+
+  it("el módulo apagado prevalece, también para el propietario", () => {
+    const sinPedidos = { ...instancia, modulos: { ...instancia.modulos, pedidos: false } };
+    expect(motivo(propietario, "pedidos.ver", sinPedidos)).toBe("modulo_apagado");
+    const sinAgenda = { ...instancia, modulos: { ...instancia.modulos, agenda: false } };
+    expect(motivo(propietario, "ventas.operar", sinAgenda, { modulo: "agenda" })).toBe("modulo_apagado");
+    expect(motivo(propietario, "ventas.operar", sinAgenda)).toBe("concedido");
+  });
+});
+
+describe("excepciones", () => {
+  const con = (perfil: ClavePerfil, permiso: string, efecto: string) =>
+    sujeto(perfil, { excepciones: [{ permiso, efecto }] });
+
+  it("denegar gana a permitir y al perfil", () => {
+    const s = sujeto("vendedor", {
+      excepciones: [
+        { permiso: "pedidos.ver", efecto: "permitir" },
+        { permiso: "pedidos.ver", efecto: "denegar" },
+      ],
+    });
+    expect(motivo(s, "pedidos.ver")).toBe("excepcion_denegada");
+  });
+
+  it("un efecto ilegible deniega", () => {
+    expect(motivo(con("vendedor", "pedidos.ver", "quizas"), "pedidos.ver")).toBe("excepcion_invalida");
+  });
+
+  it("Supervisor anula abonos solo con excepción; Vendedor y Bodega ni así", () => {
+    expect(motivo(sujeto("supervisor"), "abonos.anular")).toBe("sin_permiso");
+    expect(motivo(con("supervisor", "abonos.anular", "permitir"), "abonos.anular")).toBe("concedido");
+    expect(motivo(con("vendedor", "abonos.anular", "permitir"), "abonos.anular")).toBe("excepcion_invalida");
+    expect(motivo(con("bodega", "abonos.anular", "permitir"), "abonos.anular")).toBe("excepcion_invalida");
+  });
+
+  it("el alta se delega solo a un Admin", () => {
+    expect(motivo(con("admin", "equipo.alta", "permitir"), "equipo.alta")).toBe("concedido");
+    expect(motivo(con("supervisor", "equipo.alta", "permitir"), "equipo.alta")).toBe("excepcion_invalida");
+  });
+
+  it("nunca conceden un protegido ni activan a quien está sin asignar", () => {
+    expect(motivo(con("admin", "equipo.perfiles", "permitir"), "equipo.perfiles")).toBe("protegido");
+    const sinAsignar = sujeto(null, { excepciones: [{ permiso: "pedidos.ver", efecto: "permitir" }] });
+    expect(motivo(sinAsignar, "pedidos.ver")).toBe("sin_asignar");
+  });
+});
+
+describe("perfiles personalizados", () => {
+  const personalizado = (concesiones: { permiso: string; alcance: string }[], excepciones: Sujeto["excepciones"] = []) =>
+    sujeto(null, { perfil: { tipo: "personalizado", concesiones }, excepciones });
+
+  it("un alcance reservado nunca vale como «todos», ni con excepción", () => {
+    for (const alcance of ["asignados", "equipo", ""]) {
+      const s = personalizado([{ permiso: "pedidos.ver", alcance }], [{ permiso: "pedidos.ver", efecto: "permitir" }]);
+      expect(motivo(s, "pedidos.ver")).toBe("alcance_no_disponible");
+    }
+  });
+
+  it("protegidos y alta guardados a mano no conceden", () => {
+    const s = personalizado([
+      { permiso: "equipo.perfiles", alcance: "todos" },
+      { permiso: "equipo.alta", alcance: "todos" },
+    ]);
+    expect(permisosDe(s, instancia)).toEqual([]);
+  });
+
+  it("la validación rechaza desconocidos, protegidos, alta, alcances reservados y repetidos", () => {
+    const errores = validarPerfilPersonalizado([
+      { permiso: "nada", alcance: "todos" },
+      { permiso: "auditoria.ver", alcance: "todos" },
+      { permiso: "equipo.alta", alcance: "todos" },
+      { permiso: "pedidos.ver", alcance: "asignados" },
+      { permiso: "pedidos.ver", alcance: "todos" },
+    ]);
+    expect(errores.map((e) => e.motivo)).toEqual(["desconocido", "protegido", "solo_por_excepcion", "alcance_no_disponible", "repetido"]);
+  });
+
+  it("clonar cualquier predefinido da un perfil válido", () => {
+    for (const clave of PERFILES_SISTEMA) expect(validarPerfilPersonalizado(clonarPerfil(clave))).toEqual([]);
+  });
+});
+
+describe("regresiones de QA", () => {
+  it("un rol compuesto o desconocido no concede, ni con perfil", () => {
+    for (const rolBase of ["owner,admin", "admin,member", "gerente", ""]) {
+      const s = sujeto("admin", { membresia: { organizacionId: "o1", rolBase } });
+      expect(permisosDe(s, instancia), rolBase).toEqual([]);
+      expect(motivo(s, "conversaciones.ver")).toBe("rol_ilegible");
+    }
+  });
+
+  it("D-10 abierta: ningún clon ni personalizado anula abonos", () => {
+    const concesion = [{ permiso: "abonos.anular", alcance: "todos" }];
+    expect(validarPerfilPersonalizado(concesion).map((e) => e.motivo)).toEqual(["solo_predefinidos"]);
+    for (const clave of PERFILES_SISTEMA) {
+      expect(clonarPerfil(clave).map((c) => c.permiso)).not.toContain("abonos.anular");
+    }
+    for (const concesiones of [concesion, clonarPerfil("vendedor")]) {
+      const s = sujeto(null, {
+        perfil: { tipo: "personalizado", concesiones },
+        excepciones: [{ permiso: "abonos.anular", efecto: "permitir" }],
+      });
+      expect(motivo(s, "abonos.anular")).toBe("sin_permiso");
+    }
+  });
+});
+
+describe("credenciales: solo recortan", () => {
+  const llave = (s: Sujeto, alcances: string[]) => ({ ...s, credencial: { alcances } });
+  const pide = (alcanceCredencial: "read" | "operate" | "send" | "configure") => ({ alcanceCredencial });
+
+  it("no dan a la persona lo que no tiene", () => {
+    const s = llave(sujeto("vendedor"), ["read", "operate", "send", "configure"]);
+    expect(motivo(s, "agente.configurar", instancia, pide("configure"))).toBe("sin_permiso");
+  });
+
+  it("exigen el alcance de la superficie y que el permiso lo admita", () => {
+    expect(motivo(llave(propietario, ["read"]), "ventas.operar", instancia, pide("operate"))).toBe("credencial_insuficiente");
+    expect(motivo(llave(propietario, ["read"]), "ventas.operar", instancia, pide("read"))).toBe("concedido");
+    expect(motivo(llave(propietario, ["read"]), "contactos.editar", instancia, pide("read"))).toBe("credencial_insuficiente");
+    expect(motivo(llave(propietario, ["read"]), "ventas.operar")).toBe("credencial_insuficiente");
+  });
+
+  it("los protegidos y lo sin alcance declarado nunca se ejercen con llave", () => {
+    const s = llave(propietario, ["read", "operate", "send", "configure"]);
+    for (const p of PERMISOS.filter((x) => !("credencial" in CATALOGO[x]))) {
+      for (const a of ["read", "operate", "send", "configure"] as const) {
+        expect(evaluar(s, p, instancia, pide(a)).permitido, p).toBe(false);
+      }
+    }
+  });
+
+  it("sin la API encendida no vale ninguna", () => {
+    const sinApi = { ...instancia, modulos: { ...instancia.modulos, api: false } };
+    expect(motivo(llave(propietario, ["read"]), "contactos.ver", sinApi, pide("read"))).toBe("modulo_apagado");
+  });
+});
+
+describe("alta operativa", () => {
+  const delegado = sujeto("admin", { excepciones: [{ permiso: "equipo.alta", efecto: "permitir" }] });
+
+  it("el delegado solo asigna Vendedor o Bodega", () => {
+    expect(puedeAsignarEnAlta(delegado, "vendedor", instancia)).toBe(true);
+    expect(puedeAsignarEnAlta(delegado, "bodega", instancia)).toBe(true);
+    expect(puedeAsignarEnAlta(delegado, "supervisor", instancia)).toBe(false);
+    expect(puedeAsignarEnAlta(delegado, "admin", instancia)).toBe(false);
+  });
+
+  it("no supera sus propios permisos, y sin delegación no asigna nada", () => {
+    const recortado = sujeto("admin", {
+      excepciones: [...delegado.excepciones, { permiso: "pedidos.operar", efecto: "denegar" }],
+    });
+    expect(puedeAsignarEnAlta(recortado, "vendedor", instancia)).toBe(false);
+    expect(puedeAsignarEnAlta(sujeto("admin"), "vendedor", instancia)).toBe(false);
+    expect(puedeAsignarEnAlta(propietario, "admin", instancia)).toBe(true);
+  });
+});

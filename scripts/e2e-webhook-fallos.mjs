@@ -19,6 +19,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import postgres from "postgres";
 import { chromium } from "playwright";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const VT = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
@@ -130,8 +131,10 @@ async function main() {
   mkdirSync(".tmp", { recursive: true });
 
   console.log("== Preparación ==");
-  const email = "e2e-047@ferrychat.test";
-  const password = "password-e2e-047";
+  // La instancia aislada ya trae dueña sembrada y el registro está cerrado:
+  // se usa la cuenta del entorno (`E2E_EMAIL`/`E2E_PASSWORD`).
+  const email = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
+  const password = process.env.E2E_PASSWORD ?? "password-e2e-123";
   let su = await api("/api/auth/sign-up/email", { method: "POST", body: JSON.stringify({ email, password, name: "Dueña 047" }) });
   if (!su.res.ok) su = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email, password }) });
   ok("registro o login de la dueña", su.res.ok, JSON.stringify(su.json));
@@ -305,6 +308,10 @@ async function main() {
     body: JSON.stringify({ name: "Vendedor 047", email: mEmail, password: "password-miembro-047" }),
   });
   ok("alta del miembro", alta.res.status === 201, JSON.stringify(alta.json));
+  await asignarPerfilSiAplica(async (method, ruta, body) => {
+    const x = await api(ruta, { method, body: body && JSON.stringify(body) });
+    return { status: x.res.status, json: x.json };
+  }, mEmail);
   const miembro = cliente();
   await miembro("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email: mEmail, password: "password-miembro-047" }) });
   ok("GET de entregas: 403", (await miembro("/api/settings/webhook/eventos")).res.status === 403);

@@ -26,13 +26,17 @@ export const HANDOFF_LABELS: Record<string, string> = {
 };
 
 /** D1 — «Pasó a Interesado · por Ana», «Entró al embudo en Nuevo»… */
-export function textoEventoEtapa(e: {
-  fromStageName: string | null;
-  toStageName: string;
-  lossReason: LossReason | string | null;
-  source: StageChangeSource | string;
-  actorNombre: string | null;
-}): string {
+export function textoEventoEtapa(
+  e: {
+    fromStageName: string | null;
+    toStageName: string;
+    lossReason: LossReason | string | null;
+    source: StageChangeSource | string;
+    actorNombre: string | null;
+  },
+  /** 2.2 — Con el módulo de agente sin activar no se menciona «el agente». */
+  agenteIa = true
+): string {
   const base = e.fromStageName === null ? `Entró al embudo en ${e.toStageName}` : `Pasó a ${e.toStageName}`;
   const motivo =
     e.lossReason && e.lossReason in LOSS_REASON_LABEL
@@ -40,14 +44,19 @@ export function textoEventoEtapa(e: {
       : "";
   const quien = e.actorNombre
     ? ` · por ${e.actorNombre}`
-    : e.source === "bot"
+    : e.source === "bot" && agenteIa
       ? " · por el agente"
       : "";
   return `${base}${motivo}${quien}`;
 }
 
 /** D1 — «La IA se pausó: el cliente pidió un humano». */
-export function textoTraspaso(motivo: string | null): string {
+export function textoTraspaso(motivo: string | null, agenteIa = true): string {
+  if (!agenteIa) {
+    if (motivo === "cliente") return "El cliente pidió una persona";
+    if (motivo === "manual_reply") return "Respondió una persona del equipo";
+    return "La conversación pasó a una persona";
+  }
   const etiqueta = motivo ? HANDOFF_LABELS[motivo] : undefined;
   if (!etiqueta) return "La IA se pausó";
   return `La IA se pausó: ${etiqueta.charAt(0).toLowerCase()}${etiqueta.slice(1)}`;
@@ -57,7 +66,8 @@ export function textoTraspaso(motivo: string | null): string {
  * 076 — «La IA volvió a atender (24 h sin respuesta del equipo)» o
  * «… (terminó la pausa)». Lo que el dueño necesita leer es POR QUÉ volvió sola.
  */
-export function textoVuelta(motivo: string, horas: number | null): string {
+export function textoVuelta(motivo: string, horas: number | null, agenteIa = true): string {
+  if (!agenteIa) return "La conversación se reabrió";
   if (motivo === "sin_equipo" && horas) {
     return `La IA volvió a atender (${horas} h sin respuesta del equipo)`;
   }
@@ -88,15 +98,22 @@ export function textoEventoPedido(e: {
   actorNombre: string | null;
   estadoAnterior?: string | null;
   estado?: string;
-  cambio?: "direccion" | "nota" | "tipo" | "lineas" | string;
+  cambio?: "direccion" | "fecha" | "nota" | "tipo" | "lineas" | string;
 }): string {
   let base: string;
   if (e.estado === "borrador" && e.estadoAnterior === "confirmado") base = `Pedido ${e.folio} vuelto a borrador`;
   else if (e.estado === "borrador" && e.estadoAnterior === "cancelado") base = `Pedido ${e.folio} reabierto`;
   else if (e.estado) base = `Pedido ${e.folio} ${ESTADO_PEDIDO[e.estado] ?? e.estado}`;
+  else if (e.cambio === "abono_registrado") return `Abono registrado en el pedido ${e.folio}`;
+  else if (e.cambio === "abono_anulado") return `Abono anulado en el pedido ${e.folio}`;
+  else if (e.cambio === "devolucion_registrada") return `Devolución registrada en el pedido ${e.folio}`;
+  else if (e.cambio === "devolucion_anulada") return `Devolución anulada en el pedido ${e.folio}`;
   else if (e.cambio === "direccion") base = `Dirección del pedido ${e.folio} cambiada`;
+  else if (e.cambio === "fecha") base = `Fecha de entrega del pedido ${e.folio} cambiada`;
   else if (e.cambio === "nota") base = `Nota del pedido ${e.folio} actualizada`;
   else if (e.cambio === "tipo") base = `Tipo del pedido ${e.folio} cambiado`;
+  else if (e.cambio === "responsable_cobro") base = `Responsable de cobro del pedido ${e.folio} cambiado`;
+  else if (e.cambio === "modalidad") base = `Modalidad de cobro del pedido ${e.folio} cambiada`;
   else base = `Renglones del pedido ${e.folio} actualizados`;
   return e.actorNombre ? `${base} · por ${e.actorNombre}` : base;
 }

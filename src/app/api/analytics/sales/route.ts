@@ -2,6 +2,8 @@ import { apiError, withAuth } from "@/lib/api";
 import { getBranding } from "@/server/branding";
 import { PeriodError, periodFromRequest } from "@/server/analytics/period";
 import { salesBlock } from "@/server/analytics/sales";
+import { pedidosEnabled } from "@/server/orders/flag";
+import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +14,13 @@ export const GET = withAuth(async (session, req: Request) => {
       periodFromRequest(session.organizationId, new URL(req.url)),
       getBranding(session.organizationId),
     ]);
+    // #14 — El dinero de pedidos solo viaja con PEDIDOS y si quien mira puede
+    // ver pedidos: quien no, recibe `pedidos: null` y ni siquiera se consulta.
+    const conPedidos = pedidosEnabled() && permite(session, "pedidos.ver");
     return Response.json(
-      await salesBlock(session.organizationId, period, branding.currency)
+      await salesBlock(session.organizationId, period, branding.currency, {
+        pedidos: conPedidos,
+      })
     );
   } catch (err) {
     if (err instanceof PeriodError) {

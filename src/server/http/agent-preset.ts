@@ -1,7 +1,9 @@
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { ROLES, type ClaveRol } from "@/lib/agent-roles";
@@ -17,7 +19,9 @@ const bodySchema = z.object({
  * pantalla lo confirma antes). Las personas del Laboratorio salen del rol.
  */
 export const POST = conSesion(async (session, req: Request) => {
-  if (!canConfigure(session.role)) {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
+  if (!permite(session, "agente.configurar", canConfigure(session.role))) {
     return apiError(403, "forbidden", "Solo quien administra puede cargar un rol");
   }
   const body = await parseBody(req, bodySchema);

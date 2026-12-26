@@ -1,7 +1,8 @@
 name: CI
 
-# Los gates del proyecto, corridos por una máquina en cada PR, cada uno en su
-# job y todos a la vez.
+# Los gates del proyecto, corridos por una máquina en cada PR: primero una
+# validación de segundos (secretos, marca, workflows, qué cambió y si la imagen
+# ya se verificó) y, si pasa, lo que haga falta a la vez, cada uno en su máquina.
 #
 # Existe sobre todo por los PRs de fuera: quien manda uno no tiene la base de
 # datos ni el `.env` de nadie, así que hoy la única forma de saber si su cambio
@@ -27,7 +28,70 @@ permissions:
   contents: read
 
 jobs:
-  typecheck:
+  validacion:
+    name: Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Para leer la última corrida correcta de la rama (push) y la marca de
+      # Docker (caché de Actions).
+      actions: read
+    outputs:
+      lint: ${{ steps.clasificar.outputs.lint }}
+      build: ${{ steps.clasificar.outputs.build }}
+      docker_construir: ${{ steps.decidir.outputs.construir }}
+      fingerprint: ${{ steps.clasificar.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # PR: el merge tiene dos padres, base y rama (HEAD^1 es la base).
+          # Push: hace falta la historia, la base del push puede estar lejos.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      # Sin instalar nada: solo git y el Node que ya trae la máquina.
+      - name: Secrets
+        run: ./scripts/revisar-secretos.sh
+      # La deriva de marca es un fallo más.
+      - name: Brand
+        if: ${{ !cancelled() }}
+        run: node scripts/rebrand.mjs --check
+      # Decide qué gates corren. Ante duda corre todo (ver el script).
+      - name: Which gates?
+        id: clasificar
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAMA: ${{ github.head_ref || github.ref_name }}
+          ANTES_PUSH: ${{ github.event.before }}
+        run: ./scripts/clasificar-cambios.sh >> "$GITHUB_OUTPUT"
+      # actionlint fijado por versión y SHA-256 (scripts/validar-workflows.sh).
+      - name: Workflows (actionlint)
+        if: ${{ !cancelled() && steps.clasificar.outputs.workflows == 'true' }}
+        run: ./scripts/validar-workflows.sh
+      # Solo lectura de la marca: `lookup-only` no descarga nada, y la clave es
+      # exacta (sin restore-keys). Sin huella o sin salto posible, no se mira.
+      - name: Docker build marker (lookup)
+        id: marca
+        if: ${{ !cancelled() && steps.clasificar.outputs.docker == 'true' && steps.clasificar.outputs.saltable == 'true' && steps.clasificar.outputs.fingerprint != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: .docker-ok
+          key: docker-ok-${{ runner.os }}-${{ runner.arch }}-${{ steps.clasificar.outputs.fingerprint }}
+          lookup-only: true
+      - name: Docker build or reuse?
+        id: decidir
+        if: ${{ !cancelled() && steps.clasificar.outputs.docker == 'true' }}
+        env:
+          DOCKER: ${{ steps.clasificar.outputs.docker }}
+          SALTABLE: ${{ steps.clasificar.outputs.saltable }}
+          HIT: ${{ steps.marca.outputs.cache-hit }}
+          FINGERPRINT: ${{ steps.clasificar.outputs.fingerprint }}
+        run: ./scripts/decidir-docker.sh >> "$GITHUB_OUTPUT"
+
+  lint:
+    name: Types & Lint
+    needs: validacion
+    if: needs.validacion.outputs.lint == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,26 +103,22 @@ jobs:
           key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm typecheck
-
-  # La caché de ESLint va por contenido: cada checkout cambia las fechas.
-  lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/preparar
+      # La caché de ESLint va por contenido: cada checkout cambia las fechas.
       - uses: actions/cache@v6
         with:
           path: node_modules/.cache/eslint
           key: eslint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: eslint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm lint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/
-      # La deriva de marca es un fallo más.
-      - run: pnpm rebrand:check
         if: ${{ !cancelled() }}
 
-  # Las pruebas corren con los módulos opcionales apagados y encendidos.
-  test-modulos-off:
+  # Una sola corrida: cada prueba que depende de un módulo fija ella misma su
+  # bandera (`vi.stubEnv`). Corre siempre: también con solo documentación
+  # (algunas pruebas leen CHANGELOG, README o docs/) y con solo workflows (las
+  # pruebas de CI viven aquí).
+  pruebas:
+    name: Tests
+    needs: validacion
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -66,21 +126,11 @@ jobs:
       - uses: ./.github/actions/preparar
       - run: pnpm test
 
-  test-modulos-on:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      CHANNELS: whatsapp,instagram,messenger,tiktok
-      AGENDA: "on"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/preparar
-      - run: pnpm test
-
-  # Con los módulos encendidos y sin lint, que corre aparte. La configuración por
-  # defecto la construye `docker build`: en un PR solo si toca dependencias o
-  # configuración, y siempre al llegar a `main`.
+  # Con los módulos encendidos y sin lint, que corre aparte.
   build:
+    name: Build
+    needs: validacion
+    if: needs.validacion.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -95,3 +145,38 @@ jobs:
           key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm build --no-lint
+
+  # Solo corre si hay que construir: en hit de la marca (y corrida saltable) no
+  # se lanza. La marca se guarda al final, y solo si el build terminó bien.
+  docker:
+    name: Docker
+    needs: validacion
+    if: needs.validacion.outputs.docker_construir == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          build-args: |
+            SOURCE_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=${{ runner.arch }}
+          # Solo `main` guarda la caché: exportarla cuesta más de 30 s.
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,scope={0},mode=max', runner.arch) || '' }}
+      - name: Write build marker
+        if: ${{ success() && needs.validacion.outputs.fingerprint != '' }}
+        run: echo "${{ needs.validacion.outputs.fingerprint }}" > .docker-ok
+      # Se guarda solo si los pasos anteriores salieron bien. Si la clave ya
+      # existe (corrida forzada), la caché lo avisa y no falla el job.
+      - name: Save build marker
+        if: ${{ success() && needs.validacion.outputs.fingerprint != '' }}
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: .docker-ok
+          key: docker-ok-${{ runner.os }}-${{ runner.arch }}-${{ needs.validacion.outputs.fingerprint }}

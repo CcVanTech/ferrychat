@@ -1,4 +1,5 @@
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { asc } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
@@ -8,6 +9,8 @@ import { scoped } from "@/lib/db/tenant";
 
 
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const db = getDb();
   const entries = await db
     .select()
@@ -31,6 +34,8 @@ const createSchema = z
   ]);
 
 export const POST = conSesion(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
 

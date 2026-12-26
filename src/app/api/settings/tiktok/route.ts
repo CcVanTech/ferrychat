@@ -51,7 +51,7 @@ const putSchema = z.object({
  */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!isChannelEnabled("tiktok")) return channelDisabledResponse();
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede conectar TikTok");
   }
   const body = await parseBody(req, putSchema);

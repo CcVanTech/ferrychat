@@ -8,6 +8,10 @@ const { version } = JSON.parse(
 ) as { version: string };
 
 const nextConfig: NextConfig = {
+  // `--aislado` corre varios `next dev` en la misma carpeta: cada trabajador
+  // recibe su propio distDir para no compartir `.next`. Sin la variable, el
+  // valor por defecto de Next sigue intacto.
+  ...(process.env.FERRYCHAT_NEXT_DIST_DIR ? { distDir: process.env.FERRYCHAT_NEXT_DIST_DIR } : {}),
   // standalone es para la imagen Docker (Linux). En Windows el trazado crea
   // symlinks que requieren permisos elevados, así que ahí se omite.
   output: process.platform === "win32" ? undefined : "standalone",

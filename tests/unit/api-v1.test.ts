@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Efectivos } from "@/server/permisos/efectivos";
 
 /**
  * 069 — API pública v1: la puerta por llave.
@@ -17,6 +18,11 @@ const st = vi.hoisted(() => ({
   role: "owner" as string | null,
   limite: true,
   usos: 0,
+  efectivos: null as Efectivos | null,
+}));
+vi.mock("@/server/permisos/politica", async (orig) => ({
+  ...await orig<typeof import("@/server/permisos/politica")>(),
+  cargarPolitica: async () => st.efectivos,
 }));
 
 vi.mock("@/server/bot/auth", () => ({ resolveInstanceOrg: async () => st.instancia }));
@@ -100,7 +106,18 @@ describe("withApiKey", () => {
     st.llave = llave(["read"]);
     st.limite = true;
     st.usos = 0;
+    st.efectivos = null;
     handler.mockClear();
+  });
+
+  it("lee permisos vigentes en cada petición sin degradar ni elevar el rol", async () => {
+    st.efectivos = { rolBase: "member", perfil: "personalizado", permitidos: ["contactos.ver"] } as Efectivos;
+    expect((await withApiKey("read", handler)(pedir())).status).toBe(200);
+    st.efectivos = { ...st.efectivos, permitidos: ["conversaciones.ver"] };
+    const rechazo = await withApiKey("read", handler)(pedir());
+    expect(rechazo.status).toBe(403);
+    expect((await rechazo.json()).error.code).toBe("insufficient_scope");
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
   it("con la bandera apagada responde 404 sin mirar la llave (no delata la ruta)", async () => {
@@ -253,5 +270,22 @@ describe("/api/v1/openapi.json", () => {
     process.env.API_V1 = "off";
     const { GET } = await import("@/app/api/v1/openapi.json/route");
     expect((await GET()).status).toBe(404);
+  });
+});
+
+describe("087 — PATCH /api/v1/contacts/{id} acepta `origin`", () => {
+  it("el contrato lo documenta (enum cerrado + null) y coincide con el código", async () => {
+    const { ORIGENES_CONTACTO } = await import("@/lib/origen-contacto");
+    const doc = JSON.parse(readFileSync(join(process.cwd(), "src/server/api-v1/openapi.json"), "utf8"));
+    const origin = doc.paths["/contacts/{id}"].patch.requestBody.content["application/json"].schema.properties.origin;
+    expect(origin.type).toEqual(["string", "null"]);
+    expect(origin.enum).toEqual([...ORIGENES_CONTACTO, null]);
+  });
+  it("la ruta v1 usa el mismo handler y su esquema acepta la lista cerrada, null y rechaza lo demás", async () => {
+    const fuente = readFileSync(join(process.cwd(), "src/app/api/v1/contacts/[id]/route.ts"), "utf8");
+    expect(fuente).toContain("withApiKey(\"operate\", h.PATCH)");
+    const { patchSchema } = await import("@/server/http/contact");
+    for (const o of ["instagram", "facebook", "tiktok", "whatsapp", "otro", null]) expect(patchSchema.safeParse({ origin: o }).success).toBe(true);
+    for (const o of ["myspace", "", 3]) expect(patchSchema.safeParse({ origin: o }).success).toBe(false);
   });
 });

@@ -19,7 +19,7 @@ const patchSchema = z.object({
 
 export const PATCH = withAuth(async (session, request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede editar categorías");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede editar categorías");
   const parsed = await parseBody(request, patchSchema);
   if (!parsed.ok) return parsed.response;
   const { categoryId } = await context.params;
@@ -38,7 +38,7 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
 /** `?moveTo=<id|none>`: obligatorio si la categoría tiene artículos. */
 export const DELETE = withAuth(async (session, request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede eliminar categorías");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede eliminar categorías");
   const { categoryId } = await context.params;
   const moveTo = new URL(request.url).searchParams.get("moveTo")?.trim() || undefined;
   const resultado = await eliminarCategoria({ organizationId: session.organizationId, categoryId, moveTo });

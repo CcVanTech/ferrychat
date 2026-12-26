@@ -7,6 +7,8 @@ import { ordenarConFijados } from "@/lib/pedidos-fijados";
 import { FilaPedidoCompacta } from "./fila-pedido-compacta";
 import { usePedidosFijados } from "./use-pedidos-fijados";
 import type { PedidoPanelDto } from "./panel-pedidos-partes";
+import { AlertaSaldos } from "@/components/orders/alerta-saldos";
+import type { SaldosVista } from "@/components/orders/use-saldos-contacto";
 
 /**
  * Bloque «Pedidos actuales (N)» de la pestaña Detalles: una fila por pedido en
@@ -14,12 +16,14 @@ import type { PedidoPanelDto } from "./panel-pedidos-partes";
  * fila abre ese pedido en la pestaña Pedidos; «Ver todos» abre la lista.
  */
 export function PedidosActuales({
-  pedidos, cargado, onAbrir, onVerTodos,
+  pedidos, cargado, onAbrir, onVerTodos, saldos, onCobro,
 }: {
   pedidos: PedidoPanelDto[];
   cargado: boolean;
   onAbrir: (id: string) => void;
   onVerTodos: () => void;
+  saldos?: SaldosVista;
+  onCobro?: (id: string) => void;
 }) {
   const { fijados, alternar } = usePedidosFijados();
   const ahora = new Date();
@@ -41,6 +45,7 @@ export function PedidosActuales({
           Ver todos <ChevronRight className="h-3.5 w-3.5" aria-hidden />
         </button>
       </div>
+      {onCobro && saldos && <AlertaSaldos saldos={saldos} onCobro={onCobro} />}
       {!cargado ? (
         <p role="status" className="text-xs text-text-2">Cargando pedidos…</p>
       ) : actuales.length === 0 ? (

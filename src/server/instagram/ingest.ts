@@ -1,5 +1,6 @@
 import { IG_PREFIX } from "@/server/inbox/identity";
 import { ingerirPartes } from "@/server/inbox/partes";
+import { procesarTodos } from "@/server/webhooks/procesar-todos";
 import { splitInbound, type RemoteAttachment } from "@/server/inbox/remote-media";
 import {
   getInstagramCredentialsByAccountRef,
@@ -129,9 +130,9 @@ export async function processMetaInstagramPayload(
   const body = payload as MetaIgPayload;
   if (body.object !== "instagram") return;
 
-  for (const entry of body.entry ?? []) {
+  await procesarTodos(body.entry ?? [], async (entry) => {
     const igUserId = entry.id;
-    if (!igUserId) continue;
+    if (!igUserId) return;
 
     const creds = await getInstagramCredentialsByIgUserId(igUserId);
     if (!creds) {
@@ -139,7 +140,7 @@ export async function processMetaInstagramPayload(
         `[ig] evento para IG_ID desconocido (${igUserId}): ` +
           "guarda la conexion en Configuracion -> Instagram para recibir mensajes"
       );
-      continue;
+      return;
     }
     if (creds.source !== "meta") {
       // Idem: sin app propia de Meta, un payload con su forma no puede venir
@@ -148,17 +149,17 @@ export async function processMetaInstagramPayload(
       console.warn(
         `[ig] payload de Meta en una instancia configurada como '${creds.source}': descartado`
       );
-      continue;
+      return;
     }
 
-    for (const m of entry.messaging ?? []) {
+    await procesarTodos(entry.messaging ?? [], async (m) => {
       // Los echos son mensajes que el dueno mando desde la app de Instagram.
       // Fuera del alcance del 014: se ignoran sin ruido.
-      if (m.message?.is_echo) continue;
+      if (m.message?.is_echo) return;
 
       const igsid = m.sender?.id;
       const mid = m.message?.mid;
-      if (!igsid || !mid) continue;
+      if (!igsid || !mid) return;
 
       // 074: ya no solo texto. Un mensaje por texto y uno por adjunto, y lo
       // que Meta no entrega (`is_unsupported`) se guarda con su aviso.
@@ -172,7 +173,7 @@ export async function processMetaInstagramPayload(
         "meta",
         m.message?.is_unsupported === true
       );
-      if (partes.length === 0) continue;
+      if (partes.length === 0) return;
 
       await ingerirPartes(
         {
@@ -194,6 +195,6 @@ export async function processMetaInstagramPayload(
         `ig_${mid}`,
         partes
       );
-    }
-  }
+    });
+  });
 }

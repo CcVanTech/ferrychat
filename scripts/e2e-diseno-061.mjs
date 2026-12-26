@@ -138,7 +138,7 @@ try {
     ok("AC1 · el marco lleva su degradado", m.marco.includes("gradient"), m.marco.slice(0, 60));
     ok("AC1 · al menos cinco tarjetas con radio de 24 px (riel, buscador, lista, cabecera, hilo, panel)", m.tarjetas.filter((t) => t.r >= 20).length >= 5, JSON.stringify(m.tarjetas));
     ok("AC2 · el riel mide 76 px", m.riel === 76, String(m.riel));
-    ok("AC2 · trae las entradas del menú", ["Bandeja", "Pipeline", "Contactos", "Agente", "Laboratorio", "Resultados", "Ajustes"].every((e) => m.enlaces.includes(e)), JSON.stringify(m.enlaces));
+    ok("AC2 · trae las entradas del menú", ["Bandeja", "Contactos", "Pipeline", "Resultados", "Ajustes"].every((e) => m.enlaces.includes(e)), JSON.stringify(m.enlaces));
     ok("AC2 · la activa va rellena y su icono se lee", contraste(m.activa, m.rielFondo) >= 3 && contraste(m.activaIcono, m.activa) >= 4.5, `${m.activa} / ${m.activaIcono}`);
     ok("AC3 · el cliente en burbuja de alto contraste con su texto", contraste(m.inTexto, m.inFondo) >= 7, `${m.inTexto} sobre ${m.inFondo}`);
     ok("AC3 · la hora dentro de la burbuja del cliente se lee (AA)", contraste(m.inHora, m.inFondo) >= 4.5, `${m.inHora} sobre ${m.inFondo}`);

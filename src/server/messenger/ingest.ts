@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { FB_PREFIX } from "@/server/inbox/identity";
 import { ingerirPartes } from "@/server/inbox/partes";
+import { procesarTodos } from "@/server/webhooks/procesar-todos";
 import {
   splitInbound,
   type OrigenRemoto,
@@ -225,7 +226,7 @@ async function ingestAll(
   events: MessengerInbound[],
   source: "zernio" | "meta"
 ): Promise<void> {
-  for (const evt of events) {
+  await procesarTodos(events, async (evt) => {
     const creds =
       source === "meta"
         ? await getMessengerCredentialsByPageId(evt.routeKey)
@@ -236,7 +237,7 @@ async function ingestAll(
         `[messenger] evento para una cuenta desconocida (${evt.routeKey}): ` +
           "guarda la conexión en Configuración → Messenger para recibir mensajes"
       );
-      continue;
+      return;
     }
     if (creds.source !== source) {
       // Defensa en profundidad: si esta instancia no habla con esa fuente, un
@@ -246,7 +247,7 @@ async function ingestAll(
         `[messenger] payload de ${source} en una instancia configurada como ` +
           `'${creds.source}': descartado`
       );
-      continue;
+      return;
     }
 
     const identity = `${FB_PREFIX}${evt.psid}`;
@@ -264,7 +265,7 @@ async function ingestAll(
     // primero). Solo el último despierta al cerebro.
     const origen: OrigenRemoto = source;
     const partes = splitInbound(evt.text, evt.attachments, origen);
-    if (partes.length === 0) continue;
+    if (partes.length === 0) return;
 
     await ingerirPartes(
       {
@@ -284,5 +285,5 @@ async function ingestAll(
       `fb_${evt.messageId}`,
       partes
     );
-  }
+  });
 }

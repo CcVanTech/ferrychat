@@ -114,7 +114,14 @@ export type MessageDto = {
   editedAt?: string | null;
   /** 074 — Lo que decía antes de la primera edición. */
   originalText?: string | null;
+  /** Hora visible: la de WhatsApp si la trae; si no, la del servidor. */
   createdAt: string;
+  /**
+   * 113 — Aditivo: `created_at` del servidor (la clave de orden de la
+   * paginación). Puede no coincidir con `createdAt` si el mensaje llegó tarde
+   * con una hora antigua; no se muestra.
+   */
+  serverCreatedAt?: string;
 };
 
 /**
@@ -173,6 +180,14 @@ export type ContactDto = {
   ficha?: FichaDto;
   /** 027 — El agente no le responde a esta persona: la atiende el dueño. */
   aiPaused?: boolean;
+  /** 087 — De dónde llegó el cliente (red); null = sin dato. */
+  origin?: string | null;
+  /** 091 — Ciudad de la dirección principal del contacto; null/ausente = sin dato. */
+  ciudad?: string | null;
+  /** 091 — Pedidos que no son borrador ni cancelado (solo en el directorio). */
+  pedidos?: number;
+  /** 091 — Saldo pendiente total del contacto (centavos; solo en el directorio/ficha). */
+  saldoMinor?: number;
 };
 
 /* ============================================================

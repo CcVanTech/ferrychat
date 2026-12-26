@@ -57,4 +57,11 @@ export function getDb() {
   return cachedDb;
 }
 
+type Db = ReturnType<typeof getDb>;
+/**
+ * La conexión o una transacción abierta. Lo reciben las funciones que también
+ * deben poder correr dentro de la transacción de quien las llama.
+ */
+export type Ejecutor = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 export { schema };

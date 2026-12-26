@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { canConfigure } from "@/lib/auth/roles";
 import { getSessionOrNull } from "@/lib/auth/session";
@@ -5,6 +6,10 @@ import { apiV1Enabled } from "@/server/api-v1/flag";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { atribucionEnabled } from "@/server/attribution/flag";
 import { isChannelEnabled } from "@/server/channels/enabled";
+import { pedidosEnabled } from "@/server/orders/flag";
+import { politicaModuloAgente } from "@/server/agent/estado";
+import { esResponsableDelNegocio } from "@/server/agent/modulo";
+import { permite, tienePerfil } from "@/server/permisos/politica";
 
 // La bandera se lee en cada petición: si esto se resolviera al construir, la
 // imagen quedaría con la agenda apagada para siempre y encenderla en la
@@ -15,7 +20,17 @@ export default async function SettingsLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   // 069 — Ajustes → API solo existe con la bandera y para quien configura.
-  const api = apiV1Enabled() && canConfigure((await getSessionOrNull())?.role);
+  // El rol baja también a la navegación: quien configura conserva el enlace
+  // a Agente aunque el grupo «Inteligencia artificial» esté oculto.
+  const sesion = await getSessionOrNull();
+  if (!sesion) redirect("/login");
+  if (!tienePerfil(sesion)) redirect("/sin-acceso");
+  const configura = permite(sesion, "negocio.configurar", canConfigure(sesion.role));
+  const api = apiV1Enabled() && permite(sesion, "integraciones.configurar", canConfigure(sesion.role));
+  const modulo = await politicaModuloAgente(sesion.organizationId);
+  const agenteActivado = modulo.estado === "activado";
+  const activarAgente =
+    modulo.estado === "habilitado_sin_activar" && esResponsableDelNegocio(sesion.role);
   return (
     <div className="flex h-full flex-col">
       <header className="border-b px-4 py-3 sm:px-6 sm:py-4">
@@ -30,6 +45,12 @@ export default async function SettingsLayout({
           messenger={isChannelEnabled("messenger")}
           tiktok={isChannelEnabled("tiktok")}
           api={api}
+          pagos={pedidosEnabled() && configura}
+          envios={pedidosEnabled() && configura}
+          role={sesion.role}
+          permisos={sesion.efectivos?.permitidos}
+          agente={agenteActivado}
+          activarAgente={activarAgente}
         />
         <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
       </div>

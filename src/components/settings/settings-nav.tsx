@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { settingsSections } from "@/lib/nav";
+import type { Permiso } from "@/lib/permisos/catalogo";
 
 /**
  * #87 — Ajustes en tres secciones (Canales, Agente, Negocio). Qué enlaces
@@ -22,6 +23,12 @@ export function SettingsNav({
   messenger = false,
   tiktok = false,
   api = false,
+  pagos = false,
+  envios = false,
+  role = null,
+  agente = false,
+  activarAgente = false,
+  permisos,
 }: {
   agenda?: boolean;
   atribucion?: boolean;
@@ -29,9 +36,17 @@ export function SettingsNav({
   messenger?: boolean;
   tiktok?: boolean;
   api?: boolean;
+  pagos?: boolean;
+  envios?: boolean;
+  role?: string | null;
+  /** 2.2 — Módulo de agente de IA activado para esta organización. */
+  agente?: boolean;
+  /** 2.2 — Habilitado sin activar y quien mira es el responsable. */
+  activarAgente?: boolean;
+  permisos?: readonly Permiso[];
 }) {
   const pathname = usePathname();
-  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, api });
+  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, api, pagos, envios, role, agente, activarAgente, permisos });
   return (
     <nav
       aria-label="Ajustes"

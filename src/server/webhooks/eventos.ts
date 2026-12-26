@@ -66,6 +66,12 @@ export async function guardarEvento(params: {
   const db = getDb();
   const huella = huellaDe(params.rawBody);
   const id = newId("webhookEvent");
+  // Una sola fuente de reloj para la comparación de `not_before`: la app lo
+  // fija con su `new Date()`, que es lo que `tomarEvento` compara luego. Si lo
+  // pusiera el `now()` de Postgres, un reloj de la base adelantado (aunque sea
+  // milisegundos, o en otra máquina) haría que el reclamo inmediato no case y
+  // el mensaje esperara al barrido de 10 s.
+  const notBefore = new Date();
   const [nueva] = await db
     .insert(schema.webhookEvent)
     .values({
@@ -74,6 +80,7 @@ export async function guardarEvento(params: {
       fuente: params.fuente,
       payload: params.payload as object,
       huella,
+      notBefore,
     })
     .onConflictDoNothing({ target: schema.webhookEvent.huella })
     .returning({ id: schema.webhookEvent.id });

@@ -74,10 +74,15 @@ export function MenuFlotante({
     };
   }, [ancla, id]);
 
-  // Foco a la primera opción al abrir.
+  // Foco a la primera opción una sola vez, cuando el panel ya es visible: con
+  // `visibility: hidden` el navegador ignora el foco y Escape no llegaría aquí.
+  // No se repite si cambia la posición (p. ej. al desplegar «Columnas»).
+  const enfocado = useRef(false);
   useEffect(() => {
+    if (!pos || enfocado.current) return;
+    enfocado.current = true;
     panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
-  }, []);
+  }, [pos]);
 
   function alTeclear(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key === "Escape") {

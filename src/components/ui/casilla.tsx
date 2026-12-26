@@ -45,3 +45,43 @@ export function CasillaSeleccion({ checked, indeterminada = false, onChange, eti
     </span>
   );
 }
+
+/**
+ * Selección en TARJETAS: un área de al menos 44×44 px en pantalla (`--area-seleccion`, globals.css) con la casilla de 22 px
+ * al centro. Las filas y tablas no la usan.
+ */
+export const CLASE_AREA_SELECCION = "relative grid h-[var(--area-seleccion)] w-[var(--area-seleccion)] shrink-0 cursor-pointer place-items-center";
+
+/** La esquina superior derecha de una tarjeta: la comparten la casilla y el menú «⋮». */
+export const CLASE_ESQUINA = "absolute right-0.5 top-0.5";
+
+/**
+ * Casilla de esquina en reposo (sin selección): sigue en el DOM con su nombre y en el orden de Tab, pero no se ve ni
+ * captura el puntero; con foco de teclado aparece.
+ */
+const CLASE_LABEL_EN_REPOSO = "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100";
+
+/** El área de selección de tarjeta con un checkbox real; quien la usa solo la coloca. */
+export function SeleccionDeTarjeta({ checked, onChange, etiqueta, className }: {
+  checked: boolean; onChange: () => void; etiqueta: string; className?: string;
+}) {
+  return (
+    <label className={cn(CLASE_AREA_SELECCION, className)}>
+      <CasillaSeleccion enTarjeta checked={checked} etiqueta={etiqueta} onChange={onChange} />
+    </label>
+  );
+}
+
+/**
+ * Casilla en la esquina superior derecha de una tarjeta. `visible` = hay selección en la lista (o la tarjeta está
+ * marcada). Lleva `peer` para que el «⋮» que comparte la esquina se aparte cuando la casilla recibe el foco.
+ */
+export function SeleccionEnEsquina({ checked, onChange, etiqueta, visible, className }: {
+  checked: boolean; onChange: () => void; etiqueta: string; visible: boolean; className?: string;
+}) {
+  return (
+    <label className={cn(CLASE_AREA_SELECCION, CLASE_ESQUINA, "peer z-[2]", !visible && CLASE_LABEL_EN_REPOSO, className)}>
+      <CasillaSeleccion enTarjeta checked={checked} etiqueta={etiqueta} onChange={onChange} />
+    </label>
+  );
+}

@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { MessageCircle, Search } from "lucide-react";
 import { ATAJOS, esAyuda, esBarraDeComandos, esCampoDeTexto } from "@/lib/atajos";
 import { urlDeConversacion } from "@/lib/avisos-sistema";
-import { appNavGroups, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { appNavGroups, type NavItem } from "@/lib/nav";
+import type { Permiso } from "@/lib/permisos/catalogo";
 import { matchesQuery } from "@/lib/search";
-import { listaVigente } from "@/lib/lista-compartida";
 import { cn } from "@/lib/utils";
 import { abrirConversacionDeAviso } from "./avisos-de-mensajes";
 
@@ -28,7 +28,21 @@ type Resultado =
 
 const MAX_CONVERSACIONES = 8;
 
-export function AtajosGlobales({ agenda, pedidos = false, role }: { agenda: boolean; pedidos?: boolean; role: string }) {
+export function AtajosGlobales({
+  agenda,
+  pedidos = false,
+  campanas = false,
+  agente = false,
+  role,
+  permisos,
+}: {
+  agenda: boolean;
+  pedidos?: boolean;
+  campanas?: boolean;
+  agente?: boolean;
+  role: string;
+  permisos?: readonly Permiso[];
+}) {
   const [abierto, setAbierto] = useState<"barra" | "ayuda" | null>(null);
 
   useEffect(() => {
@@ -48,7 +62,17 @@ export function AtajosGlobales({ agenda, pedidos = false, role }: { agenda: bool
   }, []);
 
   if (abierto === "barra") {
-    return <BarraDeComandos agenda={agenda} pedidos={pedidos} role={role} onClose={() => setAbierto(null)} />;
+    return (
+      <BarraDeComandos
+        agenda={agenda}
+        pedidos={pedidos}
+        campanas={campanas}
+        agente={agente}
+        role={role}
+        permisos={permisos}
+        onClose={() => setAbierto(null)}
+      />
+    );
   }
   if (abierto === "ayuda") return <AyudaAtajos onClose={() => setAbierto(null)} />;
   return null;
@@ -70,44 +94,66 @@ function Velo({ onClose, children }: { onClose: () => void; children: React.Reac
 function BarraDeComandos({
   agenda,
   pedidos,
+  campanas,
+  agente,
   role,
+  permisos,
   onClose,
 }: {
   agenda: boolean;
   pedidos: boolean;
+  campanas: boolean;
+  agente: boolean;
   role: string;
+  permisos?: readonly Permiso[];
   onClose: () => void;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [activo, setActivo] = useState(0);
   const [conversaciones, setConversaciones] = useState<Conversacion[]>([]);
+  const [cargando, setCargando] = useState(false);
   const listaRef = useRef<HTMLUListElement>(null);
+  const turnoRef = useRef(0);
+  const veBandeja = permisos?.includes("conversaciones.ver") ?? true;
 
   useEffect(() => {
-    // 064 — Con la Bandeja abierta, su lista ya está al día: no se pide otra.
-    const vigente = listaVigente();
-    if (vigente) {
-      setConversaciones(vigente);
-      return;
-    }
+    if (!veBandeja) return;
+    // 113 — Siempre la página del servidor: `limit` + `q`, con
+    // espera al teclear y descarte de respuestas viejas. Sin texto, los más
+    // recientes. Nunca se baja la lista completa solo para buscar.
+    const texto = q.trim();
+    const turno = ++turnoRef.current;
+    const control = new AbortController();
     let vivo = true;
-    void fetch("/api/conversations")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { conversations?: Conversacion[] } | null) => {
-        if (vivo && d?.conversations) setConversaciones(d.conversations);
-      })
-      .catch(() => {});
+    const buscar = async () => {
+      setCargando(true);
+      const params = new URLSearchParams({ limit: String(MAX_CONVERSACIONES) });
+      if (texto) params.set("q", texto);
+      const r = await fetch(`/api/conversations?${params.toString()}`, {
+        signal: control.signal,
+      }).catch(() => null);
+      if (!vivo || turno !== turnoRef.current) return;
+      const d = r?.ok ? ((await r.json().catch(() => null)) as { conversations?: Conversacion[] } | null) : null;
+      if (!vivo || turno !== turnoRef.current) return;
+      if (d?.conversations) setConversaciones(d.conversations);
+      setCargando(false);
+    };
+    const espera = texto ? setTimeout(() => void buscar(), 250) : null;
+    if (!texto) void buscar();
     return () => {
       vivo = false;
+      if (espera) clearTimeout(espera);
+      control.abort();
     };
-  }, []);
+  }, [q, veBandeja]);
 
   const resultados: Resultado[] = (() => {
-    const pantallas = [...appNavGroups({ agenda, pedidos, role }).flatMap((g) => g.items), SETTINGS_ITEM]
+    const pantallas = appNavGroups({ agenda, pedidos, campanas, agente, role, permisos })
+      .flatMap((g) => g.items)
       .filter((item) => matchesQuery(q, { text: [item.label] }))
       .map((item) => ({ clase: "pantalla" as const, item }));
-    const convs = conversaciones
+    const convs = (veBandeja ? conversaciones : [])
       .filter((c) => matchesQuery(q, { text: [c.contact.name], phone: c.contact.phone }))
       .slice(0, MAX_CONVERSACIONES)
       .map((conv) => ({ clase: "conversacion" as const, conv }));
@@ -170,7 +216,9 @@ function BarraDeComandos({
         </div>
         <ul id="barra-resultados" ref={listaRef} role="listbox" className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {resultados.length === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-text-3">Nada coincide con «{q}».</li>
+            <li className="px-3 py-6 text-center text-sm text-text-3">
+              {cargando ? "Buscando…" : `Nada coincide con «${q}».`}
+            </li>
           )}
           {resultados.map((r, i) => (
             <li key={r.clase === "pantalla" ? r.item.href : r.conv.id} role="presentation">
@@ -223,7 +271,7 @@ function AyudaAtajos({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const grupos = ["Cualquier pantalla", "Bandeja"] as const;
+  const grupos = ["Cualquier pantalla", "Bandeja", "Listados"] as const;
   return (
     <Velo onClose={onClose}>
       <div

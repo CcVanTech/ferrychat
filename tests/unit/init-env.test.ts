@@ -91,7 +91,7 @@ describe("renderInitEnv sobre el .env.example real", () => {
     expect(vars.APP_BASE_URL).toBe("https://crm.ejemplo.com");
   });
 
-  it("conserva los comentarios y las opcionales comentadas: el .env sigue siendo la guía inline", () => {
+  it("conserva las opcionales comentadas y el resto de líneas tal cual (solo cambian las que se generan)", () => {
     const r = renderInitEnv(EJEMPLO);
     const antes = EJEMPLO.split(/\r?\n/);
     const despues = r.content.split(/\r?\n/);

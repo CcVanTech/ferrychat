@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, SlidersHorizontal, Upload } from "lucide-react";
+import { AlertTriangle, Download, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip, type TonoChip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -12,6 +12,9 @@ import { ETIQUETA_ESTADO_DE_STOCK, estadoDeStock, type EstadoDeStock } from "@/l
 import { fechaCortaConAnio, horaDePedido } from "@/lib/pedidos-fechas";
 import { compararInstante, compararNumero, compararTexto } from "@/lib/orden-listado";
 import { BarraListado } from "@/components/lista/barra-listado";
+import { alEscape } from "@/components/lista/barra-de-lote";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
+import { CLASE_BOTON_PUNTOS, CLASE_RANURA_ESQUINA } from "@/components/ui/boton-puntos";
 import { CajonDetalle, useDetalleHash } from "@/components/lista/cajon-detalle";
 import { VistaConmutable, type ColumnaVista } from "@/components/lista/vista-conmutable";
 import { EnlaceDescarga, ImportarInventarioDialog } from "@/components/inventory/importar-inventario-dialog";
@@ -20,37 +23,55 @@ import { CajonArticulo } from "@/components/inventory/cajon-articulo";
 import { ConfirmarDescartarDialog } from "@/components/inventory/confirmar-descartar-dialog";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
 import { BarraSeleccion } from "@/components/inventory/barra-seleccion";
+import { BarraInventario } from "@/components/inventory/barra-inventario";
+import { BotonFiltros } from "@/components/lista/boton-filtros";
+import { EsqueletoInventarioLista, EsqueletoTabla, EsqueletoTarjetas } from "@/components/lista/esqueletos";
+import { SkeletonDato } from "@/components/ui/skeleton";
 import { ConfirmarEliminarDialog, type ArticuloAEliminar } from "@/components/inventory/confirmar-eliminar-dialog";
 import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
+import { ReponerDialog } from "@/components/inventory/reponer-dialog";
+import { formatearPrecioArticulo, precioConIva } from "@/lib/inventario-ficha";
+import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { BotonAgregarFoto } from "@/components/inventory/foto-articulo";
 import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/panel-filtros";
 import {
-  FILTROS_INICIALES, PARAMETRO_CATEGORIA, aplicarFiltros, cantidadFiltrosActivos, chipsActivos, contarFacetas,
+  FILTRO_SIN_FAMILIA, FILTROS_INICIALES, PARAMETRO_CATEGORIA, cantidadFiltrosActivos, chipsActivos,
   depurarCategorias, guardarPanelVisible, hayFiltros as hayFiltrosActivos, leerCategoriasDeUrl, leerPanelVisible,
   limpiarTodo, quitarChip, valorUrlDeCategorias,
-  type FiltrosInventario,
+  type ConteosInventario, type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 import { Categorias, type EstadoCategorias } from "@/components/inventory/categorias";
+import { Organizacion } from "@/components/inventory/organizacion";
+import { indexarFamilias, type FamiliaDto } from "@/lib/familias";
 import { cargarCategoriasApi } from "@/components/inventory/acciones-categoria";
 import { MosaicoCategoria } from "@/components/inventory/selector-icono";
 import { nombreDeCategoria, type CategoriaDto } from "@/lib/inventario-categorias-ui";
 import {
-  OPCIONES_ORDEN, ORDEN_POR_DEFECTO, esOrdenInventario, guardarOrden, leerOrden, ordenarArticulos,
+  OPCIONES_ORDEN, ORDEN_POR_DEFECTO, esOrdenInventario, guardarOrden, leerOrden,
   type OrdenInventario,
 } from "@/lib/inventario-orden";
+import {
+  INVENTARIO_LISTA_POR_PAGINA, INVENTARIO_TARJETAS_POR_PAGINA, consultaInventario,
+  direccionDeOrdenLista, type OrdenDeInventario,
+} from "@/lib/inventario-listado";
+import { useListaPaginadaInventario } from "@/components/inventory/use-lista-paginada-inventario";
+import { useOrdenUrl } from "@/components/lista/use-orden-url";
 import { fijarActivo, fijarActivoDetallado } from "@/components/inventory/acciones-articulo";
 import { MENSAJE_SOLO_ADMIN_ACTIVO } from "@/server/orders/permisos";
 import { MovimientosGlobal } from "@/components/inventory/movimientos";
-import type { FiltroFecha } from "@/lib/filtro-fechas";
+import { rangoDeFiltro, type FiltroFecha } from "@/lib/filtro-fechas";
 import { guardarFiltroFecha, leerFiltroFecha, type VistaPedidos } from "@/lib/pedidos-vista";
 import {
   alternarColumna, guardarColumnas, leerColumnas, COLUMNAS_INVENTARIO_POR_DEFECTO,
   type ColumnaInventarioId,
 } from "@/lib/inventario-columnas";
 import { nombreArchivoConFecha } from "@/lib/inventario-csv";
-import { csvDeSeleccion, resumenDesactivacion } from "@/lib/inventario-seleccion";
+import {
+  csvDeSeleccion, guardarSeleccionMultiple, leerSeleccionMultiple, resumenDesactivacion,
+} from "@/lib/inventario-seleccion";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 const ETIQUETA_ESTADO: Record<EstadoDeStock, string> = {
   normal: "Disponible",
@@ -71,15 +92,44 @@ function BadgeStock({ estado }: { estado: EstadoDeStock }) {
   return <Chip tono={TONO_STOCK[estado]}>{ETIQUETA_ESTADO[estado]}</Chip>;
 }
 
-type Pestana = "articulos" | "movimientos" | "categorias";
+function FechaReposicion({ fecha }: { fecha: string | null | undefined }) {
+  const zona = useZonaNegocio();
+  if (!fecha) return null;
+  return <time dateTime={fecha} title={fecha} className="block whitespace-nowrap text-xs text-text-3">Reposición: {fechaReposicionCorta(fecha, { zona, hoy: new Date() })}</time>;
+}
 
-export function InventoryClient({ currency, puedeAdministrar }: { currency: string; puedeAdministrar: boolean }) {
-  const [items, setItems] = useState<Articulo[]>([]);
-  const [cargado, setCargado] = useState(false);
+const ivaDe = (item: Articulo) => precioConIva(item.priceMinor, item.taxRateBps);
+
+/** Columnas de la Tabla que ordena el servidor (mismo `id` que `ColumnaVista`). */
+const COLUMNAS_ORDENABLES = [
+  "sku", "producto", "categoria", "promo", "existencia", "minimo",
+  "estado", "precio", "precioConIva", "iva", "actualizado",
+] as const;
+
+const CONTEOS_VACIOS: ConteosInventario = {
+  disponibilidad: { normal: 0, bajo: 0, agotado: 0 },
+  estado: { activos: 0, inactivos: 0, todos: 0 },
+  iva: { con: 0, sin: 0 },
+  categoria: {},
+  sinCategoria: 0,
+};
+
+type Pestana = "articulos" | "movimientos" | "organizacion" | "categorias";
+
+export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true, puedeAjustar = true, puedeExportar = true, veImpuestos = true, puedeImpuestos, puedeEditarCosto = false, puedeAutorizarPrecio = false }: {
+  currency: string; puedeAdministrar: boolean; puedeEditar?: boolean; puedeAjustar?: boolean; puedeExportar?: boolean;
+  veImpuestos?: boolean; puedeImpuestos?: boolean; puedeEditarCosto?: boolean;
+  /** 117 — permiso independiente para autorizar precio normal bajo costo. */
+  puedeAutorizarPrecio?: boolean;
+}) {
+  const zona = useZonaNegocio();
   // 081 — las categorías se cargan una vez por pantalla y las comparten pestaña, selectores y filtro.
   const [categorias, setCategorias] = useState<CategoriaDto[]>([]);
   const [sinCategoria, setSinCategoria] = useState(0);
   const [estadoCategorias, setEstadoCategorias] = useState<EstadoCategorias>("cargando");
+  const [familias, setFamilias] = useState<FamiliaDto[]>([]);
+  const [estadoFamilias, setEstadoFamilias] = useState<"cargando" | "ok" | "error">("cargando");
+  const versionFamilias = useRef(0);
   const [urlLista, setUrlLista] = useState(false);
   const [pestana, setPestana] = useState<Pestana>("articulos");
   // El enlace de Exportar de Movimientos depende de sus filtros; lo reporta su pestaña.
@@ -88,15 +138,20 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   const [importando, setImportando] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [filtros, setFiltros] = useState<FiltrosInventario>(FILTROS_INICIALES);
-  const [orden, setOrden] = useState<OrdenInventario>(ORDEN_POR_DEFECTO);
+  const [ordenLista, setOrdenLista] = useState<OrdenInventario>(ORDEN_POR_DEFECTO);
+  const { orden: ordenTabla, alternar: alternarOrdenTabla } = useOrdenUrl(COLUMNAS_ORDENABLES);
   const [panelVisible, setPanelVisible] = useState(true);
   const [hojaAbierta, setHojaAbierta] = useState(false);
   const [columnasVis, setColumnasVis] = useState<ColumnaInventarioId[]>([...COLUMNAS_INVENTARIO_POR_DEFECTO]);
   const [vista, setVista] = useState<VistaPedidos>("lista");
-  const [seleccionMultiple, setSeleccionMultiple] = useState(false);
+  const [seleccionMultiple, setSeleccionMultiple] = useState(true);
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
+  // Copia de las filas ya vistas para recordar nombre/CSV de seleccionados en
+  // otras páginas y el artículo abierto en el cajón aunque su página cambie.
+  const vistosRef = useRef<Map<string, Articulo>>(new Map());
   const [loteOcupado, setLoteOcupado] = useState(false);
   const [eliminando, setEliminando] = useState<ArticuloAEliminar[] | null>(null);
+  const [reponiendo, setReponiendo] = useState<Articulo | null>(null);
   // Lo que pidió el «⋯» de una fila para el cajón: editar o ajustar existencia.
   const [intencion, setIntencion] = useState<{ id: string; tipo: "editar" | "ajustar" } | null>(null);
   const { id: selectedId, abrir: abrirDetalle, cerrar: cerrarDetalle, retorno } = useDetalleHash("articulo");
@@ -131,31 +186,68 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     setEstadoCategorias("ok");
   }, []);
 
-  const load = useCallback(async () => {
-    const response = await fetch("/api/inventory").catch(() => null);
-    if (!response?.ok) {
-      setFeedback("No se pudo cargar el inventario.");
-      return;
-    }
-    const data = await response.json() as { items: Articulo[] };
-    setItems(data.items);
-    setCargado(true);
-    void cargarCategorias();
-  }, [cargarCategorias]);
+  const cargarFamilias = useCallback(async () => {
+    const version = ++versionFamilias.current;
+    const datos = await fetch("/api/inventory/families")
+      .then((r) => r.ok ? r.json() as Promise<{ families: FamiliaDto[] }> : null).catch(() => null);
+    if (version !== versionFamilias.current) return;
+    if (!datos) { setEstadoFamilias((actual) => actual === "ok" ? "ok" : "error"); return; }
+    setFamilias(datos.families);
+    setEstadoFamilias("ok");
+  }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  // 108 — filtros, orden, totales, facetas y página se resuelven en el servidor.
+  const rangoActualizado = useMemo(() => rangoDeFiltro(filtros.fecha.tipo, {
+    ahora: new Date(), desde: filtros.fecha.desde, hasta: filtros.fecha.hasta,
+  }), [filtros.fecha]);
+  const ordenEfectivo = ordenTabla
+    ? { id: ordenTabla.id as OrdenDeInventario, dir: ordenTabla.dir }
+    : { id: ordenLista as OrdenDeInventario, dir: direccionDeOrdenLista(ordenLista) };
+  const limiteInventario = vista === "tarjetas"
+    ? INVENTARIO_TARJETAS_POR_PAGINA
+    : INVENTARIO_LISTA_POR_PAGINA;
+  const consulta = useMemo(() => consultaInventario({
+    filtros, rangoActualizado, orden: ordenEfectivo.id, dir: ordenEfectivo.dir,
+  }), [filtros, rangoActualizado, ordenEfectivo.id, ordenEfectivo.dir]);
+  const {
+    datos: pagina, cargando, error: errorCarga, obsoleto, irA, recargar, reiniciar,
+  } = useListaPaginadaInventario<Articulo>({
+    url: "/api/inventory",
+    consulta,
+    limite: limiteInventario,
+    onReferenciaVencida: () => setFeedback("La consulta se actualizó. Vuelve a la página 1."),
+  });
+  const items = useMemo(() => pagina?.items ?? [], [pagina]);
+  const cargado = pagina !== null;
+  const totalFiltrado = pagina?.total ?? 0;
+  const totalGeneral = pagina?.totalGeneral ?? 0;
+  const conteos = (pagina?.facetas as ConteosInventario | undefined) ?? CONTEOS_VACIOS;
+
+  const load = useCallback(() => {
+    // Altas, ediciones y borrados renuevan el corte para verse de inmediato.
+    reiniciar();
+    void cargarCategorias();
+    void cargarFamilias();
+  }, [reiniciar, cargarCategorias, cargarFamilias]);
+
+  useEffect(() => { void cargarCategorias(); void cargarFamilias(); }, [cargarCategorias, cargarFamilias]);
+  useEffect(() => { if (errorCarga) setFeedback("No se pudo cargar el inventario."); }, [errorCarga]);
+  useEffect(() => {
+    for (const articulo of items) vistosRef.current.set(articulo.id, articulo);
+  }, [items]);
   // El filtro de fecha se recuerda por pantalla; llega tras montar.
   useEffect(() => { setFiltros((f) => ({ ...f, fecha: leerFiltroFecha("inventario") })); }, []);
   // El orden y el panel también son preferencias del navegador.
-  useEffect(() => { setOrden(leerOrden()); setPanelVisible(leerPanelVisible()); }, []);
+  useEffect(() => { setOrdenLista(leerOrden()); setPanelVisible(leerPanelVisible()); }, []);
   // Las columnas elegidas son del navegador: llegan tras montar.
   useEffect(() => { setColumnasVis(leerColumnas()); }, []);
-  // La pestaña vive en la URL (`?vista=movimientos|categorias`) y se lee tras montar;
+  useEffect(() => { setSeleccionMultiple(leerSeleccionMultiple()); }, []);
+  // La pestaña vive en la URL y se lee tras montar; el enlace anterior a categorías se conserva.
   // lo mismo el filtro de categoría (`?categoria=id,id,sin`).
   useEffect(() => {
     const params = new URL(window.location.href).searchParams;
     const vista = params.get("vista");
-    setPestana(vista === "movimientos" || vista === "categorias" ? vista : "articulos");
+    setPestana(vista === "movimientos" || vista === "categorias" || vista === "organizacion" ? vista : "articulos");
     const delUrl = leerCategoriasDeUrl(params.get(PARAMETRO_CATEGORIA));
     if (delUrl.categorias.length > 0 || delUrl.sinCategoria) setFiltros((f) => ({ ...f, ...delUrl }));
   }, []);
@@ -214,7 +306,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     const ids = new Set((eliminando ?? []).map((a) => a.id));
     setEliminando(null);
     if (selectedId && ids.has(selectedId)) cerrarDetalle();
-    setSeleccion(new Set());
+    limpiarSeleccion();
     setFeedback(mensaje);
     void load();
   }
@@ -224,12 +316,19 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     const resultados = await Promise.allSettled([...seleccion].map((id) => fijarActivo(id, false)));
     setLoteOcupado(false);
     setFeedback(`${resumenDesactivacion(resultados.map((r) => r.status === "fulfilled" && r.value))}`);
-    setSeleccion(new Set());
+    limpiarSeleccion();
     void load();
   }
 
+  function limpiarSeleccion() {
+    setSeleccion(new Set());
+  }
+
   function exportarSeleccion() {
-    const csv = csvDeSeleccion(items, seleccion);
+    const elegidos = [...seleccion]
+      .map((id) => vistosRef.current.get(id))
+      .filter((i): i is Articulo => Boolean(i));
+    const csv = csvDeSeleccion(elegidos, seleccion);
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const enlace = document.createElement("a");
     enlace.href = url;
@@ -241,6 +340,8 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   }
 
   function alternarSeleccion(id: string) {
+    const articulo = items.find((i) => i.id === id);
+    if (articulo) vistosRef.current.set(id, articulo);
     setSeleccion((prev) => {
       const siguiente = new Set(prev);
       if (!siguiente.delete(id)) siguiente.add(id);
@@ -249,6 +350,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   }
 
   function seleccionarVarios(ids: string[], marcar: boolean) {
+    if (marcar) for (const i of items) vistosRef.current.set(i.id, i);
     setSeleccion((prev) => {
       const siguiente = new Set(prev);
       for (const id of ids) { if (marcar) siguiente.add(id); else siguiente.delete(id); }
@@ -280,7 +382,7 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
 
   function cambiarOrden(siguiente: string) {
     if (!esOrdenInventario(siguiente)) return;
-    setOrden(siguiente);
+    setOrdenLista(siguiente);
     guardarOrden(siguiente);
   }
 
@@ -288,38 +390,37 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
     setPanelVisible((v) => { guardarPanelVisible(!v); return !v; });
   }
 
-  // Lo filtrado ya viene en el orden elegido: Lista y Tarjetas no se agrupan por día
-  // y la Tabla parte de él hasta que se ordene por una columna.
-  const visibles = useMemo(
-    () => ordenarArticulos(aplicarFiltros(items, filtros, { ahora: new Date() }), orden),
-    [items, filtros, orden]
-  );
-  const conteos = useMemo(() => contarFacetas(items, filtros, new Date()), [items, filtros]);
+  const indiceFamilias = useMemo(() => indexarFamilias(familias), [familias]);
+  const familiasSelector = estadoFamilias === "ok" ? indiceFamilias : null;
+  useEffect(() => {
+    if (estadoFamilias !== "ok") return;
+    setFiltros((f) => f.familia && f.familia !== FILTRO_SIN_FAMILIA && !indiceFamilias.porId.has(f.familia)
+      ? { ...f, familia: "" } : f);
+  }, [indiceFamilias, estadoFamilias]);
+
+  // El servidor ya filtró y ordenó: Lista y Tarjetas reciben esta página tal cual.
+  const visibles = items;
   const formatearPrecio = (c: number) => formatMoneyCents(c, currency) ?? "";
-  const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id);
+  const chips = chipsActivos(filtros, formatearPrecio, (id) => nombreDeCategoria(categorias, id) ?? id, indiceFamilias.nombreRuta, { zona, hoy: new Date() });
   // Con la carga fallida no hay sección «Categoría» en el panel.
   const categoriasFiltro = estadoCategorias === "ok" ? categorias : null;
   const categoriasSelector = estadoCategorias === "ok" ? categorias : null;
   const nFiltros = cantidadFiltrosActivos(filtros);
   const hayFiltros = hayFiltrosActivos(filtros);
-  const seleccionado = items.find((i) => i.id === selectedId) ?? null;
+  const seleccionado = items.find((i) => i.id === selectedId)
+    ?? (selectedId ? vistosRef.current.get(selectedId) ?? null : null);
 
-  // Cambiar de pestaña, filtro, búsqueda, fecha o vista descarta la selección.
-  useEffect(() => { setSeleccion(new Set()); }, [pestana, filtros, vista]);
-  // Lo que ya no existe (eliminado, otra carga) no cuenta como seleccionado.
-  useEffect(() => {
-    setSeleccion((prev) => {
-      if (prev.size === 0) return prev;
-      const vivos = new Set(items.filter((i) => prev.has(i.id)).map((i) => i.id));
-      return vivos.size === prev.size ? prev : vivos;
-    });
-  }, [items]);
+  // Cambiar de pestaña, filtro, búsqueda, fecha, orden o vista descarta la
+  // selección (la página no: navegar conserva lo marcado en otras páginas).
+  useEffect(() => { limpiarSeleccion(); }, [pestana, filtros, vista, ordenEfectivo.id, ordenEfectivo.dir]);
 
   const todasLasColumnas: ColumnaVista<Articulo>[] = [
     // El SKU no se parte en guiones (CAB-12-100 entero): la columna toma el ancho del código.
     { id: "vista", titulo: "Vista previa", celda: (i) => <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} apariencia={i} tamano="xs" className={cn(!i.active && "opacity-60")} /> },
     { id: "sku", titulo: "SKU", orden: (a, b) => compararTexto(a.sku, b.sku), celda: (i) => <span className="whitespace-nowrap font-mono text-xs">{i.sku}</span> },
-    { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => <span className="text-foreground">{i.name}</span> },
+    { id: "producto", titulo: "Producto", orden: (a, b) => compararTexto(a.name, b.name), celda: (i) => (
+      <span className="text-foreground">{i.name}<FechaReposicion fecha={i.restockDate} /></span>
+    ) },
     {
       id: "categoria", titulo: "Categoría", orden: (a, b) => compararTexto(a.category?.name ?? "", b.category?.name ?? ""),
       celda: (i) => i.category ? (
@@ -329,17 +430,34 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
         </span>
       ) : <span className="text-text-3">—</span>,
     },
+    {
+      id: "promo", titulo: "Promo",
+      orden: (a, b) => compararTexto((a.promoCodes ?? []).join(","), (b.promoCodes ?? []).join(",")),
+      celda: (i) => {
+        const codes = i.promoCodes ?? [];
+        if (codes.length === 0) return <span className="text-text-3">—</span>;
+        return (
+          <span className="flex flex-wrap items-center gap-1"
+            title={codes.length > 1 ? "Varios códigos cubren este artículo; el pedido no aplica ninguno automáticamente" : "Código disponible; el pedido no lo aplica automáticamente"}>
+            {codes.map((code) => <Chip key={code} tono="info" className="font-mono">{code}</Chip>)}
+          </span>
+        );
+      },
+    },
     { id: "existencia", titulo: "Existencia", alinear: "derecha", orden: (a, b) => compararNumero(a.stock, b.stock), celda: (i) => <span>{i.stock}</span> },
     { id: "minimo", titulo: "Mínimo", alinear: "derecha", orden: (a, b) => compararNumero(a.minimumStock, b.minimumStock), celda: (i) => <span className="text-text-2">{i.minimumStock}</span> },
     { id: "estado", titulo: "Estado", orden: (a, b) => compararNumero(RANGO_ESTADO[estadoDeStock(a)], RANGO_ESTADO[estadoDeStock(b)]), celda: (i) => <BadgeStock estado={estadoDeStock(i)} /> },
-    { id: "precio", titulo: "Precio", alinear: "derecha", orden: (a, b) => compararNumero(a.priceMinor, b.priceMinor), celda: (i) => <span>{formatMoneyCents(i.priceMinor, currency)}</span> },
+    { id: "precio", titulo: "Precio sin IVA", alinear: "derecha", orden: (a, b) => compararNumero(a.priceMinor, b.priceMinor), celda: (i) => <span>{formatearPrecioArticulo(BigInt(i.priceMinor), currency)}</span> },
+    { id: "precioConIva", titulo: "Precio con IVA", alinear: "derecha",
+      orden: (a, b) => { const diferencia = ivaDe(a) - ivaDe(b); return diferencia > 0n ? 1 : diferencia < 0n ? -1 : 0; },
+      celda: (i) => <span>{formatearPrecioArticulo(ivaDe(i), currency)}</span> },
     { id: "iva", titulo: "IVA", alinear: "derecha", orden: (a, b) => compararNumero(a.taxRateBps ?? -1, b.taxRateBps ?? -1), celda: (i) => <span className="text-text-2">{i.taxRateBps === null ? "—" : `${i.taxRateBps / 100} %`}</span> },
     {
       id: "actualizado", titulo: "Actualizado", orden: (a, b) => compararInstante(a.updatedAt, b.updatedAt),
       celda: (i) => (
         <time dateTime={i.updatedAt} className="whitespace-nowrap text-text-2">
-          <span className="block">{fechaCortaConAnio(i.updatedAt)}</span>
-          <span className="block text-[12px] text-text-3 tabular-nums">{horaDePedido(i.updatedAt)}</span>
+          <span className="block">{fechaCortaConAnio(i.updatedAt, zona)}</span>
+          <span className="block text-[12px] text-text-3 tabular-nums">{horaDePedido(i.updatedAt, zona)}</span>
         </time>
       ),
     },
@@ -349,20 +467,31 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
   // El botón que abre el detalle va en el SKU; sin él, en la primera columna visible.
   // La vista previa nunca es el botón: sin SKU, la primera columna con texto.
   const idColumna = columnas.some((c) => c.id === "sku") ? "sku" : (columnas.find((c) => c.id !== "vista") ?? columnas[0])?.id;
-  // La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla.
-  const permiteSeleccion = vista !== "lista";
-  // Sin administrador no hay modo de selección (todas sus acciones, salvo exportar, son de administrador); si el rol cambia, el modo se apaga solo.
-  const conSeleccion = puedeAdministrar && seleccionMultiple && permiteSeleccion;
+  // Sin administrador no hay selección (todas sus acciones, salvo exportar, son de administrador). Con «Selección
+  // múltiple» encendida, en Tarjetas se selecciona tocando y la Tabla tiene casillas; en Lista no hay dónde ponerlas.
+  const conSeleccion = puedeAdministrar && seleccionMultiple && vista !== "lista";
+  // Una vista o un rol sin selección no puede quedarse con una invisible.
+  useEffect(() => { if (!conSeleccion) setSeleccion(new Set()); }, [conSeleccion]);
+  const haySeleccion = conSeleccion && seleccion.size > 0;
+  /** «Cancelar»: el botón desaparece, así que antes el foco pasa a la casilla del primero. */
+  function cancelarSeleccion() {
+    const primero = [...seleccion][0];
+    if (primero) document.querySelector<HTMLElement>(`[data-clave="${CSS.escape(primero)}"] input[type="checkbox"]`)?.focus({ preventScroll: true });
+    setSeleccion(new Set());
+  }
+  const area = useRef<HTMLDivElement>(null);
+  useEscapeSinFoco(haySeleccion, () => setSeleccion(new Set()), area);
   // El engranaje va en el encabezado de la columna «⋯» (Tabla) o junto al conmutador (Lista y Tarjetas): uno solo visible.
   const menuTabla = (
     <MenuTabla
       esTabla={vista === "tabla"}
-      permiteSeleccion={permiteSeleccion}
+      esLista={vista === "lista"}
+      permiteSeleccion={vista !== "lista"}
       puedeAdministrar={puedeAdministrar}
       columnas={columnasVis}
       onColumna={alternarColumnaVisible}
       seleccionMultiple={seleccionMultiple}
-      onSeleccionMultiple={(activa) => { setSeleccionMultiple(activa); setSeleccion(new Set()); }}
+      onSeleccionMultiple={(activa) => { setSeleccionMultiple(activa); guardarSeleccionMultiple(activa); setSeleccion(new Set()); }}
       onRecargar={() => { void load(); }}
     />
   );
@@ -379,34 +508,34 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
 
   const estadoSel = seleccionado ? estadoDeStock(seleccionado) : null;
   const intencionAtendida = useCallback(() => setIntencion(null), []);
+  const enOrganizacion = pestana === "organizacion" || pestana === "categorias";
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col transition-[padding]", selectedId && pestana === "articulos" && "lg:pr-[444px]")}>
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b p-4">
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:py-4">
         <div>
-          <p className="kicker">Trabajo</p>
-          <h1 className="mt-1 text-xl font-semibold text-foreground">Inventario</h1>
+          <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
           <p className="mt-0.5 text-[13px] text-text-3">
             {pestana === "articulos"
               ? "Catálogo, existencias y precios de tu negocio."
-              : pestana === "categorias"
-                ? "Ordena tu catálogo en categorías para filtrarlo más rápido."
+              : enOrganizacion
+                ? "Organiza el catálogo en ramas de familias y categorías planas."
                 : "Cada entrada, salida y ajuste de existencias, con su saldo resultante."}
           </p>
         </div>
         {/* Exportar está en ambas pestañas; Importar y Agregar solo aplican al catálogo. */}
         <div className="flex flex-wrap items-center gap-2">
-          {pestana === "articulos" && puedeAdministrar && (
+          {pestana === "articulos" && puedeAdministrar && puedeEditar && puedeAjustar && (
             <Button size="sm" variant="outline" onClick={() => setImportando(true)}>
               <Upload className="mr-1.5 h-4 w-4" /> Importar
             </Button>
           )}
-          {pestana !== "categorias" && (
+          {!enOrganizacion && puedeExportar && (
             <EnlaceDescarga href={pestana === "articulos" ? "/api/inventory/export.csv" : hrefExportMovimientos}>
               <Download className="mr-1.5 h-4 w-4" /> Exportar
             </EnlaceDescarga>
           )}
-          {pestana === "articulos" && (
+          {pestana === "articulos" && puedeEditar && (
             <Button size="sm" onClick={() => setCreating(true)}>
               <Plus className="mr-1.5 h-4 w-4" /> Agregar artículo
             </Button>
@@ -419,42 +548,57 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       )}
       {feedback && <p role="status" className="shrink-0 border-b px-4 py-2 text-sm text-text-2">{feedback}</p>}
       <div role="tablist" aria-label="Secciones de inventario" className="flex shrink-0 gap-1 border-b px-4 pt-2 sm:px-6">
-        {([["articulos", "Artículos"], ["categorias", "Categorías"], ["movimientos", "Movimientos"]] as const).map(([id, etiqueta]) => (
-          <button key={id} type="button" role="tab" aria-selected={pestana === id}
+        {([["articulos", "Artículos"], ["organizacion", "Organización"], ["movimientos", "Movimientos"]] as const)
+          .filter(([id]) => id !== "movimientos" || puedeAjustar).map(([id, etiqueta]) => {
+          const activa = id === "organizacion" ? enOrganizacion : pestana === id;
+          return <button key={id} type="button" role="tab" aria-selected={activa}
             onClick={() => elegirPestana(id)}
             className={cn(
               "-mb-px border-b-2 px-3 py-2 text-[13px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-              pestana === id ? "border-primary text-foreground" : "border-transparent text-text-3 hover:text-foreground"
+              activa ? "border-primary text-foreground" : "border-transparent text-text-3 hover:text-foreground"
             )}>
             {etiqueta}
-          </button>
-        ))}
+          </button>;
+        })}
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
         {pestana === "movimientos" ? <MovimientosGlobal onExportar={setHrefExportMovimientos} />
-          : pestana === "categorias" ? (
-            <Categorias categorias={categorias} sinCategoria={sinCategoria} estado={estadoCategorias}
-              puedeAdministrar={puedeAdministrar} onMensaje={setFeedback}
-              onRecargar={() => { void load(); }} />
+          : enOrganizacion ? (
+            <Organizacion vista={pestana} onVista={aplicarPestana} indice={indiceFamilias} estado={estadoFamilias}
+              puedeAdministrar={puedeAdministrar}
+              onRecargar={(aviso) => { if (aviso) setFeedback(aviso); void load(); }}
+              onFiltrar={(familia) => { setFiltros((f) => ({ ...f, familia })); aplicarPestana("articulos"); }}
+              categorias={<Categorias categorias={categorias} sinCategoria={sinCategoria} estado={estadoCategorias}
+                puedeAdministrar={puedeAdministrar} onMensaje={setFeedback} onRecargar={() => { void load(); }} />} />
           ) : <>
         {creating && (
-          <CrearArticuloDialog currency={currency} categorias={categoriasSelector} onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
+          <CrearArticuloDialog currency={currency} categorias={categoriasSelector} familias={familiasSelector}
+            puedeEditarCosto={puedeEditarCosto}
+            onCerrar={() => setCreating(false)} onCreado={altaGuardada} />
         )}
-        <div className="flex min-h-0 flex-1 gap-4">
+        <div className="inv-area flex min-h-0 flex-1 gap-4">
         {panelVisible && (
           <PanelFiltros
             id="panel-filtros"
             categorias={categoriasFiltro}
+            familias={familiasSelector}
             filtros={filtros}
             conteos={conteos}
+            sinDatos={pagina === null && !errorCarga}
             moneda={currency}
+            puedeVerCostos={puedeEditarCosto}
             onCambio={setFiltros}
             onFecha={cambiarFecha}
             hayFiltros={hayFiltros}
             onLimpiar={limpiarFiltros}
           />
         )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={area} className="flex min-h-0 min-w-0 flex-1 flex-col"
+          onKeyDown={(ev) => {
+            // Desde la barra, que desaparece, el foco pasa antes a la casilla.
+            const salir = (ev.target as Element).closest('[role="toolbar"]') ? cancelarSeleccion : () => setSeleccion(new Set());
+            if (alEscape(ev, haySeleccion ? seleccion.size : 0, salir)) ev.nativeEvent.stopImmediatePropagation();
+          }}>
         <VistaConmutable
           pantalla="inventario"
           titulo="Inventario"
@@ -467,22 +611,6 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           seleccionadoId={selectedId}
           onAbrir={abrir}
           onVista={setVista}
-          controles={(
-            <>
-              {vista !== "tabla" && (
-                <Select aria-label="Ordenar" value={orden} onChange={(e) => cambiarOrden(e.target.value)}
-                  className="w-[212px] max-w-full">
-                  {OPCIONES_ORDEN.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
-                </Select>
-              )}
-              <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros"
-                className="hidden h-[30px] items-center gap-1.5 rounded-full border bg-secondary px-2.5 text-[13px] font-bold text-text-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft lg:inline-flex">
-                {panelVisible ? <PanelLeftClose className="h-3.5 w-3.5" aria-hidden /> : <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden />}
-                {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}
-              </button>
-              {vista === "tabla" ? undefined : menuTabla}
-            </>
-          )}
           encabezadoAccion={vista === "tabla" ? menuTabla : undefined}
           seleccion={conSeleccion ? {
             ids: seleccion,
@@ -490,60 +618,128 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
             onAlternar: alternarSeleccion,
             onVarios: seleccionarVarios,
           } : undefined}
-          accionFila={(i, variante) => (
-            <span className="flex items-center gap-0.5">
-            {variante === "tarjeta" && !i.imageUrl && (
-              <BotonAgregarFoto itemId={i.id} nombre={i.name} onCambio={() => { void load(); }} className="bg-card" />
-            )}
-            <MenuFila
-              nombre={i.name}
-              activo={i.active}
-              puedeAdministrar={puedeAdministrar}
-              className={variante === "tabla" ? undefined : "bg-card"}
-              onEditar={() => abrirArticulo(i.id, "editar")}
-              onAjustar={() => abrirArticulo(i.id, "ajustar")}
-              onAlternarActivo={() => void alternarActivo(i)}
-              onEliminar={() => setEliminando([{ id: i.id, name: i.name }])}
-            />
-            </span>
-          )}
+          accionFila={(i, variante) => {
+            const menu = (
+              <MenuFila
+                nombre={i.name}
+                activo={i.active}
+                puedeAdministrar={puedeAdministrar}
+                puedeEditar={puedeEditar}
+                puedeAjustar={puedeAjustar}
+                className={variante === "tarjeta" ? cn(CLASE_BOTON_PUNTOS, "bg-card md:h-8 md:w-8") : undefined}
+                idDetalle={variante === "tarjeta" && conSeleccion ? i.id : undefined}
+                onVerDetalle={variante === "tarjeta" ? (disparador) => abrir(i.id, disparador) : undefined}
+                onEditar={() => abrirArticulo(i.id, "editar")}
+                onAjustar={() => abrirArticulo(i.id, "ajustar")}
+                onReponer={() => setReponiendo(i)}
+                onAlternarActivo={() => void alternarActivo(i)}
+                onEliminar={() => setEliminando([{ id: i.id, name: i.name }])}
+              />
+            );
+            // En la tarjeta, cámara y «⋮» van cada una en su ranura: sus áreas de 44 px no se solapan.
+            if (variante === "tarjeta") {
+              return (
+                <span className="flex items-center">
+                  {!i.imageUrl && puedeEditar && (
+                    <span className={CLASE_RANURA_ESQUINA}>
+                      <BotonAgregarFoto itemId={i.id} nombre={i.name} onCambio={() => { void load(); }} className={cn(CLASE_BOTON_PUNTOS, "bg-card md:h-8 md:w-8")} />
+                    </span>
+                  )}
+                  <span className={CLASE_RANURA_ESQUINA}>{menu}</span>
+                </span>
+              );
+            }
+            return (
+              <span className="flex items-center gap-0.5">
+                {variante === "tabla" && !columnasVis.includes("producto") && <FechaReposicion fecha={i.restockDate} />}
+                {menu}
+              </span>
+            );
+          }}
           vacio={vacio}
+          cargando={cargando && pagina === null}
+          obsoleto={obsoleto}
+          esqueletos={{
+            lista: <EsqueletoInventarioLista texto="Cargando inventario…" />,
+            tabla: <EsqueletoTabla texto="Cargando inventario…" filas={8} columnas={6} />,
+            tarjetas: <EsqueletoTarjetas texto="Cargando inventario…" />,
+          }}
           sustantivo={{ singular: "artículo", plural: "artículos" }}
-          reinicio={`${JSON.stringify(filtros)}|${orden}`}
-          barra={
-            <>
-              <BarraListado
-                placeholder="Buscar por SKU o producto"
-                valor={filtros.texto}
-                onCambio={(texto) => setFiltros((f) => ({ ...f, texto }))}
-                fecha={(
-                  <button type="button" onClick={() => setHojaAbierta(true)} aria-haspopup="dialog"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[13px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft lg:hidden">
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden />
-                    {nFiltros > 0 ? `Filtros · ${nFiltros}` : "Filtros"}
-                  </button>
-                )}
-              />
-              <BarraChips
-                chips={chips}
-                onQuitar={quitarFiltro}
-                onLimpiar={limpiarFiltros}
-                hayFiltros={hayFiltros}
-                visibles={visibles.length}
-                total={items.length}
-              />
-              {conSeleccion && seleccion.size > 0 && (
-                <BarraSeleccion
-                  cantidad={seleccion.size}
-                  ocupado={loteOcupado}
-                  onDesactivar={() => void desactivarSeleccion()}
-                  onExportar={exportarSeleccion}
-                  onEliminar={() => setEliminando(items.filter((i) => seleccion.has(i.id)).map((i) => ({ id: i.id, name: i.name })))}
-                  onCancelar={() => setSeleccion(new Set())}
+          reinicio={`${JSON.stringify(filtros)}|${ordenEfectivo.id}|${ordenEfectivo.dir}|${limiteInventario}`}
+          servidor={{
+            total: totalFiltrado,
+            pagina: pagina?.pagina ?? 1,
+            paginas: pagina?.paginas ?? 1,
+            desde: pagina?.desde,
+            hasta: pagina?.hasta,
+            totalGeneral,
+            cargando,
+            error: errorCarga,
+            sinDatos: pagina === null && !errorCarga,
+            onIr: irA,
+            onReintentar: recargar,
+          }}
+          ordenControlado={ordenTabla}
+          onCambiarOrden={alternarOrdenTabla}
+          barra={({ conmutador }) => (
+            <BarraInventario
+              sobreTabla={vista === "tabla"}
+              buscador={(
+                <BarraListado
+                  className="inv-buscar"
+                  placeholder="Buscar por SKU o producto"
+                  valor={filtros.texto}
+                  onCambio={(texto) => setFiltros((f) => ({ ...f, texto }))}
                 />
               )}
-            </>
-          }
+              orden={vista === "tabla" ? null : (
+                <Select aria-label="Ordenar" value={ordenLista} onChange={(e) => cambiarOrden(e.target.value)} className="inv-orden">
+                  {OPCIONES_ORDEN.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
+                </Select>
+              )}
+              filtros={(
+                <>
+                  <BotonFiltros activos={nFiltros} abierto={hojaAbierta} onClick={() => setHojaAbierta(true)} aria-haspopup="dialog"
+                    className="inv-filtros-hoja text-[13px]" />
+                  <button type="button" onClick={alternarPanel} aria-expanded={panelVisible} aria-controls="panel-filtros" className="inv-alternar inv-pildora">
+                    {panelVisible ? <PanelLeftClose className="h-4 w-4" aria-hidden /> : <PanelLeftOpen className="h-4 w-4" aria-hidden />}
+                    {panelVisible ? "Ocultar filtros" : "Mostrar filtros"}
+                  </button>
+                </>
+              )}
+              rapidos={(
+                <div role="group" aria-label="Filtros rápidos de stock" className="inv-rapidos">
+                  {([["todos", "Todos", null], ["bajo", "Bajo stock", conteos.disponibilidad.bajo], ["agotado", "Agotados", conteos.disponibilidad.agotado]] as const).map(([estado, etiqueta, n]) => {
+                    const marcado = estado === "todos" ? filtros.disponibilidad.length === 0
+                      : filtros.disponibilidad.length === 1 && filtros.disponibilidad[0] === estado;
+                    return (
+                      <button key={estado} type="button" aria-pressed={marcado}
+                        className={cn("inv-pildora", marcado && "border-primary bg-brand-tint text-brand-ink hover:bg-brand-tint")}
+                        onClick={() => setFiltros((f) => ({ ...f, disponibilidad: estado === "todos" ? [] : [estado] }))}>
+                        {etiqueta}
+                        {n !== null && (
+                          <>
+                            {" · "}
+                            {cargado ? n : <SkeletonDato ancho="w-4" />}
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              contador={(
+                <p role="status" aria-live="polite" className="inv-contador">
+                  {cargado ? (
+                    <>{totalFiltrado} de {totalGeneral}<span className="sr-only"> {totalGeneral === 1 ? "artículo" : "artículos"}</span></>
+                  ) : <SkeletonDato ancho="w-[84px]" />}
+                </p>
+              )}
+              engranaje={vista === "tabla" ? null : menuTabla}
+              conmutador={conmutador}
+              chips={<BarraChips chips={chips} onQuitar={quitarFiltro} onLimpiar={limpiarFiltros} hayFiltros={hayFiltros} />}
+            />
+          )}
           fila={(i) => (
             <>
               <MiniaturaArticulo nombre={i.name} imagenUrl={i.imageUrl} icono={i.category?.icon} apariencia={i} tamano="sm" className={cn(!i.active && "opacity-60")} />
@@ -551,13 +747,23 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 <strong className="truncate text-sm font-semibold text-foreground">{i.name}</strong>
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
                 {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
+                <FechaReposicion fecha={i.restockDate} />
               </span>
               <span className="flex-none whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-foreground">
                 {i.stock} <span className="text-xs font-semibold text-text-3">/ mín. {i.minimumStock}</span>
               </span>
               <BadgeStock estado={estadoDeStock(i)} />
               {!i.active && <Chip tono="neutral">Inactivo</Chip>}
-              <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
+              <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
+                <span className="block text-xs font-normal text-text-3">Sin IVA</span>
+                {formatearPrecioArticulo(BigInt(i.priceMinor), currency)}
+              </span>
+              {columnasVis.includes("precioConIva") && (
+                <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
+                  <span className="block text-xs font-normal text-text-3">Con IVA</span>
+                  {formatearPrecioArticulo(ivaDe(i), currency)}
+                </span>
+              )}
             </>
           )}
           tarjetas={(i) => (
@@ -571,30 +777,61 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
                 <span className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-5 text-foreground">{i.name}</span>
                 <span className="truncate font-mono text-xs text-text-3">{i.sku} · {i.unit}</span>
                 {i.category && <span className="truncate text-xs text-text-3">{i.category.name}</span>}
-                <span className="mt-1 text-lg font-bold tabular-nums text-foreground">{formatMoneyCents(i.priceMinor, currency)}</span>
-                <span className="mt-auto flex items-center gap-1.5 text-xs text-text-2">
-                  {estadoDeStock(i) !== "normal" && (
-                    <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", estadoDeStock(i) === "agotado" ? "text-danger-text" : "text-warning-text")} aria-hidden />
-                  )}
-                  <span className="tabular-nums">{i.stock} · mín. {i.minimumStock}</span>
+                <FechaReposicion fecha={i.restockDate} />
+                {/* `gap-1` + `pt-1`: al menos 8 px entre la última línea (SKU, categoría o reposición) y el separador. */}
+                <span className="mt-auto flex flex-col pt-1">
+                  <span className="flex flex-wrap items-end justify-between gap-x-2 border-t pt-2">
+                    <span className="flex flex-col leading-tight">
+                      <span className="text-[11.5px] text-text-3">Sin IVA</span>
+                      <span className="text-base font-bold tabular-nums text-foreground">{formatearPrecioArticulo(BigInt(i.priceMinor), currency)}</span>
+                    </span>
+                    <span className="ml-auto flex flex-col items-end leading-tight">
+                      <span className="text-[11.5px] text-text-3">Existencia</span>
+                      <span className="flex items-center gap-1 text-base font-bold tabular-nums text-foreground">
+                        {estadoDeStock(i) !== "normal" && (
+                          <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", estadoDeStock(i) === "agotado" ? "text-danger-text" : "text-warning-text")} aria-hidden />
+                        )}
+                        {i.stock}
+                      </span>
+                    </span>
+                  </span>
                 </span>
               </div>
             </div>
           )}
         />
+        {/* Al pie: aparece con la primera selección sin mover ninguna tarjeta. */}
+        {haySeleccion && (
+          <BarraSeleccion
+            cantidad={seleccion.size}
+            fueraDePagina={seleccion.size - items.filter((i) => seleccion.has(i.id)).length}
+            totalResultados={totalFiltrado}
+            ocupado={loteOcupado}
+            onDesactivar={() => void desactivarSeleccion()}
+            onExportar={exportarSeleccion}
+            onEliminar={() => setEliminando([...seleccion].map((id) => {
+              const articulo = vistosRef.current.get(id);
+              return { id, name: articulo?.name ?? id };
+            }))}
+            onCancelar={cancelarSeleccion}
+          />
+        )}
         </div>
         </div>
         {hojaAbierta && (
           <HojaFiltros
             categorias={categoriasFiltro}
+            familias={familiasSelector}
             filtros={filtros}
             conteos={conteos}
+            sinDatos={pagina === null && !errorCarga}
             moneda={currency}
+            puedeVerCostos={puedeEditarCosto}
             onCambio={setFiltros}
             onFecha={cambiarFecha}
             hayFiltros={hayFiltros}
             onLimpiar={limpiarFiltros}
-            resultados={visibles.length}
+            resultados={totalFiltrado}
             onCerrar={() => setHojaAbierta(false)}
           />
         )}
@@ -614,8 +851,16 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
           <CajonArticulo
             key={seleccionado.id}
             item={seleccionado}
+            puedeEditar={puedeEditar}
+            puedeAjustar={puedeAjustar}
             categorias={categoriasSelector}
+            familias={familiasSelector}
             currency={currency}
+            puedeAdministrar={puedeImpuestos ?? puedeAdministrar}
+            veImpuestos={veImpuestos}
+            puedeEditarCosto={puedeEditarCosto}
+            puedeAutorizarPrecio={puedeAutorizarPrecio}
+            puedeEditarPrecio={puedeEditar}
             insignias={<>{estadoSel && <BadgeStock estado={estadoSel} />}{!seleccionado.active && <Chip tono="neutral">Inactivo</Chip>}</>}
             intencion={intencion?.id === seleccionado.id ? intencion.tipo : null}
             onIntencionAtendida={intencionAtendida}
@@ -639,6 +884,13 @@ export function InventoryClient({ currency, puedeAdministrar }: { currency: stri
       )}
       {eliminando && (
         <ConfirmarEliminarDialog articulos={eliminando} onCerrar={() => setEliminando(null)} onTerminado={eliminacionTerminada} />
+      )}
+      {reponiendo && (
+        <ReponerDialog item={reponiendo} onCerrar={() => setReponiendo(null)} onGuardado={(modo) => {
+          setReponiendo(null);
+          setFeedback(modo === "llegada" ? "Llegada registrada. Se actualizó la existencia." : "Fecha de reposición guardada; la existencia no cambió.");
+          void load();
+        }} />
       )}
     </div>
   );

@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
   ArrowRightLeft,
   Bot,
   CheckCheck,
+  ChevronDown,
   Clock3,
   Copy,
   FileText,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { intercalarNotas, type NotaDto } from "@/lib/notas";
 import type { EventoHiloDto } from "@/lib/eventos-hilo";
+import { scrollTrasAncla } from "@/lib/hilo-por-partes";
 import {
   claseReenvio,
   desplazamientoBurbuja,
@@ -33,8 +35,10 @@ import {
   sueltaYCita,
   TOLERANCIA_PULSACION_PX,
 } from "@/lib/reenvio";
-import type { ConversationDto, MessageDto, MessageMediaDto } from "@/lib/types";
+import type { MessageDto, MessageMediaDto } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { fechaCivilEnZona, formatearFecha, formatearHora } from "@/lib/fechas";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { AudioPlayer } from "./audio-player";
 import { esNoSoportado, formatBytes, mediaLabel, NO_SOPORTADO } from "./helpers";
 import { ForwardDialog } from "./forward-dialog";
@@ -196,13 +200,8 @@ function MediaBlock({ media }: { media: MessageMediaDto }) {
   );
 }
 
-function dayLabel(iso: string): string {
-  const d = new Date(iso);
-  const today = new Date();
-  const yesterday = new Date(today.getTime() - 86400000);
-  if (d.toDateString() === today.toDateString()) return "Hoy";
-  if (d.toDateString() === yesterday.toDateString()) return "Ayer";
-  return d.toLocaleDateString("es-MX", { day: "numeric", month: "long" });
+function dayLabel(iso: string, zona: string): string {
+  return formatearFecha(iso, { zona, hoy: new Date(), relativa: "hoy-ayer" });
 }
 
 /**
@@ -211,6 +210,7 @@ function dayLabel(iso: string): string {
  * reenviar.
  */
 function NotaInterna({ nota, onBorrar }: { nota: NotaDto; onBorrar?: (n: NotaDto) => void }) {
+  const zona = useZonaNegocio();
   return (
     <div
       data-nota-id={nota.id}
@@ -220,7 +220,7 @@ function NotaInterna({ nota, onBorrar }: { nota: NotaDto; onBorrar?: (n: NotaDto
         <Lock className="h-3 w-3" strokeWidth={2} aria-hidden />
         <span>Nota interna</span>
         <span className="font-normal opacity-80">
-          · {nota.autor?.nombre ?? "Alguien del equipo"} · {bubbleTime(nota.createdAt)}
+          · {nota.autor?.nombre ?? "Alguien del equipo"} · {bubbleTime(nota.createdAt, zona)}
         </span>
         {nota.puedeBorrar && onBorrar && (
           <button
@@ -351,13 +351,14 @@ function GestosBurbuja({
  * 054 — Un evento en el hilo (cambio de etapa, traspaso a una persona): una
  * línea discreta y centrada, no una burbuja. No se responde ni se reenvía.
  */
-function EventoHilo({ evento }: { evento: EventoHiloDto }) {
+function EventoHilo({ evento, agenteIa = false }: { evento: EventoHiloDto; agenteIa?: boolean }) {
+  const zona = useZonaNegocio();
   const Icono =
     evento.tipo === "etapa"
       ? ArrowRightLeft
       : evento.tipo === "pedido"
         ? Package
-        : evento.tipo === "vuelta"
+        : evento.tipo === "vuelta" && agenteIa
           ? Bot
           : UserRoundCheck;
   return (
@@ -365,7 +366,7 @@ function EventoHilo({ evento }: { evento: EventoHiloDto }) {
       <span className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-border bg-background/80 px-3 py-1 text-center text-[11.5px] text-text-2 shadow-sm">
         <Icono className="h-3.5 w-3.5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
         <span className="min-w-0 break-words">{evento.texto}</span>
-        <span className="shrink-0 font-mono text-[10px] text-text-3">{bubbleTime(evento.createdAt)}</span>
+        <span className="shrink-0 font-mono text-[10px] text-text-3">{bubbleTime(evento.createdAt, zona)}</span>
       </span>
     </div>
   );
@@ -376,19 +377,14 @@ type Intercalado =
   | ({ clase: "nota" } & NotaDto)
   | ({ clase: "evento" } & EventoHiloDto);
 
-function bubbleTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("es-MX", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+function bubbleTime(iso: string, zona: string): string {
+  return formatearHora(iso, { zona });
 }
 
 export function MessageThread({
   messages,
   contactName,
   onReply,
-  conversations = [],
   onForwarded,
   notas = [],
   onBorrarNota,
@@ -397,10 +393,41 @@ export function MessageThread({
   reaccionBloqueada = null,
   onAskPlainText,
   irA = null,
+  agenteIa = false,
+  ventanaNonce = 0,
+  hayAnteriores = false,
+  cargandoAnteriores = false,
+  errorAnteriores = null,
+  onCargarAnteriores,
+  hayPosteriores = false,
+  cargandoPosteriores = false,
+  errorPosteriores = null,
+  onCargarPosteriores,
+  esVentanaAntigua = false,
+  nuevos = 0,
+  onIrALoUltimo,
+  onIrAMensaje,
 }: {
   /** 079 — Mensaje al que saltar (buscador de la Bandeja). `nonce` distingue dos saltos al mismo. */
   irA?: { messageId: string; nonce: number } | null;
+  /** 2.2 — Módulo de agente de IA activado: solo entonces se pinta la marca «IA». */
+  agenteIa?: boolean;
   messages: MessageDto[];
+  /** 113 — Paginación hacia arriba y ventana antigua. */
+  ventanaNonce?: number;
+  hayAnteriores?: boolean;
+  cargandoAnteriores?: boolean;
+  errorAnteriores?: string | null;
+  onCargarAnteriores?: () => void;
+  hayPosteriores?: boolean;
+  cargandoPosteriores?: boolean;
+  errorPosteriores?: string | null;
+  onCargarPosteriores?: () => void;
+  /** 113 — Se está mirando un tramo antiguo: los nuevos avisan, no mueven. */
+  esVentanaAntigua?: boolean;
+  nuevos?: number;
+  onIrALoUltimo?: () => void;
+  onIrAMensaje?: (messageId: string) => void;
   /**
    * 074 — Escribe en la caja «¿Me lo puedes mandar en texto?» (sin enviarlo).
    * Presente solo si se puede escribir texto libre (ventana abierta).
@@ -411,7 +438,6 @@ export function MessageThread({
   /** 039: presente solo si el canal permite responder citando. */
   onReply?: (m: MessageDto) => void;
   /** 042 — Destinos posibles del reenvío; sin `onForwarded` no se ofrece. */
-  conversations?: ConversationDto[];
   onForwarded?: () => void;
   /** 050 — Notas internas de la conversación, intercaladas por hora. */
   notas?: NotaDto[];
@@ -427,6 +453,7 @@ export function MessageThread({
   reaccionBloqueada?: string | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const zona = useZonaNegocio();
   // 045 — El hilo se queda abajo mientras crece (una foto o un audio que
   // terminan de cargar), salvo que el operador haya subido a leer.
   const contenidoRef = useRef<HTMLDivElement>(null);
@@ -455,17 +482,45 @@ export function MessageThread({
     };
   };
 
+  // 113 — Ancla de scroll del mensaje visible más arriba al cargar anteriores.
+  const anclaScrollRef = useRef<{ messageId: string; top: number } | null>(null);
+  const ultimoAjusteRef = useRef(0);
+  const UMBRAL = 140;
+
+  const pedirAnteriores = useCallback(() => {
+    if (!onCargarAnteriores || cargandoAnteriores) return;
+    const el = scrollRef.current;
+    if (el) {
+      const caja = el.getBoundingClientRect();
+      const nodos = Array.from(el.querySelectorAll<HTMLElement>("[data-message-id]"));
+      const visible =
+        nodos.find((n) => n.getBoundingClientRect().bottom > caja.top + 1) ?? nodos[0];
+      if (visible?.dataset.messageId) {
+        anclaScrollRef.current = {
+          messageId: visible.dataset.messageId,
+          top: visible.getBoundingClientRect().top - caja.top,
+        };
+      }
+      ultimoAjusteRef.current = el.scrollTop;
+    }
+    onCargarAnteriores();
+  }, [onCargarAnteriores, cargandoAnteriores]);
+
   // 039: el clic en una cita lleva al original y lo resalta un momento.
   const irAlCitado = useCallback((id: string) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(id)}"]`
     );
-    if (!el) return;
+    if (!el) {
+      // 113 — El original puede estar fuera de los últimos 50: pedir alrededor.
+      onIrAMensaje?.(id);
+      return;
+    }
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     setResaltado(id);
     if (resaltadoTimer.current) clearTimeout(resaltadoTimer.current);
     resaltadoTimer.current = setTimeout(() => setResaltado(null), 1600);
-  }, []);
+  }, [onIrAMensaje]);
 
   useEffect(
     () => () => {
@@ -484,10 +539,44 @@ export function MessageThread({
     if (!messages.some((m) => m.id === irA.messageId)) return;
     saltoHecho.current = irA.nonce;
     anclaRef.current = { messageId: irA.messageId, largo: messages.length };
+    anclaScrollRef.current = null;
     setResaltado(irA.messageId);
     if (resaltadoTimer.current) clearTimeout(resaltadoTimer.current);
     resaltadoTimer.current = setTimeout(() => setResaltado(null), 2500);
   }, [irA, messages]);
+
+  // 113 — Al insertar anteriores (o crecer una imagen arriba), el mensaje
+  // anclado se queda en el mismo sitio de la ventana.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ancla = anclaScrollRef.current;
+    if (!ancla) return;
+    const destino = el.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(ancla.messageId)}"]`
+    );
+    if (!destino) {
+      anclaScrollRef.current = null;
+      return;
+    }
+    const caja = el.getBoundingClientRect();
+    const topActual = destino.getBoundingClientRect().top - caja.top;
+    const nuevo = scrollTrasAncla({
+      scrollTop: el.scrollTop,
+      topEsperado: ancla.top,
+      topActual,
+    });
+    ultimoAjusteRef.current = nuevo;
+    if (Math.abs(nuevo - el.scrollTop) > 0.5) el.scrollTop = nuevo;
+    pegadoAbajo.current = false;
+  }, [messages]);
+
+  useEffect(() => {
+    anclaScrollRef.current = null;
+  }, [ventanaNonce]);
+
+  const primeraId = messages[0]?.id;
+  const ultimaId = messages.at(-1)?.id;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -506,11 +595,21 @@ export function MessageThread({
       }
     }
     anclaRef.current = null;
+    if (anclaScrollRef.current) return;
     el.scrollTop = el.scrollHeight;
     pegadoAbajo.current = true;
     // Sin `resaltado`: el clic en una cita (039) también resalta, y no debe
     // devolver el hilo al fondo.
-  }, [messages.length, notas.length, eventos.length, notice, irA?.nonce]);
+  }, [
+    messages.length,
+    primeraId,
+    ultimaId,
+    notas.length,
+    eventos.length,
+    notice,
+    irA?.nonce,
+    ventanaNonce,
+  ]);
 
   // Sin esto, una conversación corta con una foto quedaba en el primer
   // mensaje: al bajar al final todavía cabía todo (scroll 0) y, cuando la foto
@@ -520,6 +619,24 @@ export function MessageThread({
     const contenido = contenidoRef.current;
     if (!el || !contenido || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
+      const ancla = anclaScrollRef.current;
+      if (ancla) {
+        const destino = el.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(ancla.messageId)}"]`
+        );
+        if (destino) {
+          const caja = el.getBoundingClientRect();
+          const topActual = destino.getBoundingClientRect().top - caja.top;
+          const nuevo = scrollTrasAncla({
+            scrollTop: el.scrollTop,
+            topEsperado: ancla.top,
+            topActual,
+          });
+          ultimoAjusteRef.current = nuevo;
+          if (Math.abs(nuevo - el.scrollTop) > 0.5) el.scrollTop = nuevo;
+          return;
+        }
+      }
       if (pegadoAbajo.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(contenido);
@@ -527,19 +644,89 @@ export function MessageThread({
   }, []);
 
   return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scrollRef}
       onScroll={(e) => {
         const el = e.currentTarget;
+        // Si el operador movió el scroll a mano, el ancla deja de mandar.
+        if (
+          anclaScrollRef.current &&
+          Math.abs(el.scrollTop - ultimoAjusteRef.current) > 1
+        ) {
+          anclaScrollRef.current = null;
+        }
         pegadoAbajo.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        if (
+          el.scrollTop <= UMBRAL &&
+          hayAnteriores &&
+          !cargandoAnteriores &&
+          !errorAnteriores
+        ) {
+          pedirAnteriores();
+        }
+        const cercaAbajo =
+          el.scrollHeight - el.scrollTop - el.clientHeight <= UMBRAL;
+        if (
+          cercaAbajo &&
+          hayPosteriores &&
+          !cargandoPosteriores &&
+          !errorPosteriores
+        ) {
+          onCargarPosteriores?.();
+        }
       }}
       className="flex flex-1 flex-col overflow-y-auto px-3 py-5 sm:px-[6%]"
+      data-hilo-por-partes
     >
-      <div ref={contenidoRef} className="flex shrink-0 flex-col gap-[3px]">
+      <div
+        ref={contenidoRef}
+        className={cn(
+          "flex shrink-0 flex-col gap-[3px]",
+          esVentanaAntigua && "pb-24"
+        )}
+      >
+      <div
+        data-hilo-anteriores
+        className="flex shrink-0 flex-wrap items-center justify-center gap-2 py-1 text-[11.5px] text-text-3"
+      >
+        {!hayAnteriores ? (
+          <span
+            data-inicio-conversacion
+            className="rounded-full border border-border bg-background/80 px-3 py-1"
+          >
+            Inicio de la conversación
+          </span>
+        ) : errorAnteriores ? (
+          <span role="alert" className="inline-flex items-center gap-2">
+            {errorAnteriores}
+            <button
+              type="button"
+              data-reintentar-anteriores
+              onClick={pedirAnteriores}
+              className="rounded-full border border-border-strong px-2.5 py-0.5 font-semibold text-text-2 hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Reintentar
+            </button>
+          </span>
+        ) : cargandoAnteriores ? (
+          <span role="status" data-cargando-anteriores>
+            Cargando mensajes anteriores…
+          </span>
+        ) : (
+          <button
+            type="button"
+            data-cargar-anteriores
+            onClick={pedirAnteriores}
+            className="rounded-full border border-border-strong bg-background px-3 py-1 font-medium text-text-2 hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Cargar mensajes anteriores
+          </button>
+        )}
+      </div>
       {forwarding && (
         <ForwardDialog
           message={forwarding}
-          conversations={conversations}
           onClose={() => setForwarding(null)}
           onSent={(name) => {
             setNotice(`${nombreReenvio(forwarding).hecho} a ${name}`);
@@ -568,15 +755,19 @@ export function MessageThread({
       {(() => {
         // 050 · 054 — Qué notas y eventos van antes de cada mensaje (y
         // cuáles al final), con la misma regla de hora.
-        const reparto = intercalarNotas<Intercalado>(messages, [
-          ...notas.map((n) => ({ clase: "nota" as const, ...n })),
-          ...eventos.map((e) => ({ clase: "evento" as const, ...e })),
-        ]);
+        const reparto = intercalarNotas<Intercalado>(
+          messages,
+          [
+            ...notas.map((n) => ({ clase: "nota" as const, ...n })),
+            ...eventos.map((e) => ({ clase: "evento" as const, ...e })),
+          ],
+          { hayAnteriores }
+        );
         const pintar = (x: Intercalado) =>
           x.clase === "nota" ? (
             <NotaInterna key={`n-${x.id}`} nota={x} onBorrar={onBorrarNota} />
           ) : (
-            <EventoHilo key={`e-${x.id}`} evento={x} />
+            <EventoHilo key={`e-${x.id}`} evento={x} agenteIa={agenteIa} />
           );
         return (
           <>
@@ -584,8 +775,8 @@ export function MessageThread({
         const prev = messages[i - 1];
         const newDay =
           !prev ||
-          new Date(prev.createdAt).toDateString() !==
-            new Date(m.createdAt).toDateString();
+          fechaCivilEnZona(prev.createdAt, zona) !==
+            fechaCivilEnZona(m.createdAt, zona);
         const grouped =
           !newDay && prev !== undefined && prev.direction === m.direction;
         const out = m.direction === "out";
@@ -603,7 +794,7 @@ export function MessageThread({
             {newDay && (
               <div className="my-3 flex justify-center">
                 <span className="kicker rounded-full border border-border-strong bg-background px-3 py-1 text-text-2 shadow-sm">
-                  {dayLabel(m.createdAt)}
+                  {dayLabel(m.createdAt, zona)}
                 </span>
               </div>
             )}
@@ -684,7 +875,7 @@ export function MessageThread({
                   </span>
                 )}
                 <span className="float-right ml-2 mt-1 flex items-center gap-1">
-                  {m.aiGenerated && (
+                  {m.aiGenerated && agenteIa && (
                     <span
                       className="inline-flex items-center gap-0.5 text-[10px] font-medium text-brand-ink"
                       title="Respuesta generada por IA"
@@ -703,14 +894,14 @@ export function MessageThread({
                   {m.editedAt && (
                     <span
                       className="text-[10px] italic text-text-3"
-                      title={`Editado a las ${bubbleTime(m.editedAt)}`}
+                      title={`Editado a las ${bubbleTime(m.editedAt as string, zona)}`}
                       data-editado
                     >
                       Editado
                     </span>
                   )}
                   <span className="font-mono text-[10px] tracking-[0.04em] text-text-3">
-                    {bubbleTime(m.createdAt)}
+                    {bubbleTime(m.createdAt, zona)}
                   </span>
                   {out && <StatusTicks status={m.status} />}
                 </span>
@@ -807,6 +998,41 @@ export function MessageThread({
           </>
         );
       })()}
+      {hayPosteriores && (
+        <div
+          data-hilo-posteriores
+          className="flex shrink-0 flex-wrap items-center justify-center gap-2 py-2 text-[11.5px] text-text-3"
+        >
+          {errorPosteriores ? (
+            <span role="alert" className="inline-flex items-center gap-2">
+              {errorPosteriores}
+              <button
+                type="button"
+                data-reintentar-posteriores
+                onClick={onCargarPosteriores}
+                className="rounded-full border border-border-strong px-2.5 py-0.5 font-semibold text-text-2 hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Reintentar
+              </button>
+            </span>
+          ) : cargandoPosteriores ? (
+            <span role="status" data-cargando-posteriores>
+              Cargando mensajes más recientes…
+            </span>
+          ) : (
+            onCargarPosteriores && (
+              <button
+                type="button"
+                data-cargar-posteriores
+                onClick={onCargarPosteriores}
+                className="rounded-full border border-border-strong bg-background px-3 py-1 font-medium text-text-2 hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Cargar mensajes siguientes
+              </button>
+            )
+          )}
+        </div>
+      )}
       {notice && (
         <p
           role="status"
@@ -816,6 +1042,31 @@ export function MessageThread({
         </p>
       )}
       </div>
+    </div>
+    {esVentanaAntigua && (
+      <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+        {nuevos > 0 && (
+          <button
+            type="button"
+            role="status"
+            data-aviso-nuevos
+            onClick={onIrALoUltimo}
+            className="pointer-events-auto rounded-full border border-brand bg-brand-tint px-3 py-1 text-[11.5px] font-semibold text-brand-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Hay mensajes nuevos
+          </button>
+        )}
+        <button
+          type="button"
+          data-ir-a-lo-ultimo
+          onClick={onIrALoUltimo}
+          className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-border-strong bg-background px-3 py-1 text-[11.5px] font-semibold text-text-2 shadow-sm hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+          Ir a lo último
+        </button>
+      </div>
+    )}
     </div>
   );
 }

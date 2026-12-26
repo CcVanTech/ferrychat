@@ -179,6 +179,7 @@ try {
     await page.goto(`${BASE}/inbox`, { waitUntil: "domcontentloaded" });
     await fila(page, CON_ANUNCIO).getByText(`Anuncio · ${TITULAR}`).waitFor();
     ok("el renglón del anuncio dice «Anuncio · titular»", true);
+    await fila(page, ORGANICO).waitFor();
     ok(
       "la conversación orgánica no lleva marca",
       (await fila(page, ORGANICO).getByText("Anuncio ·", { exact: false }).count()) === 0
@@ -189,6 +190,9 @@ try {
     ok("hay filtro «De anuncios»", (await filtro.count()) === 1);
     await filtro.check();
     await page.keyboard.press("Escape");
+    // El filtro vuelve a consultar al servidor; la lista anterior sigue
+    // visible mientras llega la nueva, aunque el anuncio ya esté en ambas.
+    await fila(page, ORGANICO).waitFor({ state: "hidden" });
     await fila(page, CON_ANUNCIO).waitFor();
     ok(
       "el filtro deja solo las de anuncios",

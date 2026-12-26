@@ -48,7 +48,7 @@ export function AgendaList({
       <EmptyState
         icon={CalendarDays}
         className="min-h-0 flex-1 rounded-lg border bg-card p-8"
-        title={`Nada agendado del ${spanLabel(range)}`}
+        title={`Nada agendado del ${spanLabel(range, { zona: timezone, hoy: today })}`}
         description="Aquí aparecen las citas que agenda la IA o tu equipo. El horario que se ofrece se configura en Ajustes → Agenda."
       />
     );
@@ -59,7 +59,7 @@ export function AgendaList({
       {groups.map(({ day, items }) => (
         <section key={day}>
           <h3 className="sticky top-0 z-10 flex items-center gap-2 border-b bg-subtle px-4 py-2 text-[13px] font-semibold first-letter:uppercase">
-            {longDayLabel(day)}
+            {longDayLabel(day, { zona: timezone, hoy: today })}
             {day === today && (
               <span className="rounded-full bg-brand px-2 py-px text-[10.5px] font-semibold text-brand-fg">
                 Hoy

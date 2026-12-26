@@ -13,12 +13,37 @@
  */
 import { apiError } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { autenticarLlave, LIMITE_POR_MINUTO, limitado } from "@/server/api-v1/handler";
+import { autenticarLlave, LIMITE_POR_MINUTO, limitado, type ApiSession } from "@/server/api-v1/handler";
+import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
+import { permite } from "@/server/permisos/politica";
+import { registrarErrorSeguro } from "@/lib/log-seguro";
 import { urlMetadatosRecurso } from "@/server/oauth/nucleo";
 import { CORS, origenInstancia } from "@/server/oauth/puerta";
 import { GUIA_CONFIGURAR } from "./guia";
 import { GUIA_PROBAR } from "./guia-probar";
 import { HERRAMIENTAS, herramientaPorNombre, permitidaPara, type Herramienta, type Llamada } from "./herramientas";
+import { moduloAgenteActivado } from "@/server/agent/estado";
+
+/**
+ * 2.2 — Herramientas de configuración del agente de IA. Con el módulo no
+ * activado no se listan ni se pueden llamar; las operativas del CRM (contactos,
+ * pipeline, notas, citas, respuestas rápidas) siguen disponibles.
+ */
+export const HERRAMIENTAS_MODULO_IA: ReadonlySet<string> = new Set([
+  "get_setup_status",
+  "get_agent_config",
+  "update_agent_config",
+  "load_role",
+  "simulate_conversation",
+  "list_knowledge",
+  "get_knowledge_size",
+  "add_knowledge",
+  "update_knowledge",
+  "delete_knowledge",
+  "get_brain",
+  "get_ai_status",
+  "save_ai_key",
+]);
 
 /** De la más nueva a la más vieja; si el cliente pide otra, se le ofrece la primera. */
 export const VERSIONES = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -65,6 +90,13 @@ function descripcionPublica(t: Herramienta) {
   return { name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } };
 }
 
+function listarHerramienta(t: Herramienta, ctx: ApiSession, scopes: readonly string[], moduloActivo: boolean) {
+  if (!permitidaPara(t, scopes) || (!moduloActivo && HERRAMIENTAS_MODULO_IA.has(t.name))) return false;
+  if (!ctx.efectivos) return true;
+  const operacion = t.armar({});
+  return !banderaAusente(operacion.path) && permiteRutaV1(ctx, operacion.path, operacion.method);
+}
+
 /** Pasa una llamada de herramienta por el handler de la API v1, con la misma llave. */
 async function ejecutar(req: Request, ll: Llamada): Promise<Response> {
   const url = new URL(ll.path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(ll.params?.[k] ?? "")), req.url);
@@ -79,10 +111,24 @@ async function ejecutar(req: Request, ll: Llamada): Promise<Response> {
   return ll.handler(interna, { params: Promise.resolve(ll.params ?? {}) });
 }
 
-async function llamarHerramienta(req: Request, scopes: readonly string[], params: unknown) {
+async function llamarHerramienta(
+  req: Request,
+  ctx: ApiSession,
+  scopes: readonly string[],
+  moduloActivo: boolean,
+  params: unknown
+) {
   const p = (params ?? {}) as { name?: unknown; arguments?: unknown };
   const t = typeof p.name === "string" ? herramientaPorNombre(p.name) : undefined;
   if (!t) return { error: { code: -32602, message: `Herramienta desconocida: ${String(p.name)}` } };
+  if (!moduloActivo && HERRAMIENTAS_MODULO_IA.has(t.name)) {
+    return {
+      error: {
+        code: -32001,
+        message: "El módulo de agente de IA no está habilitado en esta instancia",
+      },
+    };
+  }
   const args = p.arguments && typeof p.arguments === "object" && !Array.isArray(p.arguments) ? (p.arguments as Record<string, unknown>) : {};
   for (const r of t.inputSchema.required ?? []) {
     if (args[r] === undefined || args[r] === null || args[r] === "") {
@@ -103,6 +149,9 @@ async function llamarHerramienta(req: Request, scopes: readonly string[], params
   }
 
   const ll = t.armar(args);
+  if (ctx.efectivos && !permiteRutaV1(ctx, ll.path, ll.method)) {
+    return { result: textoDeError({ error: { code: "insufficient_scope", message: "La persona ya no tiene permiso para esta operación" } }) };
+  }
   const res = await ejecutar(req, ll);
   const cuerpo = await res.text();
   let json: unknown = null;
@@ -128,7 +177,13 @@ function textoDeError(json: unknown) {
   return { content: [{ type: "text", text: JSON.stringify(json) }], isError: true };
 }
 
-async function atender(req: Request, scopes: readonly string[], m: Mensaje) {
+async function atender(
+  req: Request,
+  ctx: ApiSession,
+  scopes: readonly string[],
+  moduloActivo: boolean,
+  m: Mensaje
+) {
   const id = m.id ?? null;
   const esNotificacion = m.id === undefined;
   if (m.jsonrpc !== "2.0" || typeof m.method !== "string") {
@@ -144,14 +199,21 @@ async function atender(req: Request, scopes: readonly string[], m: Mensaje) {
         protocolVersion: version,
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: SERVIDOR,
-        instructions: INSTRUCCIONES,
+        instructions: moduloActivo
+          ? INSTRUCCIONES
+          : "Estás conectado al CRM FerryChat de UN negocio (llama a whoami para saber cuál). Puedes buscar contactos, leer conversaciones, mover leads, dejar notas internas, agendar citas y administrar etapas y respuestas rápidas. No puedes escribirle al cliente: eso se hace desde la Bandeja.",
       });
     }
     case "ping":
       return resultado(id, {});
     case "prompts/list":
-      return resultado(id, { prompts: PROMPTS.map(({ texto: _texto, ...p }) => p) });
+      return resultado(id, {
+        prompts: moduloActivo && permite(ctx, "agente.configurar") ? PROMPTS.map(({ texto: _texto, ...p }) => p) : [],
+      });
     case "prompts/get": {
+      if (!moduloActivo || !permite(ctx, "agente.configurar")) {
+        return fallo(id, -32602, "El módulo de agente de IA no está habilitado en esta instancia");
+      }
       const nombre = (m.params as { name?: unknown } | undefined)?.name;
       const p = PROMPTS.find((x) => x.name === nombre);
       if (!p) return fallo(id, -32602, `Prompt desconocido: ${String(nombre)}`);
@@ -161,9 +223,11 @@ async function atender(req: Request, scopes: readonly string[], m: Mensaje) {
       });
     }
     case "tools/list":
-      return resultado(id, { tools: HERRAMIENTAS.filter((t) => permitidaPara(t, scopes)).map(descripcionPublica) });
+      return resultado(id, {
+        tools: HERRAMIENTAS.filter((t) => listarHerramienta(t, ctx, scopes, moduloActivo)).map(descripcionPublica),
+      });
     case "tools/call": {
-      const r = await llamarHerramienta(req, scopes, m.params);
+      const r = await llamarHerramienta(req, ctx, scopes, moduloActivo, m.params);
       return "error" in r ? fallo(id, r.error!.code, r.error!.message) : resultado(id, r.result);
     }
     default:
@@ -177,7 +241,7 @@ export async function responderMcp(req: Request): Promise<Response> {
   try {
     auth = await autenticarLlave(req, "read");
   } catch (err) {
-    console.error("[mcp] error al autenticar:", err);
+    registrarErrorSeguro("[mcp] error al autenticar", err);
     return apiError(500, "internal", "Error interno");
   }
   if (auth instanceof Response) {
@@ -194,7 +258,12 @@ export async function responderMcp(req: Request): Promise<Response> {
     }
     return auth;
   }
-  const { llave } = auth;
+  const { llave, ctx } = auth;
+  const organizationId =
+    (ctx as { organizationId?: string }).organizationId ?? llave.organizationId;
+  const moduloActivo = organizationId
+    ? await moduloAgenteActivado(organizationId)
+    : false;
 
   let cuerpo: unknown;
   try {
@@ -218,10 +287,10 @@ export async function responderMcp(req: Request): Promise<Response> {
   const respuestas = [];
   for (const m of mensajes) {
     try {
-      const r = await atender(req, llave.scopes, m);
+      const r = await atender(req, ctx, ctx.alcances ?? llave.scopes, moduloActivo, m);
       if (r) respuestas.push(r);
     } catch (err) {
-      console.error("[mcp] error no controlado:", err);
+      registrarErrorSeguro("[mcp] error no controlado", err);
       respuestas.push(fallo(m.id ?? null, -32603, "Error interno"));
     }
   }

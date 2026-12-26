@@ -1,15 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Ban, Check, Copy, History, ListChecks, Lock, Package, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, Ban, Check, Copy, History, ListChecks, Lock, Package, Printer, RotateCcw, Store, Truck, Undo2 } from "lucide-react";
 import { registroMenuPedido, type RegistroPedidoDetalle } from "@/lib/pedido-abierto-menu";
 import { cacheCatalogoPedidos } from "@/lib/cache-pedidos";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
+import { MENSAJE_MOTIVO_AUTORIZACION, motivoAutorizacionValido, normalizarMotivoAutorizacion } from "@/lib/motivo-autorizacion";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
-import { Button } from "@/components/ui/button";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { esEnvioElegible, hrefEtiquetaDePedido } from "@/lib/envios";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { PistaProgreso } from "@/components/ui/pista-progreso";
@@ -23,6 +28,8 @@ import {
 } from "@/lib/pedidos-ui";
 import { avisosDeCambio, ajustarAlStock, conCantidad, type ArticuloCatalogo, type AvisoCambio, type Mostrado, type Renglon } from "@/lib/pedidos-catalogo";
 import { CatalogoPedido } from "./catalogo-articulos";
+import { alEscape } from "@/components/lista/barra-de-lote";
+import { useEscapeSinFoco } from "@/components/lista/use-escape-sin-foco";
 import { BarraSeleccion, FranjaAvisos, RenglonesPedido, useSeleccionRenglones, useVistaCajon, type FilaRenglon } from "./renglones-pedido";
 import { textoQuitado } from "@/lib/pedidos-renglones";
 import {
@@ -32,25 +39,71 @@ import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
 import { servidorCambioDesde } from "@/lib/borrador-pedido-local";
 import { useBorradorLocal } from "./use-borrador-local";
 import { Chip } from "@/components/ui/chip";
+import {
+  direccionCambio as cambioDeDireccion, etiquetaDeFecha, fragmentoDeDireccion, nombreDeDireccion, nuevaDireccionValida, resumenDeEntrega,
+  resumenEntregaPedido, textoEfectivoDeDireccion, type NuevaDireccion,
+} from "@/lib/pedidos-entrega";
+import { SelectorDireccionEntrega, SelectorFechaEntrega } from "./entrega-pedido";
+import { useDireccionesContacto } from "./use-direcciones-contacto";
+import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
+import { Pestanas } from "@/components/ui/pestanas";
+import { CobroPedido } from "@/components/orders/cobro-pedido";
+import { DetallePromocionesPreview, PromoDelPedido, ResumenImportes } from "@/components/orders/promo-pedido";
+import { FiscalDelPedido, ImportesFotografia } from "@/components/orders/fiscal-pedido";
+import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
+import { DialogoModal } from "@/components/ui/dialogo-modal";
+import { causaSinAbono, CAMBIO_DE_COBRO, MENSAJE_ABONOS_ACTIVOS, type AbonoDto, type ResumenDeCobro } from "@/lib/cobro";
+import type { AjustesDePagos } from "@/lib/negocio-ajustes";
+import type { PromoPreviewDto, PromoRedemptionDto } from "@/lib/promos";
+import type { DevolucionRegistrada } from "@/components/orders/devoluciones";
+import type { ResumenDeDevolucion } from "@/lib/devoluciones";
 
 type OrderDto = {
   id: string; status: EstadoPedido; currency: string; createdAt: string; updatedAt: string;
   subtotalMinor: number; taxMinor: number; totalMinor: number;
+  /** 094 — descuento confirmado y código propuesto/aplicado. */
+  discountMinor?: number; promoCode?: string | null;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
+  /** 087 */
+  contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
+  /** 095 */
+  paymentFollowUpDate?: string | null;
+  /** 111 — modalidad de cobro, estado de envío y responsable del aviso de crédito. */
+  collectionMode?: "anticipado" | "credito" | "contraentrega" | null;
+  shipmentState?: string | null;
+  collectionResponsibleMemberId?: string | null;
+  /** 109 — estado derivado de devolución; aditivo, ausente en respuestas viejas. */
+  devolucion?: ResumenDeDevolucion;
 };
 type LineDto = {
   id: string; inventoryItemId: string; sku: string; name: string; unit: string; quantity: number;
-  unitPriceMinor: number; taxRateBps: number | null; lineSubtotalMinor: number; lineTaxMinor: number;
+  unitPriceMinor: number; taxRateBps: number | null; lineSubtotalMinor: number;
+  lineDiscountMinor?: number; lineTaxMinor: number;
   /** Aditivos del servidor para la miniatura; ausentes en respuestas viejas. */
   imageUrl?: string | null; icon?: string | null; imageFit?: string | null; imageBg?: string | null;
 };
-type DetalleDto = { order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[] };
+type DetalleDto = {
+  order: OrderDto; lines: LineDto[]; history: EventoEstado[]; changes?: EventoCambio[];
+  payments: AbonoDto[]; paymentMethods: AjustesDePagos["methods"]; puedeAnular: boolean;
+  /** 109 — detalle de devoluciones solo para owner/admin; el resumen vive en `order.devolucion`. */
+  refunds?: DevolucionRegistrada[];
+  puedeRegistrarDevolucion?: boolean;
+  puedeAnularDevolucion?: boolean;
+  /** 094 — vista previa del borrador y canjes históricos del pedido. */
+  promo?: { preview: PromoPreviewDto | null; redemptions: PromoRedemptionDto[]; puedeAutorizarCosto?: boolean; puedeVerCosto?: boolean };
+  fiscal?: FiscalPedidoDto;
+};
+const TEXTO_ANULA_ABONOS = "Anula los abonos para volver a borrador";
+type PestanaDetalle = "pedido" | "entrega" | "cobro";
 
 /** ¿Mismos artículos con las mismas cantidades (sin importar el orden)? */
 function igualesLineas(a: ReadonlyArray<Renglon>, b: ReadonlyArray<Renglon>): boolean {
   return a.length === b.length && a.every((x) => b.some((y) => y.inventoryItemId === x.inventoryItemId && y.quantity === x.quantity));
 }
+
+/** Base de los ids de la sección Entrega del detalle. */
+const ID_ENTREGA = (id: string) => `ped-entrega-${id}`;
 
 const PASOS = [
   { id: "borrador", etiqueta: "Borrador" }, { id: "confirmado", etiqueta: "Confirmado" },
@@ -62,10 +115,62 @@ const MENSAJE_PATCH: Record<string, string> = {
   field_locked: "Ese campo no se puede editar en este estado.",
   address_required: "El domicilio necesita una dirección.",
   invalid_lines: "Artículos inválidos o repetidos.",
+  invalid_address: "La dirección elegida ya no existe. Elige otra.",
 };
 
+/**
+ * Resumen compacto y de solo lectura de la entrega en la pestaña Pedido:
+ * tipo, fecha amigable y dirección (1–2 líneas). Refleja el estado efectivo
+ * (incluidos cambios locales de Entrega sin guardar) y lleva el botón de texto
+ * «Editar en Entrega» que cambia a la pestaña Entrega.
+ */
+function TarjetaResumenEntrega({
+  tipo, etiquetaTipo, etiquetaFecha, direccion, faltaDireccion, sinGuardar, onEditar,
+}: {
+  tipo: TipoEntrega; etiquetaTipo: string; etiquetaFecha: string;
+  direccion: string; faltaDireccion: boolean; sinGuardar: boolean; onEditar: () => void;
+}) {
+  const Icono = tipo === "domicilio" ? Truck : Store;
+  return (
+    <section
+      aria-label="Resumen de entrega"
+      className={cn(
+        "mt-3 rounded-xl border px-3 py-2",
+        faltaDireccion ? "border-warning-soft bg-warning-tint" : "border-border bg-card"
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+          <span className={cn("inline-flex items-center gap-1.5 font-semibold", faltaDireccion ? "text-warning-text" : "text-foreground")}>
+            <Icono className="h-4 w-4 shrink-0" aria-hidden />
+            {etiquetaTipo}
+          </span>
+          <span aria-hidden className="text-text-3">·</span>
+          <span className={faltaDireccion ? "text-warning-text" : "text-text-2"}>{etiquetaFecha}</span>
+          {sinGuardar && <span className="text-xs font-semibold text-warning-text">Sin guardar</span>}
+        </div>
+        <button
+          type="button"
+          onClick={onEditar}
+          className={cn(
+            AREA_44,
+            "inline-flex min-h-11 shrink-0 items-center rounded-full px-2 text-[13px] font-semibold text-brand-text underline underline-offset-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          )}
+        >
+          Editar en Entrega
+        </button>
+      </div>
+      {tipo === "domicilio" && (
+        faltaDireccion
+          ? <p className="mt-0.5 text-[13px] font-semibold text-warning-text">Falta la dirección</p>
+          : <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-text-2">{direccion}</p>
+      )}
+    </section>
+  );
+}
+
 export function PanelPedidosDetalle({
-  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, menuEnCabecera,
+  id, estadoLista, origen, onVolver, onCambio, onAviso, onRepetir, ocupadoGlobal, cargarCatalogo, onRegistroMenu, menuEnCabecera, pestanaInicial = "pedido",
 }: {
   id: string;
   /** Estado del pedido según la lista: si cambia fuera, se relee el detalle. */
@@ -82,7 +187,11 @@ export function PanelPedidosDetalle({
   onRegistroMenu?: (r: RegistroPedidoDetalle | null) => void;
   /** 086 — Dibuja el menú ⋮ (copiar folio, repetir, cancelar) a la derecha de «Volver». Solo `/orders`; la Bandeja ya tiene el suyo. */
   menuEnCabecera?: boolean;
+  pestanaInicial?: PestanaDetalle;
 }) {
+  const zona = useZonaNegocio();
+  const [pestana, setPestana] = useState<PestanaDetalle>(pestanaInicial);
+  const [registroAbierto, setRegistroAbierto] = useState(false);
   const [detalle, setDetalle] = useState<DetalleDto | null>(null);
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -94,6 +203,7 @@ export function PanelPedidosDetalle({
   const [quitado, setQuitado] = useState<{ clave: string; texto: string; lineas: { inventoryItemId: string; quantity: number }[] } | null>(null);
   const [cancelado, setCancelado] = useState<string | null>(null);
   const [vista, setVista] = useVistaCajon();
+  const esqueletoVisible = useDiferido(!detalle && !error);
   /** Lo que el cajón muestra: las líneas del servidor con las ediciones locales encima. */
   const lineasVista = useMemo<LineDto[]>(() => {
     const base = detalle?.lines ?? [];
@@ -116,13 +226,24 @@ export function PanelPedidosDetalle({
     return salida;
   }, [detalle, edicion, catalogo]);
   const lineasEfectivas: Renglon[] = lineasVista.map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
-  const { sel, alternar, limpiar } = useSeleccionRenglones(lineasVista.map((l) => l.inventoryItemId));
+  const { sel, alternar, limpiar, cancelar } = useSeleccionRenglones(lineasVista.map((l) => l.inventoryItemId));
   const [tipoLocal, setTipoLocal] = useState<TipoEntrega | null>(null);
   const [direccion, setDireccion] = useState("");
+  /** 087 — Fecha de entrega (o retiro), dirección guardada elegida y dirección nueva en línea. */
+  const [fecha, setFecha] = useState<string | null>(null);
+  const [direccionId, setDireccionId] = useState<string | null>(null);
+  const [nueva, setNueva] = useState<NuevaDireccion | null>(null);
   const [nota, setNota] = useState("");
   const encabezadoRef = useRef<HTMLHeadingElement>(null);
+  const raizRef = useRef<HTMLDivElement>(null);
+  useEscapeSinFoco(sel.size > 0 && pestana === "pedido", limpiar, raizRef);
   const [accionEnCurso, setAccionEnCurso] = useState<AccionPedido | null>(null);
   const [guardandoYPreparando, setGuardandoYPreparando] = useState(false);
+  /** 094 — confirmación explícita cuando el borrador lleva código de descuento. */
+  const [confirmacionPromo, setConfirmacionPromo] = useState(false);
+  /** 117 — motivo corto para autorizar una venta con descuento bajo costo. */
+  const [motivoAutorizacion, setMotivoAutorizacion] = useState("");
+  const [errorMotivo, setErrorMotivo] = useState("");
   /** Error del guardado de dirección/nota: se muestra junto a los campos, no arriba. */
   const [errorEdicion, setErrorEdicion] = useState("");
   const [folioCopiado, setFolioCopiado] = useState(false);
@@ -143,12 +264,14 @@ export function PanelPedidosDetalle({
   const secuencia = useRef({ pedida: 0, aplicada: 0 });
   /** Estado del último detalle aplicado: la lista solo fuerza otra lectura si discrepa de él. */
   const estadoAplicado = useRef<string | null>(null);
+  const detalleAplicado = useRef<DetalleDto | null>(null);
 
   /** Aplica un detalle (de una lectura o de la respuesta de una acción) salvo que ya haya uno más nuevo. */
   const aplicar = useCallback((nuevo: DetalleDto, numero: number) => {
     if (numero < secuencia.current.aplicada) return;
     secuencia.current.aplicada = numero;
     estadoAplicado.current = nuevo.order.status;
+    detalleAplicado.current = nuevo;
     setDetalle(nuevo);
   }, []);
 
@@ -168,7 +291,10 @@ export function PanelPedidosDetalle({
     const nuevo = detalleDeRespuesta<DetalleDto>(await r.json().catch(() => null));
     if (nuevo) aplicar(nuevo, ++secuencia.current.pedida);
     else await cargar();
-    if (notificar) onCambio();
+    if (notificar) {
+      onCambio();
+      window.dispatchEvent(new Event(CAMBIO_DE_COBRO));
+    }
   }, [aplicar, cargar, onCambio]);
 
   // El panel monta este componente con `key={id}`: lectura inicial una sola vez.
@@ -185,12 +311,16 @@ export function PanelPedidosDetalle({
   useEffect(() => {
     if (!pedidoDetalle || sucio.current) return;
     setDireccion(pedidoDetalle.deliveryAddress ?? "");
+    setFecha(pedidoDetalle.deliveryDate ?? null);
+    setDireccionId(null); // solo una elección explícita; la copia del pedido es `deliveryAddress`
+    setNueva(null);
     setNota(pedidoDetalle.note ?? "");
     setTipoLocal(null);
   }, [pedidoDetalle]);
 
   const estado = detalle?.order.status;
   const esBorrador = estado === "borrador";
+  const direcciones = useDireccionesContacto(detalle?.order.contactId ?? null, !!estado && permisosDeEdicion(estado).direccionNota);
   useEffect(() => {
     if (!esBorrador) return;
     let vivo = true;
@@ -250,12 +380,25 @@ export function PanelPedidosDetalle({
   }
 
   const permisos = estado ? permisosDeEdicion(estado) : null;
+  const aliasDeDireccion = (idDir: string | null) => {
+    const d = idDir ? direcciones.lista?.find((x) => x.id === idDir) : undefined;
+    return d ? nombreDeDireccion(d) : null;
+  };
   const ahora = new Date();
 
   const totales = detalle
     ? totalesDePedido({ estado: detalle.order.status, lineas: lineasVista, snapshot: detalle.order })
     : null;
   const dinero = (c: number) => (detalle ? formatMoneyCents(c, detalle.order.currency) : null);
+  /** 094 — vista previa del código (se evalúa vigente tras declarar `hayCambios`). */
+  const promoPreview = detalle?.promo?.preview ?? null;
+  const requiereAutorizacionPreview = promoPreview?.status === "valida" && Boolean(promoPreview.requiereAutorizacion);
+  const puedeAutorizarPreview = Boolean(detalle?.promo?.puedeAutorizarCosto);
+  const puedeVerCostoPreview = Boolean(detalle?.promo?.puedeVerCosto);
+  const codigoAplicadoPreview = promoPreview?.status === "valida" && Boolean(detalle?.order.promoCode)
+    && (promoPreview.ganadoresPorLinea ?? []).some((g) => g.origin === "codigo" && g.code === detalle?.order.promoCode);
+  const motivoId = `ped-motivo-${id}`;
+  const fiscalPreview = detalle?.fiscal?.preview ?? null;
 
   /** Marca la primera edición y guarda las líneas locales. `forzar` reenvía aunque las cantidades no cambien. */
   function fijarLineas(nuevas: Renglon[], forzar = false) {
@@ -298,25 +441,33 @@ export function PanelPedidosDetalle({
   function cambiarTipo(t: TipoEntrega) {
     sucio.current = true;
     setTipoLocal(t);
-    // Domicilio sin dirección no se puede guardar: queda pendiente hasta escribirla.
-    if (t === "domicilio") setTimeout(() => document.getElementById(`ped-dir-${id}`)?.focus(), 0);
+    // Domicilio sin dirección no se puede guardar: se preselecciona la principal o se pide una.
+    if (t === "domicilio") setTimeout(() => document.getElementById(`${ID_ENTREGA(id)}-dir`)?.focus(), 0);
   }
 
   const lineasDelServidor: Renglon[] = (detalle?.lines ?? []).map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
   const lineasCambio = !!edicion && (edicion.forzar || !igualesLineas(lineasEfectivas, lineasDelServidor));
   const tipo: TipoEntrega = tipoLocal ?? detalle?.order.deliveryType ?? "retiro";
-  const direccionCambio = (detalle?.order.deliveryAddress ?? "") !== direccion.trim() && tipo === "domicilio";
+  const textoEfectivo = textoEfectivoDeDireccion({ direccion, nueva });
+  const eleccionDireccion = { copiaPedido: detalle?.order.deliveryAddress ?? null, textoEfectivo, direccionId, nueva };
+  const direccionCambio = tipo === "domicilio" && cambioDeDireccion(eleccionDireccion);
+  const fechaCambio = fecha !== (detalle?.order.deliveryDate ?? null);
   const notaCambio = (detalle?.order.note ?? "") !== nota.trim();
   const tipoCambio = tipoLocal !== null && tipoLocal !== detalle?.order.deliveryType;
-  const camposCambio = direccionCambio || notaCambio || tipoCambio;
+  /** Cambios locales propios de Entrega (tipo, fecha o dirección), sin guardar todavía. */
+  const hayCambioEntrega = direccionCambio || tipoCambio || fechaCambio;
+  const camposCambio = hayCambioEntrega || notaCambio;
   const hayCambios = lineasCambio || camposCambio;
-  const direccionOk = direccionValida(tipo, direccion);
+  const promoValida = esBorrador && !hayCambios && promoPreview?.status === "valida" ? promoPreview : null;
+  const promoInvalida = esBorrador && Boolean(detalle?.order.promoCode) && promoPreview?.status === "invalida";
+  const direccionOk = direccionValida(tipo, textoEfectivo) && (tipo !== "domicilio" || !nueva || nuevaDireccionValida(nueva));
   const puedeGuardar = hayCambios && direccionOk && !ocupado;
 
   // Copia local: se escribe (con debounce) mientras haya cambios y se borra al volver a coincidir con el servidor.
   const huboCambios = useRef(false);
   const datosLocales = {
-    actualizadoServidor: detalle?.order.updatedAt ?? "", lineas: lineasEfectivas, deliveryType: tipo, direccion, nota,
+    actualizadoServidor: detalle?.order.updatedAt ?? "", lineas: lineasEfectivas, deliveryType: tipo, direccion: textoEfectivo,
+    fecha, direccionId: nueva ? null : direccionId, nota,
   };
   const claveLocal = JSON.stringify(datosLocales);
   const { programar: programarLocal, borrar: borrarLocal, olvidarHallada } = borradorLocal;
@@ -335,11 +486,24 @@ export function PanelPedidosDetalle({
     return () => window.removeEventListener("beforeunload", aviso);
   }, [hayCambios]);
 
-  function cuerpoGuardado(): Record<string, unknown> {
+  /** La dirección nueva ya se guardó para próximos pedidos aunque el pedido no se haya guardado. */
+  const dirGuardada = useRef(false);
+  /** El cuerpo del PATCH con lo editado; null si una dirección nueva «para próximos pedidos» no se pudo guardar. */
+  async function cuerpoGuardado(): Promise<Record<string, unknown> | null> {
     const body: Record<string, unknown> = {};
     if (lineasCambio) body.lines = lineasEfectivas;
     if (tipoCambio) body.deliveryType = tipoLocal;
-    if (direccionCambio) body.deliveryAddress = direccion.trim() || null;
+    if (fechaCambio) body.deliveryDate = fecha;
+    if (direccionCambio) {
+      if (nueva?.guardar) {
+        const guardada = await direcciones.crear(nueva);
+        if (!guardada) { setErrorEdicion("No se pudo guardar la dirección. Revisa los datos y vuelve a intentar."); return null; }
+        // Si el PATCH falla después, el reintento usa la guardada y no la vuelve a crear.
+        dirGuardada.current = true;
+        setDireccion(textoEfectivo); setDireccionId(guardada.id); setNueva(null);
+        Object.assign(body, fragmentoDeDireccion(eleccionDireccion, guardada.id));
+      } else Object.assign(body, fragmentoDeDireccion(eleccionDireccion));
+    }
     if (notaCambio) body.note = nota.trim() || null;
     return body;
   }
@@ -359,19 +523,22 @@ export function PanelPedidosDetalle({
    * tras la acción siguiente, no entre las dos.
    */
   async function guardarTodo(opc: { intermedio?: boolean } = {}): Promise<boolean> {
-    const body = cuerpoGuardado();
-    if (Object.keys(body).length === 0) return true;
     setOcupado(true); setError(""); setErrorEdicion("");
+    const body = await cuerpoGuardado();
+    if (!body) { setOcupado(false); return false; }
+    if (Object.keys(body).length === 0) { setOcupado(false); return true; }
     const r = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }).catch(() => null);
     setOcupado(false);
     if (!r?.ok) {
       const { code } = await leerError(r);
-      const texto = (code && MENSAJE_PATCH[code]) || "No se pudo guardar el cambio. Vuelve a intentar.";
+      const texto = ((code && MENSAJE_PATCH[code]) || "No se pudo guardar el cambio. Vuelve a intentar.")
+        + (dirGuardada.current ? " La dirección nueva sí quedó guardada en el cliente." : "");
       if (lineasCambio) setError(texto); else setErrorEdicion(texto);
       return false;
     }
+    dirGuardada.current = false;
     limpiarLocal();
     await aplicarRespuesta(r, !opc.intermedio);
     return true;
@@ -394,7 +561,7 @@ export function PanelPedidosDetalle({
         () => transicionar("preparando"),
       );
       if (!ok) {
-        const el = document.getElementById(tipo === "domicilio" && !direccion.trim() ? `ped-dir-${id}` : `ped-nota-${id}`);
+        const el = document.getElementById(tipo === "domicilio" && !textoEfectivo ? `${ID_ENTREGA(id)}-dir` : `ped-nota-${id}`);
         el?.focus();
       }
     } finally { enVuelo.current = false; setGuardandoYPreparando(false); }
@@ -403,6 +570,14 @@ export function PanelPedidosDetalle({
   /** «Volver a la lista»: con cambios sin guardar pregunta primero. */
   function volver() {
     if (hayCambios) setSalirPendiente(true); else onVolver();
+  }
+
+  /** «Editar en Entrega» de la pestaña Pedido: cambia de pestaña y lleva el foco a la pestaña activa. */
+  function irAEntrega() {
+    setPestana("entrega");
+    requestAnimationFrame(() => {
+      raizRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    });
   }
 
   async function guardarYSalir() {
@@ -423,6 +598,9 @@ export function PanelPedidosDetalle({
     if (permisos?.articulos) setEdicion({ lineas: b.lineas, forzar: false });
     if (permisos?.tipo) setTipoLocal(b.deliveryType);
     setDireccion(b.direccion);
+    // Una copia de la versión 1 no traía fecha ni dirección elegida: no pisa la del servidor.
+    if (b.version >= 2) { setFecha(b.fecha); setDireccionId(b.direccionId); }
+    setNueva(null);
     setNota(b.nota);
     olvidarHallada();
     if (detalle && servidorCambioDesde(b, detalle.order.updatedAt)) void recargarInventario().catch(() => {});
@@ -449,20 +627,52 @@ export function PanelPedidosDetalle({
     try {
       // Confirmar (o avanzar) guarda primero lo editado, en un solo PATCH; si falla, la acción no corre.
       if (hayCambios && !(await guardarTodo({ intermedio: true }))) return;
+      const guardado = detalleAplicado.current;
+      if (accion === "confirmar" && (guardado?.order.promoCode || guardado?.fiscal?.preview || guardado?.promo?.preview?.status === "valida")) {
+        // Primero se revisa la vista vigente devuelta después del último guardado.
+        setMotivoAutorizacion("");
+        setErrorMotivo("");
+        setConfirmacionPromo(true);
+        return;
+      }
       await transicionar(accion);
     } finally { enVuelo.current = false; }
   }
 
-  async function transicionar(accion: AccionPedido) {
-    setOcupado(true); setError(""); setAccionEnCurso(accion);
+  async function transicionar(accion: AccionPedido, motivo?: string) {
+    setOcupado(true); setError(""); setErrorMotivo(""); setAccionEnCurso(accion);
+    const preview = detalle?.promo?.preview;
+    const promoToken = preview?.status === "valida" ? preview.previewToken : undefined;
+    const fiscalToken = fiscalPreview?.estado === "revisable" ? fiscalPreview.token : undefined;
+    const motivoAutorizacion = motivo?.trim() || undefined;
     const r = accion === "confirmar"
-      ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, { method: "POST" }).catch(() => null)
+      ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, {
+          method: "POST",
+          ...(promoToken || fiscalToken || motivoAutorizacion ? {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ promoToken, fiscalToken, ...(motivoAutorizacion ? { motivoAutorizacion } : {}) }),
+          } : {}),
+        }).catch(() => null)
       : await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
           method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: accion }),
         }).catch(() => null);
     setOcupado(false); setAccionEnCurso(null);
+    if (accion === "confirmar") setConfirmacionPromo(false);
     if (!r?.ok) {
-      const { code, items } = await leerError(r);
+      const { code, items, message } = await leerError(r);
+      if (code === "promo_requiere_revision" || code === "promo_invalida" ||
+          code === "promo_requiere_autorizacion" || code === "precio_requiere_autorizacion" ||
+          code === "fiscal_incoherente" || code === "fiscal_requiere_revision") {
+        // El descuento cambió o ya no es válido: se queda en borrador y se muestra la vista nueva.
+        setError(message ?? "La vista previa cambió; revísala antes de confirmar.");
+        await cargar();
+        return;
+      }
+      if (code === "motivo_autorizacion_requerido") {
+        setErrorMotivo(message ?? MENSAJE_MOTIVO_AUTORIZACION);
+        requestAnimationFrame(() => document.getElementById(`ped-motivo-${id}`)?.focus());
+        return;
+      }
       setError(code === "insufficient_stock"
         ? textoStockInsuficiente(items)
         : "No se pudo cambiar el pedido. Revisa su estado y vuelve a intentar.");
@@ -472,15 +682,39 @@ export function PanelPedidosDetalle({
     await aplicarRespuesta(r);
   }
 
+  /** 094/117 — Confirma con la vista previa vigente (y motivo si autoriza bajo costo). */
+  async function ejecutarConfirmacionPromo(motivo?: string) {
+    if (enVuelo.current) return;
+    if (requiereAutorizacionPreview && puedeAutorizarPreview) {
+      const limpio = normalizarMotivoAutorizacion(motivo);
+      if (!motivoAutorizacionValido(limpio)) {
+        setErrorMotivo(MENSAJE_MOTIVO_AUTORIZACION);
+        requestAnimationFrame(() => document.getElementById(motivoId)?.focus());
+        return;
+      }
+    }
+    enVuelo.current = true;
+    try { await transicionar("confirmar", motivo); } finally { enVuelo.current = false; }
+  }
+
   async function cambiarEstado(a: "cancelado" | "borrador") {
     setOcupado(true); setError("");
     const r = await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: a }),
     }).catch(() => null);
     setOcupado(false); setPendiente(null);
-    if (!r?.ok) { setError("No se pudo cambiar el pedido. Revisa su estado y vuelve a intentar."); return false; }
+    if (!r?.ok) {
+      const { code } = await leerError(r);
+      setError(code === "abonos_activos" ? MENSAJE_ABONOS_ACTIVOS : "No se pudo cambiar el pedido. Revisa su estado y vuelve a intentar.");
+      return null;
+    }
+    // PROVISIONAL PROV-01: usa el monto bajo bloqueo, no la copia del diálogo.
+    const { abonadoAlCancelarMinor = 0 } = a === "cancelado"
+      ? await r.clone().json() as { abonadoAlCancelarMinor?: number }
+      : {};
+    if (abonadoAlCancelarMinor > 0) onAviso(`Pedido cancelado. Hay ${dinero(abonadoAlCancelarMinor)} registrados; la devolución se hace por fuera.`);
     await aplicarRespuesta(r);
-    return true;
+    return { abonadoAlCancelarMinor };
   }
 
   /** Confirmado → borrador: repone el stock. `desde` evita pisar un cambio ajeno. */
@@ -496,7 +730,7 @@ export function PanelPedidosDetalle({
       if (code === "invalid_state") {
         setError(""); onAviso(DIALOGO_VOLVER_BORRADOR.conflicto);
         await cargar(); onCambio();
-      } else setError(DIALOGO_VOLVER_BORRADOR.error);
+      } else setError(code === "abonos_activos" ? MENSAJE_ABONOS_ACTIVOS : DIALOGO_VOLVER_BORRADOR.error);
       return;
     }
     cacheCatalogoPedidos.invalidar(); // el stock cambió
@@ -508,9 +742,9 @@ export function PanelPedidosDetalle({
     if (!pendiente) return;
     if (pendiente === "volver_borrador") { await volverABorrador(); return; }
     const a = pendiente;
-    const ok = await cambiarEstado(a);
-    if (ok && a === "cancelado") setCancelado(`${id}:${Date.now()}`);
-    if (ok && a === "borrador") { setCancelado(null); onAviso("Pedido reabierto como borrador."); }
+    const resultado = await cambiarEstado(a);
+    if (resultado && a === "cancelado" && resultado.abonadoAlCancelarMinor === 0) setCancelado(`${id}:${Date.now()}`);
+    if (resultado && a === "borrador") { setCancelado(null); onAviso("Pedido reabierto como borrador."); }
   }
 
   async function deshacerCancelacion() {
@@ -542,6 +776,10 @@ export function PanelPedidosDetalle({
 
   // 086 — Menú ⋮ de la cabecera (solo /orders): las acciones que el detalle ya tiene, sin lógica nueva.
   const accionesMenu: AccionMenuPanel[] = [];
+  // 092 — Etiqueta de envío: solo pedidos a domicilio confirmados o en preparación (con lo GUARDADO).
+  const hrefEtiqueta = estado && detalle && esEnvioElegible({ status: estado, deliveryType: detalle.order.deliveryType })
+    // En /orders (cajón) «Volver» regresa a este pedido y a esta pestaña; desde la Bandeja no hay /orders al que reabrir.
+    ? (menuEnCabecera ? hrefEtiquetaDePedido(id, pestana) : `/imprimir/etiquetas?ids=${encodeURIComponent(id)}`) : null;
   if (menuEnCabecera && estado) {
     accionesMenu.push({
       clave: "copiar-folio", etiqueta: "Copiar folio", icono: <Copy className="h-4 w-4 text-text-3" />,
@@ -551,6 +789,11 @@ export function PanelPedidosDetalle({
       accionesMenu.push({
         clave: "repetir", etiqueta: "Repetir pedido", icono: <RotateCcw className="h-4 w-4 text-text-3" />,
         deshabilitada: deshabilitado, onSelect: () => onRepetir(id),
+      });
+    }
+    if (hrefEtiqueta) {
+      accionesMenu.push({
+        clave: "imprimir-etiqueta", etiqueta: "Imprimir etiqueta", icono: <Printer className="h-4 w-4 text-text-3" />, href: hrefEtiqueta,
       });
     }
     accionesMenu.push({
@@ -599,7 +842,24 @@ export function PanelPedidosDetalle({
     return (
       <div>
         {cabecera}
-        <p role="status" className="px-4 py-6 text-sm text-text-3">{error || "Cargando pedido…"}</p>
+        {!error && esqueletoVisible ? (
+          <SkeletonRegion texto="Cargando pedido…" className="flex flex-col gap-3 px-4 py-3">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+              <div className="flex flex-1 flex-col gap-2">
+                <Skeleton className="h-3.5 w-40" />
+                <Skeleton className="h-3 w-56" />
+              </div>
+            </div>
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <div className="flex flex-col gap-2">
+              {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-12 w-full rounded-lg" />)}
+            </div>
+            <Skeleton className="h-24 w-full rounded-xl" />
+          </SkeletonRegion>
+        ) : (
+          <p role="status" className="px-4 py-6 text-sm text-text-3">{error || "Cargando pedido…"}</p>
+        )}
       </div>
     );
   }
@@ -620,30 +880,55 @@ export function PanelPedidosDetalle({
   const cambios = cambiosDelPedido(detalle.history, detalle.changes);
   const ultimo = cambios[0];
   const lecturaDireccion = permisos.soloLectura;
+  const resumenEntrega = resumenEntregaPedido({ tipo, fecha, direccion: textoEfectivo, ahora, zona });
   // Con la sección plegada, lo accionable (error de guardado o dirección pendiente) sigue a la vista.
   const avisoEntrega = errorEdicion
     ? <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>
-    : tipoCambio && tipo === "domicilio" && !direccion.trim()
-      ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y escribe la dirección para entregar a domicilio.</p>
+    : tipoCambio && tipo === "domicilio" && !textoEfectivo
+      ? <p role="status" className="px-1 text-xs text-warning-text">Abre Entrega y elige o escribe la dirección para entregar a domicilio.</p>
       : null;
+  const cobro = detalle.order.cobro;
+  // Sin causa se puede abonar; con causa, la pestaña Cobro la dice y el pie conserva la acción del estado.
+  const causaSinAbonar = causaSinAbono(estado, cobro, detalle.paymentMethods.some((m) => m.active));
+  const botonAbonoActivo = causaSinAbonar === null;
+  // PROVISIONAL PROV-01: con abonos activos no se vuelve a borrador (el servidor ya lo impide).
+  const abonosBloqueanBorrador = cobro.pagadoMinor > 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={raizRef} className="flex min-h-0 flex-1 flex-col"
+      // El primer Escape limpia la selección y no llega al cajón.
+      onKeyDown={(ev) => {
+        // Desde la barra, que desaparece, el foco pasa antes a la casilla.
+        const salir = (ev.target as Element).closest("[data-barra-seleccion]") ? cancelar : limpiar;
+        if (alEscape(ev, pestana === "pedido" && permisos.articulos ? sel.size : 0, salir)) ev.nativeEvent.stopImmediatePropagation();
+      }}>
       {/* Cabecera y pista quedan fijas arriba, el medio se desplaza y el pie
           (Total + acción) queda fijo abajo, como en la maqueta. */}
       <div className="shrink-0">{cabecera}</div>
       {/* Sin relleno arriba en el scroll: el encabezado `sticky` de «Artículos» se pega a la cabecera
           fija (top 0 es el borde del contenedor, no su contenido). El aire de arriba lo da la pista.
           Pista → «Artículos»: 16 px − 12 px (margen negativo) = 4 px de caja, ≈19 px hasta el título. */}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
-        <section aria-labelledby="ped-estado" className="-mb-3 pt-3">
+      {error && <p role="alert" className="mx-4 mt-2 rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
+      <Pestanas<PestanaDetalle> activa={pestana} onCambio={setPestana} etiqueta="Detalle del pedido"
+        variante="subrayada" className="flex min-h-0 flex-1 flex-col [&>div:first-child]:shrink-0"
+        pestanas={[
+          { id: "pedido", etiqueta: "Pedido", clasePanel: "min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", contenido: <>
+        <TarjetaResumenEntrega
+          tipo={resumenEntrega.tipo}
+          etiquetaTipo={resumenEntrega.etiquetaTipo}
+          etiquetaFecha={resumenEntrega.etiquetaFecha}
+          direccion={resumenEntrega.direccion}
+          faltaDireccion={resumenEntrega.faltaDireccion}
+          sinGuardar={hayCambioEntrega}
+          onEditar={irAEntrega}
+        />
+        <section aria-labelledby="ped-estado" className="-mb-3">
           <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
           {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
           {estado === "cancelado"
             ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
             : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
-        {error && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
         {borradorLocal.hallada && !hayCambios && (permisos.articulos || permisos.direccionNota) && (
           <div role="status" className="flex flex-col gap-2 rounded-xl border border-warning-soft bg-warning-tint px-3 py-2 text-[13px] text-warning-text">
             <p>
@@ -715,52 +1000,24 @@ export function PanelPedidosDetalle({
         </section>
         )}
 
-        {/* Entrega es el único desplegable: método en el resumen, control y campos dentro. */}
-        <SeccionPlegable
-          titulo="Entrega"
-          icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
-          resumen={(
-            <span className="inline-flex items-center gap-1">
-              {!permisos.tipo && <Lock className="h-3 w-3" aria-hidden />}
-              {tipo === "domicilio" ? "Entrega a domicilio" : "Retiro en tienda"}
-            </span>
-          )}
-          defaultOpen={seccionDireccionAbierta(estado)}
-          clave={`pedido-dir-${id}`}
-          avisoPlegada={avisoEntrega}
-        >
-          <div className="space-y-3 px-1 pb-2 pt-2">
-            {permisos.tipo && (
-              <ControlTipoEntrega valor={tipo} onCambio={cambiarTipo} deshabilitado={deshabilitado} />
-            )}
-            {lecturaDireccion ? (
-              <>
-                {detalle.order.deliveryType === "domicilio" && <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.deliveryAddress || "Sin dirección"}</p>}
-                <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.note || "Sin notas"}</p>
-              </>
-            ) : (
-              <>
-                {tipo === "domicilio" && (
-                  <label className="block text-xs font-semibold text-text-2">
-                    Dirección de entrega
-                    <Textarea id={`ped-dir-${id}`} rows={2} maxLength={1000} className="mt-1 text-sm" value={direccion} onChange={(e) => setDireccion(e.target.value)} />
-                  </label>
-                )}
-                <label className="block text-xs font-semibold text-text-2">
-                  Nota del pedido
-                  <Textarea id={`ped-nota-${id}`} rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
-                </label>
-                {tipo === "domicilio" && !direccion.trim() && (
-                  <p className="text-xs text-warning-text">Escribe la dirección para entregar a domicilio.</p>
-                )}
-                {estado !== "borrador" && (
-                  <p className="text-xs text-text-3">Se registra el cambio en la conversación.</p>
-                )}
-                {errorEdicion && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>}
-              </>
-            )}
-          </div>
-        </SeccionPlegable>
+        <PromoDelPedido
+          orderId={id}
+          estado={estado}
+          editable={permisos.articulos}
+          hayCambios={hayCambios}
+          ocupado={ocupado}
+          currency={detalle.order.currency}
+          promoCode={detalle.order.promoCode ?? null}
+          promo={detalle.promo}
+          nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))}
+          puedeAutorizarCosto={detalle.promo?.puedeAutorizarCosto ?? false}
+          puedeVerCosto={detalle.promo?.puedeVerCosto ?? false}
+          onRespuesta={aplicarRespuesta}
+          onAviso={onAviso}
+        />
+        {detalle.fiscal && <FiscalDelPedido fiscal={detalle.fiscal} hayCambios={hayCambios} ocupado={ocupado}
+          onActualizar={() => void cargar()}
+          nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))} />}
 
         <SeccionPlegable
           secundaria
@@ -774,15 +1031,94 @@ export function PanelPedidosDetalle({
             {cambios.map((c) => (
               <li key={c.id} className="flex justify-between gap-2 text-[13px] text-text-2">
                 <span>{c.texto}</span>
-                <time dateTime={c.occurredAt} className="shrink-0 text-xs text-text-3">{fechaCortaRelativa(c.occurredAt, ahora)}</time>
+                <time dateTime={c.occurredAt} className="shrink-0 text-xs text-text-3">{fechaCortaRelativa(c.occurredAt, ahora, zona)}</time>
               </li>
             ))}
           </ol>
         </SeccionPlegable>
-      </div>
+          </> },
+          { id: "entrega", etiqueta: "Entrega", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido: <><SeccionPlegable
+          titulo="Entrega"
+          icono={tipo === "domicilio" ? <Truck className="h-4 w-4" /> : <Store className="h-4 w-4" />}
+          resumen={(
+            <span className="inline-flex items-center gap-1">
+              {!permisos.tipo && <Lock className="h-3 w-3" aria-hidden />}
+              {resumenDeEntrega({
+                tipo, fecha, ahora, zona,
+                alias: nueva ? (nueva.label.trim() || null) : aliasDeDireccion(direccionId ?? detalle?.order.deliveryAddressId ?? null),
+              })}
+            </span>
+          )}
+          defaultOpen={seccionDireccionAbierta(estado)}
+          clave={`pedido-dir-${id}`}
+          avisoPlegada={avisoEntrega}
+        >
+          <div className="space-y-3 px-1 pb-2 pt-2">
+            {permisos.tipo && (
+              <ControlTipoEntrega valor={tipo} onCambio={cambiarTipo} deshabilitado={deshabilitado} />
+            )}
+            {lecturaDireccion ? (
+              <>
+                <p className="text-sm text-text-2">
+                  {detalle.order.deliveryType === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"}: {etiquetaDeFecha(detalle.order.deliveryDate, ahora, zona)}
+                </p>
+                {detalle.order.deliveryType === "domicilio" && <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.deliveryAddress || "Sin dirección"}</p>}
+                <p className="whitespace-pre-wrap text-sm text-text-2">{detalle.order.note || "Sin notas"}</p>
+              </>
+            ) : (
+              <>
+                <SelectorFechaEntrega fecha={fecha} onCambio={(f) => { sucio.current = true; setFecha(f); }}
+                  rotulo={tipo === "domicilio" ? "Fecha de entrega" : "Fecha de retiro"} deshabilitado={deshabilitado} />
+                {tipo === "domicilio" && (
+                  <SelectorDireccionEntrega id={ID_ENTREGA(id)} copia={detalle.order.deliveryAddress} direcciones={direcciones.lista} direccion={direccion} direccionId={direccionId}
+                    nueva={nueva} deshabilitado={deshabilitado}
+                    onNueva={(n) => { sucio.current = true; setNueva(n); }}
+                    onElegir={(texto, idElegida) => { sucio.current = true; setDireccion(texto); setDireccionId(idElegida); }} />
+                )}
+                <label className="block text-xs font-semibold text-text-2">
+                  Nota del pedido
+                  <Textarea id={`ped-nota-${id}`} rows={2} maxLength={500} className="mt-1 text-sm" value={nota} onChange={(e) => setNota(e.target.value)} />
+                </label>
+                {tipo === "domicilio" && !textoEfectivo && (
+                  <p className="text-xs text-warning-text">Elige o escribe la dirección para entregar a domicilio.</p>
+                )}
+                {estado !== "borrador" && (
+                  <p className="text-xs text-text-3">Se registra el cambio en la conversación.</p>
+                )}
+                {errorEdicion && <p role="alert" className="rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{errorEdicion}</p>}
+              </>
+            )}
+          </div>
+        </SeccionPlegable>
+        {hrefEtiqueta && (
+          <div className="mt-3 space-y-1 px-1">
+            <Link href={hrefEtiqueta} className={cn(buttonVariants({ variant: "outline" }), "min-h-11 w-full sm:w-auto")}>
+              <Printer className="mr-1.5 h-4 w-4" aria-hidden /> Imprimir etiqueta
+            </Link>
+            <p className="text-xs text-text-3">Se imprime con la dirección guardada en el pedido.</p>
+          </div>
+        )}
+        </> },
+          { id: "cobro", etiqueta: "Cobro", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido:
+            <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={promoValida ? promoValida.totalMinor : totales.totalMinor}
+              estado={estado} paymentFollowUpDate={detalle.order.paymentFollowUpDate ?? null}
+              modalidad={detalle.order.collectionMode ?? null}
+              shipmentState={detalle.order.shipmentState ?? null}
+              responsableMiembroId={detalle.order.collectionResponsibleMemberId ?? null}
+              cobro={cobro} abonos={detalle.payments} metodos={detalle.paymentMethods} puedeAnular={detalle.puedeAnular}
+              devolucion={detalle.order.devolucion} refunds={detalle.refunds}
+              puedeRegistrarDevolucion={detalle.puedeRegistrarDevolucion}
+              puedeAnularDevolucion={detalle.puedeAnularDevolucion}
+              causaSinAbono={causaSinAbonar} registroAbierto={registroAbierto} cerrarRegistro={() => setRegistroAbierto(false)}
+              alCambiar={async (r, aviso) => {
+                await aplicarRespuesta(r);
+                onAviso(aviso);
+              }} /> },
+        ]}
+      />
 
-      {permisos.articulos && (
-        <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} deshabilitado={deshabilitado}
+      {pestana === "pedido" && permisos.articulos && (
+        <BarraSeleccion cantidad={sel.size} onQuitar={quitarSeleccion} onCancelar={cancelar} deshabilitado={deshabilitado}
           motivoBloqueo={seleccionaTodo ? "El pedido necesita al menos un artículo" : undefined} />
       )}
       <div
@@ -806,25 +1142,37 @@ export function PanelPedidosDetalle({
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-text-3">{totales.estimado ? "Total estimado" : "Total"}</p>
-            <p className="text-lg font-bold leading-tight tabular-nums">{dinero(totales.totalMinor)}</p>
+            <p className="text-lg font-bold leading-tight tabular-nums">{dinero(promoValida ? promoValida.totalMinor : totales.totalMinor)}</p>
+            {(promoValida || (!esBorrador && (detalle.order.discountMinor ?? 0) > 0)) && (
+              <p className="truncate text-[11px] tabular-nums text-text-3">
+                Subtotal {dinero(promoValida ? promoValida.subtotalMinor : totales.subtotalMinor)} · Desc. −{dinero(promoValida ? promoValida.discountMinor : totales.discountMinor)} · IVA {dinero(promoValida ? promoValida.taxMinor : totales.taxMinor)}
+              </p>
+            )}
             <p className="truncate text-xs text-text-3">{metaDeLineas(lineasVista)}</p>
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
-            {esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
+            {pestana === "cobro" && botonAbonoActivo ? (
+              <Button className="h-11 px-5" disabled={deshabilitado} onClick={() => setRegistroAbierto(true)}>Registrar abono</Button>
+            ) : esGuardarYPreparar(acciones.primaria, hayCambios, permisos.direccionNota) ? (
               <Button className="h-11 px-5" disabled={deshabilitado || !puedeGuardar || guardandoYPreparando} onClick={() => void guardarYPreparar()}>
                 {guardandoYPreparando ? ETIQUETA_GUARDANDO_Y_PREPARANDO : ETIQUETA_GUARDAR_Y_PREPARAR}
               </Button>
             ) : (
-              <Button className="h-11 px-5" disabled={deshabilitado || (hayCambios && !direccionOk)} onClick={() => void ejecutar(acciones.primaria)}>
+              <Button className="h-11 px-5"
+                disabled={deshabilitado || (hayCambios && !direccionOk) || (promoInvalida && !hayCambios)}
+                onClick={() => void ejecutar(acciones.primaria)}>
                 {acciones.primaria === "reabrir" && <RotateCcw className="h-4 w-4" aria-hidden />}
                 {etiquetaAccion(acciones.primaria, accionEnCurso === acciones.primaria)}
               </Button>
             )}
-            {acciones.secundaria && (
+            {!(pestana === "cobro" && botonAbonoActivo) && acciones.secundaria && (
               acciones.secundaria === "volver_borrador" ? (
-                <Tooltip texto={DIALOGO_VOLVER_BORRADOR.pista}>
+                <Tooltip texto={abonosBloqueanBorrador ? TEXTO_ANULA_ABONOS : DIALOGO_VOLVER_BORRADOR.pista}>
                   {(d) => (
-                    <Button variant="ghost" className="h-11" aria-describedby={d} disabled={deshabilitado} onClick={() => void ejecutar("volver_borrador")}>
+                    // `aria-disabled` (no `disabled`): sigue enfocable y el tooltip explica por qué no se puede.
+                    <Button variant="ghost" className="h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-describedby={d}
+                      aria-disabled={abonosBloqueanBorrador || undefined} disabled={deshabilitado}
+                      onClick={() => { if (!abonosBloqueanBorrador) void ejecutar("volver_borrador"); }}>
                       <Undo2 className="h-4 w-4" aria-hidden />
                       {etiquetaAccion("volver_borrador", false)}
                     </Button>
@@ -840,6 +1188,130 @@ export function PanelPedidosDetalle({
         </div>
       </div>
 
+      {confirmacionPromo && esBorrador && (
+        <DialogoModal role="alertdialog"
+          etiqueta={requiereAutorizacionPreview ? "Autorizar venta con descuento" : fiscalPreview ? "Revisar impuestos del pedido" : "Confirmar pedido"}
+          onCerrar={() => { if (!ocupado) { setConfirmacionPromo(false); setErrorMotivo(""); } }}
+          focoInicial={requiereAutorizacionPreview && puedeAutorizarPreview ? `#${motivoId}` : undefined}
+          className="max-h-[85dvh] max-w-md overflow-y-auto p-5">
+          {requiereAutorizacionPreview && promoPreview?.status === "valida" ? (
+            <>
+              <h3 className="font-semibold text-foreground">Confirmar pedido</h3>
+              <p className="mt-1 text-[13px] leading-relaxed text-text-2">
+                {puedeAutorizarPreview && puedeVerCostoPreview
+                  ? "Con este descuento, algún artículo se vende por debajo de su costo."
+                  : "Este pedido necesita que una persona autorizada lo confirme. Queda guardado en borrador."}
+              </p>
+              <div className="mt-3">
+                <DetallePromocionesPreview preview={promoPreview}
+                  nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))}
+                  currency={detalle.order.currency}
+                  puedeAutorizarCosto={puedeAutorizarPreview} puedeVerCosto={puedeVerCostoPreview} ocultarAviso />
+              </div>
+              <div className="mt-3">
+                <ResumenImportes currency={promoPreview.currency}
+                  subtotalMinor={promoPreview.subtotalMinor} discountMinor={promoPreview.discountMinor}
+                  taxMinor={promoPreview.taxMinor} totalMinor={promoPreview.totalMinor} />
+              </div>
+              {!puedeAutorizarPreview ? (
+                <div className="mt-4 flex justify-end">
+                  <Button className="min-h-11 sm:min-h-0 sm:h-9" onClick={() => { setConfirmacionPromo(false); setErrorMotivo(""); }}>
+                    Entendido
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="mt-3 space-y-1.5">
+                    <label htmlFor={motivoId} className="block text-sm font-medium text-foreground">Motivo de la autorización *</label>
+                    <Input id={motivoId} className="h-11 sm:h-9" maxLength={200}
+                      value={motivoAutorizacion}
+                      onChange={(e) => { setMotivoAutorizacion(e.target.value); if (errorMotivo) setErrorMotivo(""); }}
+                      aria-invalid={Boolean(errorMotivo)}
+                      aria-describedby={errorMotivo ? `${motivoId}-err` : `${motivoId}-ayuda`}
+                      placeholder="Ej. Liquidación aprobada por gerencia" />
+                    {errorMotivo && <p id={`${motivoId}-err`} role="alert" className="text-[11px] leading-snug text-danger-text">{errorMotivo}</p>}
+                    <p id={`${motivoId}-ayuda`} className="text-[11px] leading-snug text-text-3">
+                      {puedeVerCostoPreview ? "Escribe el motivo para autorizarlo. " : ""}Queda registrada con tu nombre, la fecha y el motivo.
+                    </p>
+                  </div>
+                  {error && <p role="alert" className="mt-2 rounded-lg border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <Button variant="ghost" className="min-h-11 sm:min-h-0 sm:h-9" disabled={ocupado}
+                      onClick={() => { setConfirmacionPromo(false); setErrorMotivo(""); }}>Volver</Button>
+                    <Button className="min-h-11 sm:min-h-0 sm:h-9" disabled={deshabilitado}
+                      onClick={() => void ejecutarConfirmacionPromo(motivoAutorizacion)}>
+                      {ocupado ? "Confirmando…" : "Autorizar y confirmar"}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </>
+          ) : fiscalPreview ? <>
+            <h3 className="font-semibold text-foreground">Revisar impuestos del pedido</h3>
+            <p className="mb-3 mt-1 text-sm text-text-2">
+              {promoPreview?.status === "valida"
+                ? (codigoAplicadoPreview ? `Descuento ${detalle.order.promoCode} aplicado antes del IVA. ` : "Descuento aplicado antes del IVA. ")
+                : ""}
+              Es una estimación comparada con el IVA comercial, no un documento fiscal.
+            </p>
+            {fiscalPreview.estado === "bloqueada" && <p role="alert" className="mb-2 text-sm text-danger-text">{fiscalPreview.mensaje}</p>}
+            {fiscalPreview.fotografia && <ImportesFotografia foto={fiscalPreview.fotografia}
+              nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))} />}
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" disabled={ocupado} onClick={() => setConfirmacionPromo(false)}>Volver</Button>
+              {fiscalPreview.estado === "revisable" && <Button disabled={deshabilitado} onClick={() => void ejecutarConfirmacionPromo()}>
+                {ocupado ? "Confirmando…" : "Confirmar pedido revisado"}
+              </Button>}
+            </div>
+          </> : <>
+          <h3 className="font-semibold text-foreground">
+            {promoPreview?.status === "valida"
+              ? (codigoAplicadoPreview ? `Confirmar con el código ${detalle.order.promoCode}` : "Confirmar pedido")
+              : "Revisar código de descuento"}
+          </h3>
+          {promoPreview?.status === "valida" ? (
+            <>
+              <p className="mt-1 text-[13px] leading-relaxed text-text-2">
+                Revisa el descuento antes de confirmar. Si el cupo, la vigencia o el cálculo cambiaron, el pedido seguirá en borrador y te pedirá revisar de nuevo.
+              </p>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+                <div><dt className="text-xs text-text-3">Código</dt><dd className="break-all font-mono font-semibold">
+                  {detalle.order.promoCode
+                    ? (codigoAplicadoPreview ? detalle.order.promoCode : "No aplicado")
+                    : (promoPreview.ganadoresPorLinea?.length ? "Automática" : "No aplicado")}
+                </dd></div>
+                <div><dt className="text-xs text-text-3">Descuento</dt><dd className="font-semibold tabular-nums text-success-text">−{dinero(promoPreview.discountMinor)}</dd></div>
+                <div><dt className="text-xs text-text-3">Subtotal</dt><dd className="font-semibold tabular-nums">{dinero(promoPreview.subtotalMinor)}</dd></div>
+                <div><dt className="text-xs text-text-3">IVA</dt><dd className="font-semibold tabular-nums">{dinero(promoPreview.taxMinor)}</dd></div>
+                <div><dt className="text-xs text-text-3">Total</dt><dd className="font-bold tabular-nums">{dinero(promoPreview.totalMinor)}</dd></div>
+              </dl>
+              <div className="mt-3">
+                <DetallePromocionesPreview preview={promoPreview}
+                  nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))}
+                  currency={detalle.order.currency}
+                  puedeAutorizarCosto={puedeAutorizarPreview} puedeVerCosto={puedeVerCostoPreview} ocultarAviso />
+              </div>
+              {error && <p role="alert" className="mt-2 rounded-lg border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button variant="ghost" className="min-h-11 sm:min-h-0 sm:h-9" disabled={ocupado} onClick={() => setConfirmacionPromo(false)}>Volver</Button>
+                <Button className="min-h-11 sm:min-h-0 sm:h-9" disabled={deshabilitado} onClick={() => void ejecutarConfirmacionPromo()}>
+                  {ocupado ? "Confirmando…" : codigoAplicadoPreview ? "Confirmar con este descuento" : "Confirmar pedido"}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p role="alert" className="mt-2 text-[13px] text-danger-text">
+                {promoPreview?.status === "invalida" ? promoPreview.mensaje : "El código ya no está disponible. Quítalo o corrige el pedido antes de confirmar."}
+              </p>
+              <div className="mt-4 flex justify-end">
+                <Button variant="outline" onClick={() => setConfirmacionPromo(false)}>Volver y corregir</Button>
+              </div>
+            </>
+          )}
+          </>}
+        </DialogoModal>
+      )}
       {salirPendiente && (
         <ConfirmDialog titulo="¿Salir sin guardar?" etiquetaConfirmar="Guardar ahora" etiquetaOcupado="Guardando…" ocupado={ocupado}
           onCancelar={() => setSalirPendiente(false)} onConfirmar={() => void guardarYSalir()}
@@ -856,7 +1328,11 @@ export function PanelPedidosDetalle({
         <ConfirmDialog titulo="¿Cancelar el pedido?" etiquetaConfirmar="Cancelar pedido" destructivo ocupado={ocupado} etiquetaOcupado={ETIQUETA_ACCION_EN_CURSO.cancelar}
           onCancelar={() => setPendiente(null)} onConfirmar={() => void confirmarPendiente()}>
           <p className="mb-2 font-mono font-semibold [overflow-wrap:anywhere]">{folio}</p>
-          <p>Si el pedido ya estaba confirmado, el inventario se repone. Podrás deshacerlo unos segundos después o reabrirlo como borrador más tarde.</p>
+          {/* PROVISIONAL PROV-01 */}
+          {cobro.pagadoMinor > 0 ? <>
+            <p>Hay {dinero(cobro.pagadoMinor)} registrados; la devolución se hace por fuera.</p>
+            <p className="mt-2">Si el pedido ya estaba confirmado, el inventario se repone. No podrás reabrirlo mientras tenga abonos activos.</p>
+          </> : <p>Si el pedido ya estaba confirmado, el inventario se repone. Podrás deshacerlo unos segundos después o reabrirlo como borrador más tarde.</p>}
         </ConfirmDialog>
       )}
       {pendiente === "borrador" && (

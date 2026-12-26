@@ -143,7 +143,7 @@ describe("inventario — chips", () => {
     expect(quitarChip(f, "estado").texto).toBe("x");
   });
 
-  it("«Limpiar todo» vuelve al estado inicial, texto incluido", () => {
+  it("«Limpiar filtros» vuelve al estado inicial, texto incluido", () => {
     expect(limpiarTodo()).toEqual(FILTROS_INICIALES);
   });
 });

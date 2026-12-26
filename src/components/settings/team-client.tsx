@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TeamPermisosPanel } from "@/components/settings/team-permisos-client";
+import { resumenPerfilEquipo, type PerfilComercial } from "@/lib/equipo-perfil";
 
 type Member = {
   id: string;
@@ -15,22 +17,31 @@ type Member = {
   name: string;
   email: string;
   createdAt: string;
+  perfil?: PerfilComercial | null;
 };
 
 export function TeamClient() {
   const [members, setMembers] = useState<Member[]>([]);
+  const [politicaActiva, setPoliticaActiva] = useState(true);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [tempPassword, setTempPassword] = useState("");
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [puedeGestionarPermisos, setPuedeGestionarPermisos] = useState(false);
 
   const refetch = useCallback(async () => {
     const res = await fetch("/api/settings/team").catch(() => null);
     if (!res?.ok) return;
-    const data = (await res.json()) as { members: Member[] };
+    const data = (await res.json()) as {
+      members: Member[];
+      puedeGestionarPermisos?: boolean;
+      politicaActiva?: boolean;
+    };
     setMembers(data.members);
+    setPuedeGestionarPermisos(data.puedeGestionarPermisos === true);
+    setPoliticaActiva(data.politicaActiva !== false);
   }, []);
 
   useEffect(() => {
@@ -143,22 +154,42 @@ export function TeamClient() {
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
           Miembros
         </p>
-        {members.map((m) => (
-          <div
-            key={m.id}
-            className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3"
-          >
-            <ContactAvatar name={m.name} seed={m.id} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{m.name}</p>
-              <p className="text-xs text-muted-foreground">{m.email}</p>
+        {!politicaActiva && members.some((m) => m.role !== "owner" && m.perfil && m.perfil.tipo !== "sin_asignar") && (
+          <p role="status" className="text-xs text-warning-text">
+            Los perfiles asignados están pendientes de aplicar: todavía no controlan los accesos.
+          </p>
+        )}
+        {members.map((m) => {
+          const resumen = resumenPerfilEquipo({ rolBase: m.role, perfil: m.perfil }, politicaActiva);
+          return (
+            <div
+              key={m.id}
+              className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3"
+            >
+              <ContactAvatar name={m.name} seed={m.id} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{m.name}</p>
+                <p className="truncate text-xs text-muted-foreground">{m.email}</p>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <Badge variant={m.role === "owner" ? "default" : resumen.sinPerfil ? "outline" : "secondary"}>
+                  {resumen.texto}
+                </Badge>
+                {resumen.pendienteDeAplicar && (
+                  <Badge variant="outline">Pendiente de aplicar</Badge>
+                )}
+                {resumen.rolTecnico && (
+                  <span className="text-[11px] leading-none text-muted-foreground">
+                    Rol técnico: {resumen.rolTecnico}
+                  </span>
+                )}
+              </div>
             </div>
-            <Badge variant={m.role === "owner" ? "default" : "secondary"}>
-              {m.role === "owner" ? "Propietario" : "Miembro"}
-            </Badge>
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      {puedeGestionarPermisos && <TeamPermisosPanel />}
     </div>
   );
 }

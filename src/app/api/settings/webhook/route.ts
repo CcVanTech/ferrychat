@@ -53,7 +53,7 @@ export const POST = withAuth(async (session, req: Request) => {
   } catch {
     // Sin cuerpo: el registro de siempre.
   }
-  if (recuperar && !canConfigure(session.role)) {
+  if (recuperar && !session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra puede recuperar el webhook");
   }
   const creds = await getCredentialsByOrg(session.organizationId);
