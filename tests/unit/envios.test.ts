@@ -181,8 +181,8 @@ describe("Envíos: navegación", () => {
     const enlaces = appNavGroups({ pedidos: true }).flatMap((g) => g.items.map((i: { href: string }) => i.href));
     expect(enlaces.some((h: string) => /envios/.test(h))).toBe(false);
   });
-  it("Empresa e Impresión viven en Ajustes › Negocio, solo cuando se piden", () => {
-    const negocio = (o: Parameters<typeof settingsSections>[0]) => settingsSections(o).find((s) => s.title === "Negocio")?.links ?? [];
+  it("Empresa e Impresión viven en Ajustes, solo cuando se piden", () => {
+    const negocio = (o: Parameters<typeof settingsSections>[0]) => settingsSections(o).flatMap((s) => s.links);
     expect(negocio({ envios: true })).toEqual(expect.arrayContaining([
       { href: "/settings/company", label: "Empresa" }, { href: "/settings/printing", label: "Impresión" },
     ]));

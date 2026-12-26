@@ -149,10 +149,46 @@ export type SettingsSection = {
   links: SettingsLink[];
 };
 
+/** Lo que la instancia tiene encendido, según el servidor. */
+export type ModulosDelMenu = {
+  agenda: boolean;
+  atribucion: boolean;
+  instagram: boolean;
+  messenger: boolean;
+  tiktok: boolean;
+  api: boolean;
+  pedidos: boolean;
+  campanas: boolean;
+  agente: "activado" | "habilitado_sin_activar" | "deshabilitado";
+};
+
 /**
- * Ajustes en tres secciones: por dónde entran los mensajes, qué hace el agente
- * con ellos y lo que es del negocio. Una pestaña por canal no escala; una
- * sección por canal, sí: cada canal nuevo cae en "Canales" sin tocar el resto.
+ * Qué recibe `settingsSections` para una persona. Lo usan la navegación real
+ * (layout de Ajustes) y la vista previa de Equipo: una sola regla.
+ * Sin `permisos` (política sin aplicar) decide el rol.
+ */
+export function argumentosDeAjustes(m: ModulosDelMenu, role: string, permisos?: readonly Permiso[]) {
+  const puede = (p: Permiso) => (permisos ? permisos.includes(p) : canConfigure(role));
+  const configura = puede("negocio.configurar");
+  return {
+    agenda: m.agenda,
+    atribucion: m.atribucion,
+    instagram: m.instagram,
+    messenger: m.messenger,
+    tiktok: m.tiktok,
+    api: m.api && puede("integraciones.configurar"),
+    pagos: m.pedidos && configura,
+    envios: m.pedidos && configura,
+    role,
+    permisos,
+    agente: m.agente === "activado",
+    activarAgente: m.agente === "habilitado_sin_activar" && role === "owner",
+  };
+}
+
+/**
+ * Ajustes en grupos: canales, agente, negocio, mensajes, pedidos, integraciones
+ * y la cuenta propia. Cada canal nuevo cae en "Canales" sin tocar el resto.
  *
  * Instagram no tiene pantalla propia todavía: sus credenciales se guardan
  * por API (`/api/settings/instagram`). Cuando la tenga, va aquí tras
@@ -229,23 +265,22 @@ export function settingsSections({
   }
   if (agenda) enlacesAgente.push({ href: "/settings/calendar", label: "Agenda" });
 
-  const negocio: SettingsLink[] = [
-    { href: "/settings/branding", label: "Marca" },
-    // 062 — Tema, letra, tamaño y densidad (cada quien la suya).
-    { href: "/settings/appearance", label: "Apariencia" },
+  // 123 — Los anuncios acompañan a los canales por los que llegan.
+  if (atribucion) canales.push({ href: "/settings/ads", label: "Anuncios" });
+
+  const negocio: SettingsLink[] = [];
+  if (envios) negocio.push({ href: "/settings/company", label: "Empresa" });
+  negocio.push({ href: "/settings/branding", label: "Marca" }, { href: "/settings/team", label: "Equipo" });
+
+  const mensajes: SettingsLink[] = [
     { href: "/settings/templates", label: "Plantillas" },
     // 049 — lo que el equipo inserta con «/atajo» en la Bandeja.
     { href: "/settings/quick-replies", label: "Respuestas rápidas" },
-    { href: "/settings/team", label: "Equipo" },
   ];
-  if (atribucion) negocio.push({ href: "/settings/ads", label: "Anuncios" });
-  if (pagos) negocio.push({ href: "/settings/payments", label: "Pagos" });
-  if (envios) {
-    negocio.push({ href: "/settings/company", label: "Empresa" });
-    negocio.push({ href: "/settings/printing", label: "Impresión" });
-  }
-  // 069 — llaves de la API, el MCP y las apps conectadas (claude.ai, ChatGPT…).
-  if (api) negocio.push({ href: "/settings/api", label: "API y MCP" });
+
+  const cobros: SettingsLink[] = [];
+  if (pagos) cobros.push({ href: "/settings/payments", label: "Pagos" });
+  if (envios) cobros.push({ href: "/settings/printing", label: "Impresión" });
 
   const secciones: SettingsSection[] = [{ title: "Canales", links: canales }];
   if (enlacesAgente.length > 0) {
@@ -254,10 +289,19 @@ export function settingsSections({
       links: enlacesAgente,
     });
   }
-  secciones.push({ title: "Negocio", links: negocio });
-  return permisos ? secciones.map((s) => ({
-    ...s, links: s.links.filter((l) => paginaPermitida(l.href, permisos)),
-  })).filter((s) => s.links.length > 0) : secciones;
+  secciones.push(
+    { title: "Mi negocio", links: negocio },
+    { title: "Mensajes", links: mensajes },
+    { title: "Pedidos", links: cobros },
+    // 069 — llaves de la API, el MCP y las apps conectadas (claude.ai, ChatGPT…).
+    { title: "Integraciones", links: api ? [{ href: "/settings/api", label: "API y MCP" }] : [] },
+    // 062 — Tema, letra, tamaño y densidad (cada quien la suya).
+    { title: "Mi cuenta", links: [{ href: "/settings/appearance", label: "Apariencia" }] },
+  );
+  // Un grupo sin enlaces no se muestra.
+  return secciones
+    .map((s) => (permisos ? { ...s, links: s.links.filter((l) => paginaPermitida(l.href, permisos)) } : s))
+    .filter((s) => s.links.length > 0);
 }
 
 /** Activa si la ruta es la entrada o cuelga de ella (`/inbox/cv_123`). */

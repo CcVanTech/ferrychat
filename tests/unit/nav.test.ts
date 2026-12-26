@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ICONOS_DE_GRUPO, TituloDeGrupo } from "@/components/settings/settings-nav";
 import {
   appNavGroups,
   isNavActive,
@@ -196,16 +199,18 @@ describe("menú agrupado", () => {
   });
 });
 
-describe("ajustes en tres secciones", () => {
+describe("ajustes por grupos", () => {
   const links = (s: { title: string; links: { label: string }[] }[]) =>
     Object.fromEntries(s.map((x) => [x.title, x.links.map((l) => l.label)]));
 
   it("2.2 — con el módulo deshabilitado no hay sección Agente; con el módulo activado sigue la sección", () => {
     const sections = settingsSections({});
-    expect(sections.map((s) => s.title)).toEqual(["Canales", "Negocio"]);
+    expect(sections.map((s) => s.title)).toEqual(["Canales", "Mi negocio", "Mensajes", "Mi cuenta"]);
     expect(links(sections)).toEqual({
       Canales: ["WhatsApp"],
-      Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
+      "Mi negocio": ["Marca", "Equipo"],
+      Mensajes: ["Plantillas", "Respuestas rápidas"],
+      "Mi cuenta": ["Apariencia"],
     });
   });
 
@@ -227,15 +232,20 @@ describe("ajustes en tres secciones", () => {
       { title: "Canales", links: [{ href: "/settings/whatsapp", label: "WhatsApp" }] },
       { title: "Agente", links: [{ href: "/settings/agent", label: "Activar agente" }] },
       {
-        title: "Negocio",
+        title: "Mi negocio",
         links: [
           { href: "/settings/branding", label: "Marca" },
-          { href: "/settings/appearance", label: "Apariencia" },
-          { href: "/settings/templates", label: "Plantillas" },
-          { href: "/settings/quick-replies", label: "Respuestas rápidas" },
           { href: "/settings/team", label: "Equipo" },
         ],
       },
+      {
+        title: "Mensajes",
+        links: [
+          { href: "/settings/templates", label: "Plantillas" },
+          { href: "/settings/quick-replies", label: "Respuestas rápidas" },
+        ],
+      },
+      { title: "Mi cuenta", links: [{ href: "/settings/appearance", label: "Apariencia" }] },
     ]);
     // Sin ser responsable no se ofrece el enlace.
     expect(links(settingsSections({ activarAgente: true, role: "member" }))).not.toHaveProperty("Agente");
@@ -245,7 +255,9 @@ describe("ajustes en tres secciones", () => {
     // 023: con un canal social, "Estado" abre la sección.
     expect(links(settingsSections({ messenger: true }))).toEqual({
       Canales: ["Estado", "WhatsApp", "Messenger"],
-      Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
+      "Mi negocio": ["Marca", "Equipo"],
+      Mensajes: ["Plantillas", "Respuestas rápidas"],
+      "Mi cuenta": ["Apariencia"],
     });
     expect(links(settingsSections({ instagram: true })).Canales).toEqual([
       "Estado",
@@ -259,17 +271,31 @@ describe("ajustes en tres secciones", () => {
     expect(links(settingsSections({ agenda: true }))).toEqual({
       Canales: ["WhatsApp"],
       Agenda: ["Agenda"],
-      Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
+      "Mi negocio": ["Marca", "Equipo"],
+      Mensajes: ["Plantillas", "Respuestas rápidas"],
+      "Mi cuenta": ["Apariencia"],
     });
     expect(links(settingsSections({ agenda: true, agente: true }))).toEqual({
       Canales: ["WhatsApp"],
       Agente: ["IA", "Agenda"],
-      Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo"],
+      "Mi negocio": ["Marca", "Equipo"],
+      Mensajes: ["Plantillas", "Respuestas rápidas"],
+      "Mi cuenta": ["Apariencia"],
     });
-    expect(links(settingsSections({ atribucion: true }))).toEqual({
-      Canales: ["WhatsApp"],
-      Negocio: ["Marca", "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo", "Anuncios"],
+    expect(links(settingsSections({ atribucion: true })).Canales).toEqual(["WhatsApp", "Anuncios"]);
+  });
+
+  it("123 — pedidos, integraciones y orden de los grupos", () => {
+    const todo = settingsSections({ agente: true, envios: true, pagos: true, api: true, role: "owner" });
+    expect(todo.map((s) => s.title)).toEqual([
+      "Canales", "Agente", "Mi negocio", "Mensajes", "Pedidos", "Integraciones", "Mi cuenta",
+    ]);
+    expect(links(todo)).toMatchObject({
+      "Mi negocio": ["Empresa", "Marca", "Equipo"],
+      Pedidos: ["Pagos", "Impresión"],
+      Integraciones: ["API y MCP"],
     });
+    expect(settingsSections({ permisos: [] }).every((s) => s.links.length > 0)).toBe(true);
   });
 
   it("con todo encendido, cada pantalla de Ajustes tiene exactamente un enlace", () => {
@@ -313,5 +339,24 @@ describe("ajustes en tres secciones", () => {
     expect(hrefsAjustes).not.toContain("/agent");
     expect(hrefsAjustes).not.toContain("/settings/ai");
     expect(hrefs(appNavGroups({ agente: true, role: "owner" }))).toContain("/lab");
+  });
+});
+
+describe("iconos de los grupos de Ajustes", () => {
+  it("cada título que settingsSections puede devolver tiene icono", () => {
+    const titulos = new Set(
+      [
+        { agenda: true },
+        { agente: true, envios: true, pagos: true, api: true, role: "owner" },
+      ].flatMap((o) => settingsSections(o).map((s) => s.title)),
+    );
+    expect([...titulos].sort()).toEqual(Object.keys(ICONOS_DE_GRUPO).sort());
+  });
+
+  it("el icono es decorativo y un título desconocido se pinta sin él", () => {
+    const pintar = (title: string) => renderToStaticMarkup(createElement(TituloDeGrupo, { title }));
+    expect(pintar("Canales")).toMatch(/<svg[^>]*aria-hidden="true"/);
+    expect(pintar("Otro grupo")).toContain("Otro grupo");
+    expect(pintar("Otro grupo")).not.toContain("<svg");
   });
 });

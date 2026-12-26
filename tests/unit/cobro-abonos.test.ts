@@ -35,7 +35,7 @@ describe("Cobro manual de pedidos", () => {
     const { methods } = pagosSchema.parse({});
     expect(methods.filter((m) => m.active).map((m) => m.key)).toEqual(["efectivo", "transferencia", "tarjeta", "otro"]);
     expect(pagosSchema.safeParse({ methods: [methods[0], methods[0]] }).success).toBe(false);
-    expect(settingsSections({ pagos: true }).find((s) => s.title === "Negocio")?.links).toContainEqual({ href: "/settings/payments", label: "Pagos" });
+    expect(settingsSections({ pagos: true }).find((s) => s.title === "Pedidos")?.links).toContainEqual({ href: "/settings/payments", label: "Pagos" });
     expect(settingsSections({}).flatMap((s) => s.links).some((l) => l.href === "/settings/payments")).toBe(false);
     expect(appNavGroups({ pedidos: true }).flatMap((g) => g.items).find((i) => i.href === "/orders")?.badge).toBe("saldos");
   });
