@@ -45,6 +45,7 @@ export type Motivo =
   | "excepcion_denegada"
   | "excepcion_invalida"
   | "sin_permiso"
+  | "requisito_ausente"
   | "credencial_insuficiente";
 
 export type Decision =
@@ -68,6 +69,9 @@ export function evaluar(sujeto: Sujeto, permiso: string, instancia: Instancia, e
     if (def.protegido) return no("protegido");
     const deLaPersona = porPerfilYExcepciones(sujeto, permiso);
     if (deLaPersona) return no(deLaPersona);
+    // El requisito se mira sobre la persona: a la llave no se le piden más alcances.
+    const persona = { ...sujeto, credencial: undefined };
+    if (def.requiere?.some((r) => !evaluar(persona, r, instancia).permitido)) return no("requisito_ausente");
   }
 
   if (sujeto.credencial) {

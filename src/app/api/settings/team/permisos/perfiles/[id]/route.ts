@@ -1,5 +1,5 @@
 import { parseBody, withAuth } from "@/lib/api";
-import { perfilEntradaSchema } from "@/server/permisos/entradas";
+import { perfilEdicionSchema } from "@/server/permisos/entradas";
 import { borrarPerfil, editarPerfil } from "@/server/permisos/gestion";
 import { actorDeSesion, conErroresDePermisos } from "@/server/permisos/http";
 
@@ -11,7 +11,7 @@ type Params = { params: Promise<{ id: string }> };
 export const PATCH = withAuth(
   conErroresDePermisos(async (session, req: Request, ctx: Params) => {
     const { id } = await ctx.params;
-    const body = await parseBody(req, perfilEntradaSchema);
+    const body = await parseBody(req, perfilEdicionSchema);
     if (!body.ok) return body.response;
     const perfil = await editarPerfil(actorDeSesion(session), id, body.data);
     return Response.json({ perfil });

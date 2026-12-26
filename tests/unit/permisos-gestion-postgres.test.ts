@@ -198,6 +198,16 @@ describe.skipIf(!URL)("gestión de perfiles y auditoría en Postgres aislado", (
     expect(igual.sinCambios).toBe(true);
     expect(await filasAuditoria(orgId)).toHaveLength(2);
 
+    // 123 — Con `base`: un guardado sobre datos viejos no pisa cambios ajenos; sin ella, como siempre.
+    const vista = { nombre: "Caja chica", permisos: ["conversaciones.ver"] };
+    const nuevo = { nombre: "Caja chica", concesiones: concesiones("conversaciones.ver", "contactos.ver") };
+    await expect(gestion.editarPerfil(dueno, perfil.id, { ...nuevo, base: vista })).resolves.toMatchObject({ sinCambios: false });
+    await expect(gestion.editarPerfil(dueno, perfil.id, { ...nuevo, base: vista })).resolves.toMatchObject({ sinCambios: true });
+    await expect(gestion.editarPerfil(dueno, perfil.id, {
+      nombre: "Caja chica", concesiones: concesiones("ventas.operar"), base: vista,
+    })).rejects.toMatchObject({ status: 409, code: "perfil_cambiado" });
+    await gestion.editarPerfil(dueno, perfil.id, { nombre: "Caja chica", concesiones: concesiones("conversaciones.ver") });
+
     const otro = await gestion.crearPerfil(dueno, { nombre: "Otra", concesiones: [] });
     await expect(
       gestion.editarPerfil(dueno, perfil.id, { nombre: "Otra", concesiones: concesiones("conversaciones.ver") })
@@ -337,6 +347,85 @@ describe.skipIf(!URL)("gestión de perfiles y auditoría en Postgres aislado", (
       excepciones: [{ permiso: "abonos.anular", efecto: "permitir" }],
     });
     expect(estado.perfiles.map((p) => p.id)).toEqual([custom.id]);
+
+    // 123 — Cambiar de perfil conserva las excepciones; una inaplicable no concede.
+    const anular = async () =>
+      (await (await import("@/server/permisos/efectivos")).cargarEfectivosDeMiembro({
+        organizationId: orgId, memberId: member.memberId,
+      })).detalle.find((d) => d.permiso === "abonos.anular");
+    await gestion.asignarPerfil(dueno, member.memberId, { tipo: "sistema", clave: "vendedor" });
+    expect(await db.select().from(schema.memberPermissionException).where(
+      (await import("drizzle-orm")).eq(schema.memberPermissionException.memberId, member.memberId)
+    )).toMatchObject([{ permissionKey: "abonos.anular", effect: "permitir" }]);
+    // El módulo manda antes que la excepción: se enciende para observar la regla.
+    const previo = process.env.PEDIDOS;
+    process.env.PEDIDOS = "on";
+    try {
+      expect(await anular()).toMatchObject({ permitido: false, motivo: "excepcion_invalida" });
+      await gestion.asignarPerfil(dueno, member.memberId, { tipo: "sistema", clave: "supervisor" });
+      expect(await anular()).toMatchObject({ permitido: true });
+    } finally {
+      if (previo === undefined) delete process.env.PEDIDOS;
+      else process.env.PEDIDOS = previo;
+    }
+  });
+
+  it("123 — lote de excepciones: atómico, auditado, idempotente, con 409 y solo del propietario", async () => {
+    const { orgId, owner, admin, member } = await fixture();
+    const dueno = actor(orgId, owner);
+    await gestion.asignarPerfil(dueno, member.memberId, { tipo: "sistema", clave: "vendedor" });
+    const base = { version: 1, excepciones: [] };
+    const filas = () => db.select().from(schema.memberPermissionException);
+    const auditadas = async () => (await filasAuditoria(orgId)).filter((a) => a.action.startsWith("acceso.excepcion"));
+
+    // Fallo a mitad: la primera ya se escribió en la transacción y se revierte.
+    await expect(gestion.fijarExcepciones(dueno, member.memberId, {
+      base,
+      cambios: [{ permiso: "resultados.ver", efecto: "permitir" }, { permiso: "equipo.perfiles", efecto: "permitir" }],
+    })).rejects.toMatchObject({ status: 422, code: "permiso_protegido" });
+    // Una «permitir» nueva sin su requisito se rechaza con el estado final.
+    await expect(gestion.fijarExcepciones(dueno, member.memberId, {
+      base,
+      cambios: [{ permiso: "respuestas.gestionar", efecto: "permitir" }, { permiso: "conversaciones.ver", efecto: "denegar" }],
+    })).rejects.toMatchObject({ status: 422, code: "requisito_ausente" });
+    expect(await filas()).toHaveLength(0);
+    expect(await auditadas()).toHaveLength(0);
+
+    const lote = {
+      base,
+      cambios: [
+        { permiso: "resultados.ver", efecto: "permitir" as const },
+        { permiso: "pedidos.ver", efecto: "denegar" as const },
+      ],
+    };
+    await expect(gestion.fijarExcepciones(dueno, member.memberId, lote)).resolves.toMatchObject({ cambiados: 2 });
+    await expect(gestion.fijarExcepciones(dueno, member.memberId, lote)).resolves.toMatchObject({ cambiados: 0 });
+    expect(await filas()).toHaveLength(2);
+    expect(await auditadas()).toHaveLength(2);
+
+    // Lo abierto quedó viejo: ni por excepciones ni por perfil se pisa.
+    const otro = [{ permiso: "datos.exportar", efecto: "permitir" as const }];
+    await expect(gestion.fijarExcepciones(dueno, member.memberId, { base, cambios: otro }))
+      .rejects.toMatchObject({ status: 409, code: "persona_cambiada" });
+    const vigentes = (await filas()).map((f) => ({ permiso: f.permissionKey, efecto: f.effect }));
+    await expect(gestion.fijarExcepciones(dueno, member.memberId, { base: { version: 0, excepciones: vigentes }, cambios: otro }))
+      .rejects.toMatchObject({ status: 409 });
+
+    await expect(gestion.fijarExcepciones(actor(orgId, admin), member.memberId, { base, cambios: otro }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(gestion.fijarExcepciones(dueno, owner.memberId, { base, cambios: otro }))
+      .rejects.toMatchObject({ status: 409, code: "owner_protegido" });
+    const propia = await crearMiembro(orgId, "member", owner.userId);
+    await expect(gestion.fijarExcepciones(dueno, propia.memberId, { base, cambios: otro }))
+      .rejects.toMatchObject({ status: 409, code: "auto_cambio" });
+    const ajena = await fixture();
+    await expect(gestion.fijarExcepciones(dueno, ajena.member.memberId, { base, cambios: otro }))
+      .rejects.toMatchObject({ status: 404 });
+    expect(await filas()).toHaveLength(2);
+
+    // Un personalizado sin el requisito no se puede crear.
+    await expect(gestion.crearPerfil(dueno, { nombre: "Sin ver", concesiones: concesiones("pedidos.operar") }))
+      .rejects.toMatchObject({ status: 422, message: "«Operar pedidos» necesita «Ver pedidos»" });
   });
 
   it("aislamiento entre organizaciones: nada cruza ni se elige por orden", async () => {

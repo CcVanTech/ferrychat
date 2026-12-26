@@ -58,3 +58,12 @@ Multi-tenant: una instalación es un negocio. Alcances Asignados/Equipo, proveed
 ## Supuestos y decisiones abiertas
 
 D-1 y D-2 resueltas y D-9 aplicada; D-3 a D-8 y D-10 abiertas en el [contrato](../../docs/contratos/permisos/contrato-v1.md#7-decisiones-antes-del-código). En la tanda 3A no se resuelve automáticamente ninguna: D-3 usa el default propuesto solo al aplicar de forma explícita; D-4 deja roles ilegibles bloqueados con motivo; D-5 no asigna con varias organizaciones o sin propietario; D-10 impide que personalizados, Vendedor o Bodega reciban `abonos.anular`. D-7 mantiene la auditoría sin purga automática.
+
+## Dependencias entre permisos (#14)
+
+Un permiso no surte efecto si a la persona le falta su requisito (perfil, excepciones y módulos). Se evalúa en el servidor (`evaluar()`, motivo `requisito_ausente`), solo recorta y no pide alcances extra a las llaves. El propietario no cambia. La tabla vive en `requiere` (`src/lib/permisos/catalogo.ts`) y en la [matriz](../../docs/contratos/permisos/matriz-permisos.md). No se escriben excepciones en cascada: denegar «ver» suspende lo dependiente y devolverlo lo restaura.
+
+- Crear o editar un perfil personalizado sin sus requisitos responde 422 `perfil_invalido`.
+- `POST /api/settings/team/permisos/miembros/:id/excepciones` guarda varias excepciones de forma atómica (solo Propietario, no a sí mismo); rechaza una «permitir» nueva sin requisito (422 `requisito_ausente`) y responde 409 `persona_cambiada` si la persona cambió. El `PUT` se conserva.
+
+**Compatibilidad:** sin migración. Un perfil personalizado ya guardado sin «ver» sigue cargando pero **pierde lo dependiente** hasta corregirlo. Los predefinidos y «Equipo (transitorio)» no pierden nada.

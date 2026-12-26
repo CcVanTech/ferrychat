@@ -58,7 +58,9 @@ export function esPerfilSistema(clave: string): clave is ClavePerfil {
 
 export type ErrorDePerfil = {
   permiso: string;
-  motivo: "desconocido" | "protegido" | "solo_por_excepcion" | "solo_predefinidos" | "alcance_no_disponible" | "repetido";
+  motivo: "desconocido" | "protegido" | "solo_por_excepcion" | "solo_predefinidos" | "alcance_no_disponible" | "repetido" | "requisito_ausente";
+  /** Con `requisito_ausente`, el permiso que falta. */
+  requiere?: Permiso;
 };
 
 /** Errores de un perfil personalizado antes de guardarlo; vacío = válido. */
@@ -74,6 +76,13 @@ export function validarPerfilPersonalizado(concesiones: readonly Concesion[]): E
     else if (definicionDe(permiso).soloPorExcepcionEn) fallo("solo_por_excepcion");
     else if (definicionDe(permiso).soloPredefinidos) fallo("solo_predefinidos");
     if (alcance !== ALCANCE_VIGENTE) fallo("alcance_no_disponible");
+  }
+  for (const permiso of vistos) {
+    // Lo que ya se rechaza por otro motivo no necesita además pedir su requisito.
+    if (!esPermiso(permiso) || errores.some((e) => e.permiso === permiso)) continue;
+    for (const r of definicionDe(permiso).requiere ?? []) {
+      if (!vistos.has(r)) errores.push({ permiso, motivo: "requisito_ausente", requiere: r as Permiso });
+    }
   }
   return errores;
 }

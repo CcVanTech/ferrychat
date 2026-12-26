@@ -50,13 +50,16 @@ describe("115 — margen bruto estimado puro", () => {
 
 describe("115 — permiso inventario.costos", () => {
   it("está en el catálogo con etiqueta, en Admin y delegable a personalizados", () => {
-    expect(CATALOGO["inventario.costos"]).toEqual({ modulo: "pedidos" });
+    expect(CATALOGO["inventario.costos"]).toEqual({ modulo: "pedidos", requiere: ["inventario.ver"] });
     expect(ETIQUETA_PERMISO["inventario.costos"]).toBe("Ver y editar costos y márgenes");
     expect(PERMISOS_PERFIL.admin.has("inventario.costos")).toBe(true);
     expect(PERMISOS_PERFIL.supervisor.has("inventario.costos")).toBe(false);
     expect(PERMISOS_PERFIL.vendedor.has("inventario.costos")).toBe(false);
     expect(PERMISOS_PERFIL.bodega.has("inventario.costos")).toBe(false);
-    expect(validarPerfilPersonalizado([{ permiso: "inventario.costos", alcance: "todos" }])).toEqual([]);
+    expect(validarPerfilPersonalizado([
+      { permiso: "inventario.ver", alcance: "todos" },
+      { permiso: "inventario.costos", alcance: "todos" },
+    ])).toEqual([]);
   });
 
   it("sin efectivos solo owner y admin; con efectivos manda el permiso", () => {

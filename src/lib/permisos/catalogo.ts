@@ -25,40 +25,49 @@ type Definicion = {
   nuncaPorExcepcionEn?: readonly ("vendedor" | "bodega")[];
   /** D-10 abierta: ningún perfil personalizado (ni clon) lo recibe. */
   soloPredefinidos?: true;
+  /**
+   * Permisos sin los cuales este no surte efecto (dependencia directa; el
+   * evaluador sigue la cadena). Solo recorta: nunca concede.
+   */
+  requiere?: readonly string[];
 };
 
 const pedidos = { modulo: "pedidos" } as const;
+const conPedidos = { modulo: "pedidos", requiere: ["pedidos.ver"] } as const;
+const conInventario = { modulo: "pedidos", requiere: ["inventario.ver"] } as const;
+const conHilos = ["conversaciones.ver"] as const;
 const configurar = { credencial: ["configure"] } as const;
 
 export const CATALOGO = {
   "equipo.perfiles": { protegido: true },
   "auditoria.ver": { protegido: true },
   "equipo.ver": {},
-  "equipo.alta": { soloPorExcepcionEn: "admin" },
+  "equipo.alta": { soloPorExcepcionEn: "admin", requiere: ["equipo.ver"] },
   "conversaciones.ver": { credencial: ["read"] },
-  "conversaciones.responder": { credencial: ["operate", "send"] },
-  "conversaciones.eliminar": {},
+  "conversaciones.responder": { credencial: ["operate", "send"], requiere: conHilos },
+  "conversaciones.eliminar": { requiere: conHilos },
   "contactos.ver": { credencial: ["read"] },
-  "contactos.editar": { credencial: ["operate"] },
-  "contactos.importar": {},
+  "contactos.editar": { credencial: ["operate"], requiere: ["contactos.ver"] },
+  "contactos.importar": { requiere: ["contactos.ver"] },
   "ventas.operar": { credencial: ["read", "operate"] },
   "pedidos.ver": pedidos,
-  "pedidos.operar": pedidos,
-  "promociones.aplicar": pedidos,
-  "promociones.gestionar": pedidos,
+  "pedidos.operar": conPedidos,
+  "promociones.aplicar": conPedidos,
+  /** La lista de promociones (`GET /api/promos`) exige `aplicar`. */
+  "promociones.gestionar": { modulo: "pedidos", requiere: ["promociones.aplicar"] },
   /** 117 — Permiso independiente para autorizar ventas por debajo del costo: solo propietario o concesión explícita en Admin/Supervisor. */
-  "pedidos.autorizar_bajo_costo": { modulo: "pedidos", soloPorExcepcionEn: ["admin", "supervisor"], nuncaPorExcepcionEn: ["vendedor", "bodega"], soloPredefinidos: true },
-  "abonos.registrar": pedidos,
-  "abonos.anular": { modulo: "pedidos", nuncaPorExcepcionEn: ["vendedor", "bodega"], soloPredefinidos: true },
+  "pedidos.autorizar_bajo_costo": { modulo: "pedidos", soloPorExcepcionEn: ["admin", "supervisor"], nuncaPorExcepcionEn: ["vendedor", "bodega"], soloPredefinidos: true, requiere: ["pedidos.ver"] },
+  "abonos.registrar": conPedidos,
+  "abonos.anular": { modulo: "pedidos", nuncaPorExcepcionEn: ["vendedor", "bodega"], soloPredefinidos: true, requiere: ["pedidos.ver"] },
   "envios.operar": pedidos,
   "inventario.ver": pedidos,
-  "inventario.existencias": pedidos,
-  "inventario.precios": pedidos,
-  "inventario.costos": pedidos,
-  "inventario.catalogo": pedidos,
+  "inventario.existencias": conInventario,
+  "inventario.precios": conInventario,
+  "inventario.costos": conInventario,
+  "inventario.catalogo": conInventario,
   "datos.exportar": {},
   "resultados.ver": {},
-  "respuestas.gestionar": configurar,
+  "respuestas.gestionar": { ...configurar, requiere: conHilos },
   "agente.configurar": configurar,
   "negocio.configurar": configurar,
   /** Marca y canales Instagram/Messenger/TikTok: hoy solo del propietario. */
@@ -87,4 +96,14 @@ export function permiteExcepcionEn(permiso: Permiso, clave: string | null): bool
   return typeof def.soloPorExcepcionEn === "string"
     ? clave === def.soloPorExcepcionEn
     : (def.soloPorExcepcionEn as readonly string[]).includes(clave);
+}
+
+/** Requisitos de un permiso siguiendo la cadena, del más cercano al más lejano. */
+export function requisitosDe(permiso: Permiso): Permiso[] {
+  return (definicionDe(permiso).requiere ?? []).flatMap((r) => [r as Permiso, ...requisitosDe(r as Permiso)]);
+}
+
+/** Permisos que dejan de surtir efecto sin este. */
+export function dependientesDe(permiso: Permiso): Permiso[] {
+  return PERMISOS.filter((p) => requisitosDe(p).includes(permiso));
 }

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { asc, eq, ne } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { ALCANCE_VIGENTE, esPermiso } from "@/lib/permisos/catalogo";
+import { ALCANCE_VIGENTE, definicionDe, esPermiso, type Permiso } from "@/lib/permisos/catalogo";
+import { evaluar, type Sujeto } from "@/lib/permisos/evaluar";
 import {
   esPerfilSistema,
   PERFILES_SISTEMA,
@@ -14,7 +15,7 @@ import {
   type Perfil,
 } from "@/lib/permisos/perfiles";
 import { esMotivoSinAsignar, type DetalleAuditoria } from "@/lib/permisos/auditoria";
-import { AVISO_PERMISOS_PREPARATORIO } from "@/lib/permisos/etiquetas";
+import { AVISO_PERMISOS_PREPARATORIO, ETIQUETA_PERMISO } from "@/lib/permisos/etiquetas";
 import { esEfectoExcepcion, validarExcepcion, type EfectoExcepcion } from "@/lib/permisos/excepciones";
 import {
   cargarMiembro,
@@ -53,12 +54,18 @@ function validarNombre(nombre: string): string {
 function validarConcesiones(concesiones: readonly Concesion[]): Concesion[] {
   const errores = validarPerfilPersonalizado(concesiones);
   if (errores.length > 0) {
-    throw new ErrorPermisos(422, "perfil_invalido", "El perfil contiene permisos no permitidos", undefined, {
+    const falta = errores.find((e) => e.requiere);
+    const mensaje = falta
+      ? `«${etiqueta(falta.permiso)}» necesita «${etiqueta(falta.requiere!)}»`
+      : "El perfil contiene permisos no permitidos";
+    throw new ErrorPermisos(422, "perfil_invalido", mensaje, undefined, {
       errores,
     });
   }
   return concesiones.map((c) => ({ permiso: c.permiso, alcance: ALCANCE_VIGENTE }));
 }
+
+const etiqueta = (permiso: string) => (esPermiso(permiso) ? ETIQUETA_PERMISO[permiso] : permiso);
 
 function detallePermisos(permisos: readonly string[]): DetalleAuditoria {
   return { permisos: [...permisos].sort() };
@@ -303,7 +310,7 @@ export async function crearPerfil(
 export async function editarPerfil(
   actor: ActorSesion,
   perfilId: string,
-  entrada: { nombre: string; concesiones: Concesion[] }
+  entrada: { nombre: string; concesiones: Concesion[]; base?: { nombre: string; permisos: string[] } }
 ): Promise<{ id: string; nombre: string; permisos: string[]; sinCambios: boolean }> {
   const nombre = validarNombre(entrada.nombre);
   const concesiones = validarConcesiones(entrada.concesiones);
@@ -340,6 +347,14 @@ export async function editarPerfil(
     const nuevos = concesiones.map((c) => c.permiso);
     if (perfil.nombre === nombre && mismosPermisos(actuales, nuevos)) {
       return { id: perfil.id, nombre, permisos: [...actuales].sort(), sinCambios: true };
+    }
+    const { base } = entrada;
+    if (base && (base.nombre !== perfil.nombre || !mismosPermisos(base.permisos, actuales))) {
+      throw new ErrorPermisos(
+        409,
+        "perfil_cambiado",
+        "Este perfil cambió mientras editabas. Revisa sus permisos y vuelve a intentarlo"
+      );
     }
 
     await tx
@@ -498,16 +513,8 @@ export async function asignarPerfil(
   });
 }
 
-export async function fijarExcepcion(
-  actor: ActorSesion,
-  memberId: string,
-  entrada: { permiso: string; efecto: string }
-): Promise<{ miembroId: string; permiso: string; efecto: EfectoExcepcion; sinCambios: boolean }> {
-  const { permiso, efecto } = entrada;
-  if (!esPermiso(permiso)) throw new ErrorPermisos(422, "permiso_desconocido", "El permiso indicado no existe");
-  if (!esEfectoExcepcion(efecto)) throw new ErrorPermisos(422, "efecto_desconocido", "El efecto indicado no existe");
-
-  return conGestion(actor, "equipo.perfiles", async (tx) => {
+/** La persona editable y su perfil, leídos dentro de la transacción de gestión. */
+async function cargarObjetivo(tx: Transaccion, actor: ActorSesion, memberId: string) {
     const org = actor.organizationId;
     const objetivo = await cargarMiembro(tx, org, memberId);
     comprobarMiembroEditable(objetivo, actor);
@@ -516,6 +523,7 @@ export async function fijarExcepcion(
       .select({
         systemProfile: schema.memberProfile.systemProfile,
         profileId: schema.memberProfile.profileId,
+        version: schema.memberProfile.version,
       })
       .from(schema.memberProfile)
       .where(
@@ -530,6 +538,19 @@ export async function fijarExcepcion(
       perfil = { tipo: "personalizado", concesiones: [] };
     }
 
+    return { objetivo, perfil, profileId: asignacion?.profileId ?? null, version: asignacion?.version ?? 0 };
+}
+
+/** Valida, escribe y audita una excepción. La comparten el cambio suelto y el lote. */
+async function aplicarExcepcion(
+  tx: Transaccion,
+  actor: ActorSesion,
+  memberId: string,
+  perfil: Perfil | null,
+  permiso: string,
+  efecto: EfectoExcepcion
+): Promise<{ miembroId: string; permiso: string; efecto: EfectoExcepcion; sinCambios: boolean }> {
+    const org = actor.organizationId;
     if (efecto !== "heredar" && !perfil) {
       throw new ErrorPermisos(409, "sin_asignar", "Asigna un perfil antes de fijar excepciones");
     }
@@ -646,6 +667,95 @@ export async function fijarExcepcion(
       despues: { permisos: [permiso], efecto },
     });
     return { miembroId: memberId, permiso, efecto, sinCambios: false };
+}
+
+export async function fijarExcepcion(
+  actor: ActorSesion,
+  memberId: string,
+  entrada: { permiso: string; efecto: string }
+): Promise<{ miembroId: string; permiso: string; efecto: EfectoExcepcion; sinCambios: boolean }> {
+  const { permiso, efecto } = entrada;
+  if (!esPermiso(permiso)) throw new ErrorPermisos(422, "permiso_desconocido", "El permiso indicado no existe");
+  if (!esEfectoExcepcion(efecto)) throw new ErrorPermisos(422, "efecto_desconocido", "El efecto indicado no existe");
+
+  return conGestion(actor, "equipo.perfiles", async (tx) => {
+    const { perfil } = await cargarObjetivo(tx, actor, memberId);
+    return aplicarExcepcion(tx, actor, memberId, perfil, permiso, efecto);
+  });
+}
+
+export type LoteExcepciones = {
+  cambios: readonly { permiso: string; efecto: EfectoExcepcion }[];
+  /** Lo que la persona tenía cuando se abrió la edición. */
+  base: { version: number; excepciones: readonly { permiso: string; efecto: string }[] };
+};
+
+/**
+ * 123 — Varias excepciones en una sola transacción: o todas o ninguna. Repetir
+ * el mismo lote no escribe nada; si la persona cambió desde que se abrió, 409.
+ */
+export async function fijarExcepciones(
+  actor: ActorSesion,
+  memberId: string,
+  { cambios, base }: LoteExcepciones
+): Promise<{ miembroId: string; cambiados: number }> {
+  return conGestion(actor, "equipo.perfiles", async (tx) => {
+    const org = actor.organizationId;
+    const { objetivo, perfil, profileId, version } = await cargarObjetivo(tx, actor, memberId);
+    const actuales = await tx
+      .select({
+        permiso: schema.memberPermissionException.permissionKey,
+        efecto: schema.memberPermissionException.effect,
+      })
+      .from(schema.memberPermissionException)
+      .where(
+        scoped(schema.memberPermissionException.organizationId, org, eq(schema.memberPermissionException.memberId, memberId))
+      );
+    const ahora = new Map(actuales.map((e) => [e.permiso, e.efecto]));
+    const pendientes = cambios.filter((c) => (ahora.get(c.permiso) ?? "heredar") !== c.efecto);
+    if (pendientes.length === 0) return { miembroId: memberId, cambiados: 0 };
+
+    const firma = (l: readonly { permiso: string; efecto: string }[]) =>
+      l.map((e) => `${e.permiso}=${e.efecto}`).sort().join(",");
+    if (base.version !== version || firma(base.excepciones) !== firma(actuales)) {
+      throw new ErrorPermisos(
+        409,
+        "persona_cambiada",
+        "Esta persona cambió mientras editabas. Revisa sus permisos y vuelve a intentarlo"
+      );
+    }
+
+    for (const c of pendientes) {
+      await aplicarExcepcion(tx, actor, memberId, perfil, c.permiso, c.efecto);
+      if (c.efecto === "heredar") ahora.delete(c.permiso);
+      else ahora.set(c.permiso, c.efecto);
+    }
+
+    // Estado final: una «permitir» nueva necesita su requisito. Si no, se revierte todo.
+    const sujeto: Sujeto = {
+      usuarioId: objetivo.userId,
+      membresia: { organizacionId: org, rolBase: objetivo.role },
+      perfil:
+        perfil?.tipo === "personalizado" && profileId
+          ? {
+              tipo: "personalizado",
+              concesiones: (await clavesDePerfil(tx, org, profileId)).map((permiso) => ({
+                permiso,
+                alcance: ALCANCE_VIGENTE,
+              })),
+            }
+          : perfil,
+      excepciones: [...ahora].map(([permiso, efecto]) => ({ permiso, efecto })),
+    };
+    // Con todos los módulos: la dependencia no cambia porque uno esté apagado hoy.
+    const instancia = { organizacionId: org, modulos: { pedidos: true, agenda: true, api: true } };
+    for (const c of pendientes) {
+      if (c.efecto === "permitir" && evaluar(sujeto, c.permiso, instancia).motivo === "requisito_ausente") {
+        const falta = definicionDe(c.permiso as Permiso).requiere![0]!;
+        throw new ErrorPermisos(422, "requisito_ausente", `«${etiqueta(c.permiso)}» necesita «${etiqueta(falta)}»`);
+      }
+    }
+    return { miembroId: memberId, cambiados: pendientes.length };
   });
 }
 

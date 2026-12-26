@@ -150,3 +150,20 @@ Antes de dar por cerrada la cobertura, una prueba automatizada debe enumerar `sr
 - `priceAuthorization` solo se expone con `pedidos.autorizar_bajo_costo`; sin `inventario.costos` es estado neutro (`requerida`, `vigente`, `referencia`) sin importes ni motivo. La acción «Autorizar precio» puede mostrarse sin ver costos, sin lenguaje financiero.
 - Autorizar precio no aprueba descuentos adicionales: un descuento que aumente la pérdida exige autorización puntual del pedido.
 - Pendiente de revisión/E2E: API v1/MCP/bot no exponen estas rutas ni amplían permisos.
+
+## Dependencias (#14)
+
+Sin el requisito, el permiso se deniega aunque el perfil o una excepción lo den. Se sigue la cadena.
+
+| Permiso | Requiere |
+|---|---|
+| `conversaciones.responder`, `conversaciones.eliminar`, `respuestas.gestionar` | `conversaciones.ver` |
+| `contactos.editar`, `contactos.importar` | `contactos.ver` |
+| `pedidos.operar`, `promociones.aplicar`, `abonos.registrar`, `abonos.anular`, `pedidos.autorizar_bajo_costo` | `pedidos.ver` |
+| `promociones.gestionar` | `promociones.aplicar` |
+| `inventario.existencias`, `.precios`, `.costos`, `.catalogo` | `inventario.ver` |
+| `equipo.alta` | `equipo.ver` |
+
+`envios.operar` no depende de `pedidos.ver` (Bodega). Las exportaciones CSV de inventario exigen `datos.exportar` **e** `inventario.ver`. `pedidos.autorizar_bajo_costo` también gobierna «Autorizar precio» en Inventario, así que sin «Ver pedidos» no se autoriza.
+
+**Compatibilidad:** un perfil personalizado sin «ver» pierde lo dependiente; se corrige en Ajustes → Equipo → Perfiles.

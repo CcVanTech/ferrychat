@@ -36,6 +36,8 @@ describe.skipIf(!URL_AISLADA)("permisos por HTTP en Postgres aislado", () => {
   });
 
   async function persona(role: string) {
+    // Las altas de las pruebas no deben chocar con el límite de intentos por IP.
+    (await import("@/lib/rate-limit")).resetRateLimit();
     const { proveedorBetterAuth } = await import("@/lib/auth/proveedor");
     const { getAuth } = await import("@/lib/auth");
     const { eq } = await import("drizzle-orm");
@@ -304,5 +306,44 @@ describe.skipIf(!URL_AISLADA)("permisos por HTTP en Postgres aislado", () => {
     expect(textoBloqueo).not.toMatch(/54321|USD|INTERNA-QA|NOTA-SECRETA|totalMinor|currency|cobro|tax|cost/i);
     const [filaAnticipado] = await db.select().from(schema.customerOrder).where(eq(schema.customerOrder.id, anticipadoId));
     expect(filaAnticipado).toMatchObject({ shipDate: null, shipmentState: "pendiente" });
+  }, 60_000);
+
+  it("123 — con «ver» denegado las rutas de operar responden 403", async () => {
+    const gestion = await import("@/server/permisos/gestion");
+    const { eq } = await import("drizzle-orm");
+    const [fila] = await db.select().from(schema.member).where(eq(schema.member.role, "owner")).limit(1);
+    const actor = { organizationId: org, userId: fila!.userId };
+    const empleado = await persona("member");
+    await gestion.asignarPerfil(actor, empleado.memberId, { tipo: "sistema", clave: "vendedor" });
+    await gestion.fijarExcepcion(actor, empleado.memberId, { permiso: "inventario.existencias", efecto: "permitir" });
+
+    const casos = [
+      ["conversaciones.ver", "POST", "conversations/cv_x/messages", await import("@/app/api/conversations/[id]/messages/route")],
+      ["contactos.ver", "PATCH", "contacts/ct_x", await import("@/app/api/contacts/[id]/route")],
+      ["pedidos.ver", "POST", "orders/ord_x/payments", await import("@/app/api/orders/[id]/payments/route")],
+      ["inventario.ver", "POST", "inventory/it_x/adjust", await import("@/app/api/inventory/[id]/adjust/route")],
+    ] as const;
+    const llamar = async (ruta: string, metodo: string, modulo: object) => {
+      const handler = (modulo as Record<string, (r: Request, c: unknown) => Promise<Response>>)[metodo]!;
+      const id = ruta.split("/")[1];
+      return (await handler(peticion(empleado, ruta, metodo, {}), { params: Promise.resolve({ id }) })).status;
+    };
+    for (const [ver, metodo, ruta, modulo] of casos) {
+      expect(await llamar(ruta, metodo, modulo), `${ruta} con ${ver}`).not.toBe(403);
+      await gestion.fijarExcepcion(actor, empleado.memberId, { permiso: ver, efecto: "denegar" });
+      expect(await llamar(ruta, metodo, modulo), `${ruta} sin ${ver}`).toBe(403);
+      await gestion.fijarExcepcion(actor, empleado.memberId, { permiso: ver, efecto: "heredar" });
+      expect(await llamar(ruta, metodo, modulo), `${ruta} restaurado`).not.toBe(403);
+    }
+
+    // El lote por HTTP: solo el propietario.
+    const lote = await import("@/app/api/settings/team/permisos/miembros/[id]/excepciones/route");
+    const res = await (lote.POST as unknown as (r: Request, c: unknown) => Promise<Response>)(
+      peticion(empleado, "settings/team/permisos/miembros/x/excepciones", "POST", {
+        base: { version: 1, excepciones: [] }, cambios: [{ permiso: "resultados.ver", efecto: "permitir" }],
+      }),
+      { params: Promise.resolve({ id: empleado.memberId }) }
+    );
+    expect(res.status).toBe(403);
   }, 60_000);
 });
