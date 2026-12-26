@@ -18,6 +18,7 @@ Esta raíz guarda los principios, los invariantes y las reglas operativas. El de
 
 | Referencia | Léela cuando… |
 |---|---|
+| [`docs/design/reglas.md`](docs/design/reglas.md) | Vayas a tocar cualquier cosa visible |
 | [`docs/agents/arquitectura.md`](docs/agents/arquitectura.md) | Vayas a tocar o ubicar código en `src/`, `tests/`, `scripts/`, `drizzle/`, `specs/` o `docs/` sin conocer la carpeta; stack, mapa del código y almacenamiento |
 | [`docs/agents/desarrollo.md`](docs/agents/desarrollo.md) | Arranques o depures el entorno local, o necesites comandos, variables de entorno o banderas de despliegue |
 | [`docs/agents/pruebas.md`](docs/agents/pruebas.md) | Escribas o corras pruebas Vitest o E2E, arneses `scripts/e2e-*.mjs` o depures un fallo de verificación |
@@ -50,6 +51,7 @@ Mientras programas: `pnpm typecheck` y las pruebas de lo tocado (`pnpm test:camb
 - **«Sin responder» no es «sin entregar»** (025): quien lleva el turno anota el id del entrante que lo provoca —el despacho, en `dispatch.message_ids`— y lo debe hasta que el cerebro lo reciba o una persona conteste. Un saliente del agente no salda un mensaje que no leyó; uno de una persona (`ai_generated = false`) sí. Un despacho sin mensajes se descarta, nunca se entrega.
 - **Módulos opcionales** van tras bandera, apagados por defecto, con superficie en 404 y migración aplicada igual. Nunca en una rama aparte.
 - **UI con tokens**: colores por variables de `globals.css` mapeadas en `tailwind.config.ts` (`bg-background`, `text-foreground`, `bg-primary`, `text-muted-foreground`…); nada de `text-white` ni hex sueltos salvo colores de marca de terceros. `tests/unit/contraste-temas.test.ts` mide los tokens reales en ambos temas. White-label: ningún «FerryChat» cableado en la UI.
+- **El diseño existente manda** (`docs/design/reglas.md`): reutiliza el componente compartido; cambiar estilo, tamaño, color o patrón requiere aprobación del usuario.
 - **`route.ts` solo exporta handlers** (`GET`, `POST`… y `dynamic`): la lógica va en `src/server/` para poder probarla; Next rechaza otros exports al construir.
 - **Secretos de canal en reposo** (030): el secreto de firma de Zernio de Instagram, Messenger y TikTok solo se escribe con `columnasDelSecreto` y se lee con `secretoDeLaFila` (`src/server/zernio/secreto-guardado.ts`); la columna `webhook_secret` es obsoleta, nada la escribe y se quita en una versión mayor. Un secreto nuevo en cualquier tabla va en columnas `*_cipher`, `*_iv`, `*_tag` con `src/lib/crypto`, nunca en claro.
 - **Credenciales nuevas**: placeholder `REEMPLAZA_...` en `.env.example` con guía inline; en producción van en la plataforma (runtime, no build).
