@@ -10,7 +10,7 @@ pnpm exec vitest run --config tests/postgres/vitest.config.ts \
   --minWorkers=1 --maxWorkers=1 --testTimeout=120000
 ```
 
-El ensayo crea su propio `postgres:16-alpine` desechable con nombre aleatorio, base aleatoria, credenciales ficticias, puerto efímero en `127.0.0.1` y datos en `tmpfs` del contenedor. No lee URL de base del entorno ni `.env`; no usa medios, servicios ni servidores externos. En `finally` cierra su conexión y borra solo su contenedor (comprobando antes id y nombre) y la carpeta temporal de migraciones. El esquema se aplica desde `drizzle/` hasta `0054` (55 migraciones, incluye promociones, canjes y autorizaciones 117). Toda variante se ejecuta en una transacción que termina con `ROLLBACK`.
+El ensayo crea su propio `postgres:16-alpine` desechable con nombre aleatorio, base aleatoria, credenciales ficticias, puerto efímero en `127.0.0.1` y datos en `tmpfs` del contenedor. No lee URL de base del entorno ni `.env`; no usa medios, servicios ni servidores externos. En `finally` cierra su conexión y borra solo su contenedor (comprobando antes id y nombre) y la carpeta temporal de migraciones. El ensayo fija su esquema en `0054` (55 migraciones, incluye promociones, canjes y autorizaciones 117); la instalación 3.0.0 aplica también `0055` (56 en total). Toda variante se ejecuta en una transacción que termina con `ROLLBACK`.
 
 ## Resultado observado (una ejecución en verde)
 

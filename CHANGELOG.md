@@ -95,7 +95,9 @@ Sin bandera:
    Debe dar `0`. Si da otra cosa, no actualices: la migración fallaría.
 3. Decide las banderas: `PEDIDOS` y `AGENTE_IA`.
 4. Cambia la etiqueta a `3.0.0` y redespliega. Las migraciones corren solas al
-   arrancar.
+   arrancar. Hay 56 migraciones acumuladas (`0000`–`0055`); la última agrega
+   la fecha de creación de invitaciones requerida por Better Auth 1.7. No
+   cambia las contraseñas ni cierra las sesiones vigentes.
 5. Comprueba `/api/health` (`"version":"3.0.0"`).
 6. Los permisos anteriores siguen hasta que apliques la política: primero
    `pnpm run-ts scripts/permisos-migrar.ts` (solo lee), luego con `--aplicar`

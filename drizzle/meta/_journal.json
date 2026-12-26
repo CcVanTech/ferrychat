@@ -386,6 +386,13 @@
       "when": 1798095375835,
       "tag": "0054_salty_vector",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798252384442,
+      "tag": "0055_invitacion_better_auth",
+      "breakpoints": true
     }
   ]
 }
