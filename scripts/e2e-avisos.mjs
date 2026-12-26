@@ -80,7 +80,11 @@ let su = await req.post(`${BASE}/api/auth/sign-up/email`, {
   data: { email, password, name: "Operador E2E" },
 });
 if (!su.ok()) su = await req.post(`${BASE}/api/auth/sign-in/email`, { data: { email, password } });
-ok("registro o login del operador", su.ok());
+ok("registro o login del operador", su.ok(), `HTTP ${su.status()}`);
+if (!su.ok()) {
+  await browser.close();
+  process.exit(1);
+}
 const conn = await req.put(`${BASE}/api/settings/whatsapp`, {
   data: { wabaId: "WABA-AVISOS", phoneNumberId: PN, token: "tok-avisos" },
 });

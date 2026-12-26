@@ -60,6 +60,16 @@ try {
   const url = `${base}/orders?pedido=${encodeURIComponent(id)}`;
   const page = await ctx.newPage();
   page.setDefaultTimeout(20_000);
+  async function abrirPanelDelHilo(conversationId, nombrePestana = "Detalles") {
+    const mostrar = page.getByRole("button", { name: "Mostrar detalles" });
+    const pestana = page.getByRole("tab", { name: nombrePestana, exact: true });
+    await page.goto(`${base}/inbox?conversation=${encodeURIComponent(conversationId)}`);
+    // El enlace consulta el chat por separado; bajo carga esa petición dio
+    // 200 en 40 s. Esperamos su UI, sin ocultar la falla si nunca se abre.
+    await Promise.any([mostrar.waitFor({ timeout: 45_000 }), pestana.waitFor({ timeout: 45_000 })]);
+    if (await mostrar.isVisible()) await mostrar.click();
+    await pestana.click();
+  }
   await page.goto(url);
   const cajon = page.getByRole("dialog", { name: "Pedido", exact: true });
   const tabs = cajon.getByRole("tablist", { name: "Detalle del pedido" });
@@ -162,11 +172,7 @@ try {
   await pie.getByRole("button", { name: "Confirmar pedido" }).waitFor();
   console.log("✓ Cobro de un borrador explica la causa y permite confirmar");
 
-  await page.goto(`${base}/inbox?conversation=${encodeURIComponent(chat.id)}`);
-  const mostrar = page.getByRole("button", { name: "Mostrar detalles" });
-  await Promise.race([mostrar.waitFor(), page.getByRole("tab", { name: "Detalles", exact: true }).waitFor()]).catch(() => {});
-  if (await mostrar.isVisible()) await mostrar.click();
-  await page.getByRole("tab", { name: "Detalles", exact: true }).click();
+  await abrirPanelDelHilo(chat.id);
   const alerta = page.getByRole("region", { name: "Saldos pendientes" });
   await alerta.getByText("2 pedidos con saldo pendiente").waitFor();
   await page.getByRole("tab", { name: /^Pedidos\b/ }).click();
@@ -247,11 +253,7 @@ try {
         await page.getByText(folio(segundo), { exact: true }).first().waitFor();
         await capturar("pedidos-con-saldo", tema, ancho, page.locator("body"));
 
-        await page.goto(`${base}/inbox?conversation=${encodeURIComponent(chat.id)}`);
-        const detalles = page.getByRole("tab", { name: "Detalles", exact: true });
-        await Promise.race([mostrar.waitFor(), detalles.waitFor()]);
-        if (await mostrar.isVisible()) await mostrar.click();
-        await detalles.click();
+        await abrirPanelDelHilo(chat.id);
         await alerta.getByText("2 pedidos con saldo pendiente").waitFor();
         await alerta.scrollIntoViewIfNeeded();
         await capturar("alerta-saldo", tema, ancho, alerta);
@@ -301,10 +303,7 @@ try {
   await respuesta("PATCH", `/api/orders/${entregado}/status`, { status: "preparando" }, 200);
   await respuesta("PATCH", `/api/orders/${entregado}/status`, { status: "entregado" }, 200);
   const enCurso = await crearPedido({}, { confirmar: false, contacto: chat2 });
-  await page.goto(`${base}/inbox?conversation=${encodeURIComponent(chat2.id)}`);
-  await Promise.race([mostrar.waitFor(), page.getByRole("tab", { name: /^Pedidos\b/ }).waitFor()]).catch(() => {});
-  if (await mostrar.isVisible()) await mostrar.click();
-  await page.getByRole("tab", { name: /^Pedidos\b/ }).click();
+  await abrirPanelDelHilo(chat2.id, /^Pedidos\b/);
   await alerta.getByText(folio(entregado)).waitFor();
   assert.equal(await page.getByRole("button", { name: `Copiar folio ${folio(enCurso)}` }).count(), 0, "la Bandeja no abre sola el pedido en curso");
   console.log("✓ Bandeja › Pedidos: la alerta se ve y no se abre sola el pedido en curso");

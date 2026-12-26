@@ -114,7 +114,8 @@ try {
       headers: { origin: BASE },
       data: { email: EMAIL, password: PASSWORD },
     });
-  ok("login", r.ok());
+  ok("login", r.ok(), `HTTP ${r.status()}`);
+  if (!r.ok()) throw new Error(`No se pudo iniciar sesión: HTTP ${r.status()}`);
   // Las llamadas a la API van por fuera del navegador: siguen aunque la
   // página se quede sin red.
   const api = await request.newContext({ baseURL: BASE, storageState: await ctx.storageState() });

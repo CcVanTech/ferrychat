@@ -84,9 +84,17 @@ try {
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.keyboard.press("Control+K");
   ok("Ctrl+K abre la barra desde Pipeline", await hasta(() => barra.isVisible(), 5000));
-  await page.keyboard.type(`jose atajos ${S}`);
+  const consultaJose = `jose atajos ${S}`;
+  const busquedaJose = page.waitForResponse((r) => {
+    const u = new URL(r.url());
+    return u.pathname === "/api/conversations" && u.searchParams.get("q") === consultaJose;
+  });
+  await page.keyboard.type(consultaJose);
+  // La búsqueda pasa por Next: se ha medido una respuesta fría de 23 s.
+  ok("el servidor devuelve la búsqueda sin acentos", (await busquedaJose).ok());
   const opcion = barra.getByRole("option").filter({ hasText: NOMBRES[2] });
-  ok("sin acentos encuentra a «José»", await hasta(async () => (await opcion.count()) === 1, 8000));
+  await opcion.waitFor();
+  ok("sin acentos encuentra a «José»", (await opcion.count()) === 1);
   await page.screenshot({ path: `${SALIDA}/055-barra-${TEMA}.png` });
   await page.keyboard.press("Enter");
   ok(

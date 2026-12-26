@@ -54,8 +54,8 @@ async function main() {
     process.exit(2);
   }
   console.log("== Setup ==");
-  const email = "e2e-roles@ferrychat.test";
-  const password = "password-e2e-123";
+  const email = process.env.E2E_EMAIL ?? "e2e-roles@ferrychat.test";
+  const password = process.env.E2E_PASSWORD ?? "password-e2e-123";
   let su = await api("/api/auth/sign-up/email", {
     method: "POST",
     body: JSON.stringify({ email, password, name: "Operador Roles" }),
@@ -63,7 +63,8 @@ async function main() {
   if (!su.res.ok) {
     su = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email, password }) });
   }
-  ok("registro o login del operador", su.res.ok, JSON.stringify(su.json));
+  ok("registro o login del operador", su.res.ok, `HTTP ${su.res.status}`);
+  if (!su.res.ok) throw new Error(`No se pudo iniciar sesión: HTTP ${su.res.status}`);
   // Partir de lo que tiene una instalación que actualiza: todas encendidas.
   await api("/api/agent/profile/preset", { method: "POST", body: JSON.stringify({ role: "calificador" }) });
 
