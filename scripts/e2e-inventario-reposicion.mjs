@@ -40,10 +40,10 @@ try {
   const alta = page.getByRole("dialog", { name: "Agregar artículo" });
   await alta.getByLabel("SKU", { exact: true }).fill(sku);
   await alta.getByLabel("Nombre", { exact: true }).fill(nombre);
-  await alta.getByLabel("Descripción (opcional)").fill(descripcion);
+  await alta.getByLabel("Descripción (opcional)", { exact: true }).fill(descripcion);
   await alta.getByLabel(/^Precio/).fill("10");
-  await alta.getByLabel("IVA % (opcional)").fill("15");
-  await alta.getByLabel("Stock mínimo").fill("2");
+  await alta.getByLabel("IVA % (opcional)", { exact: true }).fill("15");
+  await alta.getByLabel("Stock mínimo", { exact: true }).fill("2");
   const creado = page.waitForResponse((r) => r.url().endsWith("/api/inventory") && r.request().method() === "POST");
   await alta.getByRole("button", { name: "Guardar artículo" }).click();
   const res = await creado;
@@ -90,7 +90,7 @@ try {
   await ficha.getByText(descripcion, { exact: true }).waitFor();
   await ficha.getByText("Agotado", { exact: true }).first().waitFor();
   await ficha.getByRole("tab", { name: "Editar" }).click();
-  await ficha.getByLabel("Descripción (opcional)").fill(`${descripcion} Editada.`);
+  await ficha.getByLabel("Descripción (opcional)", { exact: true }).fill(`${descripcion} Editada.`);
   await ficha.getByRole("button", { name: "Guardar", exact: true }).click();
   await ficha.waitFor({ state: "hidden" });
   assert.equal((await cargar()).description, `${descripcion} Editada.`);
