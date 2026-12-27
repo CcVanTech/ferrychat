@@ -367,6 +367,7 @@ export async function loadWhatsAppCredentials(): Promise<StoredWhatsApp[]> {
     try {
       const credentials = await getCredentialsByOrg(org.id);
       if (!credentials) continue;
+      void credentials.token; // se descifra al leerlo
       out.push({
         organization: org.name,
         phoneNumberId: credentials.phoneNumberId,

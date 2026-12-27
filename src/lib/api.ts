@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SecretoIlegibleError } from "@/lib/crypto";
 import { registrarErrorSeguro, respuestaInterna } from "@/lib/log-seguro";
 import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/auth/session";
 import { banderaAusente, moduloAgenteAusente, permiteRutaSesion } from "@/server/permisos/guardas";
@@ -50,6 +51,10 @@ export function withAuth<Args extends unknown[]>(
       }
       return await handler(session, ...args);
     } catch (err) {
+      if (err instanceof SecretoIlegibleError) {
+        registrarErrorSeguro("[api] secreto ilegible", err);
+        return apiError(409, "encryption_key_mismatch", err.message);
+      }
       // Sin mensaje ni parámetros: pueden traer datos personales (087).
       const id = registrarErrorSeguro("[api] error no controlado", err);
       return respuestaInterna(id, () => apiError(500, "internal", "Error interno"));

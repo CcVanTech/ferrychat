@@ -10,6 +10,7 @@ import { cortarDespachosSinModulo } from "@/server/agent/corte";
 import { cifrarSecretosEnClaro } from "@/server/zernio/secreto-guardado";
 import { barrido, iniciarBarrido } from "@/server/webhooks/worker";
 import { hayOrganizacion } from "@/server/auth/registration";
+import { secretosLegibles } from "@/server/secretos";
 
 /** Dice al arrancar qué variable falta o está mal; no tumba el proceso. */
 export function checkEnv(): void {
@@ -41,6 +42,14 @@ export async function checkExposicion(): Promise<void> {
   } catch (err) {
     log.error("boot", "no se pudo comprobar si la instancia tiene propietario", undefined, err);
   }
+}
+
+/** Dice al arrancar si la ENCRYPTION_KEY no abre lo guardado. Solo avisa. */
+export async function checkSecretos(): Promise<void> {
+  if ((await secretosLegibles()) !== false) return;
+  log.error(
+    "boot", "ENCRYPTION_KEY no corresponde a los secretos guardados: no se podrá enviar ni usar integraciones. Restaura la clave original (recomendado) o vuelve a guardar cada token en Ajustes. No se ha borrado nada."
+  );
 }
 
 /**

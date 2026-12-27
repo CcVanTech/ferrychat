@@ -12,6 +12,7 @@ export async function register(): Promise<void> {
       checkEnv,
       checkExposicion,
       checkMediaDir,
+      checkSecretos,
       cleanupOrphanRuns,
       encryptLegacySecrets,
       resumeDispatch,
@@ -20,6 +21,7 @@ export async function register(): Promise<void> {
     checkEnv();
     await checkExposicion();
     await checkMediaDir();
+    await checkSecretos();
     await cleanupOrphanRuns();
     await encryptLegacySecrets();
     await resumeDispatch();

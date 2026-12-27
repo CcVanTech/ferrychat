@@ -25,6 +25,8 @@ type Connection = {
   verifiedName: string | null;
   status: "connected" | "reconnect_required";
   tokenLast4: string;
+  /** La ENCRYPTION_KEY del servidor no abre el token guardado. */
+  tokenIlegible?: boolean;
 };
 
 type WebhookInfo = {
@@ -83,16 +85,19 @@ export function WhatsappWizard() {
 
   return (
     <div className="max-w-3xl space-y-6">
-      {connection?.status === "reconnect_required" && (
+      {connection && (connection.status === "reconnect_required" || connection.tokenIlegible) && (
         <div className="flex flex-wrap items-start gap-2 rounded-lg border border-danger-soft bg-danger-tint p-4 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <div className="min-w-[12rem] flex-1">
             <p className="font-medium text-danger-text">
-              El token de WhatsApp expiró o fue revocado.
+              {connection.tokenIlegible
+                ? "No se puede leer el token guardado de WhatsApp."
+                : "El token de WhatsApp expiró o fue revocado."}
             </p>
             <p className="text-danger-text opacity-80">
-              Los envíos están pausados. Pega un token nuevo abajo y prueba la
-              conexión para reconectar.
+              {connection.tokenIlegible
+                ? "La clave de cifrado del servidor (ENCRYPTION_KEY) no es la misma con la que se guardó. Restaura la original o pega un token nuevo abajo. Si desconectas, quita también el webhook en el panel de Meta."
+                : "Los envíos están pausados. Pega un token nuevo abajo y prueba la conexión para reconectar."}
             </p>
           </div>
           <Desconectar
@@ -104,7 +109,7 @@ export function WhatsappWizard() {
         </div>
       )}
 
-      {connection && connection.status === "connected" && (
+      {connection && connection.status === "connected" && !connection.tokenIlegible && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-success-soft bg-success-tint p-4">
           <CheckCircle2 className="h-5 w-5 text-success" />
           <div className="min-w-[12rem] flex-1 text-sm">
@@ -412,7 +417,7 @@ function ConnectForm({
           <Label htmlFor="token">Token de acceso</Label>
           <PasswordInput
             id="token"
-            placeholder={existing ? `Guardado (…${existing.tokenLast4}) — pega uno nuevo para cambiarlo` : "EAAG…"}
+            placeholder={existing?.tokenLast4 ? `Guardado (…${existing.tokenLast4}) — pega uno nuevo para cambiarlo` : "EAAG…"}
             value={token}
             onChange={(e) => {
               setToken(e.target.value);

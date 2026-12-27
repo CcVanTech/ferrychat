@@ -6,6 +6,7 @@ import {
   getCredentialsByOrg,
   saveCredentials,
   tokenLast4,
+  tokenLegible,
 } from "@/server/whatsapp/credentials";
 import {
   descubrirCuentaDeMensajes,
@@ -25,6 +26,7 @@ export const dynamic = "force-dynamic";
 export const GET = withAuth(async (session) => {
   const creds = await getCredentialsByOrg(session.organizationId);
   if (!creds) return Response.json({ connection: null });
+  const token = tokenLegible(creds);
   return Response.json({
     connection: {
       wabaId: creds.wabaId,
@@ -33,7 +35,8 @@ export const GET = withAuth(async (session) => {
       displayPhoneNumber: creds.displayPhoneNumber,
       verifiedName: creds.verifiedName,
       status: creds.status,
-      tokenLast4: tokenLast4(creds.token),
+      tokenLast4: token === null ? "" : tokenLast4(token),
+      ...(token === null ? { tokenIlegible: true } : {}),
     },
   });
 });
@@ -127,16 +130,18 @@ async function resolverCuentaDeMensajes(
  */
 export const DELETE = withAuth(async (session) => {
   const creds = await getCredentialsByOrg(session.organizationId);
-  if (creds) {
+  // Con un token ilegible no se puede avisar a Meta: se borra solo aquí.
+  const token = creds ? tokenLegible(creds) : null;
+  if (creds && token !== null) {
     await unregisterWebhookForNumber({
       phoneNumberId: creds.phoneNumberId,
-      token: creds.token,
+      token,
       webhookPath: webhookPath("wa"),
     });
     if (creds.messagingAccountId && creds.messagingAccountId !== creds.wabaId) {
       await unregisterWebhookForMessagingAccount({
         messagingAccountId: creds.messagingAccountId,
-        token: creds.token,
+        token,
         webhookPath: webhookPath("wa"),
       });
     }

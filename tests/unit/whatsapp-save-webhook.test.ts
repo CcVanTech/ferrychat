@@ -48,6 +48,7 @@ vi.mock("@/server/whatsapp/credentials", () => ({
   getCredentialsByOrg: async () => creds.current,
   saveCredentials: save,
   tokenLast4: (t: string) => t.slice(-4),
+  tokenLegible: (c: { token: string }) => c.token || null,
 }));
 vi.mock("@/server/whatsapp/connect", () => ({
   testConnection: async () => ({
@@ -61,7 +62,7 @@ vi.mock("@/server/whatsapp/connect", () => ({
   unregisterWebhookForMessagingAccount: unregisterMsg,
 }));
 
-import { DELETE, PUT } from "@/app/api/settings/whatsapp/route";
+import { DELETE, GET, PUT } from "@/app/api/settings/whatsapp/route";
 import { GET as webhookGet, POST as webhookPost } from "@/app/api/settings/webhook/route";
 
 /** 035 — La ruta lee el cuerpo (`recuperar`); sin cuerpo, el registro de siempre. */
@@ -378,5 +379,33 @@ describe("065 — la Cuenta de mensajes al guardar y al desconectar", () => {
     };
     await DELETE();
     expect(unregisterMsg).not.toHaveBeenCalled();
+  });
+});
+
+describe("token guardado que la ENCRYPTION_KEY no abre", () => {
+  const ilegible = () => ({
+    wabaId: "111",
+    phoneNumberId: "222",
+    token: "",
+    status: "connected",
+    displayPhoneNumber: null,
+    verifiedName: null,
+  });
+
+  it("la conexión se ve y lo dice, sin fallar", async () => {
+    creds.current = ilegible();
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect((await res.json()).connection).toMatchObject({ tokenIlegible: true, tokenLast4: "" });
+  });
+
+  it("se puede desconectar sin avisar a Meta", async () => {
+    creds.current = ilegible();
+    unregister.mockClear();
+    disconnect.mockClear();
+    const res = await DELETE();
+    expect(res.status).toBe(200);
+    expect(unregister).not.toHaveBeenCalled();
+    expect(disconnect).toHaveBeenCalled();
   });
 });

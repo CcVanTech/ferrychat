@@ -2,7 +2,7 @@ import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { eq, or } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, SecretoIlegibleError } from "@/lib/crypto";
 import { scoped } from "@/lib/db/tenant";
 
 export type Credentials = {
@@ -31,12 +31,26 @@ function toCredentials(row: Row): Credentials {
     displayPhoneNumber: row.displayPhoneNumber,
     verifiedName: row.verifiedName,
     status: row.status,
-    token: decryptSecret({
-      cipher: row.tokenCipher,
-      iv: row.tokenIv,
-      tag: row.tokenTag,
-    }),
+    // Se descifra al usarlo: con otra ENCRYPTION_KEY la conexión se sigue
+    // viendo, los entrantes se enrutan y se puede reconectar o desconectar.
+    get token() {
+      return decryptSecret({
+        cipher: row.tokenCipher,
+        iv: row.tokenIv,
+        tag: row.tokenTag,
+      });
+    },
   };
+}
+
+/** El token de la conexión, o `null` si la ENCRYPTION_KEY actual no lo abre. */
+export function tokenLegible(creds: Pick<Credentials, "token">): string | null {
+  try {
+    return creds.token;
+  } catch (err) {
+    if (err instanceof SecretoIlegibleError) return null;
+    throw err;
+  }
 }
 
 /** Resuelve la conexión por phone_number_id (enrutamiento del webhook). */
