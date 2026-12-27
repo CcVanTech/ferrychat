@@ -66,8 +66,13 @@ dentro: README → «Instalación» → «Otras plataformas».
 `DOMAIN` solo aplica en la Ruta B (para Caddy). `MEDIA_DIR` no va en la tabla
 a propósito: la imagen ya la trae (`/data/media`, dentro del volumen de `/data`).
 
+**Recomendadas** (genéralas y ponlas sin preguntar; entrega el código al
+usuario): `CODIGO_INSTALACION` (`openssl rand -hex 12`), que pide el primer
+registro, el del propietario. `META_APP_SECRET` es necesaria antes de conectar
+la línea real si la app de Meta es del usuario (si es de un proveedor, no).
+
 Opcionales, que NO se preguntan (el usuario los agrega después; para qué sirven
-las banderas: [`docs/agents/desarrollo.md`](docs/agents/desarrollo.md)): `META_APP_SECRET`, `META_APP_ID` +
+las banderas: [`docs/agents/desarrollo.md`](docs/agents/desarrollo.md)): `META_APP_ID` +
 `META_EMBEDDED_CONFIG_ID` (botón «Conectar con Meta»; panel de Meta en
 [`docs/embedded-signup.md`](docs/embedded-signup.md)), `BOT_API_KEY`,
 `BRAIN_DISPATCH_URL` y `BRAIN_HEALTH_URL` (un cerebro externo como Nea),
@@ -141,11 +146,14 @@ migraciones corren solas al arrancar.
 
 ## Ruta B — docker compose (VPS con Docker)
 
-En ARM64 el compose completo no funciona tal cual: la imagen pública
-`ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae `linux/amd64` (comprobado con
-`docker manifest inspect`). Construye Nea para arm64 o conecta otro cerebro; sin
-Nea, deja `BRAIN_DISPATCH_URL=` y `BRAIN_HEALTH_URL=` vacías (o con las del otro
-cerebro) y arranca `docker compose up -d app postgres caddy`.
+Referencia de servicios, perfiles, volúmenes y variables:
+[`docs/despliegue-compose.md`](docs/despliegue-compose.md).
+
+En el compose, el agente (Nea) va tras el perfil `agente` y solo existe en
+`linux/amd64`. Sin él, `docker compose up -d` levanta el CRM de bandeja manual
+(también en ARM64). Con él, en el `.env`: `COMPOSE_PROFILES=agente`,
+`BRAIN_DISPATCH_URL=http://nea:8000/vocero/dispatch` y
+`BRAIN_HEALTH_URL=http://nea:8000/health`.
 
 ```bash
 git clone https://github.com/CcVanTech/ferrychat.git ferrychat && cd ferrychat
@@ -162,17 +170,24 @@ docker compose up -d
 - Caddy emite el certificado HTTPS automáticamente con `DOMAIN`.
 - El compose ya monta el volumen `ferrychat_data` en `/data` (adjuntos, logo
   e icono): no hay que definir `MEDIA_DIR`.
-- Con el agente (Nea): `BOT_API_KEY`, `BRAIN_DISPATCH_URL` y
-  `BRAIN_HEALTH_URL` en el `.env` (valores en `docs/migrar-a-2.0.md`) y
-  `docker compose up -d`.
+- Con el agente (Nea, solo amd64): `BOT_API_KEY` y las tres líneas de arriba;
+  después `docker compose up -d`.
 - Verifica: `docker compose ps` (tres servicios healthy, cuatro con Nea) y
   `https://<dominio>/api/health` → `{"ok":true,"version":"3.0.0",…}` (`"mediaWritable":true` confirma el volumen).
+
+## Contraseña olvidada y copias
+
+`node restablecer-contrasena.mjs <correo>` en el contenedor (con `NEW_PASSWORD`),
+y los comandos de copia y restauración: ver
+[`docs/instalacion-produccion-arm.md`](docs/instalacion-produccion-arm.md).
+La etiqueta de la imagen debe estar publicada y ser descargable desde el
+servidor (`docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`).
 
 ## Cierre (obligatorio decirlo al usuario)
 
 > ✅ FerryChat quedó instalado en `https://<dominio>`.
 >
-> 1. Entra y **regístrate**: el primer registro crea tu organización (después
+> 1. Entra y **regístrate** (te pedirá el código de instalación): el primer registro crea tu organización (después
 >    el registro público se cierra solo).
 > 2. Pulsa **"Cargar datos de demostración"** si quieres explorar con la
 >    Ferretería El Martillo.

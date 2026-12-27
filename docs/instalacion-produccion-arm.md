@@ -3,12 +3,17 @@
 Lista de comprobación para un servidor nuevo (imagen 3.0.0 o posterior, la
 primera con `linux/arm64`). Los pasos generales están en
 [`INSTALL-IA.md`](../INSTALL-IA.md); la lista de variables, en
-[`.env.example`](../.env.example).
+[`.env.example`](../.env.example). Si usas docker compose en vez de Coolify:
+[`despliegue-compose.md`](despliegue-compose.md).
 
 ## Antes
 
 - [ ] El dominio apunta (registro A) a la IP del servidor.
-- [ ] La etiqueta que vas a instalar ya está publicada y trae `linux/arm64`.
+- [ ] La etiqueta que vas a instalar ya está publicada, trae `linux/arm64` y se
+      puede descargar **desde el servidor**. Compruébalo sin sesión iniciada:
+      `docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`. Si responde
+      `unauthorized`, el paquete es privado o la etiqueta no existe: publícalo
+      o configura en Coolify el acceso al registro antes de seguir.
 - [ ] Sabes dónde vas a guardar las copias, **fuera de este servidor**.
 
 ## Base de datos y aplicación
@@ -39,7 +44,8 @@ cifrados de una copia de la base no se pueden leer.
 
 | Variable | Para qué sirve | Decisión |
 |---|---|---|
-| `META_APP_SECRET` | Verifica la firma de cada aviso de WhatsApp | Recomendada si el negocio usa su propia app de Meta |
+| `CODIGO_INSTALACION` | El primer registro (propietario) pide este código | **Recomendada** (`openssl rand -hex 12`); después no se usa |
+| `META_APP_SECRET` | Verifica la firma de cada aviso de WhatsApp | **Necesaria antes de conectar la línea real** si la app de Meta es del negocio; si la app es de un proveedor y no tienes su secreto, queda sin definir |
 | `PEDIDOS=on` | Inventario, pedidos, cobros, envíos y promociones | Del dueño |
 | `AGENDA=on` | Citas | Del dueño |
 | `CHANNELS` | Instagram, Messenger o TikTok además de WhatsApp | Del dueño |
@@ -76,6 +82,8 @@ construir Nea para arm64 o conectar otro cerebro.
 
 ## Primer registro
 
+- [ ] Si definiste `CODIGO_INSTALACION`, la pantalla lo pide. Sin él, cualquiera
+      que llegue antes queda como propietario.
 - [ ] Regístrate **en cuanto responda**: el primero en hacerlo queda como
       propietario del negocio.
 - [ ] Desde una ventana privada, intenta registrar otra cuenta: debe decir que
@@ -85,16 +93,71 @@ construir Nea para arm64 o conectar otro cerebro.
 En una instalación nueva la política de permisos queda aplicada desde ese
 primer registro (`src/server/auth/on-signup.ts`): no hay que migrar nada.
 
+## Sin app de Meta todavía
+
+**Se puede usar:** registro y equipo, contactos, pipeline, inventario, pedidos,
+cobros, envíos, resultados, Actividad y los ajustes. Deja sin definir
+`META_APP_ID`, `META_EMBEDDED_CONFIG_ID` y `META_APP_SECRET`;
+`META_WEBHOOK_VERIFY_TOKEN` sí es obligatoria.
+
+**No se puede:** recibir ni enviar WhatsApp, usar plantillas ni probar la
+conexión. La Bandeja queda vacía; no cargues datos de demostración en la
+instalación real.
+
+**El día que esté:**
+
+1. Define `META_APP_SECRET` (y, para «Conectar con Meta», `META_APP_ID` y
+   `META_EMBEDDED_CONFIG_ID`) y redespliega.
+2. Haz copia de la base y los adjuntos.
+3. Sigue «Conectar WhatsApp», abajo.
+4. Envía y recibe un mensaje de prueba antes de publicar el número.
+
 ## Conectar WhatsApp
 
+- [ ] Antes: `META_APP_SECRET` definida (con tu propia app). Sin ella, Ajustes →
+      WhatsApp avisa de que la firma no se verifica.
 - [ ] Ajustes → WhatsApp: WABA ID, Phone Number ID y token; «Probar conexión» y
       guardar (README, «Conexión del número de WhatsApp»).
 - [ ] Envía un mensaje desde un teléfono y respóndelo desde la Bandeja.
+
+## Ajustes del primer día
+
+- [ ] Ajustes → **Zona horaria** (p. ej. `America/Guayaquil`): se toma la del
+      navegador al registrarte; confírmala.
+- [ ] Ajustes → Marca: moneda (por defecto, USD).
+
+## Contraseña olvidada
+
+En la terminal del contenedor de la aplicación (ya trae `DATABASE_URL`):
+
+```sh
+read -rs NEW_PASSWORD && export NEW_PASSWORD   # escribe la nueva y Enter
+node restablecer-contrasena.mjs correo@del-propietario
+unset NEW_PASSWORD
+```
+
+Cambia la contraseña y cierra las sesiones de esa cuenta.
 
 ## Copias y restauración
 
 - [ ] Copia **diaria** de Postgres (`pg_dump`) enviada fuera del servidor.
 - [ ] Copia **diaria** de los adjuntos (`/data` o el bucket) fuera del servidor.
+En el servidor, sustituye `<db>` y `<app>` por los nombres de `docker ps`:
+
+```sh
+docker exec <db> pg_dump -U postgres -Fc ferrychat > ferrychat-$(date +%F).dump
+docker exec <app> tar -C /data -czf - . > data-$(date +%F).tar.gz
+```
+
+Restaurar, **en otra instancia** con la app detenida y la base vacía:
+
+```sh
+docker exec -i <db-nueva> pg_restore -U postgres -d ferrychat --no-owner --exit-on-error < ferrychat-AAAA-MM-DD.dump
+docker run --rm -i -v <volumen-data-nuevo>:/data alpine tar -C /data -xzf - < data-AAAA-MM-DD.tar.gz
+```
+
+Si la base se creó con otro usuario o nombre, cámbialos en los comandos.
+
 - [ ] **Prueba de restauración** antes de usarlo con clientes: restaura en una
       base vacía y en otra instancia aislada, con la misma `ENCRYPTION_KEY`;
       entra, abre una conversación con adjunto y revisa un pedido. Esa instancia

@@ -132,7 +132,7 @@ Con docker compose, el par se levanta junto (la receta completa, con Coolify,
 está en [`docs/migrar-a-2.0.md`](docs/migrar-a-2.0.md#el-par-crm--nea)):
 
 ```bash
-# en tu .env: BOT_API_KEY, BRAIN_DISPATCH_URL=http://nea:8000/vocero/dispatch
+# en tu .env: COMPOSE_PROFILES=agente, BOT_API_KEY, BRAIN_DISPATCH_URL=http://nea:8000/vocero/dispatch
 # y BRAIN_HEALTH_URL=http://nea:8000/health
 docker compose up -d
 ```
@@ -140,11 +140,9 @@ docker compose up -d
 En ARM64 el compose completo no funciona tal cual: la imagen pública
 `ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae `linux/amd64` (comprobado con
 `docker manifest inspect`). Construye Nea para arm64 o conecta otro cerebro; sin
-Nea, deja `BRAIN_DISPATCH_URL=` y `BRAIN_HEALTH_URL=` vacías (o con las del otro
-cerebro) y arranca `docker compose up -d app postgres caddy`.
+Nea, no actives el perfil `agente` (las variables `BRAIN_*` van vacías por defecto).
 
-Mientras se publica la imagen 2.0.0 de Nea, el servicio va detrás del perfil
-`nea`; con el cierre de la 2.0 se levanta siempre.
+El servicio va tras el perfil `agente` (`docker compose --profile agente up -d`).
 
 | Endpoint | Para qué |
 |---|---|
@@ -339,6 +337,9 @@ variante que construye desde el repositorio.
 
 ### Ruta B — docker compose
 
+Referencia del compose (servicios, perfiles, variables, HTTPS y registros):
+[`docs/despliegue-compose.md`](docs/despliegue-compose.md).
+
 ```bash
 git clone https://github.com/CcVanTech/ferrychat.git ferrychat && cd ferrychat
 pnpm install && pnpm init-env --domain crm.tudominio.com   # crea .env con los secretos ya generados
@@ -349,8 +350,7 @@ docker compose up -d
 En ARM64 el compose completo no funciona tal cual: la imagen pública
 `ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae `linux/amd64` (comprobado con
 `docker manifest inspect`). Construye Nea para arm64 o conecta otro cerebro; sin
-Nea, deja `BRAIN_DISPATCH_URL=` y `BRAIN_HEALTH_URL=` vacías (o con las del otro
-cerebro) y arranca `docker compose up -d app postgres caddy`.
+Nea, no actives el perfil `agente` (las variables `BRAIN_*` van vacías por defecto).
 
 `pnpm init-env` crea el `.env` a partir de `.env.example` con todos los
 secretos generados (nunca pisa uno existente); sin `--domain` deja
@@ -557,7 +557,8 @@ si necesitas desplegar una imagen concreta usa `automatico`, `construir` o
 ### Primer arranque
 
 1. Entra y **regístrate**: el primer registro crea tu organización y cierra el
-   registro público.
+   registro público. **Recomendado**: define antes `CODIGO_INSTALACION`
+   (`openssl rand -hex 12`); solo quien lo sepa puede quedar como propietario.
 2. Lo primero que ves es la **Guía de inicio**: configura tu agente, vincula
    tu proveedor de IA, conecta tu número de WhatsApp y, opcional, **conecta tu
    agente** (Nea u otro; su dirección va en las variables de entorno, el paso
@@ -573,7 +574,8 @@ si necesitas desplegar una imagen concreta usa `automatico`, `construir` o
    propietario). Si no conectas agente, con los demás pasos listos entras
    directo a la Bandeja. La guía no encierra a nadie: desde el menú vas a
    cualquier pantalla en cualquier momento.
-4. Opcional: en la Bandeja, pulsa **"Cargar datos de demostración"** para
+4. Opcional y solo en desarrollo (en producción no existe): en la Bandeja,
+   pulsa **"Cargar datos de demostración"** para
    explorar con la **Ferretería El Martillo** (contactos, conversaciones,
    pipeline, un knowledge base con huecos a propósito y una corrida de
    Laboratorio de ejemplo — corre el Laboratorio y mira cómo los encuentra).
@@ -612,8 +614,9 @@ Embedded Signup. Hay dos formas de obtenerlo:
    **URL del webhook** y el **verify token** que FerryChat te muestra, y suscribe
    el campo `messages` (y `message_template_status_update` si usarás
    plantillas). Es una sola vez por app.
-5. Recomendado: agrega `META_APP_SECRET` (App Secret de tu app) a las
-   variables de la instancia para la verificación de firma de cada evento.
+5. Antes de conectar la línea real: agrega `META_APP_SECRET` (App Secret de tu
+   app) a las variables de la instancia; sin ella no se verifica la firma de los
+   eventos. Si la app es de un proveedor y no tienes su secreto, queda sin ella.
 
 ### Modo agencia (Tech Provider) — para agencias
 
@@ -907,23 +910,17 @@ arranque lo dice (`[boot] MEDIA_DIR … no es escribible`). Monta un volumen en
 `MEDIA_DIR` en la plataforma: el contenedor le da el volumen al usuario de la
 app al arrancar.
 
-**Olvidé mi contraseña y no puedo entrar** — FerryChat no manda correos (sería una
-dependencia externa) y el registro público se cierra con la primera
-organización, así que no hay flujo de "olvidé mi contraseña". La salida es
-reescribir el hash en la base:
+**Olvidé mi contraseña y no puedo entrar** — FerryChat no manda correos, así que
+no hay flujo de «olvidé mi contraseña». En la terminal del contenedor de la app:
 
 ```bash
-NEW_PASSWORD='tu-contraseña-nueva' node scripts/reset-password.mjs tu@correo.com
+read -rs NEW_PASSWORD && export NEW_PASSWORD
+node restablecer-contrasena.mjs tu@correo.com
 ```
 
-El script **no toca la base**: te imprime el `UPDATE` para que lo pegues tú en
-la consola de Postgres. Corre desde tu máquina, con el repo clonado y
-`pnpm install` hecho — la contraseña nueva nunca sale de ahí. Va por variable de
-entorno y no por argumento porque un argumento queda en el historial del shell
-y se ve en `ps`.
-
-Debe responder `UPDATE 1`. Si responde `UPDATE 0`, el correo no coincide;
-míralos con `SELECT email FROM "user";`.
+Cambia la contraseña y cierra las sesiones de esa cuenta. Con una imagen anterior
+que no traiga ese comando, `scripts/reset-password.mjs` (desde el repo) imprime el
+`UPDATE` para pegarlo en Postgres.
 
 ## Versiones
 

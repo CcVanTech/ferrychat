@@ -9,6 +9,23 @@ historial de Vocero CRM, con su nombre e imagen de entonces, y se conservan tal
 cual. La numeración salta a 3.0.0 porque los números 2.13 y 2.14 ya se usaron
 en la línea original.
 
+## Sin publicar
+
+- Código de instalación opcional para el primer registro (`CODIGO_INSTALACION`,
+  recomendada).
+- Un envío repetido ya no se duplica; «No sabemos si llegó» se distingue de «no
+  enviado».
+- Los acuses solo avanzan; aviso cuando no se verifica la firma; adjuntos sin
+  caché ciega; los errores de webhook se guardan sin datos.
+- **Paso manual si usas compose con Nea:** ahora va tras el perfil `agente` y las
+  `BRAIN_*` vienen vacías. Antes de `docker compose up -d`, añade a tu `.env`:
+  `COMPOSE_PROFILES=agente`,
+  `BRAIN_DISPATCH_URL=http://nea:8000/vocero/dispatch` y
+  `BRAIN_HEALTH_URL=http://nea:8000/health`.
+- Zona horaria del negocio en Ajustes (y la del navegador al registrarse),
+  contraseña olvidada desde el contenedor y claves de envío al reenviar.
+- Migración `0056` (57 en total, `0000`–`0056`): aditiva, sin pasos manuales.
+
 ## 3.0.0 — pendiente de publicación
 
 Pedidos e inventario completos, permisos por persona y la imagen para
@@ -79,6 +96,15 @@ Sin bandera:
   adelantado.
 - La copia de datos y los saldos respetan el permiso de ver pedidos.
 - El tablero del Pipeline se puede deslizar en el móvil mientras carga.
+- Los datos de demostración no existen en producción (sin botón y la ruta
+  responde 404). En desarrollo, la carga ya no borra artículos propios que
+  compartan SKU con la demo.
+- Un pedido con el envío «En camino» no se puede cancelar ni volver a borrador;
+  primero hay que marcarlo «Por enviar» en Envíos.
+- Si el precio o el IVA cambiaron desde lo que se veía, confirmar ya no cobra
+  otro importe: el pedido sigue en borrador para revisarlo.
+- «Anular abonos» sigue el permiso de cada persona, con excepciones incluidas.
+- Descargar el catálogo o su respaldo en CSV exige poder ver precios.
 
 ### Cambios de comportamiento
 
