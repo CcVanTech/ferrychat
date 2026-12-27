@@ -6,6 +6,7 @@ import { appIconHref, NAV_INK, shortAppName } from "@/lib/pwa";
 import { RegistrarServiceWorker } from "@/components/pwa";
 import { atributosHtml, cssDePropio, cssDeTemas } from "@/lib/temas";
 import { aparienciaActual } from "@/server/apariencia";
+import { descripcionDelProducto } from "@/server/agent/descripcion";
 import { getBranding } from "@/server/branding";
 import { enabledChannels } from "@/server/channels/enabled";
 import { productName } from "@/lib/channels";
@@ -70,7 +71,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const producto = productName([...enabledChannels()]);
   return {
     title: `${branding.name} — ${producto}`,
-    description: `${producto} con agente de IA y Laboratorio de auto-evaluación`,
+    description: await descripcionDelProducto(producto),
     // El `?v=` cambia con la marca: los navegadores guardan el favicon con una
     // insistencia notable y, sin eso, el logo nuevo tarda días en aparecer.
     icons: {

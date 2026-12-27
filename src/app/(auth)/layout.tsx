@@ -1,4 +1,6 @@
-import { Columns3, Inbox, Sparkles } from "lucide-react";
+import { Columns3, Inbox, Package, Sparkles } from "lucide-react";
+import { agenteAnunciable } from "@/server/agent/publico";
+import { pedidosEnabled } from "@/server/orders/flag";
 import { isVoceroName } from "@/lib/brand";
 import { DEFAULT_BRANDING } from "@/lib/branding";
 import { getBranding } from "@/server/branding";
@@ -7,8 +9,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { aparienciaActual } from "@/server/apariencia";
 import { APARIENCIA_POR_DEFECTO } from "@/lib/temas";
 import {
-  BENEFICIOS_ACCESO,
-  SUBTITULO_ACCESO,
+  columnaDeAcceso,
   titularDeAcceso,
   type IconoBeneficio,
 } from "@/lib/auth/copy-acceso";
@@ -17,6 +18,7 @@ const ICONO_BENEFICIO: Record<IconoBeneficio, typeof Inbox> = {
   bandeja: Inbox,
   pipeline: Columns3,
   agente: Sparkles,
+  pedidos: Package,
 };
 
 /**
@@ -36,7 +38,9 @@ export default async function AuthLayout({
   const { apariencia } = await aparienciaActual().catch(() => ({
     apariencia: APARIENCIA_POR_DEFECTO,
   }));
-  const titular = titularDeAcceso(isVoceroName(branding.name));
+  const agente = await agenteAnunciable();
+  const titular = titularDeAcceso(isVoceroName(branding.name), agente);
+  const { subtitulo, beneficios } = columnaDeAcceso({ agente, pedidos: pedidosEnabled() });
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-subtle">
@@ -67,10 +71,10 @@ export default async function AuthLayout({
             </span>
           </h1>
           <p className="mt-6 max-w-[48ch] text-[18px] leading-relaxed text-text-2">
-            {SUBTITULO_ACCESO}
+            {subtitulo}
           </p>
           <ul className="mt-12 grid max-w-[40rem] gap-8">
-            {BENEFICIOS_ACCESO.map((b) => {
+            {beneficios.map((b) => {
               const Icono = ICONO_BENEFICIO[b.icono];
               return (
                 <li key={b.icono} className="flex items-start gap-5">

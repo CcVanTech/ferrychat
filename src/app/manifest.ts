@@ -3,6 +3,7 @@ import { DEFAULT_BRANDING } from "@/lib/branding";
 import { productName } from "@/lib/channels";
 import { buildManifest } from "@/lib/pwa";
 import { getBranding } from "@/server/branding";
+import { descripcionDelProducto } from "@/server/agent/descripcion";
 import { enabledChannels } from "@/server/channels/enabled";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +15,5 @@ export const dynamic = "force-dynamic";
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const branding = await getBranding().catch(() => DEFAULT_BRANDING);
   const producto = productName([...enabledChannels()]);
-  return buildManifest(
-    branding,
-    `${branding.name} — ${producto} con agente de IA y Laboratorio`
-  );
+  return buildManifest(branding, `${branding.name} — ${await descripcionDelProducto(producto)}`);
 }

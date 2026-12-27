@@ -9,7 +9,7 @@
  */
 
 /** Clave del icono de un beneficio; la capa visual la traduce a un dibujo. */
-export type IconoBeneficio = "bandeja" | "pipeline" | "agente";
+export type IconoBeneficio = "bandeja" | "pipeline" | "agente" | "pedidos";
 
 export type Beneficio = { icono: IconoBeneficio; titulo: string; texto: string };
 
@@ -38,7 +38,25 @@ export const SUBTITULO_ACCESO =
 export type TitularAcceso = { base: string; acento: string };
 
 /** Pura: la marca de origen tiene su titular; cualquier otra instancia, uno neutral. */
-export function titularDeAcceso(esMarcaDeOrigen: boolean): TitularAcceso {
+export function titularDeAcceso(esMarcaDeOrigen: boolean, agente = true): TitularAcceso {
   if (esMarcaDeOrigen) return { base: "El CRM ", acento: "que es tuyo." };
-  return { base: "Tu WhatsApp, ordenado ", acento: "con tu agente al lado." };
+  return { base: "Tu WhatsApp, ordenado ", acento: agente ? "con tu agente al lado." : "en un solo lugar." };
+}
+
+const PEDIDOS: Beneficio = {
+  icono: "pedidos",
+  titulo: "Pedidos e inventario",
+  texto: "Arma el pedido desde la conversación y lleva tus existencias y cobros.",
+};
+
+/** Pura: la columna de marca no promete módulos apagados. Con agente, la de siempre. */
+export function columnaDeAcceso(modulos: { agente: boolean; pedidos: boolean }): {
+  subtitulo: string;
+  beneficios: readonly Beneficio[];
+} {
+  if (modulos.agente) return { subtitulo: SUBTITULO_ACCESO, beneficios: BENEFICIOS_ACCESO };
+  const sinAgente = BENEFICIOS_ACCESO.filter((b) => b.icono !== "agente");
+  return modulos.pedidos
+    ? { subtitulo: "Bandeja en tiempo real, pipeline de ventas, pedidos e inventario.", beneficios: [...sinAgente, PEDIDOS] }
+    : { subtitulo: "Bandeja en tiempo real y pipeline de ventas.", beneficios: sinAgente };
 }
