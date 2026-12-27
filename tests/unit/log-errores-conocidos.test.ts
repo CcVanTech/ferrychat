@@ -25,6 +25,7 @@ describe("errores de Next y Node sin código ni archivo", () => {
   it.each([
     [accion(), "aviso", "accion_de_servidor_inexistente"],
     [accion(SEMBRADOS.join(" ")), "aviso", "accion_de_servidor_inexistente"],
+    [new Error(`The Server Reference ID did not match the expected format. Received "${SEMBRADOS[0]}".`), "aviso", "accion_de_servidor_inexistente"],
     [Object.assign(new Error("aborted"), { code: "ECONNRESET" }), "info", "cliente_corto_la_peticion"],
     [Object.assign(new Error(""), { name: "ResponseAborted" }), "info", "cliente_corto_la_respuesta"],
     [new Error("The router state header was sent but could not be parsed."), "aviso", "cabecera_de_router_invalida"],

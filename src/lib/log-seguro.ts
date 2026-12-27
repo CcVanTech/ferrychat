@@ -68,7 +68,9 @@ const CONOCIDOS: { motivo: string; nivel: Nivel; es: (e: Error & { code?: unknow
     // Esta versión no tiene esa acción: un escáner o una pestaña de otra versión. Se responde 404.
     motivo: "accion_de_servidor_inexistente",
     nivel: "aviso",
-    es: (e) => /^Failed to find Server Action( "[^"]*")?\. This request might be from an older or newer deployment\./.test(e.message),
+    es: (e) =>
+      /^Failed to find Server Action( "[^"]*")?\. This request might be from an older or newer deployment\./.test(e.message) ||
+      e.message.startsWith("The Server Reference ID did not match the expected format."),
   },
   // El que se fue antes de terminar de enviar (Node). Un ECONNRESET saliente dice «read ECONNRESET» y no entra.
   { motivo: "cliente_corto_la_peticion", nivel: "info", es: (e) => e.message === "aborted" && e.code === "ECONNRESET" },
