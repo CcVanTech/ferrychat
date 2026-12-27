@@ -61,7 +61,9 @@ const FOCO_SEPARADO =
 function InboxEmptyState({
   onSeeded,
   channels,
+  demoDisponible,
 }: {
+  demoDisponible: boolean;
   onSeeded: () => void;
   channels: readonly Channel[];
 }) {
@@ -87,7 +89,7 @@ function InboxEmptyState({
       title="Sin conversaciones todavía"
       description={emptyInboxDescription(channels.map((ch) => CHANNEL_LABEL[ch]))}
       action={
-        !failed && (
+        demoDisponible && !failed && (
           <div className="flex flex-col items-stretch gap-2">
             <p className="text-xs text-muted-foreground">
               {seeding ? "Cargando demo…" : "Cargar datos de demostración:"}
@@ -121,7 +123,9 @@ export function ConversationList({
   onTogglePin,
   onOpenMessage,
   agenteIa = false,
+  demoDisponible = false,
 }: {
+  demoDisponible?: boolean;
   /** 113 — La lista por partes: filtra el servidor. */
   lista: ReturnType<typeof useListaChats>;
   /** Canales encendidos en esta instancia (ADR-001). */
@@ -560,7 +564,7 @@ export function ConversationList({
         {loading ? (
           esqueletoVisible ? <EsqueletoConversaciones texto="Cargando conversaciones…" /> : null
         ) : visible.length === 0 && sinFiltros && !vieja ? (
-          <InboxEmptyState onSeeded={onSeeded} channels={channels} />
+          <InboxEmptyState onSeeded={onSeeded} channels={channels} demoDisponible={demoDisponible} />
         ) : visible.length === 0 ? (
           <p className="p-6 text-center text-xs text-text-3">
             {/* 028: un canal en el que nadie ha escrito no es una búsqueda fallida. */}

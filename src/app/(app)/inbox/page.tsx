@@ -1,4 +1,5 @@
 import { InboxClient } from "@/components/inbox/inbox-client";
+import { demoDisponible } from "@/lib/demos";
 import { canConfigure } from "@/lib/auth/roles";
 import { sesionParaPagina } from "@/server/permisos/paginas";
 import { permite } from "@/server/permisos/politica";
@@ -30,6 +31,7 @@ export default async function InboxPage() {
 
   return (
     <InboxClient
+      demoDisponible={demoDisponible()}
       channels={channels}
       canDelete={permite(session, "conversaciones.eliminar", canConfigure(session.role))}
       pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}

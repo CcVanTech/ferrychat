@@ -5,6 +5,9 @@ import { z } from "zod";
  * comparten el botón de la bandeja y la ruta `POST /api/seed/demo`. Una prueba
  * exige que las claves coincidan con las de `DEMOS` en `src/server/seed/demo.ts`.
  */
+/** La demo es para desarrollo y evaluación: en producción no existe (ni ruta ni botón). */
+export const demoDisponible = (): boolean => process.env.NODE_ENV !== "production";
+
 export const DEMO_CLAVES = ["ferreteria", "ferreteria-ec", "agencia"] as const;
 export type DemoOpcionClave = (typeof DEMO_CLAVES)[number];
 
