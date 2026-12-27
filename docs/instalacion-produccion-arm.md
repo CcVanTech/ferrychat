@@ -115,6 +115,8 @@ logging:
     max-file: "5"
 ```
 
+Coolify usa su propio proxy y su propia base, así que los ajustes del `Caddyfile` y del compose del repo no llegan. Para que Postgres no anote datos de clientes, añade a la configuración de la base en Coolify `log_min_messages = log` y `log_min_error_statement = panic` y reiníciala (qué se pierde: [registro técnico](agents/registro.md)). Si activas logs de acceso en el proxy, ten en cuenta que la URI de los webhooks lleva su token.
+
 ## Volver atrás
 
 - [ ] Antes de cada actualización: copia de la base y de los adjuntos, y anota

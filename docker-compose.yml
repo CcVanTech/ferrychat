@@ -136,6 +136,10 @@ services:
     logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
+    # Sin valores de clientes en sus registros: no se anotan los ERROR de las
+    # consultas (su texto, DETAIL y STATEMENT pueden traerlos). Se conservan
+    # arranque, checkpoints, FATAL (conexión, clave) y PANIC.
+    command: ["postgres", "-c", "log_min_messages=log", "-c", "log_min_error_statement=panic"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

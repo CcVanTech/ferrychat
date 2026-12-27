@@ -58,8 +58,11 @@ La excepción al «sin mensajes» son los errores de configuración propios (`Er
 ## Lo que no controla la app
 
 - `next dev` anota cada petición con su URL, incluido el token que va en la ruta de los webhooks y el `hub.verify_token`. En producción (`node server.js`) Next no anota peticiones.
-- Caddy no tiene log de accesos, pero sus errores de proxy (p. ej. 502 mientras la app reinicia) incluyen la URI. Oculta `Cookie` y `Authorization` de fábrica; la URI de un webhook lleva su token.
-- Nea, Postgres y MinIO tienen sus propios logs. Postgres anota las sentencias que fallan, con sus valores.
+- El `Caddyfile` del repo oculta en sus registros el token de `/api/webhooks/*` y toda query (`[oculto]`); el método, la ruta, el estado y la causa se siguen viendo, y lo reenviado a la app no cambia. Con otro proxy (Traefik en Coolify, Nginx) esto no se aplica.
+- El Postgres de `docker-compose.yml` arranca con `log_min_messages=log` y `log_min_error_statement=panic`: no anota valores de consultas fallidas. **Se pierden** en su log todos los `ERROR` y `WARNING` (consultas fallidas, duplicados, deadlocks, errores de autovacuum o de escritura en disco que no lleguen a `PANIC`). Se conservan arranque, checkpoints, `FATAL` (clave incorrecta, base inexistente) y `PANIC`. Para depurar un fallo de consulta, parte del código y la restricción que da el log de la app, o quita el `command:` temporalmente (volverán a salir valores).
+- Ambos ajustes se aplican al recrear los contenedores (`docker compose up -d`), sin tocar datos. Si el de Caddy no se recreara: `docker compose restart caddy`.
+- `docker-compose.dev.yml` no cambia Postgres: en desarrollo, con datos ficticios, los errores ayudan.
+- Nea y MinIO tienen sus propios logs.
 - Revisa los logs antes de enviarlos a terceros.
 
 ## Rotación (Docker)
