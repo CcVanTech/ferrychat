@@ -1,3 +1,4 @@
+import { conConstancia, constancia } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { z } from "zod";
@@ -91,9 +92,10 @@ export const PUT = conSesion(async (session, req: Request) => {
     if (problema) return apiError(409, "sin_cerebro", problema);
   }
 
-  const db = getDb();
   const { tools, ...resto } = body.data;
-  const updated = await db
+  const updated = await conConstancia<{ id: string }[]>(
+    (r) => (r.length ? constancia(session, "ajustes.cambiados", { despues: { seccion: "agente" } }) : null),
+    (tx) => tx
     .update(schema.agentProfile)
     .set({
       ...resto,
@@ -101,7 +103,7 @@ export const PUT = conSesion(async (session, req: Request) => {
       updatedAt: new Date(),
     })
     .where(scoped(schema.agentProfile.organizationId, session.organizationId))
-    .returning();
+    .returning());
   if (!updated[0]) return apiError(404, "not_found", "Perfil no encontrado");
   return Response.json({ ok: true });
 });

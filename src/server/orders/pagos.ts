@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { and, desc, eq, inArray, isNull, lt, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb, schema } from "@/lib/db";
@@ -30,10 +31,14 @@ export async function leerAjustesDePagos(organizationId: string, db: Lector = ge
   return leido.success ? leido.data : pagosSchema.parse({});
 }
 
-export async function guardarAjustesDePagos(organizationId: string, payments: AjustesDePagos) {
-  await getDb().insert(ajustes).values({ organizationId, payments }).onConflictDoUpdate({
-    target: ajustes.organizationId, set: { payments, updatedAt: new Date() },
-    setWhere: scoped(ajustes.organizationId, organizationId),
+export async function guardarAjustesDePagos(organizationId: string, payments: AjustesDePagos,
+  que?: Constancia
+) {
+  await conConstancia(que, async (tx) => {
+    await tx.insert(ajustes).values({ organizationId, payments }).onConflictDoUpdate({
+      target: ajustes.organizationId, set: { payments, updatedAt: new Date() },
+      setWhere: scoped(ajustes.organizationId, organizationId),
+    });
   });
   return payments;
 }

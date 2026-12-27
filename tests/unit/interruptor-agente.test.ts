@@ -28,9 +28,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
     };
     return q;
   };
-  return {
-    ...real,
-    getDb: () => ({
+  const db = {
       select: consulta,
       update: () => ({
         set: (v: unknown) => {
@@ -39,8 +37,11 @@ vi.mock("@/lib/db", async (importOriginal) => {
           return w;
         },
       }),
-    }),
+      // 124 — El cambio y su constancia van en la misma transacción.
+      insert: () => ({ values: async () => undefined }),
+      transaction: async <T,>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(db),
   };
+  return { ...real, getDb: () => db };
 });
 
 const encolarDespacho = vi.hoisted(() => vi.fn(async () => ({ notBefore: new Date() })));

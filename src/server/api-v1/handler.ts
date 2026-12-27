@@ -116,7 +116,12 @@ export const FALLOS_POR_MINUTO = 30;
  * llave no trae `configure`, el rol se baja a `member`, y así una llave de
  * n8n creada por el dueño no configura aunque el dueño sí pueda.
  */
-export type ApiSession = SessionContext & { capabilities: Capacidad[]; alcances?: ApiScope[] };
+export type ApiSession = SessionContext & {
+  capabilities: Capacidad[];
+  alcances?: ApiScope[];
+  /** 124 — Con qué se presentó, para anotar el tipo de actor. */
+  credencial?: { tipo: "llave" | "oauth"; id: string };
+};
 
 export async function autenticarLlave(
   req: Request,
@@ -170,6 +175,7 @@ export async function autenticarLlave(
       efectivos,
       alcances,
       capabilities: alcances.filter((s): s is Capacidad => s !== "send"),
+      credencial: { tipo: llave.tipo, id: llave.id },
     };
     // Con la bandera del módulo apagada responde su propio 404 en el handler.
     if (!banderaAusente(ruta) && (!alcances.includes(requerido) ||
@@ -191,6 +197,7 @@ export async function autenticarLlave(
     organizationId: llave.organizationId,
     role: permitidas.includes("configure") ? role : "member",
     capabilities: permitidas,
+    credencial: { tipo: llave.tipo, id: llave.id },
   };
 
   // `configure` solo pasa si quien creó la llave puede configurar HOY (dueño o

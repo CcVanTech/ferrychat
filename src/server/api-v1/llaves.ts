@@ -1,3 +1,4 @@
+import { actorDe, conConstancia } from "@/server/actividad/constancia";
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -82,7 +83,7 @@ export async function crearLlave(input: {
   const activas = await listarLlaves(input.organizationId);
   if (activas.length >= MAX_LLAVES) return { error: "limite" };
   const g = generarLlave();
-  const [row] = await getDb()
+  const [row] = await conConstancia({ organizationId: input.organizationId, actor: actorDe(input), accion: "llave.creada" }, (tx) => tx
     .insert(schema.apiKey)
     .values({
       id: newId("apiKey"),
@@ -94,18 +95,20 @@ export async function crearLlave(input: {
       scopes: normalizarScopes(input.scopes),
       createdByUserId: input.userId,
     })
-    .returning();
+    .returning());
   return { llave: visible(row!), valor: g.valor };
 }
 
-export async function revocarLlave(organizationId: string, id: string): Promise<boolean> {
-  const rows = await getDb()
+export async function revocarLlave(organizationId: string, id: string, userId?: string): Promise<boolean> {
+  const rows = await conConstancia<{ id: string }[]>(
+    userId ? (r) => (r.length ? { organizationId, actor: actorDe({ userId }), accion: "llave.revocada" } : null) : undefined,
+    (tx) => tx
     .update(schema.apiKey)
     .set({ revokedAt: new Date() })
     .where(
       scoped(schema.apiKey.organizationId, organizationId, eq(schema.apiKey.id, id), isNull(schema.apiKey.revokedAt))
     )
-    .returning({ id: schema.apiKey.id });
+    .returning({ id: schema.apiKey.id }));
   return rows.length > 0;
 }
 

@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { dejar } from "@/server/actividad/constancia";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -42,7 +44,7 @@ function leerArbol(tx: Transaccion, organizationId: string) {
 
 export function guardarFamilia(input: {
   organizationId: string; parentId?: string | null; icon?: string | null;
-} & ({ id?: never; nombre: NombreFamilia } | { id: string; nombre?: NombreFamilia })) {
+} & ({ id?: never; nombre: NombreFamilia } | { id: string; nombre?: NombreFamilia }), actor?: ActorAuditoria) {
   const { organizationId, id } = input;
   return getDb().transaction(async (tx) => {
     await bloquearFamilias(tx, organizationId);
@@ -67,11 +69,12 @@ export function guardarFamilia(input: {
       ? await tx.update(t).set(datos).where(scoped(t.organizationId, organizationId, eq(t.id, actual.id))).returning(campos)
       : await tx.insert(t).values({ ...datos, id: newId("inventoryFamily"), organizationId }).returning(campos);
     if (!family) throw new Error("No se guardó la familia");
+    await dejar(tx, actor, organizationId, actual ? "familia.editada" : "familia.creada", "familia", family.id);
     return { status: "ok", family } as const;
   });
 }
 
-export function eliminarFamilia(input: { organizationId: string; id: string; moveTo: string | null } & ConteoRama) {
+export function eliminarFamilia(input: { organizationId: string; id: string; moveTo: string | null } & ConteoRama, actor?: ActorAuditoria) {
   const { organizationId, id, moveTo } = input;
   return getDb().transaction(async (tx) => {
     await bloquearFamilias(tx, organizationId);
@@ -92,6 +95,7 @@ export function eliminarFamilia(input: { organizationId: string; id: string; mov
     }
     if (afectados.length) await tx.update(item).set({ familyId: moveTo, updatedAt: new Date() }).where(articulos);
     await tx.delete(t).where(scoped(t.organizationId, organizationId, inArray(t.id, ids)));
+    await dejar(tx, actor, organizationId, "familia.eliminada", "familia", id);
     return { status: "ok", moved: afectados.length } as const;
   });
 }

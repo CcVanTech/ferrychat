@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -107,12 +108,11 @@ export async function saveAiCredential(input: {
   baseUrl: string;
   model: string;
   token?: string;
-}): Promise<AiCredentialPublic> {
-  const db = getDb();
+}, que?: Constancia): Promise<AiCredentialPublic> {
   const now = new Date();
 
   if (input.token === undefined) {
-    const updated = await db
+    const updated = await conConstancia(que, (tx) => tx
       .update(schema.aiCredentials)
       .set({
         provider: input.provider,
@@ -121,7 +121,7 @@ export async function saveAiCredential(input: {
         updatedAt: now,
       })
       .where(scoped(schema.aiCredentials.organizationId, input.organizationId))
-      .returning();
+      .returning());
     const row = updated[0];
     if (!row) throw new AiCredentialError("sin_token");
     return toPublic(row);
@@ -141,7 +141,7 @@ export async function saveAiCredential(input: {
     statusChangedAt: now,
     updatedAt: now,
   };
-  const rows = await db
+  const rows = await conConstancia(que, (tx) => tx
     .insert(schema.aiCredentials)
     .values({
       id: newId("aiCredentials"),
@@ -152,17 +152,20 @@ export async function saveAiCredential(input: {
       target: [schema.aiCredentials.organizationId],
       set: valores,
     })
-    .returning();
+    .returning());
   const row = rows[0];
   if (!row) throw new Error("no se pudo leer la credencial recién guardada");
   return toPublic(row);
 }
 
-export async function deleteAiCredential(organizationId: string): Promise<void> {
-  const db = getDb();
-  await db
-    .delete(schema.aiCredentials)
-    .where(scoped(schema.aiCredentials.organizationId, organizationId));
+export async function deleteAiCredential(organizationId: string,
+  que?: Constancia
+): Promise<void> {
+  await conConstancia(que, async (tx) => {
+    await tx
+      .delete(schema.aiCredentials)
+      .where(scoped(schema.aiCredentials.organizationId, organizationId));
+  });
 }
 
 /**

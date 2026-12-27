@@ -1,3 +1,4 @@
+import { actorDe, anotar, type Constancia } from "@/server/actividad/constancia";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
@@ -863,6 +864,34 @@ export class SkuDuplicadoError extends Error {
   constructor() { super("sku_duplicado"); }
 }
 
+type Articulo = typeof schema.inventoryItem.$inferSelect;
+const CAMPOS_DE_CATALOGO = [
+  "name", "sku", "description", "minimumStock", "categoryId", "familyId", "icon", "imageFit", "imageBg",
+] as const;
+const sinNulos = (d: Record<string, number | null | undefined>) =>
+  Object.fromEntries(Object.entries(d).filter((e): e is [string, number] => e[1] !== null && e[1] !== undefined));
+
+/** 124 — Qué cambió de un artículo: importes aparte; del resto solo consta que se editó. */
+async function anotarEdicion(tx: Parameters<typeof anotar>[0], userId: string, antes: Articulo, despues: Articulo) {
+  const base: Omit<Constancia, "accion"> = {
+    organizationId: antes.organizationId, actor: actorDe({ userId }), objetivoTipo: "articulo", objetivoId: antes.id,
+  };
+  const importes = (a: Articulo) => sinNulos({ precioCentavos: a.priceMinor, ivaPb: a.taxRateBps });
+  if (antes.priceMinor !== despues.priceMinor || antes.taxRateBps !== despues.taxRateBps) {
+    await anotar(tx, { ...base, accion: "articulo.precio_cambiado", antes: importes(antes), despues: importes(despues) });
+  }
+  if (antes.costMinor !== despues.costMinor) {
+    await anotar(tx, {
+      ...base, accion: "articulo.costo_cambiado",
+      antes: sinNulos({ costoCentavos: antes.costMinor }), despues: sinNulos({ costoCentavos: despues.costMinor }),
+    });
+  }
+  if (antes.active && !despues.active) await anotar(tx, { ...base, accion: "articulo.archivado" });
+  if ((!antes.active && despues.active) || CAMPOS_DE_CATALOGO.some((k) => antes[k] !== despues[k])) {
+    await anotar(tx, { ...base, accion: "articulo.editado" });
+  }
+}
+
 /**
  * Edita un artículo: nombre y SKU (F3c), precio, IVA, mínimo, categoría, apariencia y activo. Nunca toca `stock`: la existencia
  * solo cambia por ajustes o pedidos, para que cada cambio quede en el libro.
@@ -912,9 +941,7 @@ export async function updateInventoryItem(input: {
         )).limit(1);
         if (choque) throw new SkuDuplicadoError();
       }
-      const [actual] = await tx.select({
-        priceMinor: schema.inventoryItem.priceMinor, costMinor: schema.inventoryItem.costMinor,
-      }).from(schema.inventoryItem).where(donde).limit(1).for("update");
+      const [actual] = await tx.select().from(schema.inventoryItem).where(donde).limit(1).for("update");
       if (!actual) return null;
       const [item] = await tx.update(schema.inventoryItem).set(cambios).where(donde).returning();
       if (!item) return null;
@@ -923,6 +950,7 @@ export async function updateInventoryItem(input: {
         priceMinorAnterior: actual.priceMinor, costMinorAnterior: actual.costMinor,
         priceMinorNuevo: item.priceMinor, costMinorNuevo: item.costMinor,
       });
+      if (input.actorUserId) await anotarEdicion(tx, input.actorUserId, actual, item);
       return item;
     });
   } catch (error) {
@@ -947,7 +975,7 @@ export type BorrarArticuloResultado =
  * es `tiene_historial`.
  */
 export async function deleteInventoryItem(input: {
-  organizationId: string; itemId: string;
+  organizationId: string; itemId: string; actorUserId?: string;
 }): Promise<BorrarArticuloResultado> {
   try {
     let fotoABorrar = null as string | null;
@@ -975,6 +1003,12 @@ export async function deleteInventoryItem(input: {
         schema.inventoryItem.organizationId, input.organizationId,
         eq(schema.inventoryItem.id, item.id)
       ));
+      if (input.actorUserId) {
+        await anotar(tx, {
+          organizationId: input.organizationId, actor: actorDe({ userId: input.actorUserId }),
+          accion: "articulo.eliminado", objetivoTipo: "articulo", objetivoId: item.id,
+        });
+      }
       fotoABorrar = item.imageAssetId;
       return { status: "deleted" };
     });
@@ -1000,7 +1034,7 @@ export async function createInventoryItem(input: {
   icon?: string | null;
   imageFit?: string;
   imageBg?: string;
-}): Promise<{ id: string; description: string | null; familyId: string | null } | null> {
+}, actorUserId?: string): Promise<{ id: string; description: string | null; familyId: string | null } | null> {
   if (aparienciaInvalida(input)) throw new Error("apariencia_invalida");
   const id = newId("inventoryItem");
   const db = getDb();
@@ -1023,7 +1057,14 @@ export async function createInventoryItem(input: {
         id: newId("inventoryMovement"), organizationId: input.organizationId,
         inventoryItemId: id, kind: "ajuste", quantityDelta: item.stock,
         stockAfter: item.stock, reason: "Existencia inicial",
-        idempotencyKey: `initial:${id}`, actorUserId: null,
+        idempotencyKey: `initial:${id}`, actorUserId: actorUserId ?? null,
+      });
+    }
+    if (actorUserId) {
+      await anotar(tx, {
+        organizationId: input.organizationId, actor: actorDe({ userId: actorUserId }),
+        accion: "articulo.creado", objetivoTipo: "articulo", objetivoId: id,
+        despues: sinNulos({ precioCentavos: input.priceMinor, ivaPb: input.taxRateBps }),
       });
     }
     return { id: item.id, description: item.description, familyId: item.familyId };

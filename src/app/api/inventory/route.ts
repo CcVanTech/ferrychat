@@ -278,7 +278,7 @@ export const POST = withAuth(async (session, request: Request) => {
   if (categoria === "categoria_inactiva") return apiError(422, "categoria_inactiva", "La categoría está desactivada");
   let item;
   try {
-    item = await createInventoryItem({ ...parsed.data, organizationId: session.organizationId });
+    item = await createInventoryItem({ ...parsed.data, organizationId: session.organizationId }, session.userId);
   } catch (error) {
     if (error instanceof FamiliaInvalidaError) return apiError(422, "familia_invalida", error.message);
     // La categoría se borró entre la validación y el alta: la FK es la defensa final.

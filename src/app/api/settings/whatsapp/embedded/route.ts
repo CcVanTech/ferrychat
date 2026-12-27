@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { log } from "@/lib/log-seguro";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
@@ -69,6 +70,7 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!body.ok) return body.response;
   try {
     const r = await completarAltaEmbebida({
+      constancia: constancia(session, "canal.cambiado", { despues: { canal: "whatsapp" } }),
       organizationId: session.organizationId,
       ...body.data,
     });

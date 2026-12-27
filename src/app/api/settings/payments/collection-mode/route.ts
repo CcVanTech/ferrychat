@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
 import { ajusteModalidadDeCobroSchema } from "@/lib/modalidades-cobro";
@@ -23,7 +24,6 @@ export const PUT = withAuth(async (session, request: Request) => {
   if (!parsed.ok) return parsed.response;
   return Response.json({
     modalidadPredeterminada: await guardarModalidadPredeterminada(
-      session.organizationId, parsed.data.modalidadPredeterminada,
-    ),
+      session.organizationId, parsed.data.modalidadPredeterminada, constancia(session, "ajustes.cambiados", { despues: { seccion: "cobro" } })),
   });
 });

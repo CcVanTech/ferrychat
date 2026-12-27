@@ -130,6 +130,43 @@ const FRASES: Record<AccionAuditoria, { hecho: (n: Partes) => string; intento: s
     intento: "ver los datos de un contacto",
   },
   "privacidad.eliminar_contacto": { hecho: ({ a }) => `${a} eliminó un contacto`, intento: "eliminar un contacto" },
+  "articulo.creado": { hecho: ({ a }) => `${a} creó un artículo`, intento: "crear un artículo" },
+  "articulo.editado": { hecho: ({ a }) => `${a} editó un artículo`, intento: "editar un artículo" },
+  "articulo.precio_cambiado": { hecho: ({ a }) => `${a} cambió el precio de un artículo`, intento: "cambiar un precio" },
+  "articulo.costo_cambiado": { hecho: ({ a }) => `${a} cambió el costo de un artículo`, intento: "cambiar un costo" },
+  "articulo.archivado": { hecho: ({ a }) => `${a} archivó un artículo`, intento: "archivar un artículo" },
+  "articulo.eliminado": { hecho: ({ a }) => `${a} eliminó un artículo`, intento: "eliminar un artículo" },
+  "conversacion.eliminada": { hecho: ({ a }) => `${a} eliminó una conversación`, intento: "eliminar una conversación" },
+  "datos.exportados": { hecho: ({ a }) => `${a} exportó datos`, intento: "exportar datos" },
+  "datos.importados": { hecho: ({ a }) => `${a} importó datos`, intento: "importar datos" },
+  "ajustes.cambiados": { hecho: ({ a }) => `${a} cambió los ajustes`, intento: "cambiar los ajustes" },
+  "canal.cambiado": { hecho: ({ a }) => `${a} cambió un canal`, intento: "cambiar un canal" },
+  "llave.creada": { hecho: ({ a }) => `${a} creó una llave de API`, intento: "crear una llave de API" },
+  "llave.revocada": { hecho: ({ a }) => `${a} revocó una llave de API`, intento: "revocar una llave de API" },
+  "articulo.impuestos_programados": { hecho: ({ a }) => `${a} programó los impuestos de un artículo`, intento: "programar impuestos" },
+  "categoria.creada": { hecho: ({ a }) => `${a} creó una categoría`, intento: "crear una categoría" },
+  "categoria.editada": { hecho: ({ a }) => `${a} editó una categoría`, intento: "editar una categoría" },
+  "categoria.eliminada": { hecho: ({ a }) => `${a} eliminó una categoría`, intento: "eliminar una categoría" },
+  "familia.creada": { hecho: ({ a }) => `${a} creó una familia`, intento: "crear una familia" },
+  "familia.editada": { hecho: ({ a }) => `${a} editó una familia`, intento: "editar una familia" },
+  "familia.eliminada": { hecho: ({ a }) => `${a} eliminó una familia`, intento: "eliminar una familia" },
+  "promocion.creada": { hecho: ({ a }) => `${a} creó una promoción`, intento: "crear una promoción" },
+  "promocion.editada": { hecho: ({ a }) => `${a} editó una promoción`, intento: "editar una promoción" },
+  "promocion.activada": { hecho: ({ a }) => `${a} activó una promoción`, intento: "activar una promoción" },
+  "promocion.desactivada": { hecho: ({ a }) => `${a} desactivó una promoción`, intento: "desactivar una promoción" },
+  "promocion.eliminada": { hecho: ({ a }) => `${a} eliminó una promoción`, intento: "eliminar una promoción" },
+  "etapa.creada": { hecho: ({ a }) => `${a} creó una etapa del pipeline`, intento: "crear una etapa del pipeline" },
+  "etapa.editada": { hecho: ({ a }) => `${a} editó una etapa del pipeline`, intento: "editar una etapa del pipeline" },
+  "etapa.eliminada": { hecho: ({ a }) => `${a} eliminó una etapa del pipeline`, intento: "eliminar una etapa del pipeline" },
+  "respuesta.creada": { hecho: ({ a }) => `${a} creó una respuesta rápida`, intento: "crear una respuesta rápida" },
+  "respuesta.editada": { hecho: ({ a }) => `${a} editó una respuesta rápida`, intento: "editar una respuesta rápida" },
+  "respuesta.eliminada": { hecho: ({ a }) => `${a} eliminó una respuesta rápida`, intento: "eliminar una respuesta rápida" },
+  "conocimiento.creado": { hecho: ({ a }) => `${a} creó una entrada del conocimiento`, intento: "crear una entrada del conocimiento" },
+  "conocimiento.editado": { hecho: ({ a }) => `${a} editó una entrada del conocimiento`, intento: "editar una entrada del conocimiento" },
+  "conocimiento.eliminado": { hecho: ({ a }) => `${a} eliminó una entrada del conocimiento`, intento: "eliminar una entrada del conocimiento" },
+  "app.revocada": { hecho: ({ a }) => `${a} revocó una app conectada`, intento: "revocar una app conectada" },
+  "plantilla.creada": { hecho: ({ a }) => `${a} creó una plantilla`, intento: "crear una plantilla" },
+  "agente.activado": { hecho: ({ a }) => `${a} activó el agente de IA`, intento: "activar el agente" },
 };
 
 const ACTOR_SIN_NOMBRE: Record<string, string> = {
@@ -167,6 +204,9 @@ function frasesDeExcepcion(eventos: readonly EventoActividad[]): string[] {
   }
   return [...porVerbo].map(([verbo, permisos]) => `${verbo} ${enLista(permisos)}`);
 }
+
+export const intentoDe = (accion: string): string | null =>
+  Object.prototype.hasOwnProperty.call(FRASES, accion) ? FRASES[accion as AccionAuditoria].intento : null;
 
 export function fraseAuditoria(
   evento: EventoActividad,

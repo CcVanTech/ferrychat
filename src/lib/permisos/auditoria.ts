@@ -56,7 +56,53 @@ export const ACCIONES_AUDITORIA = [
   "privacidad.exportar",
   "privacidad.vista_previa",
   "privacidad.eliminar_contacto",
+  // 124 — Actividad del negocio: constancia de cambios sensibles
+  "articulo.creado",
+  "articulo.editado",
+  "articulo.precio_cambiado",
+  "articulo.costo_cambiado",
+  "articulo.archivado",
+  "articulo.eliminado",
+  "conversacion.eliminada",
+  "datos.exportados",
+  "datos.importados",
+  "ajustes.cambiados",
+  "canal.cambiado",
+  "llave.creada",
+  "llave.revocada",
+  "agente.activado",
+  "articulo.impuestos_programados",
+  "categoria.creada",
+  "categoria.editada",
+  "categoria.eliminada",
+  "familia.creada",
+  "familia.editada",
+  "familia.eliminada",
+  "promocion.creada",
+  "promocion.editada",
+  "promocion.activada",
+  "promocion.desactivada",
+  "promocion.eliminada",
+  "etapa.creada",
+  "etapa.editada",
+  "etapa.eliminada",
+  "app.revocada",
+  "plantilla.creada",
+  "respuesta.creada",
+  "respuesta.editada",
+  "respuesta.eliminada",
+  "conocimiento.creado",
+  "conocimiento.editado",
+  "conocimiento.eliminado",
 ] as const;
+
+/** 124 — Qué se exportó o importó, qué sección de Ajustes y qué canal. Nunca valores. */
+export const TIPOS_DE_DATOS = ["inventario", "movimientos", "respaldo_inventario", "contactos"] as const;
+export const SECCIONES_DE_AJUSTES = [
+  "empresa", "pagos", "cobro", "impresion", "marca", "apariencia", "ia", "anuncios",
+  "agenda", "zoom", "google", "webhook", "agente",
+] as const;
+export const CANALES_AUDITORIA = ["whatsapp", "instagram", "messenger", "tiktok"] as const;
 
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];
 
@@ -66,7 +112,8 @@ export type TipoActorAuditoria = (typeof TIPOS_ACTOR_AUDITORIA)[number];
 export const RESULTADOS_AUDITORIA = ["permitido", "denegado"] as const;
 export type ResultadoAuditoria = (typeof RESULTADOS_AUDITORIA)[number];
 
-export const TIPOS_OBJETIVO_AUDITORIA = ["membresia", "perfil", "organizacion", "pedido", "articulo", "contacto"] as const;
+export const TIPOS_OBJETIVO_AUDITORIA = ["membresia", "perfil", "organizacion", "pedido", "articulo", "contacto", "conversacion",
+  "categoria", "familia", "promocion", "etapa", "app", "plantilla", "respuesta", "conocimiento"] as const;
 export type TipoObjetivoAuditoria = (typeof TIPOS_OBJETIVO_AUDITORIA)[number];
 
 export const MOTIVOS_SIN_ASIGNAR = [
@@ -96,7 +143,22 @@ export type DetalleAuditoria = {
   /** 118 — Formato y motivo interno estructurado de una copia parcial; sin texto libre. */
   formato?: FormatoCopia;
   motivoOperativo?: MotivoCopia;
+  /** 124 — Importes en centavos, IVA en puntos base y contadores. */
+  precioCentavos?: number;
+  costoCentavos?: number;
+  ivaPb?: number;
+  cantidad?: number;
+  tipoDatos?: (typeof TIPOS_DE_DATOS)[number];
+  seccion?: (typeof SECCIONES_DE_AJUSTES)[number];
+  canal?: (typeof CANALES_AUDITORIA)[number];
 };
+
+const NUMERICOS = ["precioCentavos", "costoCentavos", "ivaPb", "cantidad"] as const;
+const DE_CATALOGO = {
+  tipoDatos: TIPOS_DE_DATOS,
+  seccion: SECCIONES_DE_AJUSTES,
+  canal: CANALES_AUDITORIA,
+} as const;
 
 export type MotivoAuditoriaInvalida =
   | "detalle_invalido"
@@ -118,6 +180,13 @@ const CLAVES_DETALLE = [
   "motivo",
   "formato",
   "motivoOperativo",
+  "precioCentavos",
+  "costoCentavos",
+  "ivaPb",
+  "cantidad",
+  "tipoDatos",
+  "seccion",
+  "canal",
 ] as const;
 const ID_OPACO = /^[A-Za-z0-9_.:-]{1,160}$/;
 
@@ -163,6 +232,17 @@ export function sanearDetalle(valor: unknown): DetalleAuditoria | null {
   for (const [clave, bruto] of Object.entries(valor as Record<string, unknown>)) {
     if (bruto === undefined || bruto === null) continue;
     if (!(CLAVES_DETALLE as readonly string[]).includes(clave)) throw new ErrorAuditoria("campo_no_permitido");
+    if ((NUMERICOS as readonly string[]).includes(clave)) {
+      if (!Number.isSafeInteger(bruto) || (bruto as number) < 0) throw new ErrorAuditoria("valor_no_permitido");
+      salida[clave as (typeof NUMERICOS)[number]] = bruto as number;
+      continue;
+    }
+    if (Object.hasOwn(DE_CATALOGO, clave)) {
+      const k = clave as keyof typeof DE_CATALOGO;
+      if (!(DE_CATALOGO[k] as readonly unknown[]).includes(bruto)) throw new ErrorAuditoria("valor_no_permitido");
+      (salida as Record<string, unknown>)[k] = bruto;
+      continue;
+    }
     switch (clave) {
       case "perfilId":
         if (typeof bruto !== "string" || !esIdOpaco(bruto)) throw new ErrorAuditoria("valor_no_permitido");

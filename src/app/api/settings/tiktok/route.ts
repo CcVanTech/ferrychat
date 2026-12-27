@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import {
@@ -72,7 +73,7 @@ export const PUT = withAuth(async (session, req: Request) => {
     // Sin secreto nuevo se conserva el que había: reconectar no debe apagar
     // la verificación de firma.
     webhookSecret: body.data.webhookSecret ?? previa?.webhookSecret ?? null,
-  });
+  }, constancia(session, "canal.cambiado", { despues: { canal: "tiktok" } }));
   const webhook = await ensureWebhookForOrg(session.organizationId, {
       secret: body.data.webhookSecret,
     });

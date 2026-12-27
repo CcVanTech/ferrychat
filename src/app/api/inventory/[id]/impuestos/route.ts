@@ -1,3 +1,4 @@
+import { actorDe } from "@/server/actividad/constancia";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
 import { configurarArticuloFiscalSchema } from "@/lib/fiscal-pedido";
@@ -22,7 +23,7 @@ export const PUT = withAuth(async (session, request: Request, contexto: Contexto
   if (!parsed.ok) return parsed.response;
   const { id } = await contexto.params;
   try {
-    const resultado = await guardarConfiguracionFiscal(session.organizationId, id, parsed.data);
+    const resultado = await guardarConfiguracionFiscal(session.organizationId, id, parsed.data, actorDe(session));
     switch (resultado.estado) {
       case "no_encontrado": return apiError(404, "not_found", "Artículo no encontrado");
       case "requiere_revision": return apiError(409, "configuracion_desactualizada", "La configuración cambió. Recarga antes de guardar.");

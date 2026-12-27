@@ -1,3 +1,6 @@
+import { log } from "@/lib/log-seguro";
+import { getDb } from "@/lib/db";
+import { anotar, constancia } from "@/server/actividad/constancia";
 import { apiError, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
 import { getEnv } from "@/lib/env";
@@ -77,6 +80,15 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!resultado.ok) {
     const status = resultado.code === "meta_unavailable" ? 503 : 422;
     return apiError(status, resultado.code, resultado.message);
+  }
+  // El registro ocurre en Meta: aquí consta que se logró.
+  // Si no se puede anotar, no se le dice al dueño que falló lo que Meta ya hizo.
+  try {
+    await getDb().transaction((tx) =>
+      anotar(tx, constancia(session, "ajustes.cambiados", { despues: { seccion: "webhook" } }))
+    );
+  } catch (err) {
+    log.error("actividad", "no se pudo anotar el registro del webhook", { organizacion: session.organizationId }, err);
   }
   return Response.json(resultado);
 });

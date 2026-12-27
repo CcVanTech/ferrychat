@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import {
@@ -75,12 +76,12 @@ export const PUT = withAuth(async (session, req: Request) => {
     datasetId: body.data.datasetId,
     token,
     qualifiedStageId,
-  });
+  }, constancia(session, "ajustes.cambiados", { despues: { seccion: "anuncios" } }));
   return Response.json({ ok: true });
 });
 
 export const DELETE = withAuth(async (session) => {
   if (!atribucionEnabled()) return atribucionDisabledResponse();
-  await deleteCapiSettings(session.organizationId);
+  await deleteCapiSettings(session.organizationId, constancia(session, "ajustes.cambiados", { despues: { seccion: "anuncios" } }));
   return Response.json({ ok: true });
 });

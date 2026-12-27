@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { IMPORT_MAX_ROWS, prepareImport } from "@/lib/contact-import";
@@ -50,6 +51,6 @@ export const POST = withAuth(async (session, req: Request) => {
 
   const result = await importContacts(session.organizationId, valid, {
     aiPaused: body.data.aiPaused ?? false,
-  });
+  }, (r) => constancia(session, "datos.importados", { despues: { tipoDatos: "contactos", cantidad: r.created } }));
   return Response.json({ ...result, skipped: problems });
 });

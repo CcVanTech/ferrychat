@@ -1,3 +1,4 @@
+import { actorDe } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
 import { apiError, parseBody } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
@@ -27,7 +28,7 @@ export const POST = conSesion(async (session, req: Request) => {
   const body = await parseBody(req, respuestaSchema);
   if (!body.ok) return body.response;
   try {
-    const respuesta = await crearRespuesta(session.organizationId, body.data);
+    const respuesta = await crearRespuesta(session.organizationId, body.data, actorDe(session));
     return Response.json({ respuesta }, { status: 201 });
   } catch (err) {
     if (err instanceof QuickReplyError) return apiError(err.status, err.code, err.message);

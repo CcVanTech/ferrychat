@@ -1,3 +1,4 @@
+import { anotarExportacion } from "@/server/actividad/exportacion";
 import { withAuth } from "@/lib/api";
 import { nombreArchivoConFecha } from "@/lib/inventario-csv";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
@@ -9,5 +10,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/inventory/export.csv — el catálogo de la organización de la sesión. */
 export const GET = withAuth(async (session) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  return respuestaCsv(await exportarCatalogoCsv(session.organizationId), nombreArchivoConFecha("inventario"));
+  const csv = await exportarCatalogoCsv(session.organizationId);
+  await anotarExportacion(session, "inventario", csv);
+  return respuestaCsv(csv, nombreArchivoConFecha("inventario"));
 });

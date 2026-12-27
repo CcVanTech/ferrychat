@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import {
@@ -80,7 +81,7 @@ export const PUT = withAuth(async (session, req: Request) => {
     token: body.data.token,
     displayPhoneNumber: check.displayPhoneNumber,
     verifiedName: check.verifiedName,
-  });
+  }, constancia(session, "canal.cambiado", { despues: { canal: "whatsapp" } }));
 
   const webhook = await registerWebhookForNumber({
     wabaId: body.data.wabaId,
@@ -140,6 +141,6 @@ export const DELETE = withAuth(async (session) => {
       });
     }
   }
-  await desconectarCanal(session.organizationId);
+  await desconectarCanal(session.organizationId, constancia(session, "canal.cambiado", { despues: { canal: "whatsapp" } }));
   return Response.json({ ok: true });
 });

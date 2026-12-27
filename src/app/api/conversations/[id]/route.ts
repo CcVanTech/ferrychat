@@ -119,7 +119,7 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
   const parsedId = idSchema.safeParse(id);
   if (!parsedId.success) return apiError(404, "not_found", "Conversación no encontrada");
 
-  const resultado = await eliminarConversacion(session.organizationId, parsedId.data, "hilo");
+  const resultado = await eliminarConversacion(session.organizationId, parsedId.data, "hilo", session.userId);
   if (!resultado.ok) {
     if (resultado.motivo === "cita_pendiente") {
       const zona = await businessTimezone(session.organizationId);

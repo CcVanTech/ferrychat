@@ -1,3 +1,4 @@
+import { actorDe, conConstancia } from "@/server/actividad/constancia";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -51,7 +52,9 @@ export async function activarModuloPorResponsable(input: {
   }
 
   const ahora = new Date();
-  const updated = await getDb()
+  const updated = await conConstancia<{ organizationId: string }[]>(
+    (r) => (r.length ? { organizationId: input.organizationId, actor: actorDe(input), accion: "agente.activado" } : null),
+    (tx) => tx
     .update(schema.agentModule)
     .set({
       activated: true,
@@ -66,7 +69,7 @@ export async function activarModuloPorResponsable(input: {
         eq(schema.agentModule.commercialEnabled, true)
       )
     )
-    .returning({ organizationId: schema.agentModule.organizationId });
+    .returning({ organizationId: schema.agentModule.organizationId }));
   if (!updated[0]) {
     return {
       ok: false,

@@ -1,3 +1,4 @@
+import { actorDe, anotar } from "@/server/actividad/constancia";
 import { log } from "@/lib/log-seguro";
 import { and, eq, gt, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -40,7 +41,8 @@ export type ResultadoEliminar =
 export async function eliminarConversacion(
   organizationId: string,
   conversationId: string,
-  alcance: AlcanceBorrado
+  alcance: AlcanceBorrado,
+  userId?: string
 ): Promise<ResultadoEliminar> {
   // Cierre 026/118: la persona entera no se borra por esta vía ni por
   // servicio directo. No hay transacción ni efectos previos.
@@ -155,6 +157,13 @@ export async function eliminarConversacion(
     // al cerebro en cada turno: dejarla sería borrar el hilo y conservar
     // justo lo que el agente recordaba de él.
     await vaciarFicha(tx, organizationId, contact.id);
+    // La constancia sobrevive al hilo: apunta al contacto, por id.
+    if (userId) {
+      await anotar(tx, {
+        organizationId, actor: actorDe({ userId }), accion: "conversacion.eliminada",
+        objetivoTipo: "contacto", objetivoId: contact.id,
+      });
+    }
 
     if (candidatos.length > 0) {
       // Solo los adjuntos que ya nadie usa: la imagen de un anuncio puede

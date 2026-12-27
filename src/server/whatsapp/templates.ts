@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { conConstancia } from "@/server/actividad/constancia";
 import { and, eq } from "drizzle-orm";
 import {
   countVariables,
@@ -76,7 +78,8 @@ export async function createTemplate(
     body: string;
     /** Un ejemplo por variable, en orden; es lo que ve quien revisa en Meta. */
     examples?: string[];
-  }
+  },
+  actor?: ActorAuditoria
 ): Promise<TemplateRow> {
   const variableError = validateBodyVariables(input.body);
   if (variableError) throw new TemplateError("invalid", variableError);
@@ -149,8 +152,10 @@ export async function createTemplate(
     throw err;
   }
 
-  const db = getDb();
-  const inserted = await db
+  // Meta ya la creó: la fila local y su constancia van juntas.
+  const inserted = await conConstancia<{ id: string }[]>(
+    actor ? (f) => ({ organizationId, actor, accion: "plantilla.creada", objetivoTipo: "plantilla", objetivoId: f[0]!.id }) : undefined,
+    (tx) => tx
     .insert(schema.template)
     .values({
       id: newId("template"),
@@ -177,8 +182,8 @@ export async function createTemplate(
         updatedAt: new Date(),
       },
     })
-    .returning();
-  return inserted[0]!;
+    .returning());
+  return inserted[0] as TemplateRow;
 }
 
 /**

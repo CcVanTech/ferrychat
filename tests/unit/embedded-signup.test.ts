@@ -201,7 +201,7 @@ describe("el alta en el servidor", () => {
       token: "EAAG-del-cliente",
       displayPhoneNumber: "+51 999 888 777",
       verifiedName: "AvisaPe",
-    });
+    }, undefined);
     expect(mocks.webhook).toHaveBeenCalledWith(
       expect.objectContaining({
         wabaId: "160228957180064",

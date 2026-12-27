@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { dejar } from "@/server/actividad/constancia";
 import { eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -46,7 +48,7 @@ export function leerConfiguracionFiscal(organizationId: string, id: string) {
   });
 }
 
-export async function guardarConfiguracionFiscal(organizationId: string, id: string, datos: ConfiguracionFiscalArticulo) {
+export async function guardarConfiguracionFiscal(organizationId: string, id: string, datos: ConfiguracionFiscalArticulo, actor?: ActorAuditoria) {
   return getDb().transaction(async (tx) => {
     await bloquearConfiguracionFiscal(tx, organizationId, true);
     const actual = await leerArticulo(tx, organizationId, id);
@@ -70,6 +72,7 @@ export async function guardarConfiguracionFiscal(organizationId: string, id: str
           setWhere: scoped(businessSetting.organizationId, organizationId),
         });
     }
+    await dejar(tx, actor, organizationId, "articulo.impuestos_programados", "articulo", id);
     const config = await leerArticulo(tx, organizationId, id);
     if (!config) throw new Error("No se pudo releer la configuración tributaria guardada");
     return { estado: "guardado", config } as const;

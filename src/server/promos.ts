@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { dejar } from "@/server/actividad/constancia";
 import { asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -413,6 +415,7 @@ export async function crearPromo(
       await reemplazarSelecciones(tx, organizationId, dto.id, dto);
       const creado = await promoPorId(tx, organizationId, dto.id);
       if (!creado) throw new Error("No se releyó el código recién creado");
+      await dejar(tx, { tipo: "sesion", id: actorUserId }, organizationId, "promocion.creada", "promocion", dto.id);
       return { ok: true, promo: creado };
     });
   } catch (error) {
@@ -506,6 +509,13 @@ export async function editarPromo(
       await reemplazarSelecciones(tx, organizationId, id, dto);
       const actualizado = await promoPorId(tx, organizationId, id);
       if (!actualizado) throw new Error("No se releyó el código actualizado");
+      const autor = { tipo: "sesion" as const, id: actorUserId };
+      if (dto.active !== actual.active) {
+        await dejar(tx, autor, organizationId, dto.active ? "promocion.activada" : "promocion.desactivada", "promocion", id);
+      }
+      if (Object.keys(patch).some((k) => k !== "active" && patch[k as keyof PromoPatch] !== undefined)) {
+        await dejar(tx, autor, organizationId, "promocion.editada", "promocion", id);
+      }
       return { ok: true, promo: actualizado };
     });
   } catch (error) {
@@ -517,7 +527,7 @@ export async function editarPromo(
 }
 
 export async function eliminarPromo(
-  organizationId: string, id: string,
+  organizationId: string, id: string, actor?: ActorAuditoria,
 ): Promise<{ ok: true } | { ok: false; status: number; code: string; message: string }> {
   try {
     return await getDb().transaction(async (tx) => {
@@ -531,6 +541,7 @@ export async function eliminarPromo(
         .where(scoped(award.organizationId, organizationId, eq(award.promoId, id)));
       if ((historial?.n ?? 0) + (historialAward?.n ?? 0) > 0) return { ok: false as const, ...mensaje("con_historial") };
       await tx.delete(p).where(scoped(p.organizationId, organizationId, eq(p.id, id)));
+      await dejar(tx, actor, organizationId, "promocion.eliminada", "promocion", id);
       return { ok: true as const };
     });
   } catch (error) {

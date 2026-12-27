@@ -1,3 +1,4 @@
+import { actorDe } from "@/server/actividad/constancia";
 import { apiError, parseBody } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
 import { eliminarFamilia, guardarFamilia } from "@/server/orders/familias";
@@ -18,7 +19,7 @@ export const PATCH = conFamilias(async (session, request: Request, contexto: Con
   const resultado = await guardarFamilia({
     organizationId: session.organizationId, id: id.data, nombre: parsed.data.name,
     parentId: parsed.data.parentId, icon: parsed.data.icon,
-  });
+  }, actorDe(session));
   switch (resultado.status) {
     case "not_found": return familiaNoEncontrada();
     case "padre_invalido": return apiError(422, resultado.status, "La familia superior no existe");
@@ -34,7 +35,7 @@ export const DELETE = conFamilias(async (session, request: Request, contexto: Co
   if (!id.success) return familiaNoEncontrada();
   const parsed = await parseBody(request, borrarFamiliaSchema);
   if (!parsed.ok) return parsed.response;
-  const resultado = await eliminarFamilia({ organizationId: session.organizationId, id: id.data, ...parsed.data });
+  const resultado = await eliminarFamilia({ organizationId: session.organizationId, id: id.data, ...parsed.data }, actorDe(session));
   switch (resultado.status) {
     case "not_found": return familiaNoEncontrada();
     case "destino_invalido": return apiError(422, resultado.status, "Elige una familia fuera de la rama o «Sin familia»");

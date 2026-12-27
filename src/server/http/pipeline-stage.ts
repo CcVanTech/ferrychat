@@ -1,3 +1,5 @@
+import { actorDe } from "@/server/actividad/constancia";
+import { dejar } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
 import { count, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -20,7 +22,8 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
   if (!body.ok) return body.response;
 
   const db = getDb();
-  const updated = await db
+  const updated = await db.transaction(async (tx) => {
+    const filas = await tx
     .update(schema.pipelineStage)
     .set({
       ...(body.data.name !== undefined ? { name: body.data.name } : {}),
@@ -36,6 +39,9 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
       )
     )
     .returning();
+    if (filas[0]) await dejar(tx, actorDe(session), session.organizationId, "etapa.editada", "etapa", id);
+    return filas;
+  });
   if (!updated[0]) return apiError(404, "not_found", "Etapa no encontrada");
   return Response.json({ stage: updated[0] });
 });
@@ -111,14 +117,17 @@ export const DELETE = conSesion(async (session, req: Request, ctx: Params) => {
     });
   }
 
-  await db
-    .delete(schema.pipelineStage)
-    .where(
-      scoped(
-        schema.pipelineStage.organizationId,
-        session.organizationId,
-        eq(schema.pipelineStage.id, id)
-      )
-    );
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(schema.pipelineStage)
+      .where(
+        scoped(
+          schema.pipelineStage.organizationId,
+          session.organizationId,
+          eq(schema.pipelineStage.id, id)
+        )
+      );
+    await dejar(tx, actorDe(session), session.organizationId, "etapa.eliminada", "etapa", id);
+  });
   return Response.json({ deleted: true, movedLeads: n });
 });

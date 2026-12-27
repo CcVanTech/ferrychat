@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { dejar } from "@/server/actividad/constancia";
 import { log } from "@/lib/log-seguro";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -194,7 +196,7 @@ async function emitirPar(organizationId: string, grantId: string, scopes: string
 }
 
 /** Revocar una app conectada: ella y todos sus tokens dejan de servir ya. */
-export async function revocarGrant(organizationId: string, grantId: string): Promise<boolean> {
+export async function revocarGrant(organizationId: string, grantId: string, actor?: ActorAuditoria): Promise<boolean> {
   return db().transaction(async (tx) => {
     const rows = await tx
       .update(schema.oauthGrant)
@@ -207,6 +209,7 @@ export async function revocarGrant(organizationId: string, grantId: string): Pro
       .update(schema.oauthToken)
       .set({ revokedAt: new Date() })
       .where(scoped(schema.oauthToken.organizationId, organizationId, eq(schema.oauthToken.grantId, grantId), isNull(schema.oauthToken.revokedAt)));
+    if (rows.length) await dejar(tx, actor, organizationId, "app.revocada", "app", grantId);
     return rows.length > 0;
   });
 }

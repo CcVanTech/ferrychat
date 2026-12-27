@@ -1,3 +1,4 @@
+import { anotarExportacion } from "@/server/actividad/exportacion";
 import { apiError, withAuth } from "@/lib/api";
 import { nombreArchivoConFecha } from "@/lib/inventario-csv";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
@@ -13,5 +14,6 @@ export const GET = withAuth(async (session, _request: Request, context: Context)
   const { id } = await context.params;
   const csv = await respaldoComoCsv(session.organizationId, id);
   if (csv === null) return apiError(404, "not_found", "No se encontró el respaldo");
+  await anotarExportacion(session, "respaldo_inventario", csv);
   return respuestaCsv(csv, nombreArchivoConFecha("respaldo-inventario"));
 });

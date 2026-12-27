@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
 import { aparienciaSchema, temaPropio } from "@/lib/temas";
@@ -21,6 +22,6 @@ export const PUT = withAuth(async (session, req: Request) => {
     const t = temaPropio(body.data.propio);
     if (!t.ok) return apiError(422, "invalid", t.error);
   }
-  await guardarAparienciaDelNegocio(session.organizationId, body.data);
+  await guardarAparienciaDelNegocio(session.organizationId, body.data, constancia(session, "ajustes.cambiados", { despues: { seccion: "apariencia" } }));
   return Response.json({ ok: true });
 });

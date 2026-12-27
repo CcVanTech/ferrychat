@@ -1,3 +1,4 @@
+import { actorDe, anotar } from "@/server/actividad/constancia";
 import { asc, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -152,6 +153,10 @@ export async function aplicarImportacion(input: {
         }
       }
     }
+    await anotar(tx, {
+      organizationId: input.organizationId, actor: actorDe({ userId: input.actorUserId }), accion: "datos.importados",
+      despues: { tipoDatos: "inventario", cantidad: escribir.length },
+    });
     return { ok: true as const, backupId, resumen: plan.resumen, filas: plan.filas };
   });
 }

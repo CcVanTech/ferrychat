@@ -34,7 +34,7 @@ describe("062 — PUT /api/settings/appearance", () => {
   it("el dueño la guarda en su organización", async () => {
     const res = await pedir(valida);
     expect(res.status).toBe(200);
-    expect(mocks.guardar).toHaveBeenCalledWith("org_a", valida);
+    expect(mocks.guardar).toHaveBeenCalledWith("org_a", valida, expect.objectContaining({ accion: "ajustes.cambiados" }));
   });
 
   it("un miembro del equipo recibe 403 y no se guarda nada", async () => {

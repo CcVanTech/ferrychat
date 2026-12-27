@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { asc, eq, isNotNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -33,11 +34,14 @@ export async function leerModalidadPredeterminada(
 export async function guardarModalidadPredeterminada(
   organizationId: string,
   modalidad: ModalidadDeCobro,
+  que?: Constancia
 ): Promise<ModalidadDeCobro> {
   const valor = modalidadDeCobroSchema.parse(modalidad);
-  await getDb().insert(ajustes).values({ organizationId, defaultCollectionMode: valor }).onConflictDoUpdate({
-    target: ajustes.organizationId, set: { defaultCollectionMode: valor, updatedAt: new Date() },
-    setWhere: scoped(ajustes.organizationId, organizationId),
+  await conConstancia(que, async (tx) => {
+    await tx.insert(ajustes).values({ organizationId, defaultCollectionMode: valor }).onConflictDoUpdate({
+      target: ajustes.organizationId, set: { defaultCollectionMode: valor, updatedAt: new Date() },
+      setWhere: scoped(ajustes.organizationId, organizationId),
+    });
   });
   return valor;
 }

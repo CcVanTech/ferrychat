@@ -161,7 +161,7 @@ describe("desconectar quita el webhook que puso el guardado", () => {
       token: "EAAG-token",
       webhookPath: "/api/webhooks/wa/verify-abc",
     });
-    expect(disconnect).toHaveBeenCalledWith("org_a");
+    expect(disconnect).toHaveBeenCalledWith("org_a", expect.objectContaining({ accion: "canal.cambiado" }));
   });
 
   it("sin conexión no llama a Meta y responde 200 igual (idempotente)", async () => {
@@ -169,7 +169,7 @@ describe("desconectar quita el webhook que puso el guardado", () => {
     const res = await DELETE();
     expect(res.status).toBe(200);
     expect(unregister).not.toHaveBeenCalled();
-    expect(disconnect).toHaveBeenCalledWith("org_a");
+    expect(disconnect).toHaveBeenCalledWith("org_a", expect.objectContaining({ accion: "canal.cambiado" }));
   });
 });
 
@@ -364,7 +364,7 @@ describe("065 — la Cuenta de mensajes al guardar y al desconectar", () => {
       token: "EAAG-token",
       webhookPath: "/api/webhooks/wa/verify-abc",
     });
-    expect(disconnect).toHaveBeenCalledWith("org_a");
+    expect(disconnect).toHaveBeenCalledWith("org_a", expect.objectContaining({ accion: "canal.cambiado" }));
   });
 
   it("sin cuenta de mensajes, desconectar no la toca", async () => {

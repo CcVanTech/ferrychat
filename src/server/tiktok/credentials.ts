@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -73,7 +74,9 @@ export async function saveTiktokCredentials(input: {
   username: string | null;
   token: string;
   webhookSecret: string | null;
-}): Promise<void> {
+},
+  que?: Constancia
+): Promise<void> {
   const db = getDb();
   const enc = encryptSecret(input.token);
   const existing = await getTiktokCredentialsByOrg(input.organizationId);
@@ -98,9 +101,11 @@ export async function saveTiktokCredentials(input: {
       .where(eq(schema.tiktokCredentials.id, existing.id));
     return;
   }
-  await db
-    .insert(schema.tiktokCredentials)
-    .values({ id: newId("credentials"), ...values });
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.tiktokCredentials)
+      .values({ id: newId("credentials"), ...values });
+  });
 }
 
 /** La llave murió: se pausan los envíos y la UI pide reconectar. */

@@ -53,7 +53,7 @@ export const DELETE = withAuth(async (session, _request: Request, context: Conte
   const rechazo = session.efectivos ? null : rechazoDeEliminar(session.role);
   if (rechazo) return apiError(403, "forbidden", rechazo);
   const { id } = await context.params;
-  const resultado = await deleteInventoryItem({ organizationId: session.organizationId, itemId: id });
+  const resultado = await deleteInventoryItem({ organizationId: session.organizationId, itemId: id, actorUserId: session.userId });
   if (resultado.status === "not_found") return apiError(404, "not_found", "No existe un artículo con ese ID");
   if (resultado.status === "tiene_historial") {
     return apiError(409, "tiene_historial", "Tiene movimientos o pedidos: se desactiva en lugar de borrarse");

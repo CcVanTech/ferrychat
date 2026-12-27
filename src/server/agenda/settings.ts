@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -114,7 +115,8 @@ export type CalendarSettingsInput = Partial<
 
 export async function upsertSettings(
   organizationId: string,
-  input: CalendarSettingsInput
+  input: CalendarSettingsInput,
+  que?: Constancia
 ): Promise<CalendarSettings> {
   const current = await getSettings(organizationId);
 
@@ -160,7 +162,6 @@ export async function upsertSettings(
     ),
   };
 
-  const db = getDb();
   const values = {
     weeklyHours: next.weeklyHours,
     slotMinutes: next.slotMinutes,
@@ -171,18 +172,19 @@ export async function upsertSettings(
     connector: next.connector,
     meetingLink: next.meetingLink,
   };
-  await db
-    .insert(schema.calendarSettings)
-    .values({
-      id: newId("calendarSettings"),
-      organizationId,
-      ...values,
-    })
-    .onConflictDoUpdate({
-      target: schema.calendarSettings.organizationId,
-      set: { ...values, updatedAt: new Date() },
-    });
-
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.calendarSettings)
+      .values({
+        id: newId("calendarSettings"),
+        organizationId,
+        ...values,
+      })
+      .onConflictDoUpdate({
+        target: schema.calendarSettings.organizationId,
+        set: { ...values, updatedAt: new Date() },
+      });
+  });
   return next;
 }
 

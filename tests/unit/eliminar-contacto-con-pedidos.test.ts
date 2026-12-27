@@ -32,7 +32,7 @@ describe("cierre 026 de eliminación completa de persona (opción A)", () => {
     expect(ruta).toContain("construirEventoOlvido(");
     expect(ruta).toContain("contactDeleted: false");
     expect(ruta).not.toMatch(/contactDeleted:\s*alcance === "contacto"/);
-    expect(ruta).toContain('eliminarConversacion(session.organizationId, parsedId.data, "hilo")');
+    expect(ruta).toContain('eliminarConversacion(session.organizationId, parsedId.data, "hilo", session.userId)');
   });
 
   it("la UI de chat ya no ofrece borrar también el contacto y privacidad no ejecuta borrado", () => {

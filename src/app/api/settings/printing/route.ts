@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
 import { impresionSchema } from "@/lib/negocio-ajustes";
@@ -19,5 +20,5 @@ export const PUT = withAuth(async (session, request: Request) => {
   if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", PROHIBIDO);
   const parsed = await parseBody(request, impresionSchema);
   if (!parsed.ok) return parsed.response;
-  return Response.json({ printing: await guardarAjustesDeImpresion(session.organizationId, parsed.data) });
+  return Response.json({ printing: await guardarAjustesDeImpresion(session.organizationId, parsed.data, constancia(session, "ajustes.cambiados", { despues: { seccion: "impresion" } })) });
 });

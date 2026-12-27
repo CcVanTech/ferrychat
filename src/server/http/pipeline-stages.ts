@@ -1,3 +1,5 @@
+import { actorDe } from "@/server/actividad/constancia";
+import { dejar } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
 import { asc, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -33,7 +35,8 @@ export const POST = conSesion(async (session, req: Request) => {
     .from(schema.pipelineStage)
     .where(scoped(schema.pipelineStage.organizationId, session.organizationId));
 
-  const inserted = await db
+  const inserted = await db.transaction(async (tx) => {
+    const filas = await tx
     .insert(schema.pipelineStage)
     .values({
       id: newId("stage"),
@@ -43,5 +46,8 @@ export const POST = conSesion(async (session, req: Request) => {
       kind: "open",
     })
     .returning();
+    await dejar(tx, actorDe(session), session.organizationId, "etapa.creada", "etapa", filas[0]?.id);
+    return filas;
+  });
   return Response.json({ stage: inserted[0] }, { status: 201 });
 });

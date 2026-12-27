@@ -155,7 +155,13 @@ vi.mock("@/lib/db", async (importOriginal) => {
       },
     }),
   };
-  return { ...actual, getDb: () => db };
+  // 124 — La activación deja constancia en la misma transacción.
+  const conTx = {
+    ...db,
+    insert: () => ({ values: async () => undefined }),
+    transaction: async <T,>(fn: (tx: unknown) => Promise<T>) => fn(conTx),
+  };
+  return { ...actual, getDb: () => conTx };
 });
 
 import { activarModuloPorResponsable } from "@/server/agent/modulo";

@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { eq, or } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -103,31 +104,18 @@ export async function saveCredentials(input: {
   token: string;
   displayPhoneNumber?: string | null;
   verifiedName?: string | null;
-}): Promise<void> {
-  const db = getDb();
+},
+  que?: Constancia
+): Promise<void> {
   const enc = encryptSecret(input.token);
-  await db
-    .insert(schema.metaCredentials)
-    .values({
-      id: newId("credentials"),
-      organizationId: input.organizationId,
-      wabaId: input.wabaId,
-      messagingAccountId: input.messagingAccountId ?? null,
-      phoneNumberId: input.phoneNumberId,
-      displayPhoneNumber: input.displayPhoneNumber ?? null,
-      verifiedName: input.verifiedName ?? null,
-      tokenCipher: enc.cipher,
-      tokenIv: enc.iv,
-      tokenTag: enc.tag,
-      status: "connected",
-    })
-    .onConflictDoUpdate({
-      target: [schema.metaCredentials.organizationId],
-      set: {
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.metaCredentials)
+      .values({
+        id: newId("credentials"),
+        organizationId: input.organizationId,
         wabaId: input.wabaId,
-        ...(input.messagingAccountId !== undefined
-          ? { messagingAccountId: input.messagingAccountId }
-          : {}),
+        messagingAccountId: input.messagingAccountId ?? null,
         phoneNumberId: input.phoneNumberId,
         displayPhoneNumber: input.displayPhoneNumber ?? null,
         verifiedName: input.verifiedName ?? null,
@@ -135,9 +123,25 @@ export async function saveCredentials(input: {
         tokenIv: enc.iv,
         tokenTag: enc.tag,
         status: "connected",
-        updatedAt: new Date(),
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: [schema.metaCredentials.organizationId],
+        set: {
+          wabaId: input.wabaId,
+          ...(input.messagingAccountId !== undefined
+            ? { messagingAccountId: input.messagingAccountId }
+            : {}),
+          phoneNumberId: input.phoneNumberId,
+          displayPhoneNumber: input.displayPhoneNumber ?? null,
+          verifiedName: input.verifiedName ?? null,
+          tokenCipher: enc.cipher,
+          tokenIv: enc.iv,
+          tokenTag: enc.tag,
+          status: "connected",
+          updatedAt: new Date(),
+        },
+      });
+  });
 }
 
 /**
@@ -146,11 +150,14 @@ export async function saveCredentials(input: {
  * No toca conversaciones, contactos ni leads — son de la organización, no de
  * la conexión. Idempotente: sin fila, no hay nada que borrar.
  */
-export async function desconectarCanal(organizationId: string): Promise<void> {
-  const db = getDb();
-  await db
-    .delete(schema.metaCredentials)
-    .where(scoped(schema.metaCredentials.organizationId, organizationId));
+export async function desconectarCanal(organizationId: string,
+  que?: Constancia
+): Promise<void> {
+  await conConstancia(que, async (tx) => {
+    await tx
+      .delete(schema.metaCredentials)
+      .where(scoped(schema.metaCredentials.organizationId, organizationId));
+  });
 }
 
 /** Marca la conexión como vencida (token inválido detectado en runtime). */

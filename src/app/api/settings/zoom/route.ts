@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
@@ -50,7 +51,7 @@ export const PUT = withAuth(async (session, req: Request) => {
   await saveZoomCredentials({
     organizationId: session.organizationId,
     ...body.data,
-  });
+  }, constancia(session, "ajustes.cambiados", { despues: { seccion: "zoom" } }));
 
   return Response.json({
     connection: {
@@ -63,6 +64,6 @@ export const PUT = withAuth(async (session, req: Request) => {
 
 export const DELETE = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
-  await deleteZoomCredentials(session.organizationId);
+  await deleteZoomCredentials(session.organizationId, constancia(session, "ajustes.cambiados", { despues: { seccion: "zoom" } }));
   return Response.json({ ok: true });
 });

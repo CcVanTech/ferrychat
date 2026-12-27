@@ -1,3 +1,4 @@
+import { actorDe } from "@/server/actividad/constancia";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
 import { permite } from "@/server/permisos/politica";
@@ -29,7 +30,7 @@ export const DELETE = withAuth(async (session, _request: Request, contexto: Cont
   }
   const id = idPromoSchema.safeParse((await contexto.params).id);
   if (!id.success) return apiError(404, "not_found", "El código no existe en este negocio");
-  const resultado = await eliminarPromo(session.organizationId, id.data);
+  const resultado = await eliminarPromo(session.organizationId, id.data, actorDe(session));
   if (!resultado.ok) return apiError(resultado.status, resultado.code, resultado.message);
   return Response.json({ deleted: true });
 });

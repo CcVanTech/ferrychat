@@ -1,3 +1,4 @@
+import { anotarExportacion } from "@/server/actividad/exportacion";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { nombreArchivoConFecha } from "@/lib/inventario-csv";
@@ -23,6 +24,7 @@ export const GET = withAuth(async (session, request: Request) => {
   const { csv, truncado } = await exportarMovimientosCsv({
     organizationId: session.organizationId, kind: tipo, itemId, q, desde, hasta,
   });
+  await anotarExportacion(session, "movimientos", csv);
   return respuestaCsv(csv, nombreArchivoConFecha("movimientos-inventario"),
     truncado ? { "x-exportacion-truncada": "true" } : {});
 });

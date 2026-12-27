@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { apiError, withAuth } from "@/lib/api";
 import {
   FAVICON_ASSET,
@@ -54,7 +55,7 @@ export const PUT = withAuth(async (session, req: Request) => {
   await saveBranding(session.organizationId, {
     ...branding,
     favicon: { mime, version },
-  });
+  }, constancia(session, "ajustes.cambiados", { despues: { seccion: "marca" } }));
 
   return Response.json({ favicon: { mime, version } });
 });
@@ -66,7 +67,7 @@ export const DELETE = withAuth(async (session) => {
   }
 
   const branding = await getBranding(session.organizationId);
-  await saveBranding(session.organizationId, { ...branding, favicon: null });
+  await saveBranding(session.organizationId, { ...branding, favicon: null }, constancia(session, "ajustes.cambiados", { despues: { seccion: "marca" } }));
   // El archivo se borra DESPUÉS de que la marca ya no lo referencia: si esto
   // falla, queda un archivo huérfano —inofensivo— en vez de una marca
   // apuntando a algo que ya no está.

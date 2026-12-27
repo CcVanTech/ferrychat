@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import {
@@ -63,7 +64,8 @@ export async function getBranding(
 
 export async function saveBranding(
   organizationId: string,
-  branding: Branding
+  branding: Branding,
+  que?: Constancia
 ): Promise<void> {
   const db = getDb();
   const rows = await db
@@ -73,8 +75,10 @@ export async function saveBranding(
     .limit(1);
   const meta = parseMetadata(rows[0]?.metadata ?? null);
   meta.branding = normalizeBranding(branding);
-  await db
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
+  await conConstancia(que, async (tx) => {
+    await tx
+      .update(schema.organization)
+      .set({ metadata: JSON.stringify(meta) })
+      .where(eq(schema.organization.id, organizationId));
+  });
 }

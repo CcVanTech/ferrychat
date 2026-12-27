@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import {
@@ -26,18 +27,26 @@ export async function leerAjustesDeImpresion(organizationId: string, db: Lector 
   return leido.success ? leido.data : impresionSchema.parse({});
 }
 
-export async function guardarAjustesDeEmpresa(organizationId: string, company: AjustesDeEmpresa) {
-  await getDb().insert(ajustes).values({ organizationId, company }).onConflictDoUpdate({
-    target: ajustes.organizationId, set: { company, updatedAt: new Date() },
-    setWhere: scoped(ajustes.organizationId, organizationId),
+export async function guardarAjustesDeEmpresa(organizationId: string, company: AjustesDeEmpresa,
+  que?: Constancia
+) {
+  await conConstancia(que, async (tx) => {
+    await tx.insert(ajustes).values({ organizationId, company }).onConflictDoUpdate({
+      target: ajustes.organizationId, set: { company, updatedAt: new Date() },
+      setWhere: scoped(ajustes.organizationId, organizationId),
+    });
   });
   return company;
 }
 
-export async function guardarAjustesDeImpresion(organizationId: string, printing: AjustesDeImpresion) {
-  await getDb().insert(ajustes).values({ organizationId, printing }).onConflictDoUpdate({
-    target: ajustes.organizationId, set: { printing, updatedAt: new Date() },
-    setWhere: scoped(ajustes.organizationId, organizationId),
+export async function guardarAjustesDeImpresion(organizationId: string, printing: AjustesDeImpresion,
+  que?: Constancia
+) {
+  await conConstancia(que, async (tx) => {
+    await tx.insert(ajustes).values({ organizationId, printing }).onConflictDoUpdate({
+      target: ajustes.organizationId, set: { printing, updatedAt: new Date() },
+      setWhere: scoped(ajustes.organizationId, organizationId),
+    });
   });
   return printing;
 }

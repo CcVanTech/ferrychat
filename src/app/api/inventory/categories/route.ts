@@ -1,3 +1,4 @@
+import { actorDe } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
@@ -22,7 +23,7 @@ export const POST = withAuth(async (session, request: Request) => {
   if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede crear categorías");
   const parsed = await parseBody(request, crearSchema);
   if (!parsed.ok) return parsed.response;
-  const resultado = await crearCategoria({ organizationId: session.organizationId, ...parsed.data });
+  const resultado = await crearCategoria({ organizationId: session.organizationId, ...parsed.data }, actorDe(session));
   if (resultado.status === "nombre_invalido") return apiError(422, "invalid_body", resultado.message);
   if (resultado.status === "icono_invalido") return apiError(422, "icono_invalido", "El ícono no está en la lista");
   if (resultado.status === "existe") return apiError(409, "categoria_existe", "Ya existe una categoría con ese nombre");
