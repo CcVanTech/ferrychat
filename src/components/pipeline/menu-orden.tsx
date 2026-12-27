@@ -96,7 +96,7 @@ export function MenuOrden({
               }
             }}
             className={cn(
-              "inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border border-input bg-background px-3 text-[13px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex h-9 max-sm:h-11 max-w-full items-center gap-1.5 rounded-full border border-input bg-background px-3 text-[13px] font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               abierto && "border-primary bg-brand-tint text-brand-ink"
             )}
           >

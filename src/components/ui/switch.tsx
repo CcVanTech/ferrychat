@@ -50,6 +50,7 @@ export function Switch({
       onClick={() => onCheckedChange(!checked)}
       className={cn(
         "relative inline-flex shrink-0 items-center rounded-full transition-colors",
+        "max-sm:after:absolute max-sm:after:left-1/2 max-sm:after:top-1/2 max-sm:after:h-11 max-sm:after:w-11 max-sm:after:-translate-x-1/2 max-sm:after:-translate-y-1/2 max-sm:after:content-['']",
         // El anillo de `ui/button`: el acento sólido, separado de la pista
         // (encendida ya es del color del acento). El suave (`ring-brand-soft`)
         // queda a ~1.3:1 del fondo y se veía menos que el del navegador.

@@ -428,7 +428,7 @@ export function CajonDetalle({
                   type="button"
                   aria-label="Cerrar detalle"
                   onClick={() => onCerrar()}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-md border bg-background text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
+                  className="grid h-9 w-9 max-sm:h-11 max-sm:w-11 shrink-0 place-items-center rounded-md border bg-background text-text-3 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
                 >
                   <X className="h-4 w-4" aria-hidden />
                 </button>

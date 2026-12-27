@@ -353,7 +353,7 @@ export function ConversationList({
     // su tarjeta. En el teléfono va igual, sin el marco alrededor.
     <div className="flex h-full flex-col bg-background lg:gap-[var(--hueco)] lg:bg-transparent">
       <div className="px-4 pt-3 lg:p-0">
-        <div className="flex items-center gap-2 rounded-full border border-border-strong bg-chip px-3.5 py-[7px] shadow-sm transition-[border-color,box-shadow] focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft lg:tarjeta lg:rounded-full lg:border-transparent lg:px-4 lg:py-3">
+        <div className="flex items-center gap-2 rounded-full border border-border-strong bg-chip px-3.5 py-[7px] max-sm:py-0 shadow-sm transition-[border-color,box-shadow] focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft lg:tarjeta lg:rounded-full lg:border-transparent lg:px-4 lg:py-3">
           <Search className="h-4 w-4 shrink-0 text-text-3" strokeWidth={1.7} />
           <input
             ref={inputRef}
@@ -361,7 +361,7 @@ export function ConversationList({
             aria-label="Buscar conversación"
             defaultValue=""
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full bg-transparent text-[13px] outline-none placeholder:text-text-3"
+            className="w-full bg-transparent text-[13px] outline-none placeholder:text-text-3 max-sm:h-11"
           />
           {query && (
             <button
@@ -432,7 +432,7 @@ export function ConversationList({
                 aria-selected={filter === f.id}
                 onClick={() => setFilter(f.id)}
                 className={cn(
-                  "-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[13px] font-semibold transition-colors",
+                  "-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 max-sm:min-h-11 text-[13px] font-semibold transition-colors",
                   FOCO_SEPARADO,
                   filter === f.id
                     ? "border-brand text-foreground"

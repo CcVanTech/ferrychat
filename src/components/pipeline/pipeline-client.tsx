@@ -896,7 +896,7 @@ export function PipelineClient({
               aria-pressed={vista === "pipeline"}
               onClick={() => cambiarVista("pipeline")}
               className={cn(
-                "h-9 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-9 max-sm:h-11 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 vista === "pipeline" ? "bg-brand-tint text-brand-text" : "text-text-2 hover:bg-accent"
               )}
             >
@@ -907,7 +907,7 @@ export function PipelineClient({
               aria-pressed={vista === "promociones"}
               onClick={() => cambiarVista("promociones")}
               className={cn(
-                "h-9 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-9 max-sm:h-11 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 vista === "promociones" ? "bg-brand-tint text-brand-text" : "text-text-2 hover:bg-accent"
               )}
             >

@@ -41,7 +41,8 @@ Verificación: `tests/unit/permisos-dependencias.test.ts` y `node scripts/test-p
 - `PATCH /api/settings/team/permisos/perfiles/:id` admite `base: { nombre, permisos }` (opcional): si el perfil ya no es ese, 409 `perfil_cambiado`. Sin `base` se comporta como antes.
 - Atrás y Adelante del navegador no preguntan por cambios sin guardar: el App Router no permite cancelarlos sin alterar el historial.
 
-## Alta y actividad (26/12/2026)
+## Alta, actividad y teléfono (26/12/2026)
 
 - «Añadir persona» aparece a quien puede crear (propietario, o Admin con `equipo.alta`) y pide perfil; el Admin solo ve Vendedor y Bodega, sin controles de gestión.
 - Actividad: frases con quién, qué y a quién; un guardado en lote se lee en una línea; «Ver más» añade la página siguiente; carga, vacío y error con «Reintentar».
+- Por debajo de 640 px los componentes compartidos (botón, pestañas, interruptor, selector, buscador, filtros, conmutador, cerrar del cajón) miden al menos 44 px de área pulsable.

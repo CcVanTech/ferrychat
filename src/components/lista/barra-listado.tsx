@@ -172,7 +172,7 @@ export function BarraListado({
               inputRef.current?.blur();
             }
           }}
-          className="h-full min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 text-[13.5px] text-foreground placeholder:text-text-3 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="h-full max-sm:h-11 min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 text-[13.5px] text-foreground placeholder:text-text-3 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {texto && (
           <Tooltip texto="Limpiar búsqueda">

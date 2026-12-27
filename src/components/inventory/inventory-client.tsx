@@ -554,7 +554,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
           return <button key={id} type="button" role="tab" aria-selected={activa}
             onClick={() => elegirPestana(id)}
             className={cn(
-              "-mb-px border-b-2 px-3 py-2 text-[13px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+              "-mb-px border-b-2 px-3 py-2 max-sm:min-h-11 text-[13px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
               activa ? "border-primary text-foreground" : "border-transparent text-text-3 hover:text-foreground"
             )}>
             {etiqueta}

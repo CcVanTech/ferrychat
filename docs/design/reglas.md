@@ -30,6 +30,7 @@ Diálogos: en teléfono, los de crear van a pantalla completa con desplazamiento
 - Título de sección `text-base font-bold tracking-tight`; texto `text-sm`; secundario `text-xs text-muted-foreground`; encabezado de grupo `.kicker`.
 - Menú de Configuración: icono de 14 px (trazo 1.8, color del rótulo) solo en el título de cada grupo; las subopciones van sin icono, alineadas con el texto del título.
 - A 375 px: sin desplazamiento horizontal de página, áreas táctiles ≥ 44 px y textos largos que truncan o parten.
+- Los componentes compartidos ya dan 44 px por debajo de 640 px (`max-sm:`); no lo repitas en cada pantalla. Deuda: enlaces de las tarjetas de Contactos, monto en las tarjetas de Pipeline, contadores y «Filtrar» de la Bandeja.
 
 ## Pasos
 

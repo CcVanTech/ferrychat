@@ -162,7 +162,7 @@ export function AppShell({
             onClick={() => setNavOpen(true)}
             aria-label="Abrir el menú"
             aria-expanded={navOpen}
-            className="rounded-md p-2 text-text-2 hover:bg-accent hover:text-foreground"
+            className="rounded-md p-2 text-text-2 hover:bg-accent hover:text-foreground max-sm:grid max-sm:h-11 max-sm:w-11 max-sm:place-items-center"
           >
             <Menu className="h-5 w-5" strokeWidth={1.8} />
           </button>

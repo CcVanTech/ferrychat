@@ -24,7 +24,7 @@ export function filtrosActivos(f: { filtro: string; filtroEntrega: string; fecha
 function ChipConSaldo({ activo, onAlternar }: { activo: boolean; onAlternar: () => void }) {
   return (
     <button type="button" aria-pressed={activo} onClick={onAlternar}
-      className={cn("relative inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-[13.5px] font-bold before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      className={cn("relative inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-[13.5px] font-bold before:absolute before:inset-x-0 before:-inset-y-1 max-sm:before:-inset-y-[5px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         activo ? "border-primary bg-brand-tint text-brand-ink" : "border-input bg-background text-foreground hover:bg-accent")}>
       Con saldo
     </button>
@@ -34,7 +34,7 @@ function ChipConSaldo({ activo, onAlternar }: { activo: boolean; onAlternar: () 
 function EnlaceLimpiar({ onLimpiar }: { onLimpiar: () => void }) {
   return (
     <button type="button" onClick={onLimpiar}
-      className="relative inline-flex h-9 items-center whitespace-nowrap rounded-md px-2 text-[13.5px] font-bold text-brand-ink underline underline-offset-[3px] before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      className="relative inline-flex h-9 items-center whitespace-nowrap rounded-md px-2 text-[13.5px] font-bold text-brand-ink underline underline-offset-[3px] before:absolute before:inset-x-0 before:-inset-y-1 max-sm:before:-inset-y-[5px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       Limpiar filtros
     </button>
   );
