@@ -36,6 +36,9 @@ Sin bandera:
 - **Los registros del servidor ya no llevan datos personales** y cada error
   trae una referencia para buscarlo ([cómo leerlos](docs/agents/registro.md)).
   Un fallo de migración dice qué arreglar sin imprimir valores.
+- **Los registros de Docker quedan limitados** a 5 archivos de 10 MB por
+  servicio en los compose del repo. Se aplica al recrear los contenedores
+  (`docker compose up -d`) y no borra datos de la base.
 - **Los Admin podrán crear cuentas de Vendedor y Bodega al actualizar.** El
   propietario puede quitárselo a cada Admin con una excepción («Alta operativa
   de cuentas»). Al añadir una persona se elige su perfil, y la actividad dice

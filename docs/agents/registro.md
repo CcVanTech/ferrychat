@@ -62,10 +62,8 @@ La excepción al «sin mensajes» son los errores de configuración propios (`Er
 - Nea, Postgres y MinIO tienen sus propios logs. Postgres anota las sentencias que fallan, con sus valores.
 - Revisa los logs antes de enviarlos a terceros.
 
-## Rotación recomendada (Docker)
+## Rotación (Docker)
 
-El driver `json-file` no rota por defecto:
+`docker-compose.yml` y `docker-compose.dev.yml` limitan cada servicio a `json-file` con `max-size: "10m"` y `max-file: "5"` (unos 50 MB por contenedor). Se aplica **al recrear los contenedores** (`docker compose up -d` tras actualizar); los datos de la base y los adjuntos viven en volúmenes y no se borran. El historial de logs del contenedor anterior sí se va con él: guárdalo antes si lo necesitas.
 
-```json
-{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "5" } }
-```
+Fuera de compose (Coolify con la imagen suelta, `docker run`) el límite no llega solo: `--log-opt max-size=10m --log-opt max-file=5`, o lo equivalente en tu plataforma.

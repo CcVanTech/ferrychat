@@ -2,8 +2,16 @@
 # `name` propio: evita colisionar con el proyecto del docker-compose.yml (Ruta B).
 name: ferrychat-dev
 
+# Docker no rota sus registros por defecto: 5 archivos de 10 MB por servicio.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:

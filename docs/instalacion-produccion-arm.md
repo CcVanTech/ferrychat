@@ -105,6 +105,16 @@ primer registro (`src/server/auth/on-signup.ts`): no hay que migrar nada.
 
 En Coolify, la pestaña de logs del servicio. Cómo filtrar, buscar por referencia y rotar: [registro técnico](agents/registro.md).
 
+Esta guía no usa compose, así que la rotación del repo no se aplica: en la aplicación y en la base, configura en Coolify (o en Docker) `json-file` con `max-size=10m` y `max-file=5`. Surte efecto al recrear los contenedores y no borra datos de la base.
+
+```yaml
+logging:
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+```
+
 ## Volver atrás
 
 - [ ] Antes de cada actualización: copia de la base y de los adjuntos, y anota

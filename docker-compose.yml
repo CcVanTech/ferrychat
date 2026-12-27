@@ -48,8 +48,16 @@
 # Para un bucket de fuera (R2, S3, Backblaze) no hace falta el perfil: basta
 # con las variables. Guía: README, «Adjuntos en un bucket».
 # ============================================================
+# Docker no rota sus registros por defecto: 5 archivos de 10 MB por servicio.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   app:
+    logging: *logging
     image: ghcr.io/ccvantech/ferrychat:${FERRYCHAT_VERSION:-3.0.0}
     build: .
     restart: unless-stopped
@@ -106,6 +114,7 @@ services:
   # con la que Nea le contesta al CRM. Sin dominio público: el CRM le habla
   # por la red interna.
   nea:
+    logging: *logging
     image: ghcr.io/kevinrivm/nea-agent:${NEA_VERSION:-2.0.2}
     restart: unless-stopped
     environment:
@@ -124,6 +133,7 @@ services:
         condition: service_healthy
 
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -143,6 +153,7 @@ services:
   # MEDIA_BUCKET_KEY_ID y MEDIA_BUCKET_SECRET del .env (la secreta, 8+
   # caracteres). Los archivos viven en su volumen.
   minio:
+    logging: *logging
     # La de Coolify: las imágenes oficiales de MinIO dejaron Docker Hub. Trae
     # `mc` adentro, que usa el contenedor de abajo.
     image: coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
@@ -162,6 +173,7 @@ services:
 
   # Crea el bucket una vez (si ya existe, no hace nada) y termina.
   minio-bucket:
+    logging: *logging
     image: coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
     profiles: ["bucket"]
     restart: "no"
@@ -175,6 +187,7 @@ services:
         condition: service_healthy
 
   caddy:
+    logging: *logging
     image: caddy:2-alpine
     restart: unless-stopped
     ports:

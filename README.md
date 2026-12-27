@@ -475,7 +475,7 @@ memoria y las migraciones al arrancar.
 
 ### Ver los logs
 
-`docker compose logs -t app`; los errores llevan `nivel=error` y una referencia `ref=`. No registran datos de clientes. Cómo filtrar y qué rotación poner (Docker no rota por defecto): [docs/agents/registro.md](docs/agents/registro.md).
+`docker compose logs -t app`; los errores llevan `nivel=error` y una referencia `ref=`. No registran datos de clientes. Cómo filtrar y la rotación (el compose del repo la limita a 5 × 10 MB por servicio): [docs/agents/registro.md](docs/agents/registro.md).
 
 ### Actualizar
 
