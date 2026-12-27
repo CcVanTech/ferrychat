@@ -13,6 +13,7 @@ vi.mock("@/lib/db/tenant", () => ({ scoped: vi.fn() }));
 
 import {
   checkDatabase,
+  checkInstallCode,
   checkMediaDir,
   checkWhatsApp,
   describeDbError,
@@ -295,6 +296,15 @@ describe("checkWhatsApp", () => {
     });
     expect(r?.status).toBe("skip");
     expect(r?.fix).toContain("docker compose up -d");
+  });
+});
+
+describe("checkInstallCode", () => {
+  it("avisa sin código con la base vacía o sin poder saberlo; no con propietario", () => {
+    expect(checkInstallCode({}, false).status).toBe("warn");
+    expect(checkInstallCode({}, null).status).toBe("warn");
+    expect(checkInstallCode({}, true).status).toBe("skip");
+    expect(checkInstallCode({ CODIGO_INSTALACION: "abc" }, false).status).toBe("ok");
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * CLI de `pnpm doctor`: valida el entorno con el MISMO esquema zod de
+ * CLI de `pnpm run doctor`: valida el entorno con el MISMO esquema zod de
  * src/lib/env.ts, prueba DATABASE_URL (select 1), la escritura en MEDIA_DIR
  * y, si hay una conexión de WhatsApp guardada, una llamada a Meta con el
  * cliente de siempre. Una línea por comprobación (✓/✗) con el arreglo exacto
@@ -17,6 +17,8 @@ import {
   checkAi,
   checkDispatch,
   checkDatabase,
+  checkInstallCode,
+  hayPropietario,
   checkMediaBucket,
   checkMediaDir,
   checkWhatsApp,
@@ -73,6 +75,9 @@ if (!env) {
   // 037 — El bucket solo aparece si MEDIA_STORE=bucket (conector apagado = no existe).
   const bucket = await checkMediaBucket(process.env);
   section("Adjuntos", [await checkMediaDir(env.MEDIA_DIR), ...(bucket ? [bucket] : [])]);
+  section("Primer registro", [
+    checkInstallCode(process.env, db.status === "ok" ? await hayPropietario() : null),
+  ]);
   if (db.status === "ok") {
     section("WhatsApp", await checkWhatsApp());
     await getSql()
@@ -92,6 +97,6 @@ console.log(`\nResultado: ${s.ok} ✓ · ${s.fail} ✗ · ${s.warn} avisos`);
 if (s.fail === 0) {
   console.log("Todo listo. Siguiente paso: docker compose up -d (Ruta B) o pnpm dev (desarrollo).");
 } else {
-  console.log("Corrige las ✗ (cada una dice cómo) y vuelve a correr pnpm doctor.");
+  console.log("Corrige las ✗ (cada una dice cómo) y vuelve a correr pnpm run doctor.");
 }
 process.exit(s.exitCode);

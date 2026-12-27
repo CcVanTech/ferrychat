@@ -27,7 +27,7 @@ export type ConfigDespacho =
 
 type Entorno = Record<string, string | undefined>;
 
-/** Pura sobre el entorno que recibe: la usan el worker, la tarjeta y `pnpm doctor`. */
+/** Pura sobre el entorno que recibe: la usan el worker, la tarjeta y `pnpm run doctor`. */
 export function leerConfigDespacho(env: Entorno = process.env): ConfigDespacho {
   const raw = env.BRAIN_DISPATCH_URL?.trim();
   if (!raw) return { active: false, host: null, problem: null };

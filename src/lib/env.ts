@@ -154,7 +154,7 @@ export const envSchema = z.object({
   // el logo y el icono en un S3-compatible propio; se leen siempre de los dos
   // sitios (src/lib/storage/medios.ts). Las MEDIA_BUCKET_* no se validan aquí,
   // por lo mismo que BRAIN_HEALTH_URL: mal escritas, se escribe en disco y
-  // `pnpm doctor` y /api/health lo dicen, en vez de tumbar el CRM entero.
+  // `pnpm run doctor` y /api/health lo dicen, en vez de tumbar el CRM entero.
   MEDIA_STORE: z.string().default("disco"),
   MEDIA_BUCKET_ENDPOINT: z.string().optional(),
   MEDIA_BUCKET_NAME: z.string().optional(),
@@ -178,7 +178,7 @@ let cached: Env | null = null;
 
 /**
  * Valida un entorno contra el esquema SIN lanzar ni cachear. Es lo que usa
- * `getEnv()` y también `pnpm doctor` (scripts/doctor.ts): un solo esquema y
+ * `getEnv()` y también `pnpm run doctor` (scripts/doctor.ts): un solo esquema y
  * una sola regla para los strings vacíos, que cuentan como ausentes porque
  * los compose/paneles suelen inyectar VAR="" para opcionales y eso debe
  * activar los defaults.

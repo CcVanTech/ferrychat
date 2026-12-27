@@ -2,7 +2,8 @@
  * CLI de `pnpm init-env`: crea `.env` desde `.env.example` con los secretos
  * generados (crypto.randomBytes) y DOMAIN=localhost, para que
  * `docker compose up -d` arranque sin editar nada. Nunca pisa un `.env`
- * existente. Los valores generados no se imprimen.
+ * existente. Los secretos generados no se imprimen; el código de instalación
+ * sí, una vez, porque hay que escribirlo al registrarse.
  *
  *   pnpm init-env                                  # DOMAIN=localhost
  *   pnpm init-env --domain crm.tudominio.com       # tu dominio (y APP_BASE_URL)
@@ -47,7 +48,7 @@ const outcome = await runInitEnv({ dir: process.cwd(), domain });
 if (outcome.status === "exists") {
   console.error(
     `Ya existe ${outcome.envPath}: no se toca (tendría tus secretos reales).\n` +
-      "  Para revisar el que tienes:  pnpm doctor\n" +
+      "  Para revisar el que tienes:  pnpm run doctor\n" +
       "  Para empezar de cero: renómbralo o bórralo y vuelve a correr pnpm init-env."
   );
   process.exit(1);
@@ -73,6 +74,12 @@ console.log(
     .map(([k, v]) => `${k}=${v}`)
     .join(" · ")}`
 );
+if (rendered.installCode) {
+  console.log(
+    `\n  Código de instalación (lo pide el primer registro): ${rendered.installCode}\n` +
+      "  Anótalo ahora; queda también en .env como CODIGO_INSTALACION."
+  );
+}
 if (rendered.pending.length > 0) {
   console.log(`  Siguen con REEMPLAZA_ (edítalos a mano): ${rendered.pending.join(", ")}`);
 }
@@ -89,4 +96,4 @@ if (rendered.set.DOMAIN === DEFAULT_DOMAIN) {
       "Para tu dominio real: edita DOMAIN y APP_BASE_URL en .env, o borra .env y corre pnpm init-env --domain crm.tudominio.com."
   );
 }
-console.log(`\nSiguiente: pnpm doctor  →  docker compose up -d   (en ${path.basename(process.cwd())})`);
+console.log(`\nSiguiente: pnpm run doctor  →  docker compose up -d   (en ${path.basename(process.cwd())})`);

@@ -15,7 +15,7 @@ import {
 } from "@/server/whatsapp/credentials";
 
 /**
- * `pnpm doctor` — las comprobaciones, una por línea, con el arreglo exacto de
+ * `pnpm run doctor` — las comprobaciones, una por línea, con el arreglo exacto de
  * cada ✗. Nada aquí imprime: devuelve resultados y el CLI (scripts/doctor.ts)
  * los formatea. Lo que toca red o disco recibe su sonda por parámetro para
  * poder probarse sin Postgres ni Meta.
@@ -214,7 +214,7 @@ export function evaluateComposeEnv(source: Record<string, string | undefined>): 
           status: "warn",
           label: "POSTGRES_PASSWORD",
           detail: "no es la contraseña que lleva DATABASE_URL",
-          fix: "deja la misma en las dos: docker compose usa POSTGRES_PASSWORD para la base y para la app; DATABASE_URL de .env solo la leen pnpm dev y pnpm doctor",
+          fix: "deja la misma en las dos: docker compose usa POSTGRES_PASSWORD para la base y para la app; DATABASE_URL de .env solo la leen pnpm dev y pnpm run doctor",
         });
       }
     } catch {
@@ -426,7 +426,7 @@ export async function checkWhatsApp(deps: WhatsAppDeps = {}): Promise<CheckResul
           status: "skip",
           label: "WhatsApp",
           detail: "las tablas no existen todavía: las migraciones corren al arrancar la app",
-          fix: "docker compose up -d (o pnpm db:migrate en desarrollo) y vuelve a correr pnpm doctor",
+          fix: "docker compose up -d (o pnpm db:migrate en desarrollo) y vuelve a correr pnpm run doctor",
         },
       ];
     }
@@ -503,6 +503,39 @@ export async function checkWhatsApp(deps: WhatsAppDeps = {}): Promise<CheckResul
   return results;
 }
 
+/* ---------- Código de instalación ---------- */
+
+/** Si la instancia ya tiene propietario; `null` = no se pudo saber. */
+export async function hayPropietario(): Promise<boolean | null> {
+  try {
+    return (await getDb().select({ id: schema.organization.id }).from(schema.organization).limit(1)).length > 0;
+  } catch (err) {
+    // Sin tablas todavía: la base está vacía.
+    return String((err as { cause?: { code?: unknown } }).cause?.code ?? (err as { code?: unknown }).code) === "42P01"
+      ? false
+      : null;
+  }
+}
+
+/** Con la base vacía y sin código, el primero que llegue queda como propietario. */
+export function checkInstallCode(
+  source: Record<string, string | undefined>,
+  propietario: boolean | null
+): CheckResult {
+  const label = "CODIGO_INSTALACION";
+  if (source.CODIGO_INSTALACION?.trim()) return { status: "ok", label, detail: "definido" };
+  if (propietario) return { status: "skip", label, detail: "no hace falta: la instancia ya tiene propietario" };
+  return {
+    status: "warn",
+    label,
+    detail:
+      propietario === false
+        ? "la base está vacía: el primero que se registre queda como propietario"
+        : "sin definir, y no se pudo saber si ya hay propietario",
+    fix: "en .env: CODIGO_INSTALACION=$(openssl rand -hex 12) antes de publicar la instalación",
+  };
+}
+
 /* ---------- IA (opcional) ---------- */
 
 export function checkAi(env: Env): CheckResult {
@@ -534,7 +567,7 @@ export function checkAi(env: Env): CheckResult {
 
 /**
  * 021 — `BRAIN_DISPATCH_URL` mal puesta no tumba nada: el despacho queda
- * inactivo y contesta el agente incluido, como en 1.5. Por eso es un aviso y
+ * inactivo y la bandeja queda manual. Por eso es un aviso y
  * no una ✗: es justo el caso que alguien busca cuando «el cerebro no recibe
  * nada». Nunca se imprime la URL entera (puede llevar ruta con secreto).
  */
@@ -547,7 +580,7 @@ export function checkDispatch(
     return {
       status: "ok",
       label,
-      detail: `el CRM le despacha cada turno a ${config.host}, firmado con BOT_API_KEY; el agente incluido queda en silencio`,
+      detail: `el CRM le despacha cada turno a ${config.host}, firmado con BOT_API_KEY`,
     };
   }
   if (config.problem === "url") {
@@ -569,7 +602,7 @@ export function checkDispatch(
   return {
     status: "skip",
     label,
-    detail: "no definida: contesta el agente incluido, o un cerebro que reciba el webhook por su cuenta",
+    detail: "no definida: el CRM no contesta solo (bandeja manual, o un cerebro que reciba el webhook por su cuenta)",
   };
 }
 
