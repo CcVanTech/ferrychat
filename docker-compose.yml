@@ -46,7 +46,7 @@ services:
       MEDIA_BUCKET_KEY_ID: ${MEDIA_BUCKET_KEY_ID:-}
       MEDIA_BUCKET_SECRET: ${MEDIA_BUCKET_SECRET:-}
     volumes:
-      - ferrychat_data:/data
+      - ${FERRYCHAT_DATA_DIR:-ferrychat_data}:/data
     depends_on:
       postgres:
         condition: service_healthy

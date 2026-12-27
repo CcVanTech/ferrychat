@@ -11,6 +11,8 @@ en la línea original.
 
 ## Sin publicar
 
+- `FERRYCHAT_DATA_DIR` permite elegir el disco de los archivos en Compose sin
+  mover PostgreSQL; si no se define, conserva el volumen actual.
 - Los errores de Next y Node que salían como `error=Error` pelado llevan ahora
   `motivo=` de una lista cerrada (o su código y digest), y lo que es cosa del
   cliente baja a aviso o info.

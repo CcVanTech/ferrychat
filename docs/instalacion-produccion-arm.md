@@ -85,6 +85,98 @@ construir Nea para arm64 o conectar otro cerebro.
       configuraste. `PEDIDOS` no aparece ahí: compruébalo viendo Inventario y
       Pedidos en el menú.
 
+## Elegir el disco de los archivos
+
+Esto mueve **solo** la carpeta de archivos del CRM (`/data`: adjuntos, logo e
+icono). No cambia PostgreSQL ni mueve un bucket. Si no configuras nada, Compose
+conserva su volumen `ferrychat_data`.
+
+1. **Comprueba el disco en el servidor.** Cambia `/mnt/disco` por donde montaste
+   el tuyo. El primer comando debe mostrar el disco que esperas; **si no muestra
+   nada o muestra otro disco, para**. No crees la carpeta antes de montar el disco.
+   La imagen oficial usa el usuario `ferrychat` (`100:101`):
+
+   ```sh
+   findmnt --mountpoint /mnt/disco
+   sudo install -d -m 0755 -o 100 -g 101 /mnt/disco/ferrychat/data
+   ```
+
+2. **Si ya hay archivos, cópialos antes del cambio.** Guarda la configuración
+   anterior y anota el montaje `Source` de `/data` en `docker inspect` (sección
+   `Mounts`). Pausa los despliegues automáticos. En el servidor pon en `APP` el
+   nombre del contenedor actual (`docker ps`), detenlo **sin borrarlo** y copia
+   todo `/data`, incluidas las carpetas ocultas. Usa una carpeta de destino
+   vacía y conserva la copia y el volumen anterior hasta comprobar el cambio:
+
+   ```sh
+   docker stop "$APP"
+   (umask 077; docker cp -a "$APP:/data/." - > ferrychat-data.tar)
+   sudo tar --numeric-owner -xpf ferrychat-data.tar -C /mnt/disco/ferrychat/data
+   ```
+
+   Si algún comando falla, no sigas: vuelve a arrancar la app con el montaje
+   anterior. **Cambiar la variable no copia nada**. No uses `down -v` ni borres
+   el volumen anterior.
+
+3. **Indica la ruta.** En **Docker Compose**, añade
+   `FERRYCHAT_DATA_DIR=/mnt/disco/ferrychat/data` al `.env` junto al Compose.
+   En **Coolify con un Compose que contiene esta línea**, añade la misma
+   variable en **Environment Variables** del recurso. En Coolify
+   4.7.13, si ya existe una entrada de almacenamiento para el volumen, puede
+   conservarla e ignorar la nueva ruta, indicándolo en el log. No borres el
+   almacenamiento: cambia en el Compose **solo** el montaje de `app` a `/data`
+   por el montaje largo de abajo.
+   Si creaste el recurso Coolify **desde la imagen, sin Compose**, la variable
+   no cambia el montaje: en **Persistent Storage** usa una carpeta del servidor
+   como origen para `/data`, en lugar del montaje anterior.
+
+   **Si el disco no está montado**, el montaje corto puede crear una carpeta
+   vacía en el disco del sistema y FerryChat arrancar sin los archivos. Comprueba
+   `findmnt --mountpoint /mnt/disco` antes de cada despliegue manual. Para que
+   Docker se niegue a arrancar si falta la carpeta, usa este montaje largo. En
+   Coolify edita el Compose del recurso; con Docker Compose puedes guardar el
+   bloque como `docker-compose.override.yml` junto al archivo principal. Cambia
+   la ruta de ejemplo después de `:-` por la tuya; se usa si la variable está
+   vacía:
+
+   ```yaml
+   services:
+     app:
+       volumes:
+         - type: bind
+           source: ${FERRYCHAT_DATA_DIR:-/mnt/disco/ferrychat/data}
+           target: /data
+           bind:
+             create_host_path: false
+   ```
+
+   Esta protección funciona si la carpeta solo existe **en el disco montado**.
+   Si el disco ya faltó alguna vez, puede haber archivos en una carpeta del
+   sistema con el mismo nombre: revísala antes de confiar en esta protección.
+   Con el disco confirmado, redespliega en Coolify o ejecuta
+   `docker compose up -d --no-deps app` si la base ya está corriendo
+   (`docker compose up -d` en una instalación nueva).
+
+4. **Comprueba dónde escribe.** En `/api/health`, busca `ok: true` y
+   `mediaWritable: true`. No prueban en qué disco está: pon en `APP` el nombre
+   del contenedor nuevo y ejecuta esto en el servidor. El segundo comando debe
+   mostrar tu disco; si no lo muestra, revisa el montaje antes de reanudar el uso.
+
+   ```sh
+   docker exec "$APP" su-exec ferrychat touch /data/media/.prueba-de-disco
+   sudo test -f /mnt/disco/ferrychat/data/media/.prueba-de-disco &&
+     sudo findmnt --target /mnt/disco/ferrychat/data/media/.prueba-de-disco
+   docker exec "$APP" su-exec ferrychat rm /data/media/.prueba-de-disco
+   ```
+
+5. **Para volver atrás**, detén la app y guarda otra copia de `/data` si hay
+   archivos nuevos. Quita la variable (y el montaje largo, si lo añadiste) o
+   restaura el montaje anterior en Coolify. Si hubo archivos nuevos, recupera
+   esa última copia en la carpeta anterior con `tar` o en el volumen anterior
+   con el comando de adjuntos de [Copias y restauración](#copias-y-restauración).
+   No restaures PostgreSQL. Recrea la app y vuelve a comprobar `/api/health` y
+   un adjunto conocido.
+
 ## Primer registro
 
 - [ ] Si definiste `CODIGO_INSTALACION`, la pantalla lo pide. Sin él, cualquiera

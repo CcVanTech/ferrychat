@@ -29,6 +29,23 @@ describe("composes sin comentarios", () => {
   });
 });
 
+describe("directorio de archivos de FerryChat", () => {
+  it("permite cambiar solo /data de app y conserva el volumen existente por defecto", () => {
+    const montaje = "${FERRYCHAT_DATA_DIR:-ferrychat_data}:/data";
+    expect(app).toContain(`\n      - ${montaje}\n`);
+    expect(compose.match(/\bFERRYCHAT_DATA_DIR\b/g)).toEqual(["FERRYCHAT_DATA_DIR"]);
+    expect(compose).toMatch(/\nvolumes:\n(?:[^\n]+\n)*  ferrychat_data:\n/);
+    expect(compose).toContain("\n      - ferrychat_pg:/var/lib/postgresql/data\n");
+  });
+
+  it("documenta una ruta absoluta comentada en la sección de despliegue", () => {
+    const env = readFileSync(resolve(__dirname, "../../.env.example"), "utf8").replace(/\r\n?/g, "\n");
+    const despliegue = env.split("# DESPLIEGUE (compose)\n")[1]?.split("\n\n")[0];
+    expect(despliegue).toMatch(/^# FERRYCHAT_DATA_DIR=\//m);
+    expect(env).not.toMatch(/^FERRYCHAT_DATA_DIR=/m);
+  });
+});
+
 describe("módulos opcionales: solo por variables de entorno", () => {
   const BANDERAS = /\b(CHANNELS|AGENDA|ATRIBUCION|PEDIDOS|API_V1|AGENTE_IA)\b\s*[=:]\s*(?!\$\{\1:-\})["']?[\w]/;
   const leer = (f: string) => readFileSync(resolve(__dirname, "../..", f), "utf8").replace(/\r\n?/g, "\n");
