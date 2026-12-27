@@ -31,6 +31,9 @@ en la línea original.
   https.
 - `init-env` genera el código de instalación y `doctor` avisa si falta.
 - El compose espera 30 s antes de cortar la app al pararla.
+- Dos registros a la vez en una instancia vacía ya no dejan una cuenta sin
+  negocio.
+- Resultados responde antes con muchos pedidos.
 - Migración `0056` (57 en total, `0000`–`0056`): aditiva, sin pasos manuales.
 
 ## 3.0.0 — pendiente de publicación
