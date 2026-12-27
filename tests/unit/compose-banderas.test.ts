@@ -21,3 +21,20 @@ describe("docker-compose.yml: banderas de módulo en el servicio app", () => {
     expect(parseNivelAgenteIa("")).toBe("ausente");
   });
 });
+
+describe("módulos opcionales: solo por variables de entorno", () => {
+  const BANDERAS = /\b(CHANNELS|AGENDA|ATRIBUCION|PEDIDOS|API_V1|AGENTE_IA)\b\s*[=:]\s*(?!\$\{\1:-\})["']?[\w]/;
+  const leer = (f: string) => readFileSync(resolve(__dirname, "../..", f), "utf8").replace(/\r\n?/g, "\n");
+
+  it.each(["docker-compose.yml", "docker-compose.dev.yml", "Dockerfile", ".github/workflows/docker-build-publish.yml"])(
+    "%s no enciende ninguno",
+    (archivo) => expect(leer(archivo)).not.toMatch(BANDERAS),
+  );
+
+  it(".env.example los trae todos comentados", () => {
+    for (const bandera of ["CHANNELS", "AGENDA", "ATRIBUCION", "PEDIDOS", "API_V1", "AGENTE_IA"]) {
+      expect(leer(".env.example")).toMatch(new RegExp(`^# ${bandera}=`, "m"));
+      expect(leer(".env.example")).not.toMatch(new RegExp(`^${bandera}=.`, "m"));
+    }
+  });
+});
