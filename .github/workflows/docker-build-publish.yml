@@ -2,12 +2,13 @@ name: Docker Build & Publish
 
 # La imagen Docker de la instancia.
 #
-# - Push de un tag `vX.Y.Z`: PUBLICa la release en GitHub Container Registry
+# - Push de un tag `vX.Y.Z`: publica la release en GitHub Container Registry
 #   ghcr.io/ccvantech/ferrychat:X.Y.Z, X.Y y `latest` (si no es prerelease),
 #   en linux/amd64 y linux/arm64 bajo la misma etiqueta. Es la release de
 #   verdad: no pasa por el entorno de preview ni la toca ningún disparo manual.
-#   Tres jobs: `version` exige que el tag sea `v` + `version` de package.json;
-#   `release` construye cada arquitectura en su runner nativo (sin QEMU) y la
+#   Cuatro jobs: `version` exige que el tag sea `v` + `version` de package.json;
+#   `aprobacion` espera en el entorno protegido `production` (revisor: el dueño;
+#   solo tags `v*`), una sola vez y antes de escribir nada en GHCR; `release` construye cada arquitectura en su runner nativo (sin QEMU) y la
 #   sube solo por digest, sin etiqueta; `manifiesto` crea las etiquetas cuando
 #   las dos terminaron bien y comprueba que la imagen trae ambas plataformas.
 # - workflow_dispatch: se elige la rama o tag con el selector nativo de GitHub
@@ -92,10 +93,25 @@ jobs:
             exit 1
           fi
 
+  # La única puerta de la release. No va en `release` (la matriz pediría una
+  # aprobación por arquitectura) ni en `manifiesto` (para entonces GHCR ya tendría
+  # los digests). El job no hace nada: lo que cuenta es entrar al entorno.
+  aprobacion:
+    name: docker · aprobar release
+    if: ${{ github.event_name == 'push' }}
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production
+    permissions: {}
+    steps:
+      - run: echo "Release $GITHUB_REF_NAME aprobada"
+
   release:
     name: docker · construir ${{ matrix.arch }}
     if: ${{ github.event_name == 'push' }}
-    needs: version
+    needs: aprobacion
     strategy:
       fail-fast: true
       matrix:

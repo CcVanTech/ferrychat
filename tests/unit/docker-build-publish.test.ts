@@ -183,9 +183,23 @@ describe("docker-build-publish: estructura y permisos", () => {
     }
   });
 
+  it("la release pide una sola aprobación de `production`, antes de escribir en GHCR", () => {
+    const aprobacion = job("aprobacion");
+    expect(aprobacion).toContain("if: ${{ github.event_name == 'push' }}");
+    expect(aprobacion).toContain("needs: version");
+    expect(aprobacion).toContain("environment:\n      name: production");
+    expect(aprobacion).toContain("permissions: {}");
+    // Sin matriz: una matriz pediría una aprobación por arquitectura.
+    expect(aprobacion).not.toContain("matrix");
+    expect(WF.match(/name: production$/gm)).toHaveLength(1);
+    expect(job("release")).toContain("needs: aprobacion");
+    expect(job("manifiesto")).toContain("needs: release");
+    for (const nombre of ["release", "manifiesto"]) expect(job(nombre), nombre).not.toContain("always()");
+    for (const nombre of ["version", "aprobacion"]) expect(job(nombre), nombre).not.toContain("packages: write");
+  });
+
   it("construye amd64 y arm64 en runners nativos, por digest, sin QEMU ni etiquetas", () => {
     const release = job("release");
-    expect(release).toContain("needs: version");
     expect(release).toMatch(/arch: amd64\n\s+runner: ubuntu-latest\n/);
     expect(release).toMatch(/arch: arm64\n\s+runner: ubuntu-24\.04-arm\n/);
     expect(release).toContain("platforms: linux/${{ matrix.arch }}");

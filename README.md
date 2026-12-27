@@ -497,7 +497,11 @@ El workflow `Docker Build & Publish` tiene dos caminos separados:
   `linux/amd64` y `linux/arm64` bajo la misma etiqueta, cada una construida en
   su runner nativo. Las etiquetas solo se crean cuando las dos terminaron bien,
   y el tag debe coincidir con `version` de `package.json`. No pasa por el
-  entorno de preview ni pide aprobación.
+  entorno de preview. Antes de construir espera **una** aprobación en el entorno
+  `production` (Settings → Environments → `production`, con **Required
+  reviewers** y **Deployment branches and tags** limitado a tags `v*`): sin
+  aprobar no se escribe nada en GHCR. En un fork hay que crearlo así antes del
+  primer tag; si no existe, GitHub lo crea sin protección y publica directo.
 - **Preview manual:** `workflow_dispatch` con el selector nativo de rama/tag
   («Use workflow from»), siempre sobre el commit exacto `github.sha`, y una
   acción. Todo el job `preview` corre dentro del entorno protegido `preview`:
