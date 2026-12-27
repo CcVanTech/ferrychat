@@ -343,7 +343,7 @@ Referencia del compose (servicios, perfiles, variables, HTTPS y registros):
 ```bash
 git clone https://github.com/CcVanTech/ferrychat.git ferrychat && cd ferrychat
 pnpm install && pnpm init-env --domain crm.tudominio.com   # crea .env con los secretos ya generados
-pnpm doctor                                                 # revisa el .env antes de arrancar
+pnpm run doctor                                                 # revisa el .env antes de arrancar
 docker compose up -d
 ```
 
@@ -356,7 +356,7 @@ Nea, no actives el perfil `agente` (las variables `BRAIN_*` van vacías por defe
 secretos generados (nunca pisa uno existente); sin `--domain` deja
 `DOMAIN=localhost` para probar en la misma máquina. Necesita Node 22 y pnpm
 (`corepack enable`); sin ellos en el VPS, `cp .env.example .env` y rellena a
-mano (qué es cada una y cómo generarla: [`INSTALL-IA.md`](INSTALL-IA.md#variables-de-entorno-ambas-rutas)). `pnpm doctor` valida las
+mano (qué es cada una y cómo generarla: [`INSTALL-IA.md`](INSTALL-IA.md#variables-de-entorno-ambas-rutas)). `pnpm run doctor` valida las
 variables con el mismo esquema que el arranque, prueba la base de datos, el
 directorio de adjuntos y, si ya hay un número conectado, el token de WhatsApp:
 cada ✗ sale con el comando que la arregla, y nunca imprime un secreto.
@@ -466,7 +466,7 @@ mándalos a un bucket S3-compatible **tuyo** con `MEDIA_STORE=bucket` y las
 Lo nuevo va al bucket y lo que ya estaba en el volumen se sigue leyendo de
 ahí: no hay que migrar nada, y quitar la bandera tampoco deja nada ilegible.
 Si el bucket no acepta una escritura, ese archivo se guarda en el volumen
-(no se pierde) y `/api/health` (`mediaWritable: false`) y `pnpm doctor` lo
+(no se pierde) y `/api/health` (`mediaWritable: false`) y `pnpm run doctor` lo
 dicen. FerryChat firma las peticiones él mismo: no trae el SDK de AWS.
 
 Vercel y similares siguen fuera: con el bucket ya no dependen del disco, pero
@@ -900,7 +900,7 @@ base64 (44 caracteres): `openssl rand -base64 32`.
 `DATABASE_URL` apunta mal o alguna variable obligatoria no pasa la
 validación (p. ej. una `ENCRYPTION_KEY` mal generada): el healthcheck
 responde 503 en los tres casos. Revisa los logs (`docker compose logs app`); el de arranque nombra la
-variable que falló. Desde el repo, `pnpm doctor` revisa las tres cosas y dice
+variable que falló. Desde el repo, `pnpm run doctor` revisa las tres cosas y dice
 cómo arreglar cada una.
 
 **Subir el logo o el icono da error, o los adjuntos no se ven** — La app no

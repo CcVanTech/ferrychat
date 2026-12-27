@@ -34,7 +34,7 @@ dentro: README → «Instalación» → «Otras plataformas».
      Docker.
 2. **Genera tú mismo todos los secretos** (no se los pidas). En la Ruta B,
    `pnpm init-env --domain <dominio>` crea el `.env` con todos ya generados y
-   `pnpm doctor` lo verifica. En la Ruta A (sin repo clonado) genéralos con:
+   `pnpm run doctor` lo verifica. En la Ruta A (sin repo clonado) genéralos con:
 
    ```bash
    openssl rand -base64 32   # BETTER_AUTH_SECRET
@@ -157,13 +157,13 @@ En el compose, el agente (Nea) va tras el perfil `agente` y solo existe en
 
 ```bash
 git clone https://github.com/CcVanTech/ferrychat.git ferrychat && cd ferrychat
-pnpm install && pnpm init-env --domain <dominio>   # .env con los secretos generados (Node 22 + pnpm)
-pnpm doctor                                         # cada ✗ dice cómo arreglarla; sale con 1 si algo falla
+pnpm install && pnpm init-env --domain <dominio>   # .env con los secretos; enseña el código de instalación
+pnpm run doctor                                         # cada ✗ dice cómo arreglarla; sale con 1 si algo falla
 docker compose up -d
 ```
 
 - Sin Node en el VPS: `cp .env.example .env` y rellena el dominio
-  (`DOMAIN` y `APP_BASE_URL`) y los secretos del paso 2.
+  (`DOMAIN` y `APP_BASE_URL`), los secretos del paso 2 y `CODIGO_INSTALACION`.
 - `docker compose up -d` descarga la imagen publicada de la versión que fija
   `docker-compose.yml`. En un fork con cambios propios, usa
   `docker compose up -d --build`: la construye desde el código.
@@ -189,17 +189,15 @@ servidor (`docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`).
 >
 > 1. Entra y **regístrate** (te pedirá el código de instalación): el primer registro crea tu organización (después
 >    el registro público se cierra solo).
-> 2. Pulsa **"Cargar datos de demostración"** si quieres explorar con la
->    Ferretería El Martillo.
-> 3. Para conectar tu WhatsApp entra a **Configuración → WhatsApp**: ahí está
+> 2. Para conectar tu WhatsApp entra a **Configuración → WhatsApp**: ahí está
 >    el wizard; al guardar, FerryChat registra el webhook en Meta por sí solo (la
 >    URL exacta sigue a la vista por si tu agencia enruta desde su backend o
 >    hay que pegarla a mano). La conexión del número NO es parte de esta
 >    instalación.
-> 4. FerryChat no trae agente: la **Guía de inicio** te dice si hay uno conectado.
+> 3. FerryChat no trae agente: la **Guía de inicio** te dice si hay uno conectado.
 >    Sin él, contestas tú desde la Bandeja. Con Nea en línea, enciéndelo en la
 >    pantalla **Agente** cuando el Laboratorio te dé buen puntaje.
-> 5. Si vas a instalarlo para otros negocios: cómo venderlo, adaptarlo y
+> 4. Si vas a instalarlo para otros negocios: cómo venderlo, adaptarlo y
 >    entregarlo sin que truene se aprende en la
 >    [VIBE Community](https://kevinbelier.cloud/comunidad).
 

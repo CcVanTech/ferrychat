@@ -8,7 +8,7 @@
 pnpm install
 docker compose -f docker-compose.dev.yml up -d postgres   # Postgres local
 pnpm init-env                                              # crea .env con los secretos generados (DATABASE_URL apunta a `postgres`: cámbialo a localhost para pnpm dev)
-pnpm doctor                                                # valida el entorno y prueba la base
+pnpm run doctor                                                # valida el entorno y prueba la base
 pnpm db:migrate                                            # aplica drizzle/ en desarrollo
 pnpm dev                                                   # http://localhost:3000
 ```
@@ -25,7 +25,7 @@ pnpm dev                                                   # http://localhost:30
 | `pnpm seed --cliente agencia --reset` | Demo completa de Comarca Travel (agencia de viajes de Ecuador, +593, moneda USD) con el mismo reset: 6 contactos, 13 KB, 5 categorías, 16 artículos, 26 movimientos (15 altas, 2 ajustes y 9 de pedidos) y 4 pedidos |
 | `pnpm db:reset` | Deja la instancia vacía (contactos, conversaciones, leads, KB); conserva organización, dueño, marca, IA y pipeline |
 | `pnpm init-env [--domain x]` | Crea `.env` desde `.env.example` con los secretos generados y `DOMAIN=localhost` (o el dominio dado); nunca pisa uno existente. Lógica en `src/server/doctor/init-env.ts` |
-| `pnpm doctor` | Una línea ✓/✗ por comprobación con el arreglo exacto: variables (mismo esquema zod de `src/lib/env.ts`), `select 1` a `DATABASE_URL`, escritura en `MEDIA_DIR` (y en el bucket con `MEDIA_STORE=bucket`) y, si hay número conectado, el token contra Meta. Sale con 1 si algo obligatorio falla. Lógica en `src/server/doctor/checks.ts` |
+| `pnpm run doctor` | Una línea ✓/✗ por comprobación con el arreglo exacto: variables (mismo esquema zod de `src/lib/env.ts`), `select 1` a `DATABASE_URL`, escritura en `MEDIA_DIR` (y en el bucket con `MEDIA_STORE=bucket`) y, si hay número conectado, el token contra Meta. Sale con 1 si algo obligatorio falla. Lógica en `src/server/doctor/checks.ts` |
 
 - `pnpm test` limita a `maxWorkers` 4 en local (`VITEST_MAX_WORKERS` para cambiarlo); en CI no hay límite.
 

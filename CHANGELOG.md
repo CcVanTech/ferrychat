@@ -24,6 +24,13 @@ en la línea original.
   `BRAIN_HEALTH_URL=http://nea:8000/health`.
 - Zona horaria del negocio en Ajustes (y la del navegador al registrarse),
   contraseña olvidada desde el contenedor y claves de envío al reenviar.
+- Con una `ENCRYPTION_KEY` distinta, el arranque, `/api/health`
+  (`secretsReadable`) y Ajustes → WhatsApp lo dicen; se puede reconectar o
+  desconectar, y los mensajes entrantes se siguen guardando.
+- Cabeceras de seguridad en todas las respuestas y HSTS si `APP_BASE_URL` es
+  https.
+- `init-env` genera el código de instalación y `doctor` avisa si falta.
+- El compose espera 30 s antes de cortar la app al pararla.
 - Migración `0056` (57 en total, `0000`–`0056`): aditiva, sin pasos manuales.
 
 ## 3.0.0 — pendiente de publicación

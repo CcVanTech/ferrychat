@@ -40,7 +40,7 @@ Objetivo / Loop SDD) — son el núcleo evergreen.
 
 - Configura los servidores MCP que uses: ver [mcp-setup.md](mcp-setup.md).
 - `pnpm init-env` crea `.env` con los secretos ya generados (o `cp .env.example .env`
-  y rellena los `REEMPLAZA_...`); `pnpm doctor` lo revisa. `.env` está gitignored.
+  y rellena los `REEMPLAZA_...`); `pnpm run doctor` lo revisa. `.env` está gitignored.
 
 ## 5. Tu primera feature
 

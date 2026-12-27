@@ -102,7 +102,7 @@ Ver [.specify/memory/constitution.md](.specify/memory/constitution.md).
 
 ## Variables de entorno
 
-`pnpm init-env` crea el `.env` con los secretos ya generados y `pnpm doctor`
+`pnpm init-env` crea el `.env` con los secretos ya generados y `pnpm run doctor`
 lo valida con el mismo esquema del arranque (`safeParseEnv` en
 `src/lib/env.ts`), prueba la base, `MEDIA_DIR` y el token de WhatsApp.
 Ver `.env.example` (cada una con guía inline). Las claves: `APP_BASE_URL`,

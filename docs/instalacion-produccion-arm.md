@@ -26,6 +26,8 @@ primera con `linux/arm64`). Los pasos generales están en
 - [ ] Almacenamiento persistente montado en **`/data`** (adjuntos, logo e
       icono). No definas `MEDIA_DIR`.
 - [ ] Sin comando previo al despliegue: las migraciones corren al arrancar.
+- [ ] Plazo de parada del contenedor: 30 segundos o más, para no cortar un envío
+      a medias.
 
 ## Variables obligatorias (en ejecución, no en el build)
 
@@ -38,7 +40,10 @@ primera con `linux/arm64`). Los pasos generales están en
 | `META_WEBHOOK_VERIFY_TOKEN` | `openssl rand -hex 32` |
 
 Guarda `ENCRYPTION_KEY` también fuera del servidor: sin ella, los tokens
-cifrados de una copia de la base no se pueden leer.
+cifrados de una copia de la base no se pueden leer. Si la cambias o la pierdes,
+la app arranca y `/api/health` sigue en `ok`, pero trae
+`"secretsReadable":false`: se reciben mensajes, no se pueden enviar, y Ajustes →
+WhatsApp lo avisa. Vuelve a poner la clave original (o pega un token nuevo).
 
 ## Variables recomendadas y opcionales
 
@@ -75,7 +80,7 @@ construir Nea para arm64 o conectar otro cerebro.
 
 - [ ] Dominio configurado en la aplicación con HTTPS y certificado válido.
 - [ ] `https://<dominio>/api/health` responde `"ok":true`, `"version":"3.0.0"`,
-      `"commitVerified":true` y `"mediaWritable":true`.
+      `"commitVerified":true`, `"mediaWritable":true` y `"secretsReadable":true`.
 - [ ] `features` muestra `agenda`, `channels`, `atribucion` y `media` como los
       configuraste. `PEDIDOS` no aparece ahí: compruébalo viendo Inventario y
       Pedidos en el menú.
@@ -125,6 +130,8 @@ instalación real.
 - [ ] Ajustes → **Zona horaria** (p. ej. `America/Guayaquil`): se toma la del
       navegador al registrarte; confírmala.
 - [ ] Ajustes → Marca: moneda (por defecto, USD).
+- [ ] Inventario: el IVA es por artículo y por defecto no se calcula; en Ecuador
+      pon 15 % donde corresponda.
 
 ## Contraseña olvidada
 
@@ -156,12 +163,17 @@ docker exec -i <db-nueva> pg_restore -U postgres -d ferrychat --no-owner --exit-
 docker run --rm -i -v <volumen-data-nuevo>:/data alpine tar -C /data -xzf - < data-AAAA-MM-DD.tar.gz
 ```
 
-Si la base se creó con otro usuario o nombre, cámbialos en los comandos.
+Si la base se creó con otro usuario o nombre, cámbialos en los comandos. Con
+docker compose, los contenedores son `<proyecto>-postgres-1` y
+`<proyecto>-app-1`, y el volumen `<proyecto>_ferrychat_data`. En la instancia
+nueva no arranques la app antes de restaurar.
 
 - [ ] **Prueba de restauración** antes de usarlo con clientes: restaura en una
       base vacía y en otra instancia aislada, con la misma `ENCRYPTION_KEY`;
       entra, abre una conversación con adjunto y revisa un pedido. Esa instancia
       no debe tener el dominio ni el webhook de producción.
+      La copia conserva un token de WhatsApp válido: no respondas desde ella a
+      clientes reales.
 - [ ] Repite la prueba de vez en cuando y anota la fecha.
 
 ## Logs

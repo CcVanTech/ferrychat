@@ -8,7 +8,7 @@ Qué hace cada variable: [`.env.example`](../.env.example).
 
 ```bash
 pnpm init-env --domain tu.dominio   # o: cp .env.example .env y rellenar a mano
-pnpm doctor
+pnpm run doctor
 docker compose up -d                # imagen publicada
 docker compose up -d --build        # construida desde el código
 git pull && docker compose up -d    # actualizar
