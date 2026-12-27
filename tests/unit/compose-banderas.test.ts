@@ -22,6 +22,13 @@ describe("docker-compose.yml: banderas de módulo en el servicio app", () => {
   });
 });
 
+describe("composes sin comentarios", () => {
+  it.each(["docker-compose.yml", "docker-compose.dev.yml"])("%s no tiene líneas de comentario", (archivo) => {
+    const texto = readFileSync(resolve(__dirname, "../..", archivo), "utf8");
+    expect(texto).not.toMatch(/^\s*#/m);
+  });
+});
+
 describe("módulos opcionales: solo por variables de entorno", () => {
   const BANDERAS = /\b(CHANNELS|AGENDA|ATRIBUCION|PEDIDOS|API_V1|AGENTE_IA)\b\s*[=:]\s*(?!\$\{\1:-\})["']?[\w]/;
   const leer = (f: string) => readFileSync(resolve(__dirname, "../..", f), "utf8").replace(/\r\n?/g, "\n");

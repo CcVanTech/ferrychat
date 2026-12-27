@@ -63,6 +63,13 @@ las de administrador del MinIO (la secreta, 8 caracteres o más); no publica
 puertos. Para R2, S3 o Backblaze no hace falta el perfil. La imagen es
 `coollabsio/minio` porque las oficiales dejaron Docker Hub, y trae `mc`.
 
+## Parada
+
+`app` tiene `stop_grace_period: 30s`: al parar o reiniciar el contenedor
+(`docker compose stop`, `down`, `restart`), Docker espera hasta 30 s a que un
+envío en curso termine antes de matarlo. El defecto de Docker es 10 s, que lo
+cortaría a mitad.
+
 ## Volúmenes
 
 | Volumen | Contiene | Si se pierde |
