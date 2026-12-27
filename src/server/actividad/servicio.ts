@@ -356,7 +356,7 @@ async function consentimientos(f: Filtros): Promise<Fila[]> {
 const SECCION: Record<string, string> = {
   empresa: "Empresa", pagos: "Pagos", cobro: "la modalidad de cobro", impresion: "Impresión", marca: "Marca",
   apariencia: "Apariencia", ia: "IA", anuncios: "Anuncios", agenda: "Agenda", zoom: "Zoom", google: "Google",
-  webhook: "Webhook", agente: "Agente",
+  webhook: "Webhook", agente: "Agente", zona: "Zona horaria",
 };
 const CANAL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger", tiktok: "TikTok" };
 const DATOS: Record<string, string> = {

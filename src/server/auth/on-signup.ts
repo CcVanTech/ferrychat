@@ -6,6 +6,8 @@ import { registrarAuditoria } from "@/server/permisos/auditoria";
 import { ACCION_APLICAR_POLITICA } from "@/server/permisos/politica";
 import { organizacionUnica } from "./organizacion-instancia";
 import { rolDeCompatibilidad } from "@/lib/permisos/membresia";
+import { DEFAULT_WEEKLY_HOURS } from "@/server/agenda/settings";
+import { isValidTimeZone } from "@/lib/time/slots";
 
 /** Etapas sembradas del pipeline (US2). */
 const SEED_STAGES: { name: string; kind: "open" | "won" | "lost" }[] = [
@@ -24,7 +26,12 @@ const SEED_STAGES: { name: string; kind: "open" | "won" | "lost" }[] = [
  * el propietario y reciben su membresía explícita). Un advisory lock evita que
  * dos registros simultáneos en instancia vacía creen dos organizaciones.
  */
-export async function onUserCreated(userId: string, userName: string) {
+export async function onUserCreated(
+  userId: string,
+  userName: string,
+  /** Zona del navegador de quien instala; si no es IANA válida se ignora. */
+  zona?: string | null
+) {
   const db = getDb();
   await db.transaction(async (tx) => {
     // Lock transaccional de "primer arranque" (clave arbitraria fija):
@@ -68,6 +75,15 @@ export async function onUserCreated(userId: string, userName: string) {
       // respuesta del equipo; el de una instalación que actualiza, en «nunca».
       reactivateAfterHours: HORAS_REACTIVACION_NUEVAS,
     });
+    // La zona del negocio vive con los ajustes de agenda, exista o no la agenda.
+    if (zona && isValidTimeZone(zona)) {
+      await tx.insert(schema.calendarSettings).values({
+        id: newId("calendarSettings"),
+        organizationId: orgId,
+        weeklyHours: DEFAULT_WEEKLY_HOURS,
+        timezone: zona,
+      });
+    }
   });
 }
 

@@ -100,7 +100,7 @@ export const ACCIONES_AUDITORIA = [
 export const TIPOS_DE_DATOS = ["inventario", "movimientos", "respaldo_inventario", "contactos"] as const;
 export const SECCIONES_DE_AJUSTES = [
   "empresa", "pagos", "cobro", "impresion", "marca", "apariencia", "ia", "anuncios",
-  "agenda", "zoom", "google", "webhook", "agente",
+  "agenda", "zoom", "google", "webhook", "agente", "zona",
 ] as const;
 export const CANALES_AUDITORIA = ["whatsapp", "instagram", "messenger", "tiktok"] as const;
 

@@ -9,6 +9,7 @@ import { iniciarRedDeSeguridad } from "@/server/dispatch/red-de-seguridad";
 import { cortarDespachosSinModulo } from "@/server/agent/corte";
 import { cifrarSecretosEnClaro } from "@/server/zernio/secreto-guardado";
 import { barrido, iniciarBarrido } from "@/server/webhooks/worker";
+import { hayOrganizacion } from "@/server/auth/registration";
 
 /** Dice al arrancar qué variable falta o está mal; no tumba el proceso. */
 export function checkEnv(): void {
@@ -16,6 +17,29 @@ export function checkEnv(): void {
     getEnv();
   } catch (err) {
     log.error("boot", "configuración inválida", undefined, err);
+  }
+}
+
+/**
+ * Avisos de una instalación expuesta: quién puede quedar como propietario y si
+ * los avisos de Meta llegan sin verificar. Nunca tumba el arranque.
+ */
+export async function checkExposicion(): Promise<void> {
+  if (process.env.NODE_ENV !== "production") return;
+  if (!process.env.META_APP_SECRET) {
+    log.aviso(
+      "boot", "META_APP_SECRET no está definida: la firma de los avisos de WhatsApp NO se verifica. Defínela antes de conectar la línea real (salvo que la app de Meta sea de un proveedor)."
+    );
+  }
+  if (process.env.CODIGO_INSTALACION?.trim()) return;
+  try {
+    if (!(await hayOrganizacion())) {
+      log.aviso(
+        "boot", "Instancia sin propietario y sin CODIGO_INSTALACION: el primero que se registre queda como dueño. Regístrate ya o define la variable."
+      );
+    }
+  } catch (err) {
+    log.error("boot", "no se pudo comprobar si la instancia tiene propietario", undefined, err);
   }
 }
 

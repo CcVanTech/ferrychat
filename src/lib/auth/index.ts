@@ -11,7 +11,12 @@ import {
   onUserCreated,
   resolveActiveOrganizationId,
 } from "@/server/auth/on-signup";
-import { isPublicSignupAllowed } from "@/server/auth/registration";
+import {
+  CABECERA_CODIGO,
+  codigoCoincide,
+  codigoDeInstalacionExigido,
+  isPublicSignupAllowed,
+} from "@/server/auth/registration";
 
 /**
  * Contexto interno del proceso: permite que el alta de cuentas de equipo
@@ -37,6 +42,15 @@ export function runInternalSignup<T>(fn: () => Promise<T>): Promise<T> {
 
 function isInternalSignup(): boolean {
   return internalSignupContext().getStore() === true;
+}
+
+/** La pantalla la manda codificada como URL; a mano también vale en claro. */
+function descifrarCabecera(valor: string | null | undefined): string {
+  try {
+    return decodeURIComponent(valor ?? "");
+  } catch {
+    return valor ?? "";
+  }
 }
 
 const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
@@ -88,6 +102,13 @@ function createAuth() {
         }
         // Registro público cerrado tras la primera organización (FR-060).
         if (ctx.path === "/sign-up/email") {
+          const codigo = isInternalSignup() ? null : await codigoDeInstalacionExigido();
+          if (codigo && !codigoCoincide(descifrarCabecera(ctx.headers?.get(CABECERA_CODIGO)), codigo)) {
+            throw new APIError("FORBIDDEN", {
+              code: "CODIGO_INSTALACION",
+              message: "El código de instalación no es correcto",
+            });
+          }
           if (!isInternalSignup() && !(await isPublicSignupAllowed())) {
             throw new APIError("FORBIDDEN", {
               message:
@@ -100,8 +121,8 @@ function createAuth() {
     databaseHooks: {
       user: {
         create: {
-          after: async (user) => {
-            await onUserCreated(user.id, user.name);
+          after: async (user, ctx) => {
+            await onUserCreated(user.id, user.name, ctx?.headers?.get("x-zona-horaria"));
           },
         },
       },

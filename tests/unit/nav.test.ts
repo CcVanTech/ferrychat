@@ -208,7 +208,7 @@ describe("ajustes por grupos", () => {
     expect(sections.map((s) => s.title)).toEqual(["Canales", "Mi negocio", "Mensajes", "Mi cuenta"]);
     expect(links(sections)).toEqual({
       Canales: ["WhatsApp"],
-      "Mi negocio": ["Marca", "Equipo"],
+      "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
       "Mi cuenta": ["Apariencia"],
     });
@@ -235,6 +235,7 @@ describe("ajustes por grupos", () => {
         title: "Mi negocio",
         links: [
           { href: "/settings/branding", label: "Marca" },
+          { href: "/settings/timezone", label: "Zona horaria" },
           { href: "/settings/team", label: "Equipo" },
           { href: "/settings/activity", label: "Actividad" },
         ],
@@ -256,7 +257,7 @@ describe("ajustes por grupos", () => {
     // 023: con un canal social, "Estado" abre la sección.
     expect(links(settingsSections({ messenger: true }))).toEqual({
       Canales: ["Estado", "WhatsApp", "Messenger"],
-      "Mi negocio": ["Marca", "Equipo"],
+      "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
       "Mi cuenta": ["Apariencia"],
     });
@@ -272,14 +273,14 @@ describe("ajustes por grupos", () => {
     expect(links(settingsSections({ agenda: true }))).toEqual({
       Canales: ["WhatsApp"],
       Agenda: ["Agenda"],
-      "Mi negocio": ["Marca", "Equipo"],
+      "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
       "Mi cuenta": ["Apariencia"],
     });
     expect(links(settingsSections({ agenda: true, agente: true }))).toEqual({
       Canales: ["WhatsApp"],
       Agente: ["IA", "Agenda"],
-      "Mi negocio": ["Marca", "Equipo"],
+      "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
       "Mi cuenta": ["Apariencia"],
     });
@@ -292,7 +293,7 @@ describe("ajustes por grupos", () => {
       "Canales", "Agente", "Mi negocio", "Mensajes", "Pedidos", "Integraciones", "Mi cuenta",
     ]);
     expect(links(todo)).toMatchObject({
-      "Mi negocio": ["Empresa", "Marca", "Equipo", "Actividad"],
+      "Mi negocio": ["Empresa", "Marca", "Zona horaria", "Equipo", "Actividad"],
       Pedidos: ["Pagos", "Impresión"],
       Integraciones: ["API y MCP"],
     });
@@ -323,6 +324,7 @@ describe("ajustes por grupos", () => {
         "/settings/ai",
         "/settings/calendar",
         "/settings/branding",
+        "/settings/timezone",
         "/settings/appearance",
         "/settings/templates",
         "/settings/quick-replies",

@@ -10,6 +10,7 @@ export async function register(): Promise<void> {
     protegerConsola();
     const {
       checkEnv,
+      checkExposicion,
       checkMediaDir,
       cleanupOrphanRuns,
       encryptLegacySecrets,
@@ -17,6 +18,7 @@ export async function register(): Promise<void> {
       resumeWebhooks,
     } = await import("./instrumentation-node");
     checkEnv();
+    await checkExposicion();
     await checkMediaDir();
     await cleanupOrphanRuns();
     await encryptLegacySecrets();
