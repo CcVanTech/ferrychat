@@ -11,6 +11,11 @@ en la línea original.
 
 ## Sin publicar
 
+- Los errores de Next y Node que salían como `error=Error` pelado llevan ahora
+  `motivo=` de una lista cerrada (o su código y digest), y lo que es cosa del
+  cliente baja a aviso o info.
+- Publicar una release espera una aprobación en el entorno `production` de
+  GitHub. En un fork, créalo con revisor antes del primer tag.
 - Código de instalación opcional para el primer registro (`CODIGO_INSTALACION`,
   recomendada).
 - Un envío repetido ya no se duplica; «No sabemos si llegó» se distingue de «no

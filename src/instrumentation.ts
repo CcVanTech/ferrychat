@@ -31,6 +31,6 @@ export async function register(): Promise<void> {
 
 /** Error no capturado en una petición: dice dónde pasó (Next lo imprime sin la ruta). */
 export async function onRequestError(err: unknown, request: { path: string; method: string }): Promise<void> {
-  const { log } = await import("./lib/log-seguro");
-  log.error("next", "error no capturado en una petición", { metodo: request.method, ruta: request.path }, err);
+  const { log, nivelDeError } = await import("./lib/log-seguro");
+  log[nivelDeError(err)]("next", "error no capturado en una petición", { metodo: request.method, ruta: request.path }, err);
 }

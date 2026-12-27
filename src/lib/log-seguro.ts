@@ -58,6 +58,38 @@ const PISTAS: Record<string, string> = {
   "42P01": "falta una tabla: ¿se aplicaron las migraciones?",
 };
 
+/**
+ * Errores de Next y Node con mensaje FIJO que salen sin código ni archivo. Lista
+ * cerrada: se compara el mensaje y se escribe el motivo, nunca el texto (el de
+ * Next puede traer el id que mandó quien hizo la petición).
+ */
+const CONOCIDOS: { motivo: string; nivel: Nivel; es: (e: Error & { code?: unknown }) => boolean }[] = [
+  {
+    // Esta versión no tiene esa acción: un escáner o una pestaña de otra versión. Se responde 404.
+    motivo: "accion_de_servidor_inexistente",
+    nivel: "aviso",
+    es: (e) => /^Failed to find Server Action( "[^"]*")?\. This request might be from an older or newer deployment\./.test(e.message),
+  },
+  // El que se fue antes de terminar de enviar (Node). Un ECONNRESET saliente dice «read ECONNRESET» y no entra.
+  { motivo: "cliente_corto_la_peticion", nivel: "info", es: (e) => e.message === "aborted" && e.code === "ECONNRESET" },
+  // El que se fue antes de recibir la página (Next).
+  { motivo: "cliente_corto_la_respuesta", nivel: "info", es: (e) => e.name === "ResponseAborted" },
+  {
+    motivo: "cabecera_de_router_invalida",
+    nivel: "aviso",
+    es: (e) => e.message === "The router state header was sent but could not be parsed.",
+  },
+];
+
+function conocido(err: unknown) {
+  return err instanceof Error ? CONOCIDOS.find((c) => c.es(err)) : undefined;
+}
+
+/** `error`, salvo que el catálogo diga que ese fallo es del cliente. */
+export function nivelDeError(err: unknown): Nivel {
+  return conocido(err)?.nivel ?? "error";
+}
+
 /** Los campos seguros de un error, ya como `clave=valor`. */
 export function describirError(err: unknown): string {
   const { nombre, codigo, restriccion } = categoriaDeError(err);
@@ -65,6 +97,8 @@ export function describirError(err: unknown): string {
     status?: unknown;
     code?: unknown;
     type?: unknown;
+    digest?: unknown;
+    __NEXT_ERROR_CODE?: unknown;
   };
   const partes = [`error=${nombre}`];
   if (codigo) partes.push(`codigo=${codigo}`);
@@ -73,6 +107,12 @@ export function describirError(err: unknown): string {
   if (typeof e.code === "number") partes.push(`codigoProveedor=${e.code}`);
   const tipo = texto(e.type);
   if (tipo) partes.push(`tipo=${tipo}`);
+  const motivo = conocido(err)?.motivo;
+  if (motivo) partes.push(`motivo=${motivo}`);
+  // Sin motivo, lo que Next pone para distinguir un error de otro: su código y su digest (un hash).
+  const codigoNext = e.__NEXT_ERROR_CODE;
+  if (typeof codigoNext === "string" && /^E\d{1,5}$/.test(codigoNext)) partes.push(`next=${codigoNext}`);
+  if (!motivo && typeof e.digest === "string" && /^\d{1,10}$/.test(e.digest)) partes.push(`digest=${e.digest}`);
   const en = origenDeError(err);
   if (en) partes.push(`en=${en}`);
   if (codigo && Object.hasOwn(PISTAS, codigo)) partes.push(`pista="${PISTAS[codigo]}"`);
@@ -288,7 +328,9 @@ export function protegerConsola(consola: Console = console): void {
     consola[metodo] = (...args: unknown[]) => {
       original(
         ...args.map((a) => {
-          if (a instanceof Error) return `[servidor] error no capturado nivel=error ${describirError(a)} ref=${referenciaNueva()}`;
+          if (a instanceof Error) {
+            return `[servidor] error no capturado nivel=${nivelDeError(a)} ${describirError(a)} ref=${referenciaNueva()}`;
+          }
           return typeof a === "object" && a !== null ? "[objeto omitido]" : a;
         })
       );

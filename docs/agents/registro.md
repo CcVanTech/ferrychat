@@ -28,6 +28,17 @@ docker compose logs app | grep 'conversacion=conv_demo1'    # un id interno
 
 En producción `en=` señala un archivo compilado (`3177.js:2`): orienta, pero manda el área, el código y la ruta. Un error no capturado sale en dos líneas: `[next]` (con método y ruta) y `[servidor]`.
 
+Algunos errores de Next y Node llegan sin código ni archivo. Si su mensaje es uno de los fijos del catálogo (`CONOCIDOS` en `log-seguro.ts`) salen con `motivo=`, y los que son cosa del cliente bajan de nivel:
+
+| `motivo=` | Nivel | Qué pasó |
+|---|---|---|
+| `accion_de_servidor_inexistente` | aviso | Un POST pidió una Server Action que esta versión no tiene (404): un escáner o una pestaña de otra versión |
+| `cliente_corto_la_peticion` | info | Se fue antes de terminar de enviar |
+| `cliente_corto_la_respuesta` | info | Se fue antes de recibir la página |
+| `cabecera_de_router_invalida` | aviso | Cabecera interna del router de Next ilegible |
+
+Los demás llevan `next=` (código de error de Next) o `digest=` si los traen.
+
 `ref` es la referencia de un error; en los 500 de la API es la misma que la cabecera `X-Request-Id` de la respuesta.
 
 ## Identificadores externos
