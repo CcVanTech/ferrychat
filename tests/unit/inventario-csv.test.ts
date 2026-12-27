@@ -122,5 +122,7 @@ describe("exportar", () => {
   });
   it("nombre de archivo con fecha", () => {
     expect(nombreArchivoConFecha("inventario", new Date("2026-12-05T10:00:00Z"))).toBe("inventario-2026-12-05.csv");
+    // 21:00 del día 4 en Guayaquil es el 5 en UTC.
+    expect(nombreArchivoConFecha("inventario", new Date("2026-12-05T02:00:00Z"), "America/Guayaquil")).toBe("inventario-2026-12-04.csv");
   });
 });

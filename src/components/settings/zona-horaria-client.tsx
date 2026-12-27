@@ -7,6 +7,19 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 
+/** Los nombres IANA no dicen el país: las zonas habituales, con nombre en español. */
+const HABITUALES = [
+  ["America/Guayaquil", "Ecuador (Quito, Guayaquil)"],
+  ["Pacific/Galapagos", "Ecuador (Galápagos)"],
+  ["America/Bogota", "Colombia"],
+  ["America/Lima", "Perú"],
+  ["America/Mexico_City", "México (centro)"],
+  ["America/Santiago", "Chile"],
+  ["America/Argentina/Buenos_Aires", "Argentina"],
+  ["America/New_York", "Estados Unidos (este)"],
+  ["Europe/Madrid", "España (península)"],
+] as const;
+
 export function ZonaHorariaClient({ inicial }: { inicial: string }) {
   const router = useRouter();
   const [zona, setZona] = useState(inicial);
@@ -44,12 +57,23 @@ export function ZonaHorariaClient({ inicial }: { inicial: string }) {
         <div className="space-y-1.5">
           <Label htmlFor="zona-horaria">Zona del negocio</Label>
           <Select id="zona-horaria" value={zona} onChange={(e) => setZona(e.target.value)} className="w-full">
-            {!zonas.includes(zona) && <option value={zona}>{zona}</option>}
-            {zonas.map((z) => (
-              <option key={z} value={z}>
-                {z.replace(/_/g, " ")}
-              </option>
-            ))}
+            <optgroup label="Habituales">
+              {HABITUALES.map(([z, nombre]) => (
+                <option key={z} value={z}>
+                  {nombre}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Todas">
+              {!zonas.includes(zona) && !HABITUALES.some(([z]) => z === zona) && <option value={zona}>{zona}</option>}
+              {zonas
+                .filter((z) => !HABITUALES.some(([h]) => h === z))
+                .map((z) => (
+                  <option key={z} value={z}>
+                    {z.replace(/_/g, " ")}
+                  </option>
+                ))}
+            </optgroup>
           </Select>
         </div>
         {aviso && (

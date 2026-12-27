@@ -42,6 +42,12 @@ Correcciones de auditoría antes de la primera instalación real (solo WhatsApp)
 14. **Compose:** Nea tras el perfil `agente`, `BRAIN_*` vacías; referencia en
     `docs/despliegue-compose.md`.
 
+15. **Portada y metadatos.** Sin el módulo de agente (`AGENTE_IA=off`, o ausente
+    sin agente activo) no se promete un agente; con `PEDIDOS`, se anuncian
+    pedidos e inventario. Se decide en servidor.
+16. **Bandeja.** El hueco del hilo ocupa su sitio mientras carga.
+17. **Zonas habituales** con nombre en español; los CSV llevan el día del negocio.
+
 ## No incluido
 
 Instagram, Messenger y TikTok usan la misma clave pero no se ensayaron.

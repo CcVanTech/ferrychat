@@ -1,3 +1,4 @@
+import { fechaCivilEnZona } from "@/lib/fechas";
 import { z } from "zod";
 import { parseCsv } from "@/lib/contact-import";
 import { parseMoneyToCents } from "@/lib/money";
@@ -77,8 +78,9 @@ export function movimientosACsv(rows: MovimientoCsv[]): string {
   ])));
 }
 
-export const nombreArchivoConFecha = (base: string, ahora = new Date()): string =>
-  `${base}-${ahora.toISOString().slice(0, 10)}.csv`;
+/** El día del nombre es el del negocio: en Ecuador, desde las 19:00 el de UTC ya es mañana. */
+export const nombreArchivoConFecha = (base: string, ahora = new Date(), zona?: string): string =>
+  `${base}-${(zona && fechaCivilEnZona(ahora, zona)) || ahora.toISOString().slice(0, 10)}.csv`;
 
 /* ───────────── Importar: lectura ───────────── */
 

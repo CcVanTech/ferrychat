@@ -332,7 +332,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const enlace = document.createElement("a");
     enlace.href = url;
-    enlace.download = nombreArchivoConFecha("inventario-seleccion");
+    enlace.download = nombreArchivoConFecha("inventario-seleccion", new Date(), zona);
     document.body.append(enlace);
     enlace.click();
     enlace.remove();
