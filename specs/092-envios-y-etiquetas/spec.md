@@ -52,3 +52,8 @@ Leyenda de cobro y reglas de «cobrar antes/al entregar» (pregunta 8), contador
 ## Pruebas
 
 `tests/unit/envios.test.ts` y `tests/unit/etiquetas.test.ts` (agrupación, rejilla, hojas, datos obligatorios, sin cobro ni importes, defaults); `pnpm test:pedidos:postgres --suite=envios` (estado independiente, todo o nada, aislamiento); `pnpm e2e envios` con el guion [`tests/e2e/us-envios.md`](../../tests/e2e/us-envios.md).
+
+## Enmienda — envío en camino
+
+Con el envío «En camino», cancelar y volver a borrador responden 409
+`envio_en_camino` y no reponen existencia. Primero se marca «Por enviar».

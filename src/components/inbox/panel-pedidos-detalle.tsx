@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/lib/money";
 import { MENSAJE_MOTIVO_AUTORIZACION, motivoAutorizacionValido, normalizarMotivoAutorizacion } from "@/lib/motivo-autorizacion";
 import { totalDeLinea, totalesDePedido } from "@/lib/pedidos";
+import { MENSAJE_ENVIO_EN_CAMINO } from "@/lib/envios";
 import { fechaCortaRelativa } from "@/lib/pedidos-fechas";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -645,12 +646,14 @@ export function PanelPedidosDetalle({
     const promoToken = preview?.status === "valida" ? preview.previewToken : undefined;
     const fiscalToken = fiscalPreview?.estado === "revisable" ? fiscalPreview.token : undefined;
     const motivoAutorizacion = motivo?.trim() || undefined;
+    // Lo que se estaba viendo al confirmar; con token de promo o fiscal manda el token.
+    const totalVisto = !promoToken && !fiscalToken && totales && !totales.faltaPrecio ? totales.totalMinor : undefined;
     const r = accion === "confirmar"
       ? await fetch(`/api/orders/${encodeURIComponent(id)}/confirm`, {
           method: "POST",
-          ...(promoToken || fiscalToken || motivoAutorizacion ? {
+          ...(promoToken || fiscalToken || motivoAutorizacion || totalVisto !== undefined ? {
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ promoToken, fiscalToken, ...(motivoAutorizacion ? { motivoAutorizacion } : {}) }),
+            body: JSON.stringify({ promoToken, fiscalToken, totalVisto, ...(motivoAutorizacion ? { motivoAutorizacion } : {}) }),
           } : {}),
         }).catch(() => null)
       : await fetch(`/api/orders/${encodeURIComponent(id)}/status`, {
@@ -666,6 +669,17 @@ export function PanelPedidosDetalle({
         // El descuento cambió o ya no es válido: se queda en borrador y se muestra la vista nueva.
         setError(message ?? "La vista previa cambió; revísala antes de confirmar.");
         await cargar();
+        return;
+      }
+      if (code === "importe_requiere_revision") {
+        // Reenviar las líneas guardadas relee precio e IVA: se muestra el importe nuevo sin confirmar.
+        const lines = detalleAplicado.current?.lines.map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity }));
+        const nuevo = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
+          method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ lines }),
+        }).catch(() => null);
+        setError(message ?? "El importe cambió; revísalo y confirma de nuevo.");
+        if (nuevo?.ok) await aplicarRespuesta(nuevo);
+        else await cargar();
         return;
       }
       if (code === "motivo_autorizacion_requerido") {
@@ -705,7 +719,8 @@ export function PanelPedidosDetalle({
     setOcupado(false); setPendiente(null);
     if (!r?.ok) {
       const { code } = await leerError(r);
-      setError(code === "abonos_activos" ? MENSAJE_ABONOS_ACTIVOS : "No se pudo cambiar el pedido. Revisa su estado y vuelve a intentar.");
+      setError(code === "envio_en_camino" ? MENSAJE_ENVIO_EN_CAMINO
+        : code === "abonos_activos" ? MENSAJE_ABONOS_ACTIVOS : "No se pudo cambiar el pedido. Revisa su estado y vuelve a intentar.");
       return null;
     }
     // PROVISIONAL PROV-01: usa el monto bajo bloqueo, no la copia del diálogo.
@@ -730,7 +745,7 @@ export function PanelPedidosDetalle({
       if (code === "invalid_state") {
         setError(""); onAviso(DIALOGO_VOLVER_BORRADOR.conflicto);
         await cargar(); onCambio();
-      } else setError(code === "abonos_activos" ? MENSAJE_ABONOS_ACTIVOS : DIALOGO_VOLVER_BORRADOR.error);
+      } else setError(code === "envio_en_camino" ? MENSAJE_ENVIO_EN_CAMINO : code === "abonos_activos" ? MENSAJE_ABONOS_ACTIVOS : DIALOGO_VOLVER_BORRADOR.error);
       return;
     }
     cacheCatalogoPedidos.invalidar(); // el stock cambió

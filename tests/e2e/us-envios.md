@@ -55,3 +55,7 @@ completa ni admite `--sin-ui`).
 
 ## E7 — Regresión de la lista de Pedidos
 - Búsqueda por cliente, varios pedidos por cliente, filtro por estado, «Con saldo», vista del listado conmutable, cajón con Pedido/Entrega/Cobro, «Registrar abono» y «Nuevo pedido» siguen funcionando.
+
+## E8 — En camino no se cancela
+- Marcar un envío «En camino» y abrir el pedido: «Cancelar» y «Volver a borrador» se rechazan con el mensaje que manda a Envíos; la existencia no cambia.
+- Marcarlo «Por enviar» y cancelar: se repone la existencia.

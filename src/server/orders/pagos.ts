@@ -179,9 +179,9 @@ export async function registrarAbono(input: Accion & z.output<typeof registrarAb
   }, { isolationLevel: "read committed" });
 }
 
-export async function anularAbono(input: Accion & { paymentId: string; reason: string; role: string }) {
+export async function anularAbono(input: Accion & { paymentId: string; reason: string; role: string; autorizado?: boolean }) {
   // PROVISIONAL PROV-02
-  if (!puedeAnularAbono(input.role)) return { ok: false, reason: "forbidden" } as const;
+  if (!(input.autorizado ?? puedeAnularAbono(input.role))) return { ok: false, reason: "forbidden" } as const;
   const { organizationId, orderId, paymentId, reason, actorUserId } = input;
   return getDb().transaction(async (tx) => {
     if (!(await bloquearPedido(tx, input)).length) return { ok: false, reason: "not_found" } as const;

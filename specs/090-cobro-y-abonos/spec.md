@@ -32,3 +32,8 @@ No incluye devoluciones, recordatorios, descuentos, permisos configurables ni pa
 ## Invariante de datos
 
 «La suma de abonos activos no supera el total del pedido» no la fuerza la base: la sostiene el bloqueo del pedido (`FOR NO KEY UPDATE`) en `registrarAbono`/`anularAbono`. Solo `src/server/orders/pagos.ts` escribe `order_payment`; `tests/unit/abonos-guard.test.ts` escanea `src/` y falla si otro archivo lo hace.
+
+## Enmienda — permiso efectivo al anular
+
+Con la política aplicada manda `abonos.anular` (ruta, detalle y botón). Las
+devoluciones exigen además rol dueño o administrador.

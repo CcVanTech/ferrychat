@@ -267,3 +267,6 @@ export function enlacesDeContacto(telefono: string | null | undefined): { tel: s
   if (digitos.length < 7) return null;
   return { tel: `tel:+${digitos}`, whatsapp: `https://wa.me/${digitos}` };
 }
+
+export const MENSAJE_ENVIO_EN_CAMINO =
+  "El envío está En camino. Márcalo como «Por enviar» en Envíos (cuando la mercancía haya vuelto) y después cancela o vuelve a borrador.";

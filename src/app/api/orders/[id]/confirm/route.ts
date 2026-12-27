@@ -2,7 +2,7 @@ import { z } from "zod";
 import { withAuth, apiError } from "@/lib/api";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { detalleDePedido } from "@/server/orders/detalle";
-import { puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
+import { puedeAnularAbonos, puedeAutorizarBajoCosto, veCostos } from "@/server/permisos/datos";
 import { confirmOrder } from "@/server/orders/service";
 import { MOTIVO_AUTORIZACION_MAX, MOTIVO_AUTORIZACION_MIN, MENSAJE_MOTIVO_AUTORIZACION } from "@/lib/motivo-autorizacion";
 
@@ -13,6 +13,8 @@ const confirmarSchema = z.strictObject({
   /** Token de la vista previa revisada; obligatorio si el borrador lleva código. */
   promoToken: z.string().min(1).max(200).optional(),
   fiscalToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+  /** Total que veía el vendedor al confirmar. */
+  totalVisto: z.number().int().nonnegative().optional(),
   /** 117 — motivo corto obligatorio si la venta con descuento queda bajo costo. */
   motivoAutorizacion: z.string().trim().min(MOTIVO_AUTORIZACION_MIN, MENSAJE_MOTIVO_AUTORIZACION).max(MOTIVO_AUTORIZACION_MAX).optional(),
 });
@@ -41,11 +43,15 @@ export const POST = withAuth(async (session, request: Request, context: Context)
     organizationId: session.organizationId, orderId: id, actorUserId: session.userId,
     puedeAutorizarBajoCosto: puedeAutorizarBajoCosto(session, session.role),
     motivoAutorizacion: datos.motivoAutorizacion,
-    promoToken: datos.promoToken, fiscalToken: datos.fiscalToken,
+    promoToken: datos.promoToken, fiscalToken: datos.fiscalToken, totalVisto: datos.totalVisto,
   });
   if (!result.ok) {
     if (result.reason === "fiscal_incoherente" || result.reason === "fiscal_requiere_revision") {
       return apiError(409, result.reason, result.message, result.codigo ? { motivo: result.codigo } : undefined);
+    }
+    if (result.reason === "importe_requiere_revision") {
+      return apiError(409, result.reason,
+        "El precio o el impuesto cambió. El pedido sigue en borrador: revisa el importe y confirma de nuevo.");
     }
     if (result.reason === "motivo_autorizacion_requerido") {
       return apiError(422, result.reason, result.message);
@@ -75,6 +81,6 @@ export const POST = withAuth(async (session, request: Request, context: Context)
     );
   }
   // Aditivo: el detalle ya actualizado, para que la UI refresque sin otra petición.
-  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role), puedeAutorizarBajoCosto(session, session.role));
+  const detalle = await detalleDePedido(session.organizationId, result.orderId, session.role, veCostos(session, session.role), puedeAutorizarBajoCosto(session, session.role), undefined, puedeAnularAbonos(session, session.role));
   return Response.json({ orderId: result.orderId, changed: result.changed, ...(detalle ? { detalle } : {}) });
 });

@@ -1,6 +1,7 @@
 import { asc, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { canConfigure } from "@/lib/auth/roles";
+import { puedeAnularAbono } from "@/lib/cobro";
 import { scoped } from "@/lib/db/tenant";
 import { folioPedido } from "@/lib/eventos-hilo";
 import type { ArticuloPatch } from "@/server/orders/articulo-patch";
@@ -11,6 +12,11 @@ import { permite, type Autorizacion } from "./politica";
 export function puedeAutorizarBajoCosto(actor: Autorizacion, role: string | null | undefined): boolean {
   if (role === "owner") return true;
   return permite(actor, "pedidos.autorizar_bajo_costo", false);
+}
+
+/** Anular abonos: el permiso efectivo; sin política aplicada, owner o admin (PROV-02). */
+export function puedeAnularAbonos(actor: Autorizacion, role: string | null | undefined): boolean {
+  return permite(actor, "abonos.anular", puedeAnularAbono(role));
 }
 
 export function permiteCambiarArticulo(actor: Autorizacion, cambios: ArticuloPatch): boolean {

@@ -46,7 +46,8 @@ export type OrderResult =
   | { ok: true; orderId: string; changed: boolean; abonadoAlCancelarMinor?: number }
   | {
       ok: false;
-      reason: "not_found" | "invalid_state" | "insufficient_stock" | "empty_order" | "abonos_activos";
+      reason: "not_found" | "invalid_state" | "insufficient_stock" | "empty_order" | "abonos_activos"
+        | "envio_en_camino" | "importe_requiere_revision";
       /** Solo con `insufficient_stock`. */
       item?: ArticuloSinStock;
     }
@@ -102,6 +103,8 @@ export async function confirmOrder(input: {
   /** 117 — rol de la sesión y motivo corto para autorizar venta bajo costo. */
   puedeAutorizarBajoCosto?: boolean;
   motivoAutorizacion?: string;
+  /** Total que veía quien confirma; sin él se comparan precio e IVA del borrador. */
+  totalVisto?: number;
 }): Promise<OrderResult> {
   try {
     return await getDb().transaction(async (tx) => {
@@ -354,6 +357,15 @@ export async function confirmOrder(input: {
         );
         if (!vigente) throw new OrderAbort({ ok: false, reason: "precio_requiere_autorizacion" });
       }
+    }
+
+    // Los tokens de promoción y fiscal ya fijan los importes; sin ellos se coteja lo visto.
+    if (!input.promoToken && !input.fiscalToken) {
+      const cambio = input.totalVisto !== undefined
+        ? input.totalVisto !== total
+        : [...itemsPorLinea.values()].some(({ item, line }) =>
+          item.priceMinor !== line.unitPriceMinor || item.taxRateBps !== line.taxRateBps);
+      if (cambio) throw new OrderAbort({ ok: false, reason: "importe_requiere_revision" });
     }
 
     const lineasFiscales = lineasCotizacion.map((l) => ({
@@ -656,7 +668,12 @@ async function editarEnTransaccion(
         schema.customerOrderLine.organizationId, input.organizationId,
         eq(schema.customerOrderLine.orderId, order.id)
       ));
-      if (firmaDeLineas(actuales) !== firmaDeLineas(lines)) {
+      const vigentes = new Map(items.map((item) => [item.id, item]));
+      const importesViejos = order.status === "borrador" && actuales.some((l) => {
+        const item = vigentes.get(l.inventoryItemId);
+        return item && (item.priceMinor !== l.unitPriceMinor || item.taxRateBps !== l.taxRateBps);
+      });
+      if (importesViejos || firmaDeLineas(actuales) !== firmaDeLineas(lines)) {
         kinds.push("lineas");
         await tx.delete(schema.customerOrderLine).where(scoped(
           schema.customerOrderLine.organizationId, input.organizationId,
@@ -751,6 +768,8 @@ async function revertirPedido(
       }
 
       const reponer = order.status === "confirmado" || order.status === "preparando";
+      // Mercancía en reparto: no se repone hasta que alguien cambie antes el envío.
+      if (reponer && order.shipmentState === "en_camino") return { ok: false, reason: "envio_en_camino" };
       const limpiarTotales = destino === "borrador" && reponer;
       if (reponer) {
         // 094 — Devolver el uso activo va en la MISMA transacción que la transición admitida.

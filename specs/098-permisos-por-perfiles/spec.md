@@ -71,3 +71,9 @@ Un permiso no surte efecto si a la persona le falta su requisito (perfil, excepc
 ## Alta de cuentas por Admin (26/12/2026, aprobado)
 
 Sustituye la delegación por persona: Admin trae `equipo.alta`, retirable por excepción; nadie más puede tenerla. Admin crea solo Vendedor o Bodega; el propietario, cualquier perfil, y en la pantalla siempre lo elige. Con política aplicada el perfil es obligatorio (422 `perfil_obligatorio`). `GET /api/settings/team` añade `alta` (perfiles que se pueden asignar, o null). Pruebas: `tests/unit/permisos-alta-postgres.test.ts`.
+
+## Enmienda — precios en CSV
+
+El catálogo y el respaldo de inventario en CSV exigen, además de
+`datos.exportar` e `inventario.ver`, poder ver precios (`pedidos.ver` o
+`inventario.precios`), igual que la pantalla. No llevan costos.

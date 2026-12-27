@@ -355,3 +355,15 @@ pedidos confirmados y el chat de prueba.
   registrado, no devuelve dinero y conserva lo abonado.
 - Ver «Con saldo» en Pedidos. Desde el contacto en Bandeja, elegir el folio
   específico si hay varios pendientes; la alerta abre ese pedido en Cobro.
+
+## Auditoría previa a producción
+
+- Con un borrador abierto, cambiar el precio o el IVA del artículo en otra
+  pestaña y confirmar: sigue en borrador, avisa y muestra el total nuevo;
+  confirmar otra vez lo registra. La existencia solo baja en el segundo intento.
+- Supervisor con la excepción «Anular abonos» ve y usa la acción (sin
+  devoluciones). Admin con ese permiso retirado no la ve y la ruta responde 403.
+- Un perfil con «Exportar datos» sin ver precios recibe 403 en el CSV del
+  catálogo y del respaldo.
+- En producción, la Bandeja vacía no ofrece demo y `POST /api/seed/demo` da 404.
+- Cobertura automatizada: `tests/postgres/auditoria-produccion.test.ts`.

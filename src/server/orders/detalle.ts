@@ -28,6 +28,8 @@ export async function detalleDePedido(
   organizationId: string, id: string, role?: string, verCostos = false, autorizaBajoCosto = false,
   /** Solo interno/pruebas: lectura dentro de una transacción con rollback. */
   db?: LectorTransaccion,
+  /** Permiso efectivo de anular abonos; las devoluciones exigen además el rol. */
+  anula = puedeAnularAbono(role),
 ) {
   // El total, los abonos y su historial deben pertenecer al mismo corte.
   const leer = async (tx: LectorTransaccion) => {
@@ -94,10 +96,10 @@ export async function detalleDePedido(
       lines, history: history.map(({ fotografiaFiscal: _, ...evento }) => evento), changes,
       payments: pagosSeguros,
       paymentMethods: ajustes.methods,
-      puedeAnular: !sinIdentidad && puedeAnularAbono(role),
+      puedeAnular: !sinIdentidad && anula,
       ...(datosDevolucion ? {
-        puedeRegistrarDevolucion: !sinIdentidad && puedeRegistrarDevolucion(role),
-        puedeAnularDevolucion: !sinIdentidad && puedeAnularDevolucion(role),
+        puedeRegistrarDevolucion: !sinIdentidad && anula && puedeRegistrarDevolucion(role),
+        puedeAnularDevolucion: !sinIdentidad && anula && puedeAnularDevolucion(role),
         ...(!sinIdentidad && datosDevolucion.refunds !== undefined ? { refunds: datosDevolucion.refunds } : {}),
       } : {}),
       promo: {

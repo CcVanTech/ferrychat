@@ -59,7 +59,8 @@ export type ArticuloCsv = {
 
 export function catalogoACsv(items: ArticuloCsv[]): string {
   return armarCsv(CABECERA_CATALOGO, items.map((i) => filaCsv([
-    i.sku, i.name, i.unit, precioDeCentavos(i.priceMinor), i.taxRateBps,
+    // Sin permiso de precios el artículo llega sin ellos: celda vacía, no «NaN».
+    i.sku, i.name, i.unit, Number.isFinite(i.priceMinor) ? precioDeCentavos(i.priceMinor) : "", i.taxRateBps ?? null,
     i.stock, i.minimumStock, i.active, new Date(i.updatedAt).toISOString(),
   ])));
 }
