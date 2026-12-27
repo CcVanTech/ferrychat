@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -211,7 +211,9 @@ export function VistaConmutable<T>({
 
   const avisarVista = useRef(onVista);
   avisarVista.current = onVista;
-  useEffect(() => { avisarVista.current?.(vista); }, [vista]);
+  // Antes de pintar: lo que la pantalla coloca según la vista (p. ej. el engranaje
+  // de Inventario) no debe verse un instante en el sitio de la vista anterior.
+  useLayoutEffect(() => { avisarVista.current?.(vista); }, [vista]);
 
   function cambiar(siguiente: VistaPedidos) {
     setVista(siguiente);

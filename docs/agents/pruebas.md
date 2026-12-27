@@ -37,6 +37,11 @@ Reglas de iteración:
 - **Opciones**: usa solo las documentadas en esta página; no inventes banderas.
 - El cierre se decide por riesgo y por las reglas vigentes (arriba y en `AGENTS.md`); ante duda, cierre completo. CI no se relaja.
 
+### Guiones que piden algo más
+
+- `api-mcp`: la app y el guion con `API_V1=on` (ya viene en `.env.e2e.example`).
+- `impuestos`: no usa `APP_BASE_URL` ni sirve `--aislado` (puerto al azar). Levanta tú una app con mocks y `PEDIDOS=on` sobre una base desechable recién migrada, en `127.0.0.1` y un puerto dedicado distinto de 3100, con su `FERRYCHAT_NEXT_DIST_DIR`, y corre `FISCAL_E2E_BASE=http://127.0.0.1:<puerto> node scripts/e2e-impuestos.mjs`. Opcional, para probar además el aislamiento entre organizaciones: `FISCAL_E2E_DATABASE_URL=postgresql://fiscal099:<clave>@127.0.0.1:<puerto-pg>/e2e_fiscal_<número>` (ese usuario y ese formato de nombre son obligatorios, y debe ser la base de la app). Al terminar, detén la app, borra su `distDir` y restaura `tsconfig.json` y `next-env.d.ts`.
+
 ### Escenarios E2E (`--solo`)
 
 | Comando | Qué cubre |

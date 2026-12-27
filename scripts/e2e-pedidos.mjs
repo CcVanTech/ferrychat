@@ -969,9 +969,22 @@ async function probarInterruptorDeSeleccion(page) {
   ok("UI: en Lista el interruptor está deshabilitado y refleja lo guardado",
     (await interruptor.getAttribute("aria-disabled")) === "true" && (await interruptor.getAttribute("aria-checked")) === "false");
   await page.keyboard.press("Escape");
+  // La tabla y su engranaje llegan juntos: nunca hay filas con el engranaje todavía fuera de la cabecera.
+  await page.evaluate(() => {
+    window.__engranajeSuelto = false;
+    window.__vigiaEngranaje = new MutationObserver(() => {
+      const boton = document.querySelector('button[aria-label="Opciones de la tabla"]');
+      if (document.querySelector("tbody tr") && boton && !boton.closest("th")) window.__engranajeSuelto = true;
+    });
+    window.__vigiaEngranaje.observe(document.body, { subtree: true, childList: true });
+  });
   await page.getByRole("radio", { name: "Tabla", exact: true }).click();
   // El menú se cierra con cualquier scroll: se abre una sola vez, con la tabla ya quieta.
   await page.locator("tbody tr [data-detalle-id]").first().waitFor();
+  ok("UI: al pasar a Tabla el engranaje aparece ya en la cabecera", await page.evaluate(() => {
+    window.__vigiaEngranaje.disconnect();
+    return !window.__engranajeSuelto;
+  }));
   const engranaje = page.getByRole("button", { name: "Opciones de la tabla" });
   await engranaje.scrollIntoViewIfNeeded();
   await esperarQuieto(engranaje);
