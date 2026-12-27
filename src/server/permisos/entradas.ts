@@ -51,11 +51,6 @@ export const loteExcepcionesSchema = z.object({
   }),
 });
 
-export const auditoriaQuerySchema = z.object({
-  limite: z.coerce.number().int().min(1).max(100).optional(),
-  pagina: z.coerce.number().int().min(1).optional(),
-});
-
 /** Alta de cuenta de equipo: correo, contraseña temporal y perfil. Mensajes completos: se enseñan tal cual. */
 export const altaPersonaSchema = z.object({
   name: z.string({ error: "Escribe el nombre" }).trim().min(1, "Escribe el nombre").max(120, "El nombre es demasiado largo"),

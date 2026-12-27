@@ -272,6 +272,8 @@ export function settingsSections({
   const negocio: SettingsLink[] = [];
   if (envios) negocio.push({ href: "/settings/company", label: "Empresa" });
   negocio.push({ href: "/settings/branding", label: "Marca" }, { href: "/settings/team", label: "Equipo" });
+  // 124 — La actividad del negocio es solo del Propietario.
+  if (role === "owner") negocio.push({ href: "/settings/activity", label: "Actividad" });
 
   const mensajes: SettingsLink[] = [
     { href: "/settings/templates", label: "Plantillas" },

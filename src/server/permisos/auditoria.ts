@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { count, desc, eq, gte, sql } from "drizzle-orm";
+import { count, eq, gte, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { definicionDe, esPermiso } from "@/lib/permisos/catalogo";
@@ -119,64 +119,4 @@ export async function registrarDenegacion(input: {
     });
     return true;
   });
-}
-
-export type FilaAuditoria = {
-  id: string;
-  createdAt: string;
-  actorTipo: TipoActorAuditoria;
-  actorId: string | null;
-  accion: string;
-  permiso: string | null;
-  resultado: ResultadoAuditoria;
-  objetivoTipo: string | null;
-  objetivoId: string | null;
-  antes: DetalleAuditoria | null;
-  despues: DetalleAuditoria | null;
-};
-
-/** Consulta paginada, filtrada por organización. Quien llama ya exigió `auditoria.ver`. */
-export async function consultarAuditoria(
-  organizationId: string,
-  opciones: { limite: number; pagina: number }
-): Promise<{ eventos: FilaAuditoria[]; pagina: number; limite: number; hayMas: boolean }> {
-  const exceso = await getDb()
-    .select({
-      id: schema.authorizationAudit.id,
-      createdAt: schema.authorizationAudit.createdAt,
-      actorType: schema.authorizationAudit.actorType,
-      actorId: schema.authorizationAudit.actorId,
-      action: schema.authorizationAudit.action,
-      permissionKey: schema.authorizationAudit.permissionKey,
-      result: schema.authorizationAudit.result,
-      targetType: schema.authorizationAudit.targetType,
-      targetId: schema.authorizationAudit.targetId,
-      before: schema.authorizationAudit.before,
-      after: schema.authorizationAudit.after,
-    })
-    .from(schema.authorizationAudit)
-    .where(scoped(schema.authorizationAudit.organizationId, organizationId))
-    .orderBy(desc(schema.authorizationAudit.createdAt), desc(schema.authorizationAudit.id))
-    .limit(opciones.limite + 1)
-    .offset((opciones.pagina - 1) * opciones.limite);
-  const hayMas = exceso.length > opciones.limite;
-  const filas = hayMas ? exceso.slice(0, opciones.limite) : exceso;
-  return {
-    eventos: filas.map((f) => ({
-      id: f.id,
-      createdAt: f.createdAt.toISOString(),
-      actorTipo: f.actorType,
-      actorId: f.actorId,
-      accion: f.action,
-      permiso: f.permissionKey,
-      resultado: f.result,
-      objetivoTipo: f.targetType,
-      objetivoId: f.targetId,
-      antes: (f.before as DetalleAuditoria | null) ?? null,
-      despues: (f.after as DetalleAuditoria | null) ?? null,
-    })),
-    pagina: opciones.pagina,
-    limite: opciones.limite,
-    hayMas,
-  };
 }

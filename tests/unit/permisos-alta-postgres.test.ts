@@ -186,11 +186,11 @@ describe.skipIf(!URL_AISLADA)("alta de cuentas en Postgres aislado", () => {
     await negocio();
     const dueno = await persona("owner");
     expect((await alta(dueno, { perfil: sistema("bodega") })).status).toBe(201);
-    const { listarAuditoria } = await import("@/server/permisos/gestion");
-    const actor = { organizationId: org, userId: dueno.userId };
-    const leer = async () => (await listarAuditoria(actor)).eventos.find((e) => e.accion === "acceso.cuenta_creada")!;
-    expect(await leer()).toMatchObject({ actor: "Persona owner", persona: "Persona nueva", perfil: "Bodega" });
+    const { listarActividad } = await import("@/server/actividad/servicio");
+    const leer = async () => (await listarActividad(org, { limite: 50, periodo: "todas", area: "equipo" })).eventos
+      .find((e) => e.frase.includes("creó la cuenta"))!.frase;
+    expect(await leer()).toBe("Persona owner creó la cuenta de Persona nueva con el perfil «Bodega».");
     await db.delete(schema.user).where(drizzle.ne(schema.user.id, dueno.userId));
-    expect((await leer()).persona).toBeNull();
+    expect(await leer()).toContain("una persona que ya no está");
   });
 });

@@ -236,6 +236,7 @@ describe("ajustes por grupos", () => {
         links: [
           { href: "/settings/branding", label: "Marca" },
           { href: "/settings/team", label: "Equipo" },
+          { href: "/settings/activity", label: "Actividad" },
         ],
       },
       {
@@ -291,7 +292,7 @@ describe("ajustes por grupos", () => {
       "Canales", "Agente", "Mi negocio", "Mensajes", "Pedidos", "Integraciones", "Mi cuenta",
     ]);
     expect(links(todo)).toMatchObject({
-      "Mi negocio": ["Empresa", "Marca", "Equipo"],
+      "Mi negocio": ["Empresa", "Marca", "Equipo", "Actividad"],
       Pedidos: ["Pagos", "Impresión"],
       Integraciones: ["API y MCP"],
     });
@@ -326,6 +327,7 @@ describe("ajustes por grupos", () => {
         "/settings/templates",
         "/settings/quick-replies",
         "/settings/team",
+        "/settings/activity",
         "/settings/ads",
       ].sort()
     );

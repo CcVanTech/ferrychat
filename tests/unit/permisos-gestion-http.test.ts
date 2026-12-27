@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   borrar: vi.fn(),
   asignar: vi.fn(),
   excepcion: vi.fn(),
-  auditoria: vi.fn(),
   revision: vi.fn(),
   vistaPrevia: vi.fn(),
 }));
@@ -25,7 +24,6 @@ vi.mock("@/server/permisos/gestion", () => ({
   borrarPerfil: mocks.borrar,
   asignarPerfil: mocks.asignar,
   fijarExcepcion: mocks.excepcion,
-  listarAuditoria: mocks.auditoria,
   vistaPreviaEfectivosDeMiembro: mocks.vistaPrevia,
 }));
 vi.mock("@/server/permisos/migracion", () => ({
@@ -37,7 +35,6 @@ import { POST as perfilPost } from "@/app/api/settings/team/permisos/perfiles/ro
 import { PATCH as perfilPatch, DELETE as perfilDelete } from "@/app/api/settings/team/permisos/perfiles/[id]/route";
 import { PUT as miembroPut } from "@/app/api/settings/team/permisos/miembros/[id]/route";
 import { PUT as excepcionPut } from "@/app/api/settings/team/permisos/miembros/[id]/excepciones/route";
-import { GET as auditoriaGet } from "@/app/api/settings/team/permisos/auditoria/route";
 import { GET as efectivosGet } from "@/app/api/settings/team/permisos/miembros/[id]/efectivos/route";
 import { POST as revisionPost } from "@/app/api/settings/team/permisos/revision/route";
 import { ErrorPermisos } from "@/server/permisos/errores";
@@ -62,7 +59,6 @@ beforeEach(() => {
   mocks.borrar.mockResolvedValue({ ok: true });
   mocks.asignar.mockResolvedValue({ miembroId: "m1", perfil: { tipo: "sistema", clave: "vendedor" }, sinCambios: false });
   mocks.excepcion.mockResolvedValue({ miembroId: "m1", permiso: "pedidos.ver", efecto: "permitir", sinCambios: false });
-  mocks.auditoria.mockResolvedValue({ eventos: [], pagina: 1, limite: 20, hayMas: false });
   mocks.revision.mockResolvedValue({ confirmada: true, sinCambios: false });
   mocks.vistaPrevia.mockResolvedValue({
     prevista: true,
@@ -159,17 +155,7 @@ describe("asignaciones y excepciones", () => {
   });
 });
 
-describe("auditoría y revisión", () => {
-  it("la consulta valida los parámetros y delega paginada", async () => {
-    const mal = await auditoriaGet(new Request("http://localhost/api/settings/team/permisos/auditoria?limite=999"));
-    expect(mal.status).toBe(422);
-    expect(mocks.auditoria).not.toHaveBeenCalled();
-
-    const ok = await auditoriaGet(new Request("http://localhost/api/settings/team/permisos/auditoria?limite=10&pagina=2"));
-    expect(ok.status).toBe(200);
-    expect(mocks.auditoria).toHaveBeenCalledWith(actor, { limite: 10, pagina: 2 });
-  });
-
+describe("vista previa y revisión", () => {
   it("vista previa de efectivos: Propietario 200; Admin 403; delega con org de sesión", async () => {
     const ok = await efectivosGet(new Request("http://localhost/x"), ctx("m1"));
     expect(ok.status).toBe(200);

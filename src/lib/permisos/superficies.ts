@@ -111,6 +111,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "seed/demo": { POST: negocio },
   "templates": { GET: responder, POST: negocio },
   "templates/sync": { POST: negocio },
+  "settings/activity": { GET: "gestion" },
   "settings/agent": { GET: "equipo.perfiles" },
   "settings/agent/activar": { POST: "equipo.perfiles" },
   "settings/ai": { GET: integra, PUT: integra, DELETE: integra },
@@ -145,7 +146,6 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "settings/team": { GET: "equipo.ver", POST: "equipo.alta" },
   // Las guardas de gestión ya aplican en ambos modos, con auditoría transaccional.
   "settings/team/permisos": { GET: "gestion" },
-  "settings/team/permisos/auditoria": { GET: "gestion" },
   "settings/team/permisos/miembros/:id": { PUT: "gestion" },
   "settings/team/permisos/miembros/:id/efectivos": { GET: "gestion" },
   "settings/team/permisos/miembros/:id/excepciones": { PUT: "gestion", POST: "gestion" },
@@ -213,7 +213,7 @@ export function reglaCumplida(
 const PAGINAS: Readonly<Record<string, Permiso | readonly Permiso[]>> = {
   "/inbox": hilos, "/contacts": "contactos.ver", "/pipeline": ventas, "/bookings": ventas,
   "/inventory": "inventario.ver", "/results": "resultados.ver", "/agent": agente, "/lab": agente,
-  "/onboarding": negocio, "/settings/agent": "equipo.perfiles",
+  "/onboarding": negocio, "/settings/agent": "equipo.perfiles", "/settings/activity": "auditoria.ver",
   "/settings/ai": integra, "/settings/api": integra, "/settings/api/docs": integra,
   "/settings/whatsapp": integra, "/settings/ads": integra, "/settings/calendar": negocio,
   "/settings/company": negocio, "/settings/payments": negocio, "/settings/printing": negocio,

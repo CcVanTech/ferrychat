@@ -420,6 +420,7 @@ const GUIONES_PEDIDOS = [
  * la base.
  */
 export const ENTORNO_POR_GUION = {
+  actividad: ["PEDIDOS", "API_V1"],
   "adjunto-perdido": ["MEDIA_DIR"],
   almacenamiento: ["MEDIA_DIR"],
   "anuncio-origen-ui": ["ATRIBUCION"],

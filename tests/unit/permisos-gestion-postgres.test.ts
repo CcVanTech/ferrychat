@@ -526,41 +526,8 @@ describe.skipIf(!URL)("gestión de perfiles y auditoría en Postgres aislado", (
     expect(await filasAuditoria(orgId)).toHaveLength(2);
   });
 
-  it("consulta de auditoría: solo Propietario, paginada, con forma cerrada y sin revisión no confirmable", async () => {
-    const { orgId, owner, admin } = await fixture();
-    const dueno = actor(orgId, owner);
-    await expect(migracion.confirmarRevision(dueno)).rejects.toMatchObject({ status: 409, code: "sin_revision" });
-
-    await gestion.crearPerfil(dueno, { nombre: "Uno", concesiones: [] });
-    await gestion.crearPerfil(dueno, { nombre: "Dos", concesiones: [] });
-
-    const p1 = await gestion.listarAuditoria(dueno, { limite: 1, pagina: 1 });
-    expect(p1.eventos).toHaveLength(1);
-    expect(p1).toMatchObject({ pagina: 1, limite: 1, hayMas: true });
-    const p2 = await gestion.listarAuditoria(dueno, { limite: 1, pagina: 2 });
-    expect(p2.eventos).toHaveLength(1);
-    expect(p2.hayMas).toBe(false);
-    expect(p1.eventos[0]!.id).not.toBe(p2.eventos[0]!.id);
-    const clavesPermitidas = new Set([
-      "id", "createdAt", "actorTipo", "actorId", "accion", "permiso", "resultado",
-      "objetivoTipo", "objetivoId", "antes", "despues",
-      // Resueltos al leer; lo guardado sigue siendo solo ids y claves.
-      "actor", "persona", "perfil",
-    ]);
-    for (const evento of [...p1.eventos, ...p2.eventos]) {
-      expect(Object.keys(evento).every((k) => clavesPermitidas.has(k))).toBe(true);
-    }
-    expect([p1.eventos[0]!.perfil, p2.eventos[0]!.perfil].sort()).toEqual(["Dos", "Uno"]);
-    expect(JSON.stringify(await filasAuditoria(orgId))).not.toMatch(/Uno|Dos|Persona QA/);
-    expect(JSON.stringify([p1, p2])).not.toContain("@");
-
-    await expect(gestion.listarAuditoria(actor(orgId, admin))).rejects.toMatchObject({
-      status: 403,
-      code: "forbidden",
-    });
-    const negadas = (await filasAuditoria(orgId)).filter(
-      (a) => a.action === "autorizacion.denegada" && a.permissionKey === "auditoria.ver"
-    );
-    expect(negadas).toHaveLength(1);
+  it("sin revisión pendiente no hay nada que confirmar", async () => {
+    const { orgId, owner } = await fixture();
+    await expect(migracion.confirmarRevision(actor(orgId, owner))).rejects.toMatchObject({ status: 409, code: "sin_revision" });
   });
 });

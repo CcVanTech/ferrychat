@@ -17,6 +17,18 @@ permisos, pantallas y la forma de activar el agente de IA.
 
 ### Nuevo
 
+- **Actividad del negocio** (Ajustes → Mi negocio, solo Propietario): quién hizo
+  qué, con filtros y búsqueda. Desde esta versión quedan anotados los cambios de
+  precio y costo, el catálogo, las conversaciones eliminadas, las exportaciones e
+  importaciones, los cambios de Ajustes, canales y llaves de API, y la
+  activación del agente, los impuestos programados, las categorías, familias,
+  promociones, etapas, respuestas rápidas, plantillas, conocimiento y apps
+  conectadas. Lo anterior a actualizar no se reconstruye.
+- La importación de contactos es ahora todo o nada: si falla, no queda ninguno.
+- Caddy y Postgres del compose ya no anotan datos sensibles: se ocultan el token
+  de los webhooks y la query, y Postgres deja de registrar los errores de
+  consultas. Se aplica al recrear los contenedores.
+
 Con `PEDIDOS=on` (apagado por defecto):
 
 - **Inventario**: familias y subfamilias con icono, ficha con descripción y

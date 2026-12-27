@@ -25,7 +25,7 @@ Saber quién entra al negocio y qué puede hacer, y ajustarlo.
 | Guardado | Aviso «Deshacer» (`ui/aviso-deshacer.tsx`) |
 | Disabled | Botones mientras se guarda |
 | Cargando | «Calculando permisos…», «Cargando actividad…» (sin skeleton) |
-| Actividad | Quién, qué y a quién; lote en una línea; «Ver más»; error con «Reintentar» |
+| Actividad | `actividad/linea-actividad` con el área Equipo fijada (spec 124): título «Actividad del equipo», línea de tiempo, filtros, rechazos agrupados, detalle en cajón |
 | Vacío | Perfiles personalizados y actividad, con una línea |
 | Sin resultados | En Permisos: «Sin resultados» y «Limpiar» |
 | Error | Dentro del cajón o diálogo |
@@ -51,6 +51,7 @@ Solo tokens (Bodega usa `--marca-cian` suave). Comportamiento del cajón y diál
 - `src/components/settings/{persona-panel,perfil-panel}.tsx` — contenedores finos; `{persona-excepciones,perfil-edicion}.tsx` — su guardado
 - `src/components/settings/{perfil-nuevo,alta-persona,dialogo-equipo}.tsx` — creación
 - `src/components/settings/team-permisos-client.tsx` — aviso, Perfiles y Actividad
+- `src/components/actividad/linea-actividad.tsx` — pestaña Actividad y `/settings/activity`
 - `src/lib/equipo-vista.ts` — textos, permisos previstos y menú de la persona
 
 ## Cómo se verifica

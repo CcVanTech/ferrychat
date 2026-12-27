@@ -1,0 +1,5 @@
+- [x] Servicio de lectura, API y guardia
+- [x] Pantalla y pestaña de Equipo
+- [x] Constancia de cambios sensibles
+- [x] Pruebas unitarias y Postgres, guion E2E
+- [ ] Índices por fecha (migración, fuera de este alcance)

@@ -10,7 +10,8 @@ import { PersonaPanel } from "@/components/settings/persona-panel";
 import { NuevoPerfilDialogo, type CopiaPerfil } from "@/components/settings/perfil-nuevo";
 import { PerfilPanel } from "@/components/settings/perfil-panel";
 import { CLASE_FILA, CLASE_FILA_ABIERTA } from "@/components/settings/filas";
-import { ActividadTab, AvisoPermisos, PerfilesTab } from "@/components/settings/team-permisos-client";
+import { LineaActividad } from "@/components/actividad/linea-actividad";
+import { AvisoPermisos, PerfilesTab } from "@/components/settings/team-permisos-client";
 import type { EstadoPermisos, OpcionesDeAlta } from "@/components/settings/equipo-api";
 import type { Guardia } from "@/components/settings/proteccion-cambios";
 import type { ModulosDelMenu } from "@/lib/nav";
@@ -198,7 +199,7 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
               etiqueta: "Perfiles",
               contenido: <PerfilesTab estado={gestion} onCambio={refetch} abiertoId={abiertoId} onAbrir={abrirDetalle} />,
             },
-            { id: "actividad", etiqueta: "Actividad", contenido: <ActividadTab estado={gestion} /> },
+            { id: "actividad", etiqueta: "Actividad", contenido: <LineaActividad areaFija="equipo" recargar={estado} /> },
           ]}
         />
       ) : (

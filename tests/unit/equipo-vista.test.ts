@@ -83,19 +83,19 @@ const ajustes = (m: ReturnType<typeof menu>) => m.ajustes.flatMap((s) => s.links
 const visibles = (m: ReturnType<typeof menu>) => ajustes(m).filter((l) => l.visible).map((l) => l.label);
 
 describe("123 — vista previa del menú y de los permisos", () => {
-  it.each(["vendedor", "supervisor", "bodega"] as const)("%s ve 1 de 18 en Ajustes: Apariencia", (clave) => {
+  it.each(["vendedor", "supervisor", "bodega"] as const)("%s ve 1 de 19 en Ajustes: Apariencia", (clave) => {
     const m = menu(clave);
-    expect(ajustes(m)).toHaveLength(18);
+    expect(ajustes(m)).toHaveLength(19);
     expect(visibles(m)).toEqual(["Apariencia"]);
   });
 
-  it("Admin ve 13 de 18 y el propietario 18", () => {
+  it("Admin ve 13 de 19 y el propietario 19", () => {
     const admin = menu("admin");
     expect(visibles(admin)).toHaveLength(13);
     expect(ajustes(admin).filter((l) => !l.visible).map((l) => l.label).sort())
-      .toEqual(["Estado", "Instagram", "Marca", "Messenger", "TikTok"]);
+      .toEqual(["Actividad", "Estado", "Instagram", "Marca", "Messenger", "TikTok"]);
     const dueno = menuDePersona(TODO, { rolBase: "owner", entra: true, permisos: previsto(null, [], "owner") });
-    expect(visibles(dueno)).toHaveLength(18);
+    expect(visibles(dueno)).toHaveLength(19);
   });
 
   it("lo visible va primero y las excepciones de marca suman", () => {
@@ -107,7 +107,7 @@ describe("123 — vista previa del menú y de los permisos", () => {
   it("los módulos apagados no cuentan y sin perfil no se ve nada", () => {
     const sin = { ...TODO, pedidos: false, instagram: false, messenger: false, tiktok: false };
     expect(ajustes(menu("admin", [], sin)).map((l) => l.label)).not.toContain("Pagos");
-    expect(ajustes(menu("admin", [], sin)).length).toBe(11);
+    expect(ajustes(menu("admin", [], sin)).length).toBe(12);
     const nadie = menu(null);
     expect(visibles(nadie)).toEqual([]);
     expect(nadie.grupos.flatMap((g) => g.entradas).some((e) => e.visible)).toBe(false);
