@@ -142,7 +142,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "settings/whatsapp/test": { POST: integra },
   "settings/webhook": { GET: integra, POST: integra },
   "settings/webhook/eventos": { GET: integra, POST: integra },
-  "settings/team": { GET: "equipo.ver", POST: "equipo.perfiles" },
+  "settings/team": { GET: "equipo.ver", POST: "equipo.alta" },
   // Las guardas de gestión ya aplican en ambos modos, con auditoría transaccional.
   "settings/team/permisos": { GET: "gestion" },
   "settings/team/permisos/auditoria": { GET: "gestion" },

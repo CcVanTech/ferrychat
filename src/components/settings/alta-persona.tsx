@@ -5,14 +5,24 @@ import { UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { DialogoEquipo } from "@/components/settings/dialogo-equipo";
-import { mensajeDeError, pedir } from "@/components/settings/equipo-api";
+import { mensajeDeError, pedir, type OpcionesDeAlta } from "@/components/settings/equipo-api";
+import { ETIQUETA_PERFIL_SISTEMA } from "@/lib/permisos/etiquetas";
 
 /**
  * 123 — Alta de una cuenta. Es modal: mientras la contraseña está a la vista no
  * se puede cambiar de pestaña, y Escape no la descarta.
  */
-export function AltaPersona({ onCreada, onCerrar }: { onCreada: () => void; onCerrar: () => void }) {
+export function AltaPersona({
+  opciones, onCreada, onCerrar,
+}: {
+  /** Los perfiles que quien crea puede asignar. */
+  opciones: OpcionesDeAlta;
+  onCreada: () => void;
+  onCerrar: () => void;
+}) {
+  const [perfil, setPerfil] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [tempPassword, setTempPassword] = useState("");
@@ -30,7 +40,11 @@ export function AltaPersona({ onCreada, onCerrar }: { onCreada: () => void; onCe
   async function create() {
     setSaving(true);
     setError(null);
-    const res = await pedir("/api/settings/team", "POST", { name, email, password: tempPassword });
+    const [tipo, valor] = perfil.split(/:(.*)/s);
+    const res = await pedir("/api/settings/team", "POST", {
+      name, email, password: tempPassword,
+      perfil: tipo === "sistema" ? { tipo, clave: valor } : { tipo, id: valor },
+    });
     setSaving(false);
     if (!res?.ok) {
       setError(res ? await mensajeDeError(res) : "No se pudo crear la cuenta");
@@ -84,11 +98,23 @@ export function AltaPersona({ onCreada, onCerrar }: { onCreada: () => void; onCe
               <Button variant="outline" onClick={generatePassword}>Generar</Button>
             </div>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="team-profile">Perfil</Label>
+            <Select id="team-profile" value={perfil} onChange={(e) => setPerfil(e.target.value)}>
+              <option value="" disabled>Elige un perfil</option>
+              {opciones.sistema.map((clave) => (
+                <option key={clave} value={`sistema:${clave}`}>{ETIQUETA_PERFIL_SISTEMA[clave]}</option>
+              ))}
+              {opciones.personalizados.map((p) => (
+                <option key={p.id} value={`personalizado:${p.id}`}>{p.nombre}</option>
+              ))}
+            </Select>
+          </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" disabled={saving} onClick={onCerrar}>Cancelar</Button>
             <Button
-              disabled={saving || !name.trim() || !email.trim() || tempPassword.length < 8}
+              disabled={saving || !name.trim() || !email.trim() || tempPassword.length < 8 || !perfil}
               onClick={() => void create()}
             >
               <UserPlus className="h-4 w-4" />

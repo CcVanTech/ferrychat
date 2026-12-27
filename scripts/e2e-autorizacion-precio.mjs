@@ -77,7 +77,7 @@ try {
 
   // 2. Miembro sin permiso de costos ni de autorizar: no ve costos/estado, ni autoriza, ni confirma.
   const miembroEmail = `autoriza-miembro-${sufijo}@ferrychat.test`;
-  await api(dueno, "POST", "/api/settings/team", 201, { name: "Vendedor E2E", email: miembroEmail, password: clave });
+  await api(dueno, "POST", "/api/settings/team", 201, { name: "Vendedor E2E", email: miembroEmail, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } });
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const r = await dueno.fetch(ruta, { method, ...(data === undefined ? {} : { data }) });
     return { status: r.status(), json: await r.json().catch(() => null) };

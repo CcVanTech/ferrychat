@@ -95,6 +95,7 @@ try {
       "tests/unit/permisos-efectivos-postgres.test.ts",
       "tests/unit/permisos-identidad.test.ts",
       "tests/unit/permisos-http-postgres.test.ts",
+      "tests/unit/permisos-alta-postgres.test.ts",
       "--no-file-parallelism", "--maxWorkers=1",
     ],
     {

@@ -88,12 +88,12 @@ describe("validación pura de excepciones", () => {
     expect(esEfectoExcepcion("otro")).toBe(false);
   });
 
-  it("equipo.alta solo como excepción sobre Admin", () => {
+  it("equipo.alta solo admite excepción sobre Admin", () => {
     expect(validarExcepcion(sistema("admin"), "equipo.alta", "permitir")).toEqual({ ok: true });
     for (const perfil of [sistema("supervisor"), sistema("vendedor"), sistema("bodega"), personalizado]) {
       expect(validarExcepcion(perfil, "equipo.alta", "permitir"), JSON.stringify(perfil)).toEqual({
         ok: false,
-        motivo: "solo_por_excepcion",
+        motivo: perfil === personalizado ? "solo_predefinidos" : "nunca_en_perfil",
       });
     }
   });

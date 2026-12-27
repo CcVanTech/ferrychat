@@ -11,7 +11,7 @@ import { NuevoPerfilDialogo, type CopiaPerfil } from "@/components/settings/perf
 import { PerfilPanel } from "@/components/settings/perfil-panel";
 import { CLASE_FILA, CLASE_FILA_ABIERTA } from "@/components/settings/filas";
 import { ActividadTab, AvisoPermisos, PerfilesTab } from "@/components/settings/team-permisos-client";
-import type { EstadoPermisos } from "@/components/settings/equipo-api";
+import type { EstadoPermisos, OpcionesDeAlta } from "@/components/settings/equipo-api";
 import type { Guardia } from "@/components/settings/proteccion-cambios";
 import type { ModulosDelMenu } from "@/lib/nav";
 import { ETIQUETA_PERFIL_SISTEMA } from "@/lib/permisos/etiquetas";
@@ -35,6 +35,7 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
   const [politicaActiva, setPoliticaActiva] = useState(true);
   const [puedeGestionarPermisos, setPuedeGestionarPermisos] = useState(false);
   const [estado, setEstado] = useState<EstadoPermisos | null>(null);
+  const [opciones, setOpciones] = useState<OpcionesDeAlta | null>(null);
   const [pestana, setPestana] = useState<Pestana>("personas");
   // Un solo detalle a la vez; `abierto` en falso deja ver la salida del cajón.
   const [detalle, setDetalle] = useState<string | null>(null);
@@ -69,8 +70,10 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
       members: Member[];
       puedeGestionarPermisos?: boolean;
       politicaActiva?: boolean;
+      alta?: OpcionesDeAlta | null;
     };
     setMembers(data.members);
+    setOpciones(data.alta ?? null);
     setPuedeGestionarPermisos(data.puedeGestionarPermisos === true);
     setPoliticaActiva(data.politicaActiva !== false);
     if (data.puedeGestionarPermisos === true) await cargarPermisos();
@@ -106,8 +109,8 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
             {resumenEquipo(members.length, resumenes.filter((r) => r.resumen.sinPerfil).length)}
           </p>
         </div>
-        {/* El alta es solo del propietario (`POST /api/settings/team`): a nadie más se le ofrece. */}
-        {puedeGestionarPermisos && (
+        {/* Solo se ofrece a quien el servidor deja crear cuentas (`POST /api/settings/team`). */}
+        {opciones && (
           <Button onClick={() => proteger(() => setAlta(true))}>
             <UserPlus className="h-4 w-4" />
             Añadir persona
@@ -224,7 +227,7 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
       {copia && gestion && (
         <NuevoPerfilDialogo copia={copia} delegables={gestion.permisosDelegables} onCambio={refetch} onCerrar={() => setCopia(null)} />
       )}
-      {alta && <AltaPersona onCreada={() => void refetch()} onCerrar={() => setAlta(false)} />}
+      {alta && opciones && <AltaPersona opciones={opciones} onCreada={() => void refetch()} onCerrar={() => setAlta(false)} />}
     </div>
   );
 }

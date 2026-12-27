@@ -1,12 +1,13 @@
 import { eq } from "drizzle-orm";
-import { apiError, parseBody, withAuth } from "@/lib/api";
-import { getAuth, runInternalSignup } from "@/lib/auth";
+import { apiError, withAuth } from "@/lib/api";
+import { proveedorBetterAuth } from "@/lib/auth/proveedor";
 import { getDb, schema } from "@/lib/db";
-import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import type { PerfilComercial } from "@/lib/equipo-perfil";
 import { esPerfilSistema } from "@/lib/permisos/perfiles";
+import { altaDePersona, opcionesDeAlta } from "@/server/permisos/alta";
 import { altaPersonaSchema } from "@/server/permisos/entradas";
+import { actorDeSesion, conErroresDePermisos } from "@/server/permisos/http";
 import { politicaAplicada } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +54,8 @@ export const GET = withAuth(async (session) => {
     // Aditivo 098: la pantalla solo monta el panel de perfiles si el servidor
     // ve rol propietario; las rutas nuevas vuelven a exigirlo por su cuenta.
     puedeGestionarPermisos: session.role === "owner",
+    // null = no puede crear cuentas; si puede, con qué perfiles.
+    alta: await opcionesDeAlta(actorDeSesion(session)),
     politicaActiva,
     members: members.map((m) => {
       const asignacion = porMiembro.get(m.id);
@@ -81,46 +84,15 @@ export const GET = withAuth(async (session) => {
   });
 });
 
-/** Alta de cuenta de equipo (owner only): email + contraseña temporal (FR-061). */
-export const POST = withAuth(async (session, req: Request) => {
-  if (session.role !== "owner") {
-    return apiError(403, "forbidden", "Solo el propietario puede crear cuentas");
+/** Alta de cuenta de equipo: correo, contraseña temporal y perfil (FR-061, 098). */
+export const POST = withAuth(conErroresDePermisos(async (session, req: Request) => {
+  const bruto: unknown = await req.json().catch(() => undefined);
+  if (bruto === undefined) return apiError(422, "invalid_body", "El body debe ser JSON válido");
+  const body = altaPersonaSchema.safeParse(bruto);
+  if (!body.success) {
+    // Sin el prefijo técnico «email:»: cada mensaje ya dice de qué campo habla.
+    return apiError(422, "invalid_body", [...new Set(body.error.issues.map((i) => i.message))].join(". "));
   }
-  const body = await parseBody(req, altaPersonaSchema);
-  if (!body.ok) return body.response;
-
-  const auth = getAuth();
-  let newUserId: string;
-  try {
-    const result = await runInternalSignup(() =>
-      auth.api.signUpEmail({
-        body: {
-          name: body.data.name,
-          email: body.data.email,
-          password: body.data.password,
-        },
-      })
-    );
-    newUserId = result.user.id;
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "No se pudo crear la cuenta";
-    if (/exist/i.test(message)) {
-      return apiError(409, "duplicate", "Ya existe una cuenta con ese correo");
-    }
-    return apiError(422, "invalid", message);
-  }
-
-  const db = getDb();
-  await db
-    .insert(schema.member)
-    .values({
-      id: newId("member"),
-      organizationId: session.organizationId,
-      userId: newUserId,
-      role: "member",
-    })
-    .onConflictDoNothing();
-
+  await altaDePersona(proveedorBetterAuth, actorDeSesion(session), body.data);
   return Response.json({ ok: true }, { status: 201 });
-});
+}));

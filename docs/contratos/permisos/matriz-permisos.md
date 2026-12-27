@@ -14,7 +14,7 @@ El Propietario (**Prop**) tiene todo el catálogo dentro de los módulos habilit
 | `equipo.perfiles` (perfiles, asignación, excepciones) | prot. | ✘A | ✘A | ✘A | ✘A |
 | `auditoria.ver` | prot. | ✘ | ✘ | ✘ | ✘ |
 | `equipo.ver` | ✔ | ✔ | ✘ | ✘ | ✘ |
-| `equipo.alta` (alta operativa) | ✔ | exc. A | ✘ | ✘A | ✘ |
+| `equipo.alta` (alta de cuentas; Admin la trae y se le puede retirar por excepción) | ✔ | ✔ | ✘A | ✘A | ✘A |
 | `conversaciones.ver` · `.responder` | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `conversaciones.eliminar` | ✔ | ✔ | ✘ | ✘ | ✘ |
 | `contactos.ver` · `.editar` | ✔ | ✔ | ✔ | ✔A | ✘ |
@@ -43,7 +43,7 @@ El Propietario (**Prop**) tiene todo el catálogo dentro de los módulos habilit
 
 Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una plantilla ya aprobada es `conversaciones.responder`.
 
-`marca.configurar` y `canales.configurar` son claves aparte porque hoy solo las tiene `owner`: ningún predefinido las incluye. Excepciones: `equipo.alta` solo sobre Admin; `abonos.anular` nunca para Vendedor ni Bodega.
+`marca.configurar` y `canales.configurar` son claves aparte porque hoy solo las tiene `owner`: ningún predefinido las incluye. Excepciones: `equipo.alta` solo sobre Admin (ningún otro perfil, ni personalizado, puede tenerlo); `abonos.anular` nunca para Vendedor ni Bodega.
 
 ## 3. Pruebas negativas comunes (todas las filas de §4–§6)
 
@@ -100,7 +100,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `settings/{ai,whatsapp,capi,zoom,google}/**` | **miembro** (embedded: configura) | `integraciones.configurar` | Vendedor no lee ni escribe credenciales |
 | `settings/webhook/**` | **miembro** (recuperar, eventos: configura) | `integraciones.configurar` | Vendedor no recibe el verify token (H3) |
 | `settings/api-keys/**`, `settings/oauth-apps/**` | configura | `integraciones.configurar` | La llave nueva no supera a quien la crea |
-| `settings/team` GET · POST | miembro · `owner` | `equipo.ver` · `equipo.alta` o `.perfiles` | Admin sin delegación 403; delegado no asigna Admin ni Supervisor |
+| `settings/team` GET · POST | miembro · `owner` | `equipo.ver` · `equipo.alta` | Admin solo crea Vendedor o Bodega; con la excepción retirada, 403 |
 | Rutas nuevas de perfiles, excepciones y auditoría | — | `equipo.perfiles`, `auditoria.ver` | Admin 403; auto-cambio rechazado |
 
 ## 5. API v1, MCP, OAuth y eventos

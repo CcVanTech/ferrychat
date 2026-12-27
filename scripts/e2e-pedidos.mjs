@@ -869,7 +869,7 @@ async function recorridoSeleccionInventario(page) {
   // Un miembro sin permisos de configuración: tocar abre el detalle y no hay casillas.
   const correo = `miembro-${RUN}@ferrychat.test`;
   const clave = "password-e2e-miembro";
-  const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: clave }, headers: { origin: BASE } });
+  const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } }, headers: { origin: BASE } });
   ok("se crea un miembro de prueba", alta.ok(), await alta.text());
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const x = await page.request.fetch(`${BASE}${ruta}`, { method, data, headers: { origin: BASE } });

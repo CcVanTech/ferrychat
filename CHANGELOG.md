@@ -33,6 +33,11 @@ Con `PEDIDOS=on` (apagado por defecto):
 
 Sin bandera:
 
+- **Los Admin podrán crear cuentas de Vendedor y Bodega al actualizar.** El
+  propietario puede quitárselo a cada Admin con una excepción («Alta operativa
+  de cuentas»). Al añadir una persona se elige su perfil, y la actividad dice
+  quién creó la cuenta.
+
 - **Permisos por perfiles** (Propietario, Admin, Supervisor, Vendedor, Bodega y
   perfiles propios), con registro de los cambios.
 - **Resultados** ordenados por lo urgente; con `PEDIDOS=on`, ventas, cobros y

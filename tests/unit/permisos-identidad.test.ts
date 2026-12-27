@@ -41,6 +41,10 @@ function doble(): Arnes {
       async cerrarSesiones(usuarioId) {
         for (const [k, s] of sesiones) if (s.usuarioId === usuarioId) sesiones.delete(k);
       },
+      async eliminarCuenta(usuarioId) {
+        for (const [correo, c] of cuentas) if (c.usuarioId === usuarioId) cuentas.delete(correo);
+        for (const [k, s] of sesiones) if (s.usuarioId === usuarioId) sesiones.delete(k);
+      },
     },
     async iniciarSesion(correo, clave) {
       const cuenta = cuentas.get(correo);

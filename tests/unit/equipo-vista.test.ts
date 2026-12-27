@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AREAS_PERMISOS, diferenciaMenu, diferenciaPermisos, excepcionAplica, fraseAuditoria, menuDePersona,
+  AREAS_PERMISOS, agruparActividad, fraseDeGrupo, diferenciaMenu, diferenciaPermisos, excepcionAplica, fraseAuditoria, menuDePersona,
   permisosPrevistos, resumenEquipo, tonoPerfil,
 } from "@/lib/equipo-vista";
 import { appNavGroups, argumentosDeAjustes, settingsSections, type ModulosDelMenu } from "@/lib/nav";
@@ -11,6 +11,21 @@ import type { ClavePerfil } from "@/lib/permisos/perfiles";
 const evento = { permiso: null, resultado: "permitido", antes: null, despues: null };
 
 describe("123 — vista de Equipo", () => {
+  it("un guardado en lote se lee sin repetir quién y a quién", () => {
+    const base = {
+      ...evento, createdAt: "2026-12-26T10:00:00.000Z", actorId: "u1", objetivoId: "m1", actor: "Lucía", persona: "Bruno",
+    };
+    const lote = [
+      { ...base, accion: "acceso.excepcion_creada", despues: { permisos: ["abonos.anular"], efecto: "permitir" } },
+      { ...base, accion: "acceso.excepcion_creada", despues: { permisos: ["datos.exportar"], efecto: "permitir" } },
+      { ...base, accion: "acceso.excepcion_creada", despues: { permisos: ["contactos.ver"], efecto: "denegar" } },
+    ];
+    const grupos = agruparActividad([...lote, { ...lote[0]!, createdAt: "2026-12-26T09:00:00.000Z" }]);
+    expect(grupos.map((g) => g.length)).toEqual([3, 1]);
+    expect(fraseDeGrupo(grupos[0]!))
+      .toBe("Lucía permitió «Anular abonos» y «Exportar datos» y restringió «Ver contactos» a Bruno.");
+  });
+
   it("cada permiso del catálogo está en exactamente un área", () => {
     expect(AREAS_PERMISOS.flatMap((a) => a.permisos).sort()).toEqual([...PERMISOS].sort());
   });
@@ -34,10 +49,17 @@ describe("123 — vista de Equipo", () => {
 
   it("nombra perfil y permiso, y deja legible lo desconocido", () => {
     expect(fraseAuditoria({ ...evento, accion: "acceso.perfil_asignado", despues: { perfilSistema: "bodega" } }))
-      .toBe("Se asignó un perfil a una persona del equipo: «Bodega».");
+      .toBe("Alguien que ya no está asignó el perfil «Bodega» a una persona que ya no está.");
     expect(fraseAuditoria({
       ...evento, accion: "acceso.excepcion_creada", despues: { permisos: ["contactos.ver"], efecto: "denegar" },
-    })).toBe("Se fijó una excepción individual: «Ver contactos» (denegar).");
+    })).toBe("Alguien que ya no está restringió «Ver contactos» a una persona que ya no está.");
+    expect(fraseAuditoria({
+      ...evento, accion: "acceso.excepcion_creada", actor: "Lucía", persona: "Bruno",
+      despues: { permisos: ["abonos.anular"], efecto: "permitir" },
+    })).toBe("Lucía permitió «Anular abonos» a Bruno.");
+    expect(fraseAuditoria({
+      ...evento, accion: "acceso.cuenta_creada", actor: "Lucía", persona: "Bruno", despues: { perfilSistema: "bodega" },
+    })).toBe("Lucía creó la cuenta de Bruno con el perfil «Bodega».");
     expect(fraseAuditoria({ ...evento, accion: "nueva.cosa" })).toBe("Actividad registrada (nueva.cosa).");
   });
 });

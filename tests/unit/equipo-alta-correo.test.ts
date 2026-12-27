@@ -9,4 +9,10 @@ describe("correo en el alta de una persona", () => {
     expect(malo.error?.issues.map((i) => i.message)).toEqual(["Escribe un correo válido"]);
     expect(altaPersonaSchema.safeParse({ ...base, email: " a@ejemplo.test " }).success).toBe(true);
   });
+
+  it("acepta el perfil y nunca «sin asignar»", () => {
+    const base = { name: "Prueba", password: "12345678", email: "a@ejemplo.test" };
+    expect(altaPersonaSchema.safeParse({ ...base, perfil: { tipo: "sistema", clave: "bodega" } }).success).toBe(true);
+    expect(altaPersonaSchema.safeParse({ ...base, perfil: { tipo: "sin_asignar" } }).success).toBe(false);
+  });
 });

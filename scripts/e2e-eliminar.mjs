@@ -230,7 +230,7 @@ async function permisos() {
   const clave = "password-equipo-123";
   const alta = await api("/api/settings/team", {
     method: "POST",
-    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave }),
+    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } }),
   });
   await asignarPerfilSiAplica(async (method, ruta, body) => {
     const x = await api(ruta, { method, body: body && JSON.stringify(body) });

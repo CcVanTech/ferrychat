@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { AvisoPreparatorioPermisos } from "@/components/settings/aviso-permisos-
 import { NuevoPerfilDialogo } from "@/components/settings/perfil-nuevo";
 import { mensajeDeError, pedir, type EstadoPermisos } from "@/components/settings/equipo-api";
 import { CLASE_FILA, CLASE_FILA_ABIERTA } from "@/components/settings/filas";
-import { fraseAuditoria, personasDePerfil, plural } from "@/lib/equipo-vista";
+import { agruparActividad, fraseDeGrupo, personasDePerfil, plural, type EventoActividad } from "@/lib/equipo-vista";
 import { ETIQUETA_PERFIL_SISTEMA } from "@/lib/permisos/etiquetas";
 import { cn } from "@/lib/utils";
 
@@ -175,25 +175,30 @@ export function PerfilesTab({
   );
 }
 
-type Evento = {
-  id: string;
-  createdAt: string;
-  accion: string;
-  permiso: string | null;
-  resultado: string;
-  antes: Record<string, unknown> | null;
-  despues: Record<string, unknown> | null;
-};
+type Evento = EventoActividad & { id: string; createdAt: string };
 type Auditoria = { eventos: Evento[]; pagina: number; hayMas: boolean };
 
 export function ActividadTab({ estado }: { estado: EstadoPermisos }) {
   const [auditoria, setAuditoria] = useState<Auditoria | null>(null);
-  const [fallo, setFallo] = useState(false);
+  const [cargando, setCargando] = useState(true);
+  const [fallida, setFallida] = useState<number | null>(null);
+  const turno = useRef(0);
 
+  // La primera página sustituye; las siguientes se añaden sin repetir (entran eventos nuevos arriba).
   const cargar = useCallback(async (pagina: number) => {
+    const mio = ++turno.current;
+    setCargando(true);
+    setFallida(null);
     const res = await fetch(`/api/settings/team/permisos/auditoria?pagina=${pagina}&limite=20`).catch(() => null);
-    setFallo(!res?.ok);
-    if (res?.ok) setAuditoria((await res.json()) as Auditoria);
+    const data = res?.ok ? ((await res.json().catch(() => null)) as Auditoria | null) : null;
+    if (mio !== turno.current) return;
+    setCargando(false);
+    if (!data) return setFallida(pagina);
+    setAuditoria((antes) => {
+      if (pagina === 1 || !antes) return data;
+      const vistos = new Set(antes.eventos.map((e) => e.id));
+      return { ...data, eventos: [...antes.eventos, ...data.eventos.filter((e) => !vistos.has(e.id))] };
+    });
   }, []);
 
   // Cada cambio de permisos vuelve a traer el estado, y con él la primera página.
@@ -204,31 +209,36 @@ export function ActividadTab({ estado }: { estado: EstadoPermisos }) {
   return (
     <div className="space-y-3">
       <h4 className="text-base font-bold tracking-tight">Actividad de permisos</h4>
-      {fallo && <p role="alert" className="text-sm text-destructive">No se pudo cargar la actividad.</p>}
-      {auditoria ? (
-        <>
-          <ol className="divide-y overflow-hidden rounded-lg border" aria-label="Registro de auditoría">
-            {auditoria.eventos.map((e) => (
+      {auditoria && (
+        <ol className="divide-y overflow-hidden rounded-lg border" aria-label="Registro de auditoría">
+          {agruparActividad(auditoria.eventos).map((grupo) => {
+            const e = grupo[0]!;
+            return (
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm">{fraseAuditoria(e, estado.perfiles)}</p>
+                  <p className="break-words text-sm">{fraseDeGrupo(grupo, estado.perfiles)}</p>
                   <time dateTime={e.createdAt} className="text-xs text-muted-foreground">
                     {new Date(e.createdAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}
                   </time>
                 </div>
                 {e.resultado === "denegado" && <Badge variant="destructive">Rechazado</Badge>}
               </li>
-            ))}
-            {auditoria.eventos.length === 0 && (
-              <li className="px-4 py-3 text-sm text-muted-foreground">Sin eventos todavía.</li>
-            )}
-          </ol>
-          {auditoria.hayMas && (
-            <Button size="sm" variant="outline" onClick={() => void cargar(auditoria.pagina + 1)}>Ver más</Button>
+            );
+          })}
+          {auditoria.eventos.length === 0 && (
+            <li className="px-4 py-3 text-sm text-muted-foreground">Sin eventos todavía.</li>
           )}
-        </>
-      ) : (
-        !fallo && <p className="text-xs text-muted-foreground">Cargando actividad…</p>
+        </ol>
+      )}
+      {cargando && <p role="status" className="text-xs text-muted-foreground">Cargando actividad…</p>}
+      {fallida !== null && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+          No se pudo cargar la actividad.
+          <Button size="sm" variant="outline" onClick={() => void cargar(fallida)}>Reintentar</Button>
+        </div>
+      )}
+      {auditoria?.hayMas && fallida === null && (
+        <Button size="sm" variant="outline" disabled={cargando} onClick={() => void cargar(auditoria.pagina + 1)}>Ver más</Button>
       )}
     </div>
   );

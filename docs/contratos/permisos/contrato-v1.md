@@ -97,11 +97,11 @@ Después se aplican las reglas del recurso (estado del pedido, ventana del canal
 Gestión:
 
 - Solo el Propietario crea perfiles, asigna, cambia permisos y excepciones [A].
-- Admin puede hacer **alta operativa** solo si el Propietario se lo delega a esa persona (excepción `equipo.alta`) [A]. [P] Solo asigna Vendedor o Bodega, y únicamente si no exceden sus propios permisos. No edita cuentas existentes, excepciones ni perfiles.
+- El perfil Admin trae `equipo.alta` de forma predeterminada y el Propietario puede retirársela por excepción; ningún otro perfil, ni personalizado, puede recibirla [A, 26/12/2026]. Solo asigna Vendedor o Bodega, sin exceder sus propios permisos. No edita cuentas existentes, excepciones ni perfiles. Sin política aplicada, solo crea el Propietario.
 - Nadie cambia su propio perfil o excepciones. No hay autoelevación [A].
 - Nunca queda la organización sin un `owner` válido: la comprobación y el cambio van en la misma transacción con bloqueo [A].
 - El rol base `owner` no se concede ni se retira desde la UI de perfiles. Transferir la propiedad queda fuera de 2.1 (D-2).
-- Alta: cuenta, membresía, perfil y auditoría deben quedar coherentes; si fallan, la cuenta queda sin asignar y se puede reintentar sin duplicar.
+- Alta (`POST /api/settings/team` con `perfil`, obligatorio con la política aplicada): membresía, perfil y auditoría `acceso.cuenta_creada` en una transacción que vuelve a autorizar; la cuenta la crea el proveedor de identidad y se borra (`eliminarCuenta`) si algo falla. Límite conocido: si el proceso muere entre ambos pasos queda una cuenta sin membresía, que no puede entrar.
 
 ## 5. Revocación, tiempo real y superficies
 

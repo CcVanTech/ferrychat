@@ -18,6 +18,12 @@ export type MiembroPermisos = {
   version: number;
   excepciones: { permiso: string; efecto: string }[];
 };
+/** Con qué perfiles puede crear cuentas quien mira (`GET /api/settings/team`). */
+export type OpcionesDeAlta = {
+  perfilObligatorio: boolean;
+  sistema: ClavePerfil[];
+  personalizados: { id: string; nombre: string }[];
+};
 export type Revision = { migrada: boolean; confirmada: boolean; migradaEn: string; confirmadaEn: string | null };
 export type EstadoPermisos = {
   politicaActiva: boolean;

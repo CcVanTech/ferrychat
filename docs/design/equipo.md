@@ -6,7 +6,7 @@
 Saber quién entra al negocio y qué puede hacer, y ajustarlo.
 
 ## 3 acciones principales
-1. Añadir una persona y entregar su contraseña temporal.
+1. Añadir una persona con su perfil y entregar su contraseña temporal (propietario; Admin solo Vendedor o Bodega).
 2. Abrir una persona y cambiar su perfil o sus excepciones.
 3. Crear, ver o editar un perfil.
 
@@ -25,6 +25,7 @@ Saber quién entra al negocio y qué puede hacer, y ajustarlo.
 | Guardado | Aviso «Deshacer» (`ui/aviso-deshacer.tsx`) |
 | Disabled | Botones mientras se guarda |
 | Cargando | «Calculando permisos…», «Cargando actividad…» (sin skeleton) |
+| Actividad | Quién, qué y a quién; lote en una línea; «Ver más»; error con «Reintentar» |
 | Vacío | Perfiles personalizados y actividad, con una línea |
 | Sin resultados | En Permisos: «Sin resultados» y «Limpiar» |
 | Error | Dentro del cajón o diálogo |

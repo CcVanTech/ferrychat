@@ -89,7 +89,7 @@ const mEmail = `equipo-pin-${S.toLowerCase()}@ferrychat.test`;
 const mPass = "password-equipo-pin";
 r = await req.post(`${BASE}/api/settings/team`, {
   headers: { origin: BASE },
-  data: { name: "Equipo E2E", email: mEmail, password: mPass },
+  data: { name: "Equipo E2E", email: mEmail, password: mPass, perfil: { tipo: "sistema", clave: "vendedor" } },
 });
 ok("alta de una persona del equipo", r.status() === 201, `${r.status()} ${await r.text()}`);
 await asignarPerfilSiAplica(async (method, ruta, data) => {

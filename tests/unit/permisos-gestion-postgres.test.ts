@@ -161,7 +161,7 @@ describe.skipIf(!URL)("gestión de perfiles y auditoría en Postgres aislado", (
 
     const invalidos: [string, Concesion[], string][] = [
       ["protegido", concesiones("equipo.perfiles"), "protegido"],
-      ["alta solo por excepción", concesiones("equipo.alta"), "solo_por_excepcion"],
+      ["alta solo en Admin", concesiones("equipo.alta"), "solo_predefinidos"],
       ["D-10 abonos.anular", concesiones("abonos.anular"), "solo_predefinidos"],
       ["alcance reservado", [{ permiso: "pedidos.ver", alcance: "asignados" }], "alcance_no_disponible"],
       ["desconocido", concesiones("inventado.ver"), "desconocido"],
@@ -324,7 +324,7 @@ describe.skipIf(!URL)("gestión de perfiles y auditoría en Postgres aislado", (
     ).rejects.toMatchObject({ status: 422, code: "solo_predefinidos" });
     await expect(
       gestion.fijarExcepcion(dueno, member.memberId, { permiso: "equipo.alta", efecto: "permitir" })
-    ).rejects.toMatchObject({ status: 422, code: "excepcion_no_permitida" });
+    ).rejects.toMatchObject({ status: 422, code: "solo_predefinidos" });
 
     await gestion.asignarPerfil(dueno, member.memberId, { tipo: "sistema", clave: "supervisor" });
     await expect(
@@ -544,12 +544,15 @@ describe.skipIf(!URL)("gestión de perfiles y auditoría en Postgres aislado", (
     const clavesPermitidas = new Set([
       "id", "createdAt", "actorTipo", "actorId", "accion", "permiso", "resultado",
       "objetivoTipo", "objetivoId", "antes", "despues",
+      // Resueltos al leer; lo guardado sigue siendo solo ids y claves.
+      "actor", "persona", "perfil",
     ]);
     for (const evento of [...p1.eventos, ...p2.eventos]) {
       expect(Object.keys(evento).every((k) => clavesPermitidas.has(k))).toBe(true);
     }
-    expect(JSON.stringify(p1)).not.toContain("Uno");
-    expect(JSON.stringify(p2)).not.toContain("Dos");
+    expect([p1.eventos[0]!.perfil, p2.eventos[0]!.perfil].sort()).toEqual(["Dos", "Uno"]);
+    expect(JSON.stringify(await filasAuditoria(orgId))).not.toMatch(/Uno|Dos|Persona QA/);
+    expect(JSON.stringify([p1, p2])).not.toContain("@");
 
     await expect(gestion.listarAuditoria(actor(orgId, admin))).rejects.toMatchObject({
       status: 403,

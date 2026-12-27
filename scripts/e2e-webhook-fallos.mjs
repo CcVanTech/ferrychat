@@ -305,7 +305,7 @@ async function main() {
   const mEmail = `miembro-047-${RUN}@ferrychat.test`;
   const alta = await api("/api/settings/team", {
     method: "POST",
-    body: JSON.stringify({ name: "Vendedor 047", email: mEmail, password: "password-miembro-047" }),
+    body: JSON.stringify({ name: "Vendedor 047", email: mEmail, password: "password-miembro-047", perfil: { tipo: "sistema", clave: "vendedor" } }),
   });
   ok("alta del miembro", alta.res.status === 201, JSON.stringify(alta.json));
   await asignarPerfilSiAplica(async (method, ruta, body) => {

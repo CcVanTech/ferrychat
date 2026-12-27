@@ -15,6 +15,13 @@ export class CorreoDuplicado extends Error {
   }
 }
 
+export class DemasiadosIntentos extends Error {
+  constructor() {
+    super("Demasiados intentos; espera unos minutos");
+    this.name = "DemasiadosIntentos";
+  }
+}
+
 export interface PuertoIdentidad {
   /** Sin renovar la sesión (073). null = sin sesión, caducada o revocada. */
   identidadDe(cabeceras: Headers): Promise<Identidad | null>;
@@ -23,4 +30,6 @@ export interface PuertoIdentidad {
   /** Lanza `CorreoDuplicado`. No asigna membresía ni perfil. */
   crearCuenta(datos: { nombre: string; correo: string; clave: string }): Promise<Identidad>;
   cerrarSesiones(usuarioId: string): Promise<void>;
+  /** Compensa un alta que no llegó a tener membresía: borra la cuenta y sus credenciales y sesiones. */
+  eliminarCuenta(usuarioId: string): Promise<void>;
 }

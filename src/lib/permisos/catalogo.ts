@@ -20,10 +20,10 @@ type Definicion = {
   /** Alcances de llave u OAuth bajo los que puede ejercerse. Sin ellos, nunca por credencial. */
   credencial?: readonly AlcanceCredencial[];
   /** No lo incluye ningún perfil: solo una excepción sobre el perfil predefinido indicado. */
-  soloPorExcepcionEn?: "admin" | readonly ("admin" | "supervisor")[];
+  soloPorExcepcionEn?: readonly ("admin" | "supervisor")[];
   /** Perfiles predefinidos a los que una excepción no puede concederlo. */
-  nuncaPorExcepcionEn?: readonly ("vendedor" | "bodega")[];
-  /** D-10 abierta: ningún perfil personalizado (ni clon) lo recibe. */
+  nuncaPorExcepcionEn?: readonly ("supervisor" | "vendedor" | "bodega")[];
+  /** Ningún perfil personalizado (ni clon) lo recibe (D-10, `equipo.alta`). */
   soloPredefinidos?: true;
   /**
    * Permisos sin los cuales este no surte efecto (dependencia directa; el
@@ -42,7 +42,8 @@ export const CATALOGO = {
   "equipo.perfiles": { protegido: true },
   "auditoria.ver": { protegido: true },
   "equipo.ver": {},
-  "equipo.alta": { soloPorExcepcionEn: "admin", requiere: ["equipo.ver"] },
+  /** El perfil Admin lo trae (se retira por excepción); ningún otro perfil, ni personalizado, puede recibirlo. */
+  "equipo.alta": { soloPredefinidos: true, nuncaPorExcepcionEn: ["supervisor", "vendedor", "bodega"], requiere: ["equipo.ver"] },
   "conversaciones.ver": { credencial: ["read"] },
   "conversaciones.responder": { credencial: ["operate", "send"], requiere: conHilos },
   "conversaciones.eliminar": { requiere: conHilos },
@@ -93,9 +94,7 @@ export function permiteExcepcionEn(permiso: Permiso, clave: string | null): bool
   const def = definicionDe(permiso);
   if (!def.soloPorExcepcionEn) return true;
   if (clave === null) return false;
-  return typeof def.soloPorExcepcionEn === "string"
-    ? clave === def.soloPorExcepcionEn
-    : (def.soloPorExcepcionEn as readonly string[]).includes(clave);
+  return (def.soloPorExcepcionEn as readonly string[]).includes(clave);
 }
 
 /** Requisitos de un permiso siguiendo la cadena, del más cercano al más lejano. */

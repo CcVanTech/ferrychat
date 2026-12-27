@@ -234,7 +234,7 @@ try {
   const miembroEmail = `bodega-${S}@ferrychat.test`;
   const alta = await req.post(`${BASE}/api/settings/team`, {
     headers: { origin: BASE },
-    data: { name: "Bodega Sin Bandeja", email: miembroEmail, password },
+    data: { name: "Bodega Sin Bandeja", email: miembroEmail, password, perfil: { tipo: "sistema", clave: "bodega" } },
   });
   ok("miembro creado para el perfil sin Bandeja", alta.ok(), String(alta.status()));
   if (alta.ok()) {

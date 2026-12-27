@@ -81,46 +81,94 @@ export const CLASE_TONO: Record<TonoPerfil, string> = {
   otro: "border-border bg-secondary text-text-2",
 };
 
-/** Frase hecha y, para los rechazos, el intento en infinitivo. */
-const FRASES: Record<AccionAuditoria, { hecho: string; intento: string }> = {
-  "acceso.cuenta_creada": { hecho: "Se creó una cuenta del equipo", intento: "crear una cuenta del equipo" },
-  "acceso.perfil_creado": { hecho: "Se creó un perfil personalizado", intento: "crear un perfil" },
-  "acceso.perfil_editado": { hecho: "Se editó un perfil personalizado", intento: "editar un perfil" },
-  "acceso.perfil_borrado": { hecho: "Se borró un perfil personalizado", intento: "borrar un perfil" },
-  "acceso.perfil_asignado": { hecho: "Se asignó un perfil a una persona del equipo", intento: "asignar un perfil" },
-  "acceso.perfil_desasignado": { hecho: "Se retiró el perfil de una persona del equipo", intento: "retirar un perfil" },
-  "acceso.excepcion_creada": { hecho: "Se fijó una excepción individual", intento: "fijar una excepción" },
-  "acceso.excepcion_cambiada": { hecho: "Se cambió una excepción individual", intento: "cambiar una excepción" },
-  "acceso.excepcion_retirada": { hecho: "Se retiró una excepción individual", intento: "retirar una excepción" },
-  "acceso.ultimo_propietario_intento": {
-    hecho: "Se intentó cambiar al último propietario",
-    intento: "cambiar al último propietario",
-  },
-  "migracion.asignada": { hecho: "La actualización asignó un perfil a una persona", intento: "asignar un perfil al actualizar" },
-  "migracion.sin_asignar": { hecho: "La actualización dejó a una persona sin perfil", intento: "migrar un perfil" },
-  "migracion.revision_confirmada": { hecho: "Se confirmó la revisión de perfiles", intento: "confirmar la revisión" },
-  "autorizacion.denegada": { hecho: "Se rechazó una acción sin permiso", intento: "hacer una acción sin permiso" },
-  "autorizacion.politica_aplicada": { hecho: "Se aplicaron los permisos del negocio", intento: "aplicar los permisos" },
-  "devolucion.registrar": { hecho: "Se registró una devolución", intento: "registrar una devolución" },
-  "devolucion.anular": { hecho: "Se anuló una devolución", intento: "anular una devolución" },
-  "pedido.autorizacion_costo": { hecho: "Se autorizó un pedido por debajo del costo", intento: "autorizar un pedido bajo costo" },
-  "precio.autorizacion_bajo_costo": { hecho: "Se autorizó un precio por debajo del costo", intento: "autorizar un precio bajo costo" },
-  "precio.autorizacion_revocada": {
-    hecho: "Se revocó la autorización de un precio bajo costo",
-    intento: "revocar la autorización de un precio",
-  },
-  "privacidad.exportar": { hecho: "Se exportaron datos de un contacto", intento: "exportar datos de un contacto" },
-  "privacidad.vista_previa": {
-    hecho: "Se consultó la vista previa de datos de un contacto",
-    intento: "ver los datos de un contacto",
-  },
-  "privacidad.eliminar_contacto": { hecho: "Se eliminó un contacto", intento: "eliminar un contacto" },
+export type EventoActividad = {
+  accion: string;
+  permiso: string | null;
+  resultado: string;
+  antes: Record<string, unknown> | null;
+  despues: Record<string, unknown> | null;
+  createdAt?: string;
+  actorTipo?: string;
+  actorId?: string | null;
+  objetivoId?: string | null;
+  /** Nombres resueltos al leer; null si ya no existen. */
+  actor?: string | null;
+  persona?: string | null;
+  perfil?: string | null;
 };
 
-type Detalle = Record<string, unknown> | null;
+/** Frase hecha (quién, qué, a quién) y, para los rechazos, el intento en infinitivo. */
+type Partes = { a: string; p: string; x: string };
+const FRASES: Record<AccionAuditoria, { hecho: (n: Partes) => string; intento: string }> = {
+  "acceso.cuenta_creada": { hecho: ({ a, p }) => `${a} creó la cuenta de ${p}`, intento: "crear una cuenta del equipo" },
+  "acceso.perfil_creado": { hecho: ({ a, x }) => `${a} creó ${x}`, intento: "crear un perfil" },
+  "acceso.perfil_editado": { hecho: ({ a, x }) => `${a} editó ${x}`, intento: "editar un perfil" },
+  "acceso.perfil_borrado": { hecho: ({ a, x }) => `${a} borró ${x}`, intento: "borrar un perfil" },
+  "acceso.perfil_asignado": { hecho: ({ a, p, x }) => `${a} asignó ${x} a ${p}`, intento: "asignar un perfil" },
+  "acceso.perfil_desasignado": { hecho: ({ a, p, x }) => `${a} retiró ${x} a ${p}`, intento: "retirar un perfil" },
+  "acceso.excepcion_creada": { hecho: ({ a, p }) => `${a} fijó una excepción a ${p}`, intento: "fijar una excepción" },
+  "acceso.excepcion_cambiada": { hecho: ({ a, p }) => `${a} cambió una excepción de ${p}`, intento: "cambiar una excepción" },
+  "acceso.excepcion_retirada": { hecho: ({ a, p }) => `${a} retiró una excepción de ${p}`, intento: "retirar una excepción" },
+  "acceso.ultimo_propietario_intento": { hecho: ({ a }) => `${a} intentó cambiar al último propietario`, intento: "cambiar al último propietario" },
+  "migracion.asignada": { hecho: ({ p, x }) => `La actualización asignó ${x} a ${p}`, intento: "asignar un perfil al actualizar" },
+  "migracion.sin_asignar": { hecho: ({ p }) => `La actualización dejó sin perfil a ${p}`, intento: "migrar un perfil" },
+  "migracion.revision_confirmada": { hecho: ({ a }) => `${a} confirmó la revisión de perfiles`, intento: "confirmar la revisión" },
+  "autorizacion.denegada": { hecho: ({ a }) => `Se rechazó una acción de ${a} sin permiso`, intento: "hacer una acción sin permiso" },
+  "autorizacion.politica_aplicada": { hecho: ({ a }) => `${a} aplicó los permisos del negocio`, intento: "aplicar los permisos" },
+  "devolucion.registrar": { hecho: ({ a }) => `${a} registró una devolución`, intento: "registrar una devolución" },
+  "devolucion.anular": { hecho: ({ a }) => `${a} anuló una devolución`, intento: "anular una devolución" },
+  "pedido.autorizacion_costo": { hecho: ({ a }) => `${a} autorizó un pedido por debajo del costo`, intento: "autorizar un pedido bajo costo" },
+  "precio.autorizacion_bajo_costo": { hecho: ({ a }) => `${a} autorizó un precio por debajo del costo`, intento: "autorizar un precio bajo costo" },
+  "precio.autorizacion_revocada": {
+    hecho: ({ a }) => `${a} revocó la autorización de un precio bajo costo`,
+    intento: "revocar la autorización de un precio",
+  },
+  "privacidad.exportar": { hecho: ({ a }) => `${a} exportó datos de un contacto`, intento: "exportar datos de un contacto" },
+  "privacidad.vista_previa": {
+    hecho: ({ a }) => `${a} consultó la vista previa de datos de un contacto`,
+    intento: "ver los datos de un contacto",
+  },
+  "privacidad.eliminar_contacto": { hecho: ({ a }) => `${a} eliminó un contacto`, intento: "eliminar un contacto" },
+};
+
+const ACTOR_SIN_NOMBRE: Record<string, string> = {
+  sistema: "El sistema", bot: "El bot", llave: "Una llave de acceso", oauth: "Una aplicación conectada",
+};
+
+const enLista = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l.at(-1)}`);
+
+const permisosDelDetalle = (d: Record<string, unknown> | null): string[] =>
+  Array.isArray(d?.permisos) ? d.permisos.map(String) : [];
+
+function partesDe(evento: EventoActividad, perfiles: ReadonlyArray<{ id: string; nombre: string }>): Partes {
+  const detalle = evento.despues?.perfilSistema || evento.despues?.perfilId ? evento.despues : evento.antes;
+  const clave = detalle?.perfilSistema;
+  const perfil =
+    evento.perfil ??
+    (typeof clave === "string"
+      ? ETIQUETA_PERFIL_SISTEMA[clave as keyof typeof ETIQUETA_PERFIL_SISTEMA]
+      : perfiles.find((p) => p.id === detalle?.perfilId)?.nombre);
+  return {
+    a: evento.actor ?? ACTOR_SIN_NOMBRE[evento.actorTipo ?? ""] ?? "Alguien que ya no está",
+    p: evento.persona ?? "una persona que ya no está",
+    x: perfil ? `el perfil «${perfil}»` : "un perfil que ya no existe",
+  };
+}
+
+/** «permitió «A» y «B»», «restringió «C»», «quitó la excepción de «D»». */
+function frasesDeExcepcion(eventos: readonly EventoActividad[]): string[] {
+  const porVerbo = new Map<string, string[]>();
+  for (const e of eventos) {
+    const retirada = e.accion === "acceso.excepcion_retirada";
+    const verbo = retirada ? "quitó la excepción de" : e.despues?.efecto === "denegar" ? "restringió" : "permitió";
+    const permiso = e.permiso ?? permisosDelDetalle(e.despues ?? e.antes)[0] ?? "";
+    porVerbo.set(verbo, [...(porVerbo.get(verbo) ?? []), `«${etiquetaPermiso(permiso)}»`]);
+  }
+  return [...porVerbo].map(([verbo, permisos]) => `${verbo} ${enLista(permisos)}`);
+}
 
 export function fraseAuditoria(
-  evento: { accion: string; permiso: string | null; resultado: string; antes: Detalle; despues: Detalle },
+  evento: EventoActividad,
   perfiles: ReadonlyArray<{ id: string; nombre: string }> = []
 ): string {
   const frase = Object.prototype.hasOwnProperty.call(FRASES, evento.accion)
@@ -129,22 +177,57 @@ export function fraseAuditoria(
   const denegado = evento.resultado === "denegado";
   if (!frase) return `${denegado ? "Intento rechazado" : "Actividad registrada"} (${evento.accion}).`;
 
-  const detalle = evento.despues ?? evento.antes;
-  const clave = detalle?.perfilSistema;
-  const nombre =
-    typeof clave === "string"
-      ? ETIQUETA_PERFIL_SISTEMA[clave as keyof typeof ETIQUETA_PERFIL_SISTEMA]
-      : perfiles.find((p) => p.id === detalle?.perfilId)?.nombre;
-  const permiso = evento.permiso
-    ?? (evento.accion.startsWith("acceso.excepcion") && Array.isArray(detalle?.permisos) ? String(detalle.permisos[0]) : null);
+  const partes = partesDe(evento, perfiles);
+  if (denegado) {
+    const permiso = evento.permiso ? `: «${etiquetaPermiso(evento.permiso)}»` : "";
+    return `Se rechazó un intento de ${partes.a} de ${frase.intento}${permiso}.`;
+  }
+  if (evento.accion.startsWith("acceso.excepcion")) return fraseDeGrupo([evento], perfiles);
 
-  let texto = denegado ? `Se rechazó un intento de ${frase.intento}` : frase.hecho;
-  if (nombre) texto += `: «${nombre}»`;
-  if (permiso) {
-    const efecto = detalle?.efecto === "denegar" ? " (denegar)" : detalle?.efecto === "permitir" ? " (permitir)" : "";
-    texto += `${nombre ? ", " : ": "}«${etiquetaPermiso(permiso)}»${efecto}`;
+  let texto = frase.hecho(partes);
+  if (evento.accion === "acceso.cuenta_creada" && (evento.despues?.perfilSistema || evento.despues?.perfilId)) {
+    texto += ` con ${partes.x}`;
+  }
+  if (evento.accion === "acceso.perfil_editado") {
+    const antes = permisosDelDetalle(evento.antes);
+    const despues = permisosDelDetalle(evento.despues);
+    const nombres = (l: string[]) => enLista(l.map((p) => `«${etiquetaPermiso(p)}»`));
+    const cambios = [
+      [ "añadió", despues.filter((p) => !antes.includes(p)) ] as const,
+      [ "quitó", antes.filter((p) => !despues.includes(p)) ] as const,
+    ].filter(([, l]) => l.length).map(([v, l]) => `${v} ${nombres([...l])}`);
+    if (cambios.length) texto += `: ${cambios.join("; ")}`;
   }
   return `${texto}.`;
+}
+
+/** Varias excepciones guardadas a la vez, sin repetir quién ni a quién. */
+export function fraseDeGrupo(
+  eventos: readonly EventoActividad[],
+  perfiles: ReadonlyArray<{ id: string; nombre: string }> = []
+): string {
+  const [primero] = eventos;
+  if (!primero) return "";
+  if (!primero.accion.startsWith("acceso.excepcion") || primero.resultado === "denegado") {
+    return fraseAuditoria(primero, perfiles);
+  }
+  const { a, p } = partesDe(primero, perfiles);
+  return `${a} ${enLista(frasesDeExcepcion(eventos))} a ${p}.`;
+}
+
+/** Un lote se guarda en una transacción: misma hora, mismo actor y misma persona. */
+export function agruparActividad<E extends EventoActividad>(eventos: readonly E[]): E[][] {
+  const lote = (e: E) =>
+    e.accion.startsWith("acceso.excepcion") && e.resultado === "permitido"
+      ? `${e.createdAt}|${e.actorId}|${e.objetivoId}`
+      : null;
+  const grupos: E[][] = [];
+  for (const e of eventos) {
+    const ultimo = grupos.at(-1);
+    if (ultimo && lote(e) !== null && lote(ultimo[0]!) === lote(e)) ultimo.push(e);
+    else grupos.push([e]);
+  }
+  return grupos;
 }
 
 /* ---------- Vista previa de una persona: permisos y menú con un perfil ---------- */

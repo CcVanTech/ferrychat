@@ -175,7 +175,7 @@ try {
 
   console.log("\n== AC4 · un miembro sin permiso ==");
   const mEmail = `miembro-qr-${S}@ferrychat.test`;
-  r = await api("/api/settings/team", { method: "POST", data: { name: "Vendedor", email: mEmail, password: "password-miembro-qr" } });
+  r = await api("/api/settings/team", { method: "POST", data: { name: "Vendedor", email: mEmail, password: "password-miembro-qr", perfil: { tipo: "sistema", clave: "vendedor" } } });
   ok("alta del miembro", r.status() === 201);
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const x = await api(ruta, { method, data });

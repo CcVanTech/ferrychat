@@ -87,7 +87,7 @@ try {
   console.log("✓ Configuración en navegador, 0 % explícito, guardado y solapes");
 
   const miembroEmail = `fiscal-miembro-${sufijo}@ferrychat.test`;
-  await api(dueno, "POST", "/api/settings/team", 201, { name: "Miembro fiscal", email: miembroEmail, password: clave });
+  await api(dueno, "POST", "/api/settings/team", 201, { name: "Miembro fiscal", email: miembroEmail, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } });
   const conPerfiles = await asignarPerfilSiAplica(async (method, ruta, data) => {
     const r = await dueno.fetch(ruta, { method, ...(data === undefined ? {} : { data }) });
     return { status: r.status(), json: await r.json().catch(() => null) };

@@ -334,6 +334,12 @@ export async function cargarEfectivosDeUsuario(
   contexto: ContextoEfectivoUsuario,
   lector: Lector = getDb()
 ): Promise<Efectivos> {
+  const { organizationId, sujeto, datos } = await cargarSujetoDeUsuario(contexto, lector);
+  return calcular(organizationId, sujeto, datos);
+}
+
+/** El mismo sujeto que evalúa `cargarEfectivosDeUsuario`, para reglas que necesitan el evaluador. */
+export async function cargarSujetoDeUsuario(contexto: ContextoEfectivoUsuario, lector: Lector = getDb()) {
   const ctx = validarUsuario(contexto);
   const filas = await lector
     .select({
@@ -353,13 +359,13 @@ export async function cargarEfectivosDeUsuario(
       excepciones: [],
       credencial: ctx.credencial ? { alcances: ctx.credencial.alcances } : undefined,
     };
-    return calcular(ctx.organizationId, sujeto, {
+    return { organizationId: ctx.organizationId, sujeto, datos: {
       userId: ctx.userId,
       miembroId: null,
       membresiaVigenteId: null,
       rolBase: null,
-      perfil: "sin_membresia",
-    });
+      perfil: "sin_membresia" as PerfilEfectivo,
+    } };
   }
 
   const resuelta = resolverMembresia(
@@ -383,11 +389,11 @@ export async function cargarEfectivosDeUsuario(
     excepciones: esPropietario ? [] : cargado.excepciones,
     credencial: ctx.credencial ? { alcances: ctx.credencial.alcances } : undefined,
   };
-  return calcular(ctx.organizationId, sujeto, {
+  return { organizationId: ctx.organizationId, sujeto, datos: {
     userId: ctx.userId,
     miembroId: vigente.membresiaId,
     membresiaVigenteId: vigente.membresiaId,
     rolBase: vigente.rolBase,
-    perfil: esPropietario ? "propietario" : cargado.etiqueta,
-  });
+    perfil: (esPropietario ? "propietario" : cargado.etiqueta) as PerfilEfectivo,
+  } };
 }

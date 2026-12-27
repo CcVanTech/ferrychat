@@ -149,13 +149,13 @@ describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
     expect(delAdmin.perfil).toBe("admin");
     expect(delAdmin.permitidos).toContain("abonos.anular");
     expect(delAdmin.permitidos).not.toContain("equipo.perfiles");
-    expect(delAdmin.permitidos).not.toContain("equipo.alta");
+    expect(delAdmin.permitidos).toContain("equipo.alta");
     expect(delAdmin.permitidos).not.toContain("marca.configurar");
     expect(delAdmin.permitidos).not.toContain("canales.configurar");
 
-    await gestion.fijarExcepcion(dueno, admin.memberId, { permiso: "equipo.alta", efecto: "permitir" });
-    const adminConAlta = await efectivos.cargarEfectivosDeMiembro({ organizationId: orgId, memberId: admin.memberId });
-    expect(adminConAlta.permitidos).toContain("equipo.alta");
+    await gestion.fijarExcepcion(dueno, admin.memberId, { permiso: "equipo.alta", efecto: "denegar" });
+    const adminSinAlta = await efectivos.cargarEfectivosDeMiembro({ organizationId: orgId, memberId: admin.memberId });
+    expect(adminSinAlta.permitidos).not.toContain("equipo.alta");
     await expect(
       gestion.fijarExcepcion(dueno, admin.memberId, { permiso: "equipo.perfiles", efecto: "permitir" })
     ).rejects.toMatchObject({ status: 422, code: "permiso_protegido" });

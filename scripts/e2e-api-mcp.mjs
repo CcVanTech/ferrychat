@@ -142,7 +142,7 @@ async function guion(cerebro, duena) {
   ok("login de la dueña", r.res.ok, r.texto);
   await duena("/api/settings/whatsapp", { method: "PUT", body: JSON.stringify({ wabaId: "WABA-API", phoneNumberId: PN, token: "tok-api" }) });
   const mEmail = `miembro-api-${RUN}@ferrychat.test`;
-  r = await duena("/api/settings/team", { method: "POST", body: JSON.stringify({ name: "Laura API", email: mEmail, password: "password-miembro-api" }) });
+  r = await duena("/api/settings/team", { method: "POST", body: JSON.stringify({ name: "Laura API", email: mEmail, password: "password-miembro-api", perfil: { tipo: "sistema", clave: "vendedor" } }) });
   ok("alta de un miembro del equipo", r.res.status === 201, r.texto);
   await asignarPerfilSiAplica(async (method, ruta, body) => {
     const x = await duena(ruta, { method, body: body && JSON.stringify(body) });

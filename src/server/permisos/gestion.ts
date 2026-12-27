@@ -15,14 +15,14 @@ import {
   type Perfil,
 } from "@/lib/permisos/perfiles";
 import { esMotivoSinAsignar, type DetalleAuditoria } from "@/lib/permisos/auditoria";
-import { AVISO_PERMISOS_PREPARATORIO, ETIQUETA_PERMISO } from "@/lib/permisos/etiquetas";
+import { AVISO_PERMISOS_PREPARATORIO, ETIQUETA_PERFIL_SISTEMA, ETIQUETA_PERMISO } from "@/lib/permisos/etiquetas";
 import { esEfectoExcepcion, validarExcepcion, type EfectoExcepcion } from "@/lib/permisos/excepciones";
 import {
   cargarMiembro,
   comprobarMiembroEditable,
   type ActorSesion,
 } from "./acceso";
-import { consultarAuditoria, registrarAuditoria } from "./auditoria";
+import { consultarAuditoria, registrarAuditoria, type FilaAuditoria } from "./auditoria";
 import { cargarEfectivosDeMiembro } from "./efectivos";
 import { ErrorPermisos } from "./errores";
 import { conGestion, type Transaccion } from "./transaccion";
@@ -582,7 +582,7 @@ async function aplicarExcepcion(
         solo_predefinidos: {
           status: 422,
           code: "solo_predefinidos",
-          message: "Los perfiles personalizados no pueden recibir este permiso (D-10)",
+          message: "Los perfiles personalizados no pueden recibir este permiso",
         },
       };
       const m = porMotivo[validacion.motivo];
@@ -765,7 +765,41 @@ export async function listarAuditoria(
 ) {
   const limite = Math.min(Math.max(opciones.limite ?? 50, 1), 100);
   const pagina = Math.max(opciones.pagina ?? 1, 1);
-  return conGestion(actor, "auditoria.ver", async () => consultarAuditoria(actor.organizationId, { limite, pagina }));
+  return conGestion(actor, "auditoria.ver", async (tx) => {
+    const consulta = await consultarAuditoria(actor.organizationId, { limite, pagina });
+    return { ...consulta, eventos: await conNombres(tx, actor.organizationId, consulta.eventos) };
+  });
+}
+
+/**
+ * La auditoría solo guarda ids: los nombres se resuelven al leer, dentro del
+ * negocio. Quien ya no existe queda en null y la pantalla usa un texto neutro.
+ */
+async function conNombres(tx: Transaccion, org: string, eventos: FilaAuditoria[]) {
+  const personas = await tx
+    .select({ id: schema.member.id, userId: schema.member.userId, nombre: schema.user.name })
+    .from(schema.member)
+    .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+    .where(scoped(schema.member.organizationId, org));
+  const perfiles = await tx
+    .select({ id: schema.permissionProfile.id, nombre: schema.permissionProfile.name })
+    .from(schema.permissionProfile)
+    .where(scoped(schema.permissionProfile.organizationId, org));
+  const porUsuario = new Map(personas.map((p) => [p.userId, p.nombre]));
+  const porMiembro = new Map(personas.map((p) => [p.id, p.nombre]));
+  const porPerfil = new Map(perfiles.map((p) => [p.id, p.nombre]));
+  const nombrePerfil = (e: FilaAuditoria): string | null => {
+    const detalle = [e.despues, e.antes].find((d) => d?.perfilSistema || d?.perfilId);
+    if (detalle?.perfilSistema && esPerfilSistema(detalle.perfilSistema)) return ETIQUETA_PERFIL_SISTEMA[detalle.perfilSistema];
+    const id = detalle?.perfilId ?? (e.objetivoTipo === "perfil" ? e.objetivoId : null);
+    return (id && porPerfil.get(id)) || null;
+  };
+  return eventos.map((e) => ({
+    ...e,
+    actor: (e.actorId && porUsuario.get(e.actorId)) || null,
+    persona: (e.objetivoTipo === "membresia" && e.objetivoId && porMiembro.get(e.objetivoId)) || null,
+    perfil: nombrePerfil(e),
+  }));
 }
 
 

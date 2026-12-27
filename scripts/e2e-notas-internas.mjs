@@ -54,7 +54,7 @@ try {
   ok("login de la dueña", r.ok());
   await apiA("/api/settings/whatsapp", { method: "PUT", data: { wabaId: "WABA-NOTA", phoneNumberId: PN, token: "tok-nota" } });
   const mEmail = `miembro-nota-${S}@ferrychat.test`;
-  r = await apiA("/api/settings/team", { method: "POST", data: { name: "Laura Ventas", email: mEmail, password: "password-miembro-nota" } });
+  r = await apiA("/api/settings/team", { method: "POST", data: { name: "Laura Ventas", email: mEmail, password: "password-miembro-nota", perfil: { tipo: "sistema", clave: "vendedor" } } });
   ok("alta de un miembro (Laura)", r.status() === 201);
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const x = await apiA(ruta, { method, data });

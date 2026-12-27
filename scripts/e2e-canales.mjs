@@ -400,7 +400,7 @@ async function soloElPropietario() {
   const clave = "password-equipo-123";
   const alta = await api("/api/settings/team", {
     method: "POST",
-    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave }),
+    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } }),
   });
   ok("el propietario da de alta a alguien de su equipo", alta.res.status === 201, JSON.stringify(alta.json));
   const conPerfiles = await asignarPerfilSiAplica(async (method, ruta, body) => {

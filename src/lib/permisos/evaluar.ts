@@ -126,12 +126,13 @@ export function permisosDe(sujeto: Sujeto, instancia: Instancia): Permiso[] {
 }
 
 /**
- * Alta operativa: el propietario asigna cualquier predefinido; un admin con la
- * delegación, solo Vendedor o Bodega y sin superar sus propios permisos.
+ * Alta de cuentas: el propietario asigna cualquier perfil (también
+ * personalizado); quien más tiene `equipo.alta` (el perfil Admin), solo
+ * Vendedor o Bodega y sin superar sus propios permisos.
  */
-export function puedeAsignarEnAlta(actor: Sujeto, destino: ClavePerfil, instancia: Instancia): boolean {
+export function puedeAsignarEnAlta(actor: Sujeto, destino: ClavePerfil | "personalizado", instancia: Instancia): boolean {
   if (!evaluar(actor, "equipo.alta", instancia).permitido) return false;
-  if (actor.membresia?.rolBase === "owner") return esPerfilSistema(destino);
+  if (actor.membresia?.rolBase === "owner") return destino === "personalizado" || esPerfilSistema(destino);
   if (destino !== "vendedor" && destino !== "bodega") return false;
   const todo: Instancia = { ...instancia, modulos: { pedidos: true, agenda: true, api: true } };
   const propios = new Set(permisosDe(actor, todo));

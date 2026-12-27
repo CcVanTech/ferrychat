@@ -53,7 +53,7 @@ describe("123 — edición de un perfil", () => {
     }
     const admin = copiaDePerfil("Admin", { tipo: "sistema", clave: "admin", permisos: [...PERMISOS_PERFIL.admin] }, ["Copia de Admin"]);
     expect(admin.nombre).toBe("Copia de Admin 2");
-    expect(admin.omitidos).toEqual(["abonos.anular"]);
+    expect(admin.omitidos).toEqual(["equipo.alta", "abonos.anular"]);
   });
 
   it("el perfil se ve igual que una persona con ese perfil y sin excepciones", () => {

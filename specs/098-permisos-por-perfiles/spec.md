@@ -67,3 +67,7 @@ Un permiso no surte efecto si a la persona le falta su requisito (perfil, excepc
 - `POST /api/settings/team/permisos/miembros/:id/excepciones` guarda varias excepciones de forma atómica (solo Propietario, no a sí mismo); rechaza una «permitir» nueva sin requisito (422 `requisito_ausente`) y responde 409 `persona_cambiada` si la persona cambió. El `PUT` se conserva.
 
 **Compatibilidad:** sin migración. Un perfil personalizado ya guardado sin «ver» sigue cargando pero **pierde lo dependiente** hasta corregirlo. Los predefinidos y «Equipo (transitorio)» no pierden nada.
+
+## Alta de cuentas por Admin (26/12/2026, aprobado)
+
+Sustituye la delegación por persona: Admin trae `equipo.alta`, retirable por excepción; nadie más puede tenerla. Admin crea solo Vendedor o Bodega; el propietario, cualquier perfil, y en la pantalla siempre lo elige. Con política aplicada el perfil es obligatorio (422 `perfil_obligatorio`). `GET /api/settings/team` añade `alta` (perfiles que se pueden asignar, o null). Pruebas: `tests/unit/permisos-alta-postgres.test.ts`.

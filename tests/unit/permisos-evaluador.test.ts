@@ -44,13 +44,16 @@ describe("perfiles predefinidos (matriz §2)", () => {
     expect(permisosDe(sujeto("bodega"), instancia)).toEqual(["envios.operar", "inventario.ver", "inventario.existencias"]);
   });
 
-  it("Admin no gestiona perfiles, ni marca ni canales, ni da altas sin delegación", () => {
+  it("Admin no gestiona perfiles, ni marca ni canales; las altas las trae de serie", () => {
     const a = sujeto("admin");
     expect(motivo(a, "equipo.perfiles")).toBe("protegido");
     expect(motivo(a, "auditoria.ver")).toBe("protegido");
     expect(motivo(a, "marca.configurar")).toBe("sin_permiso");
     expect(motivo(a, "canales.configurar")).toBe("sin_permiso");
-    expect(motivo(a, "equipo.alta")).toBe("sin_permiso");
+    expect(motivo(a, "equipo.alta")).toBe("concedido");
+    for (const clave of ["supervisor", "vendedor", "bodega"] as const) {
+      expect(motivo(sujeto(clave), "equipo.alta")).toBe("sin_permiso");
+    }
   });
 
   it("el perfil transitorio es Vendedor más existencias", () => {
@@ -108,7 +111,8 @@ describe("excepciones", () => {
     expect(motivo(con("bodega", "abonos.anular", "permitir"), "abonos.anular")).toBe("excepcion_invalida");
   });
 
-  it("el alta se delega solo a un Admin", () => {
+  it("el alta solo existe en Admin y se retira por excepción", () => {
+    expect(motivo(con("admin", "equipo.alta", "denegar"), "equipo.alta")).toBe("excepcion_denegada");
     expect(motivo(con("admin", "equipo.alta", "permitir"), "equipo.alta")).toBe("concedido");
     expect(motivo(con("supervisor", "equipo.alta", "permitir"), "equipo.alta")).toBe("excepcion_invalida");
   });
@@ -147,7 +151,7 @@ describe("perfiles personalizados", () => {
       { permiso: "pedidos.ver", alcance: "asignados" },
       { permiso: "pedidos.ver", alcance: "todos" },
     ]);
-    expect(errores.map((e) => e.motivo)).toEqual(["desconocido", "protegido", "solo_por_excepcion", "alcance_no_disponible", "repetido"]);
+    expect(errores.map((e) => e.motivo)).toEqual(["desconocido", "protegido", "solo_predefinidos", "alcance_no_disponible", "repetido"]);
   });
 
   it("clonar cualquier predefinido da un perfil válido", () => {
@@ -212,21 +216,21 @@ describe("credenciales: solo recortan", () => {
 });
 
 describe("alta operativa", () => {
-  const delegado = sujeto("admin", { excepciones: [{ permiso: "equipo.alta", efecto: "permitir" }] });
+  const admin = sujeto("admin");
 
-  it("el delegado solo asigna Vendedor o Bodega", () => {
-    expect(puedeAsignarEnAlta(delegado, "vendedor", instancia)).toBe(true);
-    expect(puedeAsignarEnAlta(delegado, "bodega", instancia)).toBe(true);
-    expect(puedeAsignarEnAlta(delegado, "supervisor", instancia)).toBe(false);
-    expect(puedeAsignarEnAlta(delegado, "admin", instancia)).toBe(false);
+  it("Admin solo asigna Vendedor o Bodega; el propietario, cualquiera", () => {
+    expect(puedeAsignarEnAlta(admin, "vendedor", instancia)).toBe(true);
+    expect(puedeAsignarEnAlta(admin, "bodega", instancia)).toBe(true);
+    for (const destino of ["supervisor", "admin", "personalizado"] as const) {
+      expect(puedeAsignarEnAlta(admin, destino, instancia), destino).toBe(false);
+      expect(puedeAsignarEnAlta(propietario, destino, instancia), destino).toBe(true);
+    }
   });
 
-  it("no supera sus propios permisos, y sin delegación no asigna nada", () => {
-    const recortado = sujeto("admin", {
-      excepciones: [...delegado.excepciones, { permiso: "pedidos.operar", efecto: "denegar" }],
-    });
-    expect(puedeAsignarEnAlta(recortado, "vendedor", instancia)).toBe(false);
-    expect(puedeAsignarEnAlta(sujeto("admin"), "vendedor", instancia)).toBe(false);
-    expect(puedeAsignarEnAlta(propietario, "admin", instancia)).toBe(true);
+  it("no supera sus propios permisos, y retirada la excepción no asigna nada", () => {
+    const con = (permiso: string) => sujeto("admin", { excepciones: [{ permiso, efecto: "denegar" }] });
+    expect(puedeAsignarEnAlta(con("pedidos.operar"), "vendedor", instancia)).toBe(false);
+    expect(puedeAsignarEnAlta(con("equipo.alta"), "vendedor", instancia)).toBe(false);
+    expect(puedeAsignarEnAlta(sujeto("supervisor"), "vendedor", instancia)).toBe(false);
   });
 });

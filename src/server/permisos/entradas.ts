@@ -56,9 +56,12 @@ export const auditoriaQuerySchema = z.object({
   pagina: z.coerce.number().int().min(1).optional(),
 });
 
-/** Alta de cuenta de equipo: correo y contraseña temporal. */
+/** Alta de cuenta de equipo: correo, contraseña temporal y perfil. Mensajes completos: se enseñan tal cual. */
 export const altaPersonaSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  email: z.string().trim().email("Escribe un correo válido"),
-  password: z.string().min(8).max(128),
+  name: z.string({ error: "Escribe el nombre" }).trim().min(1, "Escribe el nombre").max(120, "El nombre es demasiado largo"),
+  email: z.string({ error: "Escribe un correo válido" }).trim().email("Escribe un correo válido"),
+  password: z.string({ error: "La contraseña debe tener entre 8 y 128 caracteres" })
+    .min(8, "La contraseña debe tener entre 8 y 128 caracteres")
+    .max(128, "La contraseña debe tener entre 8 y 128 caracteres"),
+  perfil: destinoPerfilSchema.options[0].or(destinoPerfilSchema.options[1]).optional(),
 });
