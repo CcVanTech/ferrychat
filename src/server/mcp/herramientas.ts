@@ -115,13 +115,13 @@ const OPERATIVAS: Herramienta[] = [
     name: "create_contact",
     title: "Crear contacto",
     description:
-      "Da de alta un contacto nuevo y su lead en el embudo. No le escribe al cliente. El teléfono va en dígitos con código de país (México: 52 + 10 dígitos).",
+      "Da de alta un contacto nuevo y su lead en el embudo. No le escribe al cliente. El teléfono va en dígitos con código de país (Ecuador: 593 + 9 dígitos, sin el 0 inicial).",
     scope: "operate",
     inputSchema: {
       type: "object",
       properties: {
         name: { type: "string", maxLength: 120 },
-        phone: { type: "string", pattern: "^\\d{7,15}$", description: "Solo dígitos con código de país, p. ej. 5215512345678" },
+        phone: { type: "string", pattern: "^\\d{7,15}$", description: "Solo dígitos con código de país, p. ej. 593991234567" },
         notes: { type: "string", maxLength: 4000 },
         source: { type: "string", enum: ["anuncio", "organico", "referido", "conocido", "otro"], description: "De dónde llegó" },
         stageId: { type: "string", description: "Etapa inicial (ver list_pipeline_stages); por defecto la primera" },
@@ -276,8 +276,8 @@ const OPERATIVAS: Herramienta[] = [
         stageId: { type: "string", description: "Etapa destino (ver list_pipeline_stages)" },
         lossReason: { type: "string", enum: ["precio", "no_es_perfil", "sin_presupuesto", "eligio_otro", "nunca_contesto", "otro"] },
         lossNote: { type: "string", maxLength: 500 },
-        amountCents: { type: ["integer", "null"], minimum: 0, description: "Monto en centavos (MXN 1,500.00 = 150000)" },
-        currency: { type: ["string", "null"], minLength: 3, maxLength: 3, description: "Código ISO, p. ej. MXN" },
+        amountCents: { type: ["integer", "null"], minimum: 0, description: "Monto en centavos (USD 1500.00 = 150000)" },
+        currency: { type: ["string", "null"], minLength: 3, maxLength: 3, description: "Código ISO, p. ej. USD" },
         priority: { type: ["string", "null"], enum: ["alta", "media", "baja", null] },
       },
       required: ["leadId"],

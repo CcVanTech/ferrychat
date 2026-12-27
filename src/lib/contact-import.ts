@@ -1,3 +1,4 @@
+import { telefonoInternacional } from "@/lib/region";
 import { normalizeMx } from "@/lib/meta/client";
 
 /**
@@ -114,7 +115,7 @@ export function detectColumns(
 export function normalizeImportPhone(
   raw: string
 ): { ok: true; phone: string } | { ok: false; reason: ImportProblem["reason"] } {
-  const digits = raw.replace(/\D/g, "");
+  const digits = telefonoInternacional(raw);
   if (!digits) return { ok: false, reason: "sin_telefono" };
   if (digits.length > 15) return { ok: false, reason: "telefono_invalido" };
   if (digits.length < 11) return { ok: false, reason: "sin_codigo_pais" };

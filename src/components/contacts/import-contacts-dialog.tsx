@@ -86,7 +86,7 @@ export function ImportContactsDialog({
         <p className="mb-4 text-xs text-text-3">
           Un archivo CSV con una columna <strong>nombre</strong> y una{" "}
           <strong>telefono</strong> en el primer renglón. El teléfono va con
-          código de país (52 para México). A quien ya exista no se le duplica ni
+          código de país (593 para Ecuador; un número local como 0991234567 se completa solo). A quien ya exista no se le duplica ni
           se le cambia el nombre.
         </p>
 

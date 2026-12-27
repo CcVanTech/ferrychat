@@ -139,7 +139,7 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
         : {
             comoLeer: {
               importes: "Todos los importes están en unidades menores de la moneda indicada (centavos).",
-              moneda: "Cada pedido indica su moneda ISO-4217 (por ejemplo, MXN o USD).",
+              moneda: "Cada pedido indica su moneda ISO-4217 (por ejemplo, USD).",
               fechas: "Las fechas y horas están en formato ISO 8601 UTC.",
             },
           }),

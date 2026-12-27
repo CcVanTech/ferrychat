@@ -104,7 +104,7 @@ de los datos del propio CRM: no pide conectar nada, y el Laboratorio no cuenta.
 No trae gasto publicitario ni retorno por anuncio, a propósito: ese dato no
 vive en el CRM. Con la agenda encendida suma las citas (realizadas, no
 llegaron, canceladas). Los días se cortan en la zona horaria de la agenda; si
-no hay agenda configurada, en la de Ciudad de México.
+no hay agenda configurada, en la de Guayaquil (Ecuador).
 
 ### 🤖 Tu agente, con TU conocimiento
 
@@ -889,7 +889,8 @@ nuevo. En modo directo usa un token de usuario del sistema (no expira).
 
 **Error 131030 al enviar** — El número destino no está en la lista de
 permitidos (números de prueba de Meta) o el formato es inválido. FerryChat ya
-normaliza los números de México (521 → 52).
+normaliza los números de México (521 → 52). Al dar de alta o importar, un
+número nacional de Ecuador (`0991234567`) se completa con 593.
 
 **El agente no responde** — FerryChat no trae agente: ¿hay uno conectado? La
 tarjeta «Quién responde» de la pantalla Agente lo dice (y si su `/health`

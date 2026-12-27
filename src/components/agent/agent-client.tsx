@@ -1,5 +1,6 @@
 "use client";
 
+import { LOCALE_NUMEROS } from "@/lib/region";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -473,7 +474,7 @@ function KbSection({
           </div>
           {kbSize && (
             <Badge variant={kbSize.warning ? "warning" : "secondary"}>
-              {kbSize.chars.toLocaleString("es-MX")} caracteres
+              {kbSize.chars.toLocaleString(LOCALE_NUMEROS)} caracteres
             </Badge>
           )}
         </div>

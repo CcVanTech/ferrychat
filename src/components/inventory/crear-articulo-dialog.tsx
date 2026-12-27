@@ -197,7 +197,7 @@ export function CrearArticuloDialog({
                     onChange={(e) => setForm({ ...form, cost: e.target.value })} />
                 </Campo>
               )}
-              <Campo id="articulo-iva" etiqueta="IVA % (opcional)" ayuda="Porcentaje de IVA del artículo. Vacío significa sin IVA.">
+              <Campo id="articulo-iva" etiqueta="IVA % (opcional)" ayuda="Escribe el porcentaje que corresponda a este artículo. Vacío significa sin IVA.">
                 <Input id="articulo-iva" inputMode="decimal" min="0" max="100" step="0.01" placeholder="Sin IVA" className="h-11 text-sm tabular-nums" value={form.taxPercent} disabled={guardando}
                   onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} />
               </Campo>

@@ -68,10 +68,10 @@ try {
     await locator.pressSequentially(digitos);
   };
   // Día de hoy en la zona del negocio y el anterior (fechas civiles AAAA-MM-DD).
-  const hoyMX = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit",
+  const hoyNegocio = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
-  const ayerMX = new Date(Date.parse(`${hoyMX}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const ayerNegocio = new Date(Date.parse(`${hoyNegocio}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
   const diaMes = (iso) => `${Number(iso.slice(8, 10))} ${MESES[Number(iso.slice(5, 7)) - 1]}`;
 
@@ -110,18 +110,18 @@ try {
     (await desde.getAttribute("type")) === "text" && (await desde.getAttribute("inputmode")) === "numeric" &&
       (await desde.getAttribute("placeholder")) === "AAAA-MM-DD");
 
-  await teclearDigitos(desde, ayerMX.replace(/-/g, ""));
+  await teclearDigitos(desde, ayerNegocio.replace(/-/g, ""));
   ok("teclear la fecha (AAAA-MM-DD sin guiones) la deja enmascarada",
-    (await desde.inputValue()) === ayerMX, await desde.inputValue());
+    (await desde.inputValue()) === ayerNegocio, await desde.inputValue());
 
   await desde.fill("");
-  await pegar(desde, hoyMX);
-  ok("pegar la fecha ISO la enmascara y conserva el día", (await desde.inputValue()) === hoyMX, await desde.inputValue());
+  await pegar(desde, hoyNegocio);
+  ok("pegar la fecha ISO la enmascara y conserva el día", (await desde.inputValue()) === hoyNegocio, await desde.inputValue());
 
   // Retroceso a través del guion: desde el cursor después del segundo guion borra el dígito del mes.
   await desde.evaluate((el) => el.setSelectionRange(8, 8));
   await desde.press("Backspace");
-  const trasBorrar = `${hoyMX.slice(0, 4)}-${hoyMX.slice(5, 6)}${hoyMX.slice(8, 9)}-${hoyMX.slice(9, 10)}`;
+  const trasBorrar = `${hoyNegocio.slice(0, 4)}-${hoyNegocio.slice(5, 6)}${hoyNegocio.slice(8, 9)}-${hoyNegocio.slice(9, 10)}`;
   ok("Retroceso en el guion borra el dígito anterior y no se atora",
     (await desde.inputValue()) === trasBorrar && (await desde.evaluate((el) => el.selectionStart)) === 6,
     `${await desde.inputValue()} cursor=${await desde.evaluate((el) => el.selectionStart)} esperado=${trasBorrar}`);
@@ -150,13 +150,13 @@ try {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
-  }, ayerMX);
+  }, ayerNegocio);
   await page.waitForFunction((fecha) => {
     const campos = [...document.querySelectorAll('[role="dialog"][aria-label="Elegir rango de fechas"] input[type="text"]')];
     return campos[0]?.value === fecha;
-  }, ayerMX);
+  }, ayerNegocio);
   ok("al elegir en el calendario copia el ISO al campo de texto",
-    seleccionada && (await desde.inputValue()) === ayerMX && (await errorVisible.count()) === 0);
+    seleccionada && (await desde.inputValue()) === ayerNegocio && (await errorVisible.count()) === 0);
 
   // Teclado: Tab pasa del texto al botón de calendario; el date oculto no atrapa el foco.
   await desde.focus();
@@ -169,11 +169,11 @@ try {
     foco.aria === "Elegir fecha en el calendario" && foco.type === "button", JSON.stringify(foco));
 
   // Rango válido y Aplicar.
-  await pegar(hasta, hoyMX);
-  ok("Hasta acepta pegado", (await hasta.inputValue()) === hoyMX, await hasta.inputValue());
+  await pegar(hasta, hoyNegocio);
+  ok("Hasta acepta pegado", (await hasta.inputValue()) === hoyNegocio, await hasta.inputValue());
   await rango.getByRole("button", { name: "Aplicar", exact: true }).click();
   await rango.waitFor({ state: "detached" });
-  const resumenEsperado = `${diaMes(ayerMX)} – ${diaMes(hoyMX)}`;
+  const resumenEsperado = `${diaMes(ayerNegocio)} – ${diaMes(hoyNegocio)}`;
   ok("el filtro aplicado resume el rango en el formato 097",
     (await page.getByLabel("Filtrar por fecha").locator("option:checked").textContent())?.includes(resumenEsperado),
     `${await page.getByLabel("Filtrar por fecha").locator("option:checked").textContent()} vs ${resumenEsperado}`);

@@ -1,5 +1,6 @@
 "use client";
 
+import { ZONA_POR_DEFECTO } from "@/lib/region";
 import { useEffect, useId, useRef, useState } from "react";
 import { Tag, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -803,7 +804,7 @@ export function PromocionDialogo({
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <Input id={ids.zona} className={CONTEXTO} maxLength={64} value={form.timeZone}
                           aria-invalid={Boolean(errores.zona)} aria-describedby={desc("zona")}
-                          onChange={(e) => cambiar({ timeZone: e.target.value })} placeholder="America/Mexico_City" />
+                          onChange={(e) => cambiar({ timeZone: e.target.value })} placeholder={ZONA_POR_DEFECTO} />
                         {errorDe("zona")}
                       </div>
                       <Button type="button" variant="ghost" className="min-h-11 sm:min-h-0 sm:h-9"

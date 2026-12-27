@@ -11,6 +11,7 @@
  * specs/015-motor-agenda-universal/research.md D1.
  */
 
+import { LOCALE_FECHAS } from "@/lib/region";
 import { formatearFecha, formatearHora } from "@/lib/fechas";
 
 export type Interval = { start: string; end: string }; // "HH:mm" hora de pared
@@ -222,7 +223,7 @@ export function overlaps(
 export function labelInTz(startUtc: string, tz: string, now?: Date): string {
   const d = new Date(startUtc);
   if (Number.isNaN(d.getTime())) return "";
-  const weekday = new Intl.DateTimeFormat("es-MX", {
+  const weekday = new Intl.DateTimeFormat(LOCALE_FECHAS, {
     timeZone: tz,
     weekday: "short",
   }).format(d).replace(/\.$/, "");
@@ -255,7 +256,7 @@ export function dayLabelInTz(startUtc: string, tz: string, now?: Date): string {
   if (dayIso === todayIso) prefijo = "hoy ";
   else if (dayIso === addDaysISO(todayIso, 1)) prefijo = "mañana ";
 
-  const cuerpo = new Intl.DateTimeFormat("es-MX", {
+  const cuerpo = new Intl.DateTimeFormat(LOCALE_FECHAS, {
     timeZone: tz,
     weekday: "long",
   }).format(d);
@@ -276,6 +277,6 @@ export function partsInTz(
   return {
     date: fecha,
     time: formatearHora(d, { zona: tz }),
-    weekday: new Intl.DateTimeFormat("es-MX", { timeZone: tz, weekday: "long" }).format(d),
+    weekday: new Intl.DateTimeFormat(LOCALE_FECHAS, { timeZone: tz, weekday: "long" }).format(d),
   };
 }

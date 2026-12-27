@@ -137,7 +137,7 @@ export function NewContactDialog({
             />
             <p className="text-[11px] text-text-3">
               Escríbelo con espacios si quieres, pero{" "}
-              <strong>incluye el código de país</strong> (52 para México). Sin
+              <strong>incluye el código de país</strong> (593 para Ecuador; un número local como 0991234567 se completa solo). Sin
               él, WhatsApp no lo reconoce como la misma persona que te escriba
               después.
             </p>

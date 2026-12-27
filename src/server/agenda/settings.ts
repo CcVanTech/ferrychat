@@ -1,3 +1,4 @@
+import { ZONA_POR_DEFECTO } from "@/lib/region";
 import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -22,7 +23,7 @@ import {
 
 export type WeeklyHours = Partial<Record<WeekdayKey, Interval[]>>;
 
-export const DEFAULT_TIMEZONE = "America/Mexico_City";
+export const DEFAULT_TIMEZONE = ZONA_POR_DEFECTO;
 
 /** L-V 09:00-18:00 — se ajusta en Ajustes → Agenda. */
 export const DEFAULT_WEEKLY_HOURS: WeeklyHours = {

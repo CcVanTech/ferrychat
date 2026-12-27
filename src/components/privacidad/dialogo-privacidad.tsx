@@ -1,5 +1,6 @@
 "use client";
 
+import { LOCALE_NUMEROS } from "@/lib/region";
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import {
@@ -150,7 +151,7 @@ function textoPendiente(b: Bloqueo): string {
 
 function textoTamano(valor: unknown): string {
   if (!numeroConocido(valor)) return "No disponible";
-  return new Intl.NumberFormat("es-MX").format(valor);
+  return new Intl.NumberFormat(LOCALE_NUMEROS).format(valor);
 }
 
 export function ContenidoPrivacidad({

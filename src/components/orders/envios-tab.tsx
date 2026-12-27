@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_CURRENCY } from "@/lib/money";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, LayoutGrid, Printer, Table2, Truck } from "lucide-react";
@@ -428,7 +429,7 @@ function FilaDeEnvio({ envio: e, elegido, seleccionando, ocupado, soloLogistica,
             <span aria-hidden={monto === null ? true : undefined}
               className={cn("ml-auto flex shrink-0 flex-col items-end whitespace-nowrap leading-tight tabular-nums", monto === null && "invisible")}>
               <span className="text-[11.5px] font-semibold text-text-3">Saldo</span>
-              <span className="text-[15px] font-bold text-foreground">{monto ?? formatMoneyCents(0, e.currency ?? "MXN")}</span>
+              <span className="text-[15px] font-bold text-foreground">{monto ?? formatMoneyCents(0, e.currency ?? DEFAULT_CURRENCY)}</span>
             </span>
           )}
         </div>

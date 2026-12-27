@@ -1,3 +1,4 @@
+import { LOCALE_NUMEROS } from "@/lib/region";
 import { z } from "zod";
 
 export const MAX_DESCRIPCION_ARTICULO = 2_000;
@@ -15,7 +16,7 @@ export function formatearPrecioArticulo(centavos: bigint, currency: string): str
   const fraccion = (centavos % 100n).toString().padStart(2, "0");
   const entero = centavos / 100n;
   try {
-    return new Intl.NumberFormat("es-MX", {
+    return new Intl.NumberFormat(LOCALE_NUMEROS, {
       style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
     }).formatToParts(entero).map((parte) => parte.type === "fraction" ? fraccion : parte.value).join("");
   } catch {

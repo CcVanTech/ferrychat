@@ -1,3 +1,4 @@
+import { DEFAULT_CURRENCY } from "@/lib/money";
 import {
   and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql,
   type SQL, type SQLWrapper,
@@ -284,7 +285,7 @@ export async function listarInventarioPagina({
   orden = "nombre",
   dir = "asc",
   ahora = new Date(),
-  currency = "MXN",
+  currency = DEFAULT_CURRENCY,
 }: {
   organizationId: string;
   limite: number;
@@ -348,7 +349,7 @@ export async function listarInventarioCompleto({
   orden = "nombre",
   dir = "asc",
   ahora = new Date(),
-  currency = "MXN",
+  currency = DEFAULT_CURRENCY,
 }: {
   organizationId: string;
   filtros?: FiltrosInventarioServidor;

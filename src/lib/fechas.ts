@@ -1,3 +1,5 @@
+import { ZONA_POR_DEFECTO } from "./region";
+
 /**
  * 097 — Regla única de fechas de FerryChat.
  *
@@ -12,7 +14,7 @@
  */
 
 /** Zona del negocio si no llega una configurada (la misma de Agenda). */
-export const ZONA_POR_DEFECTO = "America/Mexico_City";
+export { ZONA_POR_DEFECTO };
 
 export const MESES_CORTOS = [
   "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",

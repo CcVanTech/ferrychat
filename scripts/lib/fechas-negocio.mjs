@@ -5,7 +5,7 @@
  * Réplica pura de la regla que ya usan la app (`src/lib/fechas.ts` y
  * `src/server/analytics/period.ts`): la zona IANA efectiva sale SOLO de la
  * organización (`calendar_settings.timezone` de su fila en BD); si falta o no
- * es válida, cae a `America/Mexico_City`. No se infiere del país, del entorno
+ * es válida, cae a `America/Guayaquil`. No se infiere del país, del entorno
  * ni del reloj/zona local del proceso que corre el arnés.
  *
  * El día civil se obtiene con `Intl.DateTimeFormat(...).formatToParts()` en
@@ -13,7 +13,7 @@
  * con los getters locales de `Date` ni sumando 24 horas a un instante.
  */
 
-export const ZONA_POR_DEFECTO = "America/Mexico_City";
+export const ZONA_POR_DEFECTO = "America/Guayaquil";
 
 const DIAS_POR_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const FORMA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -110,7 +110,7 @@ export function fechaCivilDelNegocio(ahora, zona, dias = 0) {
 /**
  * Lee la zona IANA efectiva de la organización del contacto, solo con un
  * `SELECT` (no escribe ni cambia la configuración real). Sin fila de agenda o
- * con una zona inválida, el resultado es `America/Mexico_City`, igual que en
+ * con una zona inválida, el resultado es `America/Guayaquil`, igual que en
  * la app.
  */
 export async function zonaNegocioDeContacto(sql, contactId) {

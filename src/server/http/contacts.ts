@@ -1,3 +1,4 @@
+import { telefonoInternacional } from "@/lib/region";
 import { conSesion } from "@/server/http/compartido";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
@@ -71,14 +72,14 @@ const createSchema = z.object({
   /**
    * EXIGE código de país. Un número local crearía un contacto que jamás casaría
    * con los mensajes entrantes —Meta siempre manda la identidad completa— y el
-   * dueño acabaría con dos fichas de la misma persona. No se asume un país:
-   * diez dígitos son válidos en varios, y asumir mal produce un número
-   * silenciosamente equivocado.
+   * dueño acabaría con dos fichas de la misma persona. Solo se completa el
+   * número nacional de Ecuador, que empieza por 0 (`telefonoInternacional`).
    */
   phone: z
     .string()
     .trim()
-    .regex(/^\d{7,15}$/, "Teléfono en dígitos, con código de país (ej. 5215512345678)"),
+    .regex(/^\d{7,15}$/, "Teléfono en dígitos, con código de país (ej. 593991234567)")
+    .transform(telefonoInternacional),
   notes: z.string().max(4000).optional(),
   source: z.enum(["anuncio", "organico", "referido", "conocido", "otro"]).optional(),
   /** Etapa inicial del lead; si no viene, la primera abierta del tablero. */

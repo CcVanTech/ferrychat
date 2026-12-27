@@ -39,7 +39,13 @@ en la línea original.
 - Dos registros a la vez en una instancia vacía ya no dejan una cuenta sin
   negocio.
 - Resultados responde antes con muchos pedidos.
-- Migración `0056` (57 en total, `0000`–`0056`): aditiva, sin pasos manuales.
+- Una instalación nueva arranca en Ecuador: zona `America/Guayaquil`, fechas
+  `es-EC`, plantillas en «Español (general)» y los números `09…` completados
+  con 593. Los importes se siguen viendo como `1,234.50`. **Si tu negocio no
+  tiene zona horaria guardada, pasa a Guayaquil:** fíjala en Ajustes. Lo ya
+  guardado no cambia.
+- Migraciones `0056` y `0057` (58 en total, `0000`–`0057`): aditivas, sin pasos
+  manuales.
 
 ## 3.0.0 — pendiente de publicación
 

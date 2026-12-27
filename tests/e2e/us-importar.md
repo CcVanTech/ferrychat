@@ -22,6 +22,8 @@ node --env-file=.env scripts/e2e-importar.mjs
 
 ## Un archivo de 50 renglones
 
+0. Un número nacional de Ecuador (`09` + 8 dígitos) entra con `593` delante;
+   sin el 0 inicial sigue rechazado.
 1. 50 renglones buenos, con los teléfonos como vienen en una hoja de cálculo
    (`+52 1…`, con espacios, sin el 1), más cuatro que no sirven → 200,
    `created: 50`, y los cuatro vuelven con su renglón y su motivo

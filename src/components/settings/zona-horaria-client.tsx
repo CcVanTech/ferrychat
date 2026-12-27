@@ -13,6 +13,7 @@ const HABITUALES = [
   ["Pacific/Galapagos", "Ecuador (Galápagos)"],
   ["America/Bogota", "Colombia"],
   ["America/Lima", "Perú"],
+  ["America/Guayaquil", "Ecuador (Guayaquil)"],
   ["America/Mexico_City", "México (centro)"],
   ["America/Santiago", "Chile"],
   ["America/Argentina/Buenos_Aires", "Argentina"],

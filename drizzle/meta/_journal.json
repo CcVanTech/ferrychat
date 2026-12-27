@@ -400,6 +400,13 @@
       "when": 1798392192146,
       "tag": "0056_envio_unico_e_indices_actividad",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798402123819,
+      "tag": "0057_zona_ecuador",
+      "breakpoints": true
     }
   ]
 }

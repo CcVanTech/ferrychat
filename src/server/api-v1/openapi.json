@@ -1320,7 +1320,7 @@
                   },
                   "timezone": {
                     "type": "string",
-                    "description": "Zona IANA, p. ej. America/Mexico_City"
+                    "description": "Zona IANA, p. ej. America/Guayaquil"
                   },
                   "connector": {
                     "type": "string",
