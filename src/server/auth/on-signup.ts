@@ -25,22 +25,24 @@ const SEED_STAGES: { name: string; kind: "open" | "won" | "lost" }[] = [
  * Solo actúa si NO existe ninguna organización (las cuentas de equipo las crea
  * el propietario y reciben su membresía explícita). Un advisory lock evita que
  * dos registros simultáneos en instancia vacía creen dos organizaciones.
+ *
+ * Devuelve si esta cuenta quedó como propietaria.
  */
 export async function onUserCreated(
   userId: string,
   userName: string,
   /** Zona del navegador de quien instala; si no es IANA válida se ignora. */
   zona?: string | null
-) {
+): Promise<boolean> {
   const db = getDb();
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     // Lock transaccional de "primer arranque" (clave arbitraria fija):
     // dos registros simultáneos en instancia vacía → solo uno crea la org.
     await tx.execute(sql`select pg_advisory_xact_lock(874201)`);
     const [orgs] = await tx
       .select({ n: count() })
       .from(schema.organization);
-    if ((orgs?.n ?? 0) > 0) return;
+    if ((orgs?.n ?? 0) > 0) return false;
 
     const orgId = newId("organization");
     await tx.insert(schema.organization).values({
@@ -84,6 +86,7 @@ export async function onUserCreated(
         timezone: zona,
       });
     }
+    return true;
   });
 }
 

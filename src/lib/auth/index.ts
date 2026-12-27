@@ -1,6 +1,7 @@
 import { registrarDeTercero } from "@/lib/log-seguro";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
+import { eq } from "drizzle-orm";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
@@ -52,6 +53,8 @@ function descifrarCabecera(valor: string | null | undefined): string {
     return valor ?? "";
   }
 }
+
+const REGISTRO_CERRADO = "El registro está cerrado: esta instancia ya tiene su organización";
 
 const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
 
@@ -110,10 +113,7 @@ function createAuth() {
             });
           }
           if (!isInternalSignup() && !(await isPublicSignupAllowed())) {
-            throw new APIError("FORBIDDEN", {
-              message:
-                "El registro está cerrado: esta instancia ya tiene su organización",
-            });
+            throw new APIError("FORBIDDEN", { message: REGISTRO_CERRADO });
           }
         }
       }),
@@ -122,7 +122,13 @@ function createAuth() {
       user: {
         create: {
           after: async (user, ctx) => {
-            await onUserCreated(user.id, user.name, ctx?.headers?.get("x-zona-horaria"));
+            const esPropietario = await onUserCreated(user.id, user.name, ctx?.headers?.get("x-zona-horaria"));
+            // Dos registros a la vez pasan la puerta, pero solo uno queda como
+            // dueño: la otra cuenta se borra en vez de quedar sin negocio.
+            if (!esPropietario && !isInternalSignup() && !(await isPublicSignupAllowed())) {
+              await getDb().delete(schema.user).where(eq(schema.user.id, user.id));
+              throw new APIError("FORBIDDEN", { message: REGISTRO_CERRADO });
+            }
           },
         },
       },
