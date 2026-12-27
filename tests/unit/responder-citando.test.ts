@@ -354,6 +354,24 @@ function conectado() {
 }
 
 describe("envío con context", () => {
+  it("con el token ilegible no anota el saliente ni lo da por dudoso", async () => {
+    conectado();
+    h.getCredentialsByOrg.mockResolvedValue({
+      phoneNumberId: "pn_1",
+      status: "connected",
+      get token(): string {
+        throw new Error("ENCRYPTION_KEY no corresponde");
+      },
+    });
+    h.selectRows.push([CONVERSACION_WA]);
+    const { sendText } = await import("@/server/inbox/send");
+    await expect(
+      sendText({ conversationId: "cv_1", organizationId: "org_1", text: "hola" })
+    ).rejects.toThrow("ENCRYPTION_KEY");
+    expect(h.graphRequest).not.toHaveBeenCalled();
+    expect(insertsDeMensajes()).toEqual([]);
+  });
+
   it("sendText citando → Graph recibe context.message_id y el saliente guarda la cita", async () => {
     conectado();
     h.selectRows.push([CONVERSACION_WA], [CITADO]);

@@ -356,6 +356,9 @@ async function prepareSend(
   if (!credentials) {
     throw new SendError("not_connected", "No hay número de WhatsApp conectado");
   }
+  // Un token ilegible falla aquí, antes de anotar nada: ya dentro del envío se
+  // confundiría con «no sabemos si llegó».
+  void credentials.token;
   if (credentials.status === "reconnect_required") {
     throw new SendError(
       "reconnect_required",
