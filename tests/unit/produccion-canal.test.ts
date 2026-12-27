@@ -78,3 +78,11 @@ describe("el aviso de duda en el hilo en vivo", () => {
     expect(fusionarMensaje(duda, { id: "m1", status: "delivered", error: null } as never).error).toBeNull();
   });
 });
+
+describe("la Bandeja mientras cargan los mensajes", () => {
+  it("el hueco del hilo ocupa su sitio antes del esqueleto: el compositor no salta", async () => {
+    const { readFileSync } = await import("node:fs");
+    const fuente = readFileSync("src/components/inbox/inbox-client.tsx", "utf8");
+    expect(fuente).toMatch(/<EsqueletoHilo [^>]*\/> : <div aria-hidden className="flex-1" \/>/);
+  });
+});

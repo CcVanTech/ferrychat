@@ -934,7 +934,9 @@ export function InboxClient({
               }}
             >
               {cargandoHilo && thread.length === 0 ? (
-                esqueletoHiloVisible ? <EsqueletoHilo texto="Cargando mensajes…" /> : null
+                // Antes del esqueleto diferido, el hueco del hilo: sin él, el
+                // compositor salta arriba durante un instante.
+                esqueletoHiloVisible ? <EsqueletoHilo texto="Cargando mensajes…" /> : <div aria-hidden className="flex-1" />
               ) : (
               <MessageThread
                 key={selected.id}
