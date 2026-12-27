@@ -33,6 +33,9 @@ Con `PEDIDOS=on` (apagado por defecto):
 
 Sin bandera:
 
+- **Los registros del servidor ya no llevan datos personales** y cada error
+  trae una referencia para buscarlo ([cómo leerlos](docs/agents/registro.md)).
+  Un fallo de migración dice qué arreglar sin imprimir valores.
 - **Los Admin podrán crear cuentas de Vendedor y Bodega al actualizar.** El
   propietario puede quitárselo a cada Admin con una excepción («Alta operativa
   de cuentas»). Al añadir una persona se elige su perfil, y la actividad dice

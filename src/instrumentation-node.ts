@@ -1,5 +1,7 @@
+import { log } from "@/lib/log-seguro";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { getEnv } from "@/lib/env";
 import { mediaDirStatus } from "@/server/media-dir";
 import { leerConfigDespacho } from "@/server/brains/config";
 import { iniciarWorker, tanda } from "@/server/dispatch/worker";
@@ -7,6 +9,15 @@ import { iniciarRedDeSeguridad } from "@/server/dispatch/red-de-seguridad";
 import { cortarDespachosSinModulo } from "@/server/agent/corte";
 import { cifrarSecretosEnClaro } from "@/server/zernio/secreto-guardado";
 import { barrido, iniciarBarrido } from "@/server/webhooks/worker";
+
+/** Dice al arrancar qué variable falta o está mal; no tumba el proceso. */
+export function checkEnv(): void {
+  try {
+    getEnv();
+  } catch (err) {
+    log.error("boot", "configuración inválida", undefined, err);
+  }
+}
 
 /**
  * 008 — Aviso al arranque si MEDIA_DIR no es escribible. Sin esto, el primer
@@ -27,16 +38,13 @@ export async function checkMediaDir(): Promise<void> {
   if (!media || media.writable) return;
   if (media.store === "bucket") {
     // 037 — Sin decir el endpoint completo ni las llaves: solo el host.
-    console.error(
-      `[boot] MEDIA_STORE=bucket pero el bucket${media.dir ? ` (${media.dir})` : ""} no acepta escrituras (${media.code}): los adjuntos, el logo y el icono se guardan en disco mientras tanto. ` +
-        "Revisa MEDIA_BUCKET_ENDPOINT, MEDIA_BUCKET_NAME, MEDIA_BUCKET_KEY_ID y MEDIA_BUCKET_SECRET, y que el bucket exista."
+    log.error(
+      "boot", "MEDIA_STORE=bucket pero el bucket ({directorio}) no acepta escrituras ({codigo}): los adjuntos, el logo y el icono se guardan en disco mientras tanto. Revisa MEDIA_BUCKET_ENDPOINT, MEDIA_BUCKET_NAME, MEDIA_BUCKET_KEY_ID y MEDIA_BUCKET_SECRET, y que el bucket exista.", { directorio: media.dir, codigo: media.code }
     );
     return;
   }
-  console.error(
-    `[boot] MEDIA_DIR=${media.dir} no es escribible (${media.code}): los adjuntos entrantes, el logo y el icono NO se van a poder guardar. ` +
-      "En Docker: monta un volumen persistente en /data (la imagen ya usa /data/media) y arranca el contenedor como root —el default—, " +
-      "que el entrypoint le da el volumen al usuario de la app. Fuera de Docker: apunta MEDIA_DIR a un directorio escribible."
+  log.error(
+    "boot", "MEDIA_DIR={directorio} no es escribible ({codigo}): los adjuntos entrantes, el logo y el icono NO se van a poder guardar. En Docker: monta un volumen persistente en /data (la imagen ya usa /data/media) y arranca el contenedor como root —el default—, que el entrypoint le da el volumen al usuario de la app. Fuera de Docker: apunta MEDIA_DIR a un directorio escribible.", { directorio: media.dir, codigo: media.code }
   );
 }
 
@@ -57,13 +65,13 @@ export async function cleanupOrphanRuns(): Promise<void> {
       .where(eq(schema.agentTestRun.status, "running"))
       .returning({ id: schema.agentTestRun.id });
     if (updated.length > 0) {
-      console.log(
-        `[boot] ${updated.length} corrida(s) del Laboratorio huérfana(s) marcada(s) como fallida(s)`
+      log.info(
+        "boot", "corrida(s) del Laboratorio huérfana(s) marcada(s) como fallida(s)", { total: updated.length }
       );
     }
   } catch (err) {
     // La BD puede no estar lista aún (migraciones corren antes del server).
-    console.error("[boot] limpieza de corridas huérfanas falló:", err);
+    log.error("boot", "limpieza de corridas huérfanas falló", undefined, err);
   }
 }
 
@@ -78,12 +86,11 @@ export async function encryptLegacySecrets(): Promise<void> {
   try {
     const cifrados = await cifrarSecretosEnClaro();
     if (cifrados > 0) {
-      console.log(`[boot] ${cifrados} secreto(s) de firma de Zernio cifrado(s) en reposo`);
+      log.info("boot", "secreto(s) de firma de Zernio cifrado(s) en reposo", { total: cifrados });
     }
   } catch (err) {
-    console.error(
-      "[boot] no se pudieron cifrar los secretos de firma de Zernio guardados en claro; se reintenta en el próximo arranque:",
-      err instanceof Error ? err.message : "error desconocido"
+    log.error(
+      "boot", "no se pudieron cifrar los secretos de firma de Zernio guardados en claro; se reintenta en el próximo arranque", undefined, err
     );
   }
 }
@@ -104,15 +111,12 @@ export async function resumeDispatch(): Promise<void> {
   try {
     const corte = await cortarDespachosSinModulo();
     if (corte.descartados > 0) {
-      console.info(
-        `[boot] módulo de agente de IA no activado: ${corte.descartados} despacho(s) pendiente(s) descartado(s) en ${corte.organizaciones} organización(es)`
+      log.info(
+        "boot", "módulo de agente de IA no activado: despacho(s) pendiente(s) descartado(s)", { descartados: corte.descartados, organizaciones: corte.organizaciones }
       );
     }
   } catch (err) {
-    console.error(
-      "[boot] no se pudieron cortar los despachos sin módulo:",
-      err instanceof Error ? err.message : "error desconocido"
-    );
+    log.error("boot", "no se pudieron cortar los despachos sin módulo", undefined, err);
   }
 
   const config = leerConfigDespacho();
@@ -122,16 +126,16 @@ export async function resumeDispatch(): Promise<void> {
     // pasa a una persona.
     iniciarRedDeSeguridad();
     void tanda();
-    console.log(`[boot] despacho al cerebro activo → ${config.host}`);
+    log.info("boot", "despacho al cerebro activo → {host}", { host: config.host });
     return;
   }
   if (config.problem === "url") {
-    console.error(
-      "[boot] BRAIN_DISPATCH_URL no es una URL http:// o https:// válida (sin usuario:clave): el despacho al cerebro queda INACTIVO."
+    log.error(
+      "boot", "BRAIN_DISPATCH_URL no es una URL http:// o https:// válida (sin usuario:clave): el despacho al cerebro queda INACTIVO."
     );
   } else if (config.problem === "sin_llave") {
-    console.error(
-      "[boot] BRAIN_DISPATCH_URL está definida pero falta BOT_API_KEY (mínimo 16 caracteres): el despacho al cerebro queda INACTIVO."
+    log.error(
+      "boot", "BRAIN_DISPATCH_URL está definida pero falta BOT_API_KEY (mínimo 16 caracteres): el despacho al cerebro queda INACTIVO."
     );
   }
 }

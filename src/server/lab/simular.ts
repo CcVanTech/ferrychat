@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -160,7 +161,7 @@ export async function simular(input: {
     await db
       .delete(schema.contact)
       .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
-      .catch((err) => console.error("[simular] no se pudo borrar el contacto de prueba:", err));
+      .catch((err) => log.error("simular", "no se pudo borrar el contacto de prueba", undefined, err));
   }
 }
 

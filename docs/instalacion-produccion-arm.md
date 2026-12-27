@@ -101,6 +101,10 @@ primer registro (`src/server/auth/on-signup.ts`): no hay que migrar nada.
       no debe tener el dominio ni el webhook de producción.
 - [ ] Repite la prueba de vez en cuando y anota la fecha.
 
+## Logs
+
+En Coolify, la pestaña de logs del servicio. Cómo filtrar, buscar por referencia y rotar: [registro técnico](agents/registro.md).
+
 ## Volver atrás
 
 - [ ] Antes de cada actualización: copia de la base y de los adjuntos, y anota

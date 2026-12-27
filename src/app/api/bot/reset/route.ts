@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
@@ -88,7 +89,7 @@ export async function POST(req: Request) {
       });
     }
   } catch (err) {
-    console.warn(`[bot/reset] reinicio de etapa falló: ${err}`);
+    log.aviso("bot/reset", "reinicio de etapa falló", undefined, err);
   }
 
   publish(organizationId, {

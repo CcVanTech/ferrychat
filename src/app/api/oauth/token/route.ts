@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { conCors, errorOAuth, leerFormulario, negocioOAuth, noExiste, preflight } from "@/server/oauth/puerta";
 import { canjearCodigo, clienteDe, refrescar } from "@/server/oauth/servidor";
@@ -39,7 +40,9 @@ export async function POST(req: Request) {
   }
 
   if ("error" in r) {
-    console.info(`[oauth] token rechazado (${f.grant_type}) ${cliente.id}: ${r.descripcion}`);
+    log.info(
+      "oauth", "token rechazado", { concesion: f.grant_type, cliente: cliente.id, razon: r.descripcion }
+    );
     return errorOAuth(400, r.error, r.descripcion);
   }
   return conCors(Response.json(r, { headers: { "Cache-Control": "no-store", Pragma: "no-cache" } }));

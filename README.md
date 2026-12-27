@@ -473,6 +473,10 @@ Vercel y similares siguen fuera: con el bucket ya no dependen del disco, pero
 quedan el trabajo en segundo plano (el despacho, el Laboratorio), el SSE en
 memoria y las migraciones al arrancar.
 
+### Ver los logs
+
+`docker compose logs -t app`; los errores llevan `nivel=error` y una referencia `ref=`. No registran datos de clientes. Cómo filtrar y qué rotación poner (Docker no rota por defecto): [docs/agents/registro.md](docs/agents/registro.md).
+
 ### Actualizar
 
 Antes, lee en [`CHANGELOG.md`](CHANGELOG.md) la sección «Actualizar desde…» de

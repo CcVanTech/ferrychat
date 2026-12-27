@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
@@ -75,7 +76,7 @@ export const POST = withAuth(async (session, req: Request) => {
   } catch (err) {
     if (err instanceof EmbeddedSignupError) return apiError(err.status, err.code, err.message);
     // Nunca el error crudo: puede traer el código o el token.
-    console.error("[embedded] fallo no controlado en el alta");
+    log.error("embedded", "fallo no controlado en el alta");
     return apiError(
       503,
       "connection_failed",

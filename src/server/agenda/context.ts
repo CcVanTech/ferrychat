@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { eq, gte, or } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -192,10 +193,7 @@ export async function citasParaContexto(
   try {
     return await leerCitas(organizationId, contactId, now);
   } catch (err) {
-    console.error(
-      `[agenda] no pude leer las citas del contacto ${contactId} para el contexto:`,
-      err
-    );
+    log.error("agenda", "no pude leer las citas del contacto para el contexto", { contacto: contactId }, err);
     return null;
   }
 }

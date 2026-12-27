@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -193,8 +194,8 @@ export async function healZernioAccountRef(
   const id = account?.id ?? account?.accountId;
   if (!found?.viaProfile || !id) return;
   await update(channel, found.connection.id, { accountRef: id });
-  console.warn(
-    `[zernio] la conexión de ${channel} tenía el id del perfil (${account?.profileId}): corregida a la cuenta ${id}`
+  log.aviso(
+    "zernio", "la conexión tenía el id del perfil: corregida a la cuenta", { canal: channel, cuenta: id }
   );
 }
 
@@ -316,7 +317,7 @@ export async function ensureWebhookForOrg(
     return { ok: true, created, accounts: cubiertas.size };
   } catch (err) {
     const caido = err instanceof MetaApiError && (err.status === 0 || err.status >= 500);
-    console.warn("[zernio] no se pudo dar de alta el webhook:", err instanceof Error ? err.message : err);
+    log.aviso("zernio", "no se pudo dar de alta el webhook", undefined, err);
     return caido
       ? {
           ok: false,

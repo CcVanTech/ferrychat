@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { eq, sql } from "drizzle-orm";
 import { apiError } from "@/lib/api";
 import { registrarErrorSeguro, respuestaInterna } from "@/lib/log-seguro";
@@ -256,7 +257,9 @@ export function withApiKey<Args extends unknown[]>(
       res = respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
     }
     await registrarUso(llave);
-    console.info(`[api-v1] ${req.method} ${new URL(req.url).pathname} ${llave.prefix}… → ${res.status}`);
+    log.info(
+      "api-v1", "petición", { metodo: req.method, ruta: req.url, prefijoLlave: llave.prefix, http: res.status }
+    );
     return res;
   };
 }

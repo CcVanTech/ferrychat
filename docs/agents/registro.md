@@ -1,0 +1,71 @@
+# Registro técnico (logs del servidor)
+
+Qué falló, dónde y con qué referencia, sin datos sensibles. Decisión: [ADR 0010](../adr/0010-registro-tecnico-propio.md).
+
+## Leer y filtrar
+
+Todo sale por la salida del contenedor. Una línea por evento:
+
+```
+[área] mensaje nivel=info|aviso|error clave=valor … error=… codigo=… en=archivo:línea ref=…
+```
+
+Ejemplos ficticios:
+
+```
+[boot] despacho al cerebro activo → nea:8000 nivel=info
+[webhooks] el evento falló; se reintenta nivel=aviso evento=evt_demo1 intento=2 hora=2030-01-01T10:00:00.000Z error=PostgresError codigo=ECONNREFUSED en=worker.ts:118 ref=00000000-0000-4000-8000-000000000001
+[api] error no controlado nivel=error error=DrizzleQueryError codigo=23505 restriccion=ejemplo_uq en=route.ts:42 ref=00000000-0000-4000-8000-000000000002
+```
+
+```bash
+docker compose logs -t --since 24h app                      # con fecha y hora
+docker compose logs app | grep 'nivel=error'                # solo errores
+docker compose logs app | grep '^.*\[webhooks\]'            # un área
+docker compose logs app | grep 'ref=00000000-0000-4000'     # una referencia
+docker compose logs app | grep 'conversacion=conv_demo1'    # un id interno
+```
+
+En producción `en=` señala un archivo compilado (`3177.js:2`): orienta, pero manda el área, el código y la ruta. Un error no capturado sale en dos líneas: `[next]` (con método y ruta) y `[servidor]`.
+
+`ref` es la referencia de un error; en los 500 de la API es la misma que la cabecera `X-Request-Id` de la respuesta.
+
+## Identificadores externos
+
+El `wa_message_id` lleva dentro (en base64) el teléfono del cliente: en el log va `mensajeExterno=` con los 12 primeros caracteres de su SHA-256 (se calcula con `huella()` de `src/server/registro/huella.ts`; un id sin huella sale como `?`). Si la huella son solo cifras se escribe `h:123…`: busca sin el `h:`. Para hallar el mensaje:
+
+```sql
+select id, conversation_id, created_at from message
+where left(encode(sha256(convert_to(wa_message_id, 'UTF8')), 'hex'), 12) = '<mensajeExterno>';
+```
+
+`cuenta=` y `anuncio=` son ids de la cuenta o del anuncio **del negocio**, no de un contacto.
+
+## Qué no se registra
+
+Contraseñas, cookies, llaves, tokens, texto de mensajes, nombres, direcciones, cédula, cuerpos de petición o respuesta, parámetros SQL, `cause` ni mensajes crudos de errores o proveedores. De un proveedor quedan el estado HTTP (`http=`), su código (`codigoProveedor=`) y el tipo. El detalle que la app guarda en la base (p. ej. el error de un evento de webhook) no cambia.
+
+## Escribir un registro
+
+`import { log } from "@/lib/log-seguro"`; `log.info|aviso|error(area, "mensaje fijo", { clave: valor }, err)`. Lo variable entra solo por `datos` (lista cerrada en el módulo; `{clave}` lo coloca dentro del texto). `console.*` está prohibido: `tests/unit/consistencia-registro.test.ts`. Teléfono, correo y secretos tienen las claves `telefono`, `correo` y `secreto`, que enmascaran.
+
+`protegerConsola()` (arranque del servidor) convierte en categoría cualquier objeto de error que impriman Next o una librería. No revisa textos sueltos.
+
+Fuera del módulo: `scripts/` (migraciones, seed, CLI, doctor) escribe directo a la terminal. `migrate.mjs` no imprime el error entero: da código, tabla, columna, restricción, una pista y, si la falla es de un archivo de migración, el archivo y la sentencia con las cadenas como `'?'`.
+
+La excepción al «sin mensajes» son los errores de configuración propios (`ErrorDeConfiguracion`): salen con `mensaje="…"`, p. ej. qué variable falta.
+
+## Lo que no controla la app
+
+- `next dev` anota cada petición con su URL, incluido el token que va en la ruta de los webhooks y el `hub.verify_token`. En producción (`node server.js`) Next no anota peticiones.
+- Caddy no tiene log de accesos, pero sus errores de proxy (p. ej. 502 mientras la app reinicia) incluyen la URI. Oculta `Cookie` y `Authorization` de fábrica; la URI de un webhook lleva su token.
+- Nea, Postgres y MinIO tienen sus propios logs. Postgres anota las sentencias que fallan, con sus valores.
+- Revisa los logs antes de enviarlos a terceros.
+
+## Rotación recomendada (Docker)
+
+El driver `json-file` no rota por defecto:
+
+```json
+{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "5" } }
+```

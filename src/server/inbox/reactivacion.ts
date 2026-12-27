@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { eq, sql } from "drizzle-orm";
 import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -219,17 +220,14 @@ export async function devolverALaIaSiToca(
         motivoPausa: conv.handoffReason,
         occurredAt: now,
       });
-      console.info(
-        `[ia] la IA volvió sola a ${conversationId} (${vuelta.motivo}${vuelta.horas ? `, ${vuelta.horas} h` : ""})`
+      log.info(
+        "ia", "la IA volvió sola", { conversacion: conversationId, motivo: vuelta.motivo, horas: vuelta.horas || undefined }
       );
       return vuelta;
     });
   } catch (err) {
     if (enIngesta) throw err;
-    console.warn(
-      `[ia] no se pudo evaluar si la IA vuelve a ${conversationId}:`,
-      err instanceof Error ? err.message : err
-    );
+    log.aviso("ia", "no se pudo evaluar si la IA vuelve", { conversacion: conversationId }, err);
     return null;
   }
 }

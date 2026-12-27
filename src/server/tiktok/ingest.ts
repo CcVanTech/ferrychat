@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { TT_PREFIX } from "@/server/inbox/identity";
 import { ingerirPartes } from "@/server/inbox/partes";
 import { splitInbound, type RemoteAttachment } from "@/server/inbox/remote-media";
@@ -112,9 +113,8 @@ export async function processZernioTiktokEvent(payload: unknown): Promise<void> 
   for (const evt of normalizeZernioTiktokEvent(payload)) {
     const creds = await getTiktokCredentialsByAccountRef(evt.accountRef);
     if (!creds) {
-      console.warn(
-        `[tiktok] evento para una cuenta desconocida (${evt.accountRef}): ` +
-          "guarda la conexión en Configuración → TikTok para recibir mensajes"
+      log.aviso(
+        "tiktok", "evento para una cuenta desconocida ({cuenta}): guarda la conexión en Configuración → TikTok para recibir mensajes", { cuenta: evt.accountRef }
       );
       continue;
     }

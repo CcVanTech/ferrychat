@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
@@ -86,8 +87,8 @@ export async function POST(req: Request) {
      * cerebro lo pidió: uno que no sepa callarse leería este 409 como fallo.
      */
     if (pideCallarSiSuperado(body.data) && (await despachoSuperado(despacho))) {
-      console.info(
-        `[bot] ${despacho.id} superado en ${despacho.conversationId}: el cliente volvió a escribir; contesta el despacho siguiente`
+      log.info(
+        "bot", "despacho superado: el cliente volvió a escribir; contesta el despacho siguiente", { despacho: despacho.id, conversacion: despacho.conversationId }
       );
       return apiError(409, "dispatch_superado", MENSAJE_SUPERADO);
     }

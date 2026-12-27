@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { z } from "zod";
 import { chatJson } from "@/lib/ai";
 import { buildJudgePrompt } from "@/server/ai/prompts";
@@ -56,9 +57,7 @@ export async function judgeCase(input: {
   if (!result.ok) {
     // Diagnóstico operativo: el caso queda visible como judge_failed y aquí
     // queda el porqué (incluye el raw= truncado del proveedor).
-    console.error(
-      `[lab] juez falló para ${input.personaKey}: ${result.error} — ${result.detail}`
-    );
+    log.error("lab", "juez falló", { persona: input.personaKey, codigo: result.error });
     return { status: "judge_failed", detail: result.detail };
   }
   return { status: "done", verdict: result.data };

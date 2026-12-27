@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import {
   marcarProcesado,
   purgar,
@@ -88,7 +89,7 @@ export async function procesarEvento(id: string): Promise<void> {
     if (fila) await intentar(fila);
   } catch (err) {
     // La base falló al reclamar: el evento sigue pendiente y lo toma el barrido.
-    console.error(`[webhooks] no se pudo procesar ${id} ahora; queda para el barrido:`, mensaje(err));
+    log.error("webhooks", "no se pudo procesar ahora; queda para el barrido", { evento: id }, err);
   }
 }
 
@@ -103,11 +104,11 @@ export async function barrido(ahora: Date = new Date()): Promise<number> {
     if (ahora.getTime() - e.ultimaPurga >= PURGA_CADA_MS) {
       e.ultimaPurga = ahora.getTime();
       const borrados = await purgar(ahora);
-      if (borrados > 0) console.log(`[webhooks] ${borrados} evento(s) viejo(s) borrado(s)`);
+      if (borrados > 0) log.info("webhooks", "evento(s) viejo(s) borrado(s)", { total: borrados });
     }
     return filas.length;
   } catch (err) {
-    console.error("[webhooks] el barrido falló:", mensaje(err));
+    log.error("webhooks", "el barrido falló", undefined, err);
     return 0;
   } finally {
     e.corriendo = false;
@@ -120,20 +121,16 @@ async function intentar(fila: FilaEvento): Promise<void> {
   } catch (err) {
     const cuando = await reintentarOAgotar(fila, err);
     if (cuando) {
-      console.warn(
-        `[webhooks] ${fila.id} falló (intento ${fila.attempts}); se reintenta a las ${cuando.toISOString()}: ${mensaje(err)}`
+      log.aviso(
+        "webhooks", "el evento falló; se reintenta", { evento: fila.id, intento: fila.attempts, hora: cuando.toISOString() }, err
       );
       programarBarrido(cuando);
     } else {
-      console.error(
-        `[webhooks] ${fila.id} agotado tras ${fila.attempts} intentos: ${mensaje(err)}. Se puede reintentar en Configuración → WhatsApp.`
+      log.error(
+        "webhooks", "evento agotado. Se puede reintentar en Configuración → WhatsApp.", { evento: fila.id, intento: fila.attempts }, err
       );
     }
     return;
   }
   await marcarProcesado(fila);
-}
-
-function mensaje(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

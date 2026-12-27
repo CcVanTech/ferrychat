@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq, gt, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -207,8 +208,8 @@ export async function eliminarConversacion(
     );
     const fallidos = intentos.filter((r) => r.status === "rejected").length;
     if (fallidos > 0) {
-      console.warn(
-        `[bandeja] ${fallidos} de ${archivos.length} adjuntos no se pudieron borrar del volumen (${organizationId})`
+      log.aviso(
+        "bandeja", "adjuntos que no se pudieron borrar del volumen", { fallidos, total: archivos.length, organizacion: organizationId }
       );
     }
   }

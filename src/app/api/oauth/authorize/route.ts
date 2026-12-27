@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { requireSession } from "@/lib/auth/session";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { validarAutorizacion } from "@/server/oauth/autorizar";
@@ -70,6 +71,8 @@ export async function POST(req: Request) {
     redirectUri: peticion.redirectUri,
     codeChallenge: peticion.codeChallenge,
   });
-  console.info(`[oauth] ${session.userId} autorizó ${peticion.client.id} (${elegidos.join(" ")})`);
+  log.info(
+    "oauth", "autorización concedida", { usuario: session.userId, cliente: peticion.client.id, permisos: elegidos.join(" ") }
+  );
   return ver(urlDeRegreso(peticion.redirectUri, { code, state: peticion.state, iss: negocio.origen }));
 }

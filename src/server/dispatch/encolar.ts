@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { encolarDespacho, ventanaCoalesceMs, ventanaLargaMs } from "@/server/dispatch/outbox";
@@ -106,6 +107,6 @@ export async function despacharAlCerebro(
     else despertar();
   } catch (err) {
     if (enIngesta) throw err;
-    console.error("[despacho] no se pudo encolar el turno:", err);
+    log.error("despacho", "no se pudo encolar el turno", undefined, err);
   }
 }

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, desc, eq, gt, isNull, lte, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -325,14 +326,14 @@ export async function barrido(
       const minutos = Math.round((ahora.getTime() - fila.updatedAt.getTime()) / 60_000);
       // Al log solo ids y cuentas: ni el texto del cliente ni su teléfono.
       if (decision.accion === "traspasar") {
-        console.error(
-          `[red] ${fila.id} en ${fila.conversationId}: sin respuesta tras ${MAX_RELANZAMIENTOS} relanzamientos (${minutos} min); pasa a una persona`
+        log.error(
+          "red", "sin respuesta tras los relanzamientos permitidos; pasa a una persona", { despacho: fila.id, conversacion: fila.conversationId, maximo: MAX_RELANZAMIENTOS, minutos }
         );
         if (await traspasar(fila.organizationId, fila.conversationId, ahora)) resumen.traspasados++;
         continue;
       }
-      console.warn(
-        `[red] ${fila.id} en ${fila.conversationId}: ${pendientes.length} mensaje(s) sin respuesta desde hace ${minutos} min; se relanza (vuelta ${decision.vuelta})`
+      log.aviso(
+        "red", "mensaje(s) sin respuesta; se relanza", { despacho: fila.id, conversacion: fila.conversationId, total: pendientes.length, minutos, vuelta: decision.vuelta }
       );
       const { notBefore } = await encolarDespacho({
         organizationId: fila.organizationId,
@@ -344,7 +345,7 @@ export async function barrido(
       resumen.relanzados++;
     }
   } catch (err) {
-    console.error("[red] el barrido falló; se reintenta en el siguiente:", err);
+    log.error("red", "el barrido falló; se reintenta en el siguiente", undefined, err);
   } finally {
     e.corriendo = false;
   }

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -42,10 +43,10 @@ async function descartarAsset(organizationId: string, assetId: string): Promise<
       .delete(schema.mediaAsset)
       .where(scoped(schema.mediaAsset.organizationId, organizationId, eq(schema.mediaAsset.id, assetId)));
   } catch (error) {
-    console.warn(`[inventario] no se pudo borrar el asset ${assetId}: ${error instanceof Error ? error.message : "error"}`);
+    log.aviso("inventario", "no se pudo borrar el asset", { asset: assetId }, error);
   }
   await deleteMediaFile(organizationId, assetId).catch((error) => {
-    console.warn(`[inventario] no se pudo borrar el archivo de ${assetId}: ${error instanceof Error ? error.message : "error"}`);
+    log.aviso("inventario", "no se pudo borrar el archivo del asset", { asset: assetId }, error);
   });
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ErrorDeConfiguracion } from "@/lib/log-seguro";
 
 /**
  * Validación central del entorno.
@@ -194,7 +195,7 @@ export function getEnv(): Env {
     const missing = parsed.error.issues
       .map((i) => `${i.path.join(".")}: ${i.message}`)
       .join("\n  ");
-    throw new Error(
+    throw new ErrorDeConfiguracion(
       `Variables de entorno inválidas o faltantes:\n  ${missing}\n` +
         "Revisa .env.example para la guía de cada variable."
     );

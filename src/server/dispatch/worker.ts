@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { leerConfigDespacho } from "@/server/brains/config";
@@ -132,7 +133,7 @@ export async function tanda(ahora: Date = new Date()): Promise<number> {
       if (!fila) break;
       const latido = setInterval(() => {
         void renovarLease(fila).catch(() =>
-          console.error("[despacho] no se pudo renovar el lease")
+          log.error("despacho", "no se pudo renovar el lease")
         );
       }, LATIDO_MS);
       latido.unref?.();
@@ -144,7 +145,7 @@ export async function tanda(ahora: Date = new Date()): Promise<number> {
     }
     return count;
   } catch (err) {
-    console.error("[despacho] la tanda falló:", err);
+    log.error("despacho", "la tanda falló", undefined, err);
     return 0;
   } finally {
     e.corriendo = false;
@@ -267,8 +268,8 @@ async function procesar(fila: FilaDespacho): Promise<void> {
     return;
   }
 
-  console.error(
-    `[despacho] ${fila.id} (intento ${fila.attempts}): ${resultado.detalle}`
+  log.error(
+    "despacho", "la entrega al cerebro falló", { despacho: fila.id, intento: fila.attempts, causa: resultado.detalle }
   );
   const caduco = resultado.reintentable
     ? await reintentarOCaducar(fila, resultado.detalle)

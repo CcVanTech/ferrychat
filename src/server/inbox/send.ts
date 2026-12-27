@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -524,8 +525,8 @@ export async function sendText(input: {
       return await enviarPorWhatsapp(true);
     } catch (err) {
       if (!cita || !esRechazoDeParametro(err)) throw err;
-      console.warn(
-        `[envío] Meta rechazó con 131009 un texto que citaba en ${input.conversationId} (cuerpo=${text.length} car.); se reintenta como texto simple`
+      log.aviso(
+        "envío", "Meta rechazó con 131009 un texto que citaba; se reintenta como texto simple", { conversacion: input.conversationId, caracteres: text.length }
       );
       cita = null;
       return enviarPorWhatsapp(false);

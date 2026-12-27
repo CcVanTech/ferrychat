@@ -11,6 +11,7 @@
  * ambiental que robar: sin `Authorization: Bearer vk_…` no se abre nada, y
  * una cookie de sesión no sirve en esta puerta.
  */
+import { log } from "@/lib/log-seguro";
 import { apiError } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { autenticarLlave, LIMITE_POR_MINUTO, limitado, type ApiSession } from "@/server/api-v1/handler";
@@ -160,7 +161,7 @@ async function llamarHerramienta(
   } catch {
     /* respuesta no JSON: se pasa como texto */
   }
-  console.info(`[mcp] tools/call ${t.name} → ${res.status}`);
+  log.info("mcp", "tools/call", { herramienta: t.name, http: res.status });
   if (!res.ok) {
     return { result: textoDeError(json ?? { error: { code: `http_${res.status}`, message: cuerpo || res.statusText } }) };
   }

@@ -21,6 +21,7 @@ Esta raíz guarda los principios, los invariantes y las reglas operativas. El de
 | [`docs/design/reglas.md`](docs/design/reglas.md) | Vayas a tocar cualquier cosa visible |
 | [`docs/agents/arquitectura.md`](docs/agents/arquitectura.md) | Vayas a tocar o ubicar código en `src/`, `tests/`, `scripts/`, `drizzle/`, `specs/` o `docs/` sin conocer la carpeta; stack, mapa del código y almacenamiento |
 | [`docs/agents/desarrollo.md`](docs/agents/desarrollo.md) | Arranques o depures el entorno local, o necesites comandos, variables de entorno o banderas de despliegue |
+| [`docs/agents/registro.md`](docs/agents/registro.md) | Registres algo en el servidor o depures con los logs (`console.*` está prohibido) |
 | [`docs/agents/pruebas.md`](docs/agents/pruebas.md) | Escribas o corras pruebas Vitest o E2E, arneses `scripts/e2e-*.mjs` o depures un fallo de verificación |
 | [`docs/agents/flujo-peticion.md`](docs/agents/flujo-peticion.md) | Modifiques ingesta, despacho, envío, webhooks, estados o tiempo real (el recorrido de un mensaje de WhatsApp) |
 | [`docs/agents/contratos.md`](docs/agents/contratos.md) | Cambies o consumas `/api/bot/*`, el despacho CRM → cerebro, webhooks de entrada, `/api/health` o `/api/events` |

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
@@ -141,8 +142,8 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
   }
 
   // Irreversible y sin papelera: que al menos quede quién y cuándo. Solo ids.
-  console.info(
-    `[bandeja] ${session.userId} eliminó ${id} (hilo) en ${session.organizationId}`
+  log.info(
+    "bandeja", "hilo eliminado", { usuario: session.userId, conversacion: id, organizacion: session.organizationId }
   );
 
   // El aviso va DESPUÉS del borrado y no lo condiciona: lo que se pidió ya

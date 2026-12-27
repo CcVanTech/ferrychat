@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -77,10 +78,7 @@ export async function registrarAnuncioDeOrigen(input: {
     const imageUrl = a.imageUrl;
     void guardarCreativo({ organizationId, conversationId, sourceId, imageUrl }).catch(
       (err) =>
-        console.warn(
-          `[atribucion] imagen del anuncio ${sourceId} no guardada:`,
-          err instanceof Error ? err.message : err
-        )
+        log.aviso("atribucion", "imagen del anuncio no guardada", { anuncio: sourceId }, err)
     );
   }
 }
@@ -189,10 +187,7 @@ export function repararImagenSiFalta(organizationId: string, contactId: string):
       imageUrl: anuncio.imageUrl,
     });
   })().catch((err) =>
-    console.warn(
-      `[atribucion] reparación de imagen del contacto ${contactId} falló:`,
-      err instanceof Error ? err.message : err
-    )
+    log.aviso("atribucion", "reparación de imagen del contacto falló", { contacto: contactId }, err)
   );
 }
 

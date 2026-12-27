@@ -1,3 +1,5 @@
+import { log } from "@/lib/log-seguro";
+import { huella } from "@/server/registro/huella";
 import { and, eq, sql, type AnyColumn } from "drizzle-orm";
 import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { codigoDeError, esErrorTransitorio } from "@/lib/db/errores";
@@ -315,8 +317,8 @@ async function efectoSecundario(
   } catch (err) {
     if (esErrorTransitorio(err)) throw err;
     // Solo ids y código: el mensaje de Drizzle trae los parámetros (PII).
-    console.error(
-      `[inbox] falló «${nombre}» en ${referencia} (${codigoDeError(err) ?? "sin código"}); el mensaje se guarda igual`
+    log.error(
+      "inbox", "falló un efecto secundario; el mensaje se guarda igual", { tipo: nombre.replace(/ /g, "_"), evento: referencia, codigo: codigoDeError(err) }
     );
     return false;
   }
@@ -359,10 +361,7 @@ async function ejecutarTrasCommit(efectos: (() => unknown)[]): Promise<void> {
     try {
       await efecto();
     } catch (err) {
-      console.warn(
-        "[inbox] falló un aviso posterior al guardado:",
-        err instanceof Error ? err.message : err
-      );
+      log.aviso("inbox", "falló un aviso posterior al guardado", undefined, err);
     }
   }
 }
@@ -446,9 +445,8 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
   if (!credentials) {
     // Caso típico: webhook/override configurado ANTES de guardar la conexión
     // en el wizard — el evento llega pero no hay a qué organización enrutarlo.
-    console.warn(
-      `[webhook] evento para phone_number_id desconocido (${phoneNumberId}): ` +
-        "guarda la conexión en Configuración → WhatsApp para recibir mensajes"
+    log.aviso(
+      "webhook", "evento para phone_number_id desconocido ({cuenta}): guarda la conexión en Configuración → WhatsApp para recibir mensajes", { cuenta: phoneNumberId }
     );
     return;
   }
@@ -478,11 +476,13 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
     if (clase === "sin_vista") {
       const quien = resolveIdentity(msg, value.contacts);
       if (!quien) {
-        console.warn(`[webhook] mensaje ${msg.id} sin identidad utilizable: descartado`);
+        log.aviso("webhook", "mensaje sin identidad utilizable: descartado", { mensajeExterno: huella(msg.id) });
         return;
       }
       // Solo el tipo al log: el contenido puede traer datos del cliente.
-      console.log(`[webhook] mensaje ${msg.id} de tipo «${msg.type}»: se guarda sin vista propia`);
+      log.info(
+        "webhook", "mensaje de un tipo sin vista propia: se guarda igual", { mensajeExterno: huella(msg.id), tipo: msg.type }
+      );
       await ingestInboundMessage({
         organizationId,
         identity: quien,
@@ -499,8 +499,8 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
     }
     const contenido = contenidoEntrante(msg);
     if (!contenido) {
-      console.warn(
-        `[webhook] respuesta de botón ${msg.id} (${msg.type}) sin rótulo ni identificador: descartada`
+      log.aviso(
+        "webhook", "respuesta de botón sin rótulo ni identificador: descartada", { mensajeExterno: huella(msg.id), tipo: msg.type }
       );
       return;
     }
@@ -508,8 +508,8 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
     if (!resolved) {
       // Mensaje sin NINGUNA identidad utilizable (ni teléfono ni BSUID):
       // registrar y descartar — jamás reventar el webhook (003).
-      console.warn(
-        `[webhook] mensaje ${msg.id} sin identidad utilizable (sin from ni from_user_id): descartado`
+      log.aviso(
+        "webhook", "mensaje sin identidad utilizable (sin from ni from_user_id): descartado", { mensajeExterno: huella(msg.id) }
       );
       return;
     }
@@ -541,8 +541,8 @@ export async function processEchoesValue(value: WebhookValue): Promise<void> {
 
   const credentials = await getCredentialsByPhoneNumberId(phoneNumberId);
   if (!credentials) {
-    console.warn(
-      `[webhook] echo para phone_number_id desconocido (${phoneNumberId}): descartado`
+    log.aviso(
+      "webhook", "echo para phone_number_id desconocido ({cuenta}): descartado", { cuenta: phoneNumberId }
     );
     return;
   }
@@ -559,14 +559,14 @@ export async function processEchoesValue(value: WebhookValue): Promise<void> {
     }
     if (clase !== "normal" && clase !== "sin_vista") continue;
     if (!echo.to) {
-      console.warn(`[webhook] echo ${echo.id} sin destinatario: descartado`);
+      log.aviso("webhook", "echo sin destinatario: descartado", { mensajeExterno: huella(echo.id) });
       continue;
     }
     try {
       await ingestManualEcho(credentials.organizationId, echo);
     } catch (err) {
       // Un echo que falla no se lleva a los demás del mismo payload.
-      console.error(`[webhook] error procesando echo ${echo.id}:`, err);
+      log.error("webhook", "error procesando echo", { mensajeExterno: huella(echo.id) }, err);
       fallos.push(err);
     }
   }
@@ -717,7 +717,7 @@ export async function ingestInboundMessage(input: {
       organizationId,
       contact.id,
       origenPrellenado({ canal: contact.channel, anuncioUrl: input.anuncio?.sourceUrl })
-    ).catch((err) => console.warn("[origen] no se prellenó el origen:", err instanceof Error ? err.message : err));
+    ).catch((err) => log.aviso("origen", "no se prellenó el origen", undefined, err));
   }
   const conversation = await getOrCreateConversation(
     organizationId,
@@ -742,10 +742,7 @@ export async function ingestInboundMessage(input: {
         anuncio: input.anuncio,
       });
     } catch (err) {
-      console.warn(
-        `[atribucion] no se registró el anuncio de ${conversation.id}:`,
-        err instanceof Error ? err.message : err
-      );
+      log.aviso("atribucion", "no se registró el anuncio", { conversacion: conversation.id }, err);
     }
   }
 

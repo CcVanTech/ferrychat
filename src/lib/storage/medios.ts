@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getEnv } from "@/lib/env";
@@ -117,7 +118,7 @@ export async function guardarMedia(
       // el operador creería que su instancia ya usa el bucket.
       if (!avisoSinConfig) {
         avisoSinConfig = true;
-        console.warn("[medios] MEDIA_STORE=bucket pero el bucket no está bien configurado: se escribe en disco");
+        log.aviso("medios", "MEDIA_STORE=bucket pero el bucket no está bien configurado: se escribe en disco");
       }
     } else {
       try {
@@ -129,9 +130,7 @@ export async function guardarMedia(
         return llave;
       } catch (err) {
         // D4: el conector falla, el adjunto no se pierde.
-        console.warn(
-          `[medios] el bucket no aceptó ${llave} (${err instanceof Error ? err.message.slice(0, 120) : "error"}): se guarda en disco`
-        );
+        log.aviso("medios", "el bucket no aceptó el objeto: se guarda en disco", { objeto: llave }, err);
       }
     }
   }
@@ -184,7 +183,7 @@ export async function borrarMedia(organizationId: string, assetId: string): Prom
   const cfg = configDelBucket();
   if (cfg) {
     await borrarObjeto(cfg, llave).catch((err) => {
-      console.warn(`[medios] no se pudo borrar ${llave} del bucket: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
+      log.aviso("medios", "no se pudo borrar el objeto del bucket", { objeto: llave }, err);
     });
   }
 }

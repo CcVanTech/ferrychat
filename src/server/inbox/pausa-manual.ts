@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
 import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { publish } from "@/server/events/bus";
@@ -56,9 +57,7 @@ export async function pausarIaPorRespuestaManual(
     )
     .returning({ id: schema.conversation.id });
   if (!paused[0]) return false;
-  console.log(
-    `[inbox] respuesta de una persona en ${conversationId}: IA en pausa (manual_reply)`
-  );
+  log.info("inbox", "respuesta de una persona: IA en pausa (manual_reply)", { conversacion: conversationId });
   return true;
 }
 
@@ -81,9 +80,6 @@ export async function pausarIaTrasEnvioDeLaBandeja(
       });
     }
   } catch (err) {
-    console.error(
-      `[inbox] no se pudo pausar la IA en ${conversationId} tras el envío`,
-      err instanceof Error ? err.message : err
-    );
+    log.error("inbox", "no se pudo pausar la IA tras el envío", { conversacion: conversationId }, err);
   }
 }

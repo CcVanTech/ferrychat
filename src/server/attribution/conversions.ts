@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -121,15 +122,13 @@ export async function emitConversion(
           error: err instanceof Error ? err.message : String(err),
         })
         .where(eq(schema.conversionEvent.id, event.id));
-      console.warn(
-        `[capi] fallo al reportar ${eventName} de ${conversationId}: ${err}`
-      );
+      log.aviso("capi", "fallo al reportar", { eventoCapi: eventName, conversacion: conversationId }, err);
       return "failed";
     }
   } catch (err) {
     // Best-effort absoluto: ni siquiera un fallo de la base puede tumbar a
     // quien nos llamó (mover un lead de etapa).
-    console.warn(`[capi] emitConversion(${eventName}) falló: ${err}`);
+    log.aviso("capi", "emitConversion falló", { eventoCapi: eventName }, err);
     return "error";
   }
 }
@@ -234,7 +233,7 @@ export async function reportStageChange(input: {
       { lead_stage: "qualified" }
     );
   } catch (err) {
-    console.warn(`[capi] reportStageChange(${input.leadId}) falló: ${err}`);
+    log.aviso("capi", "reportStageChange falló", { lead: input.leadId }, err);
   }
 }
 

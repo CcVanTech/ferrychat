@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -368,7 +369,7 @@ export async function registrarUsoGrant(grantId: string) {
     .update(schema.oauthGrant)
     .set({ lastUsedAt: new Date(), requestCount: sql`${schema.oauthGrant.requestCount} + 1` })
     .where(eq(schema.oauthGrant.id, grantId))
-    .catch((err) => console.error("[oauth] no se pudo registrar el uso:", err));
+    .catch((err) => log.error("oauth", "no se pudo registrar el uso", undefined, err));
 }
 
 export type AppConectada = {

@@ -1,3 +1,4 @@
+import { registrarDeTercero } from "@/lib/log-seguro";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -43,6 +44,11 @@ const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
 function createAuth() {
   const env = getEnv();
   return betterAuth({
+    // Su logger anota correos («User not found», { email }): pasa por el registro seguro.
+    logger: {
+      log: (nivel, mensaje, ...args) =>
+        registrarDeTercero("auth", nivel, mensaje, args.find((a) => a instanceof Error)),
+    },
     baseURL: env.APP_BASE_URL,
     // APP_BASE_URL ya es de confianza por baseURL; aquí solo los extra.
     trustedOrigins: env.AUTH_TRUSTED_ORIGINS,

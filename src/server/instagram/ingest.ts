@@ -1,3 +1,5 @@
+import { log } from "@/lib/log-seguro";
+import { huella } from "@/server/registro/huella";
 import { IG_PREFIX } from "@/server/inbox/identity";
 import { ingerirPartes } from "@/server/inbox/partes";
 import { procesarTodos } from "@/server/webhooks/procesar-todos";
@@ -39,9 +41,8 @@ export async function processZernioEvent(payload: unknown): Promise<void> {
 
   const creds = await getInstagramCredentialsByAccountRef(accountRef);
   if (!creds) {
-    console.warn(
-      `[ig] evento para accountId desconocido (${accountRef}): ` +
-        "guarda la conexion en Configuracion -> Instagram para recibir mensajes"
+    log.aviso(
+      "ig", "evento para accountId desconocido ({cuenta}): guarda la conexion en Configuracion -> Instagram para recibir mensajes", { cuenta: accountRef }
     );
     return;
   }
@@ -49,15 +50,15 @@ export async function processZernioEvent(payload: unknown): Promise<void> {
     // Defensa en profundidad: esta instancia no habla con Zernio, asi que un
     // payload con su forma no puede ser legitimo aunque llegue por la URL
     // correcta. Sin esto, la unica barrera de la forma ajena es la URL.
-    console.warn(
-      `[ig] payload de Zernio en una instancia configurada como '${creds.source}': descartado`
+    log.aviso(
+      "ig", "payload de Zernio en una instancia configurada con otra fuente: descartado", { motivo: creds.source }
     );
     return;
   }
 
   const igsid = evt.message?.sender?.id;
   if (!igsid) {
-    console.warn(`[ig] evento ${evt.id ?? "?"} sin sender.id: descartado`);
+    log.aviso("ig", "evento sin sender.id: descartado", { mensajeExterno: huella(evt.id) });
     return;
   }
 
@@ -69,7 +70,7 @@ export async function processZernioEvent(payload: unknown): Promise<void> {
   // que se mantiene entre reentregas, que es lo que hay que colapsar.
   const zernioMessageId = evt.message?.id;
   if (!zernioMessageId) {
-    console.warn(`[ig] evento ${evt.id ?? "?"} sin id de mensaje: descartado`);
+    log.aviso("ig", "evento sin id de mensaje: descartado", { mensajeExterno: huella(evt.id) });
     return;
   }
 
@@ -136,9 +137,8 @@ export async function processMetaInstagramPayload(
 
     const creds = await getInstagramCredentialsByIgUserId(igUserId);
     if (!creds) {
-      console.warn(
-        `[ig] evento para IG_ID desconocido (${igUserId}): ` +
-          "guarda la conexion en Configuracion -> Instagram para recibir mensajes"
+      log.aviso(
+        "ig", "evento para IG_ID desconocido ({cuenta}): guarda la conexion en Configuracion -> Instagram para recibir mensajes", { cuenta: igUserId }
       );
       return;
     }
@@ -146,8 +146,8 @@ export async function processMetaInstagramPayload(
       // Idem: sin app propia de Meta, un payload con su forma no puede venir
       // de Meta. Cierra la inyeccion en instancias que solo usan Zernio, donde
       // META_APP_SECRET no existe y la firma no se puede verificar.
-      console.warn(
-        `[ig] payload de Meta en una instancia configurada como '${creds.source}': descartado`
+      log.aviso(
+        "ig", "payload de Meta en una instancia configurada con otra fuente: descartado", { motivo: creds.source }
       );
       return;
     }

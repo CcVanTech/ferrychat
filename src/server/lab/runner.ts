@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, asc, count, desc, eq, gt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -84,7 +85,7 @@ export async function startRun(organizationId: string): Promise<string> {
 
   // Fire-and-forget in-process: el POST regresa ya; el progreso va por SSE.
   void executeRun(runId, organizationId).catch(async (err) => {
-    console.error("[lab] corrida falló:", err);
+    log.error("lab", "corrida falló", undefined, err);
     await failRun(runId, organizationId, String(err));
   });
 
@@ -511,7 +512,7 @@ export async function olvidar(
     );
   } catch (err) {
     // Best-effort: la regla del `conversation.id` nuevo cubre un aviso perdido.
-    console.error("[lab] no se pudo avisar el olvido:", err);
+    log.error("lab", "no se pudo avisar el olvido", undefined, err);
   }
 }
 

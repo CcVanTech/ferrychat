@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import https from "node:https";
@@ -133,7 +134,9 @@ export async function documentoDeCliente(url: string): Promise<DocumentoCliente>
     return doc;
   } catch (err) {
     const error = err instanceof DocumentoClienteInvalido ? err.message : "No se pudo leer el documento de la app";
-    if (!(err instanceof DocumentoClienteInvalido)) console.warn(`[oauth] documento de cliente ${url}:`, err);
+    if (!(err instanceof DocumentoClienteInvalido)) log.aviso(
+      "oauth", "no se pudo leer el documento de cliente", { host: URL.canParse(url) ? new URL(url).host : undefined }, err
+    );
     cache.set(url, { error, expira: ahora + VIDA_CACHE_FALLO_MS });
     if (cache.size > 500) for (const [k, v] of cache) if (v.expira <= ahora) cache.delete(k);
     throw new DocumentoClienteInvalido(error);

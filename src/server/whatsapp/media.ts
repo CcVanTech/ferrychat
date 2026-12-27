@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -265,7 +266,7 @@ export async function ensureAssetAvailable(
       .update(schema.mediaAsset)
       .set({ fetchStatus: "failed", fetchError: message, updatedAt: new Date() })
       .where(eq(schema.mediaAsset.id, assetId));
-    console.warn(`[media] descarga del asset ${assetId} falló: ${message}`);
+    log.aviso("media", "descarga del asset falló", { asset: assetId }, err);
     return null;
   }
 }
@@ -292,7 +293,7 @@ export async function leerAdjunto(
   if (!recuperado || recuperado.fetchStatus !== "available") return null;
   try {
     const data = await readMediaFile(organizationId, asset.id);
-    console.log(`[media] ${asset.id} no estaba en el volumen; se recuperó de Meta`);
+    log.info("media", "no estaba en el volumen; se recuperó de Meta", { asset: asset.id });
     return { asset: recuperado, data };
   } catch {
     return null;
