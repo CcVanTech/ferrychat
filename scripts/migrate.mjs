@@ -8,6 +8,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { describirFalloDeMigracion } from "./lib/error-migracion.mjs";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -22,24 +23,26 @@ const migrationsFolder =
 const maxAttempts = 15;
 for (let attempt = 1; attempt <= maxAttempts; attempt++) {
   // TimeZone UTC: invariante de tiempo del proyecto (ver src/lib/db/index.ts).
-  const sql = postgres(url, {
-    max: 1,
-    onnotice: () => {},
-    connection: { TimeZone: "UTC" },
-  });
+  let sql;
   try {
+    // Dentro del try: una URL inválida lanza un error que incluye la clave.
+    sql = postgres(url, {
+      max: 1,
+      onnotice: () => {},
+      connection: { TimeZone: "UTC" },
+    });
     await migrate(drizzle(sql), { migrationsFolder });
     console.log("[migrate] migraciones aplicadas");
     await sql.end();
     process.exit(0);
   } catch (err) {
-    await sql.end().catch(() => {});
+    await sql?.end().catch(() => {});
     if (attempt === maxAttempts) {
-      console.error("[migrate] falló tras varios intentos:", err);
+      console.error(`[migrate] falló tras varios intentos:\n${describirFalloDeMigracion(err, migrationsFolder)}`);
       process.exit(1);
     }
     console.log(
-      `[migrate] BD no lista (intento ${attempt}/${maxAttempts}), reintento en 2s…`
+      `[migrate] BD no lista o migración fallida (intento ${attempt}/${maxAttempts}), reintento en 2s…\n${describirFalloDeMigracion(err, migrationsFolder)}`
     );
     await new Promise((r) => setTimeout(r, 2000));
   }
