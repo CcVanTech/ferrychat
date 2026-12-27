@@ -79,8 +79,8 @@ try {
   await alta.getByLabel("SKU", { exact: true }).fill(sku);
   await alta.getByLabel("Nombre", { exact: true }).fill(articulo);
   await alta.getByLabel(/^Precio/).fill("10");
-  await alta.getByLabel("Existencia inicial").fill("3");
-  await alta.getByLabel("Familia (opcional)").selectOption({ label: ruta });
+  await alta.getByRole("spinbutton", { name: "Existencia inicial", exact: true }).fill("3");
+  await alta.getByRole("combobox", { name: "Familia (opcional)", exact: true }).selectOption({ label: ruta });
   await alta.locator("p").filter({ hasText: ruta }).waitFor();
   await boton("Guardar artículo", alta).click();
   await alta.waitFor({ state: "hidden" });
@@ -144,7 +144,13 @@ try {
   await boton("Eliminar rama", eliminar).click();
   await eliminar.waitFor({ state: "hidden" });
   await p.getByText("Rama eliminada. No se borró ningún artículo.").waitFor();
+  // La lista filtrada se vuelve a cargar al llegar y un menú «⋮» abierto antes se cierra con ella:
+  // se espera a que estén sus dos artículos y el recuento.
+  const cargada = p.waitForResponse((r) => r.url().includes("/api/inventory?") && r.url().includes("familia="));
   await boton(`Ver artículos de ${destino}`).click();
+  await cargada;
+  await p.getByText("Asignado durante la confirmación").waitFor();
+  await p.getByText("2 de 3").first().waitFor();
   await verDetalle();
   await p.locator("dd").filter({ hasText: destino }).waitFor();
   const fin = (await (await ctx.request.get(api(""))).json()).items.find((i) => i.id === item.id);
