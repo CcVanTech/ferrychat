@@ -66,7 +66,7 @@ export function appNavGroups({
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
   pedidos?: boolean;
-  /** Campañas simuladas: solo si los mocks están habilitados fuera de producción. */
+  /** Campañas simuladas: mocks fuera de producción y quien mira puede verlas (`puedeVerCampanas`). */
   campanas?: boolean;
   /**
    * 2.2 — El módulo de agente de IA está ACTIVADO para esta organización
@@ -136,7 +136,8 @@ export function appNavGroups({
   groups.push({ title: "Administración", items: administracion });
   return permisos ? groups.map((g) => ({
     ...g,
-    items: g.items.filter((i) => paginaPermitida(i.href, permisos)).map((i) =>
+    // Campañas no es un permiso: quien llama ya decidió `campanas` con `puedeVerCampanas`.
+    items: g.items.filter((i) => i.href === "/campaigns" || paginaPermitida(i.href, permisos)).map((i) =>
       i.badge === "saldos" && !permisos.includes("pedidos.ver") ? { ...i, badge: undefined } : i,
     ),
   })).filter((g) => g.items.length > 0) : groups;

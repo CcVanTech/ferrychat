@@ -3,6 +3,7 @@ import {
   appNavGroups, argumentosDeAjustes, settingsSections, SETTINGS_ITEM, type ModulosDelMenu, type NavItem,
 } from "@/lib/nav";
 import { definicionDe, dependientesDe, esPermiso, PERMISOS, requisitosDe, type Modulo, type Permiso } from "@/lib/permisos/catalogo";
+import { puedeVerCampanas } from "@/lib/permisos/campanas";
 import { evaluar, type Motivo, type Sujeto } from "@/lib/permisos/evaluar";
 import { validarExcepcion } from "@/lib/permisos/excepciones";
 import { clonarPerfil, type ClavePerfil, type Perfil } from "@/lib/permisos/perfiles";
@@ -339,17 +340,19 @@ export type MenuDePersona = {
  */
 export function menuDePersona(
   modulos: ModulosDelMenu,
-  persona: { rolBase: string; entra: boolean; permisos: readonly Permiso[] }
+  persona: { rolBase: string; entra: boolean; permisos: readonly Permiso[]; perfil?: string | null }
 ): MenuDePersona {
-  const opciones = (role: string, permisos: readonly Permiso[]) => ({
+  const opciones = (role: string, permisos: readonly Permiso[], campanas: boolean) => ({
     barra: appNavGroups({
-      agenda: modulos.agenda, pedidos: modulos.pedidos, campanas: modulos.campanas,
+      agenda: modulos.agenda, pedidos: modulos.pedidos, campanas,
       agente: modulos.agente === "activado", role, permisos,
     }),
     ajustes: settingsSections(argumentosDeAjustes(modulos, role, permisos)),
   });
-  const todo = opciones("owner", PERMISOS);
-  const suyo = opciones(persona.rolBase, persona.permisos);
+  // `modulos.campanas` es la de quien mira (solo llega aquí el propietario).
+  const todo = opciones("owner", PERMISOS, modulos.campanas);
+  const suyo = opciones(persona.rolBase, persona.permisos,
+    modulos.campanas && puedeVerCampanas(persona.rolBase, { perfil: persona.perfil ?? "sin_asignar" }));
   const ve = new Set(
     persona.entra
       ? [...suyo.barra.flatMap((g) => g.items), ...suyo.ajustes.flatMap((s) => s.links)].map((i) => i.href)
@@ -429,7 +432,8 @@ export function vistaDePerfil(modulos: ModulosDelMenu, perfil: Perfil) {
   const activos = { pedidos: modulos.pedidos, agenda: modulos.agenda, api: modulos.api };
   const motivos = motivosDe({ userId: "perfil", rolBase: "member" }, perfil, [], activos);
   const permitidos = concedidos(motivos);
-  return { modulos: activos, motivos, permitidos, menu: menuDePersona(modulos, { rolBase: "member", entra: true, permisos: permitidos }) };
+  return { modulos: activos, motivos, permitidos, menu: menuDePersona(modulos, { rolBase: "member", entra: true, permisos: permitidos,
+    perfil: perfil.tipo === "sistema" ? perfil.clave : "personalizado" }) };
 }
 
 export type EdicionPerfil = {

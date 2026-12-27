@@ -65,6 +65,28 @@ describe("/campaigns autenticada y bajo candado de simulación", () => {
 });
 
 
+describe("/campaigns: solo propietario y perfil Admin", () => {
+  it.each([
+    ["member", "admin", true],
+    ["member", "supervisor", false],
+    ["member", "personalizado", false],
+    ["admin", "vendedor", false],
+  ])("rol %s con perfil %s", async (role, perfil, entra) => {
+    vi.stubEnv("WA_MOCK_ENABLED", "true");
+    vi.stubEnv("NODE_ENV", "development");
+    getSessionOrNull.mockResolvedValue({ ...sesion, role, efectivos: { rolBase: role, perfil, permitidos: [] } });
+    if (entra) await expect(CampaignsPage()).resolves.toBeTruthy();
+    else await expect(CampaignsPage()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
+  });
+
+  it("sin política, un miembro recibe 404", async () => {
+    vi.stubEnv("WA_MOCK_ENABLED", "true");
+    vi.stubEnv("NODE_ENV", "development");
+    getSessionOrNull.mockResolvedValue({ ...sesion, role: "member" });
+    await expect(CampaignsPage()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
+  });
+});
+
 describe("/campaigns: el candado del segmento va antes que el AppShell", () => {
   it("sin mocks o en producción el layout responde 404 antes de autenticar", () => {
     for (const [mock, entorno] of [["false", "development"], ["true", "production"]] as const) {

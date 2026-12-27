@@ -15,6 +15,7 @@ import { avisoIaDe } from "@/server/ai/aviso";
 import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
 import { AvisoModoPrueba } from "@/components/avisos/modo-prueba";
 import { isMockEnabled } from "@/lib/env";
+import { puedeVerCampanas } from "@/lib/permisos/campanas";
 import { politicaModuloAgente } from "@/server/agent/estado";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
 import { businessTimezone } from "@/server/analytics/period";
@@ -72,7 +73,7 @@ export async function AppLayout({
       // cliente: no puede —ni debe— leer variables de entorno.
       agenda={agendaEnabled()}
       pedidos={pedidosEnabled()}
-      campanas={mockActivo}
+      campanas={mockActivo && puedeVerCampanas(session.role, session.efectivos)}
       agente={agente}
       kicker={navKicker([...enabledChannels()])}
       aviso={(

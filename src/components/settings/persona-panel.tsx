@@ -123,7 +123,10 @@ export function PersonaPanel({
     const antes = efectivos.permitidos;
     const ahora = cambiado ? permisosPrevistos(miembro, perfilElegido, efectivos.modulos) : antes;
     const menuCon = (dest: string, permisos: Permiso[]) =>
-      menuDePersona(modulos, { rolBase: miembro.rolBase, entra: propietario || dest !== "sin_asignar", permisos });
+      menuDePersona(modulos, {
+        rolBase: miembro.rolBase, entra: propietario || dest !== "sin_asignar", permisos,
+        perfil: dest.startsWith("sistema:") ? dest.slice("sistema:".length) : dest,
+      });
     const menu = menuCon(destino, ahora);
     vista = {
       motivos: motivosDe(miembro, perfilElegido, miembro.excepciones, efectivos.modulos),

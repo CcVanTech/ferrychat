@@ -167,3 +167,7 @@ Sin el requisito, el permiso se deniega aunque el perfil o una excepción lo den
 `envios.operar` no depende de `pedidos.ver` (Bodega). Las exportaciones CSV de inventario exigen `datos.exportar` **e** `inventario.ver`. `pedidos.autorizar_bajo_costo` también gobierna «Autorizar precio» en Inventario, así que sin «Ver pedidos» no se autoriza.
 
 **Compatibilidad:** un perfil personalizado sin «ver» pierde lo dependiente; se corrige en Ajustes → Equipo → Perfiles.
+
+## Campañas (simulación, spec 100)
+
+No es un permiso del catálogo (así ni un perfil propio ni una excepción pueden darlo): `puedeVerCampanas` deja pasar solo al propietario y al perfil predefinido Admin; sin política aplicada, a los roles `owner`/`admin`. Vale para la página, el menú y la pestaña «Menú» de Equipo. No tiene API ni acciones de servidor.

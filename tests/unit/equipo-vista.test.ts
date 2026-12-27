@@ -77,7 +77,7 @@ function previsto(clave: ClavePerfil | null, excepciones: { permiso: string; efe
 }
 function menu(clave: ClavePerfil | null, excepciones: { permiso: string; efecto: string }[] = [], modulos = TODO) {
   const rolBase = "member";
-  return menuDePersona(modulos, { rolBase, entra: clave !== null, permisos: previsto(clave, excepciones, rolBase) });
+  return menuDePersona(modulos, { rolBase, entra: clave !== null, permisos: previsto(clave, excepciones, rolBase), perfil: clave });
 }
 const ajustes = (m: ReturnType<typeof menu>) => m.ajustes.flatMap((s) => s.links);
 const visibles = (m: ReturnType<typeof menu>) => ajustes(m).filter((l) => l.visible).map((l) => l.label);
@@ -117,7 +117,7 @@ describe("123 — vista previa del menú y de los permisos", () => {
     for (const clave of ["admin", "supervisor", "vendedor", "bodega"] as const) {
       const permisos = previsto(clave);
       const real = [
-        ...appNavGroups({ agenda: true, pedidos: true, campanas: true, agente: true, role: "member", permisos })
+        ...appNavGroups({ agenda: true, pedidos: true, campanas: clave === "admin", agente: true, role: "member", permisos })
           .flatMap((g) => g.items),
         ...settingsSections(argumentosDeAjustes(TODO, "member", permisos)).flatMap((s) => s.links),
       ].map((i) => i.href).sort();

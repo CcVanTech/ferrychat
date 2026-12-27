@@ -64,7 +64,7 @@ describe("123 — edición de un perfil", () => {
       const vista = vistaDePerfil(MODULOS, perfil);
       expect(vista.permitidos).toEqual(permitidos);
       expect(vista.motivos).toEqual(motivosDe(persona, perfil, [], activos));
-      expect(vista.menu).toEqual(menuDePersona(MODULOS, { rolBase: "member", entra: true, permisos: permitidos }));
+      expect(vista.menu).toEqual(menuDePersona(MODULOS, { rolBase: "member", entra: true, permisos: permitidos, perfil: clave }));
       expect(contarEntradas(vista.menu)).toBeGreaterThan(0);
     }
   });

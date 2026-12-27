@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { DemoCampanas } from "@/components/campanas/demo-campanas";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { isMockEnabled } from "@/lib/env";
+import { puedeVerCampanas } from "@/lib/permisos/campanas";
 
 /**
  * Spec 100 — Campañas simuladas dentro de la app autenticada y su AppShell.
@@ -25,5 +26,8 @@ export default async function CampaignsPage() {
   if (!isMockEnabled()) notFound();
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
+  if (session.efectivos?.perfil === "sin_asignar") redirect("/sin-acceso");
+  // Como cualquier página prohibida: solo propietario y perfil Admin.
+  if (!puedeVerCampanas(session.role, session.efectivos)) notFound();
   return <DemoCampanas />;
 }
