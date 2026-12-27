@@ -10,6 +10,8 @@ services:
     image: ghcr.io/ccvantech/ferrychat:${FERRYCHAT_VERSION:-3.0.0}
     build: .
     restart: unless-stopped
+    # Deja terminar un envío en curso antes de parar (el defecto, 10 s, lo corta).
+    stop_grace_period: 30s
     environment:
       APP_BASE_URL: ${APP_BASE_URL}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/ferrychat
