@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  AVISO_INCIERTO,
+  cerrarClave,
+  claveDeEnvio,
+  MENSAJE_EN_EL_HILO,
+  MENSAJE_SIN_ANOTAR,
+  recordarSinAnotar,
+} from "@/lib/envio";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft, PanelRight } from "lucide-react";
@@ -72,6 +80,7 @@ const isWideEnoughForPanel = () =>
 
 export function InboxClient({
   channels,
+  demoDisponible = false,
   canDelete = false,
   pedidos = false,
   agenteIa = false,
@@ -80,6 +89,8 @@ export function InboxClient({
   channels: readonly Channel[];
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
+  /** La demo no existe en producción; lo decide el servidor. */
+  demoDisponible?: boolean;
   pedidos?: boolean;
   /** 2.2 — Módulo de agente de IA activado (oculta tarjetas/acciones de IA). */
   agenteIa?: boolean;
@@ -569,7 +580,8 @@ export function InboxClient({
           return {
             ...m,
             status: nuevoEstado,
-            error: nuevoEstado === "failed" ? (error ?? m.error ?? null) : null,
+            error:
+              nuevoEstado === "failed" ? (error ?? m.error ?? null) : nuevoEstado === "pending" ? m.error : null,
           };
         })
       );
@@ -698,24 +710,39 @@ export function InboxClient({
       const drop = () => setPending((prev) => prev.filter((p) => p.id !== tmpId));
 
       const run = async (): Promise<string | null> => {
+        // Aquí y no antes: dos «ok» seguidos son dos envíos, no un reintento.
+        const firma = `${conversationId}|texto|${cita?.id ?? ""}|${text}`;
+        const clientKey = claveDeEnvio(firma);
         const res = await fetch(`/api/conversations/${conversationId}/messages`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(
-            cita ? { text, replyToMessageId: cita.id } : { text }
+            cita ? { text, replyToMessageId: cita.id, clientKey } : { text, clientKey }
           ),
         }).catch(() => null);
         if (!res) {
           drop();
-          return "Sin conexión con el servidor";
+          return AVISO_INCIERTO;
         }
         if (!res.ok) {
           const data = (await res.json().catch(() => null)) as {
-            error?: { message?: string };
+            error?: { code?: string; message?: string };
           } | null;
+          // El mensaje en duda ya está en el hilo: se trae y no vuelve a la caja.
+          if (data?.error?.code === "send_unknown") {
+            cerrarClave(firma);
+            await sincronizarUltimos(conversationId);
+            drop();
+            return MENSAJE_EN_EL_HILO;
+          }
           drop();
-          return data?.error?.message ?? "No se pudo enviar el mensaje";
+          if (data?.error?.code === "send_unknown_unsaved") {
+            recordarSinAnotar(firma);
+            return MENSAJE_SIN_ANOTAR;
+          }
+          return data?.error?.message ?? (res.status >= 500 ? AVISO_INCIERTO : "No se pudo enviar el mensaje");
         }
+        cerrarClave(firma);
         // Primero traer el mensaje real, después quitar el provisional: al
         // revés, la burbuja parpadearía. Se fusiona con lo ya cargado.
         await sincronizarUltimos(conversationId);
@@ -795,6 +822,7 @@ export function InboxClient({
           onSelect={elegirConversacion}
           onTogglePin={(c) => void fijar.toggle(c)}
           onSeeded={() => void lista.reconciliar()}
+          demoDisponible={demoDisponible}
           onOpenMessage={abrirMensaje}
         />
       </section>

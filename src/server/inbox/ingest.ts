@@ -20,7 +20,7 @@ import {
   resolveIdentity,
   type ResolvedIdentity,
 } from "@/server/inbox/identity";
-import { applyStatusUpdate } from "@/server/inbox/status";
+import { AcuseSinMensaje, applyStatusUpdate } from "@/server/inbox/status";
 import { prellenarOrigen } from "@/server/contacts-origin";
 import { origenPrellenado } from "@/lib/origen-contacto";
 import {
@@ -453,8 +453,9 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
 
   const organizationId = credentials.organizationId;
 
+  let sinMensaje = 0;
   for (const status of value.statuses ?? []) {
-    await applyStatusUpdate(organizationId, status);
+    if (!(await applyStatusUpdate(organizationId, status))) sinMensaje++;
   }
 
   await procesarTodos(value.messages ?? [], async (msg) => {
@@ -527,6 +528,8 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
       anuncio: anuncioDeWhatsapp(msg.referral),
     });
   });
+  // Al final, para no frenar los mensajes del mismo cambio.
+  if (sinMensaje > 0) throw new AcuseSinMensaje();
 }
 
 /**

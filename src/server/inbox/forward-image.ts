@@ -31,6 +31,8 @@ export async function forwardImage(input: {
   conversationId: string;
   sourceMessageId: string;
   caption?: string;
+  /** Repetirla no reenvía (ver `envio-unico.ts`). */
+  clientKey?: string;
 }): Promise<{ messageId: string }> {
   const rows = await getDb()
     .select({
@@ -79,6 +81,7 @@ export async function forwardImage(input: {
   return sendMediaMessage({
     organizationId: input.organizationId,
     conversationId: input.conversationId,
+    clientKey: input.clientKey,
     file: { data, mimeType: asset.mimeType, fileName: asset.fileName ?? undefined },
     // Sin `caption` se conserva el del original; con «» se manda sin pie.
     caption: (input.caption ?? asset.caption ?? "") || undefined,

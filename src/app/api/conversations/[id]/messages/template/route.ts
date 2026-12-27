@@ -16,6 +16,7 @@ const bodySchema = z.object({
   templateId: z.string().min(1),
   /** Valores de {{1}}..{{n}} en orden. `variable` sigue vivo por compatibilidad. */
   variables: z.array(z.string().trim().max(500)).max(10).optional(),
+  clientKey: z.string().trim().min(8).max(100).optional(),
   variable: z.string().trim().max(500).optional(),
 });
 
@@ -29,6 +30,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       organizationId: session.organizationId,
       conversationId: id,
       templateId: body.data.templateId,
+      clientKey: body.data.clientKey,
       variables:
         body.data.variables ??
         (body.data.variable === undefined ? undefined : [body.data.variable]),
@@ -41,6 +43,9 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       return apiError(templateErrorStatus(err), err.code, err.message);
     }
     if (err instanceof SendError) {
+      if (err.code === "send_unknown") {
+        return apiError(409, err.messageId ? err.code : "send_unknown_unsaved", err.message);
+      }
       return apiError(403, err.code, err.message);
     }
     throw err;

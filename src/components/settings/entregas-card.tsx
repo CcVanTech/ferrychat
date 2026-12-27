@@ -12,6 +12,7 @@ type Entregas = {
   agotados: number;
   ultimoError: string | null;
   ultimoFalloEn: string | null;
+  firmaActiva: boolean;
 };
 
 /** Cada cuánto se refresca mientras hay algo en reintento. */
@@ -86,6 +87,13 @@ export function EntregasCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {estado.firmaActiva === false && (
+          <p className="flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-xs text-warning-text">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            No se verifica la firma de los avisos de WhatsApp. Si la app de Meta es
+            tuya, define META_APP_SECRET en el servidor antes de usar la línea real.
+          </p>
+        )}
         {estado.agotados > 0 ? (
           <div
             role="alert"

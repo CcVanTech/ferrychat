@@ -10,6 +10,7 @@ import {
 } from "@/server/whatsapp/credentials";
 import { isForbiddenUploadMime } from "@/server/whatsapp/media-headers";
 import { descargarAdjuntoRemoto } from "@/server/inbox/descarga-remota";
+import { leerConTope } from "@/lib/leer-con-tope";
 import {
   origenOf,
   sourceUrlOf,
@@ -191,8 +192,8 @@ export async function downloadGraphMedia(
       res.status === 404 || res.status === 410
     );
   }
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.byteLength > maxBytes) {
+  const buf = await leerConTope(res, maxBytes);
+  if (!buf) {
     throw new MediaFetchError("El adjunto excede el límite de tamaño", true);
   }
   return {

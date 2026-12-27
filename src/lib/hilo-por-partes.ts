@@ -75,7 +75,8 @@ export function fusionarMensaje(actual: MessageDto, nuevo: MessageDto): MessageD
   if (status === "failed") {
     base.error = nuevo.error ?? actual.error ?? null;
   } else {
-    base.error = null;
+    // En `pending`, el aviso de «no sabemos si llegó» sigue hasta un acuse.
+    base.error = status === "pending" ? (nuevo.error ?? null) : null;
   }
   return base;
 }

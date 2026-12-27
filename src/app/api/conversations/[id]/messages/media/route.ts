@@ -2,7 +2,8 @@ import { apiError, withAuth } from "@/lib/api";
 import { getConversation } from "@/server/inbox/queries";
 import { SendError, sendMediaMessage } from "@/server/inbox/send";
 import { pausarIaTrasEnvioDeLaBandeja } from "@/server/inbox/pausa-manual";
-import { MediaValidationError } from "@/server/whatsapp/media";
+import { MEDIA_LIMITS, MediaValidationError } from "@/server/whatsapp/media";
+import { leerConTope } from "@/lib/leer-con-tope";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ const SEND_ERROR_STATUS: Record<SendError["code"], number> = {
   meta_unavailable: 503,
   upload_failed: 502,
   reply_unavailable: 422,
+  send_unknown: 409,
 };
 
 /**
@@ -33,7 +35,19 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const conv = await getConversation(session.organizationId, id);
   if (!conv) return apiError(404, "not_found", "Conversación no encontrada");
 
-  const form = await req.formData().catch(() => null);
+  // El mayor adjunto que se admite, más el sobre multipart. Se corta al leer.
+  const tope = Math.max(...Object.values(MEDIA_LIMITS).map((l) => l.maxBytes)) + 64 * 1024;
+  const cuerpo = await leerConTope(req, tope).catch(() => undefined);
+  if (cuerpo === null) {
+    return apiError(413, "too_large", `El archivo no puede pasar de ${Math.floor(tope / 1024 / 1024)} MB`);
+  }
+  const form = cuerpo
+    ? await new Response(new Uint8Array(cuerpo), {
+        headers: { "content-type": req.headers.get("content-type") ?? "" },
+      })
+        .formData()
+        .catch(() => null)
+    : null;
   if (!form) {
     return apiError(400, "invalid", "Se esperaba multipart/form-data");
   }
@@ -56,6 +70,10 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   // 044: grabado en el compositor (nota de voz).
   const voz = form.get("voice") === "1";
 
+  const claveRaw = form.get("clientKey");
+  const clientKey =
+    typeof claveRaw === "string" && claveRaw.length >= 8 ? claveRaw.slice(0, 100) : undefined;
+
   const data = Buffer.from(await file.arrayBuffer());
 
   try {
@@ -70,6 +88,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       caption,
       replyToMessageId,
       voz,
+      clientKey,
     });
     // 068: un adjunto mandado por una persona también pausa la IA.
     await pausarIaTrasEnvioDeLaBandeja(session.organizationId, id);
@@ -83,6 +102,9 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       );
     }
     if (err instanceof SendError) {
+      if (err.code === "send_unknown" && !err.messageId) {
+        return apiError(409, "send_unknown_unsaved", err.message);
+      }
       return apiError(SEND_ERROR_STATUS[err.code], err.code, err.message);
     }
     throw err;

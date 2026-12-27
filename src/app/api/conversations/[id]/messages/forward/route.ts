@@ -16,6 +16,7 @@ const bodySchema = z
   .object({
     sourceMessageId: z.string().regex(/^[\w-]{1,64}$/),
     caption: z.string().trim().max(1024).optional(),
+    clientKey: z.string().min(8).max(100).optional(),
   })
   .strict();
 
@@ -30,6 +31,7 @@ const SEND_ERROR_STATUS: Record<SendError["code"], number> = {
   meta_unavailable: 503,
   upload_failed: 502,
   reply_unavailable: 422,
+  send_unknown: 409,
 };
 
 /**
@@ -63,6 +65,9 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       return apiError(err.code === "too_large" ? 413 : 415, err.code, err.message);
     }
     if (err instanceof SendError) {
+      if (err.code === "send_unknown" && !err.messageId) {
+        return apiError(409, "send_unknown_unsaved", err.message);
+      }
       return apiError(SEND_ERROR_STATUS[err.code], err.code, err.message);
     }
     throw err;

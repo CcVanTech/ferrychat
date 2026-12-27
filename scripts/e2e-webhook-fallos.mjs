@@ -196,7 +196,7 @@ async function main() {
     return e?.agotados >= 1 ? e : null;
   }, 20000);
   ok("queda agotado tras seis intentos", e5?.agotados === 1, JSON.stringify(e5));
-  ok("con el último error, sin datos del cliente", /fallo de prueba/.test(e5?.ultimoError ?? "") && !(e5?.ultimoError ?? "").includes("cemento"), e5?.ultimoError);
+  ok("con el último error, sin datos del cliente", /^error=Error ref=/.test(e5?.ultimoError ?? "") && !/cemento|fallo de prueba/.test(e5?.ultimoError ?? ""), e5?.ultimoError);
   ok("el mensaje NO está en la bandeja", (await mensajesCon(m5.name, m5.text)).length === 0);
   const h = (await api("/api/health")).json;
   ok("/api/health cuenta el agotado sin bajar ok", h?.ok === true && h?.webhooks?.agotados >= 1, JSON.stringify(h?.webhooks));
@@ -220,7 +220,7 @@ async function main() {
     await tarjeta.waitFor({ timeout: 60000 });
     const texto = await tarjeta.innerText();
     ok(`[${tema}] la tarjeta avisa que una entrega no entró`, /1 entrega no pudo entrar/.test(texto), texto);
-    ok(`[${tema}] enseña el error`, /fallo de prueba/.test(texto));
+    ok(`[${tema}] enseña el error`, /error=Error ref=/.test(texto));
     await tarjeta.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `.tmp/e2e-047-agotado-${tema}.png`, fullPage: true });
     if (tema === "dark") {

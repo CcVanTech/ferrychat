@@ -6,6 +6,7 @@ import {
   sniffFaviconMime,
 } from "@/lib/favicon";
 import { getBranding, saveBranding } from "@/server/branding";
+import { leerConTope } from "@/lib/leer-con-tope";
 import { deleteMediaFile, saveMediaFile } from "@/server/whatsapp/media";
 
 export const dynamic = "force-dynamic";
@@ -20,18 +21,18 @@ export const PUT = withAuth(async (session, req: Request) => {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar la marca");
   }
 
-  const buf = new Uint8Array(await req.arrayBuffer());
-  if (buf.byteLength === 0) {
-    return apiError(422, "empty", "No llegó ningún archivo");
-  }
-  if (buf.byteLength > MAX_FAVICON_BYTES) {
+  const cuerpo = await leerConTope(req, MAX_FAVICON_BYTES);
+  if (!cuerpo) {
     return apiError(
       413,
       "too_large",
       `El icono no puede pasar de ${Math.round(MAX_FAVICON_BYTES / 1024)} KB`
     );
   }
-
+  const buf = new Uint8Array(cuerpo);
+  if (buf.byteLength === 0) {
+    return apiError(422, "empty", "No llegó ningún archivo");
+  }
   // El tipo sale de los BYTES, no de lo que declare el cliente: decir
   // `image/png` y mandar un HTML es la forma clásica de colar un documento
   // donde se espera una imagen, y esto se sirve desde el mismo dominio.

@@ -393,6 +393,13 @@
       "when": 1798252384442,
       "tag": "0055_invitacion_better_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798392192146,
+      "tag": "0056_envio_unico_e_indices_actividad",
+      "breakpoints": true
     }
   ]
 }

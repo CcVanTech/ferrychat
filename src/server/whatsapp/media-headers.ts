@@ -110,6 +110,11 @@ export function contentDisposition(
   return `${tipo}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }
 
+/** El contenido de un asset no cambia: basta con su id. */
+export function etagDeAsset(assetId: string): string {
+  return `"${assetId}"`;
+}
+
 /** Cabeceras completas con las que se sirve el binario de un adjunto. */
 export function mediaResponseHeaders(
   asset: { mimeType: string | null; fileName: string | null },
@@ -125,7 +130,8 @@ export function mediaResponseHeaders(
     ),
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; sandbox",
-    // El contenido de un asset es inmutable; privado por sesión.
-    "cache-control": "private, max-age=86400",
+    // Son datos de clientes: el navegador puede guardarlos, pero pregunta cada
+    // vez (la ruta vuelve a exigir sesión) y con el ETag responde 304 sin cuerpo.
+    "cache-control": "private, no-cache",
   };
 }

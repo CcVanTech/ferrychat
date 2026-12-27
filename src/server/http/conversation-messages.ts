@@ -92,6 +92,9 @@ const replyToMessageId = z.string().trim().min(1).max(64).optional();
 
 // 008: además de texto, el body acepta ubicación y contactos (discriminado
 // por `type`; sin `type` sigue siendo texto — compat con clientes previos).
+// Opcional: la interfaz manda una por envío; repetirla no reenvía.
+const clientKey = z.string().trim().min(8).max(100).optional();
+
 const sendSchema = z.union([
   z.object({
     type: z.literal("text").optional(),
@@ -99,6 +102,7 @@ const sendSchema = z.union([
     // canal lo comprueba el envío (`text_too_long`).
     text: z.string().trim().min(1).max(MAX_TEXT_CHARS_ANY_CHANNEL, TEXT_TOO_LONG_ANY_CHANNEL),
     replyToMessageId,
+    clientKey,
   }),
   z.object({
     type: z.literal("location"),
@@ -136,6 +140,7 @@ const SEND_ERROR_STATUS: Record<SendError["code"], number> = {
   meta_unavailable: 503,
   upload_failed: 502,
   reply_unavailable: 422,
+  send_unknown: 409,
 };
 
 export const POST = conSesion(async (session, req: Request, ctx: Params) => {
@@ -152,6 +157,7 @@ export const POST = conSesion(async (session, req: Request, ctx: Params) => {
             organizationId: session.organizationId,
             text: data.text,
             replyToMessageId: data.replyToMessageId,
+            clientKey: data.clientKey,
           })
         : data.type === "location"
           ? await sendStructured({
@@ -175,6 +181,10 @@ export const POST = conSesion(async (session, req: Request, ctx: Params) => {
     return Response.json({ messageId: result.messageId });
   } catch (err) {
     if (err instanceof SendError) {
+      // Dos códigos: con `send_unknown` el mensaje ya está en el hilo.
+      if (err.code === "send_unknown" && !err.messageId) {
+        return apiError(409, "send_unknown_unsaved", err.message);
+      }
       return apiError(SEND_ERROR_STATUS[err.code], err.code, err.message);
     }
     throw err;

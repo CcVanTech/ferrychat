@@ -3,7 +3,7 @@ import { apiError, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { ensureAssetAvailable, leerAdjunto } from "@/server/whatsapp/media";
-import { mediaResponseHeaders } from "@/server/whatsapp/media-headers";
+import { etagDeAsset, mediaResponseHeaders } from "@/server/whatsapp/media-headers";
 import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ type Params = { params: Promise<{ assetId: string }> };
  * filtra existencia entre tenants). Si el archivo aún no se descargó,
  * intenta on-demand contra Graph; si Meta ya lo expiró → 410.
  */
-export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
+export const GET = withAuth(async (session, req: Request, ctx: Params) => {
   const { assetId } = await ctx.params;
   if (!/^[\w.-]{1,64}$/.test(assetId)) {
     return apiError(422, "invalid", "assetId inválido");
@@ -61,6 +61,15 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
     );
   }
 
+  // Ya autorizado: si el navegador tiene esta copia, no se manda otra vez.
+  const etag = etagDeAsset(asset.id);
+  if (req.headers.get("if-none-match") === etag) {
+    return new Response(null, {
+      status: 304,
+      headers: { etag, "cache-control": "private, no-cache" },
+    });
+  }
+
   // Si el archivo se perdió del volumen, `leerAdjunto` lo vuelve a bajar de Meta.
   const leido = await leerAdjunto(session.organizationId, asset);
   if (!leido) {
@@ -72,6 +81,6 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   }
   // #78: nosniff + CSP sandbox siempre; inline solo para lo previsualizable.
   return new Response(new Uint8Array(leido.data), {
-    headers: mediaResponseHeaders(leido.asset, leido.data.byteLength),
+    headers: { ...mediaResponseHeaders(leido.asset, leido.data.byteLength), etag },
   });
 });

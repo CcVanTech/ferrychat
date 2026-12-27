@@ -917,6 +917,12 @@ export function MessageThread({
                     </p>
                   </details>
                 )}
+                {out && m.status === "pending" && m.error && (
+                  <p className="mt-1.5 flex items-start gap-1.5 rounded-md border border-warning-soft bg-warning-tint px-2 py-1.5 text-[11.5px] leading-snug text-warning-text">
+                    <AlertTriangle className="mt-[1px] h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                    <span>{m.error}</span>
+                  </p>
+                )}
                 {out && m.status === "failed" && (
                   // El triángulo solo decía "algo falló". El motivo lo manda
                   // Meta y lo guardábamos sin enseñarlo nunca.

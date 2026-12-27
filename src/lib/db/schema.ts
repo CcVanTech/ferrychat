@@ -592,6 +592,28 @@ export const message = pgTable(
 );
 
 /**
+ * Clave de cliente por envío desde la interfaz: repetir la misma no vuelve a
+ * llamar a la plataforma. `enviando` sin cerrar (el proceso murió) se lee como
+ * incierto. Un rechazo confirmado borra la fila para que se pueda reintentar.
+ */
+export const sendRequest = pgTable(
+  "send_request",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    clientKey: text("client_key").notNull(),
+    status: text("status", { enum: ["enviando", "enviado", "incierto"] }).notNull(),
+    messageId: text("message_id"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.conversationId, t.clientKey] })]
+);
+
+/**
  * 008 — Adjuntos: archivo (imagen/video/audio/documento/sticker) copiado al
  * volumen local (`MEDIA_DIR`) o contenido estructurado (location/contacts) en
  * `payload`. Meta expira sus archivos (~30 días): el disco propio es la
@@ -2027,6 +2049,7 @@ export const inventoryMovement = pgTable(
   (t) => [
     uniqueIndex("inventory_movement_org_idempotency_uq").on(t.organizationId, t.idempotencyKey),
     index("inventory_movement_org_item_created_idx").on(t.organizationId, t.inventoryItemId, t.createdAt),
+    index("inventory_movement_org_created_idx").on(t.organizationId, t.createdAt, t.id),
     check("inventory_movement_delta_nonzero", sql`${t.quantityDelta} <> 0`),
     check("inventory_movement_stock_nonnegative", sql`${t.stockAfter} >= 0`),
   ]
@@ -2046,6 +2069,7 @@ export const orderStatusEvent = pgTable(
   },
   (t) => [
     index("order_status_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt),
+    index("order_status_event_org_occurred_idx").on(t.organizationId, t.occurredAt, t.id),
     check("order_status_event_fotografia_confirmacion", sql`${t.fotografiaFiscal} IS NULL OR (${t.fromStatus} IS NOT DISTINCT FROM 'borrador' AND ${t.toStatus} = 'confirmado')`),
   ]
 );
@@ -2064,7 +2088,10 @@ export const orderChangeEvent = pgTable(
     actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
     occurredAt: timestamp("occurred_at").notNull().defaultNow(),
   },
-  (t) => [index("order_change_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt)]
+  (t) => [
+    index("order_change_event_org_order_idx").on(t.organizationId, t.orderId, t.occurredAt),
+    index("order_change_event_org_occurred_idx").on(t.organizationId, t.occurredAt, t.id),
+  ]
 );
 
 /**
@@ -2098,6 +2125,8 @@ export const orderPayment = pgTable(
   },
   (t) => [
     index("order_payment_org_order_idx").on(t.organizationId, t.orderId),
+    index("order_payment_org_created_idx").on(t.organizationId, t.createdAt, t.id),
+    index("order_payment_org_voided_idx").on(t.organizationId, t.voidedAt, t.id).where(sql`${t.voidedAt} IS NOT NULL`),
     uniqueIndex("order_payment_order_idempotency_uq")
       .on(t.orderId, t.idempotencyKey)
       .where(sql`${t.idempotencyKey} IS NOT NULL`),

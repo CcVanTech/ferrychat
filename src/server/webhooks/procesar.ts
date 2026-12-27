@@ -5,6 +5,7 @@ import { processMetaInstagramPayload } from "@/server/instagram/ingest";
 import { processMetaPagePayload } from "@/server/messenger/ingest";
 import { processZernioPayload } from "@/server/zernio/dispatch";
 import { lanzarFalloDePrueba } from "@/server/dev/webhook-fallo";
+import { AcuseSinMensaje } from "@/server/inbox/status";
 import type { FuenteWebhook } from "./eventos";
 import { procesarTodos } from "./procesar-todos";
 
@@ -40,10 +41,14 @@ async function procesarWhatsapp(payload: WebhookPayload): Promise<void> {
   const cambios = (payload.entry ?? []).flatMap((entry) =>
     (entry.changes ?? []).map((change) => ({ entry, change }))
   );
+  let acuse: AcuseSinMensaje | null = null;
   await procesarTodos(cambios, async ({ entry, change }) => {
     if (!change.value) return;
     if (change.field === "messages") {
-      await processMessagesValue(change.value);
+      await processMessagesValue(change.value).catch((err) => {
+        if (!(err instanceof AcuseSinMensaje)) throw err;
+        acuse = err;
+      });
     } else if (change.field === "smb_message_echoes") {
       // 008: mensajes enviados a mano desde la app del teléfono (coexistence)
       await processEchoesValue(change.value);
@@ -52,4 +57,5 @@ async function procesarWhatsapp(payload: WebhookPayload): Promise<void> {
     }
     // otros fields: ignorar sin error
   });
+  if (acuse) throw acuse;
 }

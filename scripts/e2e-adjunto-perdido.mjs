@@ -100,6 +100,12 @@ async function main() {
   const antes = await api(`/api/media/${media.assetId}`);
   const bytesAntes = Buffer.from(await antes.arrayBuffer());
   ok("se sirve (200)", antes.status === 200, String(antes.status));
+  ok("sin caché ciega: private, no-cache", antes.headers.get("cache-control") === "private, no-cache");
+  const etag = antes.headers.get("etag");
+  const repetido = await api(`/api/media/${media.assetId}`, { headers: { "if-none-match": etag ?? "" } });
+  ok("repetir con el ETag responde 304", repetido.status === 304, String(repetido.status));
+  const sinSesion = await fetch(`${BASE}/api/media/${media.assetId}`, { headers: { "if-none-match": etag ?? "" } });
+  ok("sin sesión, ni con el ETag", sinSesion.status === 401, String(sinSesion.status));
 
   const archivo = path.join(MEDIA_DIR, org ?? "", media.assetId);
   ok("el archivo está en el volumen", existsSync(archivo), archivo);

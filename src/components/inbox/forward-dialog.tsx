@@ -1,5 +1,14 @@
 "use client";
 
+import {
+  AVISO_INCIERTO,
+  cerrarClave,
+  claveDeEnvio,
+  MENSAJE_EN_EL_HILO,
+  MENSAJE_SIN_ANOTAR,
+  recordarSinAnotar,
+} from "@/lib/envio";
+import { EnviarDeTodosModos } from "./enviar-de-todos-modos";
 import { useEffect, useRef, useState } from "react";
 import { FILTROS_VACIOS, parametrosDeLista, type PaginaLista } from "@/lib/lista-por-partes";
 import { Paperclip } from "lucide-react";
@@ -84,6 +93,7 @@ export function ForwardDialog({
     busy.current = true;
     setSending(true);
     setError(null);
+    const firma = [selected.id, "reenvio", message.id, conPie ? caption : ""].join("|");
     try {
       const res = await fetch(
         `/api/conversations/${selected.id}/messages/forward`,
@@ -93,19 +103,31 @@ export function ForwardDialog({
           body: JSON.stringify({
             sourceMessageId: message.id,
             ...(conPie ? { caption } : {}),
+            clientKey: claveDeEnvio(firma),
           }),
         }
       );
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as {
-          error?: { message?: string };
+          error?: { code?: string; message?: string };
         } | null;
+        if (data?.error?.code === "send_unknown") {
+          cerrarClave(firma);
+          setError(MENSAJE_EN_EL_HILO);
+          return;
+        }
+        if (data?.error?.code === "send_unknown_unsaved") {
+          recordarSinAnotar(firma);
+          setError(MENSAJE_SIN_ANOTAR);
+          return;
+        }
         setError(data?.error?.message ?? "No se pudo reenviar. Intenta de nuevo.");
         return;
       }
+      cerrarClave(firma);
       onSent(selected.contact.name);
     } catch {
-      setError("No se pudo conectar con el servidor. Intenta reenviar de nuevo.");
+      setError(`${AVISO_INCIERTO}. Puedes reintentar: no saldrá dos veces.`);
     } finally {
       busy.current = false;
       setSending(false);
@@ -227,6 +249,7 @@ export function ForwardDialog({
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
+          <EnviarDeTodosModos error={error} onEnviar={() => void send()} />
           <Button variant="ghost" disabled={sending} onClick={onClose}>
             Cancelar
           </Button>

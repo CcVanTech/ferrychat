@@ -18,7 +18,14 @@ import {
   getCredentialsByWabaId,
   markReconnectRequired,
 } from "@/server/whatsapp/credentials";
-import { callGraphSend, SendError } from "@/server/inbox/send";
+import {
+  callGraphSend,
+  envioIncierto,
+  quizaLlego,
+  SendError,
+  unaSolaVez,
+} from "@/server/inbox/send";
+import { AVISO_INCIERTO } from "@/lib/envio";
 import { serializeMessage } from "@/server/inbox/ingest";
 import type { WebhookValue } from "@/server/inbox/webhook";
 
@@ -417,11 +424,18 @@ export async function applyTemplateStatusEvent(
 
 /** Envía una plantilla APROBADA a una conversación (ventana cerrada, FR-051). */
 export async function sendTemplate(input: {
+  clientKey?: string;
   organizationId: string;
   conversationId: string;
   templateId: string;
   variables?: string[];
 }): Promise<{ messageId: string }> {
+  return unaSolaVez(input, () => enviarPlantilla(input));
+}
+
+async function enviarPlantilla(
+  input: Parameters<typeof sendTemplate>[0]
+): Promise<{ messageId: string }> {
   const db = getDb();
 
   const templates = await db
@@ -502,7 +516,7 @@ export async function sendTemplate(input: {
     );
   }
 
-  const waMessageId = await callGraphSend(creds, {
+  const payload = {
     messaging_product: "whatsapp",
     ...destinatario,
     type: "template",
@@ -520,8 +534,9 @@ export async function sendTemplate(input: {
           }
         : {}),
     },
-  });
+  };
 
+  const guardar = async (waMessageId: string | null, error: string | null) => {
   const inserted = await db
     .insert(schema.message)
     .values({
@@ -533,6 +548,7 @@ export async function sendTemplate(input: {
       type: "template",
       text: renderBody(template.body, values),
       status: "pending",
+      error,
       origin: "template",
     })
     .returning();
@@ -551,5 +567,20 @@ export async function sendTemplate(input: {
     },
   });
 
-  return { messageId: message.id };
+  return message.id;
+  };
+
+  let waMessageId: string;
+  try {
+    waMessageId = await callGraphSend(creds, payload);
+  } catch (err) {
+    if (!input.clientKey || !quizaLlego(err)) throw err;
+    throw envioIncierto(await guardar(null, AVISO_INCIERTO).catch(() => null));
+  }
+  try {
+    return { messageId: await guardar(waMessageId, null) };
+  } catch (err) {
+    if (!input.clientKey) throw err;
+    throw envioIncierto(null);
+  }
 }

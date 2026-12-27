@@ -14,7 +14,10 @@ export const GET = withAuth(async (session) => {
   if (!session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra ve las entregas del webhook");
   }
-  return Response.json(await estadoDeEntregas(session.organizationId));
+  return Response.json({
+    ...(await estadoDeEntregas(session.organizationId)),
+    firmaActiva: Boolean(process.env.META_APP_SECRET),
+  });
 });
 
 /** «Reintentar»: los agotados vuelven a empezar y se procesan ya. */
@@ -26,5 +29,9 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!body.ok) return body.response;
   const reintentados = await reintentarAgotados(session.organizationId);
   if (reintentados > 0) await barrido();
-  return Response.json({ reintentados, ...(await estadoDeEntregas(session.organizationId)) });
+  return Response.json({
+    reintentados,
+    ...(await estadoDeEntregas(session.organizationId)),
+    firmaActiva: Boolean(process.env.META_APP_SECRET),
+  });
 });
