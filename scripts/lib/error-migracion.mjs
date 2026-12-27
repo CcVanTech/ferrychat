@@ -36,6 +36,21 @@ function ubicar(consulta, carpeta) {
   return null;
 }
 
+/** Lo que se arregla esperando. El resto (clave, base, SQL) falla a la primera. */
+const TRANSITORIOS = new Set([
+  "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN",
+  "CONNECT_TIMEOUT", "CONNECTION_CLOSED", "CONNECTION_ENDED", "CONNECTION_DESTROYED",
+  "08000", "08003", "08006", "53300", "57P01", "57P02", "57P03",
+]);
+
+export function esFalloTransitorio(err) {
+  for (let e = err, i = 0; e && typeof e === "object" && i < 5; e = e.cause, i++) {
+    if (TRANSITORIOS.has(e.code)) return true;
+    if (Array.isArray(e.errors) && e.errors.some((x) => TRANSITORIOS.has(x?.code))) return true;
+  }
+  return false;
+}
+
 export function describirFalloDeMigracion(err, carpeta) {
   const cadena = [];
   for (let e = err; e && typeof e === "object" && cadena.length < 5; e = e.cause) cadena.push(e);
