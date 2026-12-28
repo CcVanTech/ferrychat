@@ -927,7 +927,11 @@ arranque lo dice (`[boot] MEDIA_DIR … no es escribible`). Monta un volumen en
 app al arrancar.
 
 **Olvidé mi contraseña y no puedo entrar** — FerryChat no manda correos, así que
-no hay flujo de «olvidé mi contraseña». En la terminal del contenedor de la app:
+no hay flujo de «olvidé mi contraseña». Si conoces la contraseña, cámbiala en
+Ajustes → Mi cuenta → Contraseña. Si la olvidó otra persona del equipo, el
+Propietario la restablece en Ajustes → Equipo: le da una temporal, que se muestra
+una vez y obliga a crear una propia al entrar. Si es el Propietario quien la
+olvida, en la terminal del contenedor de la app:
 
 ```bash
 read -rs NEW_PASSWORD && export NEW_PASSWORD

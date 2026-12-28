@@ -183,8 +183,11 @@ docker compose up -d
 
 ## Contraseña olvidada y copias
 
-`node restablecer-contrasena.mjs <correo>` en el contenedor (con `NEW_PASSWORD`),
-y los comandos de copia y restauración: ver
+Cada persona cambia su contraseña en Ajustes → Mi cuenta → Contraseña. Si otra
+persona del equipo la olvida, el Propietario la restablece en Ajustes → Equipo
+(temporal, se muestra una vez). Solo si el Propietario la olvida:
+`node restablecer-contrasena.mjs <correo>` en el contenedor (con `NEW_PASSWORD`).
+Copias y restauración: ver
 [`docs/instalacion-produccion-arm.md`](docs/instalacion-produccion-arm.md).
 La etiqueta de la imagen debe estar publicada y ser descargable desde el
 servidor, con el login del registro hecho (`docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`).

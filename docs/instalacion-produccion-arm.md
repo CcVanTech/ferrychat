@@ -264,7 +264,11 @@ instalación real.
 
 ## Contraseña olvidada
 
-En la terminal del contenedor de la aplicación (ya trae `DATABASE_URL`):
+- **Cualquier persona que la conozca:** Ajustes → Mi cuenta → Contraseña.
+- **Otra persona del equipo:** el Propietario la restablece en Ajustes → Equipo.
+  Le da una temporal, que se muestra una vez; al entrar, la persona debe crear la suya.
+- **El Propietario:** en la terminal del contenedor de la aplicación (ya trae
+  `DATABASE_URL`):
 
 ```sh
 read -rs NEW_PASSWORD && export NEW_PASSWORD   # escribe la nueva y Enter
