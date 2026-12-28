@@ -14,7 +14,13 @@ export const TOPE_GUION_MS = 5 * 60_000;
  * de ventana, reintentos y el Laboratorio) y no por bucle ni cuelgue.
  * `despacho`: ~8 min medidos; se deja margen para el primer arranque lento.
  */
-export const TOPES_POR_GUION = { despacho: 12 * 60_000 };
+// `selftest` y `resultados` miden ~4 min 15 s (corren el Laboratorio entero): el
+// general de 5 min no les deja margen en un equipo cargado.
+export const TOPES_POR_GUION = {
+  despacho: 12 * 60_000,
+  selftest: 10 * 60_000,
+  resultados: 10 * 60_000,
+};
 /** Tope efectivo de un guion: su excepción si existe; si no, el general. */
 export function topeDeGuion(nombre, porGuion = TOPES_POR_GUION) {
   const propio = Number(porGuion?.[nombre]);

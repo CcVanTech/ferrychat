@@ -15,7 +15,7 @@
 | `pnpm e2e --list` · `pnpm e2e --all [--yes] [--excluir=a,b]` | Lista los e2e y alias · corre todos en serie sin parar al primer fallo y cierra con tabla ✓/✗ (sale 1 si alguno falló). Crean datos de prueba en la base de `.env`: piden confirmación interactiva salvo `--yes`; sin TTY y sin `--yes` abortan |
 | `pnpm test:pedidos:postgres --suite=orders\|movimientos\|import\|all` | Pruebas de 080 contra un Postgres aislado con migraciones. No usa `DATABASE_URL`: pasa `--db=<url>` o `ORDERS_TEST_DATABASE_URL`; `--list` enumera las suites |
 
-- E2E `--aislado`: Turbopack, `--max-old-space-size=1536` y tope de RSS 3 GB (reinicia la app entre guiones); topes de 5 min por guion y 90 s de arranque (`E2E_TIMEOUT_GUION_MS`, `E2E_TIMEOUT_APP_MS`, `E2E_APP_RSS_MB`, `E2E_APP_HEAP_MB`). `E2E_TIMEOUT_GUION_MS` manda sobre todos; sin él, `despacho` tiene 12 min documentados en `TOPES_POR_GUION` (`scripts/lib/e2e-recursos.mjs`) porque espera ventanas y reintentos reales y el Laboratorio. Una sola corrida E2E a la vez entre worktrees (bloqueo en `os.tmpdir()`, `E2E_BLOQUEO_ESPERA_MS`; `--sin-espera` falla al momento); con memoria libre < 4 GB o carga alta baja a `--paralelo=1` y el pico de RSS por trabajador sale en la tabla.
+- E2E `--aislado`: Turbopack, `--max-old-space-size=1536` y tope de RSS 3 GB (reinicia la app entre guiones); topes de 5 min por guion y 90 s de arranque (`E2E_TIMEOUT_GUION_MS`, `E2E_TIMEOUT_APP_MS`, `E2E_APP_RSS_MB`, `E2E_APP_HEAP_MB`). `E2E_TIMEOUT_GUION_MS` manda sobre todos; sin él, `despacho` (12 min), `selftest` y `resultados` (10 min; miden ~4 min 15 s) tienen tope propio en `TOPES_POR_GUION` (`scripts/lib/e2e-recursos.mjs`) porque espera ventanas y reintentos reales y el Laboratorio. Una sola corrida E2E a la vez entre worktrees (bloqueo en `os.tmpdir()`, `E2E_BLOQUEO_ESPERA_MS`; `--sin-espera` falla al momento); con memoria libre < 4 GB o carga alta baja a `--paralelo=1` y el pico de RSS por trabajador sale en la tabla.
 - `pnpm test` limita a `maxWorkers` 4 en local (`VITEST_MAX_WORKERS` para cambiarlo); en CI no hay límite.
 
 - Mientras programas: `pnpm typecheck` y las pruebas de lo tocado (`pnpm test:cambios [base]`). Al terminar: una vez typecheck, lint y pruebas completas (ver «Verificación proporcional» en `AGENTS.md` o en `~/.config/opencode-profiles/Basic/AGENTS.md` si trabajas con OpenCode).
@@ -40,7 +40,9 @@ Reglas de iteración:
 ### Guiones que piden algo más
 
 - `primer-dueno`: `--aislado` y la app sin `ALLOW_SIGNUP=true` (`ALLOW_SIGNUP=false pnpm e2e primer-dueno --aislado` si tu `.env` la trae).
-- `importar`: `AGENTE_IA=on`. `familias`: `E2E_FAMILIAS_SOLO_PRUEBA=1`.
+- `importar`: `AGENTE_IA=on`. `familias`: `E2E_FAMILIAS_SOLO_PRUEBA=1`. `familias-iconos`: `E2E_FAMILIAS_ICONOS_SOLO_PRUEBA=1`.
+- `rafaga`: `AGENT_COALESCE_LARGO_MS` al menos 3 s mayor que `AGENT_COALESCE_MS` (`.env.e2e.example` las iguala): antepón `AGENT_COALESCE_LARGO_MS=6000` al comando.
+- En una Mac, antepón `caffeinate -is` a las corridas largas: si el equipo se suspende, los topes y esperas vencen al despertar y parecen fallos o cuelgues del guion.
 - `api-mcp`: la app y el guion con `API_V1=on` (ya viene en `.env.e2e.example`).
 - `impuestos`: no usa `APP_BASE_URL` ni sirve `--aislado` (puerto al azar). Levanta tú una app con mocks y `PEDIDOS=on` sobre una base desechable recién migrada, en `127.0.0.1` y un puerto dedicado distinto de 3100, con su `FERRYCHAT_NEXT_DIST_DIR`, y corre `FISCAL_E2E_BASE=http://127.0.0.1:<puerto> node scripts/e2e-impuestos.mjs`. Opcional, para probar además el aislamiento entre organizaciones: `FISCAL_E2E_DATABASE_URL=postgresql://fiscal099:<clave>@127.0.0.1:<puerto-pg>/e2e_fiscal_<número>` (ese usuario y ese formato de nombre son obligatorios, y debe ser la base de la app). Al terminar, detén la app, borra su `distDir` y restaura `tsconfig.json` y `next-env.d.ts`.
 

@@ -201,21 +201,21 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos 
   async function iniciarApp(nombre, indice) {
     const puerto = await puertoLibre();
     const base = `http://127.0.0.1:${puerto}`;
-    // El mock de Zernio vive en la app del trabajador: si el entorno lo apunta
-    // a una base local (p. ej. la de `.env.e2e` con otro puerto), se reescribe
-    // al puerto de ESTA app; si no, Instagram responde 503 en `--aislado`.
-    const zernioLocal = (() => {
-      const raw = envBase.ZERNIO_BASE_URL?.trim();
-      if (!raw) return null;
+    // Los mocks de Zernio y Zoom viven en la app del trabajador: si el entorno
+    // los apunta a una base local (p. ej. la de `.env.e2e` con otro puerto), se
+    // reescriben al puerto de ESTA app; si no, fallan en `--aislado`.
+    const alMockLocal = (variable, mock) => {
+      const raw = envBase[variable]?.trim();
+      if (!raw) return {};
       try {
         const u = new URL(raw);
         return ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)
-          ? `${base}/api/dev/zernio-mock`
-          : null;
+          ? { [variable]: `${base}/api/dev/${mock}` }
+          : {};
       } catch {
-        return null;
+        return {};
       }
-    })();
+    };
     const env = {
       ...envBase,
       DATABASE_URL: urlConBaseDeDatos(databaseUrl, nombre),
@@ -223,7 +223,9 @@ export function crearGestorAislado({ raiz, envBase, cantidad, dirLogs, recursos 
       BASE_URL: base,
       META_GRAPH_BASE_URL: `${base}/api/dev/wa-mock/graph`,
       IG_GRAPH_BASE_URL: `${base}/api/dev/wa-mock/graph`,
-      ...(zernioLocal ? { ZERNIO_BASE_URL: zernioLocal } : {}),
+      ...alMockLocal("ZERNIO_BASE_URL", "zernio-mock"),
+      ...alMockLocal("ZOOM_BASE_URL", "zoom-mock"),
+      ...alMockLocal("ZOOM_OAUTH_BASE_URL", "zoom-mock"),
       OPENROUTER_BASE_URL: `${base}/api/dev/ai-mock`,
       MEDIA_DIR: path.join(dirMedia, `w${indice}`),
       FERRYCHAT_NEXT_DIST_DIR: path.join(`.next-e2e-${sufijo}`, `w${indice}`),
