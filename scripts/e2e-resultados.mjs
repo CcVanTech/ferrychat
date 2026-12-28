@@ -304,7 +304,7 @@ async function main() {
     await sleep(30);
     return r;
   };
-  // El tablero solo suma la moneda del negocio (019); 126 la cambió a USD.
+  // El tablero solo suma la moneda del negocio (019); por omisión es USD.
   const moneda = (await api("/api/settings/branding")).json?.branding?.currency;
   await mover(1, { amountCents: 12_000_00, currency: moneda });
   await mover(1, { stageId: ganada.id });
