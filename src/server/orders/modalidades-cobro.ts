@@ -74,7 +74,8 @@ export async function fijarResponsableCobro(input: {
     if (responsableMiembroId !== null) {
       const [miembro] = await tx.select({ id: member.id }).from(member).where(scoped(
         member.organizationId, organizationId, eq(member.id, responsableMiembroId)
-      )).limit(1);
+      // 129 — Espera a un «Quitar del equipo» en curso: después ya no existe.
+      )).limit(1).for("share");
       if (!miembro) return { ok: false, reason: "miembro_invalido" };
     }
     if (actual.responsableMiembroId === responsableMiembroId) {

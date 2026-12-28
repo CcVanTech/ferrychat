@@ -47,6 +47,10 @@ const aud = schema.authorizationAudit;
 /** Área de cada acción de la auditoría; `Record` obliga a clasificar las nuevas. */
 export const AREA_DE_ACCION: Record<AccionAuditoria, AreaActividad> = {
   "acceso.cuenta_creada": "equipo",
+  "acceso.persona_retirada": "equipo",
+  "acceso.cuenta_reactivada": "equipo",
+  "acceso.contrasena_restablecida": "equipo",
+  "acceso.contrasena_cambiada": "equipo",
   "acceso.perfil_creado": "equipo",
   "acceso.perfil_editado": "equipo",
   "acceso.perfil_borrado": "equipo",
@@ -109,6 +113,7 @@ export const AREA_DE_ACCION: Record<AccionAuditoria, AreaActividad> = {
 };
 
 const ACCIONES_IMPORTANTES: AccionAuditoria[] = [
+  "acceso.persona_retirada", "acceso.cuenta_reactivada", "acceso.contrasena_restablecida",
   ...ACCIONES_AUDITORIA.filter((a) => a.startsWith("acceso.") || a.startsWith("precio.") || a.startsWith("llave.")),
   "autorizacion.denegada", "autorizacion.politica_aplicada", "pedido.autorizacion_costo",
   "privacidad.exportar", "privacidad.eliminar_contacto", "articulo.precio_cambiado", "articulo.costo_cambiado",
@@ -369,6 +374,10 @@ const num = (d: Detalle, k: string) => (typeof d?.[k] === "number" ? (d[k] as nu
 
 const TITULO: Record<AccionAuditoria, string> = {
   "acceso.cuenta_creada": "Creó una cuenta",
+  "acceso.persona_retirada": "Quitó del equipo",
+  "acceso.cuenta_reactivada": "Volvió a añadir",
+  "acceso.contrasena_restablecida": "Restableció una contraseña",
+  "acceso.contrasena_cambiada": "Cambió su contraseña",
   "acceso.perfil_creado": "Creó un perfil",
   "acceso.perfil_editado": "Editó un perfil",
   "acceso.perfil_borrado": "Borró un perfil",
@@ -550,6 +559,8 @@ async function auditoria(f: Filtros): Promise<Fila[]> {
   if (!acciones.length) return [];
   const autor = alias(schema.member, "autor");
   const destino = alias(schema.member, "destino");
+  // 129 — Quien ya no está conserva su nombre.
+  const retirado = alias(schema.removedMember, "retirado");
   const persona = alias(u, "persona");
   const perfil = schema.permissionProfile;
   const filas = await getDb()
@@ -562,9 +573,13 @@ async function auditoria(f: Filtros): Promise<Fila[]> {
     .from(aud)
     // El actor solo se nombra si pertenece (o perteneció por esta fila) a este negocio.
     .leftJoin(autor, and(eq(autor.userId, aud.actorId), eq(autor.organizationId, f.org)))
-    .leftJoin(u, eq(u.id, autor.userId))
+    .leftJoin(u, and(eq(u.id, aud.actorId), or(
+      isNotNull(autor.userId),
+      sql`exists (select 1 from ${schema.removedMember} where ${schema.removedMember.userId} = ${u.id} and ${schema.removedMember.organizationId} = ${f.org})`,
+    )))
     .leftJoin(destino, and(eq(destino.id, aud.targetId), eq(destino.organizationId, f.org)))
-    .leftJoin(persona, eq(persona.id, destino.userId))
+    .leftJoin(retirado, and(eq(retirado.memberId, aud.targetId), eq(retirado.organizationId, f.org)))
+    .leftJoin(persona, sql`${persona.id} = coalesce(${destino.userId}, ${retirado.userId})`)
     .leftJoin(perfil, and(eq(perfil.organizationId, f.org),
       sql`${perfil.id} = coalesce(${aud.after}->>'perfilId', ${aud.before}->>'perfilId', case when ${aud.targetType} = 'perfil' then ${aud.targetId} end)`))
     .leftJoin(item, and(eq(item.id, aud.targetId), eq(item.organizationId, f.org)))
@@ -702,11 +717,14 @@ export async function listarActividad(organizationId: string, p: ConsultaActivid
       : null,
   };
   if (!p.cursor) {
+    // También quien ya no está: sus cambios se siguen pudiendo filtrar.
     const personas = await getDb()
       .select({ id: u.id, nombre: u.name })
-      .from(schema.member)
-      .innerJoin(u, eq(u.id, schema.member.userId))
-      .where(scoped(schema.member.organizationId, organizationId))
+      .from(u)
+      .where(or(
+        sql`exists (select 1 from ${schema.member} where ${schema.member.userId} = ${u.id} and ${schema.member.organizationId} = ${organizationId})`,
+        sql`exists (select 1 from ${schema.removedMember} where ${schema.removedMember.userId} = ${u.id} and ${schema.removedMember.organizationId} = ${organizationId})`,
+      ))
       .orderBy(u.name)
       .limit(200);
     respuesta.personas = personas.map((x) => ({ id: x.id, nombre: nombreSeguro(x.nombre) }));

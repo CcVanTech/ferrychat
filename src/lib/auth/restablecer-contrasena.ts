@@ -28,6 +28,7 @@ export async function restablecerContrasena(
       .where(and(eq(schema.account.userId, usuario.id), eq(schema.account.providerId, "credential")))
       .returning({ id: schema.account.id });
     if (cambiadas.length === 0) return false;
+    await tx.update(schema.user).set({ mustChangePassword: false }).where(eq(schema.user.id, usuario.id));
     await tx.delete(schema.session).where(eq(schema.session.userId, usuario.id));
     return true;
   });

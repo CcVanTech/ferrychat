@@ -4,7 +4,11 @@
  * crudo de la membresía y lo interpreta el dominio.
  */
 
-export type Identidad = { usuarioId: string };
+export type Identidad = {
+  usuarioId: string;
+  /** 129 — Entró con una contraseña temporal: todavía no puede operar. */
+  debeCambiarContrasena?: boolean;
+};
 
 export type Membresia = { membresiaId: string; organizacionId: string; rolBase: string };
 

@@ -10,6 +10,7 @@ import { CajonDetalle } from "@/components/lista/cajon-detalle";
 import { AvatarPersona } from "@/components/settings/avatar-persona";
 import { CabeceraDetalle } from "@/components/settings/cabecera-detalle";
 import { ExploradorPermisos } from "@/components/settings/explorador-permisos";
+import { useCuentaDePersona } from "@/components/settings/persona-cuenta";
 import { useExcepciones } from "@/components/settings/persona-excepciones";
 import { PieGuardado } from "@/components/settings/pie-guardado";
 import { useProteccionCambios, type Guardia } from "@/components/settings/proteccion-cambios";
@@ -45,9 +46,11 @@ function perfilDe(destino: string, perfiles: PerfilGuardado[]): Perfil | null {
 }
 
 export function PersonaPanel({
-  miembro, perfiles, modulos, guardia, onCambio, abierto, onCerrar, onSalida, retorno,
+  miembro, otros, onQuitada, perfiles, modulos, guardia, onCambio, abierto, onCerrar, onSalida, retorno,
 }: {
   miembro: MiembroPermisos;
+  otros: MiembroPermisos[];
+  onQuitada: (nombre: string) => void;
   perfiles: PerfilGuardado[];
   modulos: ModulosDelMenu;
   guardia: Guardia;
@@ -113,6 +116,7 @@ export function PersonaPanel({
   }
 
   const propietario = miembro.esPropietario;
+  const cuenta = useCuentaDePersona({ miembro, otros, onCambio, onQuitada });
   const guardado = destinoDe(miembro);
   const cambiado = !propietario && destino !== guardado;
   const perfilElegido = perfilDe(destino, perfiles);
@@ -269,8 +273,10 @@ export function PersonaPanel({
             },
           ]}
         />
+        {!propietario && cuenta.acciones}
       </div>
     </CajonDetalle>
+    {cuenta.dialogos}
     {exc.aviso}
     </>
   );

@@ -37,6 +37,8 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  /** 129 — Contraseña temporal puesta por el Propietario: hasta cambiarla, la cuenta no opera. */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -120,6 +122,25 @@ export const invitation = pgTable("invitation", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
 });
+
+/**
+ * 129 — Quién estuvo en el equipo y ya no. La fila de `user` se conserva; esto
+ * permite seguir nombrándolo en Actividad y saber que su cuenta está retirada.
+ */
+export const removedMember = pgTable(
+  "removed_member",
+  {
+    memberId: text("member_id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    removedAt: timestamp("removed_at").notNull().defaultNow(),
+  },
+  (t) => [index("removed_member_org_user_idx").on(t.organizationId, t.userId)],
+);
 
 /* ============================================================
  * Dominio (toda tabla lleva organization_id NOT NULL + índice org-first)

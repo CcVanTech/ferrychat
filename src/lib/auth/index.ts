@@ -2,7 +2,7 @@ import { registrarDeTercero } from "@/lib/log-seguro";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { eq } from "drizzle-orm";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
 import { getDb, schema } from "@/lib/db";
@@ -18,6 +18,7 @@ import {
   codigoDeInstalacionExigido,
   isPublicSignupAllowed,
 } from "@/server/auth/registration";
+import { anotarCambioDeContrasena } from "@/server/auth/cambio-de-contrasena";
 
 /**
  * Contexto interno del proceso: permite que el alta de cuentas de equipo
@@ -56,7 +57,12 @@ function descifrarCabecera(valor: string | null | undefined): string {
 
 const REGISTRO_CERRADO = "El registro está cerrado: esta instancia ya tiene su organización";
 
-const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
+const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email", "/change-password"]);
+
+/** 129 — Lo único que puede hacer una cuenta con contraseña temporal. */
+const RUTAS_CON_CAMBIO_PENDIENTE = new Set([
+  "/get-session", "/change-password", "/sign-out", "/sign-in/email",
+]);
 
 function createAuth() {
   const env = getEnv();
@@ -87,6 +93,12 @@ function createAuth() {
       requireEmailVerification: false,
       minPasswordLength: 8,
     },
+    user: {
+      additionalFields: {
+        // `input: false`: nadie se lo quita con `/update-user`.
+        mustChangePassword: { type: "boolean", defaultValue: false, input: false },
+      },
+    },
     plugins: [organization({ creatorRole: "owner", allowUserToCreateOrganization: false })],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -103,6 +115,16 @@ function createAuth() {
             });
           }
         }
+        // 129 — Con contraseña temporal solo se puede cambiarla o salir.
+        if (!RUTAS_CON_CAMBIO_PENDIENTE.has(ctx.path)) {
+          const sesion = ctx.headers ? await getSessionFromCtx(ctx, { disableRefresh: true }) : null;
+          if ((sesion?.user as { mustChangePassword?: boolean } | undefined)?.mustChangePassword) {
+            throw new APIError("FORBIDDEN", {
+              code: "PASSWORD_CHANGE_REQUIRED",
+              message: "Cambia tu contraseña temporal para continuar",
+            });
+          }
+        }
         // Registro público cerrado tras la primera organización (FR-060).
         if (ctx.path === "/sign-up/email") {
           const codigo = isInternalSignup() ? null : await codigoDeInstalacionExigido();
@@ -116,6 +138,22 @@ function createAuth() {
             throw new APIError("FORBIDDEN", { message: REGISTRO_CERRADO });
           }
         }
+        // 129 — La nueva no puede ser la actual, y las otras sesiones se cierran siempre.
+        if (ctx.path === "/change-password") {
+          const cuerpo = ctx.body as { currentPassword?: unknown; newPassword?: unknown };
+          if (cuerpo.newPassword === cuerpo.currentPassword) {
+            throw new APIError("BAD_REQUEST", {
+              code: "PASSWORD_UNCHANGED",
+              message: "La contraseña nueva debe ser distinta de la actual",
+            });
+          }
+          return { context: { body: { ...cuerpo, revokeOtherSessions: true } } };
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/change-password" || ctx.context.returned instanceof APIError) return;
+        const userId = ctx.context.newSession?.user.id ?? ctx.context.session?.user.id;
+        if (userId) await anotarCambioDeContrasena(userId);
       }),
     },
     databaseHooks: {

@@ -3,6 +3,7 @@ import { SettingsNav } from "@/components/settings/settings-nav";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { argumentosDeAjustes } from "@/lib/nav";
 import { modulosDelMenu } from "@/server/modulos-del-menu";
+import { redirigirSinSesion } from "@/server/auth/sin-sesion";
 import { tienePerfil } from "@/server/permisos/politica";
 
 // La bandera se lee en cada petición: si esto se resolviera al construir, la
@@ -17,7 +18,7 @@ export default async function SettingsLayout({
   // El rol baja también a la navegación: quien configura conserva el enlace
   // a Agente aunque el grupo «Inteligencia artificial» esté oculto.
   const sesion = await getSessionOrNull();
-  if (!sesion) redirect("/login");
+  if (!sesion) return redirigirSinSesion();
   if (!tienePerfil(sesion)) redirect("/sin-acceso");
   const ajustes = argumentosDeAjustes(
     await modulosDelMenu(sesion.organizationId),

@@ -1,6 +1,6 @@
 import { actorDe, conConstancia } from "@/server/actividad/constancia";
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -118,7 +118,12 @@ export async function llavePorValor(valor: string) {
   const rows = await getDb()
     .select()
     .from(schema.apiKey)
-    .where(and(eq(schema.apiKey.hash, hashLlave(valor)), isNull(schema.apiKey.revokedAt)))
+    .where(and(
+      eq(schema.apiKey.hash, hashLlave(valor)),
+      isNull(schema.apiKey.revokedAt),
+      // 129 — Con contraseña temporal sin cambiar, su llave tampoco opera.
+      sql`not exists (select 1 from ${schema.user} where ${schema.user.id} = ${schema.apiKey.createdByUserId} and ${schema.user.mustChangePassword})`,
+    ))
     .limit(1);
   return rows[0] ?? null;
 }

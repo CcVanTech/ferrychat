@@ -8,7 +8,9 @@ import { CorreoDuplicado, DemasiadosIntentos, type PuertoIdentidad } from "@/lib
 export const proveedorBetterAuth: PuertoIdentidad = {
   async identidadDe(cabeceras) {
     const sesion = await leerSesion(cabeceras);
-    return sesion ? { usuarioId: sesion.user.id } : null;
+    if (!sesion) return null;
+    const { mustChangePassword } = sesion.user as { mustChangePassword?: boolean };
+    return { usuarioId: sesion.user.id, ...(mustChangePassword ? { debeCambiarContrasena: true } : {}) };
   },
 
   // Filas tal cual: quién vale lo decide la sesión (D-4/D-5 abiertas).

@@ -102,6 +102,10 @@ export type EventoActividad = {
 type Partes = { a: string; p: string; x: string };
 const FRASES: Record<AccionAuditoria, { hecho: (n: Partes) => string; intento: string }> = {
   "acceso.cuenta_creada": { hecho: ({ a, p }) => `${a} creó la cuenta de ${p}`, intento: "crear una cuenta del equipo" },
+  "acceso.persona_retirada": { hecho: ({ a, p }) => `${a} quitó del equipo a ${p}`, intento: "quitar a alguien del equipo" },
+  "acceso.cuenta_reactivada": { hecho: ({ a, p }) => `${a} volvió a añadir a ${p}`, intento: "volver a añadir a alguien" },
+  "acceso.contrasena_restablecida": { hecho: ({ a, p }) => `${a} restableció la contraseña de ${p}`, intento: "restablecer una contraseña" },
+  "acceso.contrasena_cambiada": { hecho: ({ a }) => `${a} cambió su contraseña`, intento: "cambiar su contraseña" },
   "acceso.perfil_creado": { hecho: ({ a, x }) => `${a} creó ${x}`, intento: "crear un perfil" },
   "acceso.perfil_editado": { hecho: ({ a, x }) => `${a} editó ${x}`, intento: "editar un perfil" },
   "acceso.perfil_borrado": { hecho: ({ a, x }) => `${a} borró ${x}`, intento: "borrar un perfil" },

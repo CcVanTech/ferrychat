@@ -17,6 +17,16 @@ import { alcancesVigentes, type Autorizacion } from "@/server/permisos/politica"
 export const CAPACIDADES = ["read", "operate", "configure"] as const;
 export type Capacidad = (typeof CAPACIDADES)[number];
 
+/** 129 — Cuenta con contraseña temporal pendiente de cambiar. */
+export async function debeCambiarContrasena(userId: string): Promise<boolean> {
+  const [fila] = await getDb()
+    .select({ debe: schema.user.mustChangePassword })
+    .from(schema.user)
+    .where(eq(schema.user.id, userId))
+    .limit(1);
+  return fila?.debe === true;
+}
+
 /** El rol vigente de la persona en la organización, o null si ya no es del equipo. */
 export async function rolVigente(userId: string, organizationId: string): Promise<string | null> {
   const filas = await getDb()

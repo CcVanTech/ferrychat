@@ -31,6 +31,11 @@ const esMotivoCopia = (valor: unknown): valor is MotivoCopia =>
 
 export const ACCIONES_AUDITORIA = [
   "acceso.cuenta_creada",
+  // 129 — ciclo de vida de las cuentas del equipo
+  "acceso.persona_retirada",
+  "acceso.cuenta_reactivada",
+  "acceso.contrasena_restablecida",
+  "acceso.contrasena_cambiada",
   "acceso.perfil_creado",
   "acceso.perfil_editado",
   "acceso.perfil_borrado",

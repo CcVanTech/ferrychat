@@ -32,6 +32,10 @@ export function withAuth<Args extends unknown[]>(
     try {
       session = await requireSession();
     } catch (err) {
+      // Por nombre: las pruebas sustituyen el módulo de sesión.
+      if (err instanceof Error && err.name === "CambioDeContrasenaPendiente") {
+        return apiError(403, "password_change_required", err.message);
+      }
       if (err instanceof UnauthorizedError) {
         return apiError(401, "unauthorized", "No autenticado");
       }

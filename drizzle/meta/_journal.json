@@ -407,6 +407,13 @@
       "when": 1798402123819,
       "tag": "0057_zona_ecuador",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798441295294,
+      "tag": "0058_fluffy_robin_chapel",
+      "breakpoints": true
     }
   ]
 }

@@ -146,6 +146,9 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "settings/webhook/eventos": { GET: integra, POST: integra },
   "settings/team": { GET: "equipo.ver", POST: "equipo.alta" },
   // Las guardas de gestión ya aplican en ambos modos, con auditoría transaccional.
+  // 129 — Quitar y restablecer: el servicio exige Propietario.
+  "settings/team/:id": { GET: "gestion", DELETE: "gestion" },
+  "settings/team/:id/contrasena": { POST: "gestion" },
   "settings/team/permisos": { GET: "gestion" },
   "settings/team/permisos/miembros/:id": { PUT: "gestion" },
   "settings/team/permisos/miembros/:id/efectivos": { GET: "gestion" },
@@ -228,6 +231,7 @@ const PAGINAS: Readonly<Record<string, Permiso | readonly Permiso[]>> = {
 export function paginaPermitida(ruta: string, permisos?: readonly Permiso[]): boolean {
   if (!permisos) return true;
   if (ruta === "/orders") return permisos.includes(pedidos) || permisos.includes("envios.operar");
-  if (ruta === "/settings" || ruta === "/settings/appearance") return true;
+  // Apariencia y Contraseña son de cada persona.
+  if (ruta === "/settings" || ruta === "/settings/appearance" || ruta === "/settings/password") return true;
   return reglaCumplida(PAGINAS[ruta], (p) => permisos.includes(p), true);
 }

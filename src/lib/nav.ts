@@ -303,7 +303,10 @@ export function settingsSections({
     // 069 — llaves de la API, el MCP y las apps conectadas (claude.ai, ChatGPT…).
     { title: "Integraciones", links: api ? [{ href: "/settings/api", label: "API y MCP" }] : [] },
     // 062 — Tema, letra, tamaño y densidad (cada quien la suya).
-    { title: "Mi cuenta", links: [{ href: "/settings/appearance", label: "Apariencia" }] },
+    { title: "Mi cuenta", links: [
+      { href: "/settings/appearance", label: "Apariencia" },
+      { href: "/settings/password", label: "Contraseña" },
+    ] },
   );
   // Un grupo sin enlaces no se muestra.
   return secciones

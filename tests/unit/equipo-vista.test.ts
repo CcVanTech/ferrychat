@@ -83,19 +83,19 @@ const ajustes = (m: ReturnType<typeof menu>) => m.ajustes.flatMap((s) => s.links
 const visibles = (m: ReturnType<typeof menu>) => ajustes(m).filter((l) => l.visible).map((l) => l.label);
 
 describe("123 — vista previa del menú y de los permisos", () => {
-  it.each(["vendedor", "supervisor", "bodega"] as const)("%s ve 1 de 20 en Ajustes: Apariencia", (clave) => {
+  it.each(["vendedor", "supervisor", "bodega"] as const)("%s ve 2 de 21 en Ajustes: su cuenta", (clave) => {
     const m = menu(clave);
-    expect(ajustes(m)).toHaveLength(20);
-    expect(visibles(m)).toEqual(["Apariencia"]);
+    expect(ajustes(m)).toHaveLength(21);
+    expect(visibles(m)).toEqual(["Apariencia", "Contraseña"]);
   });
 
-  it("Admin ve 14 de 20 y el propietario 20", () => {
+  it("Admin ve 15 de 21 y el propietario 21", () => {
     const admin = menu("admin");
-    expect(visibles(admin)).toHaveLength(14);
+    expect(visibles(admin)).toHaveLength(15);
     expect(ajustes(admin).filter((l) => !l.visible).map((l) => l.label).sort())
       .toEqual(["Actividad", "Estado", "Instagram", "Marca", "Messenger", "TikTok"]);
     const dueno = menuDePersona(TODO, { rolBase: "owner", entra: true, permisos: previsto(null, [], "owner") });
-    expect(visibles(dueno)).toHaveLength(20);
+    expect(visibles(dueno)).toHaveLength(21);
   });
 
   it("lo visible va primero y las excepciones de marca suman", () => {
@@ -107,7 +107,7 @@ describe("123 — vista previa del menú y de los permisos", () => {
   it("los módulos apagados no cuentan y sin perfil no se ve nada", () => {
     const sin = { ...TODO, pedidos: false, instagram: false, messenger: false, tiktok: false };
     expect(ajustes(menu("admin", [], sin)).map((l) => l.label)).not.toContain("Pagos");
-    expect(ajustes(menu("admin", [], sin)).length).toBe(13);
+    expect(ajustes(menu("admin", [], sin)).length).toBe(14);
     const nadie = menu(null);
     expect(visibles(nadie)).toEqual([]);
     expect(nadie.grupos.flatMap((g) => g.entradas).some((e) => e.visible)).toBe(false);

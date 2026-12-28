@@ -34,7 +34,7 @@ function pintar(elegido: string | null) {
       id: "m1", userId: "u1", nombre: "Prueba", correo: "a@ejemplo.test", rolBase: "member",
       esPropietario: false, perfil: { tipo: "sistema", clave: "vendedor" }, version: 1, excepciones: [],
     },
-    perfiles: [],
+    perfiles: [], otros: [], onQuitada: () => {},
     modulos: {
       agenda: false, atribucion: false, instagram: false, messenger: false, tiktok: false,
       api: false, pedidos: true, campanas: false, agente: "deshabilitado",

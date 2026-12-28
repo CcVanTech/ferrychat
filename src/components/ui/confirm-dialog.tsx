@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * cajón escucha Esc en `document`, aquí se intercepta en captura para que un
  * Esc cierre solo el diálogo y no también el cajón.
  */
-const FOCALIZABLES = "button:not([disabled])";
+const FOCALIZABLES = "button:not([disabled]),select:not([disabled])";
 
 export function ConfirmDialog({
   titulo, children, etiquetaConfirmar, etiquetaOcupado = "Un momento…", destructivo = false, ocupado = false, onCancelar, onConfirmar, etiquetaSecundaria, onSecundaria, capa = "z-[70]",

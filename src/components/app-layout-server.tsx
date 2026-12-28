@@ -4,6 +4,7 @@ import { getSessionOrNull } from "@/lib/auth/session";
 import { leerSesion } from "@/lib/auth/leer-sesion";
 import { aparienciaActual } from "@/server/apariencia";
 import { getBranding } from "@/server/branding";
+import { redirigirSinSesion } from "@/server/auth/sin-sesion";
 import { AppShell } from "@/components/app-shell";
 import { SessionKeepalive } from "@/components/session-keepalive";
 import { resolveCommit } from "@/lib/version";
@@ -30,7 +31,7 @@ export async function AppLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const session = await getSessionOrNull();
-  if (!session) redirect("/login");
+  if (!session) return redirigirSinSesion();
   if (!tienePerfil(session)) redirect("/sin-acceso");
   const [branding, zonaNegocio, moduloAgente] = await Promise.all([
     getBranding(session.organizationId),

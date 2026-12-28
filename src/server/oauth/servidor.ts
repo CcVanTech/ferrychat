@@ -5,7 +5,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { alcanceDePersona, rolVigente } from "@/server/api-v1/acceso";
+import { alcanceDePersona, debeCambiarContrasena, rolVigente } from "@/server/api-v1/acceso";
 import { cargarPolitica } from "@/server/permisos/politica";
 import {
   hashToken,
@@ -240,6 +240,7 @@ async function gastar(id: string): Promise<boolean> {
 
 /** Recorta los permisos a lo que la persona puede HOY. Sin acceso, null. */
 async function permisosVigentes(userId: string, organizationId: string, scopes: readonly string[]) {
+  if (await debeCambiarContrasena(userId)) return null;
   const efectivos = await cargarPolitica(organizationId, userId);
   const role = efectivos ? efectivos.rolBase : await rolVigente(userId, organizationId);
   if (!role) return null;

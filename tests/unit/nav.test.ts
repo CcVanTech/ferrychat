@@ -210,7 +210,7 @@ describe("ajustes por grupos", () => {
       Canales: ["WhatsApp"],
       "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
-      "Mi cuenta": ["Apariencia"],
+      "Mi cuenta": ["Apariencia", "Contraseña"],
     });
   });
 
@@ -247,7 +247,10 @@ describe("ajustes por grupos", () => {
           { href: "/settings/quick-replies", label: "Respuestas rápidas" },
         ],
       },
-      { title: "Mi cuenta", links: [{ href: "/settings/appearance", label: "Apariencia" }] },
+      { title: "Mi cuenta", links: [
+        { href: "/settings/appearance", label: "Apariencia" },
+        { href: "/settings/password", label: "Contraseña" },
+      ] },
     ]);
     // Sin ser responsable no se ofrece el enlace.
     expect(links(settingsSections({ activarAgente: true, role: "member" }))).not.toHaveProperty("Agente");
@@ -259,7 +262,7 @@ describe("ajustes por grupos", () => {
       Canales: ["Estado", "WhatsApp", "Messenger"],
       "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
-      "Mi cuenta": ["Apariencia"],
+      "Mi cuenta": ["Apariencia", "Contraseña"],
     });
     expect(links(settingsSections({ instagram: true })).Canales).toEqual([
       "Estado",
@@ -275,14 +278,14 @@ describe("ajustes por grupos", () => {
       Agenda: ["Agenda"],
       "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
-      "Mi cuenta": ["Apariencia"],
+      "Mi cuenta": ["Apariencia", "Contraseña"],
     });
     expect(links(settingsSections({ agenda: true, agente: true }))).toEqual({
       Canales: ["WhatsApp"],
       Agente: ["IA", "Agenda"],
       "Mi negocio": ["Marca", "Zona horaria", "Equipo"],
       Mensajes: ["Plantillas", "Respuestas rápidas"],
-      "Mi cuenta": ["Apariencia"],
+      "Mi cuenta": ["Apariencia", "Contraseña"],
     });
     expect(links(settingsSections({ atribucion: true })).Canales).toEqual(["WhatsApp", "Anuncios"]);
   });
@@ -326,6 +329,7 @@ describe("ajustes por grupos", () => {
         "/settings/branding",
         "/settings/timezone",
         "/settings/appearance",
+        "/settings/password",
         "/settings/templates",
         "/settings/quick-replies",
         "/settings/team",

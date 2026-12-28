@@ -250,7 +250,7 @@ describe("098 — páginas clasificadas", () => {
       e.isDirectory() ? paginas(join(dir, e.name)) : e.name === "page.tsx" ? [join(dir, e.name)] : []);
     // Entrada, sin acceso, consentimiento OAuth (guarda propia) y la demo de campañas (solo con mocks).
     const exentas = ["page.tsx", "sin-acceso/page.tsx", "campaigns/page.tsx",
-      "(auth)/login/page.tsx", "(auth)/register/page.tsx", "(auth)/oauth/authorize/page.tsx"];
+      "(auth)/cambiar-contrasena/page.tsx", "(auth)/login/page.tsx", "(auth)/register/page.tsx", "(auth)/oauth/authorize/page.tsx"];
     const sinGuarda = paginas("src/app")
       .filter((f) => !readFileSync(f, "utf8").includes("await sesionParaPagina("))
       .map((f) => relative("src/app", f));

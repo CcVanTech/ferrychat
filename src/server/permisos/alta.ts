@@ -1,4 +1,6 @@
-import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { cifrarContrasena } from "@/lib/auth/cifrar-contrasena";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -11,6 +13,7 @@ import { apiV1Enabled } from "@/server/api-v1/flag";
 import { pedidosEnabled } from "@/server/orders/flag";
 import { bloquearGestion, type ActorSesion, type Transaccion } from "./acceso";
 import { registrarAuditoria } from "./auditoria";
+import { cortarAccesos } from "./cortar-accesos";
 import { cargarSujetoDeUsuario } from "./efectivos";
 import { ErrorPermisos } from "./errores";
 import { politicaAplicada } from "./politica";
@@ -102,7 +105,11 @@ export async function altaDePersona(
   try {
     ({ usuarioId } = await proveedor.crearCuenta({ nombre: datos.name, correo: datos.email, clave: datos.password }));
   } catch (err) {
-    if (err instanceof CorreoDuplicado) throw new ErrorPermisos(409, "duplicate", err.message);
+    if (err instanceof CorreoDuplicado) {
+      const reactivada = await reactivarCuenta(actor, datos);
+      if (reactivada) return reactivada;
+      throw new ErrorPermisos(409, "duplicate", err.message);
+    }
     if (err instanceof DemasiadosIntentos) throw new ErrorPermisos(429, "rate_limited", err.message);
     // El mensaje del proveedor puede traer datos: no se repite.
     throw new ErrorPermisos(422, "invalid", "No se pudo crear la cuenta");
@@ -112,34 +119,78 @@ export async function altaDePersona(
     return await getDb().transaction(async (tx) => {
       // Otra vez dentro de la operación: el permiso pudo retirarse mientras se creaba la cuenta.
       await autorizarAlta(tx, actor, datos.perfil);
-      const miembroId = newId("member");
-      const org = actor.organizationId;
-      await tx.insert(schema.member).values({ id: miembroId, organizationId: org, userId: usuarioId, role: "member" });
-      const { perfil } = datos;
-      const asignado = perfil && (perfil.tipo === "sistema" ? { perfilSistema: perfil.clave } : { perfilId: perfil.id });
-      if (perfil) {
-        await tx.insert(schema.memberProfile).values({
-          memberId: miembroId,
-          organizationId: org,
-          systemProfile: perfil.tipo === "sistema" ? perfil.clave : null,
-          profileId: perfil.tipo === "personalizado" ? perfil.id : null,
-          version: 1,
-        });
-      }
-      await registrarAuditoria(tx, {
-        organizationId: org,
-        actor: { tipo: "sesion", id: actor.userId },
-        accion: "acceso.cuenta_creada",
-        permiso: "equipo.alta",
-        resultado: "permitido",
-        objetivoTipo: "membresia",
-        objetivoId: miembroId,
-        despues: asignado ?? null,
-      });
-      return { miembroId };
+      return vincular(tx, actor, usuarioId, datos.perfil, "acceso.cuenta_creada");
     });
   } catch (err) {
     await proveedor.eliminarCuenta(usuarioId);
     throw err;
   }
+}
+
+/** Membresía, perfil y constancia de quien entra al equipo. */
+async function vincular(
+  tx: Transaccion,
+  actor: ActorSesion,
+  usuarioId: string,
+  perfil: PerfilDeAlta | undefined,
+  accion: "acceso.cuenta_creada" | "acceso.cuenta_reactivada"
+): Promise<{ miembroId: string }> {
+  const miembroId = newId("member");
+  const org = actor.organizationId;
+  await tx.insert(schema.member).values({ id: miembroId, organizationId: org, userId: usuarioId, role: "member" });
+  const asignado = perfil && (perfil.tipo === "sistema" ? { perfilSistema: perfil.clave } : { perfilId: perfil.id });
+  if (perfil) {
+    await tx.insert(schema.memberProfile).values({
+      memberId: miembroId,
+      organizationId: org,
+      systemProfile: perfil.tipo === "sistema" ? perfil.clave : null,
+      profileId: perfil.tipo === "personalizado" ? perfil.id : null,
+      version: 1,
+    });
+  }
+  await registrarAuditoria(tx, {
+    organizationId: org,
+    actor: { tipo: "sesion", id: actor.userId },
+    accion,
+    permiso: "equipo.alta",
+    resultado: "permitido",
+    objetivoTipo: "membresia",
+    objetivoId: miembroId,
+    despues: asignado ?? null,
+  });
+  return { miembroId };
+}
+
+/**
+ * 129 — Alta con el correo de alguien que se quitó: la misma persona vuelve con
+ * contraseña nueva y sin nada de lo de antes. null = el correo no está retirado.
+ */
+async function reactivarCuenta(
+  actor: ActorSesion,
+  datos: { name: string; email: string; password: string; perfil?: PerfilDeAlta }
+): Promise<{ miembroId: string } | null> {
+  const password = await cifrarContrasena(datos.password);
+  return getDb().transaction(async (tx) => {
+    await autorizarAlta(tx, actor, datos.perfil);
+    const { user, account, member, removedMember } = schema;
+    const [retirada] = await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(and(
+        sql`lower(${user.email}) = lower(${datos.email})`,
+        sql`exists (select 1 from ${removedMember} where ${removedMember.userId} = ${user.id} and ${removedMember.organizationId} = ${actor.organizationId})`,
+        sql`not exists (select 1 from ${member} where ${member.userId} = ${user.id})`,
+      ))
+      .limit(1);
+    if (!retirada) return null;
+    await cortarAccesos(tx, actor.organizationId, retirada.id);
+    await tx.delete(account).where(eq(account.userId, retirada.id));
+    await tx.insert(account).values({
+      id: randomUUID(), accountId: retirada.id, providerId: "credential", userId: retirada.id, password,
+    });
+    await tx.update(user)
+      .set({ name: datos.name, mustChangePassword: false, updatedAt: new Date() })
+      .where(eq(user.id, retirada.id));
+    return vincular(tx, actor, retirada.id, datos.perfil, "acceso.cuenta_reactivada");
+  });
 }

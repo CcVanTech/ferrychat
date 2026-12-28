@@ -56,6 +56,8 @@ export default async function AutorizarPage({ searchParams }: Props) {
     // ¿Hay sesión pero de alguien sin acceso a este negocio? Mandarlo al login
     // sería un ciclo: se le explica.
     const cruda = await leerSesion(await headers()).catch(() => null);
+    // 129 — Con contraseña temporal, primero la suya.
+    if (cruda && (cruda.user as { mustChangePassword?: boolean }).mustChangePassword) redirect("/cambiar-contrasena");
     if (cruda) {
       return (
         <Aviso

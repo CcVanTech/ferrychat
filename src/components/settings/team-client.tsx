@@ -57,6 +57,7 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
     else proteger(abrir);
   }
   const [alta, setAlta] = useState(false);
+  const [quitada, setQuitada] = useState<string | null>(null);
   const [copia, setCopia] = useState<CopiaPerfil | null>(null);
 
   const cargarPermisos = useCallback(async () => {
@@ -181,6 +182,7 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
   return (
     <div className="max-w-2xl space-y-4">
       {gestion && <AvisoPermisos estado={gestion} onCambio={refetch} />}
+      {quitada && <p role="status" className="text-sm">{quitada} ya no está en el equipo.</p>}
 
       {gestion ? (
         <Pestanas<Pestana>
@@ -207,7 +209,9 @@ export function TeamClient({ modulos }: { modulos?: ModulosDelMenu }) {
       )}
 
       {persona && gestion && modulos && (
-        <PersonaPanel key={detalle} {...cajon} modulos={modulos} guardia={guardia} miembro={persona} perfiles={gestion.perfiles} onCambio={refetch} />
+        <PersonaPanel key={detalle} {...cajon}
+          otros={gestion.miembros.filter((m) => m.id !== persona.id)}
+          onQuitada={(nombre) => { setQuitada(nombre); setAbierto(false); setDetalle(null); }} modulos={modulos} guardia={guardia} miembro={persona} perfiles={gestion.perfiles} onCambio={refetch} />
       )}
       {gestion && modulos && (sistema || perfil) && (
         <PerfilPanel
