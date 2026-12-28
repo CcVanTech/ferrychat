@@ -30,7 +30,9 @@ Correcciones de auditoría antes de la primera instalación real (solo WhatsApp)
 8. **Zona del negocio.** Al crear la organización se toma la del navegador
    (cabecera `x-zona-horaria`) si es IANA válida. Ajustes → Zona horaria
    (`/api/settings/timezone`, `negocio.configurar`, con o sin agenda) la cambia y
-   deja constancia en Actividad. Misma columna, sin migración.
+   deja constancia en Actividad. Misma columna, sin migración. La zona se elige
+   en un campo con autocompletado (país, ciudad, nombre IANA o desfase), cada
+   opción muestra su desfase actual y debajo se ve la hora en esa zona.
 9. **Reenvíos** con `clientKey`. Si la duda no quedó anotada, se ofrece «Enviar
    de todos modos» (clave nueva). Las claves se purgan a los 7 días.
 10. **Exportar selección** sin permiso de precios: celda vacía.

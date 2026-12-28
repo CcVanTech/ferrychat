@@ -80,6 +80,8 @@ o la imagen de prueba):
 
 ### Nuevo
 
+- **Zona horaria**: en Ajustes se busca escribiendo (país, ciudad o «UTC-5») y se ve el desfase y la hora actual de cada zona.
+
 Con `PEDIDOS=on` (apagado por defecto):
 
 - **Inventario**: familias y subfamilias con icono, ficha con descripción y

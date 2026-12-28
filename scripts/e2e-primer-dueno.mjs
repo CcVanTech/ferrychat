@@ -81,12 +81,23 @@ try {
   ok("registro cerrado (403)", otro.status === 403, String(otro.status));
 
   console.log("\n== Ajustes → Zona horaria, sin agenda ==");
-  for (const [ancho, destino] of [[1440, "America/Bogota"], [375, "America/Guayaquil"]]) {
+  for (const [ancho, destino, busqueda, opcion] of [
+    [1440, "America/Bogota", "colombia", /^Colombia · UTC−5/],
+    [375, "America/Guayaquil", "utc-5", /^Ecuador \(Quito, Guayaquil\) · UTC−5/],
+  ]) {
     await page.setViewportSize({ width: ancho, height: 900 });
     // La app mantiene una conexión en vivo: no hay «networkidle».
     await page.goto(`${BASE}/settings/timezone`, { waitUntil: "load" });
     await page.waitForTimeout(2000);
-    await page.getByLabel("Zona del negocio").selectOption(destino);
+    const campo = page.getByRole("combobox", { name: "Zona del negocio" });
+    const elegida = await campo.inputValue();
+    await campo.fill("zzzz");
+    ok(`[${ancho}] avisa si nada coincide`, await page.getByText("Ninguna zona coincide").first().isVisible());
+    await campo.press("Tab");
+    ok(`[${ancho}] escribir sin elegir no cambia la zona`, (await campo.inputValue()) === elegida, await campo.inputValue());
+    await campo.fill(busqueda);
+    await page.getByRole("option", { name: opcion }).click();
+    ok(`[${ancho}] muestra la hora de la zona`, await page.getByText(/^Ahora (son las|es la) \d{1,2}:\d{2} en esta zona$/).isVisible());
     await page.getByRole("button", { name: "Guardar" }).click();
     await page.getByText("Zona horaria guardada.").waitFor({ timeout: 30000 });
     ok(`[${ancho}] guarda ${destino}`, (await zona()) === destino, await zona());

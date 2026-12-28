@@ -1,31 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-
-/** Los nombres IANA no dicen el país: las zonas habituales, con nombre en español. */
-export const HABITUALES = [
-  ["America/Guayaquil", "Ecuador (Quito, Guayaquil)"],
-  ["Pacific/Galapagos", "Ecuador (Galápagos)"],
-  ["America/Bogota", "Colombia"],
-  ["America/Lima", "Perú"],
-  ["America/Mexico_City", "México (centro)"],
-  ["America/Santiago", "Chile"],
-  ["America/Argentina/Buenos_Aires", "Argentina"],
-  ["America/New_York", "Estados Unidos (este)"],
-  ["Europe/Madrid", "España (península)"],
-] as const;
+import { Combobox } from "@/components/ui/combobox";
+import { buscarZonas, fraseHora, nombreDeZona, opcionesDeZona } from "@/lib/zonas-horarias";
 
 export function ZonaHorariaClient({ inicial }: { inicial: string }) {
   const router = useRouter();
   const [zona, setZona] = useState(inicial);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
-  const zonas = Intl.supportedValuesOf("timeZone");
+  // La hora y los desfases solo en el navegador: los del servidor podrían no
+  // coincidir y romper la hidratación.
+  const [ahora, setAhora] = useState<Date | null>(null);
+  useEffect(() => {
+    setAhora(new Date());
+    const reloj = setInterval(() => setAhora(new Date()), 5_000);
+    return () => clearInterval(reloj);
+  }, []);
+  // Se recalcula al cambiar la hora en punto o el cuarto: ahí cambia un desfase.
+  const cuarto = ahora ? Math.floor(ahora.getTime() / 900_000) : null;
+  const opciones = useMemo(
+    () => (cuarto === null ? [] : opcionesDeZona(new Date(cuarto * 900_000), inicial)),
+    [cuarto, inicial]
+  );
 
   async function guardar() {
     setGuardando(true);
@@ -56,25 +57,17 @@ export function ZonaHorariaClient({ inicial }: { inicial: string }) {
       <CardContent className="space-y-3">
         <div className="space-y-1.5">
           <Label htmlFor="zona-horaria">Zona del negocio</Label>
-          <Select id="zona-horaria" value={zona} onChange={(e) => setZona(e.target.value)} className="w-full">
-            <optgroup label="Habituales">
-              {HABITUALES.map(([z, nombre]) => (
-                <option key={z} value={z}>
-                  {nombre}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Todas">
-              {!zonas.includes(zona) && !HABITUALES.some(([z]) => z === zona) && <option value={zona}>{zona}</option>}
-              {zonas
-                .filter((z) => !HABITUALES.some(([h]) => h === z))
-                .map((z) => (
-                  <option key={z} value={z}>
-                    {z.replace(/_/g, " ")}
-                  </option>
-                ))}
-            </optgroup>
-          </Select>
+          <Combobox
+            id="zona-horaria"
+            valor={zona}
+            texto={opciones.find((o) => o.zona === zona)?.etiqueta ?? nombreDeZona(zona)}
+            filtrar={(consulta) =>
+              buscarZonas(opciones, consulta).map((o) => ({ valor: o.zona, etiqueta: o.etiqueta }))
+            }
+            onElegir={setZona}
+            vacio="Ninguna zona coincide"
+          />
+          <p className="min-h-4 text-xs text-muted-foreground">{ahora && fraseHora(zona, ahora)}</p>
         </div>
         {aviso && (
           <p role="status" className={aviso.ok ? "text-sm text-success" : "text-sm text-destructive"}>
