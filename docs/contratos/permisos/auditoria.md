@@ -43,6 +43,12 @@ Propuesta, 23/12/2026. Complementa el [contrato](contrato-v1.md); no sustituye l
 - 26/12/2026: el alta registra `acceso.cuenta_creada` en la misma transacción que la membresía (perfil por ID o clave). La consulta resuelve al leer, con `scoped()`, los nombres del actor, la persona y el perfil (`actor`, `persona`, `perfil`; null si ya no existen). Lo guardado sigue siendo solo IDs y claves.
 - No hay purga automática (D-7 sigue abierta); no se afirma cumplimiento legal ni evidencia inviolable.
 
+## 129 · Cuentas del equipo
+
+`acceso.persona_retirada` (con `cantidad` de cobros traspasados), `acceso.cuenta_reactivada`,
+`acceso.contrasena_restablecida` y `acceso.contrasena_cambiada`, con la membresía como objetivo y en la
+misma transacción que el cambio (la de cambio propio, justo después). Nunca la contraseña.
+
 ## 124 · Actividad del negocio
 
 - Acciones añadidas: `articulo.creado|editado|precio_cambiado|costo_cambiado|archivado|eliminado`, `conversacion.eliminada`, `datos.exportados|importados`, `ajustes.cambiados`, `canal.cambiado`, `llave.creada|revocada`, `agente.activado`, `articulo.impuestos_programados`, `categoria.creada|editada|eliminada`, `familia.creada|editada|eliminada`, `promocion.creada|editada|activada|desactivada|eliminada`, `etapa.creada|editada|eliminada`, `app.revocada`, `plantilla.creada`, `respuesta.creada|editada|eliminada`, `conocimiento.creado|editado|eliminado`. Objetivos nuevos: esos mismos tipos (solo el id; el nombre se resuelve al leer) y `conversacion` (reservado).

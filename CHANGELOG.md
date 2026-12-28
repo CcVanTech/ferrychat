@@ -47,8 +47,8 @@ algunos nombres de la instalación y la forma de activar el agente de IA.
    `BRAIN_HEALTH_URL=http://nea:8000/health`.
 5. Cambia la imagen a `ghcr.io/ccvantech/ferrychat:3.0.0` y redespliega sobre
    la misma base y los mismos adjuntos (con compose, lee antes el aviso de
-   arriba). Las migraciones corren solas al arrancar: 25 nuevas
-   (`0033`–`0057`; 58 en total). No cambian las contraseñas ni cierran las
+   arriba). Las migraciones corren solas al arrancar: 26 nuevas
+   (`0033`–`0058`; 59 en total). No cambian las contraseñas ni cierran las
    sesiones vigentes.
 6. Comprueba `/api/health` (`"version":"3.0.0"`).
 7. Los permisos anteriores siguen hasta que apliques la política: primero
@@ -125,7 +125,13 @@ Sin bandera:
   derecha en pantallas grandes.
 - **Código de instalación** para el primer registro (`CODIGO_INSTALACION`,
   opcional y recomendado). `init-env` lo genera y `doctor` avisa si falta.
-- Contraseña olvidada: se restablece desde el contenedor.
+- **Cuentas del equipo** (Ajustes → Equipo): el propietario quita a una persona
+  (pierde el acceso en el momento; sus ventas y mensajes conservan su nombre;
+  sus cobros pendientes pasan a quien elija) y puede volver a añadirla con el
+  mismo correo. También restablece su contraseña: recibe una temporal y debe
+  crear la suya al entrar.
+- Cada persona cambia su contraseña en Ajustes → Mi cuenta → Contraseña. Si el
+  propietario olvida la suya, se restablece desde el contenedor.
 - `FERRYCHAT_DATA_DIR` permite elegir en Compose el disco de los archivos sin
   mover PostgreSQL; sin definirla se usa el volumen `ferrychat_data`.
 - La imagen publicada trae `linux/amd64` y `linux/arm64`.
@@ -205,8 +211,6 @@ Sin bandera:
 
 ### Limitaciones conocidas
 
-- **No se puede desactivar a una persona.** Con la política de permisos
-  aplicada, ponerle el perfil «Sin asignar» le quita todo acceso.
 - **El borrado definitivo de clientes no está habilitado.** La copia de datos
   es parcial, no una exportación legal completa.
 - **FerryChat no emite facturas electrónicas.**
