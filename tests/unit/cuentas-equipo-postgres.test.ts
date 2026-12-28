@@ -532,4 +532,100 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
     }
     expect(estados.at(-1)).toBe(429);
   });
+
+  /** Ocupa el turno de contraseñas hasta `soltar()`. */
+  async function turnoOcupado() {
+    const { conTurnoDeContrasena, LIMITES_DE_TURNO } = await import("@/lib/auth/turno-de-contrasena");
+    const antes = { ...LIMITES_DE_TURNO };
+    let soltar!: () => void;
+    const tarea = conTurnoDeContrasena(() => new Promise<void>((r) => (soltar = r)));
+    await new Promise((r) => setTimeout(r, 10));
+    Object.assign(LIMITES_DE_TURNO, { esperaMs: 300, candadoMs: 300 });
+    return async () => { soltar(); await tarea; Object.assign(LIMITES_DE_TURNO, antes); };
+  }
+  const enPlazo = <T,>(p: Promise<T>, ms = 3_000) =>
+    Promise.race([p, new Promise<"colgado">((r) => setTimeout(() => r("colgado"), ms))]);
+
+  it("el turno es solo de change-password y no se espera sin límite", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "vendedor");
+    const soltar = await turnoOcupado();
+    try {
+      const ajena = await enPlazo(auth("update-user", { name: "x" }, otra.cookie));
+      expect(ajena === "colgado" ? ajena : ajena.status).toBe(404);
+      const cambio = await enPlazo(auth("change-password", { currentPassword: clave, newPassword: "nueva-clave-4" }, otra.cookie));
+      if (cambio === "colgado") throw new Error("colgado");
+      expect(cambio.status).toBe(503);
+      expect(await cambio.json()).toMatchObject({ code: "PASSWORD_BUSY" });
+      const restablecer = await enPlazo(llamar("contrasena", "POST", dueno, otra.memberId));
+      expect(restablecer).toMatchObject({ status: 503, body: { error: { code: "ocupado" } } });
+    } finally {
+      await soltar();
+    }
+    expect((await entrar(otra.correo, clave)).status).toBe(200);
+  });
+
+  it("restablecer no se queda esperando un candado de la base y suelta el turno", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "vendedor");
+    const { LIMITES_DE_TURNO } = await import("@/lib/auth/turno-de-contrasena");
+    const antes = { ...LIMITES_DE_TURNO };
+    Object.assign(LIMITES_DE_TURNO, { candadoMs: 300 });
+    const soltar = await candado((tx) =>
+      tx.select().from(schema.account).where(d.eq(schema.account.userId, otra.userId)).for("update"));
+    try {
+      expect(await enPlazo(llamar("contrasena", "POST", dueno, otra.memberId)))
+        .toMatchObject({ status: 503, body: { error: { code: "ocupado" } } });
+    } finally {
+      await soltar();
+      Object.assign(LIMITES_DE_TURNO, antes);
+    }
+    expect((await llamar("contrasena", "POST", dueno, otra.memberId)).status).toBe(200);
+  });
+
+  it("cambiar la contraseña sin cuerpo válido es 400 y no deja traza, con o sin sesión", async () => {
+    const otra = await persona("owner");
+    const { POST } = await import("@/app/api/auth/[...all]/route");
+    const salida: string[] = [];
+    const espias = (["log", "info", "warn", "error"] as const).map((n) =>
+      vi.spyOn(console, n).mockImplementation((...a) => void salida.push(a.map(String).join(" "))));
+    try {
+      for (const cookie of ["", otra.cookie]) {
+        for (const body of [undefined, "null", "[]", "{}", "{roto", '"texto"']) {
+          await limpiarLimite();
+          const res = await POST(new Request(`${BASE}/api/auth/change-password`, {
+            method: "POST", body,
+            headers: { "content-type": "application/json", origin: BASE, ...(cookie ? { cookie } : {}) },
+          }));
+          expect(res.status, `${body} ${cookie ? "con sesión" : "anónimo"}`).toBe(400);
+        }
+      }
+    } finally {
+      espias.forEach((e) => e.mockRestore());
+    }
+    expect(salida.join("\n")).not.toMatch(/TypeError|SyntaxError|nivel=error|\n\s+at /);
+  });
+
+  it("el traspaso anota los eventos en lotes que caben en Postgres", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "vendedor");
+    const relevo = await persona("member", "vendedor");
+    await pedidoACargo(otra.memberId);
+    // Más filas de las que caben en una sola inserción (65 535 parámetros).
+    await db.execute(d.sql`insert into customer_order (id, organization_id, contact_id, status, currency, subtotal_minor, tax_minor, total_minor, collection_mode, collection_responsible_member_id)
+      select 'ord_lote_' || n, organization_id, contact_id, status, currency, subtotal_minor, tax_minor, total_minor, collection_mode, collection_responsible_member_id
+      from customer_order, generate_series(1, 13999) n`);
+    await db.execute(d.sql`create table if not exists sentencias_qa (n int)`);
+    await db.execute(d.sql`create or replace function contar_qa() returns trigger language plpgsql as 'begin insert into sentencias_qa values (1); return null; end'`);
+    await db.execute(d.sql`create trigger contar_qa after insert on order_change_event for each statement execute function contar_qa()`);
+    try {
+      expect((await quitar(dueno, otra.memberId, 14000, relevo.memberId)).body).toEqual({ cobrosTraspasados: 14000 });
+      const [f] = await db.execute<{ eventos: number; sentencias: number }>(d.sql`select
+        (select count(*)::int from order_change_event) as eventos, (select count(*)::int from sentencias_qa) as sentencias`);
+      expect(f).toEqual({ eventos: 14000, sentencias: 3 });
+    } finally {
+      await db.execute(d.sql`drop trigger contar_qa on order_change_event`);
+      await db.execute(d.sql`drop table sentencias_qa`);
+    }
+  }, 120_000);
 });

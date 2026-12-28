@@ -10,6 +10,9 @@
 quien no es Propietario recibe 403 `solo_propietario`. De `/api/auth/*` solo responden las cinco rutas
 del spec.
 
+Si hay otro cambio de contraseña atascado: 503 `ocupado` al restablecer y 503 `PASSWORD_BUSY` en
+`change-password`. `change-password` sin las dos contraseñas: 400 `INVALID_BODY`.
+
 Errores comunes: 403 `forbidden` (no Propietario u otro origen), 404 `not_found`, 409 `auto_cambio` u `owner_protegido`.
 
 Con cambio pendiente: la API interna responde 403 `password_change_required`; una llave o token de la

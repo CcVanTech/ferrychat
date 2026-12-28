@@ -38,6 +38,9 @@ async function objetivoBloqueado(tx: Transaccion, actor: ActorSesion, memberId: 
   return { userId: objetivo.userId, miembros: filas.map((f) => f.id) };
 }
 
+/** Postgres admite 65 535 parámetros por sentencia; cada evento gasta cinco. */
+const EVENTOS_POR_INSERCION = 5_000;
+
 const cobrosDe = (organizationId: string, miembros: string[]) =>
   scoped(pedido.organizationId, organizationId,
     inArray(pedido.collectionResponsibleMemberId, miembros), pedidoConSaldo(organizationId));
@@ -88,11 +91,11 @@ export async function quitarDelEquipo(
         .where(scoped(pedido.organizationId, org,
           inArray(pedido.collectionResponsibleMemberId, miembros), ne(pedido.status, "cancelado")))
         .returning({ id: pedido.id });
-      for (const { id } of traspasados) {
-        await tx.insert(schema.orderChangeEvent).values({
-          id: newId("orderChangeEvent"), organizationId: org, orderId: id, kind: "responsable_cobro",
+      for (let i = 0; i < traspasados.length; i += EVENTOS_POR_INSERCION) {
+        await tx.insert(schema.orderChangeEvent).values(traspasados.slice(i, i + EVENTOS_POR_INSERCION).map(({ id }) => ({
+          id: newId("orderChangeEvent"), organizationId: org, orderId: id, kind: "responsable_cobro" as const,
           actorUserId: actor.userId, occurredAt: sql`clock_timestamp()`,
-        });
+        })));
       }
     }
 

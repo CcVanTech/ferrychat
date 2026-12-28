@@ -39,7 +39,8 @@ No se puede sacar a alguien del equipo ni darle una contraseña nueva sin entrar
   la actual. Mismo límite que el inicio de sesión: 10 intentos por 10 minutos. «Distinta» se
   compara en NFKC, como se cifra.
 - Cambios y restablecimientos van de uno en uno, para que un cambio en vuelo no pise un
-  restablecimiento. Límite: el turno vive en el proceso de la app; el script
+  restablecimiento. Quien espera más de 10 s recibe 503 sin haber hecho nada, y restablecer no
+  espera un candado de la base más de 5 s. Los demás POST no hacen fila. Límite: el turno vive en el proceso de la app; el script
   `restablecer-contrasena` del contenedor es otro proceso y no lo respeta.
 
 ### Rutas de Better Auth
