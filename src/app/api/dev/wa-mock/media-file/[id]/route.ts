@@ -22,6 +22,15 @@ export async function GET(
   const guard = mockGuard();
   if (guard) return guard;
   const { id } = await ctx.params;
+  // El «otro nombre» de este mismo servidor. Sale de `Host`, no de `req.url`:
+  // `next dev` pone ahí `localhost` aunque se haya entrado por 127.0.0.1, y el
+  // salto caería en el origen permitido.
+  const otroNombre = () => {
+    const pedido = new URL(req.url);
+    const aqui = new URL(`${pedido.protocol}//${req.headers.get("host") ?? pedido.host}`);
+    aqui.hostname = aqui.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+    return aqui.origin;
+  };
 
   if (id.startsWith("creativo")) {
     if (id === "creativo-enorme") {
@@ -41,13 +50,9 @@ export async function GET(
       // SÍ devolvería un PNG: este mismo servidor por otro nombre (localhost ↔
       // 127.0.0.1). Así la prueba demuestra que el salto se revalida, y no que
       // el destino falló; y no sale de la máquina.
-      const aqui = new URL(req.url);
-      const otro = aqui.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
       return new Response(null, {
         status: 302,
-        headers: {
-          location: `${aqui.protocol}//${otro}:${aqui.port}/api/dev/wa-mock/media-file/creativo-destino-del-salto`,
-        },
+        headers: { location: `${otroNombre()}/api/dev/wa-mock/media-file/creativo-destino-del-salto` },
       });
     }
     const vez = (pedidos.get(id) ?? 0) + 1;
@@ -78,13 +83,9 @@ export async function GET(
       });
     }
     if (id.startsWith("adjunto-redirige")) {
-      const aqui = new URL(req.url);
-      const otro = aqui.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
       return new Response(null, {
         status: 302,
-        headers: {
-          location: `${aqui.protocol}//${otro}:${aqui.port}/api/dev/wa-mock/media-file/adjunto-destino-del-salto`,
-        },
+        headers: { location: `${otroNombre()}/api/dev/wa-mock/media-file/adjunto-destino-del-salto` },
       });
     }
     if (id.startsWith("adjunto-pdf")) {
