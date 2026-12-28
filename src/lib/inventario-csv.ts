@@ -116,8 +116,8 @@ const PLANTILLA: ReadonlyArray<{ campo: Campo; ejemplos: [string, string]; nota:
   { campo: "sku", ejemplos: ["EJEMPLO-1", "EJEMPLO-2"], nota: "Tu código. Si lleva ceros a la izquierda o es un código de barras, pon la columna como Texto en Excel." },
   { campo: "name", ejemplos: ["Tubería de ejemplo (borra esta fila)", "Servicio de ejemplo (borra esta fila)"], nota: "Nombre del artículo." },
   { campo: "unit", ejemplos: ["pieza", "hora"], nota: "Vacía: «pieza»." },
-  { campo: "price", ejemplos: ["8,50", "12,00"], nota: "Sin IVA aparte del que indiques en «iva»." },
-  { campo: "taxPercent", ejemplos: ["15", ""], nota: "En porcentaje: 15 = 15 %. Vacía: sin definir. Lo de «Exportar» usa «iva_puntos_base» (1500 = 15 %) y sigue valiendo; no pongas las dos." },
+  { campo: "price", ejemplos: ["8,50", "12,00"], nota: "Precio antes de IVA, por unidad." },
+  { campo: "taxPercent", ejemplos: ["15", ""], nota: "En porcentaje: 15 = 15 %. Vacía: sin definir." },
   { campo: "stock", ejemplos: ["10", "0"], nota: "Solo cuenta en artículos nuevos; en los que ya existen se ignora." },
   { campo: "minimum", ejemplos: ["2", "0"], nota: "Existencia mínima." },
   { campo: "active", ejemplos: ["si", "si"], nota: "si o no." },
@@ -126,6 +126,9 @@ const PLANTILLA: ReadonlyArray<{ campo: Campo; ejemplos: [string, string]; nota:
 export const COLUMNAS_INVENTARIO = PLANTILLA.map((c) => ({
   ...c, columna: ALIAS[c.campo][0], obligatoria: (OBLIGATORIAS as readonly Campo[]).includes(c.campo),
 }));
+
+/** Va bajo la tabla de columnas: «Exportar» sale con el IVA en puntos base. */
+export const PIE_COLUMNAS_INVENTARIO = "¿Vienes de «Exportar»? Su columna iva_puntos_base también sirve; no uses las dos.";
 
 export const plantillaInventario = (): string =>
   armarPlantilla([

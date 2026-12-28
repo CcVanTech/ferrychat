@@ -10,7 +10,7 @@ import { textoIva } from "@/lib/inventario-iva";
 import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
-  COLUMNAS_INVENTARIO, IMPORT_INVENTARIO_MAX_BYTES, plantillaInventario, type Accion, type Cambio, type FilaPlan, type ResumenPlan,
+  COLUMNAS_INVENTARIO, IMPORT_INVENTARIO_MAX_BYTES, PIE_COLUMNAS_INVENTARIO, plantillaInventario, type Accion, type Cambio, type FilaPlan, type ResumenPlan,
 } from "@/lib/inventario-csv";
 
 type Fase =
@@ -142,7 +142,7 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
           </div>
         ) : (
           <>
-            <PasoPlantilla csv={plantillaInventario()} nombre="plantilla-inventario.csv" columnas={COLUMNAS_INVENTARIO} />
+            <PasoPlantilla csv={plantillaInventario()} nombre="plantilla-inventario.csv" columnas={COLUMNAS_INVENTARIO} pie={PIE_COLUMNAS_INVENTARIO} />
             <h4 className="mb-2 text-sm font-semibold">2. Súbela y revisa antes de importar</h4>
             <SelectorArchivo nombreAccesible="Archivo CSV de inventario" archivo={archivo} error={errorArchivo}
               leyendo={fase.tipo === "leyendo"} deshabilitado={guardando}

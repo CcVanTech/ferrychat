@@ -6,7 +6,9 @@ import { hrefPlantilla } from "@/lib/csv-archivo";
 export type ColumnaPlantilla = { columna: string; obligatoria: boolean; ejemplos: readonly string[]; nota: string };
 
 /** 131 — Paso 1 de un importador: bajar la plantilla y saber qué va en cada columna. */
-export function PasoPlantilla({ csv, nombre, columnas }: { csv: string; nombre: string; columnas: readonly ColumnaPlantilla[] }) {
+export function PasoPlantilla({ csv, nombre, columnas, pie }: {
+  csv: string; nombre: string; columnas: readonly ColumnaPlantilla[]; pie?: string;
+}) {
   return (
     <section className="mb-4 space-y-2">
       <h4 className="text-sm font-semibold">1. Descarga la plantilla y llénala</h4>
@@ -33,6 +35,7 @@ export function PasoPlantilla({ csv, nombre, columnas }: { csv: string; nombre: 
             ))}
           </tbody>
         </table>
+        {pie && <p className="mt-2 text-xs text-muted-foreground">{pie}</p>}
       </SeccionPlegable>
     </section>
   );
