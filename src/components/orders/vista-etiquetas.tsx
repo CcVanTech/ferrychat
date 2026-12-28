@@ -24,8 +24,9 @@ import { SelectorDeDensidad, SelectorDeFormato } from "./selectores-etiqueta";
  * con `@page` fijando el tamaño y la barra de controles oculta.
  *
  * 128 — «Incluir instrucciones de cobro» (apagada de inicio) pide la instrucción
- * de contraentrega; el servidor decide si el saldo viaja. Con instrucciones en
- * la hoja solo se imprime desde el botón, que relee los datos justo antes.
+ * de contraentrega; el servidor decide si el saldo viaja. Con la casilla
+ * encendida solo se imprime desde el botón, que relee los datos justo antes,
+ * aunque al cargar no hubiera nada que cobrar.
  */
 
 type Respuesta = {
@@ -204,8 +205,7 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
   const medicionActual = medicion?.composicion === composicion ? medicion : null;
   const desbordadas = medicionActual?.desbordadas ?? [];
   const puedeImprimir = medicionActual !== null && desbordadas.length === 0;
-  const hayCobro = validas.some((e) => e.cobro);
-  const salidaValida = puedeImprimir && (!hayCobro || recienLeido);
+  const salidaValida = puedeImprimir && (!incluirCobro || recienLeido);
 
   function alternarCobro() {
     const incluir = !incluirCobro;
@@ -215,7 +215,8 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
 
   /** Un abono entre la vista previa y el papel cambiaría el saldo: se relee y, si cambió, se enseña antes. */
   async function imprimir() {
-    if (!hayCobro) return window.print();
+    if (!incluirCobro) return window.print();
+    setRecienLeido(false);
     setPreparando(true);
     setAvisoDeImpresion("");
     const leida = await leerEtiquetas(clave);
@@ -277,7 +278,7 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
           )}
           {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
           {avisoDeImpresion && <p role="alert" className="text-sm text-warning-text">{avisoDeImpresion}</p>}
-          {hayCobro && <p className="text-xs text-text-2">Con instrucciones de cobro, imprime con el botón: así sale el saldo vigente.</p>}
+          {incluirCobro && validas.length > 0 && <p className="text-xs text-text-2">Con instrucciones de cobro, imprime con el botón: así sale el saldo vigente.</p>}
           {datos && validas.length > 0 && (
             <p role="status" className="text-sm text-text-2">
               {validas.length} {validas.length === 1 ? "etiqueta" : "etiquetas"} en {plan.hojas} {plan.hojas === 1 ? (formatoActual === "a4" ? "hoja" : "página") : (formatoActual === "a4" ? "hojas" : "páginas")}
@@ -310,7 +311,7 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
       </div>
       {!salidaValida && (
         <p className="aviso-impresion-etiquetas">
-          No se pudieron imprimir las etiquetas. Revisa la vista previa y vuelve a intentarlo{hayCobro ? " con el botón Imprimir" : ""}.
+          No se pudieron imprimir las etiquetas. Revisa la vista previa y vuelve a intentarlo{incluirCobro ? " con el botón Imprimir" : ""}.
         </p>
       )}
       <div ref={contenedor} data-validada={salidaValida} className="etiquetas-salida bg-muted p-2 sm:p-4 print:bg-transparent print:p-0">

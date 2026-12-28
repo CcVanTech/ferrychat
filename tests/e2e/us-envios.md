@@ -43,7 +43,7 @@ completa ni admite `--sin-ui`).
 
 ## E3b — Instrucciones de cobro (128)
 - «Incluir instrucciones de cobro» nace apagada y sin ella la etiqueta no lleva importes. Contraentrega de 10.00 con 4.00 abonados: «COBRAR AL ENTREGAR · USD 6.00»; la preferencia se recuerda tras recargar.
-- Con la instrucción en la hoja, la impresión nativa solo saca el aviso genérico. El botón relee el saldo: si cambió (nuevo abono), no imprime, enseña el nuevo importe y pide repetir; la segunda vez imprime.
+- Con la casilla encendida (también si al cargar estaba pagado y luego se anula un abono), la impresión nativa solo saca el aviso genérico. El botón relee el saldo: si cambió (nuevo abono), no imprime, enseña el nuevo importe y pide repetir; la segunda vez imprime.
 - Bodega (375 px) ve el saldo de inicio y no puede abrir el pedido; con la excepción que lo retira, sale «Contraentrega · confirmar el cobro antes de entregar» y el JSON no trae importes.
 - Pagado: no sale ninguna instrucción. Anticipado, crédito y legado se cubren en `tests/postgres/envios.test.ts` y `tests/unit/etiquetas-cobro.test.ts`.
 

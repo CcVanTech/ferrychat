@@ -545,8 +545,19 @@ async function instruccionesDeCobro({ page, api, crear, beto }) {
   await abonar(399);
   await abonar(1);
   await page.goto(url);
-  await lista();
+  await boton.and(page.locator(":enabled")).waitFor();
   assert.doesNotMatch(await etiqueta.innerText(), /cobr|USD/i, "pagado: nada");
+  // Casilla encendida y nada que cobrar al cargar: aun así no sale papel sin releer.
+  await imprimir(page, "cobro-pagado-nativa", { paginas: 1, incluye: [avisoImpreso], excluye: [/USD|PED-/i] });
+  await api("POST", `/api/orders/${id}/payments/pay_e2e_${run}_400/void`, { reason: "Anulado tras cargar la vista" }, 200);
+  await boton.click();
+  await page.getByRole("alert").filter({ hasText: "Los datos cambiaron" }).waitFor();
+  await etiqueta.getByText(/USD\s4\.00/).waitFor();
+  assert.equal(await impresiones(), 0, "un abono anulado tras cargar no puede imprimirse sin verse");
+  await boton.and(page.locator(":enabled")).click();
+  await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
+  assert.equal(await impresiones(), 1);
+  await imprimir(page, "cobro-anulado", { paginas: 1, incluye: [folio(id), "USD 4.00"] });
   await page.evaluate(() => localStorage.removeItem("ferrychat.etiquetas.incluir-cobro"));
 }
 

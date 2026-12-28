@@ -40,7 +40,7 @@ tenía en la etiqueta qué cobrar.
   una instalación sin perfiles aplicados el saldo sale, como hoy los precios.
 - Los perfiles personalizados y «Equipo (transitorio)» ya guardados no se
   modifican: hay que concederlo.
-- Con instrucciones en la hoja solo imprime el botón: relee los datos y, si
+- Con la casilla encendida solo imprime el botón: relee los datos y, si
   cambiaron, los enseña y pide repetir. La impresión nativa saca el aviso
   genérico. No se puede revocar el papel ya impreso.
 
