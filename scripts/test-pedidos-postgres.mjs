@@ -674,7 +674,7 @@ async function suiteImport() {
 
     // Respaldo como CSV: propio sí, de otra organización no.
     const csvRespaldo = await csv.respaldoComoCsv(org1, con.backupId);
-    assert.match(csvRespaldo, /EXI-1,Existente,pieza,10\.00/);
+    assert.match(csvRespaldo, /EXI-1;Existente;pieza;10,00/);
     assert.equal(await csv.respaldoComoCsv(org2, con.backupId), null);
 
     // Aislamiento: la otra organización no cambió, y su SKU igual no se tocó.
@@ -714,7 +714,7 @@ async function suiteImport() {
     assert.ok(!todos.csv.includes("Otra"));
     const soloAjuste = await csv.exportarMovimientosCsv({ organizationId: org1, kind: "ajuste" });
     assert.equal(soloAjuste.csv.trim().split("\r\n").length, 2);
-    assert.match(soloAjuste.csv, /EXI-1,ajuste,-2,3,Merma,QA/);
+    assert.match(soloAjuste.csv, /EXI-1;ajuste;-2;3;Merma;QA/);
     const porItem = await csv.exportarMovimientosCsv({ organizationId: org1, itemId: "sku_imp_o" });
     assert.equal(porItem.csv.trim().split("\r\n").length, 1, "un artículo de otra organización no exporta nada");
   } finally {
