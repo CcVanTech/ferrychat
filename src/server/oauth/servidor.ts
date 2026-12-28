@@ -266,18 +266,19 @@ export async function canjearCodigo(input: {
     await revocarGrant(input.organizationId, grant.id);
     return invalido("El código ya se usó");
   }
-  if (!(await gastar(token.id))) return invalido("El código ya se usó");
   if (token.revokedAt || grant.revokedAt) return invalido("La autorización fue revocada");
   if (token.expiresAt.getTime() < Date.now()) return invalido("El código caducó");
+  // Antes de gastar: quien hoy no puede (p. ej. cambio pendiente) conserva el código.
+  const scopes = await permisosVigentes(
+    grant.userId, input.organizationId, token.scopes.filter((s) => grant.scopes.includes(s)),
+  );
+  if (!scopes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
+  if (!(await gastar(token.id))) return invalido("El código ya se usó");
   if (grant.clientId !== input.clientId) return invalido("El código es de otro cliente");
   if (token.redirectUri !== input.redirectUri) return invalido("redirect_uri no coincide");
   if (!token.codeChallenge || !verificarPkce(input.verifier, token.codeChallenge)) {
     return invalido("code_verifier no coincide (PKCE)");
   }
-  const scopes = await permisosVigentes(
-    grant.userId, input.organizationId, token.scopes.filter((s) => grant.scopes.includes(s)),
-  );
-  if (!scopes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
   return emitirPar(input.organizationId, grant.id, scopes);
 }
 
@@ -301,7 +302,6 @@ export async function refrescar(input: {
   }
   if (token.revokedAt || grant.revokedAt) return invalido("La autorización fue revocada");
   if (token.expiresAt.getTime() < Date.now()) return invalido("El refresh token caducó");
-  if (!(await gastar(token.id))) return invalido("El refresh token ya se usó");
   // Se puede pedir menos, nunca más de lo concedido.
   let scopes: string[] = token.scopes.filter((s) => grant.scopes.includes(s));
   if (input.scope) {
@@ -311,6 +311,8 @@ export async function refrescar(input: {
   }
   const vigentes = await permisosVigentes(grant.userId, input.organizationId, scopes);
   if (!vigentes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
+  // Se gasta al final: un rechazo no destruye la conexión.
+  if (!(await gastar(token.id))) return invalido("El refresh token ya se usó");
   // El acceso viejo de este grant se apaga: un refresco deja un solo par vivo.
   await db()
     .update(schema.oauthToken)
@@ -360,7 +362,9 @@ export async function accesoPorValor(valor: string) {
         eq(schema.oauthToken.kind, "access"),
         isNull(schema.oauthToken.revokedAt),
         isNull(schema.oauthGrant.revokedAt),
-        gt(schema.oauthToken.expiresAt, new Date())
+        gt(schema.oauthToken.expiresAt, new Date()),
+        // 129 — Con contraseña temporal sin cambiar, sus apps tampoco operan.
+        sql`not exists (select 1 from ${schema.user} where ${schema.user.id} = ${schema.oauthGrant.userId} and ${schema.user.mustChangePassword})`
       )
     )
     .limit(1);
