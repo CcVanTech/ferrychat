@@ -173,6 +173,10 @@ Sin bandera:
 - **Una instalación nueva arranca en Ecuador**: zona `America/Guayaquil`,
   fechas `es-EC`, moneda USD, plantillas en «Español (general)» y los números
   `09…` completados con 593. Los importes se siguen viendo como `1,234.50`.
+- **«Exportar» se abre en columnas en Excel en español**: el catálogo, su
+  respaldo y los movimientos salen separados por `;` y con coma decimal en los
+  importes. Las columnas se llaman igual y los archivos exportados antes se
+  siguen importando; si otro programa los lee, ajusta su separador y su decimal.
 - De `/api/auth/*` solo responden entrar, registrarse, salir, leer la sesión y
   cambiar la contraseña; el resto de rutas de la librería responde 404.
 - **Borrar un cliente completo está deshabilitado**, también para el

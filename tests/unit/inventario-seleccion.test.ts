@@ -19,16 +19,16 @@ describe("inventario — CSV de la selección", () => {
   it("lleva los encabezados del export del catálogo y solo lo seleccionado, en orden de lista", () => {
     const csv = csvDeSeleccion(items, new Set(["c", "a"]));
     const lineas = csv.replace(/^﻿/, "").split("\r\n");
-    expect(lineas[0]).toBe(CABECERA_CATALOGO.join(","));
-    expect(lineas[1]).toMatch(/^CAB-1,"Cable, grueso",pieza,125\.50,1600,4,2,si,/);
-    expect(lineas[2]).toMatch(/^'=SUMA,/);
+    expect(lineas[0]).toBe(CABECERA_CATALOGO.join(";"));
+    expect(lineas[1]).toMatch(/^CAB-1;Cable, grueso;pieza;125,50;1600;4;2;si;/);
+    expect(lineas[2]).toMatch(/^'=SUMA;/);
     expect(lineas).toHaveLength(4); // 2 filas + cabecera + salto final
   });
 
   it("escapa comillas y saltos de línea, y deja el IVA vacío si no hay", () => {
     const csv = csvDeSeleccion(items, new Set(["b"]));
     expect(csv).toContain('"Martillo ""pro""\nacero"');
-    expect(csv).toMatch(/pieza,125\.50,,4,2,no,/);
+    expect(csv).toMatch(/pieza;125,50;;4;2;no;/);
   });
 
   it("sin selección no revienta", () => {

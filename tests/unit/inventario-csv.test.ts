@@ -104,9 +104,9 @@ describe("exportar", () => {
       sku: "A,1", name: 'Tornillo "grande"', unit: "pieza", priceMinor: 12550, taxRateBps: null,
       stock: 3, minimumStock: 1, active: false, updatedAt: new Date("2026-01-02T03:04:05Z"),
     }]);
-    expect(csv.startsWith("﻿sku,nombre,unidad,precio,iva_puntos_base,existencia,minimo,activo,actualizado\r\n")).toBe(true);
+    expect(csv.startsWith("﻿sku;nombre;unidad;precio;iva_puntos_base;existencia;minimo;activo;actualizado\r\n")).toBe(true);
     const tabla = parseCsv(csv);
-    expect(tabla[1]).toEqual(["A,1", 'Tornillo "grande"', "pieza", "125.50", "", "3", "1", "no", "2026-01-02T03:04:05.000Z"]);
+    expect(tabla[1]).toEqual(["A,1", 'Tornillo "grande"', "pieza", "125,50", "", "3", "1", "no", "2026-01-02T03:04:05.000Z"]);
     const l = leerCsvInventario(csv);
     expect(l.ok && planificarImportacion(l.filas, mapa(), { actualizarExistentes: false }).filas[0]).toMatchObject({
       accion: "crear", datos: { sku: "A,1", priceMinor: 12550, active: false },

@@ -26,9 +26,9 @@ describe("Ecuador por defecto", () => {
     for (const miles of ["1.234", "1,234"]) expect(parseMoneyToCents(miles), miles).toBe(123_400);
   });
 
-  it("el CSV sale sin separadores locales y vuelve con los mismos centavos", () => {
+  it("el CSV sale sin separador de millares y vuelve con los mismos centavos", () => {
     const csv = catalogoACsv([{ sku: "A-1", name: "Cable", unit: "m", priceMinor: 123_450, taxRateBps: 1500, stock: 3, minimumStock: 0, active: true, updatedAt: "2026-12-27T00:00:00Z" }]);
-    expect(csv).toContain(",1234.50,1500,");
+    expect(csv).toContain(";1234,50;1500;");
     const leido = leerCsvInventario(csv);
     if (!leido.ok) throw new Error(leido.error);
     expect(interpretarFila(leido.filas[0]!)).toMatchObject({ ok: true, campos: { priceMinor: 123_450, taxRateBps: 1500 } });

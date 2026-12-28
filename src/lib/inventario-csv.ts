@@ -35,25 +35,28 @@ export const CABECERA_MOVIMIENTOS = [
  */
 export function celdaTexto(valor: string): string {
   const seguro = /^[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
-  return /[",;\r\n]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
+  return /[";\r\n]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
 }
 
-export function filaCsv(celdas: Array<string | number | boolean | null | undefined>): string {
+/** Al importar se quita la comilla que puso `celdaTexto`: no es parte del texto. */
+const sinGuardaDeFormula = (valor: string): string => valor.replace(/^'(?=[=+\-@\t\r])/, "");
+
+export function filaCsv(celdas: Array<string | number | boolean | null | undefined>): string[] {
   return celdas.map((c) => {
     if (c === null || c === undefined) return "";
     if (typeof c === "number") return String(c);
     if (typeof c === "boolean") return c ? "si" : "no";
     return celdaTexto(c);
-  }).join(",");
+  });
 }
 
-/** BOM al inicio: Excel abre UTF-8 con acentos solo si lo ve. `parseCsv` lo ignora. */
-export function armarCsv(cabecera: readonly string[], filas: string[]): string {
-  return `﻿${[cabecera.join(","), ...filas].join("\r\n")}\r\n`;
+/** El mismo formato que la plantilla (131): Excel en español lo abre en columnas. */
+export function armarCsv(cabecera: readonly string[], filas: string[][]): string {
+  return armarPlantilla([[...cabecera], ...filas]);
 }
 
-/** El precio sale en unidades mayores con dos decimales ("125.50"): lo que `parseMoneyToCents` lee de vuelta. */
-export const precioDeCentavos = (cents: number): string => (cents / 100).toFixed(2);
+/** Unidades mayores con coma y dos decimales ("125,50"), sin separador de millares. */
+export const precioDeCentavos = (cents: number): string => (cents / 100).toFixed(2).replace(".", ",");
 
 export type ArticuloCsv = {
   sku: string; name: string; unit: string; priceMinor: number; taxRateBps: number | null;
@@ -175,7 +178,7 @@ export function leerCsvInventario(texto: string): LecturaCsv {
   }
   const filas = cuerpo.map((r, n): FilaCruda => {
     const valores: FilaCruda["valores"] = {};
-    for (const [campo, i] of Object.entries(indice) as [Campo, number][]) valores[campo] = (r[i] ?? "").trim();
+    for (const [campo, i] of Object.entries(indice) as [Campo, number][]) valores[campo] = sinGuardaDeFormula((r[i] ?? "").trim());
     return { linea: n + 2, valores, ...(columnaPorcentaje && { columnaPorcentaje }) };
   });
   return { ok: true, filas, columnas: Object.keys(indice) as Campo[] };

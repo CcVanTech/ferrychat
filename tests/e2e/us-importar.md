@@ -68,6 +68,10 @@ node --env-file=.env scripts/e2e-importar.mjs
 
 ### Plantilla y selector (131, contactos e inventario)
 
+- Inventario → «Exportar» (y el CSV de movimientos) → abrir en Excel en español:
+  sale en columnas, con coma decimal. Subir el catálogo sin cambios: todo se
+  omite.
+
 - «Descargar plantilla» → abrir en Excel en español (sale en columnas) → subirla
   sin cambios: los dos ejemplos se ven omitidos y «Importar» queda apagado.
 - Cambiar los ejemplos por datos propios con acentos, guardar como «CSV

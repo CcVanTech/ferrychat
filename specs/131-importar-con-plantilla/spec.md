@@ -33,10 +33,16 @@ modelo de datos, permisos ni API.
 
 - «CSV» a secas de Excel para Mac (Mac Roman): se leería como Windows-1252, con
   el aviso, y los acentos saldrían mal. Se resuelve con «CSV UTF-8».
-- El formato de «Exportar» sigue separado por comas: Excel en español lo abre en
-  una sola columna.
+
+## Exportar
+
+Catálogo, respaldo, selección y movimientos salen como la plantilla: `;`, BOM,
+CRLF y coma decimal en los importes (sin separador de millares). Las columnas no
+cambian de nombre. Un texto que Excel tomaría por fórmula lleva `'` delante y el
+importador la quita, así que exportar e importar no cambia nada. Los archivos
+exportados antes (coma y punto decimal) se siguen importando.
 
 ## Pruebas
 
-`tests/unit/importar-excel.test.ts`, `tests/unit/importar-plantilla.test.ts` y
+`tests/unit/importar-excel.test.ts`, `tests/unit/importar-plantilla.test.ts`, `tests/unit/exportar-excel.test.ts` y
 la sección de interfaz de `tests/e2e/us-importar.md`.
