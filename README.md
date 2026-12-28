@@ -320,8 +320,8 @@ Cada versión se publica como imagen de Docker:
 Con ese acceso, instalar desde la imagen es el camino recomendado: tu servidor
 la descarga en vez de construirla. La imagen trae `linux/amd64` y `linux/arm64`
 (desde 3.0.0). Sin acceso, construye desde el código: sigue funcionando, y es lo
-que necesitas si tu fork cambia el código. Para instalar de cero en un servidor ARM con Coolify, sigue
-[la lista de comprobación](docs/instalacion-produccion-arm.md).
+que necesitas si tu fork cambia el código. Para instalar de cero en un servidor
+ARM con Coolify, sigue [la lista de comprobación](docs/instalacion-produccion-arm.md).
 
 ### 0. Apunta tu dominio
 
@@ -415,8 +415,8 @@ Hay un manifest por plataforma en la raíz del repo. Los tres corren la misma
 imagen de FerryChat, que es privada: cada plataforma necesita una credencial de
 registro para descargarla ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
 Montan `/data` y vigilan `/api/health`; cada uno declara lo que su plataforma le
-deja declarar y documenta, en comentarios, lo que queda a mano. La imagen va fijada a la versión (una prueba lo exige). Verifica igual
-que arriba: `curl -s https://<tu-url>/api/health` →
+deja declarar y documenta, en comentarios, lo que queda a mano. La imagen va
+fijada a la versión (una prueba lo exige). Verifica igual que arriba: `curl -s https://<tu-url>/api/health` →
 `{"ok":true,"version":"3.0.0",…,"mediaWritable":true}`.
 
 **Render** — [`render.yaml`](render.yaml) es un Blueprint completo: servicio
@@ -443,8 +443,8 @@ comandos exactos escritos en el propio `fly.toml`: `fly apps create`,
 `fly volumes create`, `fly postgres create` + `fly postgres attach` (deja
 `DATABASE_URL`), `fly secrets set` con los tres secretos y
 `fly deploy --ha=false`. La imagen es privada y esta guía no documenta cómo
-autenticar Fly en `ghcr.io`: confírmalo antes de desplegar. Ese Postgres es el no gestionado (barato; Fly ya no
-lo mantiene): el gestionado es `fly mpg create` + `fly mpg attach`. La máquina
+autenticar Fly en `ghcr.io`: confírmalo antes de desplegar. Ese Postgres es el
+no gestionado (barato; Fly ya no lo mantiene): el gestionado es `fly mpg create` + `fly mpg attach`. La máquina
 no se apaga sola a propósito: el despacho a tu agente y el Laboratorio corren
 dentro del proceso.
 

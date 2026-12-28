@@ -106,9 +106,8 @@ enciende el agente en la pantalla Agente (solo se deja con Nea en línea).
    `domains: https://<dominio>` e `instant_deploy: false`). Coolify descarga
    la imagen: no hay repositorio, GitHub App ni deploy keys que configurar, ni
    build en el VPS. Como la imagen es privada, antes registra el login en
-    Registries ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
-    No la despliegues todavía: primero el volumen y las
-   variables.
+   Registries ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+   No la despliegues todavía: primero el volumen y las variables.
 3. **Almacenamiento persistente**: agrega a la app un volumen montado en
    **`/data`** (MCP: `storages` con `resource: application`, el `uuid` de la
    app, `action: create`, `type: persistent`, `name: ferrychat-data`,

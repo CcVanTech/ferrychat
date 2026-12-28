@@ -57,8 +57,8 @@ primary_region = "qro"
 
 [build]
   # Imagen privada: Fly necesita acceso a ghcr.io; la guía no documenta cómo
-# (ver README, «Render, Fly y Railway»). Confírmalo antes de desplegar.
-image = "ghcr.io/ccvantech/ferrychat:3.0.0"
+  # (ver README, «Render, Fly y Railway»). Confírmalo antes de desplegar.
+  image = "ghcr.io/ccvantech/ferrychat:3.0.0"
 
 [env]
   # No es secreta y depende del nombre de la app: cámbiala junto con `app`, o

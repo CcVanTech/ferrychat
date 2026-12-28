@@ -51,7 +51,7 @@ ni Docker ni Coolify pueden descargarla.
   En Coolify, la variante «construir desde el repositorio» está en
   [`INSTALL-IA.md`](../INSTALL-IA.md#ruta-a--coolify-con-el-mcp-de-coolify). Si
   `docker compose up -d` falla al descargar, usa `--build` o revisa el login: esta
-  guía no comprueba si Compose cae a construir en ese caso.
+  no cuentes con que Compose construya por su cuenta en ese caso.
 
 ## Base de datos y aplicación
 
