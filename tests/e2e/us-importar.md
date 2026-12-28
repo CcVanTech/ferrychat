@@ -65,3 +65,13 @@ node --env-file=.env scripts/e2e-importar.mjs
   lista los que se quedan fuera con su motivo.
 - Tras importar con la casilla marcada, la lista enseña «Sin agente».
 - «Editar» de un contacto trae la casilla «El agente no le responde».
+
+### Plantilla y selector (131, contactos e inventario)
+
+- «Descargar plantilla» → abrir en Excel en español (sale en columnas) → subirla
+  sin cambios: los dos ejemplos se ven omitidos y «Importar» queda apagado.
+- Cambiar los ejemplos por datos propios con acentos, guardar como «CSV
+  (delimitado por comas)» y subir: aviso de codificación y acentos correctos.
+- Selector: Tab hasta «Elegir archivo CSV» + Enter abre el diálogo; arrastrar un
+  CSV lo toma; dos archivos, un `.png` o un `.xlsx` se rechazan con motivo;
+  elegir de nuevo el mismo archivo vuelve a revisarlo.
