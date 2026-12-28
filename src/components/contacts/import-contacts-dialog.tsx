@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import {
+  COLUMNAS_CONTACTOS,
+  plantillaContactos,
   PROBLEM_LABELS,
   readImportFile,
   type ImportProblem,
@@ -9,8 +11,11 @@ import {
 } from "@/lib/contact-import";
 import { formatPhone } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { PasoPlantilla } from "@/components/ui/paso-plantilla";
+import { SelectorArchivo } from "@/components/ui/selector-archivo";
+import { AVISO_ANSI, leerArchivoCsv } from "@/lib/csv-archivo";
 
-type Preview = { valid: ImportRow[]; problems: ImportProblem[]; total: number };
+type Preview = { valid: ImportRow[]; problems: ImportProblem[]; total: number; ansi: boolean };
 type Result = { created: number; existing: number; paused: number };
 
 /**
@@ -29,25 +34,31 @@ export function ImportContactsDialog({
   /** 2.2 — Solo con el módulo de agente de IA activado se ofrece la pausa de IA. */
   agenteIa?: boolean;
 }) {
-  const [fileName, setFileName] = useState("");
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [leyendo, setLeyendo] = useState(false);
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [aiPaused, setAiPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
 
-  async function leer(file: File | undefined) {
+  function reiniciar(elegido: File | null, motivo: string | null) {
+    setArchivo(elegido);
+    setErrorArchivo(motivo);
     setError(null);
     setPreview(null);
-    setResult(null);
-    if (!file) return;
-    setFileName(file.name);
-    const read = readImportFile(await file.text());
-    if (!read.ok) {
-      setError(read.error);
-      return;
-    }
-    setPreview({ valid: read.valid, problems: read.problems, total: read.total });
+  }
+
+  async function leer(file: File) {
+    reiniciar(file, null);
+    setLeyendo(true);
+    const leido = await leerArchivoCsv(file);
+    setLeyendo(false);
+    if (!leido.ok) return setErrorArchivo(leido.error);
+    const read = readImportFile(leido.texto);
+    if (!read.ok) return setErrorArchivo(read.error);
+    setPreview({ valid: read.valid, problems: read.problems, total: read.total, ansi: leido.codificacion === "windows-1252" });
   }
 
   async function importar() {
@@ -83,12 +94,7 @@ export function ImportContactsDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="mb-1 font-semibold">Importar contactos</h3>
-        <p className="mb-4 text-xs text-text-3">
-          Un archivo CSV con una columna <strong>nombre</strong> y una{" "}
-          <strong>telefono</strong> en el primer renglón. El teléfono va con
-          código de país (593 para Ecuador; un número local como 0991234567 se completa solo). A quien ya exista no se le duplica ni
-          se le cambia el nombre.
-        </p>
+        <p className="mb-4 text-xs text-text-3">A quien ya exista no se le duplica ni se le cambia el nombre.</p>
 
         {result ? (
           <div className="space-y-1 rounded-md border border-success-soft bg-success-tint px-3 py-2.5 text-[13px] text-success-text">
@@ -112,21 +118,31 @@ export function ImportContactsDialog({
           </div>
         ) : (
           <>
-            <input
-              type="file"
-              accept=".csv,text/csv,text/plain"
-              aria-label="Archivo CSV de contactos"
-              onChange={(e) => void leer(e.target.files?.[0])}
-              className="block w-full text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-card file:px-3 file:py-1.5 file:text-sm"
+            <PasoPlantilla csv={plantillaContactos()} nombre="plantilla-contactos.csv" columnas={COLUMNAS_CONTACTOS} />
+            <h4 className="mb-2 text-sm font-semibold">2. Súbela y revisa antes de importar</h4>
+            <SelectorArchivo
+              nombreAccesible="Archivo CSV de contactos"
+              archivo={archivo}
+              error={errorArchivo}
+              leyendo={leyendo}
+              deshabilitado={saving}
+              onArchivo={(f) => void leer(f)}
+              onRechazo={(motivo) => reiniciar(null, motivo)}
             />
 
             {preview && (
               <div className="mt-4 space-y-3">
                 <p className="text-sm">
                   <strong>{preview.valid.length}</strong> de {preview.total}{" "}
-                  renglones de <span className="text-text-3">{fileName}</span>{" "}
+                  renglones de <span className="break-all text-text-3">{archivo?.name}</span>{" "}
                   se pueden importar.
                 </p>
+
+                {preview.ansi && (
+                  <p className="rounded-md border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
+                    {AVISO_ANSI}
+                  </p>
+                )}
 
                 {preview.valid.length > 0 && (
                   <ul className="rounded-md border text-xs">
