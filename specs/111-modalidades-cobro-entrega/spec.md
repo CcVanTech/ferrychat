@@ -6,6 +6,8 @@
 
 - **C08-1:** el negocio elige Anticipado, Crédito o Contraentrega para pedidos nuevos; un pedido puede elegir otro valor. «Pagado» es un estado derivado de abonos, no una modalidad. Cambiar el valor por defecto no cambia pedidos ya creados. Los pedidos anteriores no quedan bloqueados por la actualización.
 - **C08-2:** en un domicilio elegible y todavía por enviar, pasar a «En camino» con saldo positivo falla si el cobro es anticipado. Crédito y contraentrega permiten el despacho; programar el día no equivale a despachar. Retiro y estado del pedido conservan sus reglas existentes. No tocar stock, precios, impuestos ni abonos.
+> **Enmienda (128):** C08-3 queda sustituido; la impresión con cobro se define en [128](../128-iva-y-cobro-en-etiquetas/spec.md).
+
 - **C08-3:** con PROV-03 vigente no se habilita impresión financiera, aunque la modalidad sea contraentrega. La etiqueta logística autorizada conserva solo los datos aprobados en 092. Ninguna etiqueta devuelve notas internas ni PII adicional. Ningún `opt-in` en query ni en el navegador habilita importes.
 - **C08-4:** antes de emitir una **futura** etiqueta con cobro, el servidor vuelve a calcular el saldo a partir de abonos activos. Ejemplo: total 100, vista previa a 100, abono posterior de 40 → invalidar la vista previa; pedir una nueva para 60 sin imprimir el valor anterior. Anular un abono también puede invalidarla. Un saldo pagado no admite instrucción de cobro.
 - **C09-1:** reutilizar la fecha civil de seguimiento 095. Mostrar «Cobro por revisar» dentro del CRM al responsable vigente y habilitado de un pedido a crédito con saldo cuando venza. Sin responsable válido, no emitir a otra persona. Si se paga, cancela o reprograma, el pendiente desaparece; sin envío automático al cliente.

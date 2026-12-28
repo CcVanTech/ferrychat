@@ -8,7 +8,7 @@ Registro histórico de la primera tanda. Las [decisiones del 23/12/2026](../cont
 |---|---|---|---|---|---|---|
 | PROV-01 | Un pedido con abonos activos no puede volver a borrador. Cancelarlo sí se permite y muestra «Hay $X registrados; la devolución se hace por fuera»; no se devuelve automáticamente. | T2 | 5 | Carlos | Ajustar el diálogo y el comportamiento de cancelación/borrador según la respuesta. | Provisional |
 | PROV-02 | Anular un abono solo puede hacerlo el dueño o el administrador. | T2 | 10 | Carlos | Ajustar quién puede anular abonos según la decisión de permisos. | Provisional |
-| PROV-03 | La etiqueta no imprime la leyenda «cobrar al entregar». | T3 | 8 | Carlos | Cambiar la etiqueta según la respuesta sobre cómo y cuándo cobrar. | Provisional |
+| PROV-03 | La etiqueta no imprime la leyenda «cobrar al entregar». | T3 | 8 | Carlos | Cambiar la etiqueta según la respuesta sobre cómo y cuándo cobrar. | Cerrada por [128](../../specs/128-iva-y-cobro-en-etiquetas/spec.md): instrucción opcional al imprimir |
 | PROV-04 | El origen del cliente usa la lista cerrada Instagram, Facebook, TikTok, WhatsApp y Otro; se prellena con el canal y el anuncio cuando existen. | T1 | Decisión de Christian en el #14; sin pregunta | Carlos | Revisar la lista y el prellenado si se aclara o cambia la decisión. | Provisional |
 | PROV-05 | El agente de IA no cambia: queda como hoy. | Base común | 4 | Carlos | Cambiar solo si la respuesta define otro comportamiento para instalaciones existentes o nuevas. | Provisional |
 

@@ -27,6 +27,7 @@ El Propietario (**Prop**) tiene todo el catálogo dentro de los módulos habilit
 | `abonos.registrar` | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `abonos.anular` (PROV-02) | ✔ | ✔ | exc. A | ✘A | ✘ |
 | `envios.operar` (programar, estado, etiquetas) | ✔ | ✔ | ✔ | ✔A | ✔A |
+| `etiquetas.ver_saldo` (128; saldo en la etiqueta de contraentrega; requiere `envios.operar`; no abre importes en ningún otro sitio) | ✔ | ✔ | ✔ A | ✔ A | ✔ A |
 | `inventario.ver` | ✔ | ✔ | ✔ | ✔ | ✔ |
 | `inventario.existencias` (ajustar, reponer, movimientos) | ✔ | ✔ | ✔ | ✘A | ✔A |
 | `inventario.precios` (precio, IVA) | ✔ | ✔ | ✘ | ✘A | ✘ |
@@ -80,7 +81,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `orders/[id]/payments` POST | miembro | `abonos.registrar` | — |
 | `payments/[paymentId]/void` | configura | `abonos.anular` | Supervisor sin excepción 403; con excepción 200 |
 | `orders/[id]/refunds/**` | owner o admin | `abonos.anular` y rol owner/admin (sin permiso propio todavía) | Admin con perfil Vendedor 403 |
-| `orders/shipments`, `orders/labels` | miembro | `envios.operar` | Respuesta sin importes ni notas; ID de pedido no enviable no revela datos |
+| `orders/shipments`, `orders/labels` | miembro | `envios.operar` | Respuesta sin importes ni notas (salvo, en etiquetas con `cobro=1`, el saldo a quien tiene `etiquetas.ver_saldo`); ID de pedido no enviable no revela datos |
 | `promos/**` | GET miembro; mutación configura | GET `promociones.aplicar`; mutación `promociones.gestionar` | Vendedor 403 al crear |
 | `inventory` GET, `categories` GET, `families` GET | miembro | `inventario.ver` | — |
 | `inventory` POST, `[id]` DELETE, `active`, `image`, `categories/**`, `families/**`, `import/**` | mixto (alta y foto: miembro) | `inventario.catalogo` | Vendedor y Bodega 403 |

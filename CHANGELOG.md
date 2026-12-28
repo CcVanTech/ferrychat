@@ -11,6 +11,15 @@ en la línea original.
 
 ## Sin publicar
 
+- Inventario: el IVA del artículo se elige en una lista (Sin definir, 15, 8, 5,
+  0 % o Personalizado) con desglose en vivo; Lista y Tarjetas destacan el precio
+  final y el filtro distingue cada tarifa, «0 % explícito» y «sin definir». No
+  cambia el cálculo ni los datos guardados.
+- Etiquetas: casilla «Incluir instrucciones de cobro» (apagada de inicio) para
+  contraentrega con saldo. Permiso nuevo «Ver saldo en etiquetas de
+  contraentrega», activo en los perfiles Admin, Supervisor, Vendedor y Bodega.
+  Los perfiles personalizados y «Equipo (transitorio)» no lo reciben solos: sin
+  él la etiqueta dice que se confirme el cobro, sin importe.
 - `FERRYCHAT_DATA_DIR` permite elegir el disco de los archivos en Compose sin
   mover PostgreSQL; si no se define, conserva el volumen actual.
 - Los errores de Next y Node que salían como `error=Error` pelado llevan ahora
