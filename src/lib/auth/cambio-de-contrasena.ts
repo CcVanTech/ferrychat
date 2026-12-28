@@ -17,6 +17,7 @@ export function errorDeCambio(fallo: { status?: number; code?: string }): string
   if (fallo.status === 429) return "Demasiados intentos. Espera unos minutos.";
   if (fallo.code === "INVALID_PASSWORD") return "La contraseña actual no es correcta";
   if (fallo.code === "PASSWORD_UNCHANGED") return "La contraseña nueva debe ser distinta de la actual";
+  if (fallo.code === "PASSWORD_BUSY") return "Hay otro cambio de contraseña en curso. Inténtalo de nuevo.";
   if (fallo.status === 401) return "Tu sesión terminó. Vuelve a entrar.";
   return "No se pudo cambiar la contraseña";
 }

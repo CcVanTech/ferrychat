@@ -136,10 +136,13 @@ function createAuth() {
         }
         // 129 — La nueva no puede ser la actual, y las otras sesiones se cierran siempre.
         if (ctx.path === "/change-password") {
+          const cuerpo = (ctx.body ?? {}) as { currentPassword?: unknown; newPassword?: unknown };
+          if (typeof cuerpo.currentPassword !== "string" || typeof cuerpo.newPassword !== "string") {
+            throw new APIError("BAD_REQUEST", { code: "INVALID_BODY", message: "Faltan las contraseñas" });
+          }
           // Una sesión sin membresía (un inicio en vuelo al quitar a alguien) solo mira y sale.
           const sesion = ctx.headers ? await getSessionFromCtx(ctx, { disableRefresh: true }) : null;
           if (sesion && !(await resolveMembership(sesion.user.id))) throw new APIError("FORBIDDEN");
-          const cuerpo = ctx.body as { currentPassword?: unknown; newPassword?: unknown };
           if (mismaContrasena(cuerpo.newPassword, cuerpo.currentPassword)) {
             throw new APIError("BAD_REQUEST", {
               code: "PASSWORD_UNCHANGED",

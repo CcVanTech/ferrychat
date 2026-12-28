@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   bloquearGestion,
@@ -18,10 +19,13 @@ import { ErrorPermisos } from "./errores";
 export async function conGestion<T>(
   actor: ActorSesion,
   permiso: "equipo.perfiles" | "auditoria.ver",
-  fn: (tx: Transaccion, propietario: { miembroId: string; userId: string; organizationId: string }) => Promise<T>
+  fn: (tx: Transaccion, propietario: { miembroId: string; userId: string; organizationId: string }) => Promise<T>,
+  { candadoMs }: { candadoMs?: number } = {}
 ): Promise<T> {
   try {
     return await getDb().transaction(async (tx) => {
+      // `set local` no admite parámetros: se fija con `set_config`, solo en esta transacción.
+      if (candadoMs) await tx.execute(sql`select set_config('lock_timeout', ${`${candadoMs}ms`}, true)`);
       await bloquearGestion(tx);
       const propietario = await exigirPropietario(tx, actor, permiso);
       await exigirPropietarioVigente(tx, actor.organizationId);

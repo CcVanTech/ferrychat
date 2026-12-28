@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { cifrarContrasena } from "@/lib/auth/cifrar-contrasena";
-import { conTurnoDeContrasena } from "@/lib/auth/turno-de-contrasena";
+import { conTurnoDeContrasena, LIMITES_DE_TURNO, TURNO_OCUPADO, TurnoOcupado } from "@/lib/auth/turno-de-contrasena";
 import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -133,26 +133,35 @@ export async function restablecerContrasenaDePersona(
 ): Promise<{ contrasena: string }> {
   const contrasena = contrasenaTemporal();
   const password = await cifrarContrasena(contrasena);
-  return conTurnoDeContrasena(() => conGestion(actor, "equipo.perfiles", async (tx) => {
-    const { userId } = await objetivoBloqueado(tx, actor, memberId);
-    const cambiadas = await tx
-      .update(account)
-      .set({ password, updatedAt: new Date() })
-      .where(and(eq(account.userId, userId), eq(account.providerId, "credential")))
-      .returning({ id: account.id });
-    if (cambiadas.length === 0) {
-      throw new ErrorPermisos(409, "sin_credencial", "Esta persona no entra con contraseña");
+  try {
+    return await conTurnoDeContrasena(() => conGestion(actor, "equipo.perfiles", async (tx) => {
+      const { userId } = await objetivoBloqueado(tx, actor, memberId);
+      const cambiadas = await tx
+        .update(account)
+        .set({ password, updatedAt: new Date() })
+        .where(and(eq(account.userId, userId), eq(account.providerId, "credential")))
+        .returning({ id: account.id });
+      if (cambiadas.length === 0) {
+        throw new ErrorPermisos(409, "sin_credencial", "Esta persona no entra con contraseña");
+      }
+      await tx.update(user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(user.id, userId));
+      await tx.delete(schema.session).where(eq(schema.session.userId, userId));
+      await registrarAuditoria(tx, {
+        organizationId: actor.organizationId,
+        actor: { tipo: "sesion", id: actor.userId },
+        accion: "acceso.contrasena_restablecida",
+        resultado: "permitido",
+        objetivoTipo: "membresia",
+        objetivoId: memberId,
+      });
+      return { contrasena };
+    }, { candadoMs: LIMITES_DE_TURNO.candadoMs }));
+  } catch (err) {
+    // 55P03: la base no soltó un candado a tiempo. Drizzle lo envuelve en `cause`.
+    const { code, cause } = err as { code?: string; cause?: { code?: string } };
+    if (err instanceof TurnoOcupado || code === "55P03" || cause?.code === "55P03") {
+      throw new ErrorPermisos(503, "ocupado", TURNO_OCUPADO);
     }
-    await tx.update(user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(user.id, userId));
-    await tx.delete(schema.session).where(eq(schema.session.userId, userId));
-    await registrarAuditoria(tx, {
-      organizationId: actor.organizationId,
-      actor: { tipo: "sesion", id: actor.userId },
-      accion: "acceso.contrasena_restablecida",
-      resultado: "permitido",
-      objetivoTipo: "membresia",
-      objetivoId: memberId,
-    });
-    return { contrasena };
-  }));
+    throw err;
+  }
 }
