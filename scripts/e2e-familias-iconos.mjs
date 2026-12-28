@@ -134,7 +134,8 @@ try {
     await boton("Agregar artículo").first().click();
     const alta = p.getByRole("dialog", { name: "Agregar artículo" });
     await alta.waitFor();
-    return { alta, selector: alta.getByLabel("Familia (opcional)") };
+    // El botón «Más información sobre Familia (opcional)» contiene la etiqueta.
+    return { alta, selector: alta.getByLabel("Familia (opcional)", { exact: true }) };
   }
 
   {

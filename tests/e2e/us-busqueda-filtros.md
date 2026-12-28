@@ -38,7 +38,7 @@ al montar se adopta lo que ya haya en el DOM.
 7. Bandeja: selector dentro del menú «Filtrar» (052), con las etapas presentes.
    ✅ Filtrar deja solo esa etapa; «Toda etapa» restaura.
    ✅ Búsqueda + etapa se combinan (nunca se contradicen).
-8. Contactos: selector con las etapas del pipeline **completo** (orden real,
+8. Contactos: chips de «Etapa» (popover «Filtros», 112) con las etapas del pipeline **completo** (orden real,
    vía `GET /api/pipeline/stages`), y la etapa pintada en cada ficha.
    ✅ Filtrar por etapa consulta al servidor (`?stage=`), aplicado ANTES del
    corte de 200 para que nadie de esa etapa quede fuera.

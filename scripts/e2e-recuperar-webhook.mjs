@@ -47,8 +47,9 @@ const graph = (path, opts = {}) =>
 
 async function main() {
   console.log("== Setup ==");
-  const email = "e2e-035@ferrychat.test";
-  const password = "password-e2e-123";
+  // Una instancia, un negocio: una segunda cuenta no es miembro y recibe 401.
+  const email = process.env.E2E_EMAIL ?? "e2e-035@ferrychat.test";
+  const password = process.env.E2E_PASSWORD ?? "password-e2e-123";
   let su = await api("/api/auth/sign-up/email", { method: "POST", body: JSON.stringify({ email, password, name: "Operador 035" }) });
   if (!su.res.ok) su = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email, password }) });
   ok("registro o login del operador", su.res.ok, JSON.stringify(su.json));

@@ -256,14 +256,15 @@ try {
 
   console.log("\n== Promociones: vigencia ==");
   await page.goto("/pipeline?vista=promociones", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Nuevo código", exact: true }).waitFor();
+  // b12c6879 — El alta vive en un diálogo («Nueva promoción», código por omisión).
+  await page.getByRole("button", { name: "Nueva promoción", exact: true }).waitFor();
   await page.waitForTimeout(1000);
-  await page.getByRole("button", { name: "Nuevo código", exact: true }).click();
+  await page.getByRole("button", { name: "Nueva promoción", exact: true }).click();
   const codigo = `FEC${run}`;
   await page.getByPlaceholder("OBRA10").fill(codigo);
   const formPromo = page.locator("form").filter({ has: page.getByPlaceholder("OBRA10") });
-  const desdePromo = formPromo.getByLabel("Desde", { exact: true });
-  const hastaPromo = formPromo.getByLabel("Hasta (incluido)", { exact: true });
+  const desdePromo = formPromo.getByLabel("Desde *", { exact: true });
+  const hastaPromo = formPromo.getByLabel("Hasta (incluido) *", { exact: true });
   await teclearDigitos(desdePromo, "20261225");
   await teclearDigitos(hastaPromo, "20270105");
   ok("promoción: desde/hasta tecleados en AAAA-MM-DD",

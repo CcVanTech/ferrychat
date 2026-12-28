@@ -187,12 +187,15 @@ cl = await cRows();
 ok("la etapa se pinta en la ficha del contacto", cl.some((t) => t.includes(stage)),
    JSON.stringify(cl.slice(0, 2)));
 
-const cSel = cp.getByLabel("Filtrar por etapa del embudo");
+// 112 — En Contactos la etapa son chips dentro del popover «Filtros».
+await cp.getByRole("button", { name: /^Filtros/ }).click();
+const cSel = cp.getByRole("group", { name: "Etapa", exact: true });
 ok("Contactos tiene selector de etapa", await cSel.isVisible());
-const cOptions = await cSel.locator("option").allInnerTexts();
+const cOptions = (await cSel.getByRole("button").allInnerTexts()).map((t) => t.trim());
 ok("las etapas vienen del pipeline completo",
-   cOptions[0] === "Toda etapa" && cOptions.length > 1, JSON.stringify(cOptions));
-await cSel.selectOption(stage);
+   cOptions[0] === "Todas" && cOptions.length > 1, JSON.stringify(cOptions));
+const elegir = (nombre) => cSel.getByRole("button", { name: nombre, exact: true }).click();
+await elegir(stage);
 await cp.waitForTimeout(900);
 cl = await cRows();
 ok(`Contactos filtrado por '${stage}'`,
@@ -200,7 +203,7 @@ ok(`Contactos filtrado por '${stage}'`,
 
 // Camino infeliz: una etapa sin nadie no debe romper la pantalla.
 const empty = cOptions[cOptions.length - 1];
-await cSel.selectOption(empty);
+await elegir(empty);
 await cp.waitForTimeout(900);
 const emptyCount = (await cRows()).length;
 ok(`etapa '${empty}' sin contactos → pantalla estable (${emptyCount} filas)`,

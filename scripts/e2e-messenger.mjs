@@ -60,13 +60,20 @@ async function api(path, opts = {}) {
 }
 
 /** El proveedor entrega por POST sin cookies; la ruta lleva el segmento secreto. */
-async function webhook(payload, { token = VERIFY_TOKEN, signature } = {}) {
+async function webhook(payload, { token = VERIFY_TOKEN, signature, sinFirmaMeta = false } = {}) {
   const body = JSON.stringify(payload);
+  // Meta firma sus entregas; con META_APP_SECRET la app lo exige.
+  const secreto = process.env.META_APP_SECRET;
+  const firmaMeta =
+    secreto && payload.object === "page" && !sinFirmaMeta
+      ? `sha256=${createHmac("sha256", secreto).update(body).digest("hex")}`
+      : null;
   return fetch(`${BASE}/api/webhooks/messenger/${token}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(signature ? { "x-zernio-signature": signature } : {}),
+      ...(firmaMeta ? { "x-hub-signature-256": firmaMeta } : {}),
     },
     body,
   });
@@ -133,6 +140,10 @@ async function main() {
   console.log("\n== Webhook: capas de seguridad ==");
   const wrong = await webhook(metaEvent([]), { token: "token-equivocado" });
   ok("segmento secreto equivocado → 404 sin efectos", wrong.status === 404, String(wrong.status));
+  if (process.env.META_APP_SECRET) {
+    const sinFirma = await webhook(metaEvent([]), { sinFirmaMeta: true });
+    ok("con META_APP_SECRET, un evento de Meta sin firma → 401", sinFirma.status === 401, String(sinFirma.status));
+  }
   const hs = await fetch(
     `${BASE}/api/webhooks/messenger/${VERIFY_TOKEN}?hub.mode=subscribe&hub.verify_token=${VERIFY_TOKEN}&hub.challenge=reto-123`
   );

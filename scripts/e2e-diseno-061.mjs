@@ -99,10 +99,12 @@ try {
       const tarjetas = [...document.querySelectorAll("[class*='tarjeta']")]
         .filter((el) => el.getBoundingClientRect().width > 0)
         .map((el) => ({ r: parseFloat(css(el).borderTopLeftRadius), w: Math.round(el.getBoundingClientRect().width) }));
-      const riel = document.querySelector('nav[aria-label="Secciones"].tarjeta');
-      const activa = riel?.querySelector('[aria-current="page"]');
-      const badge = riel?.querySelector('a[aria-label="Bandeja"] span');
-      const enlaces = [...(riel?.querySelectorAll("a[aria-label]") ?? [])].map((a) => a.getAttribute("aria-label"));
+      // 1c83f9b3 — La tarjeta es el contenedor que se expande; el riel va dentro.
+      const riel = document.querySelector('[data-nav-escritorio="lateral"].tarjeta');
+      const iconos = riel?.querySelector(':scope > nav[aria-label="Secciones"]');
+      const activa = iconos?.querySelector('[aria-current="page"]');
+      const badge = iconos?.querySelector('a[aria-label="Bandeja"] span');
+      const enlaces = [...(iconos?.querySelectorAll("a[aria-label]") ?? [])].map((a) => a.getAttribute("aria-label"));
       const burbujaIn = document.querySelector(".burbuja-in");
       const burbujaOut = document.querySelector(".burbuja-out");
       const horaIn = burbujaIn?.querySelector("span.float-right .font-mono");
@@ -174,7 +176,7 @@ try {
     t.on("pageerror", (e) => errores.push(e.message));
     await t.goto(`${BASE}/inbox`);
     await t.getByText(NOMBRE).first().waitFor({ timeout: 20000 });
-    ok("AC5 · en el teléfono no hay riel", !(await t.locator('nav[aria-label="Secciones"].tarjeta').isVisible()));
+    ok("AC5 · en el teléfono no hay riel", !(await t.locator('[data-nav-escritorio="lateral"]').isVisible()));
     await t.getByRole("button", { name: "Abrir el menú" }).click();
     await espera(300);
     ok("AC5 · el cajón del menú abre", await t.getByRole("link", { name: /Pipeline/ }).first().isVisible());
