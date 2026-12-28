@@ -473,6 +473,83 @@ async function visitarFocoMovil(ctx, ids) {
   }
 }
 
+/** 128 — Casilla apagada de inicio, saldo vigente al imprimir, permiso efectivo y móvil. */
+async function instruccionesDeCobro({ page, api, crear, beto }) {
+  const id = await crear(beto, { deliveryType: "domicilio", deliveryAddress: `Km 9 ${run}` });
+  await sql`update customer_order set collection_mode = 'contraentrega' where id = ${id}`;
+  const abonar = (centavos) => sql`insert into order_payment (id, organization_id, order_id, amount_minor, method, paid_at)
+    select ${`pay_e2e_${run}_${centavos}`}, organization_id, id, ${centavos}, 'efectivo', now() from customer_order where id = ${id}`;
+  await abonar(400);
+  const url = `${base}/imprimir/etiquetas?ids=${encodeURIComponent(id)}`;
+  await page.addInitScript(() => { window.print = () => { window.impresiones = (window.impresiones ?? 0) + 1; }; });
+  await page.goto(url);
+  const casilla = page.getByRole("checkbox", { name: "Incluir instrucciones de cobro" });
+  const etiqueta = page.getByRole("article", { name: `Etiqueta ${folio(id)}` });
+  const boton = page.getByRole("button", { name: "Imprimir 1 etiqueta" });
+  const lista = () => page.locator(".etiquetas-salida[data-validada=true]").waitFor();
+  const impresiones = () => page.evaluate(() => window.impresiones ?? 0);
+  await lista();
+  assert.equal(await casilla.isChecked(), false, "apagada de inicio");
+  assert.doesNotMatch(await etiqueta.innerText(), /cobr|USD/i);
+
+  await casilla.click();
+  await etiqueta.getByText(/Cobrar al entregar · USD\s6\.00/i).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("ferrychat.etiquetas.incluir-cobro")), "1");
+  await page.reload();
+  await etiqueta.getByText(/USD\s6\.00/).waitFor();
+  assert.equal(await casilla.isChecked(), true, "la preferencia se recuerda");
+  // Ctrl+P no relee el saldo: sale solo el aviso.
+  await imprimir(page, "cobro-nativa", { paginas: 1, incluye: [avisoImpreso], excluye: [/USD|PED-/i] });
+
+  // Un abono entre la vista previa y el papel: no imprime, enseña el saldo nuevo y pide repetir.
+  await abonar(200);
+  await boton.click();
+  await page.getByRole("alert").filter({ hasText: "Los datos cambiaron" }).waitFor();
+  await etiqueta.getByText(/USD\s4\.00/).waitFor();
+  assert.equal(await impresiones(), 0, "no imprime un saldo que no se ha visto");
+  await boton.and(page.locator(":enabled")).click();
+  await page.locator(".etiquetas-salida[data-validada=true]").waitFor();
+  assert.equal(await impresiones(), 1);
+  await imprimir(page, "cobro-termica", { paginas: 1, incluye: [folio(id), "USD 4.00"], excluye: [/USD\s6\.00/] });
+
+  // Sin permiso (excepción sobre Bodega): la leyenda, nunca el importe.
+  const correo = `bodega-${run}@ferrychat.test`.toLowerCase();
+  const clave = "password-e2e-bodega";
+  await api("POST", "/api/settings/team", { name: "Bodega QA", email: correo, password: clave, perfil: { tipo: "sistema", clave: "bodega" } }, 201);
+  const equipo = await api("GET", "/api/settings/team", undefined, 200);
+  const miembro = equipo.members.find((m) => m.email.toLowerCase() === correo);
+  const { cookie } = await obtenerSesion({ base, email: correo, password: clave, crear: false });
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 800 }, storageState: estadoDesdeCookie(base, cookie) });
+  try {
+    const movil = await ctx.newPage();
+    movil.setDefaultTimeout(20_000);
+    await movil.addInitScript(() => localStorage.setItem("ferrychat.etiquetas.incluir-cobro", "1"));
+    await movil.goto(url);
+    const suya = movil.getByRole("article", { name: `Etiqueta ${folio(id)}` });
+    await suya.getByText(/USD\s4\.00/).waitFor();
+    assert.equal((await ctx.request.get(`${base}/api/orders/${id}`)).status(), 403, "ver el saldo en la etiqueta no abre Pedidos");
+    assert.ok((await movil.getByText("Incluir instrucciones de cobro", { exact: true }).boundingBox()).height >= 20);
+    assert.ok((await movil.locator("label").filter({ hasText: "Incluir instrucciones de cobro" }).boundingBox()).height >= 44, "área táctil ≥ 44 px");
+    assert.ok(await movil.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "sin desplazamiento horizontal a 375 px");
+    if (capturas) await movil.screenshot({ path: join(capturas, "cobro-bodega-375.png"), fullPage: true });
+    await api("PUT", `/api/settings/team/permisos/miembros/${miembro.id}/excepciones`, { permiso: "etiquetas.ver_saldo", efecto: "denegar" }, 200);
+    await movil.reload();
+    await suya.getByText(/confirmar el cobro antes de entregar/i).waitFor();
+    assert.doesNotMatch(await suya.innerText(), /USD|4\.00/);
+    const json = await (await ctx.request.get(`${base}/api/orders/labels?ids=${id}&cobro=1`)).text();
+    assert.doesNotMatch(json, /saldo|Minor|USD/i, "sin permiso el importe no viaja");
+  } finally {
+    await ctx.close();
+  }
+
+  await abonar(399);
+  await abonar(1);
+  await page.goto(url);
+  await lista();
+  assert.doesNotMatch(await etiqueta.innerText(), /cobr|USD/i, "pagado: nada");
+  await page.evaluate(() => localStorage.removeItem("ferrychat.etiquetas.incluir-cobro"));
+}
+
 // La etiqueta permite cerrar un escenario parcial pasando por el `finally`.
 corrida: try {
   const { cookie: cookieSesion } = await obtenerSesion({ base, email, password, nombre: "Dueña QA Envíos" });
@@ -1550,6 +1627,10 @@ corrida: try {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Nuevo pedido" }).first().click();
   await page.getByRole("dialog", { name: "Nuevo pedido" }).waitFor();
+
+  // Página nueva: la anterior retiene la medición de fuentes a propósito.
+  await instruccionesDeCobro({ page: await ctx.newPage(), api, crear, beto });
+  console.log("✓ etiquetas: instrucciones de cobro, saldo vigente y permiso");
 
   // ── Un pedido entregado deja Envíos ──
   await api("PATCH", `/api/orders/${a2}/status`, { status: "preparando" }, 200);

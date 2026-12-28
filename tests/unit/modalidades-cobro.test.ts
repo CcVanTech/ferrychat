@@ -50,7 +50,7 @@ describe("C08 · modalidad y despacho", () => {
     }));
     expect(html).toContain("Modalidad de cobro del pedido");
     expect(html).toContain('value="contraentrega" selected=""');
-    expect(html).toContain("La etiqueta no imprime importes ni instrucciones");
+    expect(html).toContain("La etiqueta solo lleva instrucciones de cobro si las marcas al imprimir");
     expect(html).not.toMatch(/type="checkbox"|>Pagado</);
   });
 

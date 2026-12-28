@@ -30,7 +30,7 @@ describe("C08 · la ruta de etiquetas solo admite el formato logístico de 092",
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(await res.json()).toEqual(resultado);
-    expect(cargar).toHaveBeenCalledWith("org_propia", ["ord_ajeno"]);
+    expect(cargar).toHaveBeenCalledWith("org_propia", ["ord_ajeno"], undefined);
   });
 
   it.each(["imprimirSaldo=true", "modalidad=contraentrega", "organizationId=org_ajena"])(

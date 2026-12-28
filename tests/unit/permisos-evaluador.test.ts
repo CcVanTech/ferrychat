@@ -41,7 +41,7 @@ describe("perfiles predefinidos (matriz §2)", () => {
   });
 
   it("Bodega solo tiene envíos y existencias", () => {
-    expect(permisosDe(sujeto("bodega"), instancia)).toEqual(["envios.operar", "inventario.ver", "inventario.existencias"]);
+    expect(permisosDe(sujeto("bodega"), instancia)).toEqual(["envios.operar", "etiquetas.ver_saldo", "inventario.ver", "inventario.existencias"]);
   });
 
   it("Admin no gestiona perfiles, ni marca ni canales; las altas las trae de serie", () => {

@@ -61,6 +61,8 @@ export const CATALOGO = {
   "abonos.registrar": conPedidos,
   "abonos.anular": { modulo: "pedidos", nuncaPorExcepcionEn: ["vendedor", "bodega"], soloPredefinidos: true, requiere: ["pedidos.ver"] },
   "envios.operar": pedidos,
+  /** 128 — El saldo en la etiqueta de contraentrega. Solo afecta a la etiqueta: no abre precios ni pagos. */
+  "etiquetas.ver_saldo": { modulo: "pedidos", requiere: ["envios.operar"] },
   "inventario.ver": pedidos,
   "inventario.existencias": conInventario,
   "inventario.precios": conInventario,

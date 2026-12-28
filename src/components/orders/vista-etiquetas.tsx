@@ -2,11 +2,14 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CasillaSeleccion } from "@/components/ui/casilla";
+import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
-  PAGINA_A4_MM, PAGINA_TERMICA_MM, opcionesPorDefecto, planearHojas, planearTermica, rejillaDeHoja,
+  PAGINA_A4_MM, PAGINA_TERMICA_MM, TEXTO_COBRAR, TEXTO_CONFIRMAR_COBRO, guardarIncluirCobro, leerIncluirCobro, opcionesPorDefecto, planearHojas, planearTermica, rejillaDeHoja,
   repartirEnHojas, type DatosDeEtiqueta, type EtiquetasPorHoja, type FormatoDeEtiqueta, type ProblemaDeEtiqueta,
 } from "@/lib/etiquetas";
 import type { AjustesDeImpresion } from "@/lib/negocio-ajustes";
@@ -20,7 +23,9 @@ import { SelectorDeDensidad, SelectorDeFormato } from "./selectores-etiqueta";
  * impresión es la del navegador: `window.print()` sobre estas mismas hojas,
  * con `@page` fijando el tamaño y la barra de controles oculta.
  *
- * PROVISIONAL PROV-03: la etiqueta no lleva importes ni leyenda de cobro.
+ * 128 — «Incluir instrucciones de cobro» (apagada de inicio) pide la instrucción
+ * de contraentrega; el servidor decide si el saldo viaja. Con instrucciones en
+ * la hoja solo se imprime desde el botón, que relee los datos justo antes.
  */
 
 type Respuesta = {
@@ -31,6 +36,13 @@ type Respuesta = {
   noEncontrados: string[];
   impresion: AjustesDeImpresion;
 };
+
+async function leerEtiquetas(consulta: string): Promise<{ datos: Respuesta } | { error: string }> {
+  const r = await fetch(`/api/orders/labels?${consulta}`, { cache: "no-store" }).catch(() => null);
+  const datos = r?.ok ? await r.json().catch(() => null) as Respuesta | null : null;
+  if (datos) return { datos };
+  return { error: r?.status === 422 ? "Elige entre 1 y 200 pedidos." : "No se pudieron preparar las etiquetas. Vuelve a intentar." };
+}
 
 const MM_A_PX = 96 / 25.4;
 /** Tamaño de letra (pt) por densidad: la etiqueta de 16 por hoja es de ~5 × 7 cm. */
@@ -54,6 +66,13 @@ function Etiqueta({ d, corrida }: { d: DatosDeEtiqueta; corrida: boolean }) {
       <p className="etiqueta-destinatario">{d.destinatario}</p>
       {d.telefono && <p className="etiqueta-telefono">Tel. {d.telefono}</p>}
       <p className="etiqueta-direccion">{corrida ? d.direccion.replace(/\n+/g, ", ") : d.direccion}</p>
+      {d.cobro && (
+        <p className="etiqueta-cobro">
+          {d.cobro.saldoMinor !== undefined && d.cobro.currency
+            ? <>{TEXTO_COBRAR} · <strong>{formatMoneyCents(d.cobro.saldoMinor, d.cobro.currency)}</strong></>
+            : TEXTO_CONFIRMAR_COBRO}
+        </p>
+      )}
       {d.fechaEntrega && (
         <div className="etiqueta-pie">
           <span>Entrega: {d.fechaEntrega}</span>
@@ -74,10 +93,17 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
   const [seleccionRestaurable, setSeleccionRestaurable] = useState<boolean | null>(null);
   const contenedor = useRef<HTMLDivElement>(null);
   const vista = useRef<HTMLDivElement>(null);
-  const clave = ids.join(",");
+  /** null = aún sin leer la preferencia: no se pide nada hasta saberla. */
+  const [incluirCobro, setIncluirCobro] = useState<boolean | null>(null);
+  /** Los datos recién releídos por el botón: lo único que habilita imprimir con cobro. */
+  const [recienLeido, setRecienLeido] = useState(false);
+  const [avisoDeImpresion, setAvisoDeImpresion] = useState("");
+  const [preparando, setPreparando] = useState(false);
+  const listaDeIds = ids.join(",");
+  const clave = incluirCobro === null || !listaDeIds ? "" : `ids=${encodeURIComponent(listaDeIds)}${incluirCobro ? "&cobro=1" : ""}`;
   const actual = carga?.clave === clave ? carga : null;
   const datos = actual && "datos" in actual ? actual.datos : null;
-  const error = !clave ? "No se eligió ningún pedido. Vuelve a Pedidos y selecciona los que quieras imprimir."
+  const error = !listaDeIds ? "No se eligió ningún pedido. Vuelve a Pedidos y selecciona los que quieras imprimir."
     : actual && "error" in actual ? actual.error : "";
   const destino = destinoDeVuelta(volver, pedido, pestana);
 
@@ -87,24 +113,27 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
     if (volver !== "envios") { setSeleccionRestaurable(null); return; }
     const almacen = almacenDeSesion();
     const guardada = leerSeleccionEnvios(almacen);
-    const pedidos = clave ? clave.split(",").filter(Boolean) : [];
+    const pedidos = listaDeIds ? listaDeIds.split(",").filter(Boolean) : [];
     const sirve = guardada.length > 0 && pedidos.length > 0 && pedidos.every((id) => guardada.includes(id));
     setSeleccionRestaurable(sirve);
     if (!sirve) limpiarSeleccionEnvios(almacen);
-  }, [volver, clave]);
+  }, [volver, listaDeIds]);
+
+  useEffect(() => {
+    setIncluirCobro(leerIncluirCobro(() => window.localStorage));
+    const caducar = () => setRecienLeido(false);
+    window.addEventListener("afterprint", caducar);
+    return () => window.removeEventListener("afterprint", caducar);
+  }, []);
 
   useEffect(() => {
     if (!clave) return;
     let vigente = true;
+    setRecienLeido(false);
+    setAvisoDeImpresion("");
     void (async () => {
-      const r = await fetch(`/api/orders/labels?ids=${encodeURIComponent(clave)}`).catch(() => null);
-      const respuesta = r?.ok ? await r.json().catch(() => null) as Respuesta | null : null;
-      if (!vigente) return;
-      if (!respuesta) {
-        setCarga({ clave, error: r?.status === 422 ? "Elige entre 1 y 200 pedidos." : "No se pudieron preparar las etiquetas. Vuelve a intentar." });
-        return;
-      }
-      setCarga({ clave, datos: respuesta });
+      const leida = await leerEtiquetas(clave);
+      if (vigente) setCarga({ clave, ...leida });
     })();
     return () => { vigente = false; };
   }, [clave]);
@@ -175,6 +204,30 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
   const medicionActual = medicion?.composicion === composicion ? medicion : null;
   const desbordadas = medicionActual?.desbordadas ?? [];
   const puedeImprimir = medicionActual !== null && desbordadas.length === 0;
+  const hayCobro = validas.some((e) => e.cobro);
+  const salidaValida = puedeImprimir && (!hayCobro || recienLeido);
+
+  function alternarCobro() {
+    const incluir = !incluirCobro;
+    guardarIncluirCobro(() => window.localStorage, incluir);
+    setIncluirCobro(incluir);
+  }
+
+  /** Un abono entre la vista previa y el papel cambiaría el saldo: se relee y, si cambió, se enseña antes. */
+  async function imprimir() {
+    if (!hayCobro) return window.print();
+    setPreparando(true);
+    setAvisoDeImpresion("");
+    const leida = await leerEtiquetas(clave);
+    setPreparando(false);
+    if ("error" in leida) return setAvisoDeImpresion("No se pudo comprobar el saldo vigente; no se imprimió. Vuelve a intentar.");
+    if (JSON.stringify(leida.datos) !== JSON.stringify(datos)) {
+      setCarga({ clave, datos: leida.datos });
+      return setAvisoDeImpresion("Los datos cambiaron. Revisa la vista previa y vuelve a imprimir.");
+    }
+    flushSync(() => setRecienLeido(true));
+    window.print();
+  }
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -191,7 +244,7 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
                 onClick={() => { if (volver !== "envios") limpiarSeleccionEnvios(almacenDeSesion()); }}>
                 <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden /> {destino.etiqueta}
               </Link>
-              <Button className="min-h-11" disabled={!puedeImprimir} onClick={() => window.print()}>
+              <Button className="min-h-11" disabled={!puedeImprimir || preparando} onClick={() => void imprimir()}>
                 <Printer className="mr-1.5 h-4 w-4" aria-hidden />
                 {validas.length > 0 ? `Imprimir ${validas.length} ${validas.length === 1 ? "etiqueta" : "etiquetas"}` : "Imprimir"}
               </Button>
@@ -216,7 +269,15 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
               )}
             </div>
           )}
+          {incluirCobro !== null && (
+            <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <CasillaSeleccion checked={incluirCobro} etiqueta="Incluir instrucciones de cobro" deshabilitada={preparando} onChange={alternarCobro} />
+              Incluir instrucciones de cobro
+            </label>
+          )}
           {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
+          {avisoDeImpresion && <p role="alert" className="text-sm text-warning-text">{avisoDeImpresion}</p>}
+          {hayCobro && <p className="text-xs text-text-2">Con instrucciones de cobro, imprime con el botón: así sale el saldo vigente.</p>}
           {datos && validas.length > 0 && (
             <p role="status" className="text-sm text-text-2">
               {validas.length} {validas.length === 1 ? "etiqueta" : "etiquetas"} en {plan.hojas} {plan.hojas === 1 ? (formatoActual === "a4" ? "hoja" : "página") : (formatoActual === "a4" ? "hojas" : "páginas")}
@@ -247,12 +308,12 @@ export function VistaEtiquetas({ ids, volver = null, pedido = null, pestana = nu
           {!datos && !error && <p role="status" className="text-sm text-text-3">Preparando etiquetas…</p>}
         </header>
       </div>
-      {!puedeImprimir && (
+      {!salidaValida && (
         <p className="aviso-impresion-etiquetas">
-          No se pudieron imprimir las etiquetas. Revisa la vista previa y vuelve a intentarlo.
+          No se pudieron imprimir las etiquetas. Revisa la vista previa y vuelve a intentarlo{hayCobro ? " con el botón Imprimir" : ""}.
         </p>
       )}
-      <div ref={contenedor} data-validada={puedeImprimir} className="etiquetas-salida bg-muted p-2 sm:p-4 print:bg-transparent print:p-0">
+      <div ref={contenedor} data-validada={salidaValida} className="etiquetas-salida bg-muted p-2 sm:p-4 print:bg-transparent print:p-0">
       <div
         ref={vista}
         aria-label="Vista previa de las etiquetas"

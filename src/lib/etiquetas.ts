@@ -1,3 +1,4 @@
+import { resumenDeCobro } from "@/lib/cobro";
 import { esFechaValida } from "@/lib/pedidos-entrega";
 import { esEnvioElegible } from "@/lib/envios";
 import { ZONA_POR_DEFECTO, formatearFecha } from "@/lib/fechas";
@@ -139,10 +140,49 @@ export function fechaParaEtiqueta(
 
 export type RemitenteDeEtiqueta = { nombre: string; direccion: string; telefono: string };
 
+/** 128 — Sin `saldoMinor`, quien imprime no puede ver el saldo: sale solo la leyenda. */
+export type InstruccionDeCobro = { saldoMinor?: number; currency?: string };
+
+export const TEXTO_COBRAR = "Cobrar al entregar";
+export const TEXTO_CONFIRMAR_COBRO = "Contraentrega · confirmar el cobro antes de entregar";
+
+/**
+ * 128 — Solo contraentrega con saldo (abonos anulados fuera). Pagado,
+ * anticipado, crédito y pedidos sin modalidad (legado) no llevan nada. Sin
+ * `verSaldo` el importe ni se arma, así que no puede viajar.
+ */
+export function instruccionDeCobro(
+  pedido: { collectionMode: string | null; totalMinor: number; pagadoMinor: number; currency: string },
+  verSaldo: boolean,
+): InstruccionDeCobro | undefined {
+  if (pedido.collectionMode !== "contraentrega") return undefined;
+  const { saldoMinor } = resumenDeCobro(pedido.totalMinor, [{ amountMinor: pedido.pagadoMinor }]);
+  if (saldoMinor <= 0) return undefined;
+  return verSaldo ? { saldoMinor, currency: pedido.currency } : {};
+}
+
+export const CLAVE_INCLUIR_COBRO = "ferrychat.etiquetas.incluir-cobro";
+
+/** Solo se guarda el sí/no; sin almacenamiento, apagada. */
+export function leerIncluirCobro(almacen: () => Pick<Storage, "getItem">): boolean {
+  try {
+    return almacen().getItem(CLAVE_INCLUIR_COBRO) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function guardarIncluirCobro(almacen: () => Pick<Storage, "setItem">, incluir: boolean): void {
+  try {
+    almacen().setItem(CLAVE_INCLUIR_COBRO, incluir ? "1" : "0");
+  } catch {
+    // Sin almacenamiento: la preferencia vive solo en esta pestaña.
+  }
+}
+
 /**
  * Lo único que viaja a una etiqueta. A propósito NO tiene notas del pedido,
- * importes, saldo ni estado de pago (PROV-03 sigue vigente por P8, hasta
- * aprobar el formato y los controles de contraentrega).
+ * total, abonos ni estado de pago: como mucho, la instrucción de cobro (128).
  */
 export type DatosDeEtiqueta = {
   orderId: string;
@@ -152,6 +192,7 @@ export type DatosDeEtiqueta = {
   direccion: string;
   fechaEntrega: string | null;
   remitente: RemitenteDeEtiqueta;
+  cobro?: InstruccionDeCobro;
 };
 
 /** El remitente sale de Ajustes › Empresa; sin nombre comercial, el nombre de la marca. */
@@ -178,6 +219,7 @@ export function datosDeEtiqueta(input: {
   /** Zona del negocio y reloj para decidir si el año de la entrega se omite. */
   zona?: string;
   ahora?: Date;
+  cobro?: InstruccionDeCobro;
 }): DatosDeEtiqueta {
   return {
     orderId: input.orderId,
@@ -187,5 +229,6 @@ export function datosDeEtiqueta(input: {
     direccion: input.deliveryAddress.trim(),
     fechaEntrega: fechaParaEtiqueta(input.deliveryDate, { zona: input.zona, hoy: input.ahora }),
     remitente: input.remitente,
+    ...(input.cobro && { cobro: input.cobro }),
   };
 }

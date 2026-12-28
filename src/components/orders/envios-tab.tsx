@@ -40,7 +40,7 @@ import { useListaPaginada } from "./use-lista-paginada";
  * vista Tarjetas | Tabla (se recuerda por navegador), cambio del día y del estado de envío (uno o varios) desde
  * «Más acciones» —sin tocar el estado del pedido— y la impresión de etiquetas.
  *
- * Sin importes de cobro más allá del saldo informativo de siempre (PROVISIONAL PROV-03).
+ * Sin importes de cobro más allá del saldo informativo de siempre; el de la etiqueta lo decide `/api/orders/labels` (128).
  */
 
 type VistaDeEnvios = "tarjetas" | "tabla";

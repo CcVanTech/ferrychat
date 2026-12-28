@@ -32,7 +32,7 @@ export const AREAS_PERMISOS: ReadonlyArray<{ area: string; permisos: readonly Pe
   {
     area: "Inventario y envíos",
     permisos: [
-      "envios.operar", "inventario.ver", "inventario.existencias", "inventario.precios",
+      "envios.operar", "etiquetas.ver_saldo", "inventario.ver", "inventario.existencias", "inventario.precios",
       "inventario.costos", "inventario.catalogo",
     ],
   },

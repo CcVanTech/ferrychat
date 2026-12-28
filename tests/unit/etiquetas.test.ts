@@ -114,7 +114,7 @@ describe("Datos obligatorios de la etiqueta", () => {
   });
 });
 
-describe("Contenido de la etiqueta (PROV-03: sin cobro ni importes)", () => {
+describe("Contenido de la etiqueta (128: sin pedirlo, sin cobro ni importes)", () => {
   const remitente = remitenteDeEtiqueta({ tradeName: "", address: "Calle 1", senderPhone: "0991112222" }, "Ferretería El Martillo");
   const datos = datosDeEtiqueta({
     orderId: "ord_abc", folio: "PED-ABC", contactName: " Ana Pérez ", contactPhone: null,

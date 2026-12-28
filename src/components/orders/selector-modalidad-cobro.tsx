@@ -9,7 +9,7 @@ import {
 const DESCRIPCION: Record<ModalidadDeCobro, string> = {
   anticipado: MENSAJE_DESPACHO_CON_SALDO,
   credito: "Permite despachar con saldo. Puedes fijar una fecha de seguimiento interno.",
-  contraentrega: "Permite despachar con saldo. La etiqueta no imprime importes ni instrucciones de cobro.",
+  contraentrega: "Permite despachar con saldo. La etiqueta solo lleva instrucciones de cobro si las marcas al imprimir.",
 };
 
 /** Control sin persistencia propia: el formulario anfitrión carga y guarda el valor. */

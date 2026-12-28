@@ -19,6 +19,7 @@ const TABLA: Partial<Record<Permiso, Permiso[]>> = {
   "promociones.gestionar": ["promociones.aplicar"],
   "abonos.registrar": ["pedidos.ver"],
   "abonos.anular": ["pedidos.ver"],
+  "etiquetas.ver_saldo": ["envios.operar"],
   "pedidos.autorizar_bajo_costo": ["pedidos.ver"],
   "inventario.existencias": ["inventario.ver"],
   "inventario.precios": ["inventario.ver"],

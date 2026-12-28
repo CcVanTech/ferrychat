@@ -39,6 +39,7 @@ export const ETIQUETA_PERMISO: Record<Permiso, string> = {
   "abonos.registrar": "Registrar abonos",
   "abonos.anular": "Anular abonos",
   "envios.operar": "Operar envíos",
+  "etiquetas.ver_saldo": "Ver saldo en etiquetas de contraentrega",
   "inventario.ver": "Ver inventario",
   "inventario.existencias": "Ajustar y reponer existencias",
   "inventario.precios": "Cambiar precios e IVA",

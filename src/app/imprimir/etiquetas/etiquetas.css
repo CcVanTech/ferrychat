@@ -57,6 +57,9 @@
 .etiqueta-telefono { font-size: 1.05em; font-weight: 600; }
 .etiqueta-direccion { font-size: 1.1em; white-space: pre-line; overflow-wrap: anywhere; flex: 1 0 auto; }
 .etiqueta-pie { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 3mm; font-size: 0.85em; border-top: 0.3mm solid black; padding-top: 1.2mm; }
+/* 128 — Instrucción de contraentrega: recuadro negro, legible en térmica. */
+.etiqueta-cobro { flex: 0 0 auto; border: 0.5mm solid black; padding: 1.2mm 1.6mm; font-size: 1.05em; font-weight: 800; text-transform: uppercase; overflow-wrap: anywhere; }
+.etiqueta-cobro strong { white-space: nowrap; font-size: 1.25em; font-variant-numeric: tabular-nums; }
 .etiqueta-folio { font-family: "Courier New", monospace; font-weight: 700; }
 @media print {
   html, body { background: white !important; margin: 0 !important; padding: 0 !important; }

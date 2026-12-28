@@ -247,3 +247,42 @@ it("con PEDIDOS apagado todo responde 404", async () => {
     vi.stubEnv("PEDIDOS", "on");
   }
 });
+
+it("128 · el saldo de la etiqueta descuenta abonos vigentes, solo con permiso y de la propia organización", async () => {
+  const contraentrega = await crear(organizationId, contactId, itemId);
+  const pagado = await crear(organizationId, contactId, itemId);
+  const credito = await crear(organizationId, contactId, itemId);
+  const legado = await crear(organizationId, contactId, itemId);
+  const modalidad = (id: string, collectionMode: "contraentrega" | "credito" | null) =>
+    db().update(schema.customerOrder).set({ collectionMode }).where(eq(schema.customerOrder.id, id));
+  await modalidad(contraentrega, "contraentrega");
+  await modalidad(pagado, "contraentrega");
+  await modalidad(credito, "credito");
+  await modalidad(legado, null);
+  const abono = (orderId: string, amountMinor: number, anulado = false) => db().insert(schema.orderPayment).values({
+    id: newId("orderPayment"), organizationId, orderId, amountMinor, method: "efectivo", paidAt: new Date(),
+    ...(anulado && { voidedAt: new Date(), voidReason: "error" }),
+  });
+  await abono(contraentrega, 400);
+  await abono(contraentrega, 500, true); // anulado: no cuenta
+  await abono(pagado, 1000);
+
+  const ids = [contraentrega, pagado, credito, legado];
+  const pedir = async (cobro: boolean, permitidos?: string[], org = organizationId) => {
+    vi.mocked(requireSession).mockResolvedValue({
+      organizationId: org, userId, role: "member", ...(permitidos && { efectivos: { permitidos } as never }),
+    });
+    const r = await etiquetas(req(`orders/labels?ids=${ids.join(",")}${cobro ? "&cobro=1" : ""}`));
+    return await r.json() as { etiquetas: Array<{ etiqueta: { cobro?: object } }>; noEncontrados: string[] };
+  };
+  const cobros = (r: Awaited<ReturnType<typeof pedir>>) => r.etiquetas.map((e) => e.etiqueta.cobro);
+  const logistica = ["envios.operar"];
+
+  expect(cobros(await pedir(true, [...logistica, "etiquetas.ver_saldo"]))).toEqual([{ saldoMinor: 600, currency: "USD" }, undefined, undefined, undefined]);
+  const sinPermiso = await pedir(true, logistica);
+  expect(cobros(sinPermiso)).toEqual([{}, undefined, undefined, undefined]);
+  expect(JSON.stringify(sinPermiso)).not.toMatch(/saldo|Minor|USD/i);
+  expect(cobros(await pedir(false, [...logistica, "etiquetas.ver_saldo"]))).toEqual([undefined, undefined, undefined, undefined]);
+  const ajena = await pedir(true, [...logistica, "etiquetas.ver_saldo"], await organizacion());
+  expect(ajena.etiquetas).toEqual([]);
+});

@@ -3,18 +3,20 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { folioPedido } from "@/lib/eventos-hilo";
 import {
-  datosDeEtiqueta, problemasDeEtiqueta, remitenteDeEtiqueta,
+  datosDeEtiqueta, instruccionDeCobro, problemasDeEtiqueta, remitenteDeEtiqueta,
   type DatosDeEtiqueta, type ProblemaDeEtiqueta, type RemitenteDeEtiqueta,
 } from "@/lib/etiquetas";
 import type { AjustesDeImpresion } from "@/lib/negocio-ajustes";
 import { getBranding } from "@/server/branding";
 import { businessTimezone } from "@/server/analytics/period";
 import { leerAjustesDeEmpresa, leerAjustesDeImpresion } from "@/server/orders/negocio";
+import { sumaDeAbonos } from "@/server/orders/pagos";
 
 /**
  * 092 — Datos de las etiquetas de envío. La dirección sale de la COPIA del
  * pedido (`delivery_address`), nunca de la dirección viva del cliente, y no hay
- * ni importes ni notas del pedido en lo que se devuelve (PROVISIONAL PROV-03).
+ * notas ni totales. 128 — La instrucción de cobro va solo si se pide, y el
+ * saldo solo con `verSaldo` (permiso efectivo que decide la ruta).
  */
 
 const { customerOrder: pedido, contact } = schema;
@@ -31,12 +33,18 @@ export type DatosParaEtiquetas = {
   impresion: AjustesDeImpresion;
 };
 
-export async function datosParaEtiquetas(organizationId: string, orderIds: readonly string[]): Promise<DatosParaEtiquetas> {
+export async function datosParaEtiquetas(
+  organizationId: string,
+  orderIds: readonly string[],
+  cobro?: { verSaldo: boolean },
+): Promise<DatosParaEtiquetas> {
   const ids = [...new Set(orderIds)];
   const [filas, empresa, impresion, marca, zona] = await Promise.all([
     ids.length === 0 ? [] : getDb().select({
       id: pedido.id, status: pedido.status, deliveryType: pedido.deliveryType, deliveryAddress: pedido.deliveryAddress,
       deliveryDate: pedido.deliveryDate, contactName: contact.name, contactPhone: contact.phone,
+      collectionMode: pedido.collectionMode, totalMinor: pedido.totalMinor, currency: pedido.currency,
+      pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
     }).from(pedido)
       .innerJoin(contact, scoped(contact.organizationId, organizationId, eq(contact.id, pedido.contactId)))
       .where(scoped(pedido.organizationId, organizationId, inArray(pedido.id, ids))),
@@ -63,7 +71,7 @@ export async function datosParaEtiquetas(organizationId: string, orderIds: reado
         etiqueta: datosDeEtiqueta({
           orderId: f.id, folio, contactName: f.contactName, contactPhone: f.contactPhone,
           deliveryAddress: f.deliveryAddress ?? "", deliveryDate: f.deliveryDate, remitente,
-          zona, ahora,
+          zona, ahora, cobro: cobro && instruccionDeCobro(f, cobro.verSaldo),
         }),
       });
   }

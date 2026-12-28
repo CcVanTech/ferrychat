@@ -28,13 +28,14 @@ const VENDEDOR = [
   "conversaciones.responder",
   "conversaciones.ver",
   "envios.operar",
+  "etiquetas.ver_saldo",
   "inventario.ver",
   "pedidos.operar",
   "pedidos.ver",
   "promociones.aplicar",
   "ventas.operar",
 ];
-const BODEGA = ["envios.operar", "inventario.existencias", "inventario.ver"];
+const BODEGA = ["envios.operar", "etiquetas.ver_saldo", "inventario.existencias", "inventario.ver"];
 
 describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
   let db: ReturnType<typeof import("@/lib/db").getDb>;

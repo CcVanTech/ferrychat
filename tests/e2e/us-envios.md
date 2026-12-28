@@ -41,6 +41,12 @@ completa ni admite `--sin-ui`).
 - Con `emulateMedia({ media: "print" })` no se ven la barra, el menú ni el chat; `page.pdf()` da una página.
 - Retiro y borrador no ofrecen etiqueta.
 
+## E3b — Instrucciones de cobro (128)
+- «Incluir instrucciones de cobro» nace apagada y sin ella la etiqueta no lleva importes. Contraentrega de 10.00 con 4.00 abonados: «COBRAR AL ENTREGAR · USD 6.00»; la preferencia se recuerda tras recargar.
+- Con la instrucción en la hoja, la impresión nativa solo saca el aviso genérico. El botón relee el saldo: si cambió (nuevo abono), no imprime, enseña el nuevo importe y pide repetir; la segunda vez imprime.
+- Bodega (375 px) ve el saldo de inicio y no puede abrir el pedido; con la excepción que lo retira, sale «Contraentrega · confirmar el cobro antes de entregar» y el JSON no trae importes.
+- Pagado: no sale ninguna instrucción. Anticipado, crédito y legado se cubren en `tests/postgres/envios.test.ts` y `tests/unit/etiquetas-cobro.test.ts`.
+
 ## E4 — Varias etiquetas
 - Selección en Envíos → «Imprimir» (nombre accesible «Imprimir etiquetas: 3 pedidos seleccionados») lleva a la vista previa con `volver=envios`; «Volver a Envíos» regresa a `/orders?vista=envios` conservando la selección mediante sessionStorage y la limpia al consumirla. Abrir la vista directa sin selección guardada avisa de que no se conservará; un `volver` desconocido cae a Pedidos.
 - Cajón de un pedido en Pedidos → pestaña Entrega (o menú ⋮) → «Imprimir etiqueta» lleva a `/imprimir/etiquetas?ids=…&volver=pedido&pedido=ID&tab=TAB`; «Volver al pedido» regresa a `/orders?pedido=ID&tab=TAB` y reabre el cajón en esa pestaña con el mismo folio. Un `tab` inválido abre «Pedido»; un id inválido o un valor tipo `//evil.com` / `javascript:` cae a «Volver a Pedidos» (`/orders`). Desde la Bandeja se conserva el enlace anterior (sin retorno al cajón).

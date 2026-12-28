@@ -26,12 +26,13 @@ const VENDEDOR: Permiso[] = [
   "promociones.aplicar",
   "abonos.registrar",
   "envios.operar",
+  "etiquetas.ver_saldo",
   "inventario.ver",
 ];
 
 const SUPERVISOR: Permiso[] = [...VENDEDOR, "inventario.existencias", "resultados.ver"];
 
-const BODEGA: Permiso[] = ["envios.operar", "inventario.ver", "inventario.existencias"];
+const BODEGA: Permiso[] = ["envios.operar", "etiquetas.ver_saldo", "inventario.ver", "inventario.existencias"];
 
 /** Todo lo delegable menos marca y canales, que hoy son solo del propietario. */
 const ADMIN: Permiso[] = PERMISOS.filter((p) => {
