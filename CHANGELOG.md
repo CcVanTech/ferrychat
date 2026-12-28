@@ -30,6 +30,8 @@ algunos nombres de la instalación y la forma de activar el agente de IA.
   y la variable de versión (`VOCERO_CRM_VERSION` → `FERRYCHAT_VERSION`). El
   compose nuevo arrancaría vacío: tus datos seguirían en los volúmenes
   anteriores, pero no los usaría. Hay que trasladar la base y los adjuntos.
+- **La imagen oficial es privada.** Antes de desplegar, da acceso a tu servidor
+  o plataforma: [cómo entrar a la imagen privada](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada).
 - **La base de datos cambia y no retrocede.** Haz antes una copia de seguridad.
 - **La actualización desde 2.12.2 no se ha ensayado.** Pruébala primero sobre
   una copia.
@@ -132,6 +134,9 @@ Sin bandera:
   crear la suya al entrar.
 - Cada persona cambia su contraseña en Ajustes → Mi cuenta → Contraseña. Si el
   propietario olvida la suya, se restablece desde el contenedor.
+- Importar inventario y contactos ofrece una plantilla CSV lista para Excel,
+  explica qué va en cada columna y permite elegir o arrastrar el archivo. Las
+  filas de ejemplo no se importan.
 - `FERRYCHAT_DATA_DIR` permite elegir en Compose el disco de los archivos sin
   mover PostgreSQL; sin definirla se usa el volumen `ferrychat_data`.
 - La imagen publicada trae `linux/amd64` y `linux/arm64`.
@@ -186,6 +191,10 @@ Sin bandera:
 
 ### Correcciones
 
+- Los CSV guardados por Excel en Windows ya no pierden acentos ni eñes al
+  importarlos.
+- Un teléfono o un código que Excel convirtió en notación científica se rechaza
+  en vez de importarse mal.
 - Un envío repetido o reintentado ya no se duplica, y «No sabemos si llegó» se
   distingue de «no enviado».
 - Los acuses solo avanzan; hay aviso cuando no se verifica la firma; los
