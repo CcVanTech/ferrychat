@@ -31,10 +31,39 @@ export const PROBLEM_LABELS: Record<ImportProblem["reason"], string> = {
   ejemplo: "es un ejemplo de la plantilla; no se importa",
 };
 
+/** Comillas abiertas al inicio de un campo y nunca cerradas. */
+export class CsvSinCerrar extends Error {
+  constructor(readonly linea: number) {
+    super(`En la línea ${linea} hay unas comillas sin cerrar. Ciérralas o quítalas y vuelve a subir el archivo.`);
+    this.name = "CsvSinCerrar";
+  }
+}
+
 /**
- * CSV a tabla. Soporta comillas, comillas dobles escapadas, saltos de línea
- * dentro de un campo, y `;` o tabulador como separador (Excel en español
- * exporta con `;`).
+ * El campo entrecomillado que abre en `desde`: su texto y dónde sigue la
+ * lectura. `null` = tras el cierre hay más texto, así que no era un campo
+ * entrecomillado y las comillas son suyas (`"Especial" 1/2"`).
+ */
+function campoEntreComillas(src: string, desde: number, delimiter: string): { texto: string; sigue: number } | null {
+  let texto = "";
+  for (let i = desde + 1; i < src.length; i++) {
+    if (src[i] !== '"') texto += src[i];
+    else if (src[i + 1] === '"') texto += src[++i];
+    else {
+      let sigue = i + 1;
+      while (src[sigue] !== delimiter && (src[sigue] === " " || src[sigue] === "\t")) sigue++;
+      const fin = sigue >= src.length || [delimiter, "\r", "\n"].includes(src[sigue]!);
+      return fin ? { texto, sigue } : null;
+    }
+  }
+  throw new CsvSinCerrar(src.slice(0, desde).split(/\r\n|\r|\n/).length);
+}
+
+/**
+ * CSV a tabla. `;`, `,` o tabulador como separador (Excel en español exporta
+ * con `;`). Las comillas solo abren texto al INICIO del campo (los espacios de
+ * antes no cuentan), y dentro valen comillas dobladas y saltos de línea; en
+ * medio son un carácter más: `Tubo 1/2" PVC`. Lanza `CsvSinCerrar`.
  */
 export function parseCsv(text: string): string[][] {
   const src = text.replace(/^﻿/, "");
@@ -46,19 +75,13 @@ export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
-  let quoted = false;
   for (let i = 0; i < src.length; i++) {
     const ch = src[i]!;
-    if (quoted) {
-      if (ch === '"' && src[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else field += ch;
-      continue;
-    }
-    if (ch === '"') quoted = true;
-    else if (ch === delimiter) {
+    const entrecomillado = ch === '"' && field.trim() === "" ? campoEntreComillas(src, i, delimiter) : null;
+    if (entrecomillado) {
+      field = entrecomillado.texto;
+      i = entrecomillado.sigue - 1;
+    } else if (ch === delimiter) {
       row.push(field);
       field = "";
     } else if (ch === "\n" || ch === "\r") {
@@ -69,6 +92,7 @@ export function parseCsv(text: string): string[][] {
       field = "";
     } else field += ch;
   }
+  // `""` al final del archivo deja un campo vacío que también cuenta.
   if (field !== "" || row.length > 0) {
     row.push(field);
     rows.push(row);
@@ -185,7 +209,13 @@ export function readImportFile(
 ):
   | { ok: true; valid: ImportRow[]; problems: ImportProblem[]; total: number }
   | { ok: false; error: string } {
-  const table = parseCsv(text);
+  let table: string[][];
+  try {
+    table = parseCsv(text);
+  } catch (err) {
+    if (err instanceof CsvSinCerrar) return { ok: false, error: err.message };
+    throw err;
+  }
   if (table.length < 2) {
     return { ok: false, error: "El archivo está vacío o solo trae el encabezado." };
   }

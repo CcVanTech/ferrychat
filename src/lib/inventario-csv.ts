@@ -1,6 +1,6 @@
 import { fechaCivilEnZona } from "@/lib/fechas";
 import { z } from "zod";
-import { parseCsv } from "@/lib/contact-import";
+import { CsvSinCerrar, parseCsv } from "@/lib/contact-import";
 import { armarPlantilla, esNotacionCientifica } from "@/lib/csv-archivo";
 import { leerTarifa } from "@/lib/inventario-iva";
 import { parseMoneyToCents } from "@/lib/money";
@@ -160,7 +160,13 @@ export type LecturaCsv =
 
 export function leerCsvInventario(texto: string): LecturaCsv {
   if (!texto.trim()) return { ok: false, error: "El archivo está vacío." };
-  const tabla = parseCsv(texto);
+  let tabla: string[][];
+  try {
+    tabla = parseCsv(texto);
+  } catch (err) {
+    if (err instanceof CsvSinCerrar) return { ok: false, error: err.message };
+    throw err;
+  }
   if (tabla.length === 0) return { ok: false, error: "El archivo está vacío." };
   const cabecera = tabla[0]!.map(plano);
   const indice = {} as Partial<Record<Campo, number>>;

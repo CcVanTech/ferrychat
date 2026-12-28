@@ -25,6 +25,11 @@ modelo de datos, permisos ni API.
 
 - UTF-8 (con o sin BOM), UTF-16 con BOM y, si no es UTF-8 válido, Windows-1252
   **con aviso** en la vista previa.
+- Las comillas solo abren texto al inicio del campo (los espacios de alrededor no
+  cuentan); en medio son un carácter más (`1/2"`). Si tras la de cierre hay más
+  texto, el campo se toma como está escrito; sin cierre, error con la línea.
+  Límite: una comilla inicial sin pareja se cierra con una medida posterior que
+  quede justo antes de un separador, y esas filas se juntan.
 - Un `.xlsx`/`.xls` se rechaza explicando cómo guardarlo como CSV.
 - Un SKU o teléfono en notación científica (`5,93991E+11`) es error.
 - Los números se leen como antes: «8,50», «8,5»; «1.234» y «1,234» son millares.

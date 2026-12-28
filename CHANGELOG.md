@@ -200,6 +200,8 @@ Sin bandera:
 
 ### Correcciones
 
+- Al importar, las comillas de una medida (`Tubo 1/2" PVC`) ya no se comen las
+  columnas ni juntan filas; unas comillas sin cerrar se avisan con su línea.
 - Los CSV guardados por Excel en Windows ya no pierden acentos ni eñes al
   importarlos.
 - Un teléfono o un código que Excel convirtió en notación científica se rechaza
