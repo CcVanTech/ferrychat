@@ -1,3 +1,4 @@
+import { armarPlantilla, esNotacionCientifica } from "@/lib/csv-archivo";
 import { telefonoInternacional } from "@/lib/region";
 import { normalizeMx } from "@/lib/meta/client";
 
@@ -18,7 +19,7 @@ export type ImportProblem = {
   /** Renglón del archivo, contando el encabezado como 1. */
   line: number;
   name: string;
-  reason: "sin_telefono" | "sin_codigo_pais" | "telefono_invalido" | "repetido";
+  reason: "sin_telefono" | "sin_codigo_pais" | "telefono_invalido" | "repetido" | "notacion_cientifica" | "ejemplo";
 };
 
 export const PROBLEM_LABELS: Record<ImportProblem["reason"], string> = {
@@ -26,6 +27,8 @@ export const PROBLEM_LABELS: Record<ImportProblem["reason"], string> = {
   sin_codigo_pais: "le falta el código de país",
   telefono_invalido: "teléfono inválido",
   repetido: "repetido en el archivo",
+  notacion_cientifica: "Excel convirtió el teléfono en notación científica; escríbelo con espacios",
+  ejemplo: "es un ejemplo de la plantilla; no se importa",
 };
 
 /**
@@ -85,6 +88,25 @@ const NAME_HEADERS = ["nombre", "name", "contacto", "first name", "firstname"];
 const SURNAME_HEADERS = ["apellido", "apellidos", "last name", "lastname"];
 
 /**
+ * 131 — Las columnas de la plantilla. El encabezado sale de las mismas listas
+ * con las que se detectan las columnas al importar. Los teléfonos de ejemplo van
+ * con espacios para que Excel no los convierta en número.
+ */
+export const COLUMNAS_CONTACTOS = [
+  { columna: NAME_HEADERS[0]!, obligatoria: true, ejemplos: ["EJEMPLO Ana", "EJEMPLO Luis"], nota: "La columna debe estar; una celda vacía toma el teléfono como nombre." },
+  { columna: SURNAME_HEADERS[0]!, obligatoria: false, ejemplos: ["Borra esta fila", ""], nota: "Se une al nombre." },
+  { columna: PHONE_HEADERS[0]!, obligatoria: true, ejemplos: ["593 99 000 0000", "099 000 0001"], nota: "Con código de país; un número de Ecuador (099…) se completa solo. Escríbelo con espacios para que Excel no lo cambie." },
+];
+
+const NOMBRES_DE_EJEMPLO = new Set(["EJEMPLO Ana Borra esta fila", "EJEMPLO Luis"]);
+
+export const plantillaContactos = (): string =>
+  armarPlantilla([
+    COLUMNAS_CONTACTOS.map((c) => c.columna),
+    ...[0, 1].map((n) => COLUMNAS_CONTACTOS.map((c) => c.ejemplos[n]!)),
+  ]);
+
+/**
  * Qué columna es cuál, por el encabezado. Devuelve null si no hay columna de
  * teléfono: sin ella no hay nada que importar, y adivinarla por el contenido
  * acabaría importando una columna de montos como teléfonos.
@@ -115,6 +137,8 @@ export function detectColumns(
 export function normalizeImportPhone(
   raw: string
 ): { ok: true; phone: string } | { ok: false; reason: ImportProblem["reason"] } {
+  // 131 — «5,93991E+11» sin esto quedaba como un número de 14 dígitos válido y falso.
+  if (esNotacionCientifica(raw)) return { ok: false, reason: "notacion_cientifica" };
   const digits = telefonoInternacional(raw);
   if (!digits) return { ok: false, reason: "sin_telefono" };
   if (digits.length > 15) return { ok: false, reason: "telefono_invalido" };
@@ -133,6 +157,11 @@ export function prepareImport(rows: { name: string; phone: string }[]): {
   rows.forEach((r, i) => {
     const line = i + 2;
     const name = r.name.replace(/\s+/g, " ").trim().slice(0, 120);
+    // 131 — Los ejemplos de la plantilla se reconocen por su nombre exacto.
+    if (NOMBRES_DE_EJEMPLO.has(name)) {
+      problems.push({ line, name, reason: "ejemplo" });
+      return;
+    }
     const res = normalizeImportPhone(r.phone);
     if (!res.ok) {
       problems.push({ line, name, reason: res.reason });

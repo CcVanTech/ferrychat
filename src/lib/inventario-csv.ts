@@ -1,6 +1,7 @@
 import { fechaCivilEnZona } from "@/lib/fechas";
 import { z } from "zod";
 import { parseCsv } from "@/lib/contact-import";
+import { armarPlantilla, esNotacionCientifica } from "@/lib/csv-archivo";
 import { leerTarifa } from "@/lib/inventario-iva";
 import { parseMoneyToCents } from "@/lib/money";
 
@@ -105,6 +106,35 @@ const ALIAS = {
   active: ["activo", "active", "estado"],
 } as const;
 type Campo = keyof typeof ALIAS;
+const OBLIGATORIAS = ["sku", "name", "price"] as const;
+
+/**
+ * 131 — Las columnas de la plantilla, en orden. El nombre de cada una es el
+ * primer alias con el que se importa y «obligatoria» sale de `OBLIGATORIAS`.
+ */
+const PLANTILLA: ReadonlyArray<{ campo: Campo; ejemplos: [string, string]; nota: string }> = [
+  { campo: "sku", ejemplos: ["EJEMPLO-1", "EJEMPLO-2"], nota: "Tu código. Si lleva ceros a la izquierda o es un código de barras, pon la columna como Texto en Excel." },
+  { campo: "name", ejemplos: ["Tubería de ejemplo (borra esta fila)", "Servicio de ejemplo (borra esta fila)"], nota: "Nombre del artículo." },
+  { campo: "unit", ejemplos: ["pieza", "hora"], nota: "Vacía: «pieza»." },
+  { campo: "price", ejemplos: ["8,50", "12,00"], nota: "Sin IVA aparte del que indiques en «iva»." },
+  { campo: "taxPercent", ejemplos: ["15", ""], nota: "En porcentaje: 15 = 15 %. Vacía: sin definir. Lo de «Exportar» usa «iva_puntos_base» (1500 = 15 %) y sigue valiendo; no pongas las dos." },
+  { campo: "stock", ejemplos: ["10", "0"], nota: "Solo cuenta en artículos nuevos; en los que ya existen se ignora." },
+  { campo: "minimum", ejemplos: ["2", "0"], nota: "Existencia mínima." },
+  { campo: "active", ejemplos: ["si", "si"], nota: "si o no." },
+];
+
+export const COLUMNAS_INVENTARIO = PLANTILLA.map((c) => ({
+  ...c, columna: ALIAS[c.campo][0], obligatoria: (OBLIGATORIAS as readonly Campo[]).includes(c.campo),
+}));
+
+export const plantillaInventario = (): string =>
+  armarPlantilla([
+    COLUMNAS_INVENTARIO.map((c) => c.columna),
+    ...[0, 1].map((n) => COLUMNAS_INVENTARIO.map((c) => c.ejemplos[n]!)),
+  ]);
+
+/** Los SKU exactos de la plantilla se omiten: nadie importa los ejemplos sin querer. */
+const SKU_DE_EJEMPLO = new Set(PLANTILLA[0]!.ejemplos.map((s) => s.toLowerCase()));
 
 export type FilaCruda = {
   linea: number; valores: Partial<Record<Campo, string>>;
@@ -126,7 +156,7 @@ export function leerCsvInventario(texto: string): LecturaCsv {
     const i = cabecera.findIndex((c) => (ALIAS[campo] as readonly string[]).includes(c));
     if (i >= 0) indice[campo] = i;
   }
-  const faltan = (["sku", "name", "price"] as const).filter((c) => indice[c] === undefined);
+  const faltan = OBLIGATORIAS.filter((c) => indice[c] === undefined);
   if (faltan.length) {
     const nombres = { sku: "sku", name: "nombre", price: "precio" } as const;
     return { ok: false, error: `Faltan columnas obligatorias en la primera fila: ${faltan.map((c) => nombres[c]).join(", ")}.` };
@@ -253,6 +283,12 @@ export function planificarImportacion(
   const plan = filas.map((fila): FilaPlan => {
     const sku = normalizarSku(fila.valores.sku ?? "");
     const base = { linea: fila.linea, sku, cambios: [] as Cambio[] };
+    if (SKU_DE_EJEMPLO.has(claveSku(sku))) {
+      return { ...base, accion: "omitir", aviso: "fila de ejemplo de la plantilla: no se importa" };
+    }
+    if (esNotacionCientifica(sku)) {
+      return { ...base, accion: "error", error: "Excel convirtió el código en notación científica; pon la columna «sku» como Texto y vuelve a escribirlo" };
+    }
     const leida = interpretarFila(fila);
     if (!leida.ok) return { ...base, accion: "error", error: leida.error };
     const clave = claveSku(sku);
