@@ -1,13 +1,14 @@
 import { DEFAULT_CURRENCY } from "@/lib/money";
 import {
-  and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql,
+  and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql,
   type SQL, type SQLWrapper,
 } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { condicionesDeBusqueda } from "@/server/orders/listado";
 import { paginaEfectiva, totalDePaginas } from "@/lib/movimientos-pagina";
-import type { ConteosInventario } from "@/lib/inventario-filtros";
+import { conteosDeIvaVacios, filtroIvaDe, type ConteosInventario, type FiltroIva } from "@/lib/inventario-filtros";
+import { TARIFAS_FIJAS } from "@/lib/inventario-iva";
 import type {
   Direccion,
 } from "@/lib/orden-listado";
@@ -64,10 +65,15 @@ function condicionDisponibilidad(valores: ReadonlyArray<"normal" | "bajo" | "ago
   return partes.length > 0 ? or(...partes) : undefined;
 }
 
-function condicionIva(valores: ReadonlyArray<"con" | "sin">): SQL | undefined {
-  if (valores.length === 0 || (valores.includes("con") && valores.includes("sin"))) return undefined;
-  if (valores.includes("con")) return and(isNotNull(item.taxRateBps), gt(item.taxRateBps, 0));
-  return or(isNull(item.taxRateBps), lte(item.taxRateBps, 0));
+/** Gemela SQL de `filtroIvaDe`. */
+function condicionDeTarifa(valor: FiltroIva): SQL {
+  if (valor === "sin") return isNull(item.taxRateBps);
+  if (valor === "otro") return and(isNotNull(item.taxRateBps), notInArray(item.taxRateBps, [...TARIFAS_FIJAS]))!;
+  return eq(item.taxRateBps, Number(valor));
+}
+
+function condicionIva(valores: readonly FiltroIva[]): SQL | undefined {
+  return valores.length > 0 ? or(...valores.map(condicionDeTarifa)) : undefined;
 }
 
 function condicionesPropias(
@@ -165,10 +171,12 @@ async function contarFacetas(
     todos: sql<number>`count(*)::int`,
   }).from(item).where(where("estado"));
 
-  const [iva] = await db.select({
-    con: sql<number>`count(*) filter (where ${item.taxRateBps} is not null and ${item.taxRateBps} > 0)::int`,
-    total: sql<number>`count(*)::int`,
-  }).from(item).where(where("iva"));
+  const tarifas = await db.select({
+    taxRateBps: item.taxRateBps,
+    n: sql<number>`count(*)::int`,
+  }).from(item).where(where("iva")).groupBy(item.taxRateBps);
+  const iva = conteosDeIvaVacios();
+  for (const fila of tarifas) iva[filtroIvaDe(fila)] += Number(fila.n);
 
   const categorias = await db.select({
     categoryId: item.categoryId,
@@ -193,10 +201,7 @@ async function contarFacetas(
       inactivos: Number(est?.inactivos ?? 0),
       todos: Number(est?.todos ?? 0),
     },
-    iva: {
-      con: Number(iva?.con ?? 0),
-      sin: Number(iva?.total ?? 0) - Number(iva?.con ?? 0),
-    },
+    iva,
     categoria: mapaCategorias,
     sinCategoria,
   };

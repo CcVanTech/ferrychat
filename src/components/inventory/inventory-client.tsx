@@ -32,6 +32,7 @@ import { MenuFila } from "@/components/inventory/menu-fila";
 import { MenuTabla } from "@/components/inventory/menu-tabla";
 import { ReponerDialog } from "@/components/inventory/reponer-dialog";
 import { formatearPrecioArticulo, precioConIva } from "@/lib/inventario-ficha";
+import { textoIva } from "@/lib/inventario-iva";
 import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import { BotonAgregarFoto } from "@/components/inventory/foto-articulo";
@@ -39,7 +40,7 @@ import { BarraChips, HojaFiltros, PanelFiltros } from "@/components/inventory/pa
 import {
   FILTRO_SIN_FAMILIA, FILTROS_INICIALES, PARAMETRO_CATEGORIA, cantidadFiltrosActivos, chipsActivos,
   depurarCategorias, guardarPanelVisible, hayFiltros as hayFiltrosActivos, leerCategoriasDeUrl, leerPanelVisible,
-  limpiarTodo, quitarChip, valorUrlDeCategorias,
+  limpiarTodo, quitarChip, valorUrlDeCategorias, conteosDeIvaVacios,
   type ConteosInventario, type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 import { Categorias, type EstadoCategorias } from "@/components/inventory/categorias";
@@ -99,6 +100,9 @@ function FechaReposicion({ fecha }: { fecha: string | null | undefined }) {
 }
 
 const ivaDe = (item: Articulo) => precioConIva(item.priceMinor, item.taxRateBps);
+/** 128 — Lo secundario bajo el precio final en Lista y Tarjetas. */
+const baseYTarifa = (item: Articulo, currency: string) =>
+  `Base ${formatearPrecioArticulo(BigInt(item.priceMinor), currency)} · IVA ${textoIva(item.taxRateBps).toLowerCase()}`;
 
 /** Columnas de la Tabla que ordena el servidor (mismo `id` que `ColumnaVista`). */
 const COLUMNAS_ORDENABLES = [
@@ -109,7 +113,7 @@ const COLUMNAS_ORDENABLES = [
 const CONTEOS_VACIOS: ConteosInventario = {
   disponibilidad: { normal: 0, bajo: 0, agotado: 0 },
   estado: { activos: 0, inactivos: 0, todos: 0 },
-  iva: { con: 0, sin: 0 },
+  iva: conteosDeIvaVacios(),
   categoria: {},
   sinCategoria: 0,
 };
@@ -451,7 +455,7 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
     { id: "precioConIva", titulo: "Precio con IVA", alinear: "derecha",
       orden: (a, b) => { const diferencia = ivaDe(a) - ivaDe(b); return diferencia > 0n ? 1 : diferencia < 0n ? -1 : 0; },
       celda: (i) => <span>{formatearPrecioArticulo(ivaDe(i), currency)}</span> },
-    { id: "iva", titulo: "IVA", alinear: "derecha", orden: (a, b) => compararNumero(a.taxRateBps ?? -1, b.taxRateBps ?? -1), celda: (i) => <span className="text-text-2">{i.taxRateBps === null ? "—" : `${i.taxRateBps / 100} %`}</span> },
+    { id: "iva", titulo: "IVA", alinear: "derecha", orden: (a, b) => compararNumero(a.taxRateBps ?? -1, b.taxRateBps ?? -1), celda: (i) => <span className="text-text-2">{textoIva(i.taxRateBps)}</span> },
     {
       id: "actualizado", titulo: "Actualizado", orden: (a, b) => compararInstante(a.updatedAt, b.updatedAt),
       celda: (i) => (
@@ -485,7 +489,6 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
   const menuTabla = (
     <MenuTabla
       esTabla={vista === "tabla"}
-      esLista={vista === "lista"}
       permiteSeleccion={vista !== "lista"}
       puedeAdministrar={puedeAdministrar}
       columnas={columnasVis}
@@ -754,16 +757,10 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
               </span>
               <BadgeStock estado={estadoDeStock(i)} />
               {!i.active && <Chip tono="neutral">Inactivo</Chip>}
-              <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
-                <span className="block text-xs font-normal text-text-3">Sin IVA</span>
-                {formatearPrecioArticulo(BigInt(i.priceMinor), currency)}
+              <span className="min-w-[150px] text-right tabular-nums max-sm:flex-1 max-sm:text-left">
+                <strong className="block text-lg font-bold text-foreground">{formatearPrecioArticulo(ivaDe(i), currency)}</strong>
+                <span className="block text-xs text-text-3">{baseYTarifa(i, currency)}</span>
               </span>
-              {columnasVis.includes("precioConIva") && (
-                <span className="min-w-[72px] text-right text-sm font-bold tabular-nums text-foreground">
-                  <span className="block text-xs font-normal text-text-3">Con IVA</span>
-                  {formatearPrecioArticulo(ivaDe(i), currency)}
-                </span>
-              )}
             </>
           )}
           tarjetas={(i) => (
@@ -781,9 +778,9 @@ export function InventoryClient({ currency, puedeAdministrar, puedeEditar = true
                 {/* `gap-1` + `pt-1`: al menos 8 px entre la última línea (SKU, categoría o reposición) y el separador. */}
                 <span className="mt-auto flex flex-col pt-1">
                   <span className="flex flex-wrap items-end justify-between gap-x-2 border-t pt-2">
-                    <span className="flex flex-col leading-tight">
-                      <span className="text-[11.5px] text-text-3">Sin IVA</span>
-                      <span className="text-base font-bold tabular-nums text-foreground">{formatearPrecioArticulo(BigInt(i.priceMinor), currency)}</span>
+                    <span className="flex min-w-0 flex-col leading-tight">
+                      <span className="text-lg font-bold tabular-nums text-foreground">{formatearPrecioArticulo(ivaDe(i), currency)}</span>
+                      <span className="text-[11.5px] text-text-3">{baseYTarifa(i, currency)}</span>
                     </span>
                     <span className="ml-auto flex flex-col items-end leading-tight">
                       <span className="text-[11.5px] text-text-3">Existencia</span>

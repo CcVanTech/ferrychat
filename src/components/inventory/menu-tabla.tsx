@@ -13,12 +13,11 @@ const ICONO = "h-4 w-4 shrink-0 text-text-3";
 
 /**
  * Engranaje de la tabla de Artículos: recargar, columnas visibles y selección
- * múltiple. En Lista solo es opcional el precio con IVA; en Tabla, todas las columnas.
+ * múltiple. las columnas se eligen solo en Tabla (Lista y Tarjetas destacan el precio final).
  */
 
 export function MenuTabla({
   esTabla,
-  esLista = false,
   permiteSeleccion = esTabla,
   puedeAdministrar,
   columnas,
@@ -28,7 +27,6 @@ export function MenuTabla({
   onRecargar,
 }: {
   esTabla: boolean;
-  esLista?: boolean;
   /** La selección múltiple vale en Tabla y Tarjetas (un solo interruptor); en Lista no hay dónde poner la casilla. */
   permiteSeleccion?: boolean;
   /** La selección múltiple solo trae acciones de administrador: sin serlo, no se ofrece. */
@@ -42,9 +40,6 @@ export function MenuTabla({
   const [abierto, setAbierto] = useState(false);
   const [verColumnas, setVerColumnas] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
-  const admiteColumnas = esTabla || esLista;
-  const opcionesColumnas = esTabla ? COLUMNAS_INVENTARIO
-    : COLUMNAS_INVENTARIO.filter((c) => c.id === "precioConIva");
 
   function cerrar() { setAbierto(false); setVerColumnas(false); }
 
@@ -77,16 +72,16 @@ export function MenuTabla({
             Recargar
           </button>
           <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={verColumnas}
-            aria-disabled={!admiteColumnas} title={admiteColumnas ? undefined : "Solo en Lista y Tabla"}
-            className={cn(ITEM_MENU, "gap-2.5", !admiteColumnas && "opacity-50")}
-            onClick={() => { if (admiteColumnas) setVerColumnas((v) => !v); }}>
+            aria-disabled={!esTabla} title={esTabla ? undefined : "Solo en la vista Tabla"}
+            className={cn(ITEM_MENU, "gap-2.5", !esTabla && "opacity-50")}
+            onClick={() => { if (esTabla) setVerColumnas((v) => !v); }}>
             <Columns3 className={ICONO} strokeWidth={1.8} aria-hidden />
             <span className="flex-1">Columnas</span>
             <ChevronRight className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", verColumnas && "rotate-90")} aria-hidden />
           </button>
-          {admiteColumnas && verColumnas && (
+          {esTabla && verColumnas && (
             <div role="group" aria-label="Columnas visibles" className="mb-1 ml-2 border-l pl-1">
-              {opcionesColumnas.map((c) => {
+              {COLUMNAS_INVENTARIO.map((c) => {
                 const marcada = columnas.includes(c.id);
                 // La última columna visible no se puede quitar.
                 const bloqueada = marcada && columnas.length <= 1;
@@ -116,9 +111,9 @@ export function MenuTabla({
             {seleccionMultiple && <Check className="h-4 w-4 shrink-0 text-brand" aria-hidden />}
           </button>
           {!permiteSeleccion ? (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">En Lista puedes mostrar el precio con IVA. La selección múltiple está en Tabla y Tarjetas.</p>
-          ) : !admiteColumnas ? (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas se pueden elegir en Lista y Tabla.</p>
+            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">La selección múltiple está en Tabla y Tarjetas.</p>
+          ) : !esTabla ? (
+            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas se eligen en la vista Tabla.</p>
           ) : null}
             </>
           )}

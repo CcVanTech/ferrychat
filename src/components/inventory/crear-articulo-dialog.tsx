@@ -15,6 +15,8 @@ import { formatearPrecioArticulo } from "@/lib/inventario-ficha";
 import { SelectorFamilia } from "@/components/inventory/selector-familia";
 import { SIN_FAMILIA, type IndiceFamilias } from "@/lib/familias";
 import { AyudaCampo } from "@/components/inventory/ayuda-campo";
+import { DesgloseIva, InputTarifaPersonalizada, SelectorIva, esPersonalizada } from "@/components/inventory/campo-iva";
+import { MENSAJE_TARIFA_INVALIDA, tarifaDeSeleccion, type OpcionIva } from "@/lib/inventario-iva";
 import { cn } from "@/lib/utils";
 import {
   codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
@@ -27,7 +29,7 @@ import {
  */
 
 const FORM_VACIO = {
-  sku: "", name: "", description: "", unit: "pieza", price: "", cost: "", taxPercent: "", stock: "0", minimumStock: "0",
+  sku: "", name: "", description: "", unit: "pieza", price: "", cost: "", iva: "" as OpcionIva, taxPercent: "", stock: "0", minimumStock: "0",
 };
 
 function TituloSeccion({ titulo, ayuda }: { titulo: string; ayuda?: string }) {
@@ -94,12 +96,15 @@ export function CrearArticuloDialog({
     const priceMinor = parseMoneyToCents(form.price);
     const costCrudo = puedeEditarCosto ? form.cost.trim() : "";
     const costMinor = costCrudo ? parseMoneyToCents(costCrudo) : null;
-    const taxPercent = form.taxPercent.trim() ? Number(form.taxPercent) : null;
+    const tarifa = tarifaDeSeleccion(form);
     const stock = Number(form.stock);
     const minimumStock = Number(form.minimumStock);
-    if (priceMinor === null || (costCrudo && costMinor === null) ||
-      (taxPercent !== null && (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent > 100))) {
-      setError(costCrudo && costMinor === null ? "Revisa el costo de adquisición." : "Revisa el precio y el porcentaje de IVA.");
+    if (priceMinor === null || (costCrudo && costMinor === null)) {
+      setError(priceMinor === null ? "Revisa el precio." : "Revisa el costo de adquisición.");
+      return;
+    }
+    if (!tarifa.ok) {
+      setError(MENSAJE_TARIFA_INVALIDA);
       return;
     }
     setGuardando(true);
@@ -109,7 +114,7 @@ export function CrearArticuloDialog({
       body: JSON.stringify({
         sku: form.sku, name: form.name, description: form.description, unit: form.unit, priceMinor,
         ...(costMinor !== null ? { costMinor } : {}),
-        taxRateBps: taxPercent === null ? null : Math.round(taxPercent * 100),
+        taxRateBps: tarifa.bps,
         stock, minimumStock,
         ...(categorias && categoryId ? { categoryId } : {}),
         ...(familias && familyId ? { familyId } : {}),
@@ -187,7 +192,7 @@ export function CrearArticuloDialog({
           <section aria-labelledby={`${titulo}-precio`} className="space-y-4 border-t border-border pt-6">
             <TituloSeccion titulo="Precio y costo" ayuda="Margen bruto estimado sin impuestos, con el precio y costo actuales. Si el precio queda bajo costo, podrás autorizarlo desde la ficha." />
             <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
-              <Campo id="articulo-precio" etiqueta={`Precio de venta (${currency})`} ayuda="Precio unitario sin impuesto. El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante.">
+              <Campo id="articulo-precio" etiqueta={`Precio base sin IVA (${currency})`} ayuda="Precio unitario sin impuesto. El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante.">
                 <Input id="articulo-precio" required inputMode="decimal" placeholder="0.00" className="h-11 text-sm tabular-nums" value={form.price} disabled={guardando}
                   onChange={(e) => setForm({ ...form, price: e.target.value })} />
               </Campo>
@@ -197,10 +202,17 @@ export function CrearArticuloDialog({
                     onChange={(e) => setForm({ ...form, cost: e.target.value })} />
                 </Campo>
               )}
-              <Campo id="articulo-iva" etiqueta="IVA % (opcional)" ayuda="Escribe el porcentaje que corresponda a este artículo. Vacío significa sin IVA.">
-                <Input id="articulo-iva" inputMode="decimal" min="0" max="100" step="0.01" placeholder="Sin IVA" className="h-11 text-sm tabular-nums" value={form.taxPercent} disabled={guardando}
-                  onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} />
+              <Campo id="articulo-iva" etiqueta="IVA (opcional)" className="sm:col-span-2">
+                <SelectorIva id="articulo-iva" valor={form.iva} disabled={guardando}
+                  onCambio={(iva) => { setForm({ ...form, iva }); setError(null); }} />
               </Campo>
+              {esPersonalizada(form) && (
+                <Campo id="articulo-tarifa" etiqueta="Tarifa personalizada (%)" className="sm:col-span-2">
+                  <InputTarifaPersonalizada id="articulo-tarifa" valor={form.taxPercent} disabled={guardando}
+                    onCambio={(taxPercent) => { setForm({ ...form, taxPercent }); setError(null); }} />
+                </Campo>
+              )}
+              <div className="sm:col-span-2"><DesgloseIva priceMinor={precioVivo} seleccion={form} currency={currency} /></div>
             </div>
             {puedeEditarCosto && (
               <p role="status" className={cn("text-xs leading-relaxed", margenVivo?.perdida ? "font-semibold text-danger-text" : "text-text-2")}>

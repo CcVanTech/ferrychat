@@ -19,12 +19,14 @@ import {
   resumenFiltroFecha,
   type FiltroFecha,
 } from "@/lib/filtro-fechas";
+import { esTarifaFija } from "@/lib/inventario-iva";
 import { parseMoneyToCents } from "@/lib/money";
 import { fechaReposicionCorta } from "@/lib/inventario-reposicion";
 import { SIN_FAMILIA } from "@/lib/familias";
 
 export type EstadoActivo = "activos" | "inactivos" | "todos";
-export type FiltroIva = "con" | "sin";
+/** 128 — una tarifa fija (puntos base), «sin» definir (`null`) u «otro» porcentaje. */
+export type FiltroIva = "1500" | "800" | "500" | "0" | "sin" | "otro";
 export type Faceta = "disponibilidad" | "estado" | "iva" | "precio" | "fecha" | "categoria" | "reposicion" | "familia" | "perdida";
 export const FILTRO_SIN_FAMILIA = "sin";
 
@@ -100,13 +102,20 @@ export const ETIQUETA_ESTADO_ACTIVO: Record<EstadoActivo, string> = {
   todos: "Todos",
 };
 
-export const ETIQUETA_IVA: Record<FiltroIva, string> = { con: "Con IVA", sin: "Sin IVA" };
+/** En el orden en que se ofrecen. */
+export const FILTROS_IVA: readonly FiltroIva[] = ["1500", "800", "500", "0", "sin", "otro"];
+
+export const ETIQUETA_IVA: Record<FiltroIva, string> = {
+  "1500": "IVA 15 %", "800": "IVA 8 %", "500": "IVA 5 %", "0": "IVA 0 % explícito",
+  sin: "IVA sin definir", otro: "Otra tarifa",
+};
 
 const ORDEN_DISPONIBILIDAD: readonly EstadoDeStock[] = ["normal", "bajo", "agotado"];
 
-/** Con IVA = tasa mayor que cero; «0 %» y sin tasa cuentan como sin IVA. */
-export function tieneIva(item: Pick<ArticuloFiltrable, "taxRateBps">): boolean {
-  return item.taxRateBps !== null && item.taxRateBps > 0;
+/** Sin definir (`null`) y 0 % explícito son cosas distintas. */
+export function filtroIvaDe({ taxRateBps }: Pick<ArticuloFiltrable, "taxRateBps">): FiltroIva {
+  if (taxRateBps === null) return "sin";
+  return esTarifaFija(taxRateBps) ? String(taxRateBps) as FiltroIva : "otro";
 }
 
 type Opciones = { ahora: Date; omitir?: Faceta; rama?: ReadonlySet<string> };
@@ -126,7 +135,7 @@ function pasaFaceta(item: ArticuloFiltrable, f: FiltrosInventario, ahora: Date, 
     case "estado":
       return f.estado === "todos" || (f.estado === "activos" ? item.active : !item.active);
     case "iva":
-      return f.iva.length === 0 || f.iva.includes(tieneIva(item) ? "con" : "sin");
+      return f.iva.length === 0 || f.iva.includes(filtroIvaDe(item));
     case "precio":
       return (
         (f.precioMinMinor === null || item.priceMinor >= f.precioMinMinor) &&
@@ -171,6 +180,9 @@ export type ConteosInventario = {
   sinCategoria: number;
 };
 
+export const conteosDeIvaVacios = (): Record<FiltroIva, number> =>
+  ({ "1500": 0, "800": 0, "500": 0, "0": 0, sin: 0, otro: 0 });
+
 export function contarFacetas(
   items: readonly ArticuloFiltrable[],
   f: FiltrosInventario,
@@ -186,9 +198,9 @@ export function contarFacetas(
     estado[i.active ? "activos" : "inactivos"] += 1;
     estado.todos += 1;
   }
-  const iva: Record<FiltroIva, number> = { con: 0, sin: 0 };
+  const iva = conteosDeIvaVacios();
   for (const i of aplicarFiltros(items, f, { ahora, rama, omitir: "iva" })) {
-    iva[tieneIva(i) ? "con" : "sin"] += 1;
+    iva[filtroIvaDe(i)] += 1;
   }
   const categoria: Record<string, number> = {};
   let sinCategoria = 0;
@@ -233,7 +245,7 @@ export function chipsActivos(
   if (f.estado !== FILTROS_INICIALES.estado) {
     chips.push({ id: "estado", etiqueta: `Estado: ${ETIQUETA_ESTADO_ACTIVO[f.estado]}` });
   }
-  for (const v of ["con", "sin"] as const) {
+  for (const v of FILTROS_IVA) {
     if (f.iva.includes(v)) chips.push({ id: `iva:${v}`, etiqueta: ETIQUETA_IVA[v] });
   }
   const { precioMinMinor: min, precioMaxMinor: max } = f;

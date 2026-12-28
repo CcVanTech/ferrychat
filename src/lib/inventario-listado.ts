@@ -7,7 +7,7 @@
  * estable no cambie por el orden en que se marcan las casillas.
  */
 
-import type { EstadoActivo, FiltroIva, FiltrosInventario } from "@/lib/inventario-filtros";
+import { FILTROS_IVA, type EstadoActivo, type FiltroIva, type FiltrosInventario } from "@/lib/inventario-filtros";
 import type { OrdenInventario } from "@/lib/inventario-orden";
 import type { Direccion } from "@/lib/orden-listado";
 import type { RangoDeFechas } from "@/lib/filtro-fechas";
@@ -91,5 +91,5 @@ export type FiltrosInventarioServidor = {
 };
 
 export const DISPONIBILIDADES_VALIDAS = ["normal", "bajo", "agotado"] as const;
-export const IVAS_VALIDOS = ["con", "sin"] as const;
+export const IVAS_VALIDOS = FILTROS_IVA;
 export const ESTADOS_VALIDOS = ["activos", "inactivos", "todos"] as const;

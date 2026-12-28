@@ -56,7 +56,7 @@ export function aparienciaCambiada(a: AparienciaEdicion, b: AparienciaEdicion): 
 }
 
 function datosCambiados(a: FormularioArticulo, b: FormularioArticulo): boolean {
-  return a.price !== b.price || a.taxPercent !== b.taxPercent || a.minimumStock !== b.minimumStock;
+  return a.price !== b.price || a.iva !== b.iva || a.taxPercent !== b.taxPercent || a.minimumStock !== b.minimumStock;
 }
 
 /** Los espacios de los extremos no cuentan: el servidor los recorta igual. */

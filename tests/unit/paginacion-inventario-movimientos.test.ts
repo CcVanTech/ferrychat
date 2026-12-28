@@ -16,7 +16,7 @@ const FILTROS: FiltrosInventario = {
   texto: "  cable  ",
   disponibilidad: ["agotado", "normal"],
   estado: "inactivos",
-  iva: ["sin", "con"],
+  iva: ["sin", "0"],
   precioMinMinor: 100,
   precioMaxMinor: 900,
   fechaReposicion: "2026-12-31",
@@ -36,7 +36,7 @@ describe("108 — consulta de Inventario normalizada", () => {
     const p = new URLSearchParams(consulta);
     expect(p.get("q")).toBe("cable");
     expect(p.get("disponibilidad")).toBe("agotado,normal");
-    expect(p.get("iva")).toBe("con,sin");
+    expect(p.get("iva")).toBe("0,sin");
     expect(p.get("categorias")).toBe("cat_a,cat_b");
     expect(p.get("orden")).toBe("precioConIva");
     expect(p.get("dir")).toBe("desc");
@@ -44,7 +44,7 @@ describe("108 — consulta de Inventario normalizada", () => {
     expect(p.get("hasta")).toBe("2026-12-02T06:00:00.000Z");
     expect(p.get("sinCategoria")).toBe("true");
     const otra = consultaInventario({
-      filtros: { ...FILTROS, disponibilidad: ["normal", "agotado"], iva: ["con", "sin"], categorias: ["cat_a", "cat_b"] },
+      filtros: { ...FILTROS, disponibilidad: ["normal", "agotado"], iva: ["0", "sin"], categorias: ["cat_a", "cat_b"] },
       rangoActualizado: { desde: Date.parse("2026-12-01T06:00:00Z"), hasta: Date.parse("2026-12-02T06:00:00Z") },
       orden: "precioConIva",
       dir: "desc",

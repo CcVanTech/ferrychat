@@ -85,7 +85,7 @@ describe("edición — un solo PATCH", () => {
 
   it("el cuerpo siempre lo acepta el esquema del PATCH", () => {
     const r = cuerpoDeCambios(inicial, con({
-      form: { price: "1.00", taxPercent: "", minimumStock: "0" }, categoryId: "",
+      form: { price: "1.00", iva: "", taxPercent: "", minimumStock: "0" }, categoryId: "",
       apariencia: { icon: "plane", imageFit: "contain", imageBg: "danger" },
     }), true);
     expect(r.ok && r.cuerpo && articuloPatchSchema.safeParse(r.cuerpo).success).toBe(true);

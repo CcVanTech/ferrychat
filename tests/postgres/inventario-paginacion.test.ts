@@ -34,7 +34,7 @@ type Pagina = {
   facetas: {
     disponibilidad: Record<"normal" | "bajo" | "agotado", number>;
     estado: Record<"activos" | "inactivos" | "todos", number>;
-    iva: Record<"con" | "sin", number>;
+    iva: Record<"1500" | "800" | "500" | "0" | "sin" | "otro", number>;
     categoria: Record<string, number>;
     sinCategoria: number;
   };
@@ -148,7 +148,7 @@ describe("108 — Inventario paginado", () => {
     // Filtros combinados en SQL: el total filtrado y las facetas respetan los demás filtros.
     const paramsFiltro = new URLSearchParams({
       pagina: "1", limit: "25", disponibilidad: "agotado,bajo", estado: "activos",
-      iva: "con,sin", precioMin: "2000", precioMax: "5000", categorias: "cat_a", sinCategoria: "true",
+      iva: "sin,0,otro", precioMin: "2000", precioMax: "5000", categorias: "cat_a", sinCategoria: "true",
     });
     const filtrado = await json<Pagina>(await listarInventario(req(`inventory?${paramsFiltro}`)));
     const enMemoria = filas.filter((f) => {
@@ -182,6 +182,12 @@ describe("108 — Inventario paginado", () => {
     expect(filtrado.facetas.iva).toEqual(facetasEsperadas.iva);
     expect(filtrado.facetas.categoria["cat_a"] ?? 0).toBe(facetasEsperadas.categoria["cat_a"] ?? 0);
     expect(filtrado.facetas.sinCategoria).toBe(facetasEsperadas.sinCategoria);
+
+    // 128 — Sin definir, 0 % explícito y otra tarifa son distintos también en SQL.
+    for (const [iva, tarifa] of [["sin", null], ["0", 0], ["otro", 1600], ["1500", -1]] as const) {
+      const soloIva = await json<Pagina>(await listarInventario(req(`inventory?pagina=1&limit=1&iva=${iva}`)));
+      expect(soloIva.total, iva).toBe(filas.filter((f) => f.taxRateBps === tarifa).length);
+    }
 
     // Filtros de fecha (sobre updated_at), reposición y rama de familia.
     const rango = new URLSearchParams({

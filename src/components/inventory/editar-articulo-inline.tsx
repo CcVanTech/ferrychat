@@ -16,7 +16,8 @@ import {
   codigoDeError, mensajeErrorCategoriaArticulo, opcionesCategoriaArticulo, type CategoriaDto,
 } from "@/lib/inventario-categorias-ui";
 import { cn } from "@/lib/utils";
-import { textoIva } from "@/lib/inventario-editar";
+import { textoIva } from "@/lib/inventario-iva";
+import { DesgloseIva, InputTarifaPersonalizada, SelectorIva, esPersonalizada } from "@/components/inventory/campo-iva";
 import { ControlesImagen } from "@/components/inventory/apariencia-articulo";
 import { MiniaturaArticulo } from "@/components/inventory/miniatura-articulo";
 import type { Articulo } from "@/components/inventory/tipos-articulo";
@@ -65,8 +66,9 @@ export function DatosArticulo({ item, currency, autorizacion }: {
   return (
     <div className="space-y-3">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-        <div><dt className="kicker">Precio sin IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{formatearPrecioArticulo(BigInt(item.priceMinor), currency)}</dd></div>
-        <div><dt className="kicker">Precio con IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{formatearPrecioArticulo(precioConIva(item.priceMinor, item.taxRateBps), currency)}</dd></div>
+        <div className="col-span-2"><dt className="kicker">Precio final</dt><dd className="mt-0.5 text-xl font-bold tabular-nums text-foreground">{formatearPrecioArticulo(precioConIva(item.priceMinor, item.taxRateBps), currency)}</dd></div>
+        <div><dt className="kicker">Precio base sin IVA</dt><dd className="mt-0.5 font-semibold text-text-2">{formatearPrecioArticulo(BigInt(item.priceMinor), currency)}</dd></div>
+        <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-text-2">{textoIva(item.taxRateBps)}</dd></div>
         {item.costMinor !== undefined && (
           <div className="col-span-2 space-y-1 rounded-lg border border-border bg-muted/40 p-3">
             <div className="flex items-center gap-0.5">
@@ -91,7 +93,6 @@ export function DatosArticulo({ item, currency, autorizacion }: {
       {autorizacion}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
         <div><dt className="kicker">Existencia</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.stock} {item.unit}</dd></div>
-        <div><dt className="kicker">IVA</dt><dd className="mt-0.5 font-semibold text-foreground">{textoIva(item.taxRateBps)}</dd></div>
         <div><dt className="kicker">Mínimo</dt><dd className="mt-0.5 font-semibold tabular-nums text-foreground">{item.minimumStock}</dd></div>
         {item.restockDate && (
           <div><dt className="kicker">Reposición:</dt><dd className="mt-0.5 text-text-2"><time dateTime={item.restockDate}>{fechaReposicionCorta(item.restockDate, { zona, hoy: ahora })}</time></dd></div>
@@ -323,7 +324,7 @@ export function EditarArticulo({
         <section aria-labelledby="editar-precio-costo" className="space-y-4 border-t border-border pt-6">
           <EncabezadoSeccion id="editar-precio-costo" ayuda="Margen bruto estimado sin impuestos, con el precio y costo actuales. Si el precio queda bajo costo, podrás autorizarlo desde Resumen.">Precio y costo</EncabezadoSeccion>
           <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
-            <Campo id="editar-precio" etiqueta={`Precio de venta (${currency})`} error={errores.price} ayuda="Precio unitario sin impuesto. El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante; los confirmados conservan el suyo.">
+            <Campo id="editar-precio" etiqueta={`Precio base sin IVA (${currency})`} error={errores.price} ayuda="Precio unitario sin impuesto. El precio nuevo aplica a los pedidos que se confirmen de aquí en adelante; los confirmados conservan el suyo.">
               <Input id="editar-precio" name="price" ref={precioRef} inputMode="decimal" className="h-11 text-sm tabular-nums" value={form.price} disabled={ocupado}
                 aria-invalid={errores.price ? true : undefined} aria-describedby={errores.price ? "editar-precio-error" : undefined}
                 onChange={(e) => setForm({ price: e.target.value }, "price")} />
@@ -337,11 +338,18 @@ export function EditarArticulo({
                   onChange={(e) => { setActual((a) => ({ ...a, cost: e.target.value })); limpiar("cost"); }} />
               </Campo>
             )}
-            <Campo id="editar-iva" etiqueta="IVA %" error={errores.taxPercent} ayuda="Porcentaje de IVA del artículo. Vacío significa sin IVA.">
-              <Input id="editar-iva" name="taxPercent" inputMode="decimal" placeholder="Sin IVA" className="h-11 text-sm tabular-nums" value={form.taxPercent} disabled={ocupado}
-                aria-invalid={errores.taxPercent ? true : undefined} aria-describedby={errores.taxPercent ? "editar-iva-error" : undefined}
-                onChange={(e) => setForm({ taxPercent: e.target.value }, "taxPercent")} />
+            <Campo id="editar-iva" etiqueta="IVA (opcional)" className="sm:col-span-2">
+              <SelectorIva id="editar-iva" valor={form.iva} disabled={ocupado}
+                onCambio={(iva) => setForm({ iva }, "taxPercent")} />
             </Campo>
+            {esPersonalizada(form) && (
+              <Campo id="editar-tarifa" etiqueta="Tarifa personalizada (%)" error={errores.taxPercent} className="sm:col-span-2">
+                <InputTarifaPersonalizada id="editar-tarifa" valor={form.taxPercent} disabled={ocupado}
+                  invalido={Boolean(errores.taxPercent)} describe={errores.taxPercent ? "editar-tarifa-error" : undefined}
+                  onCambio={(taxPercent) => setForm({ taxPercent }, "taxPercent")} />
+              </Campo>
+            )}
+            <div className="sm:col-span-2"><DesgloseIva priceMinor={precioVivo} seleccion={form} currency={currency} /></div>
           </div>
           {puedeEditarCosto && (
             <p role="status" className={cn("text-xs leading-relaxed", margenVivo?.perdida ? "font-semibold text-danger-text" : "text-text-2")}>

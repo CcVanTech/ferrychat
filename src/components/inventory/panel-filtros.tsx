@@ -24,7 +24,7 @@ import {
   type ChipFiltro,
   type ConteosInventario,
   type EstadoActivo,
-  type FiltroIva,
+  FILTROS_IVA,
   type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 import type { FiltroFecha } from "@/lib/filtro-fechas";
@@ -204,7 +204,7 @@ export function ContenidoFiltros({
 
       <fieldset className={grupo}>
         <legend className={LEYENDA}>IVA</legend>
-        {(["con", "sin"] as FiltroIva[]).map((v) => (
+        {FILTROS_IVA.map((v) => (
           <label key={v} className={FILA}>
             <input type="checkbox" className={CASILLA}
               checked={filtros.iva.includes(v)}

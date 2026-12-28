@@ -10,11 +10,13 @@ BASE_URL=http://localhost:3104 E2E_EMAIL=... E2E_PASSWORD=... pnpm e2e inventari
 El arnés usa Chromium de Playwright, crea un SKU único y no envía mensajes.
 Recorrido y aceptación:
 
-1. En Artículos → Lista, se crea un artículo agotado con mínimo 2, precio
-   de 10, IVA del 15 % y descripción. «Columnas» permite mostrar 10,00 sin
-   IVA y 11,50 con IVA. Ocultar el precio base en Tabla no lo oculta en
-   Lista; Tarjetas lo etiqueta «Sin IVA». El cajón muestra «Agotado» y
-   permite editar la descripción; el valor actualizado se conserva.
+1. En Artículos → Lista, se crea un artículo agotado con mínimo 2 y precio
+   de 10. El IVA nace «Sin definir»; «Personalizado» muestra su campo, rechaza
+   `100,5` y calcula con `12,5`. Se guarda con 15 %: Lista y Tarjetas destacan
+   USD 11.50 y debajo «Base USD 10.00 · IVA 15 %». El cajón muestra «Agotado» y
+   permite editar la descripción; el valor actualizado se conserva. 12.5 %, 0 %
+   y sin definir se reabren igual y el filtro los separa; a 375 px no hay
+   desplazamiento horizontal (128).
 2. En «Agotados», menú de fila → Reponer. El foco entra en el diálogo;
    Escape lo cierra y devuelve el foco al botón «⋯». Vuelve a abrirlo y
    elige Solo planificar. Guardar sin

@@ -42,7 +42,19 @@ try {
   await alta.getByLabel("Nombre", { exact: true }).fill(nombre);
   await alta.getByLabel("Descripción (opcional)", { exact: true }).fill(descripcion);
   await alta.getByLabel(/^Precio/).fill("10");
-  await alta.getByLabel("IVA % (opcional)", { exact: true }).fill("15");
+  const iva = alta.getByRole("combobox", { name: "IVA (opcional)" });
+  const desglose = alta.getByLabel("Desglose del precio");
+  assert.equal(await iva.inputValue(), "", "IVA sin definir de inicio");
+  await desglose.getByText("Sin definir", { exact: true }).waitFor();
+  assert.equal(await alta.getByLabel("Tarifa personalizada (%)").count(), 0);
+  await iva.selectOption("otro");
+  await alta.getByLabel("Tarifa personalizada (%)").fill("100,5");
+  await alta.getByRole("button", { name: "Guardar artículo" }).click();
+  await alta.getByRole("alert").filter({ hasText: "Escribe una tarifa de 0 a 100" }).waitFor();
+  await alta.getByLabel("Tarifa personalizada (%)").fill("12,5");
+  await desglose.getByText("USD 11.25", { exact: true }).waitFor();
+  await iva.selectOption("1500");
+  await desglose.getByText("USD 11.50", { exact: true }).waitFor();
   await alta.getByLabel("Stock mínimo", { exact: true }).fill("2");
   const creado = page.waitForResponse((r) => r.url().endsWith("/api/inventory") && r.request().method() === "POST");
   await alta.getByRole("button", { name: "Guardar artículo" }).click();
@@ -67,19 +79,13 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("columnheader", { name: "Precio sin IVA", exact: true }).waitFor({ state: "hidden" });
 
-  await page.getByRole("radio", { name: "Tarjetas", exact: true }).click();
-  await fila.getByText("Sin IVA", { exact: true }).waitFor();
-  await fila.getByText(/10\.00/).waitFor();
-  await page.getByRole("radio", { name: "Lista", exact: true }).click();
-  await fila.getByText("Sin IVA", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Opciones de la tabla" }).click();
-  await page.getByRole("menuitem", { name: "Columnas", exact: true }).click();
-  assert.equal(await page.getByRole("menuitemcheckbox", { name: "Precio sin IVA", exact: true }).count(), 0);
-  await page.getByRole("menuitemcheckbox", { name: "Precio con IVA" }).click();
-  await page.keyboard.press("Escape");
-  await fila.getByText(/10\.00/).waitFor();
-  await fila.getByText(/11\.50/).waitFor();
-  console.log("✓ Alta con descripción; Lista conserva el precio base y Tarjetas lo etiqueta");
+  // 128 — Lista y Tarjetas destacan el precio final; base y tarifa van debajo.
+  for (const vista of ["Tarjetas", "Lista"]) {
+    await page.getByRole("radio", { name: vista, exact: true }).click();
+    await fila.getByText("USD 11.50", { exact: true }).waitFor();
+    await fila.getByText("Base USD 10.00 · IVA 15 %", { exact: true }).waitFor();
+  }
+  console.log("✓ Alta con descripción e IVA; Lista y Tarjetas destacan el precio final");
 
   const agotados = page.getByRole("button", { name: /^Agotados · / });
   await agotados.click();
@@ -95,6 +101,37 @@ try {
   await ficha.waitFor({ state: "hidden" });
   assert.equal((await cargar()).description, `${descripcion} Editada.`);
   console.log("✓ La ficha muestra el estado y permite editar la descripción");
+
+  // 128 — Reabrir sin pérdida, 0 % distinto de sin definir, filtro y móvil.
+  const patch = async (taxRateBps) => assert.equal((await ctx.request.patch(`/api/inventory/${item.id}`, { data: { taxRateBps }, headers: { origin: base.origin } })).status(), 200);
+  const filtrados = async (valor) => (await (await ctx.request.get(`/api/inventory?q=${sku}&iva=${valor}`)).json()).items.length;
+  for (const [taxRateBps, opcion, texto, clave] of [[1250, "otro", "12.5", "otro"], [0, "0", null, "0"], [null, "", null, "sin"]]) {
+    await patch(taxRateBps);
+    for (const otra of ["sin", "0", "1500", "otro"]) assert.equal(await filtrados(otra), otra === clave ? 1 : 0, `filtro ${otra} con ${taxRateBps}`);
+    await page.reload();
+    await buscar.fill(sku);
+    await esperarSinCarga(page);
+    await fila.click();
+    await ficha.getByRole("tab", { name: "Editar" }).click();
+    assert.equal(await ficha.getByRole("combobox", { name: "IVA (opcional)" }).inputValue(), opcion);
+    if (texto) assert.equal(await ficha.getByLabel("Tarifa personalizada (%)").inputValue(), texto);
+    else assert.equal(await ficha.getByLabel("Tarifa personalizada (%)").count(), 0);
+    assert.equal(await ficha.getByRole("button", { name: "Guardar", exact: true }).isDisabled(), true, "reabrir no ensucia");
+    await page.keyboard.press("Escape");
+    await ficha.waitFor({ state: "hidden" });
+  }
+  await page.getByLabel("IVA sin definir").first().waitFor();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await fila.click();
+  await ficha.getByRole("tab", { name: "Editar" }).click();
+  await ficha.getByLabel("Desglose del precio").waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "sin desplazamiento horizontal a 375 px");
+  if (process.env.E2E_CAPTURA_IVA) await page.screenshot({ path: process.env.E2E_CAPTURA_IVA });
+  await page.keyboard.press("Escape");
+  await ficha.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await patch(1500);
+  console.log("✓ IVA personalizado, 0 % y sin definir se reabren y filtran por separado; móvil sin desborde");
 
   const opcionesFila = page.getByRole("button", { name: `Opciones de ${nombre}`, exact: true });
   async function reponer() {
