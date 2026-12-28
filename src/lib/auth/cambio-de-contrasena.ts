@@ -1,9 +1,14 @@
 /** 129 — Validación y mensajes del cambio de contraseña. Puro: lo usan la pantalla y las pruebas. */
+/** Better Auth cifra en NFKC: «ａｂｃ» y «abc» son la misma contraseña. */
+export function mismaContrasena(a: unknown, b: unknown): boolean {
+  return typeof a === "string" && typeof b === "string" && a.normalize("NFKC") === b.normalize("NFKC");
+}
+
 export function validarCambio({ actual, nueva, repetida }: { actual: string; nueva: string; repetida: string }): string | null {
   if (!actual) return "Escribe tu contraseña actual";
   if (nueva.length < 8 || nueva.length > 128) return "La contraseña debe tener entre 8 y 128 caracteres";
   if (nueva !== repetida) return "Las contraseñas nuevas no coinciden";
-  if (nueva === actual) return "La contraseña nueva debe ser distinta de la actual";
+  if (mismaContrasena(nueva, actual)) return "La contraseña nueva debe ser distinta de la actual";
   return null;
 }
 

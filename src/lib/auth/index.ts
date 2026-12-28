@@ -11,6 +11,7 @@ import { AUTH_RATE_LIMIT, checkRateLimit, clientIp } from "@/lib/rate-limit";
 import {
   onUserCreated,
   resolveActiveOrganizationId,
+  resolveMembership,
 } from "@/server/auth/on-signup";
 import {
   CABECERA_CODIGO,
@@ -18,6 +19,7 @@ import {
   codigoDeInstalacionExigido,
   isPublicSignupAllowed,
 } from "@/server/auth/registration";
+import { mismaContrasena } from "@/lib/auth/cambio-de-contrasena";
 import { anotarCambioDeContrasena } from "@/server/auth/cambio-de-contrasena";
 
 /**
@@ -59,9 +61,13 @@ const REGISTRO_CERRADO = "El registro está cerrado: esta instancia ya tiene su 
 
 const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email", "/change-password"]);
 
-/** 129 — Lo único que puede hacer una cuenta con contraseña temporal. */
-const RUTAS_CON_CAMBIO_PENDIENTE = new Set([
-  "/get-session", "/change-password", "/sign-out", "/sign-in/email",
+/**
+ * 129 — Lo único que la app usa de Better Auth. El resto (`/update-user`,
+ * `/list-sessions`, `/change-email`…) no existe: cambiaría cuentas sin pasar
+ * por las reglas de FerryChat ni dejar constancia.
+ */
+const RUTAS_EXPUESTAS = new Set([
+  "/sign-in/email", "/sign-up/email", "/sign-out", "/get-session", "/change-password",
 ]);
 
 function createAuth() {
@@ -102,7 +108,7 @@ function createAuth() {
     plugins: [organization({ creatorRole: "owner", allowUserToCreateOrganization: false })],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        if (/^\/organization(?:\/|$)/i.test(ctx.path)) {
+        if (!RUTAS_EXPUESTAS.has(ctx.path)) {
           throw new APIError("NOT_FOUND");
         }
         // Rate limit por IP en login/registro (FR-062): 10 / 10 min → 429.
@@ -112,16 +118,6 @@ function createAuth() {
           if (!result.allowed) {
             throw new APIError("TOO_MANY_REQUESTS", {
               message: "Demasiados intentos; espera unos minutos",
-            });
-          }
-        }
-        // 129 — Con contraseña temporal solo se puede cambiarla o salir.
-        if (!RUTAS_CON_CAMBIO_PENDIENTE.has(ctx.path)) {
-          const sesion = ctx.headers ? await getSessionFromCtx(ctx, { disableRefresh: true }) : null;
-          if ((sesion?.user as { mustChangePassword?: boolean } | undefined)?.mustChangePassword) {
-            throw new APIError("FORBIDDEN", {
-              code: "PASSWORD_CHANGE_REQUIRED",
-              message: "Cambia tu contraseña temporal para continuar",
             });
           }
         }
@@ -140,8 +136,11 @@ function createAuth() {
         }
         // 129 — La nueva no puede ser la actual, y las otras sesiones se cierran siempre.
         if (ctx.path === "/change-password") {
+          // Una sesión sin membresía (un inicio en vuelo al quitar a alguien) solo mira y sale.
+          const sesion = ctx.headers ? await getSessionFromCtx(ctx, { disableRefresh: true }) : null;
+          if (sesion && !(await resolveMembership(sesion.user.id))) throw new APIError("FORBIDDEN");
           const cuerpo = ctx.body as { currentPassword?: unknown; newPassword?: unknown };
-          if (cuerpo.newPassword === cuerpo.currentPassword) {
+          if (mismaContrasena(cuerpo.newPassword, cuerpo.currentPassword)) {
             throw new APIError("BAD_REQUEST", {
               code: "PASSWORD_UNCHANGED",
               message: "La contraseña nueva debe ser distinta de la actual",
