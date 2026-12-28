@@ -10,19 +10,56 @@ primera con `linux/arm64`). Los pasos generales están en
 
 - [ ] El dominio apunta (registro A) a la IP del servidor.
 - [ ] La etiqueta que vas a instalar ya está publicada, trae `linux/arm64` y se
-      puede descargar **desde el servidor**. Compruébalo sin sesión iniciada:
-      `docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`. Si responde
-      `unauthorized`, el paquete es privado o la etiqueta no existe: publícalo
-      o configura en Coolify el acceso al registro antes de seguir.
+      puede descargar **desde el servidor, con acceso** (la imagen es privada; ver
+      [Acceso a la imagen privada](#acceso-a-la-imagen-privada)). Compruébalo
+      desde el servidor con esa sesión: `docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`.
+      Si responde `unauthorized`, falta el acceso o el login. Si dice que la
+      etiqueta no existe, aún no está publicada. Sin acceso, construye desde el
+      código (misma sección).
 - [ ] Sabes dónde vas a guardar las copias, **fuera de este servidor**.
+
+## Acceso a la imagen privada
+
+El código de FerryChat es público; la imagen `ghcr.io/ccvantech/ferrychat` **no**.
+Para descargarla hace falta una cuenta de GitHub con acceso al paquete, que
+concede quien lo administra. Sin acceso, el registro responde `unauthorized` y
+ni Docker ni Coolify pueden descargarla.
+
+- **Token:** un token de GitHub **clásico** con solo el permiso `read:packages`.
+  GitHub Packages no admite tokens de grano fino para el registro de contenedores.
+- **Servidor con Docker o docker compose:** guarda el token en una variable y
+  pásalo por la entrada estándar, no en la línea de comandos:
+
+  ```sh
+  echo "$GHCR_TOKEN" | docker login ghcr.io -u <usuario-de-github> --password-stdin
+  ```
+
+  Docker guarda el acceso en `~/.docker/config.json` del usuario que ejecuta el
+  comando.
+- **Coolify:** en **Registries** (barra lateral) o en **Servers → [servidor] →
+  Registries**, elige **Log in**, selecciona el servidor y usa el mismo usuario
+  y token. Comprueba que el login aparece antes de desplegar. Con varios
+  servidores, repítelo en cada uno. Coolify no guarda el token en su base de datos.
+- **Sin acceso:** construye la imagen desde el código, sin descargarla. Antes
+  prepara el `.env` como en [despliegue con compose](despliegue-compose.md):
+
+  ```sh
+  git clone https://github.com/CcVanTech/ferrychat.git ferrychat && cd ferrychat
+  docker compose up -d --build
+  ```
+
+  En Coolify, la variante «construir desde el repositorio» está en
+  [`INSTALL-IA.md`](../INSTALL-IA.md#ruta-a--coolify-con-el-mcp-de-coolify). Si
+  `docker compose up -d` falla al descargar, usa `--build` o revisa el login: esta
+  guía no comprueba si Compose cae a construir en ese caso.
 
 ## Base de datos y aplicación
 
 - [ ] PostgreSQL 16 **propio** de FerryChat, sin compartirlo con otra app y sin
       puerto público.
 - [ ] Aplicación de tipo imagen Docker:
-      `ghcr.io/ccvantech/ferrychat`, etiqueta fija (`3.0.0`, no `latest`),
-      puerto `3000`.
+      `ghcr.io/ccvantech/ferrychat` (privada: login en Registries, ver arriba),
+      etiqueta fija (`3.0.0`, no `latest`), puerto `3000`.
 - [ ] Almacenamiento persistente montado en **`/data`** (adjuntos, logo e
       icono). No definas `MEDIA_DIR`.
 - [ ] Sin comando previo al despliegue: las migraciones corren al arrancar.

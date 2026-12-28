@@ -37,7 +37,8 @@
 # MEDIA_STORE=bucket y las MEDIA_BUCKET_* (ver README, «Adjuntos en un bucket»).
 #
 # - Sin build: `railway add --image ghcr.io/ccvantech/ferrychat:3.0.0` crea
-#   el servicio desde la imagen publicada. Entonces este archivo NO se lee: el
+#   el servicio desde la imagen privada (credenciales de registro en Settings →
+#   Source; requiere plan Pro). Entonces este archivo NO se lee: el
 #   healthcheck (/api/health) y el reinicio se fijan en el panel del servicio.
 # - El volumen se monta como root; el entrypoint de la imagen se lo da al
 #   usuario de la app en cada arranque. Un servicio con volumen no admite

@@ -9,7 +9,7 @@ Qué hace cada variable: [`.env.example`](../.env.example).
 ```bash
 pnpm init-env --domain tu.dominio   # o: cp .env.example .env y rellenar a mano
 pnpm run doctor
-docker compose up -d                # imagen publicada
+docker compose up -d                # imagen privada: requiere login (ver abajo)
 docker compose up -d --build        # construida desde el código
 git pull && docker compose up -d    # actualizar
 ```
@@ -25,6 +25,9 @@ la máquina ([especificación](https://docs.docker.com/reference/compose-file/bu
   puede correr la imagen oficial en vez de tus cambios.
 - Otra versión publicada: `FERRYCHAT_VERSION=X.Y.Z` en `.env`.
 - La imagen de FerryChat trae `linux/amd64` y `linux/arm64` desde 3.0.0.
+- La imagen es **privada**: descargarla requiere acceso al paquete y un
+  `docker login ghcr.io` previo ([acceso a la imagen](instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+  Sin acceso, usa `docker compose up -d --build`.
 
 > **Seguridad (oct-2026):** las imágenes publicadas hasta la 2.5.2 traen next
 > 15.5.27, sharp 0.34.5 y Node 22.23.3, vulnerables a ejecución remota sin

@@ -8,7 +8,7 @@
 # su LLM_API_KEY. Aquí, BRAIN_DISPATCH_URL=http://<nea>.internal:8000/vocero/dispatch.
 # Guía: docs/migrar-a-2.0.md.
 #
-# Una Machine desde la imagen publicada (sin build en Fly), un volumen en
+# Una Machine desde la imagen privada (sin build en Fly), un volumen en
 # /data y el healthcheck de la app. Este archivo declara la imagen, el
 # puerto, el volumen, el healthcheck, el tamaño de la máquina y las variables
 # que no son secretas. Fly no deja poner en él ni secretos ni la base: eso
@@ -56,7 +56,9 @@ app = "ferrychat"
 primary_region = "qro"
 
 [build]
-  image = "ghcr.io/ccvantech/ferrychat:3.0.0"
+  # Imagen privada: Fly necesita acceso a ghcr.io; la guía no documenta cómo
+# (ver README, «Render, Fly y Railway»). Confírmalo antes de desplegar.
+image = "ghcr.io/ccvantech/ferrychat:3.0.0"
 
 [env]
   # No es secreta y depende del nombre de la app: cámbiala junto con `app`, o

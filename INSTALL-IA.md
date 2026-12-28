@@ -7,11 +7,14 @@
 > **Para el humano**: abre tu asistente de IA (p. ej. Claude Code con el MCP de
 > Coolify configurado) en una carpeta vacía, pégale este archivo (o su URL) y
 > responde las 3 preguntas que te hará. **No necesitas clonar el repo ni crear
-> ningún otro archivo**: Coolify descarga la imagen publicada y los secretos
-> viven como variables de la plataforma.
+> ningún otro archivo**: Coolify descarga la imagen y los secretos viven como
+> variables de la plataforma.
 
 **Imagen**: `ghcr.io/ccvantech/ferrychat:3.0.0` (GitHub Container Registry,
 una etiqueta por versión, `linux/amd64` y `linux/arm64`, escucha en el puerto `3000`).
+Es **privada**: hace falta acceso al paquete y el login en Coolify
+([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+Sin acceso, construye desde el código (ver la variante más abajo).
 
 **Repositorio**: `https://github.com/CcVanTech/ferrychat` (público, rama `main`,
 `Dockerfile` en la raíz). Hace falta para la Ruta B y para construir desde el
@@ -102,7 +105,9 @@ enciende el agente en la pantalla Agente (solo se deja con Nea en línea).
    `docker_registry_image_tag: 3.0.0`, `ports_exposes: "3000"`,
    `domains: https://<dominio>` e `instant_deploy: false`). Coolify descarga
    la imagen: no hay repositorio, GitHub App ni deploy keys que configurar, ni
-   build en el VPS. No la despliegues todavía: primero el volumen y las
+   build en el VPS. Como la imagen es privada, antes registra el login en
+    Registries ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+    No la despliegues todavía: primero el volumen y las
    variables.
 3. **Almacenamiento persistente**: agrega a la app un volumen montado en
    **`/data`** (MCP: `storages` con `resource: application`, el `uuid` de la
@@ -128,8 +133,8 @@ enciende el agente en la pantalla Agente (solo se deja con Nea en línea).
 
 ### Variante: construir desde el código
 
-Para un fork con cambios propios (la imagen publicada ya corre en `linux/amd64`
-y `linux/arm64`, p. ej. Ampere o Graviton). En el paso 2, en vez de la imagen,
+Para un fork con cambios propios, o si no tienes acceso a la imagen privada (la
+imagen trae `linux/amd64` y `linux/arm64`, p. ej. Ampere o Graviton). En el paso 2, en vez de la imagen,
 crea una app tipo **repositorio público** apuntando a
 `https://github.com/CcVanTech/ferrychat` o al fork (rama `main`, build pack
 `dockerfile`, puerto expuesto `3000`, el dominio del usuario con HTTPS; MCP:
@@ -164,8 +169,10 @@ docker compose up -d
 
 - Sin Node en el VPS: `cp .env.example .env` y rellena el dominio
   (`DOMAIN` y `APP_BASE_URL`), los secretos del paso 2 y `CODIGO_INSTALACION`.
-- `docker compose up -d` descarga la imagen publicada de la versión que fija
-  `docker-compose.yml`. En un fork con cambios propios, usa
+- `docker compose up -d` descarga la imagen de la versión que fija
+  `docker-compose.yml`; es privada, así que necesita acceso y login
+  ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+  Sin acceso, o en un fork con cambios propios, usa
   `docker compose up -d --build`: la construye desde el código.
 - Caddy emite el certificado HTTPS automáticamente con `DOMAIN`.
 - El compose ya monta el volumen `ferrychat_data` en `/data` (adjuntos, logo
@@ -181,7 +188,7 @@ docker compose up -d
 y los comandos de copia y restauración: ver
 [`docs/instalacion-produccion-arm.md`](docs/instalacion-produccion-arm.md).
 La etiqueta de la imagen debe estar publicada y ser descargable desde el
-servidor (`docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`).
+servidor, con el login del registro hecho (`docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`).
 
 ## Cierre (obligatorio decirlo al usuario)
 
@@ -205,7 +212,9 @@ servidor (`docker manifest inspect ghcr.io/ccvantech/ferrychat:3.0.0`).
 
 - App unhealthy al arrancar → revisa logs del contenedor: casi siempre es una
   variable faltante (la validación de entorno lista cuál) o la BD inaccesible.
-- Coolify no puede descargar la imagen → revisa la etiqueta: va sin `v`
+- Coolify no puede descargar la imagen → revisa el login en Registries (la imagen
+  es privada: [acceso](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)) y
+  la etiqueta: va sin `v`
   (`3.0.0`, no `v3.0.0`). En ARM, las etiquetas anteriores a 3.0.0 no
   arrancan: usa 3.0.0 o posterior.
 - `ENCRYPTION_KEY` inválida → debe ser EXACTAMENTE 32 bytes en base64

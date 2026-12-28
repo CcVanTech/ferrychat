@@ -1,7 +1,7 @@
 # ============================================================
 # FerryChat — Blueprint de Render (render.com/docs/blueprint-spec)
 #
-# Un servicio web desde la imagen publicada (sin build en Render), una base
+# Un servicio web desde la imagen privada (sin build en Render), una base
 # Postgres gestionada y un disco persistente en /data. Se aplica desde el
 # panel (New → Blueprint sobre tu fork) o con el botón del README sobre este
 # repo. Es el manifest más completo de los tres: declara puerto, healthcheck,
@@ -36,8 +36,14 @@ services:
     name: ferrychat
     runtime: image
     image:
-      # Pública: sin `creds`. Trae linux/amd64 y linux/arm64; Render corre amd64.
+      # Privada: antes crea la credencial de registro en Render (Workspace
+      # Settings → Container Registry Credentials, con un token clásico
+      # read:packages) y descomenta `creds`. Trae linux/amd64 y linux/arm64;
+      # Render corre amd64.
       url: ghcr.io/ccvantech/ferrychat:3.0.0
+      # creds:
+      #   fromRegistryCreds:
+      #     name: <nombre-de-la-credencial>   # la que creaste en el workspace
     plan: starter
     # Misma región para el servicio y la base; no se cambia después.
     # region: oregon   # ohio · virginia · frankfurt · singapore

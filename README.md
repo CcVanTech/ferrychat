@@ -301,7 +301,7 @@ Meta y tu proveedor LLM opcional.
 
 ## Requisitos
 
-- Un VPS con Docker (2 GB de RAM bastan para correr la imagen publicada) — con
+- Un VPS con Docker (2 GB de RAM bastan para correr la imagen de FerryChat) — con
   o sin [Coolify](https://coolify.io). La imagen trae `linux/amd64` y
   `linux/arm64`.
 - Un dominio apuntando al VPS (Meta exige **https** para webhooks).
@@ -314,11 +314,13 @@ Meta y tu proveedor LLM opcional.
 ## Instalación (~15 minutos)
 
 Cada versión se publica como imagen de Docker:
-`ghcr.io/ccvantech/ferrychat:<versión>` (p. ej. `3.0.0`). Instalar desde
-la imagen es el camino recomendado: tu servidor la descarga en vez de
-construirla. La imagen trae `linux/amd64` y `linux/arm64` (desde 3.0.0).
-Construir desde el código sigue funcionando, y es lo que necesitas si tu fork
-cambia el código. Para instalar de cero en un servidor ARM con Coolify, sigue
+`ghcr.io/ccvantech/ferrychat:<versión>` (p. ej. `3.0.0`). La imagen es
+**privada**: descargarla exige acceso al paquete y un login en el servidor
+([acceso a la imagen privada](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+Con ese acceso, instalar desde la imagen es el camino recomendado: tu servidor
+la descarga en vez de construirla. La imagen trae `linux/amd64` y `linux/arm64`
+(desde 3.0.0). Sin acceso, construye desde el código: sigue funcionando, y es lo
+que necesitas si tu fork cambia el código. Para instalar de cero en un servidor ARM con Coolify, sigue
 [la lista de comprobación](docs/instalacion-produccion-arm.md).
 
 ### 0. Apunta tu dominio
@@ -331,8 +333,9 @@ que resuelva.
 Abre tu asistente de IA (p. ej. Claude Code con el MCP de Coolify), pásale el
 archivo [`INSTALL-IA.md`](INSTALL-IA.md) y responde 3 preguntas (dominio, token
 de OpenRouter opcional, ruta). El asistente crea la base de datos y una app de
-tipo «Docker Image» con la imagen de la versión, le monta el volumen de
-`/data`, genera los secretos y verifica el healthcheck. La misma guía trae la
+tipo «Docker Image» con la imagen de la versión (privada: antes, el login en
+Registries; ver [acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)),
+le monta el volumen de `/data`, genera los secretos y verifica el healthcheck. La misma guía trae la
 variante que construye desde el repositorio.
 
 ### Ruta B — docker compose
@@ -361,15 +364,17 @@ variables con el mismo esquema que el arranque, prueba la base de datos, el
 directorio de adjuntos y, si ya hay un número conectado, el token de WhatsApp:
 cada ✗ sale con el comando que la arregla, y nunca imprime un secreto.
 
-`docker-compose.yml` declara las dos cosas: la imagen publicada (`image`) y el
+`docker-compose.yml` declara las dos cosas: la imagen oficial, privada (`image`), y el
 código (`build: .`). Sin `pull_policy`, la
 [especificación de Compose](https://docs.docker.com/reference/compose-file/build/#using-build-and-image)
 dice qué pasa: intenta primero descargar la imagen y solo la construye desde el
 código si no la encuentra ni en el registro ni en tu máquina. Así que:
 
-- `docker compose up -d` corre la imagen publicada de la versión que fija el
-  compose. Para otra versión publicada, `FERRYCHAT_VERSION=X.Y.Z` en tu
-  `.env`.
+- `docker compose up -d` descarga la imagen de la versión que fija el compose;
+  es privada, así que necesita acceso y login
+  ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+  Para otra versión publicada, `FERRYCHAT_VERSION=X.Y.Z` en tu `.env`. Sin
+  acceso, usa `--build` (abajo).
 - `docker compose up -d --build` la construye desde tu copia del código. Es lo
   que necesitas en un fork con cambios propios; ahí úsalo siempre: lo que construyes queda con el mismo nombre de imagen, y sin
   `--build` Compose puede correr la oficial en vez de tus cambios.
@@ -407,9 +412,10 @@ contactos). El flujo completo está en
 ### Otras plataformas: Render, Fly y Railway
 
 Hay un manifest por plataforma en la raíz del repo. Los tres corren la misma
-imagen publicada, montan `/data` y vigilan `/api/health`; cada uno declara lo
-que su plataforma le deja declarar y documenta, en comentarios, lo que queda a
-mano. La imagen va fijada a la versión (una prueba lo exige). Verifica igual
+imagen de FerryChat, que es privada: cada plataforma necesita una credencial de
+registro para descargarla ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+Montan `/data` y vigilan `/api/health`; cada uno declara lo que su plataforma le
+deja declarar y documenta, en comentarios, lo que queda a mano. La imagen va fijada a la versión (una prueba lo exige). Verifica igual
 que arriba: `curl -s https://<tu-url>/api/health` →
 `{"ok":true,"version":"3.0.0",…,"mediaWritable":true}`.
 
@@ -418,7 +424,10 @@ web desde la imagen, base Postgres gestionada, disco de 1 GB en `/data`,
 healthcheck y variables obligatorias; `BETTER_AUTH_SECRET` y `ENCRYPTION_KEY`
 las genera Render (256 bits en base64: justo los 32 bytes que pide la clave)
 y `APP_BASE_URL` sale de la URL `.onrender.com` del servicio. Se aplica con
-**New → Blueprint** sobre tu fork o con el botón de abajo. Queda a mano:
+**New → Blueprint** sobre tu fork o con el botón de abajo. La imagen es privada:
+crea antes una credencial de registro en Render (Workspace Settings → Container
+Registry Credentials, con un token clásico `read:packages`) y descomenta `creds`
+en `render.yaml`. Queda a mano:
 `META_WEBHOOK_VERIFY_TOKEN` cuando Render lo pida (`openssl rand -hex 32`:
 Render genera base64, con `/`, y el token es un segmento de la URL del
 webhook), el token de OpenRouter y, con dominio propio, `APP_BASE_URL`. El
@@ -433,7 +442,8 @@ poner en el archivo ni secretos ni la base. Queda a mano, una vez, con los
 comandos exactos escritos en el propio `fly.toml`: `fly apps create`,
 `fly volumes create`, `fly postgres create` + `fly postgres attach` (deja
 `DATABASE_URL`), `fly secrets set` con los tres secretos y
-`fly deploy --ha=false`. Ese Postgres es el no gestionado (barato; Fly ya no
+`fly deploy --ha=false`. La imagen es privada y esta guía no documenta cómo
+autenticar Fly en `ghcr.io`: confírmalo antes de desplegar. Ese Postgres es el no gestionado (barato; Fly ya no
 lo mantiene): el gestionado es `fly mpg create` + `fly mpg attach`. La máquina
 no se apaga sola a propósito: el despacho a tu agente y el Laboratorio corren
 dentro del proceso.
@@ -443,7 +453,8 @@ dentro del proceso.
 el dominio y las variables se crean con la CLI, con los comandos exactos
 escritos en el propio archivo (`railway add --database postgres`,
 `railway volume add --mount-path /data`, `railway domain --port 3000`,
-`railway variable set …`, `railway up`). Para la imagen publicada sin build:
+`railway variable set …`, `railway up`). Para la imagen sin build (privada: las credenciales de
+registro van en Settings → Source → Registry Credentials, que requiere el plan Pro):
 `railway add --image ghcr.io/ccvantech/ferrychat:3.0.0`, y entonces el
 healthcheck se fija en el panel. Railway declaró obsoleto este formato a
 favor de su Infrastructure as Code (`.railway/railway.ts`); lo sigue leyendo
@@ -949,13 +960,13 @@ a guardar: revisa el volumen. Ese sondeo escribe de verdad y se recuerda un
 minuto, así que el healthcheck no toca el disco en cada llamada.
 
 La versión sale de `package.json` y se congela al **construir**. El commit,
-solo si llega **al build**. La imagen publicada ya lo trae (se construye con
+solo si llega **al build**. La imagen de FerryChat ya lo trae (se construye con
 el commit del tag), así que con ella `/api/health` responde
 `"commitVerified":true` sin hacer nada. Si construyes desde el código, pásalo
 como build arg `SOURCE_COMMIT` en cada despliegue. Con docker compose,
 `docker compose build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD)` y
 luego `docker compose up -d --pull never` (sin `--build`, que reconstruiría
-sin él, y sin descargar la imagen publicada en lugar de la tuya); en Coolify o
+sin él, y sin descargar la imagen oficial en lugar de la tuya); en Coolify o
 en cualquier otra plataforma, que el valor llegue como build arg
 `SOURCE_COMMIT`, no solo como variable de entorno. Así queda dentro del
 binario y sale con `"commitVerified":true`.
