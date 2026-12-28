@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { textoIva } from "@/lib/inventario-iva";
 import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
@@ -34,6 +35,7 @@ export function textoResumen(r: ResumenPlan): string {
 }
 
 function valor(campo: string, v: Cambio["actual"], moneda: string): string {
+  if (campo === "iva") return textoIva(v as number | null);
   if (v === null) return "—";
   if (campo === "precio" && typeof v === "number") return formatMoneyCents(v, moneda) ?? String(v);
   if (typeof v === "boolean") return v ? "sí" : "no";
@@ -119,6 +121,7 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
         <p className="mb-4 text-xs text-text-3">
           Un CSV con las columnas <strong>sku</strong>, <strong>nombre</strong> y <strong>precio</strong>; opcionales:
           unidad, iva_puntos_base, existencia, minimo y activo (el mismo formato de «Exportar»).
+          El IVA puede ir en porcentaje en una columna iva o impuesto (15 = 15 %), o en puntos base en iva_puntos_base (1500 = 15 %); no en ambas.
           La existencia solo se toma como inicial en los SKU nuevos y no crea movimientos; en los que ya existen se ignora.
         </p>
 
@@ -165,7 +168,7 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
                               ? <ul>{f.cambios.map((c) => (
                                 <li key={c.campo}>{c.campo}: <span className="text-text-3">{valor(c.campo, c.actual, currency)}</span> → <strong>{valor(c.campo, c.nuevo, currency)}</strong></li>
                               ))}</ul>
-                              : f.accion === "crear" ? <span>{f.datos?.name} · {formatMoneyCents(f.datos?.priceMinor ?? 0, currency)} · existencia inicial {f.datos?.stock}</span>
+                              : f.accion === "crear" ? <span>{f.datos?.name} · {formatMoneyCents(f.datos?.priceMinor ?? 0, currency)} · IVA {textoIva(f.datos?.taxRateBps ?? null).toLowerCase()} · existencia inicial {f.datos?.stock}</span>
                               : null}
                             {f.aviso && <p className="text-text-3">{f.aviso}</p>}
                           </td>

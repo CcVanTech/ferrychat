@@ -21,9 +21,12 @@ tenía en la etiqueta qué cobrar.
 - Filtro: 15, 8, 5, 0 % explícito, sin definir y otra tarifa. La API acepta
   `iva=1500,800,500,0,sin,otro` (sustituye a `con`/`sin`).
 - Visibilidad: sin permiso de precios, todo sigue oculto como antes.
-- CSV (sin cambios): la columna `iva_puntos_base` (alias `iva`, `impuesto`) va en
-  **puntos base** (15 % = 1500). `0` se conserva. Celda vacía: sin definir al
-  crear; al actualizar no toca el valor, así que no puede volver a «sin definir».
+- CSV: la cabecera dice la unidad. `iva_puntos_base` / `iva_bps` van en **puntos
+  base** (15 % = 1500; es lo que se exporta). `iva` / `impuesto` van en
+  **porcentaje** (`15`, `15 %`, `12,5`; 0 a 100, hasta 2 decimales); fuera de eso
+  la fila se rechaza. Un archivo con las dos unidades se rechaza entero. `0` se
+  conserva. Celda vacía: sin definir al crear; al actualizar no toca el valor, así
+  que no puede volver a «sin definir». La vista previa muestra la tarifa en %.
 
 ## Cobro en la etiqueta (cierra PROV-03)
 

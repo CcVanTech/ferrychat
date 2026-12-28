@@ -1,6 +1,7 @@
 import { fechaCivilEnZona } from "@/lib/fechas";
 import { z } from "zod";
 import { parseCsv } from "@/lib/contact-import";
+import { leerTarifa } from "@/lib/inventario-iva";
 import { parseMoneyToCents } from "@/lib/money";
 
 /**
@@ -96,14 +97,20 @@ const ALIAS = {
   name: ["nombre", "name", "producto", "articulo", "descripcion"],
   unit: ["unidad", "unit"],
   price: ["precio", "price"],
-  tax: ["iva_puntos_base", "iva_bps", "iva", "impuesto"],
+  // 128 — La unidad la dice la cabecera: nunca se adivina por el valor.
+  tax: ["iva_puntos_base", "iva_bps"],
+  taxPercent: ["iva", "impuesto"],
   stock: ["existencia", "stock", "cantidad"],
   minimum: ["minimo", "stock_minimo", "min"],
   active: ["activo", "active", "estado"],
 } as const;
 type Campo = keyof typeof ALIAS;
 
-export type FilaCruda = { linea: number; valores: Partial<Record<Campo, string>> };
+export type FilaCruda = {
+  linea: number; valores: Partial<Record<Campo, string>>;
+  /** Nombre de la columna de IVA en porcentaje, para nombrarla en el error. */
+  columnaPorcentaje?: string;
+};
 
 export type LecturaCsv =
   | { ok: true; filas: FilaCruda[]; columnas: Campo[] }
@@ -124,6 +131,10 @@ export function leerCsvInventario(texto: string): LecturaCsv {
     const nombres = { sku: "sku", name: "nombre", price: "precio" } as const;
     return { ok: false, error: `Faltan columnas obligatorias en la primera fila: ${faltan.map((c) => nombres[c]).join(", ")}.` };
   }
+  if (indice.tax !== undefined && indice.taxPercent !== undefined) {
+    return { ok: false, error: `El archivo trae el IVA en porcentaje («${cabecera[indice.taxPercent]}») y en puntos base («${cabecera[indice.tax]}»). Deja solo una de las dos columnas.` };
+  }
+  const columnaPorcentaje = indice.taxPercent === undefined ? undefined : cabecera[indice.taxPercent];
   const cuerpo = tabla.slice(1);
   if (cuerpo.length === 0) return { ok: false, error: "El archivo solo trae la cabecera, sin artículos." };
   if (cuerpo.length > IMPORT_INVENTARIO_MAX_FILAS) {
@@ -132,7 +143,7 @@ export function leerCsvInventario(texto: string): LecturaCsv {
   const filas = cuerpo.map((r, n): FilaCruda => {
     const valores: FilaCruda["valores"] = {};
     for (const [campo, i] of Object.entries(indice) as [Campo, number][]) valores[campo] = (r[i] ?? "").trim();
-    return { linea: n + 2, valores };
+    return { linea: n + 2, valores, ...(columnaPorcentaje && { columnaPorcentaje }) };
   });
   return { ok: true, filas, columnas: Object.keys(indice) as Campo[] };
 }
@@ -186,6 +197,13 @@ export function interpretarFila(fila: FilaCruda): { ok: true; campos: CamposFila
     if (typeof n === "object") return { ok: false, error: n.error };
     if (n !== undefined) crudo[destino] = n;
   }
+  if (v.taxPercent) {
+    const bps = leerTarifa(v.taxPercent.replace(/\s*%$/, ""));
+    if (bps === null) {
+      return { ok: false, error: `«${fila.columnaPorcentaje}» va en porcentaje (0 a 100, hasta 2 decimales): «${v.taxPercent}». Para puntos base usa la columna «iva_puntos_base».` };
+    }
+    crudo.taxRateBps = bps;
+  }
   if (v.active) {
     const t = v.active.toLowerCase();
     if (SI.has(t)) crudo.active = true;
@@ -216,7 +234,7 @@ export type ResumenPlan = { nuevas: number; actualizan: number; omitidas: number
 export type ArticuloActual = DatosArticulo & { id: string };
 
 const ETIQUETA: Record<string, string> = {
-  name: "nombre", unit: "unidad", priceMinor: "precio", taxRateBps: "iva_puntos_base",
+  name: "nombre", unit: "unidad", priceMinor: "precio", taxRateBps: "iva",
   minimumStock: "mínimo", active: "activo",
 };
 const CAMPOS_ACTUALIZABLES = ["name", "unit", "priceMinor", "taxRateBps", "minimumStock", "active"] as const;

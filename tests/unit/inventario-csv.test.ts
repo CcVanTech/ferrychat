@@ -126,3 +126,63 @@ describe("exportar", () => {
     expect(nombreArchivoConFecha("inventario", new Date("2026-12-05T02:00:00Z"), "America/Guayaquil")).toBe("inventario-2026-12-04.csv");
   });
 });
+
+describe("128 · unidad de la columna de IVA al importar", () => {
+  const importar = (cabecera: string, valor: string) => {
+    const lectura = leerCsvInventario(`sku,nombre,precio,${cabecera}\nA-1,Uno,10,"${valor}"\n`);
+    if (!lectura.ok) return { error: lectura.error };
+    const fila = planificarImportacion(lectura.filas, new Map(), { actualizarExistentes: true }).filas[0]!;
+    return fila.accion === "crear" ? { bps: fila.datos!.taxRateBps } : { error: fila.error };
+  };
+
+  it.each(["iva", "impuesto", "IVA"])("«%s» va en porcentaje: 15 es 15 %%, no 0,15 %%", (cabecera) => {
+    expect(importar(cabecera, "15")).toEqual({ bps: 1500 });
+  });
+
+  it.each([["15 %", 1500], ["15%", 1500], ["12,5", 1250], ["12.5", 1250], ["0", 0], ["100", 10_000], ["", null]])(
+    "iva «%s» → %s", (valor, bps) => expect(importar("iva", valor)).toEqual({ bps }),
+  );
+
+  it.each(["iva_puntos_base", "iva_bps"])("«%s» sigue en puntos base", (cabecera) => {
+    expect(importar(cabecera, "1500")).toEqual({ bps: 1500 });
+    expect(importar(cabecera, "15")).toEqual({ bps: 15 });
+    expect(importar(cabecera, "12,5").error).toContain("entero");
+  });
+
+  it("más de 100 rechaza la fila diciendo la unidad", () => {
+    expect(importar("iva", "1500").error).toMatch(/«iva» va en porcentaje.*iva_puntos_base/);
+    expect(importar("impuesto", "100.01").error).toMatch(/«impuesto» va en porcentaje/);
+    for (const malo of ["-1", "12.555", "quince", "%"]) expect(importar("iva", malo).error, malo).toMatch(/porcentaje/);
+  });
+
+  it.each(["iva,iva_puntos_base", "impuesto,iva_bps"])("rechaza el archivo con las dos unidades (%s)", (cabeceras) => {
+    const lectura = leerCsvInventario(`sku,nombre,precio,${cabeceras}\nA-1,Uno,10,15,1500\n`);
+    expect(lectura).toMatchObject({ ok: false, error: expect.stringMatching(/porcentaje.*puntos base/) });
+  });
+
+  it("al actualizar, la celda vacía no toca y la vista previa enseña el cambio en puntos base para formatearlo", () => {
+    const actual = { id: "i", sku: "A-1", name: "Uno", unit: "pieza", priceMinor: 1000, taxRateBps: 1500, stock: 0, minimumStock: 0, active: true };
+    const plan = (valor: string) => {
+      const lectura = leerCsvInventario(`sku,nombre,precio,iva\nA-1,Uno,10,${valor}\n`);
+      if (!lectura.ok) throw new Error(lectura.error);
+      return planificarImportacion(lectura.filas, new Map([["a-1", actual]]), { actualizarExistentes: true }).filas[0]!;
+    };
+    expect(plan("").accion).toBe("omitir");
+    expect(plan("15").accion).toBe("omitir");
+    expect(plan("8").cambios).toEqual([{ campo: "iva", actual: 1500, nuevo: 800 }]);
+  });
+
+  it("exportar e importar no cambia nada", () => {
+    const items = [null, 0, 1500, 1250].map((taxRateBps, i) => ({
+      id: `i${i}`, sku: `S-${i}`, name: `N ${i}`, unit: "pieza", priceMinor: 123_450, taxRateBps,
+      stock: 3, minimumStock: 1, active: true, updatedAt: new Date(0),
+    }));
+    const lectura = leerCsvInventario(catalogoACsv(items));
+    if (!lectura.ok) throw new Error(lectura.error);
+    const existentes = new Map(items.map(({ updatedAt: _, ...a }) => [claveSku(a.sku), a]));
+    const plan = planificarImportacion(lectura.filas, existentes, { actualizarExistentes: true });
+    expect(plan.resumen).toMatchObject({ omitidas: 4, actualizan: 0, nuevas: 0, invalidas: 0 });
+    const nuevas = planificarImportacion(lectura.filas, new Map(), { actualizarExistentes: true });
+    expect(nuevas.filas.map((f) => f.datos!.taxRateBps)).toEqual([null, 0, 1500, 1250]);
+  });
+});

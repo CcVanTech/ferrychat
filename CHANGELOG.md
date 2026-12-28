@@ -15,6 +15,9 @@ en la línea original.
   0 % o Personalizado) con desglose en vivo; Lista y Tarjetas destacan el precio
   final y el filtro distingue cada tarifa, «0 % explícito» y «sin definir». No
   cambia el cálculo ni los datos guardados.
+- Importar inventario: una columna `iva` o `impuesto` se lee ahora como
+  porcentaje (15 = 15 %); antes se tomaba como puntos base y guardaba 0,15 %.
+  `iva_puntos_base` no cambia. Si importaste con `iva`, revisa esas tarifas.
 - Etiquetas: casilla «Incluir instrucciones de cobro» (apagada de inicio) para
   contraentrega con saldo. Permiso nuevo «Ver saldo en etiquetas de
   contraentrega», activo en los perfiles Admin, Supervisor, Vendedor y Bodega.
