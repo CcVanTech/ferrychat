@@ -32,14 +32,20 @@ export const CABECERA_MOVIMIENTOS = [
  * Una celda de texto. Una celda que empieza con `= + - @` (o tab/CR) la
  * interpretaría Excel como fórmula: se antepone `'`. Los números (columnas
  * numéricas) no pasan por aquí, así que un delta negativo sale intacto.
+ * Si el texto ya traía comillas delante (`'-10`) se suma otra, y al importar
+ * se quita solo esa: ida y vuelta exacta.
+ *
+ * Límite: el separador es `;` y la coma no se entrecomilla; un Excel que separe
+ * por comas partiría `a,=1+1` y podría leer el segundo trozo como fórmula. El
+ * dato no se altera para cubrir ese caso.
  */
 export function celdaTexto(valor: string): string {
-  const seguro = /^[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
+  const seguro = /^'*[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
   return /[";\r\n]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
 }
 
 /** Al importar se quita la comilla que puso `celdaTexto`: no es parte del texto. */
-const sinGuardaDeFormula = (valor: string): string => valor.replace(/^'(?=[=+\-@\t\r])/, "");
+const sinGuardaDeFormula = (valor: string): string => valor.replace(/^'(?='*[=+\-@\t\r])/, "");
 
 export function filaCsv(celdas: Array<string | number | boolean | null | undefined>): string[] {
   return celdas.map((c) => {

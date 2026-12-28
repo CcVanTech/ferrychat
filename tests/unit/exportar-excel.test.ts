@@ -46,6 +46,18 @@ describe("exportar para Excel en español", () => {
     expect(p.filas.map((f) => [f.sku, f.accion, f.cambios])).toEqual(articulos.map((a) => [a.sku, "omitir", []]));
   });
 
+  it.each(["=x", "-10", "+593", "@a"])("ida y vuelta exacta de «%s» con 0, 1 y 2 comillas, también en el SKU", (texto) => {
+    const originales = ["", "'", "''"].map((comillas, n): ArticuloActual => ({
+      ...base, id: String(n), sku: comillas + texto, name: comillas + texto, unit: comillas + texto,
+    }));
+    const leido = leerCsvInventario(catalogoACsv(originales.map((a) => ({ ...a, updatedAt: "2026-12-28T00:00:00Z" }))));
+    if (!leido.ok) throw new Error(leido.error);
+    expect(leido.filas.map((f) => [f.valores.sku, f.valores.name, f.valores.unit]))
+      .toEqual(originales.map((a) => [a.sku, a.name, a.unit]));
+    const p = planificarImportacion(leido.filas, new Map(originales.map((a) => [claveSku(a.sku), a])), { actualizarExistentes: true });
+    expect(p.filas.map((f) => [f.accion, f.cambios])).toEqual(originales.map(() => ["omitir", []]));
+  });
+
   it("un archivo exportado antes (comas y punto decimal) se sigue importando", () => {
     const antes = "\uFEFFsku,nombre,unidad,precio,iva_puntos_base,existencia,minimo,activo,actualizado\r\n" +
       'A-1,"Tubo 1,5""; corto",pieza,1250.50,1500,3,1,si,2026-12-28T00:00:00.000Z\r\n' +
