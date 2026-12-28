@@ -158,12 +158,13 @@ try {
   await equipo.setViewportSize({ width: 1440, height: 900 });
   await equipo.goto(`${base}/settings/team`);
   await equipo.getByRole("button", { name: "Añadir persona" }).click();
-  await equipo.locator("#team-name").fill(PERSONA.name);
+  await equipo.locator("#team-name").fill("Nombre distinto");
   await equipo.locator("#team-email").fill(PERSONA.email);
   await equipo.locator("#team-password").fill(VUELTA);
   await equipo.locator("#team-profile").selectOption("sistema:vendedor");
   await equipo.getByRole("button", { name: "Crear", exact: true }).click();
-  await equipo.getByText("Cuenta creada ✓").waitFor();
+  await equipo.getByText("Cuenta reactivada ✓").waitFor();
+  await equipo.getByText(`conserva el nombre «${PERSONA.name}»`).waitFor();
   await equipo.getByRole("button", { name: "Entendido" }).click();
   await entrar(persona.page, PERSONA.email, VUELTA);
   await persona.page.waitForURL("**/inbox**");

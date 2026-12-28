@@ -53,9 +53,9 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
   const galletas = (res: Response) => res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 
   async function auth(ruta: string, cuerpo?: unknown, cookie = "") {
-    const { getAuth } = await import("@/lib/auth");
+    const { GET, POST } = await import("@/app/api/auth/[...all]/route");
     await limpiarLimite();
-    return getAuth().handler(new Request(`${BASE}/api/auth/${ruta}`, {
+    return (cuerpo ? POST : GET)(new Request(`${BASE}/api/auth/${ruta}`, {
       method: cuerpo ? "POST" : "GET",
       headers: { "content-type": "application/json", origin: BASE, ...(cookie ? { cookie } : {}) },
       body: cuerpo ? JSON.stringify(cuerpo) : undefined,
@@ -239,20 +239,229 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
     expect(filas.map((f) => f.collectionResponsibleMemberId)).toEqual([relevo.memberId, relevo.memberId]);
   });
 
-  it("asignar un cobro a la vez que se quita a la persona no deja pedidos huérfanos", async () => {
+  /** Sujeta filas en otra transacción hasta `soltar()`: fija el orden de una carrera. */
+  async function candado(consulta: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<unknown>) {
+    let soltar!: () => void;
+    const suelto = new Promise<void>((r) => (soltar = r));
+    let tomado!: () => void;
+    const listo = new Promise<void>((r) => (tomado = r));
+    const tx = db.transaction(async (t) => { await consulta(t); tomado(); await suelto; });
+    await listo;
+    return async () => { soltar(); await tx; };
+  }
+
+  async function esperandoCandado(n: number) {
+    for (let i = 0; i < 200; i++) {
+      const [f] = await db.execute<{ n: number }>(d.sql`select count(*)::int as n from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`);
+      if (f!.n >= n) return;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error("nadie quedó esperando el candado");
+  }
+
+  async function pedidoSinResponsable(memberId: string) {
+    const id = await pedidoACargo(memberId);
+    await db.update(schema.customerOrder).set({ collectionResponsibleMemberId: null });
+    return id;
+  }
+
+  it("asignar un cobro mientras se quita a la persona: llega tarde y se rechaza", async () => {
     const dueno = await persona("owner");
     const otra = await persona("member", "vendedor");
-    const id = await pedidoACargo(otra.memberId, 500);
-    await db.update(schema.customerOrder).set({ collectionResponsibleMemberId: null });
+    const id = await pedidoSinResponsable(otra.memberId);
     const { fijarResponsableCobro } = await import("@/server/orders/modalidades-cobro");
-    const [asignacion, retirada] = await Promise.all([
-      fijarResponsableCobro({ organizationId: org, orderId: id, actorUserId: dueno.userId, responsableMiembroId: otra.memberId }),
-      quitar(dueno, otra.memberId),
-    ]);
-    const [fila] = await db.select().from(schema.customerOrder);
-    // O llegó primero y la retirada pide elegir relevo, o llegó tarde y se rechaza.
-    if (retirada.status === 409) expect(fila!.collectionResponsibleMemberId).toBe(otra.memberId);
-    else expect(asignacion).toEqual({ ok: false, reason: "miembro_invalido" });
+    const soltar = await candado((tx) =>
+      tx.select().from(schema.session).where(d.eq(schema.session.userId, otra.userId)).for("update"));
+    const retirada = quitar(dueno, otra.memberId);
+    await esperandoCandado(1);
+    const asignacion = fijarResponsableCobro({ organizationId: org, orderId: id, actorUserId: dueno.userId, responsableMiembroId: otra.memberId });
+    await esperandoCandado(2);
+    await soltar();
+    expect((await retirada).status).toBe(200);
+    expect(await asignacion).toEqual({ ok: false, reason: "miembro_invalido" });
+  });
+
+  it("quitar mientras se le asigna un cobro: lo ve y pide relevo", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "vendedor");
+    const id = await pedidoSinResponsable(otra.memberId);
+    const { fijarResponsableCobro } = await import("@/server/orders/modalidades-cobro");
+    const soltar = await candado((tx) => tx.execute(d.sql`lock table order_change_event in exclusive mode`));
+    const asignacion = fijarResponsableCobro({ organizationId: org, orderId: id, actorUserId: dueno.userId, responsableMiembroId: otra.memberId });
+    await esperandoCandado(1);
+    const retirada = quitar(dueno, otra.memberId);
+    await esperandoCandado(2);
+    await soltar();
+    expect(await asignacion).toMatchObject({ ok: true });
+    expect(await retirada).toMatchObject({ status: 409, body: { error: { code: "cobros_pendientes" } } });
+  });
+
+  it("con relevo, también pasan los pedidos ya saldados; los cancelados no", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "vendedor");
+    const relevo = await persona("member", "vendedor");
+    await pedidoACargo(otra.memberId);
+    const saldado = await pedidoACargo(otra.memberId, 0);
+    const cancelado = await pedidoACargo(otra.memberId);
+    await db.update(schema.customerOrder).set({ status: "cancelado" }).where(d.eq(schema.customerOrder.id, cancelado));
+    expect((await quitar(dueno, otra.memberId, 1, relevo.memberId)).body).toEqual({ cobrosTraspasados: 1 });
+    const de = async (id: string) => (await db.select().from(schema.customerOrder)
+      .where(d.eq(schema.customerOrder.id, id)))[0]!.collectionResponsibleMemberId;
+    expect(await de(saldado)).toBe(relevo.memberId);
+    expect(await de(cancelado)).toBeNull();
+  });
+
+  async function altaPor(quien: Quien, datos: Record<string, unknown>) {
+    const { POST } = await import("@/app/api/settings/team/route");
+    actual.cabeceras = new Headers({ cookie: quien.cookie });
+    const res = await (POST as unknown as (r: Request) => Promise<Response>)(new Request(`${BASE}/api/settings/team`, {
+      method: "POST", headers: actual.cabeceras,
+      body: JSON.stringify({ password: "otra-clave-nueva-2", perfil: { tipo: "sistema", clave: "vendedor" }, ...datos }),
+    }));
+    return { status: res.status, body: await res.json() };
+  }
+
+  it("un Admin no reactiva a quien quitó el Propietario; el Propietario sí, y el nombre no cambia", async () => {
+    const dueno = await persona("owner");
+    const admin = await persona("member", "admin");
+    const otra = await persona("member", "vendedor");
+    await quitar(dueno, otra.memberId);
+    const intento = await altaPor(admin, { name: "Otro nombre", email: otra.correo });
+    expect(intento).toMatchObject({ status: 403, body: { error: { code: "solo_propietario" } } });
+    expect((await entrar(otra.correo, "otra-clave-nueva-2")).status).toBe(401);
+    const vuelta = await altaPor(dueno, { name: "Otro nombre", email: otra.correo });
+    expect(vuelta).toMatchObject({ status: 201, body: { reactivada: { nombre: "Persona vendedor" } } });
+    const [fila] = await db.select().from(schema.user).where(d.eq(schema.user.id, otra.userId));
+    expect(fila!.name).toBe("Persona vendedor");
+  });
+
+  /** Detiene la próxima comprobación de contraseña, ya leída la credencial. */
+  async function pausarVerificacion() {
+    const { getAuth } = await import("@/lib/auth");
+    const { password } = await getAuth().$context;
+    const original = password.verify;
+    let seguir!: () => void;
+    const permiso = new Promise<void>((r) => (seguir = r));
+    let llegado!: () => void;
+    const llego = new Promise<void>((r) => (llegado = r));
+    password.verify = async (datos) => {
+      password.verify = original;
+      llegado();
+      await permiso;
+      return original(datos);
+    };
+    return { llego, seguir };
+  }
+
+  it("un inicio de sesión en vuelo al quitar no puede hacer nada más que mirar y salir", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "vendedor");
+    const pausa = await pausarVerificacion();
+    const enVuelo = entrar(otra.correo, clave);
+    await pausa.llego;
+    expect((await quitar(dueno, otra.memberId)).status).toBe(200);
+    pausa.seguir();
+    const cookie = galletas(await enVuelo);
+    expect(cookie).not.toBe("");
+    expect(await sesion(cookie)).toBeNull();
+    expect((await auth("update-user", { name: "Suplantado" }, cookie)).status).toBe(404);
+    const cambio = await auth("change-password", { currentPassword: clave, newPassword: "nueva-clave-4" }, cookie);
+    expect(cambio.status).toBe(403);
+    expect((await auth("get-session", undefined, cookie)).status).toBe(200);
+    expect((await auth("sign-out", {}, cookie)).status).toBe(200);
+    const [fila] = await db.select().from(schema.user).where(d.eq(schema.user.id, otra.userId));
+    expect(fila!.name).toBe("Persona vendedor");
+  });
+
+  it("solo existen las rutas de autenticación que la app usa", async () => {
+    const otra = await persona("owner");
+    for (const ruta of ["update-user", "change-email", "delete-user", "revoke-sessions", "revoke-session", "update-session", "verify-password", "request-password-reset"]) {
+      expect((await auth(ruta, {}, otra.cookie)).status, ruta).toBe(404);
+    }
+    for (const ruta of ["list-sessions", "list-accounts", "ok"]) {
+      expect((await auth(ruta, undefined, otra.cookie)).status, ruta).toBe(404);
+    }
+  });
+
+  it("un cambio en vuelo no le gana a un restablecimiento", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "vendedor");
+    const pausa = await pausarVerificacion();
+    const cambio = auth("change-password", { currentPassword: clave, newPassword: "del-intruso-1" }, otra.cookie);
+    await pausa.llego;
+    const restablecer = llamar("contrasena", "POST", dueno, otra.memberId);
+    // Sin turno, aquí el restablecimiento ya habría terminado.
+    await Promise.race([restablecer, new Promise((r) => setTimeout(r, 1000))]);
+    pausa.seguir();
+    await cambio;
+    const temporal = ((await restablecer).body as { contrasena: string }).contrasena;
+    expect((await entrar(otra.correo, "del-intruso-1")).status).toBe(401);
+    expect((await entrar(otra.correo, temporal)).status).toBe(200);
+    const [fila] = await db.select().from(schema.user).where(d.eq(schema.user.id, otra.userId));
+    expect(fila!.mustChangePassword).toBe(true);
+  });
+
+  it("la misma contraseña en ancho completo no cuenta como nueva", async () => {
+    const otra = await persona("owner");
+    const ancha = [...clave].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join("");
+    expect((await auth("change-password", { currentPassword: clave, newPassword: ancha }, otra.cookie)).status).toBe(400);
+    const { validarCambio } = await import("@/lib/auth/cambio-de-contrasena");
+    expect(validarCambio({ actual: clave, nueva: ancha, repetida: ancha })).toContain("distinta");
+  });
+
+  async function v1(token: string) {
+    const me = await import("@/app/api/v1/me/route");
+    const mcp = await import("@/app/api/v1/mcp/route");
+    const h = { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const a = await (me.GET as unknown as (r: Request) => Promise<Response>)(new Request(`${BASE}/api/v1/me`, { headers: h }));
+    const b = await (mcp.POST as unknown as (r: Request) => Promise<Response>)(new Request(`${BASE}/api/v1/mcp`, {
+      method: "POST", headers: h, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }));
+    return [a.status, b.status];
+  }
+
+  it("con cambio pendiente, OAuth (API v1 y MCP) y SSE quedan cortados", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "admin");
+    const token = await appDe(otra);
+    expect(await v1(token)).toEqual([200, 200]);
+    const temporal = ((await llamar("contrasena", "POST", dueno, otra.memberId)).body as { contrasena: string }).contrasena;
+    expect(await v1(token)).toEqual([401, 401]);
+    const cookie = galletas(await entrar(otra.correo, temporal));
+    const { GET, HEAD } = await import("@/app/api/events/route");
+    for (const handler of [GET, HEAD]) {
+      expect((await handler(new Request(`${BASE}/api/events`, { headers: { cookie } }))).status).toBe(401);
+    }
+  });
+
+  it("con cambio pendiente ni el código ni el refresco se gastan", async () => {
+    const dueno = await persona("owner");
+    const otra = await persona("member", "admin");
+    await appDe(otra);
+    const { emitirCodigo, canjearCodigo, refrescar } = await import("@/server/oauth/servidor");
+    const { createHash } = await import("node:crypto");
+    const verifier = "v".repeat(50);
+    const pedirCodigo = () => emitirCodigo({
+      organizationId: org, clientId: "cli_qa", userId: otra.userId, scopes: ["read"], redirectUri: BASE,
+      codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
+    });
+    const canjear = (code: string) => canjearCodigo({ organizationId: org, clientId: "cli_qa", code, redirectUri: BASE, verifier });
+    const par = await canjear(await pedirCodigo());
+    if (!("refresh_token" in par)) throw new Error("sin tokens");
+    const codigo = await pedirCodigo();
+    const renovar = () => refrescar({ organizationId: org, clientId: "cli_qa", refresh: par.refresh_token });
+
+    await llamar("contrasena", "POST", dueno, otra.memberId);
+    for (let i = 0; i < 2; i++) {
+      expect(await renovar()).toMatchObject({ error: "invalid_grant" });
+      expect(await canjear(codigo)).toMatchObject({ error: "invalid_grant" });
+    }
+    await db.update(schema.user).set({ mustChangePassword: false }).where(d.eq(schema.user.id, otra.userId));
+    expect(await renovar()).toHaveProperty("access_token");
+    expect(await canjear(codigo)).toHaveProperty("access_token");
+    const [app] = await db.select().from(schema.oauthGrant).where(d.eq(schema.oauthGrant.id, "gr_qa"));
+    expect(app!.revokedAt).toBeNull();
   });
 
   it("restablecer obliga a cambiar la contraseña en el servidor, sin dejarla en la Actividad", async () => {
@@ -279,8 +488,7 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
       new Request(`${BASE}/api/settings/team`, { headers: actual.cabeceras }));
     expect(api.status).toBe(403);
     expect(await api.json()).toMatchObject({ error: { code: "password_change_required" } });
-    expect((await auth("update-user", { name: "Otro", mustChangePassword: false }, cookie)).status).toBe(403);
-    expect((await auth("list-sessions", undefined, cookie)).status).toBe(403);
+    expect((await auth("update-user", { name: "Otro", mustChangePassword: false }, cookie)).status).toBe(404);
     expect((await auth("get-session", undefined, cookie)).status).toBe(200);
     const { credencialPorValor } = await import("@/server/api-v1/handler");
     expect(await credencialPorValor(llave)).toBeNull();
@@ -292,7 +500,6 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
     expect((await sesion(galletas(cambio)))?.userId).toBe(otra.userId);
     expect(await sesion(cookie)).toBeNull();
     expect(await credencialPorValor(llave)).not.toBeNull();
-    expect((await auth("update-user", { mustChangePassword: true }, galletas(cambio))).status).not.toBe(200);
 
     espias.forEach((e) => e.mockRestore());
     const actividad = JSON.stringify(await db.select().from(schema.authorizationAudit));

@@ -6,6 +6,10 @@
 | `DELETE /api/settings/team/:id` `{ cobrosVistos, nuevoResponsableId }` | `{ cobrosTraspasados }`; 409 `cobros_pendientes` con `details.cobrosPendientes`; 422 `responsable_invalido` |
 | `POST /api/settings/team/:id/contrasena` | `{ contrasena }`, `Cache-Control: no-store` |
 
+`POST /api/settings/team` añade `reactivada: { nombre }` cuando el correo era de alguien retirado;
+quien no es Propietario recibe 403 `solo_propietario`. De `/api/auth/*` solo responden las cinco rutas
+del spec.
+
 Errores comunes: 403 `forbidden` (no Propietario u otro origen), 404 `not_found`, 409 `auto_cambio` u `owner_protegido`.
 
 Con cambio pendiente: la API interna responde 403 `password_change_required`; una llave o token de la

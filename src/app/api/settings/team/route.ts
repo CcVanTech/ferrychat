@@ -93,6 +93,6 @@ export const POST = withAuth(conErroresDePermisos(async (session, req: Request) 
     // Sin el prefijo técnico «email:»: cada mensaje ya dice de qué campo habla.
     return apiError(422, "invalid_body", [...new Set(body.error.issues.map((i) => i.message))].join(". "));
   }
-  await altaDePersona(proveedorBetterAuth, actorDeSesion(session), body.data);
-  return Response.json({ ok: true }, { status: 201 });
+  const { reactivada } = await altaDePersona(proveedorBetterAuth, actorDeSesion(session), body.data);
+  return Response.json({ ok: true, ...(reactivada && { reactivada }) }, { status: 201 });
 }));

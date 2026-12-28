@@ -26,7 +26,7 @@ export function AltaPersona({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [tempPassword, setTempPassword] = useState("");
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [created, setCreated] = useState<{ email: string; password: string; nombreAnterior?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -50,13 +50,14 @@ export function AltaPersona({
       setError(res ? await mensajeDeError(res) : "No se pudo crear la cuenta");
       return;
     }
-    setCreated({ email, password: tempPassword });
+    const { reactivada } = (await res.json()) as { reactivada?: { nombre: string } };
+    setCreated({ email, password: tempPassword, nombreAnterior: reactivada?.nombre });
     onCreada();
   }
 
   return (
     <DialogoEquipo
-      titulo={created ? "Cuenta creada" : "Añadir persona"}
+      titulo={!created ? "Añadir persona" : created.nombreAnterior ? "Cuenta reactivada" : "Cuenta creada"}
       ocupado={saving}
       cerrable={!created && !saving}
       onCerrar={onCerrar}
@@ -64,7 +65,14 @@ export function AltaPersona({
       {created ? (
         <>
           <div className="rounded-md border border-success-soft bg-success-tint p-3 text-sm">
-            <p className="font-medium text-success-text">Cuenta creada ✓</p>
+            <p className="font-medium text-success-text">
+              {created.nombreAnterior ? "Cuenta reactivada ✓" : "Cuenta creada ✓"}
+            </p>
+            {created.nombreAnterior && (
+              <p className="mt-1 text-success-text">
+                Ya estuvo en el equipo: conserva el nombre «{created.nombreAnterior}» para que el historial no cambie.
+              </p>
+            )}
             <p className="mt-1 break-all text-success-text">
               Comparte estos datos ahora (no se volverán a mostrar):
               <br />

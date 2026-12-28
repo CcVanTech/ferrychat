@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import { cifrarContrasena } from "@/lib/auth/cifrar-contrasena";
+import { conTurnoDeContrasena } from "@/lib/auth/turno-de-contrasena";
 import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -80,10 +81,12 @@ export async function quitarDelEquipo(
         .where(scoped(member.organizationId, org, eq(member.id, nuevoResponsableId!), ne(member.userId, userId)))
         .for("share");
       if (!nuevo) throw new ErrorPermisos(422, "responsable_invalido", "Elige a otra persona del equipo");
+      // También los saldados: si se anula un abono, la deuda vuelve a tener responsable.
       const traspasados = await tx
         .update(pedido)
         .set({ collectionResponsibleMemberId: nuevo.id, updatedAt: new Date() })
-        .where(cobrosDe(org, miembros))
+        .where(scoped(pedido.organizationId, org,
+          inArray(pedido.collectionResponsibleMemberId, miembros), ne(pedido.status, "cancelado")))
         .returning({ id: pedido.id });
       for (const { id } of traspasados) {
         await tx.insert(schema.orderChangeEvent).values({
@@ -130,7 +133,7 @@ export async function restablecerContrasenaDePersona(
 ): Promise<{ contrasena: string }> {
   const contrasena = contrasenaTemporal();
   const password = await cifrarContrasena(contrasena);
-  return conGestion(actor, "equipo.perfiles", async (tx) => {
+  return conTurnoDeContrasena(() => conGestion(actor, "equipo.perfiles", async (tx) => {
     const { userId } = await objetivoBloqueado(tx, actor, memberId);
     const cambiadas = await tx
       .update(account)
@@ -151,5 +154,5 @@ export async function restablecerContrasenaDePersona(
       objetivoId: memberId,
     });
     return { contrasena };
-  });
+  }));
 }

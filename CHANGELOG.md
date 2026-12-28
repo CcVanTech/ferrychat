@@ -127,8 +127,8 @@ Sin bandera:
   opcional y recomendado). `init-env` lo genera y `doctor` avisa si falta.
 - **Cuentas del equipo** (Ajustes → Equipo): el propietario quita a una persona
   (pierde el acceso en el momento; sus ventas y mensajes conservan su nombre;
-  sus cobros pendientes pasan a quien elija) y puede volver a añadirla con el
-  mismo correo. También restablece su contraseña: recibe una temporal y debe
+  sus cobros pendientes pasan a quien elija) y solo él puede volver a añadirla
+  con el mismo correo, conservando su nombre. También restablece su contraseña: recibe una temporal y debe
   crear la suya al entrar.
 - Cada persona cambia su contraseña en Ajustes → Mi cuenta → Contraseña. Si el
   propietario olvida la suya, se restablece desde el contenedor.
@@ -165,6 +165,8 @@ Sin bandera:
 - **Una instalación nueva arranca en Ecuador**: zona `America/Guayaquil`,
   fechas `es-EC`, moneda USD, plantillas en «Español (general)» y los números
   `09…` completados con 593. Los importes se siguen viendo como `1,234.50`.
+- De `/api/auth/*` solo responden entrar, registrarse, salir, leer la sesión y
+  cambiar la contraseña; el resto de rutas de la librería responde 404.
 - **Borrar un cliente completo está deshabilitado**, también para el
   propietario. Borrar una conversación sigue igual y conserva el contacto.
 - La importación de contactos es ahora todo o nada: si falla, no queda ninguno.

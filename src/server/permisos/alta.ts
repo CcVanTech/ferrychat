@@ -97,7 +97,7 @@ export async function altaDePersona(
   proveedor: PuertoIdentidad,
   actor: ActorSesion,
   datos: { name: string; email: string; password: string; perfil?: PerfilDeAlta }
-): Promise<{ miembroId: string }> {
+): Promise<{ miembroId: string; reactivada?: { nombre: string } }> {
   // Antes de crear la cuenta: quien no puede, no deja ni rastro.
   await getDb().transaction((tx) => autorizarAlta(tx, actor, datos.perfil));
 
@@ -163,18 +163,19 @@ async function vincular(
 
 /**
  * 129 — Alta con el correo de alguien que se quitó: la misma persona vuelve con
- * contraseña nueva y sin nada de lo de antes. null = el correo no está retirado.
+ * contraseña nueva y sin nada de lo de antes. Solo el Propietario, y conserva el
+ * nombre: cambiarlo reescribiría el historial. null = el correo no está retirado.
  */
 async function reactivarCuenta(
   actor: ActorSesion,
   datos: { name: string; email: string; password: string; perfil?: PerfilDeAlta }
-): Promise<{ miembroId: string } | null> {
+): Promise<{ miembroId: string; reactivada: { nombre: string } } | null> {
   const password = await cifrarContrasena(datos.password);
   return getDb().transaction(async (tx) => {
     await autorizarAlta(tx, actor, datos.perfil);
     const { user, account, member, removedMember } = schema;
     const [retirada] = await tx
-      .select({ id: user.id })
+      .select({ id: user.id, nombre: user.name })
       .from(user)
       .where(and(
         sql`lower(${user.email}) = lower(${datos.email})`,
@@ -183,14 +184,25 @@ async function reactivarCuenta(
       ))
       .limit(1);
     if (!retirada) return null;
+    const propias = await tx
+      .select({ membresiaId: member.id, organizacionId: member.organizationId, rolBase: member.role })
+      .from(member)
+      .where(scoped(member.organizationId, actor.organizationId, eq(member.userId, actor.userId)));
+    if (resolverMembresia(propias, actor.organizationId)?.rolBase !== "owner") {
+      throw new ErrorPermisos(
+        403, "solo_propietario",
+        "Esta persona fue quitada del equipo. Pide al Propietario que la vuelva a añadir"
+      );
+    }
     await cortarAccesos(tx, actor.organizationId, retirada.id);
     await tx.delete(account).where(eq(account.userId, retirada.id));
     await tx.insert(account).values({
       id: randomUUID(), accountId: retirada.id, providerId: "credential", userId: retirada.id, password,
     });
     await tx.update(user)
-      .set({ name: datos.name, mustChangePassword: false, updatedAt: new Date() })
+      .set({ mustChangePassword: false, updatedAt: new Date() })
       .where(eq(user.id, retirada.id));
-    return vincular(tx, actor, retirada.id, datos.perfil, "acceso.cuenta_reactivada");
+    const vuelta = await vincular(tx, actor, retirada.id, datos.perfil, "acceso.cuenta_reactivada");
+    return { ...vuelta, reactivada: { nombre: retirada.nombre } };
   });
 }

@@ -5,4 +5,4 @@
 - [x] Actividad
 - [x] Pantallas
 - [x] Unitarias, Postgres y E2E
-- [ ] Revisión independiente de seguridad
+- [x] Revisión independiente de seguridad y correcciones de sus siete hallazgos

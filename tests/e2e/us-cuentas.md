@@ -13,7 +13,8 @@ Arnés: `pnpm e2e cuentas --aislado` (mocks, `PEDIDOS=on`, datos ficticios).
 6. En móvil, el Propietario la quita con la sesión abierta. Con un cobro pendiente a su cargo, el diálogo
    dice cuántos y obliga a elegir relevo.
 7. Ella queda fuera y no puede volver a entrar.
-8. El Propietario la vuelve a añadir con el mismo correo: entra con la contraseña nueva.
+8. El Propietario la vuelve a añadir con el mismo correo (aunque escriba otro nombre): el diálogo avisa
+   de que conserva el anterior y ella entra con la contraseña nueva.
 9. Ajustes → Equipo → Actividad dice quién y a quién; ninguna contraseña aparece.
 
 ## Criterios de aceptación
