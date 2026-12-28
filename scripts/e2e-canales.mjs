@@ -19,6 +19,7 @@
 import { createHmac } from "node:crypto";
 import postgres from "postgres";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
@@ -400,7 +401,7 @@ async function soloElPropietario() {
   const clave = "password-equipo-123";
   const alta = await api("/api/settings/team", {
     method: "POST",
-    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } }),
+    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: temporalDe(clave), perfil: { tipo: "sistema", clave: "vendedor" } }),
   });
   ok("el propietario da de alta a alguien de su equipo", alta.res.status === 201, JSON.stringify(alta.json));
   const conPerfiles = await asignarPerfilSiAplica(async (method, ruta, body) => {
@@ -409,12 +410,9 @@ async function soloElPropietario() {
   }, correo);
 
   const jar = { cookie: "" };
-  const entra = await api(
-    "/api/auth/sign-in/email",
-    { method: "POST", body: JSON.stringify({ email: correo, password: clave }) },
-    jar
-  );
-  ok("esa persona inicia sesión", entra.res.ok, JSON.stringify(entra.json));
+  const entrada = await primeraEntrada(async (ruta, cuerpo) =>
+    (await api(ruta, { method: "POST", body: JSON.stringify(cuerpo) }, jar)).res.status, correo, clave);
+  ok("esa persona inicia sesión", entrada === 200, entrada);
 
   for (const [canal, cuerpo] of [
     ["instagram", { source: "zernio", token: LLAVE }],

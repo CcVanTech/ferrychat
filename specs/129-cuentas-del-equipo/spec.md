@@ -24,6 +24,12 @@ No se puede sacar a alguien del equipo ni darle una contraseña nueva sin entrar
   escriba otro, contraseña nueva, sin perfiles, excepciones ni llaves de antes.
 - Una cuenta retirada no puede entrar; no crea un negocio ni reabre el primer registro.
 
+### Cuentas nuevas
+
+Toda alta desde Ajustes → Equipo, también la reactivación, entra con la contraseña que puso quien
+la creó y tiene que cambiarla antes de hacer nada (mismo bloqueo que tras restablecer). El diálogo
+de alta lo dice.
+
 ### Restablecer contraseña
 
 - Solo el Propietario; no para sí mismo ni para otro Propietario.
@@ -55,6 +61,7 @@ Guion `tests/e2e/us-cuentas.md` y `tests/unit/cuentas-equipo-postgres.test.ts`.
 
 ## Decidido no hacer
 
-- No se obliga a cambiar la contraseña del alta inicial.
+- No se obliga a cambiar la contraseña al primer registro del Propietario ni a las cuentas que ya
+  existían.
 - Restablecer no revoca llaves ni apps: quedan suspendidas hasta que cambie la contraseña.
 - No hay lista de personas retiradas ni recuperación por correo.

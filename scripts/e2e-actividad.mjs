@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const base = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
 const email = process.env.E2E_EMAIL;
@@ -76,10 +77,10 @@ try {
   paso("la API con llave y el MCP quedan anotados como «API»");
 
   // Admin con perfil: ni API ni página. Sus intentos quedan como rechazos.
-  const creada = await dueno.api("POST", "/api/settings/team", { ...SUPERVISORA, perfil: { tipo: "sistema", clave: "admin" } });
+  const creada = await dueno.api("POST", "/api/settings/team", { ...SUPERVISORA, password: temporalDe(SUPERVISORA.password), perfil: { tipo: "sistema", clave: "admin" } });
   assert.ok(creada.estado < 300, `alta del admin: ${creada.estado} ${creada.texto}`);
   const admin = await sesion();
-  assert.equal((await admin.api("POST", "/api/auth/sign-in/email", { email: SUPERVISORA.email, password: SUPERVISORA.password })).estado, 200);
+  assert.equal(await primeraEntrada(async (ruta, cuerpo) => (await admin.api("POST", ruta, cuerpo)).estado, SUPERVISORA.email, SUPERVISORA.password), 200);
   for (let i = 0; i < 3; i++) assert.equal((await admin.api("GET", "/api/settings/activity")).estado, 403);
   assert.equal((await admin.api("POST", "/api/settings/team/permisos/perfiles", { nombre: "x", concesiones: [] })).estado, 403);
   const pa = await admin.ctx.newPage();

@@ -132,6 +132,9 @@ Sin bandera:
   sus cobros pendientes pasan a quien elija) y solo él puede volver a añadirla
   con el mismo correo, conservando su nombre. También restablece su contraseña: recibe una temporal y debe
   crear la suya al entrar.
+- Toda cuenta que se da de alta en Equipo, también al volver a añadirla, crea su
+  propia contraseña al entrar por primera vez. El primer registro y las cuentas
+  que ya existían no cambian.
 - Cada persona cambia su contraseña en Ajustes → Mi cuenta → Contraseña. Si el
   propietario olvida la suya, se restablece desde el contenedor.
 - Importar inventario y contactos ofrece una plantilla CSV lista para Excel,

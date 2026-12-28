@@ -27,6 +27,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { apagarAgente, encenderAgente, levantarCerebroFalso } from "./lib/cerebro-falso.mjs";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const BOT_KEY = process.env.BOT_API_KEY ?? "";
@@ -230,15 +231,16 @@ async function permisos() {
   const clave = "password-equipo-123";
   const alta = await api("/api/settings/team", {
     method: "POST",
-    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } }),
+    body: JSON.stringify({ name: "Equipo E2E", email: correo, password: temporalDe(clave), perfil: { tipo: "sistema", clave: "vendedor" } }),
   });
   await asignarPerfilSiAplica(async (method, ruta, body) => {
     const x = await api(ruta, { method, body: body && JSON.stringify(body) });
     return { status: x.res.status, json: x.json };
   }, correo);
   const jar = { cookie: "" };
-  const entra = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email: correo, password: clave }) }, jar);
-  ok("una persona del equipo inicia sesión", alta.res.status === 201 && entra.res.ok, `${alta.res.status} ${entra.res.status}`);
+  const entrada = await primeraEntrada(async (ruta, cuerpo) =>
+    (await api(ruta, { method: "POST", body: JSON.stringify(cuerpo) }, jar)).res.status, correo, clave);
+  ok("una persona del equipo inicia sesión", alta.res.status === 201 && entrada === 200, `${alta.res.status} ${entrada}`);
 
   const deMiembro = await eliminar(p.conv.id, {}, jar);
   ok("un miembro del equipo → 403", deMiembro.res.status === 403 && deMiembro.json?.error?.code === "forbidden", `${deMiembro.res.status} ${JSON.stringify(deMiembro.json)}`);

@@ -138,6 +138,8 @@ async function vincular(
   const miembroId = newId("member");
   const org = actor.organizationId;
   await tx.insert(schema.member).values({ id: miembroId, organizationId: org, userId: usuarioId, role: "member" });
+  // 129 — La clave del alta la conoce quien la creó: al entrar, la persona pone la suya.
+  await tx.update(schema.user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(schema.user.id, usuarioId));
   const asignado = perfil && (perfil.tipo === "sistema" ? { perfilSistema: perfil.clave } : { perfilId: perfil.id });
   if (perfil) {
     await tx.insert(schema.memberProfile).values({
@@ -199,9 +201,6 @@ async function reactivarCuenta(
     await tx.insert(account).values({
       id: randomUUID(), accountId: retirada.id, providerId: "credential", userId: retirada.id, password,
     });
-    await tx.update(user)
-      .set({ mustChangePassword: false, updatedAt: new Date() })
-      .where(eq(user.id, retirada.id));
     const vuelta = await vincular(tx, actor, retirada.id, datos.perfil, "acceso.cuenta_reactivada");
     return { ...vuelta, reactivada: { nombre: retirada.nombre } };
   });

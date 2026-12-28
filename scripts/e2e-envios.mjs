@@ -16,6 +16,7 @@ import { aLaVista, areaEfectiva, cajasDe, cerrarAvisoEsperando, enReposo, espera
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { analizarEscenario } from "./lib/e2e-escenarios.mjs";
 import { fechaCivilDelNegocio, zonaNegocioDeContacto } from "./lib/fechas-negocio.mjs";
+import { cookieDePrimeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 // Antes de abrir base y navegador: un argumento mal escrito no toca nada.
 const { solo: SOLO, error: errorArgs } = analizarEscenario("envios", process.argv.slice(2), {
@@ -515,10 +516,10 @@ async function instruccionesDeCobro({ page, api, crear, beto }) {
   // Sin permiso (excepción sobre Bodega): la leyenda, nunca el importe.
   const correo = `bodega-${run}@ferrychat.test`.toLowerCase();
   const clave = "password-e2e-bodega";
-  await api("POST", "/api/settings/team", { name: "Bodega QA", email: correo, password: clave, perfil: { tipo: "sistema", clave: "bodega" } }, 201);
+  await api("POST", "/api/settings/team", { name: "Bodega QA", email: correo, password: temporalDe(clave), perfil: { tipo: "sistema", clave: "bodega" } }, 201);
   const equipo = await api("GET", "/api/settings/team", undefined, 200);
   const miembro = equipo.members.find((m) => m.email.toLowerCase() === correo);
-  const { cookie } = await obtenerSesion({ base, email: correo, password: clave, crear: false });
+  const cookie = await cookieDePrimeraEntrada(base, correo, clave);
   const ctx = await browser.newContext({ viewport: { width: 375, height: 800 }, storageState: estadoDesdeCookie(base, cookie) });
   try {
     const movil = await ctx.newPage();

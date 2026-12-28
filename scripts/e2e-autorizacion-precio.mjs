@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { request } from "playwright";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const base = new URL(process.env.BASE_URL ?? process.env.APP_BASE_URL ?? "http://127.0.0.1:3000");
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(base.hostname), "Usa una instancia local de pruebas.");
@@ -77,13 +78,13 @@ try {
 
   // 2. Miembro sin permiso de costos ni de autorizar: no ve costos/estado, ni autoriza, ni confirma.
   const miembroEmail = `autoriza-miembro-${sufijo}@ferrychat.test`;
-  await api(dueno, "POST", "/api/settings/team", 201, { name: "Vendedor E2E", email: miembroEmail, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } });
+  await api(dueno, "POST", "/api/settings/team", 201, { name: "Vendedor E2E", email: miembroEmail, password: temporalDe(clave), perfil: { tipo: "sistema", clave: "vendedor" } });
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const r = await dueno.fetch(ruta, { method, ...(data === undefined ? {} : { data }) });
     return { status: r.status(), json: await r.json().catch(() => null) };
   }, miembroEmail);
   const miembro = await contexto();
-  await api(miembro, "POST", "/api/auth/sign-in/email", 200, { email: miembroEmail, password: clave });
+  assert.equal(await primeraEntrada(async (ruta, data) => (await miembro.fetch(ruta, { method: "POST", data })).status(), miembroEmail, clave), 200);
 
   const negado = await articulo("AUT-NEGADO", 7000, 8000);
   const pedidoNegado = await borrador(negado);

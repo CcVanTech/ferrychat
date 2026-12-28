@@ -12,6 +12,7 @@
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-rapidas@ferrychat.test";
@@ -175,7 +176,7 @@ try {
 
   console.log("\n== AC4 · un miembro sin permiso ==");
   const mEmail = `miembro-qr-${S}@ferrychat.test`;
-  r = await api("/api/settings/team", { method: "POST", data: { name: "Vendedor", email: mEmail, password: "password-miembro-qr", perfil: { tipo: "sistema", clave: "vendedor" } } });
+  r = await api("/api/settings/team", { method: "POST", data: { name: "Vendedor", email: mEmail, password: temporalDe("password-miembro-qr"), perfil: { tipo: "sistema", clave: "vendedor" } } });
   ok("alta del miembro", r.status() === 201);
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const x = await api(ruta, { method, data });
@@ -183,7 +184,7 @@ try {
   }, mEmail);
   const ctxM = await browser.newContext();
   const apiM = (p, init = {}) => ctxM.request.fetch(`${BASE}${p}`, { ...init, headers: { origin: BASE, ...(init.headers ?? {}) } });
-  await apiM("/api/auth/sign-in/email", { method: "POST", data: { email: mEmail, password: "password-miembro-qr" } });
+  await primeraEntrada(async (ruta, data) => (await apiM(ruta, { method: "POST", data })).status(), mEmail, "password-miembro-qr");
   const listaM = await apiM("/api/quick-replies");
   const jm = await listaM.json();
   ok("el miembro sí las lista (y las usa)", listaM.status() === 200 && jm.respuestas?.length === 3 && jm.puedeEditar === false, JSON.stringify(jm).slice(0, 120));

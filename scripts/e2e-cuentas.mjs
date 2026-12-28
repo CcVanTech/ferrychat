@@ -17,6 +17,7 @@ if (carpeta) mkdirSync(carpeta, { recursive: true });
 const sufijo = Date.now().toString(36);
 const PERSONA = { name: `Prueba Vendedora ${sufijo}`, email: `vende-${sufijo}@ejemplo.test`, password: "clave-ficticia-123" };
 const RELEVO = { name: `Prueba Relevo ${sufijo}`, email: `relevo-${sufijo}@ejemplo.test`, password: "clave-ficticia-456" };
+const INICIAL = "clave-inicial-de-prueba-6";
 const PROPIA = "clave-propia-de-prueba-7";
 const SEGUNDA = "clave-propia-de-prueba-8";
 const VUELTA = "clave-de-vuelta-9";
@@ -69,8 +70,10 @@ try {
 
   const persona = await sesion(MOVIL);
   await entrar(persona.page, PERSONA.email, PERSONA.password);
+  await persona.page.waitForURL("**/cambiar-contrasena");
+  await cambiar(persona.page, "Contraseña temporal", PERSONA.password, INICIAL);
   await persona.page.waitForURL("**/inbox**");
-  paso("la persona entra con la contraseña del alta (sin obligación de cambiarla)");
+  paso("la cuenta nueva entra con la contraseña del alta y crea la suya");
 
   const equipo = dueno.page;
   const abrirPersona = async (nombre) => {
@@ -105,7 +108,7 @@ try {
   paso("con la temporal solo puede crear la suya (páginas y API bloqueadas)");
 
   const extrano = await sesion({ width: 1440, height: 900 });
-  for (const vieja of [PERSONA.password, temporal]) {
+  for (const vieja of [PERSONA.password, INICIAL, temporal]) {
     assert.equal((await extrano.api("POST", "/api/auth/sign-in/email", { email: PERSONA.email, password: vieja })).estado, 401);
   }
   paso("ni la vieja ni la temporal valen");
@@ -165,8 +168,11 @@ try {
   await equipo.getByRole("button", { name: "Crear", exact: true }).click();
   await equipo.getByText("Cuenta reactivada ✓").waitFor();
   await equipo.getByText(`conserva el nombre «${PERSONA.name}»`).waitFor();
+  await equipo.getByText("Al entrar por primera vez se le pedirá crear su propia contraseña.").waitFor();
   await equipo.getByRole("button", { name: "Entendido" }).click();
   await entrar(persona.page, PERSONA.email, VUELTA);
+  await persona.page.waitForURL("**/cambiar-contrasena");
+  await cambiar(persona.page, "Contraseña temporal", VUELTA, `${VUELTA}-propia`);
   await persona.page.waitForURL("**/inbox**");
   paso("se la vuelve a añadir con el mismo correo y entra con la contraseña nueva");
 

@@ -18,6 +18,7 @@
  */
 import postgres from "postgres";
 import { chromium } from "playwright";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const S = Date.now().toString(36);
@@ -234,7 +235,7 @@ try {
   const miembroEmail = `bodega-${S}@ferrychat.test`;
   const alta = await req.post(`${BASE}/api/settings/team`, {
     headers: { origin: BASE },
-    data: { name: "Bodega Sin Bandeja", email: miembroEmail, password, perfil: { tipo: "sistema", clave: "bodega" } },
+    data: { name: "Bodega Sin Bandeja", email: miembroEmail, password: temporalDe(password), perfil: { tipo: "sistema", clave: "bodega" } },
   });
   ok("miembro creado para el perfil sin Bandeja", alta.ok(), String(alta.status()));
   if (alta.ok()) {
@@ -246,11 +247,9 @@ try {
     }) : null;
     ok("perfil Bodega asignado", Boolean(asignar?.ok()), String(asignar?.status()));
     const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const entrada = await ctx2.request.post(`${BASE}/api/auth/sign-in/email`, {
-      headers: { origin: BASE },
-      data: { email: miembroEmail, password },
-    });
-    ok("login del perfil sin Bandeja", entrada.ok(), String(entrada.status()));
+    const entrada = await primeraEntrada(async (ruta, data) =>
+      (await ctx2.request.post(`${BASE}${ruta}`, { headers: { origin: BASE }, data })).status(), miembroEmail, password);
+    ok("login del perfil sin Bandeja", entrada === 200, String(entrada));
     const page2 = await ctx2.newPage();
     page2.on("pageerror", (e) => errores.push(e.message));
     const dePerfil = [];

@@ -78,13 +78,15 @@ export function AltaPersona({
               <br />
               <code>{created.email}</code> · contraseña <code>{created.password}</code>
             </p>
+            <p className="mt-1 text-success-text">Al entrar por primera vez se le pedirá crear su propia contraseña.</p>
           </div>
           <Button onClick={onCerrar}>Entendido</Button>
         </>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            Sin correos ni invitaciones: comparte tú mismo la contraseña temporal (se muestra UNA sola vez).
+            Sin correos ni invitaciones: comparte tú mismo la contraseña temporal (se muestra UNA sola vez). Al
+            entrar, la persona creará la suya.
           </p>
           <div className="space-y-1.5">
             <Label htmlFor="team-name">Nombre</Label>

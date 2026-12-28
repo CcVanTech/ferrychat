@@ -211,7 +211,10 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
     }));
     expect(res.status).toBe(201);
     expect((await entrar(otra.correo, clave)).status).toBe(401);
-    const nueva = galletas(await entrar(otra.correo, "otra-clave-nueva-2"));
+    const temporal = galletas(await entrar(otra.correo, "otra-clave-nueva-2"));
+    expect(await sesion(temporal)).toBeNull();
+    const nueva = galletas(await auth("change-password",
+      { currentPassword: "otra-clave-nueva-2", newPassword: "la-propia-de-vuelta-5" }, temporal));
     expect((await sesion(nueva))?.userId).toBe(otra.userId);
     expect(await sesion(otra.cookie)).toBeNull();
     const { credencialPorValor } = await import("@/server/api-v1/handler");
@@ -628,4 +631,29 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
       await db.execute(d.sql`drop table sentencias_qa`);
     }
   }, 120_000);
+
+  it("toda alta desde Equipo obliga a crear la propia; el primer registro y las cuentas de antes no", async () => {
+    await db.delete(schema.organization);
+    const correoDueno = `${randomUUID()}@cuentas.invalid`;
+    await limpiarLimite();
+    const registro = await auth("sign-up/email", { name: "Dueña", email: correoDueno, password: clave });
+    expect(registro.status).toBe(200);
+    const debe = async (correo: string) => (await db.select({ debe: schema.user.mustChangePassword })
+      .from(schema.user).where(d.eq(schema.user.email, correo)))[0]!.debe;
+    expect(await debe(correoDueno)).toBe(false);
+    const [propio] = await db.select().from(schema.member);
+    org = propio!.organizationId;
+    const dueno = { userId: propio!.userId, memberId: propio!.id, correo: correoDueno, cookie: galletas(await entrar(correoDueno, clave)) };
+    const antigua = await persona("member", "vendedor");
+    expect(await debe(antigua.correo)).toBe(false);
+
+    const correo = `${randomUUID()}@cuentas.invalid`;
+    expect((await altaPor(dueno, { name: "Nueva", email: correo })).status).toBe(201);
+    expect(await debe(correo)).toBe(true);
+    const cookie = galletas(await entrar(correo, "otra-clave-nueva-2"));
+    expect(await sesion(cookie)).toBeNull();
+    const cambio = await auth("change-password", { currentPassword: "otra-clave-nueva-2", newPassword: "la-mia-definitiva-6" }, cookie);
+    expect((await sesion(galletas(cambio)))).not.toBeNull();
+    expect(await debe(correo)).toBe(false);
+  });
 });

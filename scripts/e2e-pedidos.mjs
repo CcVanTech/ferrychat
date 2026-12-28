@@ -46,6 +46,7 @@ import {
 import { estadoDesdeCookie, obtenerSesion } from "./aux-sesion.mjs";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 import { analizarEscenario } from "./lib/e2e-escenarios.mjs";
+import { cookieDePrimeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = (
   process.env.BASE_URL ??
@@ -869,7 +870,7 @@ async function recorridoSeleccionInventario(page) {
   // Un miembro sin permisos de configuración: tocar abre el detalle y no hay casillas.
   const correo = `miembro-${RUN}@ferrychat.test`;
   const clave = "password-e2e-miembro";
-  const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } }, headers: { origin: BASE } });
+  const alta = await page.request.post(`${BASE}/api/settings/team`, { data: { name: "Miembro QA", email: correo, password: temporalDe(clave), perfil: { tipo: "sistema", clave: "vendedor" } }, headers: { origin: BASE } });
   ok("se crea un miembro de prueba", alta.ok(), await alta.text());
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const x = await page.request.fetch(`${BASE}${ruta}`, { method, data, headers: { origin: BASE } });
@@ -878,7 +879,7 @@ async function recorridoSeleccionInventario(page) {
   let sesionMiembro = null;
   let errorMiembro = null;
   try {
-    sesionMiembro = await obtenerSesion({ base: BASE, email: correo, password: clave, crear: false });
+    sesionMiembro = { cookie: await cookieDePrimeraEntrada(BASE, correo, clave) };
   } catch (error) {
     errorMiembro = error;
   }

@@ -15,6 +15,7 @@
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const EMAIL = process.env.E2E_EMAIL ?? "e2e-notas@ferrychat.test";
@@ -54,7 +55,7 @@ try {
   ok("login de la dueña", r.ok());
   await apiA("/api/settings/whatsapp", { method: "PUT", data: { wabaId: "WABA-NOTA", phoneNumberId: PN, token: "tok-nota" } });
   const mEmail = `miembro-nota-${S}@ferrychat.test`;
-  r = await apiA("/api/settings/team", { method: "POST", data: { name: "Laura Ventas", email: mEmail, password: "password-miembro-nota", perfil: { tipo: "sistema", clave: "vendedor" } } });
+  r = await apiA("/api/settings/team", { method: "POST", data: { name: "Laura Ventas", email: mEmail, password: temporalDe("password-miembro-nota"), perfil: { tipo: "sistema", clave: "vendedor" } } });
   ok("alta de un miembro (Laura)", r.status() === 201);
   await asignarPerfilSiAplica(async (method, ruta, data) => {
     const x = await apiA(ruta, { method, data });
@@ -62,8 +63,8 @@ try {
   }, mEmail);
   const ctxB = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const apiB = (p, init = {}) => ctxB.request.fetch(`${BASE}${p}`, { ...init, headers: { origin: BASE, ...(init.headers ?? {}) } });
-  r = await apiB("/api/auth/sign-in/email", { method: "POST", data: { email: mEmail, password: "password-miembro-nota" } });
-  ok("login de Laura", r.ok());
+  const entrada = await primeraEntrada(async (ruta, data) => (await apiB(ruta, { method: "POST", data })).status(), mEmail, "password-miembro-nota");
+  ok("login de Laura", entrada === 200);
 
   const NOMBRE = `Cliente Nota ${S}`;
   const CERRADA = `Cliente Ayer ${S}`;

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { chromium, request } from "playwright";
 import postgres from "postgres";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const base = new URL(process.env.FISCAL_E2E_BASE ?? "");
 if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || base.port === "3100") {
@@ -87,13 +88,13 @@ try {
   console.log("✓ Configuración en navegador, 0 % explícito, guardado y solapes");
 
   const miembroEmail = `fiscal-miembro-${sufijo}@ferrychat.test`;
-  await api(dueno, "POST", "/api/settings/team", 201, { name: "Miembro fiscal", email: miembroEmail, password: clave, perfil: { tipo: "sistema", clave: "vendedor" } });
+  await api(dueno, "POST", "/api/settings/team", 201, { name: "Miembro fiscal", email: miembroEmail, password: temporalDe(clave), perfil: { tipo: "sistema", clave: "vendedor" } });
   const conPerfiles = await asignarPerfilSiAplica(async (method, ruta, data) => {
     const r = await dueno.fetch(ruta, { method, ...(data === undefined ? {} : { data }) });
     return { status: r.status(), json: await r.json().catch(() => null) };
   }, miembroEmail);
   const miembro = await contexto();
-  await api(miembro, "POST", "/api/auth/sign-in/email", 200, { email: miembroEmail, password: clave });
+  assert.equal(await primeraEntrada(async (ruta, data) => (await miembro.fetch(ruta, { method: "POST", data, headers: { origin: base.origin } })).status(), miembroEmail, clave), 200);
   // 098 — Con perfiles, ver las vigencias exige el permiso de precios.
   if (conPerfiles) await api(miembro, "GET", fiscal(a), 403);
   else assert.deepEqual(await api(miembro, "GET", fiscal(a), 200), a15);
