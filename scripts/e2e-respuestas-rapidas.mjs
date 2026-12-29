@@ -135,6 +135,8 @@ try {
   console.log("\n== 132 · Botón Respuestas ==");
   await caja.fill("Gracias por escribirnos.");
   await caja.evaluate((el) => el.setSelectionRange(0, 0));
+  await page.getByText("¿hacen entregas a domicilio?").last().waitFor();
+  await page.screenshot({ path: join(capturas, "1440-claro-cerrado.png") });
   await boton.click();
   await opciones.first().waitFor();
   ok("un único botón abre y enfoca el buscador", await boton.count() === 1 && await boton.getAttribute("aria-expanded") === "true" && await tieneFoco(buscador));
@@ -219,6 +221,9 @@ try {
 
   await ctx.addCookies([{ name: "ferrychat-theme", value: "dark", url: BASE }]);
   await page.reload();
+  await boton.waitFor();
+  await page.getByText(`mensaje normal ${S}`).last().waitFor();
+  await page.screenshot({ path: join(capturas, "1440-oscuro-cerrado.png") });
   await boton.click();
   await opciones.first().waitFor();
   await page.screenshot({ path: join(capturas, "1440-oscuro.png") });
@@ -234,6 +239,14 @@ try {
     for (const [tema, cookie] of [["claro", "light"], ["oscuro", "dark"]]) {
       await movil.addCookies([{ name: "ferrychat-theme", value: cookie, url: BASE }]);
       await pantalla.goto(chat);
+      await tecla.waitFor();
+      await pantalla.getByText(`mensaje normal ${S}`).last().waitFor();
+      if (ancho === 375) await pantalla.screenshot({ path: join(capturas, `375-${tema}-cerrado.png`) });
+      const [responder, notaTab, derecha] = await Promise.all(
+        [pantalla.getByRole("tab", { name: "Responder" }), pantalla.getByRole("tab", { name: "Nota interna" }), tecla].map((l) => l.boundingBox()),
+      );
+      const centro = (c) => c.y + c.height / 2;
+      ok(`${ancho} px, ${tema}: pestañas y botón en una línea, botón a la derecha`, Math.abs(centro(responder) - centro(derecha)) < 2 && Math.abs(centro(notaTab) - centro(derecha)) < 2 && derecha.x >= notaTab.x + notaTab.width, JSON.stringify({ responder, notaTab, derecha }));
       await tecla.tap();
       await filasMovil.first().waitFor();
       if (ancho === 375) await pantalla.screenshot({ path: join(capturas, `375-${tema}.png`) });

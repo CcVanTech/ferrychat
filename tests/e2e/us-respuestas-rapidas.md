@@ -22,7 +22,7 @@ La app tiene que estar viva con `WA_MOCK_ENABLED=true`. `E2E_EMAIL` y
 solo se prueba sobre una base sin datos: si responde 409, el guion se la
 salta y lo dice.
 `E2E_CAPTURAS_RESPUESTAS` elige dónde guardar las capturas de 1440 y 375 px,
-en claro y oscuro. Úsalo con una base desechable que solo tenga datos ficticios.
+en claro y oscuro, con el menú abierto y cerrado (`-cerrado`). Úsalo con una base desechable que solo tenga datos ficticios.
 
 ## Camino verificado
 
@@ -61,6 +61,7 @@ en claro y oscuro. Úsalo con una base desechable que solo tenga datos ficticios
    - Cargarla otra vez no duplica nada.
 10. Sin errores de JavaScript en la página.
 11. **Botón (132).**
+    - Va en la fila de las pestañas, a la derecha; a 375 px caben en una línea.
     - Alterna el mismo menú; muestra «Buscar respuesta…», el nombre derivado
       del atajo y el texto con `{nombre}` resuelto.
     - Filtra por atajo o texto; sin resultados, Enter no escribe ni envía.
