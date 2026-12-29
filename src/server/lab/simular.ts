@@ -1,9 +1,11 @@
+import { log } from "@/lib/log-seguro";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { leerConfigDespacho } from "@/server/brains/config";
 import { olvidar, turnoPorDespacho } from "./runner";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 069 — Probar el agente sin WhatsApp (`POST /api/v1/agent/simulate` y la
@@ -46,7 +48,7 @@ export type TurnoSimulado = {
 
 export type ResultadoSimulacion =
   | { ok: true; turns: TurnoSimulado[] }
-  | { ok: false; code: "sin_cerebro"; detalle: string };
+  | { ok: false; code: "sin_cerebro" | "module_disabled"; detalle: string };
 
 /** Un teléfono sintético que no es de nadie: el prefijo 52 000 no se asigna en México. */
 function telefonoDePrueba(): string {
@@ -61,6 +63,13 @@ export async function simular(input: {
   history: LineaHistorial[];
   contactName?: string;
 }): Promise<ResultadoSimulacion> {
+  if (!(await moduloAgenteActivado(input.organizationId))) {
+    return {
+      ok: false,
+      code: "module_disabled",
+      detalle: "El módulo de agente de IA no está habilitado en esta instancia.",
+    };
+  }
   if (!leerConfigDespacho().active) {
     return {
       ok: false,
@@ -152,7 +161,7 @@ export async function simular(input: {
     await db
       .delete(schema.contact)
       .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
-      .catch((err) => console.error("[simular] no se pudo borrar el contacto de prueba:", err));
+      .catch((err) => log.error("simular", "no se pudo borrar el contacto de prueba", undefined, err));
   }
 }
 

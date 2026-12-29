@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { z } from "zod";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { redirectRegistrable } from "@/server/oauth/nucleo";
@@ -51,7 +52,7 @@ export async function POST(req: Request) {
 
   const nombre = (p.data.client_name || "App sin nombre").replace(/[\u0000-\u001f]/g, "").slice(0, 80);
   const cliente = await registrarCliente(negocio.id, nombre, [...new Set(p.data.redirect_uris)]);
-  console.info(`[oauth] cliente registrado ${cliente.id} «${nombre}»`);
+  log.info("oauth", "cliente registrado", { cliente: cliente.id });
   return conCors(
     Response.json(
       {

@@ -15,8 +15,8 @@ export type TemplateLanguageGroup = "es" | "pt-en" | "otros";
 type Entry = { code: string; name: string; group: TemplateLanguageGroup };
 
 const ESPANOL: Entry[] = [
-  { code: "es_MX", name: "Español (México)", group: "es" },
   { code: "es", name: "Español (general)", group: "es" },
+  { code: "es_MX", name: "Español (México)", group: "es" },
   { code: "es_AR", name: "Español (Argentina)", group: "es" },
   { code: "es_CL", name: "Español (Chile)", group: "es" },
   { code: "es_CO", name: "Español (Colombia)", group: "es" },
@@ -94,7 +94,7 @@ export const TEMPLATE_LANGUAGE_GROUPS: { id: TemplateLanguageGroup; label: strin
   { id: "otros", label: "Otros idiomas" },
 ];
 
-export const DEFAULT_TEMPLATE_LANGUAGE = "es_MX";
+export const DEFAULT_TEMPLATE_LANGUAGE = "es";
 
 const BY_CODE = new Map(TEMPLATE_LANGUAGES.map((l) => [l.code, l.name]));
 

@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getSessionOrNull } from "@/lib/auth/session";
@@ -22,7 +23,7 @@ const putSchema = z.object({
 });
 
 export const PUT = withAuth(async (session, req: Request) => {
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar la marca");
   }
   const body = await parseBody(req, putSchema);
@@ -34,6 +35,6 @@ export const PUT = withAuth(async (session, req: Request) => {
   await saveBranding(session.organizationId, {
     ...body.data,
     favicon: actual.favicon,
-  });
+  }, constancia(session, "ajustes.cambiados", { despues: { seccion: "marca" } }));
   return Response.json({ ok: true });
 });

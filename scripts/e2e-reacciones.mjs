@@ -189,10 +189,12 @@ try {
     JSON.stringify(salida?.body)
   );
   ok("dirigida al teléfono del cliente", String(salida?.body?.to ?? "").endsWith(tel.ana.slice(-8)), JSON.stringify(salida?.body));
+  // La cuenta puede venir ya sembrada (`--aislado`): el nombre es el de la sesión.
+  const yo = (await (await req.get(`${BASE}/api/auth/get-session`)).json()).user.name;
   ok(
     "la pastilla del equipo aparece con quien la puso",
     Boolean(await hasta(async () => (await pastilla(delAna.m2.id, "😂").getAttribute("data-actor")) === "equipo")) &&
-      ((await pastilla(delAna.m2.id, "😂").getAttribute("title")) ?? "").startsWith("Sele")
+      ((await pastilla(delAna.m2.id, "😂").getAttribute("title")) ?? "").startsWith(yo)
   );
   await page.screenshot({ path: `${SALIDA}/072-reaccion-equipo.png` });
 

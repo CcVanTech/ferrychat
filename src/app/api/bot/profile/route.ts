@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import { serializeBotProfile, type BotLlm } from "@/server/bot/profile";
 import { resolveAiProvider } from "@/lib/ai/provider";
 
@@ -14,6 +14,8 @@ export const dynamic = "force-dynamic";
  * bot, que es quien sabe cada cuánto le conviene releer).
  */
 export async function GET(req: Request) {
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return moduleDenied;
   const denied = requireBotKey(req);
   if (denied) return denied;
 

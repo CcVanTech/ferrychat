@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import {
@@ -51,7 +52,7 @@ const putSchema = z.object({
  */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!isChannelEnabled("instagram")) return channelDisabledResponse();
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede conectar Instagram");
   }
   const body = await parseBody(req, putSchema);
@@ -80,7 +81,7 @@ export const PUT = withAuth(async (session, req: Request) => {
       username,
       token: data.token,
       webhookSecret,
-    });
+    }, constancia(session, "canal.cambiado", { despues: { canal: "instagram" } }));
     const webhook = await ensureWebhookForOrg(session.organizationId, {
       secret: data.webhookSecret,
     });
@@ -114,7 +115,7 @@ export const PUT = withAuth(async (session, req: Request) => {
     username: check.username ?? data.username ?? null,
     token: data.token,
     webhookSecret,
-  });
+  }, constancia(session, "canal.cambiado", { despues: { canal: "instagram" } }));
 
   return Response.json({ ok: true, username: check.username ?? null });
 });

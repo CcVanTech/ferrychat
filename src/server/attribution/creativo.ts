@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -307,8 +308,8 @@ async function descargarYGuardar(
 
   const descarga = await descargarConReintento(input.imageUrl);
   if (!descarga.ok) {
-    console.warn(
-      `[atribucion] la imagen del anuncio ${sourceId} no se copió (${descarga.falla})`
+    log.aviso(
+      "atribucion", "la imagen del anuncio no se copió", { anuncio: sourceId, motivo: descarga.falla }
     );
     return null;
   }
@@ -353,10 +354,7 @@ async function descargarYGuardar(
       .delete(schema.mediaAsset)
       .where(eq(schema.mediaAsset.id, assetId))
       .catch(() => {});
-    console.warn(
-      `[atribucion] no se pudo guardar la imagen del anuncio ${sourceId}:`,
-      err instanceof Error ? err.message : err
-    );
+    log.aviso("atribucion", "no se pudo guardar la imagen del anuncio", { anuncio: sourceId }, err);
     return null;
   }
 

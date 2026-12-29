@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -41,7 +42,9 @@ export async function aparienciaDelNegocio(organizationId?: string | null): Prom
   return r.success ? r.data : null;
 }
 
-export async function guardarAparienciaDelNegocio(organizationId: string, a: Apariencia): Promise<void> {
+export async function guardarAparienciaDelNegocio(organizationId: string, a: Apariencia,
+  que?: Constancia
+): Promise<void> {
   const db = getDb();
   const rows = await db
     .select({ metadata: schema.organization.metadata })
@@ -50,10 +53,12 @@ export async function guardarAparienciaDelNegocio(organizationId: string, a: Apa
     .limit(1);
   const meta = leerMetadata(rows[0]?.metadata ?? null);
   meta.apariencia = aparienciaSchema.parse(a);
-  await db
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
+  await conConstancia(que, async (tx) => {
+    await tx
+      .update(schema.organization)
+      .set({ metadata: JSON.stringify(meta) })
+      .where(eq(schema.organization.id, organizationId));
+  });
 }
 
 /**

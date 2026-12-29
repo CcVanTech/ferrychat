@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { getEnv } from "@/lib/env";
+import { ErrorDeConfiguracion } from "@/lib/log-seguro";
 
 /**
  * Cifrado en reposo de secretos (token de WhatsApp) con AES-256-GCM.
@@ -35,10 +36,32 @@ export function encryptSecret(plain: string): EncryptedValue {
   };
 }
 
+/**
+ * Lo guardado no abre con la `ENCRYPTION_KEY` actual (o está dañado). Es un
+ * problema de configuración: el mensaje sí va al log y a la respuesta.
+ */
+export class SecretoIlegibleError extends ErrorDeConfiguracion {
+  override name = "SecretoIlegibleError";
+  constructor() {
+    super(
+      "ENCRYPTION_KEY no corresponde a los datos guardados: restaura la clave original o vuelve a guardar el token"
+    );
+  }
+}
+
 export function decryptSecret(value: EncryptedValue): string {
+  const key = getKey();
+  try {
+    return abrir(key, value);
+  } catch {
+    throw new SecretoIlegibleError();
+  }
+}
+
+function abrir(key: Buffer, value: EncryptedValue): string {
   const decipher = createDecipheriv(
     "aes-256-gcm",
-    getKey(),
+    key,
     Buffer.from(value.iv, "base64")
   );
   decipher.setAuthTag(Buffer.from(value.tag, "base64"));

@@ -36,7 +36,7 @@ import { CHANNEL_CAPABILITIES, capabilitiesFor, windowMsFor } from "@/server/cha
 const DIA_MS = 24 * 3_600_000;
 
 /** Hasta cuándo, desde el último entrante, puede contestar una persona en ese canal. */
-function plazoDeLaPersona(channel: Channel): number {
+export function plazoDeLaPersona(channel: Channel): number {
   return Math.max(windowMsFor(channel), capabilitiesFor(channel).humanAgentWindowMs ?? 0);
 }
 
@@ -183,6 +183,19 @@ export function esperaDesdeSql(opts: { ahora: Date }): SQL<string | null> {
         and cli.created_at > coalesce(resp.t, '-infinity'::timestamp)
     )
     end`;
+}
+
+/**
+ * (4) en SQL: la ventana de la persona sigue abierta a `ahora`. Gemela de la
+ * comprobación de `esperaConVentana`, con el plazo acotado a la ventana máxima
+ * (un canal sin ventana no espera para siempre).
+ */
+export function ventanaContestableAbiertaSql(ahora: Date): SQL {
+  const c = schema.conversation;
+  const casos = (Object.keys(CHANNEL_CAPABILITIES) as Channel[])
+    .map((ch) => `when '${ch}' then ${Math.min(plazoDeLaPersona(ch), VENTANA_MAXIMA_MS)}`)
+    .join(" ");
+  return sql`(${c.lastInboundAt} is not null and ${c.lastInboundAt} + (case ${c.channel} ${sql.raw(casos)} end) * interval '1 millisecond' > ${ahora.toISOString()}::timestamp)`;
 }
 
 /** El texto ISO que devuelve `esperaDesdeSql`, como fecha. */

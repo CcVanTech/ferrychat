@@ -207,7 +207,15 @@ async function navegador() {
     await sleep(600);
     ok("con 2 letras no sale la sección «Mensajes»", (await page.locator("[data-resultados-mensajes]").count()) === 0);
 
-    await box.fill(`piñata grande de unicornio ${RUN}`);
+    const consulta = `piñata grande de unicornio ${RUN}`;
+    // En una app fría se midieron 29,7 s de respuesta. Espera la consulta
+    // exacta antes de medir la aparición del resultado en el DOM.
+    const busqueda = page.waitForResponse((r) => {
+      const u = new URL(r.url());
+      return u.pathname === "/api/conversations/search-messages" && u.searchParams.get("q") === consulta;
+    }, { timeout: 35_000 });
+    await box.fill(consulta);
+    ok("la búsqueda desde la Bandeja devuelve 200", (await busqueda).ok());
     const resultado = page.locator("[data-resultado-mensaje]").first();
     await resultado.waitFor();
     const titulos = await page.locator("p.kicker").allInnerTexts();

@@ -2,6 +2,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
+import { bloquearFamilias } from "@/server/orders/familias";
 import { normalizeBranding, type Branding } from "@/lib/branding";
 import { DEFAULT_CURRENCY } from "@/lib/money";
 import { ivaDe } from "@/lib/pedidos";
@@ -67,6 +69,9 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
     .delete(schema.conversationNote)
     .where(eq(schema.conversationNote.organizationId, organizationId));
   await db.delete(schema.booking).where(eq(schema.booking.organizationId, organizationId));
+  // 094 — canjes primero y luego códigos (las selecciones caen por cascade).
+  await db.delete(schema.promoRedemption).where(eq(schema.promoRedemption.organizationId, organizationId));
+  await db.delete(schema.promoCode).where(eq(schema.promoCode.organizationId, organizationId));
   await db.delete(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, organizationId));
   await db.delete(schema.orderStatusEvent).where(eq(schema.orderStatusEvent.organizationId, organizationId));
   await db.delete(schema.customerOrderLine).where(eq(schema.customerOrderLine.organizationId, organizationId));
@@ -74,7 +79,11 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
   await db
     .delete(schema.inventoryImportBackup)
     .where(eq(schema.inventoryImportBackup.organizationId, organizationId));
-  await db.delete(schema.inventoryItem).where(eq(schema.inventoryItem.organizationId, organizationId));
+  await db.transaction(async (tx) => {
+    await bloquearFamilias(tx, organizationId);
+    await tx.delete(schema.inventoryItem).where(scoped(schema.inventoryItem.organizationId, organizationId));
+    await tx.delete(schema.inventoryFamily).where(scoped(schema.inventoryFamily.organizationId, organizationId));
+  });
   // `inventory_item.category_id` no tiene `on delete`: las categorías van
   // después de los artículos y son del seed (se recrean con su ícono).
   await db
@@ -105,6 +114,63 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
     );
 }
 
+/**
+ * Sin `reset`, la demo rehace su catálogo borrando por SKU. Solo es suyo lo que
+ * ella misma sembró antes (sus contactos siguen ahí y el nombre coincide): un
+ * artículo real con el mismo SKU frena la carga antes de escribir nada.
+ */
+async function exigirSkusSinArticulosReales(db: Db, organizationId: string, demo: Demo): Promise<void> {
+  const articulos = demo.inventario ?? [];
+  if (!articulos.length) return;
+  const coinciden = await db
+    .select({ sku: schema.inventoryItem.sku, name: schema.inventoryItem.name })
+    .from(schema.inventoryItem)
+    .where(and(
+      eq(schema.inventoryItem.organizationId, organizationId),
+      inArray(schema.inventoryItem.sku, articulos.map((a) => a.sku)),
+    ));
+  if (!coinciden.length) return;
+  const [previa] = await db
+    .select({ id: schema.contact.id })
+    .from(schema.contact)
+    .where(and(
+      eq(schema.contact.organizationId, organizationId),
+      inArray(schema.contact.phone, demo.contactos.map((c) => c.phone)),
+    ))
+    .limit(1);
+  const nombres = new Map(articulos.map((a) => [a.sku, a.name]));
+  const reales = coinciden.filter((i) => !previa || nombres.get(i.sku) !== i.name);
+  if (reales.length) {
+    throw new Error(
+      `Hay artículos que no son de la demo con SKU ${reales.map((i) => i.sku).join(", ")}: no se borran. Cambia esos SKU o usa --reset si quieres borrar todos los datos.`
+    );
+  }
+}
+
+/**
+ * Sin `reset` la demo rehace el conocimiento y el Laboratorio enteros: si hay
+ * entradas o casos que no son de ninguna demo, no se toca nada.
+ */
+async function exigirSinConocimientoReal(db: Db, organizationId: string): Promise<void> {
+  const demos = Object.values(DEMOS);
+  const texto = (e: { question?: string | null; content?: string | null }) => `${e.question ?? ""}|${e.content ?? ""}`;
+  const deDemo = new Set(demos.flatMap((d) => d.kb.map(texto)));
+  const personas = new Set(demos.flatMap((d) => d.casos.map((c) => c.persona)));
+  const kb = await db
+    .select({ question: schema.kbEntry.question, content: schema.kbEntry.content })
+    .from(schema.kbEntry)
+    .where(eq(schema.kbEntry.organizationId, organizationId));
+  const casos = await db
+    .select({ persona: schema.agentTestCase.persona })
+    .from(schema.agentTestCase)
+    .where(eq(schema.agentTestCase.organizationId, organizationId));
+  if (kb.some((e) => !deDemo.has(texto(e))) || casos.some((c) => !personas.has(c.persona))) {
+    throw new Error(
+      "Hay conocimiento o casos del Laboratorio que no son de la demo: no se borran. Usa --reset solo si quieres borrar todos los datos."
+    );
+  }
+}
+
 export async function seedDemo(
   db: Db,
   organizationId: string,
@@ -119,6 +185,11 @@ export async function seedDemo(
   categorias: number;
 }> {
   const demoPhones = demo.contactos.map((c) => c.phone);
+
+  if (!opts.reset) {
+    await exigirSkusSinArticulosReales(db, organizationId, demo);
+    await exigirSinConocimientoReal(db, organizationId);
+  }
 
   if (opts.reset) {
     await resetDomain(db, organizationId);

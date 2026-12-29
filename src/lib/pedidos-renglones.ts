@@ -80,10 +80,8 @@ export function textoQuitado(nombres: ReadonlyArray<string>): string {
   return nombres.length === 1 ? `Quitado: ${nombres[0]}` : `Quitados: ${nombres.length} artículos`;
 }
 
-/** «1 seleccionado» / «N seleccionados». */
-export function textoSeleccion(n: number): string {
-  return `${n} ${n === 1 ? "seleccionado" : "seleccionados"}`;
-}
+/** «1 seleccionado» / «N seleccionados» (el formato común de `seleccion-listado`). */
+export { textoSeleccionados as textoSeleccion } from "@/lib/seleccion-listado";
 
 /** Texto de la franja del pie: «precio(s)» solo si todo es de precio. */
 export function textoFranjaAvisos(avisos: ReadonlyArray<{ tipo: "precio" | "stock" }>): string {

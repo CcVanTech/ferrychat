@@ -1,7 +1,9 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { publish } from "@/server/events/bus";
 import { anotarSalidaDelEquipo } from "@/server/inbox/reactivacion";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 068 — Una persona del negocio contestó: la IA se hace a un lado.
@@ -20,13 +22,22 @@ export async function pausarIaPorRespuestaManual(
   organizationId: string,
   conversationId: string,
   /** 076 — Cuándo escribió la persona (el eco trae la hora de Meta). */
-  at: Date = new Date()
+  at: Date = new Date(),
+  /** La transacción de la ingesta del eco. */
+  enIngesta?: { db: Ejecutor; moduloActivo: boolean }
 ): Promise<boolean> {
+  const db = enIngesta?.db ?? getDb();
   // 076: la hora de la persona se anota SIEMPRE, también si la IA ya estaba
   // en pausa: es lo que decide cuándo puede volver (`reactivacion.ts`).
-  await anotarSalidaDelEquipo(organizationId, conversationId, at);
+  await anotarSalidaDelEquipo(organizationId, conversationId, at, db);
+  // 2.2 — Sin módulo de agente activado no hay IA que pausar: no se marca
+  // traspaso ni «atención humana» por una respuesta manual.
+  const activo = enIngesta
+    ? enIngesta.moduloActivo
+    : await moduloAgenteActivado(organizationId);
+  if (!activo) return false;
   const ahora = new Date();
-  const paused = await getDb()
+  const paused = await db
     .update(schema.conversation)
     .set({
       aiEnabled: false,
@@ -46,9 +57,7 @@ export async function pausarIaPorRespuestaManual(
     )
     .returning({ id: schema.conversation.id });
   if (!paused[0]) return false;
-  console.log(
-    `[inbox] respuesta de una persona en ${conversationId}: IA en pausa (manual_reply)`
-  );
+  log.info("inbox", "respuesta de una persona: IA en pausa (manual_reply)", { conversacion: conversationId });
   return true;
 }
 
@@ -71,9 +80,6 @@ export async function pausarIaTrasEnvioDeLaBandeja(
       });
     }
   } catch (err) {
-    console.error(
-      `[inbox] no se pudo pausar la IA en ${conversationId} tras el envío`,
-      err instanceof Error ? err.message : err
-    );
+    log.error("inbox", "no se pudo pausar la IA tras el envío", { conversacion: conversationId }, err);
   }
 }

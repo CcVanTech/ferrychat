@@ -1,3 +1,5 @@
+import { esFechaCivilValida, formatearFecha, hoyEnZona } from "@/lib/fechas";
+
 /**
  * 080 — Filtro por fecha de los listados (Pedidos, Inventario y, más adelante,
  * Movimientos).
@@ -37,11 +39,9 @@ export type RangoDeFechas = { desde: number; hasta: number };
 const TIPOS = new Set<string>(OPCIONES_FILTRO_FECHA.map((o) => o.valor));
 const FECHA_TEXTO = /^\d{4}-\d{2}-\d{2}$/;
 
-const dos = (n: number): string => String(n).padStart(2, "0");
-
-/** El día de HOY como `AAAA-MM-DD` en hora local (nunca en UTC). */
-export function fechaISOHoy(ahora: Date): string {
-  return `${ahora.getFullYear()}-${dos(ahora.getMonth() + 1)}-${dos(ahora.getDate())}`;
+/** El día de HOY como `AAAA-MM-DD` en la zona del negocio (nunca en UTC). */
+export function fechaISOHoy(ahora: Date, zona?: string): string {
+  return hoyEnZona(ahora, zona);
 }
 
 /** ¿Es una de las opciones que ofrece el selector? */
@@ -78,21 +78,10 @@ function sumarDias(fecha: Date, dias: number): Date {
 
 /** `AAAA-MM-DD` como fecha local a medianoche; `null` si no es una fecha real. */
 export function fechaDeTexto(texto?: string): Date | null {
-  if (!texto || !FECHA_TEXTO.test(texto)) return null;
+  if (!texto || !FECHA_TEXTO.test(texto) || !esFechaCivilValida(texto)) return null;
   const [anio, mes, dia] = texto.split("-").map(Number) as [number, number, number];
-  const fecha = new Date(anio, mes - 1, dia);
-  // `Date` normaliza 2026-02-31 a marzo: se descarta en vez de aceptarlo.
-  if (
-    fecha.getFullYear() !== anio ||
-    fecha.getMonth() !== mes - 1 ||
-    fecha.getDate() !== dia
-  ) {
-    return null;
-  }
-  return fecha;
+  return new Date(anio, mes - 1, dia);
 }
-
-const DIA_CORTO = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" });
 
 /**
  * Texto corto del rango aplicado, para que el `select` enseñe la selección:
@@ -100,19 +89,18 @@ const DIA_CORTO = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "sho
  * «personalizado» y con al menos una fecha válida. Un rango invertido se
  * muestra en el mismo orden en que lo aplica `rangoDeFiltro`.
  */
-export function resumenFiltroFecha(filtro: FiltroFecha): string | null {
+export function resumenFiltroFecha(
+  filtro: FiltroFecha,
+  opts: { zona?: string; hoy?: Date | string } = {}
+): string | null {
   if (filtro.tipo !== "personalizado") return null;
-  let desde = fechaDeTexto(filtro.desde);
-  let hasta = fechaDeTexto(filtro.hasta);
+  let desde = filtro.desde && esFechaCivilValida(filtro.desde) ? filtro.desde : null;
+  let hasta = filtro.hasta && esFechaCivilValida(filtro.hasta) ? filtro.hasta : null;
   if (!desde && !hasta) return null;
-  if (desde && hasta && desde.getTime() > hasta.getTime()) {
-    [desde, hasta] = [hasta, desde];
-  }
-  const fmt = (fecha: Date) => DIA_CORTO.format(fecha);
+  if (desde && hasta && desde > hasta) [desde, hasta] = [hasta, desde];
+  const fmt = (fecha: string) => formatearFecha(fecha, opts);
   if (desde && hasta) {
-    return desde.getTime() === hasta.getTime()
-      ? fmt(desde)
-      : `${fmt(desde)} – ${fmt(hasta)}`;
+    return desde === hasta ? fmt(desde) : `${fmt(desde)} – ${fmt(hasta)}`;
   }
   return desde ? `Desde ${fmt(desde)}` : `Hasta ${fmt(hasta!)}`;
 }

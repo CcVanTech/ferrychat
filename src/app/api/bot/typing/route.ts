@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import { mostrarEscribiendo } from "@/server/whatsapp/escribiendo";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +21,8 @@ const bodySchema = z.object({ conversationId: z.string().min(1) });
  * manda al encolar el turno.
  */
 export async function POST(req: Request) {
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return moduleDenied;
   const denied = requireBotKey(req);
   if (denied) return denied;
 

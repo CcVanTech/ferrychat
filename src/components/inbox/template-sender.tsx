@@ -2,6 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { cachePlantillas } from "@/lib/cache-datos";
+import {
+  AVISO_INCIERTO,
+  cerrarClave,
+  claveDeEnvio,
+  MENSAJE_EN_EL_HILO,
+  MENSAJE_SIN_ANOTAR,
+  recordarSinAnotar,
+} from "@/lib/envio";
+import { EnviarDeTodosModos } from "./enviar-de-todos-modos";
 import { templateLanguageName } from "@/lib/template-languages";
 import type { TemplateDto } from "@/lib/types";
 import { countVariables } from "@/lib/templates";
@@ -71,6 +80,7 @@ export function TemplateSender({
     if (!selected || sending) return;
     setSending(true);
     setError(null);
+    const firma = [conversationId, "plantilla", selected.id, ...values].join("|");
     const res = await fetch(
       `/api/conversations/${conversationId}/messages/template`,
       {
@@ -79,17 +89,32 @@ export function TemplateSender({
         body: JSON.stringify({
           templateId: selected.id,
           variables: variableCount > 0 ? values : undefined,
+          clientKey: claveDeEnvio(firma),
         }),
       }
-    );
+    ).catch(() => null);
     setSending(false);
-    if (!res.ok) {
-      const data = (await res.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
-      setError(data?.error?.message ?? "No se pudo enviar la plantilla");
+    if (!res?.ok) {
+      const data = (await res?.json().catch(() => null)) as {
+        error?: { code?: string; message?: string };
+      } | null | undefined;
+      if (data?.error?.code === "send_unknown") {
+        cerrarClave(firma);
+        setError(MENSAJE_EN_EL_HILO);
+        setSelectedId("");
+        setVariables([]);
+        onSent();
+        return;
+      }
+      if (data?.error?.code === "send_unknown_unsaved") {
+        recordarSinAnotar(firma);
+        setError(MENSAJE_SIN_ANOTAR);
+        return;
+      }
+      setError(data?.error?.message ?? (!res || res.status >= 500 ? AVISO_INCIERTO : "No se pudo enviar la plantilla"));
       return;
     }
+    cerrarClave(firma);
     setSelectedId("");
     setVariables([]);
     onSent();
@@ -144,6 +169,7 @@ export function TemplateSender({
         </div>
       ))}
       {error && <p className="text-xs text-destructive">{error}</p>}
+      <EnviarDeTodosModos error={error} onEnviar={() => void send()} />
       <Button
         onClick={() => void send()}
         disabled={!selected || sending || missingValue}

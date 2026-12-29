@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
@@ -65,7 +66,7 @@ export const PUT = conSesion(async (session, req: Request) => {
       // `undefined` = no lo tocaron; `null` = lo vaciaron a propósito.
       meetingLink:
         body.data.meetingLink === undefined ? undefined : body.data.meetingLink,
-    });
+    }, constancia(session, "ajustes.cambiados", { despues: { seccion: "agenda" } }));
     return Response.json({ settings });
   } catch (err) {
     if (err instanceof CalendarSettingsError) {

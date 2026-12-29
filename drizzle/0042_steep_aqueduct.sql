@@ -1,0 +1,1 @@
+ALTER TABLE "inventory_family" ADD COLUMN "icon" text;

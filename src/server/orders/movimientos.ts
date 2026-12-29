@@ -1,4 +1,4 @@
-import { count, desc, eq, gte, ilike, lt, or, type SQL } from "drizzle-orm";
+import { count, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { patronIlike } from "@/lib/listado";
@@ -12,11 +12,12 @@ export type MovimientoDto = {
 
 /**
  * Una página numerada de movimientos, más recientes primero. Offset (no
- * keyset): con números de página la persona salta a cualquiera; el costo es
- * que un movimiento nuevo entre dos consultas puede mover una fila de página.
- * El orden `(created_at, id)` desc es total, así que una misma consulta nunca
- * repite ni pierde filas. Una página fuera de rango cae a la última válida y
- * la respuesta dice cuál se sirvió.
+ * keyset): con números de página la persona salta a cualquiera. El orden
+ * `(created_at, id)` desc es total y el corte `created_at <= corte` fija el
+ * conjunto inicial: lo insertado después no se cuela al navegar con la misma
+ * referencia. El artículo (`itemId`) es el alcance de la trazabilidad; tipo,
+ * búsqueda y fechas son filtros de la persona. Una página fuera de rango cae
+ * a la última válida y la respuesta dice cuál se sirvió.
  */
 export async function listarMovimientos(input: {
   organizationId: string;
@@ -29,49 +30,83 @@ export async function listarMovimientos(input: {
   /** Desde (inclusivo) y hasta (exclusivo), ya resueltos por la ruta. */
   desde?: Date;
   hasta?: Date;
-}): Promise<{ items: MovimientoDto[]; total: number; pagina: number; paginas: number }> {
+  /** Corte estable de la consulta (mismo reloj que `created_at`). */
+  corte?: string;
+}): Promise<{
+  items: MovimientoDto[];
+  total: number;
+  totalGeneral: number;
+  pagina: number;
+  paginas: number;
+  desde: number;
+  hasta: number;
+}> {
   const m = schema.inventoryMovement;
-  const filtros: SQL[] = [];
-  if (input.kind) filtros.push(eq(m.kind, input.kind));
-  if (input.itemId) filtros.push(eq(m.inventoryItemId, input.itemId));
+  const item = schema.inventoryItem;
+  const base: SQL[] = [];
+  if (input.itemId) base.push(eq(m.inventoryItemId, input.itemId));
+  if (input.corte) base.push(sql`${m.createdAt} <= ${input.corte}::timestamp`);
+  const propios: SQL[] = [];
+  if (input.kind) propios.push(eq(m.kind, input.kind));
   if (input.q) {
     const patron = patronIlike(input.q);
     const coincide = or(
       ilike(m.reason, patron),
-      ilike(schema.inventoryItem.name, patron),
-      ilike(schema.inventoryItem.sku, patron),
+      ilike(item.name, patron),
+      ilike(item.sku, patron),
       ilike(m.orderId, patron)
     );
-    if (coincide) filtros.push(coincide);
+    if (coincide) propios.push(coincide);
   }
-  if (input.desde) filtros.push(gte(m.createdAt, input.desde));
-  if (input.hasta) filtros.push(lt(m.createdAt, input.hasta));
-  const donde = scoped(m.organizationId, input.organizationId, ...filtros);
+  if (input.desde) propios.push(gte(m.createdAt, input.desde));
+  if (input.hasta) propios.push(lt(m.createdAt, input.hasta));
   const db = getDb();
+  const join = eq(item.id, m.inventoryItemId);
 
   // El conteo comparte el join: el filtro `q` mira nombre y SKU del artículo.
   const [fila] = await db
     .select({ n: count() })
     .from(m)
-    .innerJoin(schema.inventoryItem, eq(schema.inventoryItem.id, m.inventoryItemId))
-    .where(donde);
-  const total = fila?.n ?? 0;
+    .innerJoin(item, join)
+    .where(scoped(m.organizationId, input.organizationId, ...base, ...propios));
+  const total = Number(fila?.n ?? 0);
+  const hayFiltros = Boolean(input.kind || input.q || input.desde || input.hasta);
+  let totalGeneral = total;
+  if (hayFiltros) {
+    const [general] = await db
+      .select({ n: count() })
+      .from(m)
+      .innerJoin(item, join)
+      .where(scoped(m.organizationId, input.organizationId, ...base));
+    totalGeneral = Number(general?.n ?? 0);
+  }
   const pagina = paginaEfectiva(input.pagina, total, input.limite);
   const paginas = totalDePaginas(total, input.limite);
-  if (total === 0) return { items: [], total, pagina, paginas };
+  if (total === 0) {
+    return { items: [], total, totalGeneral, pagina, paginas, desde: 0, hasta: 0 };
+  }
 
+  const desdeIdx = (pagina - 1) * input.limite;
   const items = await db
     .select({
       id: m.id, inventoryItemId: m.inventoryItemId, kind: m.kind,
       quantityDelta: m.quantityDelta, stockAfter: m.stockAfter, reason: m.reason,
       orderId: m.orderId, createdAt: m.createdAt,
-      itemName: schema.inventoryItem.name, itemSku: schema.inventoryItem.sku,
+      itemName: item.name, itemSku: item.sku,
     })
     .from(m)
-    .innerJoin(schema.inventoryItem, eq(schema.inventoryItem.id, m.inventoryItemId))
-    .where(donde)
+    .innerJoin(item, join)
+    .where(scoped(m.organizationId, input.organizationId, ...base, ...propios))
     .orderBy(desc(m.createdAt), desc(m.id))
     .limit(input.limite)
-    .offset((pagina - 1) * input.limite);
-  return { items, total, pagina, paginas };
+    .offset(desdeIdx);
+  return {
+    items,
+    total,
+    totalGeneral,
+    pagina,
+    paginas,
+    desde: desdeIdx + 1,
+    hasta: desdeIdx + items.length,
+  };
 }

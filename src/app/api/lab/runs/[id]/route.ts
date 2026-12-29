@@ -1,5 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { apiError, withAuth } from "@/lib/api";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { PERSONA_LABELS } from "@/server/lab/personas";
@@ -9,6 +10,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const { id } = await ctx.params;
   const db = getDb();
   const runs = await db

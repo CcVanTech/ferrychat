@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, asc, count, desc, eq, gt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -12,6 +13,7 @@ import { computeScore, judgeCase } from "@/server/lab/judge";
 import { PERSONAS, type Persona } from "@/server/lab/personas";
 import { rolDe } from "@/lib/agent-roles";
 import { esperarCalma } from "@/server/lab/cierre-de-turno";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * Runner del Laboratorio (FR-030/FR-034): corrida en segundo plano DENTRO del
@@ -41,8 +43,12 @@ const SONDEO_MS = 500;
 export const SILENCIO_MS = 45_000;
 
 export class RunConflictError extends Error {}
+export class ModuleDisabledError extends Error {}
 
 export async function startRun(organizationId: string): Promise<string> {
+  if (!(await moduloAgenteActivado(organizationId))) {
+    throw new ModuleDisabledError("El módulo de agente de IA no está habilitado");
+  }
   const db = getDb();
   let runId: string;
   try {
@@ -79,7 +85,7 @@ export async function startRun(organizationId: string): Promise<string> {
 
   // Fire-and-forget in-process: el POST regresa ya; el progreso va por SSE.
   void executeRun(runId, organizationId).catch(async (err) => {
-    console.error("[lab] corrida falló:", err);
+    log.error("lab", "corrida falló", undefined, err);
     await failRun(runId, organizationId, String(err));
   });
 
@@ -150,6 +156,10 @@ async function runAllCases(
   const fallas: string[] = [];
 
   for (const testCase of cases) {
+    if (!(await moduloAgenteActivado(organizationId))) {
+      await failRun(runId, organizationId, "El módulo de agente de IA no está habilitado");
+      return;
+    }
     const persona = PERSONAS.find((p) => p.key === testCase.persona);
     if (!persona) continue;
 
@@ -176,6 +186,14 @@ async function runAllCases(
       continue;
     }
 
+    if (!(await moduloAgenteActivado(organizationId))) {
+      await db
+        .update(schema.agentTestCase)
+        .set({ conversationId, transcript, status: "agent_failed" })
+        .where(eq(schema.agentTestCase.id, testCase.id));
+      await failRun(runId, organizationId, "El módulo de agente de IA no está habilitado");
+      return;
+    }
     const outcome = await judgeCase({
       organizationId,
       personaKey: persona.key,
@@ -340,6 +358,9 @@ export async function turnoPorDespacho(
   messageId: string,
   desde: Date
 ): Promise<string | null> {
+  if (!(await moduloAgenteActivado(organizationId))) {
+    return "el módulo de agente de IA no está habilitado";
+  }
   const db = getDb();
   const { notBefore } = await encolarDespacho({
     organizationId,
@@ -491,7 +512,7 @@ export async function olvidar(
     );
   } catch (err) {
     // Best-effort: la regla del `conversation.id` nuevo cubre un aviso perdido.
-    console.error("[lab] no se pudo avisar el olvido:", err);
+    log.error("lab", "no se pudo avisar el olvido", undefined, err);
   }
 }
 

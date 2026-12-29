@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { apiError, withAuth } from "@/lib/api";
 import {
   FAVICON_ASSET,
@@ -5,6 +6,7 @@ import {
   sniffFaviconMime,
 } from "@/lib/favicon";
 import { getBranding, saveBranding } from "@/server/branding";
+import { leerConTope } from "@/lib/leer-con-tope";
 import { deleteMediaFile, saveMediaFile } from "@/server/whatsapp/media";
 
 export const dynamic = "force-dynamic";
@@ -15,22 +17,22 @@ export const dynamic = "force-dynamic";
  * es trabajo que no compra nada.
  */
 export const PUT = withAuth(async (session, req: Request) => {
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar la marca");
   }
 
-  const buf = new Uint8Array(await req.arrayBuffer());
-  if (buf.byteLength === 0) {
-    return apiError(422, "empty", "No llegó ningún archivo");
-  }
-  if (buf.byteLength > MAX_FAVICON_BYTES) {
+  const cuerpo = await leerConTope(req, MAX_FAVICON_BYTES);
+  if (!cuerpo) {
     return apiError(
       413,
       "too_large",
       `El icono no puede pasar de ${Math.round(MAX_FAVICON_BYTES / 1024)} KB`
     );
   }
-
+  const buf = new Uint8Array(cuerpo);
+  if (buf.byteLength === 0) {
+    return apiError(422, "empty", "No llegó ningún archivo");
+  }
   // El tipo sale de los BYTES, no de lo que declare el cliente: decir
   // `image/png` y mandar un HTML es la forma clásica de colar un documento
   // donde se espera una imagen, y esto se sirve desde el mismo dominio.
@@ -54,19 +56,19 @@ export const PUT = withAuth(async (session, req: Request) => {
   await saveBranding(session.organizationId, {
     ...branding,
     favicon: { mime, version },
-  });
+  }, constancia(session, "ajustes.cambiados", { despues: { seccion: "marca" } }));
 
   return Response.json({ favicon: { mime, version } });
 });
 
 /** Quitar el subido y volver al generado de la marca. */
 export const DELETE = withAuth(async (session) => {
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar la marca");
   }
 
   const branding = await getBranding(session.organizationId);
-  await saveBranding(session.organizationId, { ...branding, favicon: null });
+  await saveBranding(session.organizationId, { ...branding, favicon: null }, constancia(session, "ajustes.cambiados", { despues: { seccion: "marca" } }));
   // El archivo se borra DESPUÉS de que la marca ya no lo referencia: si esto
   // falla, queda un archivo huérfano —inofensivo— en vez de una marca
   // apuntando a algo que ya no está.

@@ -4,7 +4,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 /**
  * 019 — Piezas de SQL que comparten los cuatro bloques de Resultados.
  *
- * Son subconsultas CORRELACIONADAS con la columna que reciben. Van en WHERE, en
+ * Son subconsultas sobre la columna que reciben. Van en WHERE, en
  * condiciones de JOIN o en consultas con JOIN: en la lista de SELECT de una
  * consulta de una sola tabla, drizzle le quita la tabla a la columna
  * interpolada y la subconsulta se correlacionaría consigo misma (ver
@@ -24,14 +24,16 @@ import type { PgColumn } from "drizzle-orm/pg-core";
  * más que lo simulado.
  */
 export function notLabContact(contactIdColumn: PgColumn): SQL {
+  // Conjunto sin correlacionar: Postgres lo calcula una vez por consulta. La
+  // versión por fila recorría las conversaciones enteras por cada pedido.
   return sql`(
-    not exists (
-      select 1 from "conversation" lab
-      where lab."contact_id" = ${contactIdColumn} and lab."is_test" = true
-    )
-    or exists (
-      select 1 from "conversation" real_conv
-      where real_conv."contact_id" = ${contactIdColumn} and real_conv."is_test" = false
+    ${contactIdColumn} is null
+    or ${contactIdColumn} not in (
+      select lab."contact_id" from "conversation" lab
+      where lab."is_test" = true and not exists (
+        select 1 from "conversation" real_conv
+        where real_conv."contact_id" = lab."contact_id" and real_conv."is_test" = false
+      )
     )
   )`;
 }

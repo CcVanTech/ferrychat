@@ -12,8 +12,10 @@ import { vueltasDeConversacion } from "@/server/inbox/reactivacion";
  */
 export async function eventosDeConversacion(
   organizationId: string,
-  conversationId: string
+  conversationId: string,
+  opts: { agenteIa?: boolean } = {}
 ): Promise<EventoHiloDto[] | null> {
+  const agenteIa = opts.agenteIa !== false;
   const db = getDb();
   const convRows = await db
     .select({
@@ -67,7 +69,7 @@ export async function eventosDeConversacion(
       eventos.push({
         id: f.id,
         tipo: "etapa",
-        texto: textoEventoEtapa(f),
+        texto: textoEventoEtapa(f, agenteIa),
         createdAt: f.occurredAt.toISOString(),
       });
     }
@@ -85,14 +87,14 @@ export async function eventosDeConversacion(
       eventos.push({
         id: `traspaso-${v.id}`,
         tipo: "traspaso",
-        texto: textoTraspaso(v.motivoPausa),
+        texto: textoTraspaso(v.motivoPausa, agenteIa),
         createdAt: v.pausadaDesde.toISOString(),
       });
     }
     eventos.push({
       id: v.id,
       tipo: "vuelta",
-      texto: textoVuelta(v.motivo, v.horas),
+      texto: textoVuelta(v.motivo, v.horas, agenteIa),
       createdAt: v.occurredAt.toISOString(),
     });
   }
@@ -101,7 +103,7 @@ export async function eventosDeConversacion(
     eventos.push({
       id: `traspaso-${conversationId}`,
       tipo: "traspaso",
-      texto: textoTraspaso(conv.handoffReason),
+      texto: textoTraspaso(conv.handoffReason, agenteIa),
       createdAt: conv.handoffAt.toISOString(),
     });
   }

@@ -1,10 +1,12 @@
-import { redirect } from "next/navigation";
-import { getSessionOrNull } from "@/lib/auth/session";
+import { sesionParaPagina } from "@/server/permisos/paginas";
 import { todayInTz } from "@/lib/time/slots";
 import { getBranding } from "@/server/branding";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { businessTimezone } from "@/server/analytics/period";
 import { ResultsClient } from "@/components/results/results-client";
+import { moduloAgenteActivado } from "@/server/agent/estado";
+import { pedidosEnabled } from "@/server/orders/flag";
+import { permite } from "@/server/permisos/politica";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +21,11 @@ export const dynamic = "force-dynamic";
 export default async function ResultsPage() {
   // El layout ya manda al login sin sesión; esto es por si la página se
   // resuelve primero.
-  const session = await getSessionOrNull();
-  if (!session) redirect("/login");
-  const [branding, timezone] = await Promise.all([
+  const session = await sesionParaPagina("/results");
+  const [branding, timezone, agente] = await Promise.all([
     getBranding(session.organizationId),
     businessTimezone(session.organizationId),
+    moduloAgenteActivado(session.organizationId),
   ]);
   return (
     <ResultsClient
@@ -31,6 +33,8 @@ export default async function ResultsPage() {
       agenda={agendaEnabled()}
       today={todayInTz(new Date(), timezone)}
       timezone={timezone}
+      agente={agente}
+      pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}
     />
   );
 }

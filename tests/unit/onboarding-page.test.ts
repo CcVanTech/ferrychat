@@ -8,15 +8,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getSessionOrNull = vi.hoisted(() => vi.fn());
 const guideStatus = vi.hoisted(() => vi.fn());
 const guideFirst = vi.hoisted(() => vi.fn());
+const politicaModuloAgente = vi.hoisted(() =>
+  vi.fn(async (): Promise<{ estado: "activado" | "deshabilitado" | "habilitado_sin_activar" }> => ({
+    estado: "activado",
+  }))
+);
 
 vi.mock("@/lib/auth/session", () => ({ getSessionOrNull }));
 vi.mock("@/server/onboarding/guide", () => ({ guideStatus, guideFirst }));
+vi.mock("@/server/agent/estado", () => ({ politicaModuloAgente }));
 vi.mock("@/components/onboarding/onboarding-client", () => ({
   OnboardingClient: () => null,
 }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => {
     throw new Error(`redirect:${path}`);
+  },
+  notFound: () => {
+    throw new Error("notFound");
   },
 }));
 vi.mock("@/lib/db", () => ({
@@ -41,6 +50,7 @@ beforeEach(() => {
   getSessionOrNull.mockReset();
   guideStatus.mockReset();
   guideFirst.mockReset();
+  politicaModuloAgente.mockReset().mockResolvedValue({ estado: "activado" });
 });
 
 describe("quién configura", () => {
@@ -62,6 +72,12 @@ describe("/onboarding", () => {
     getSessionOrNull.mockResolvedValue(member);
     await expect(OnboardingPage()).rejects.toThrow("redirect:/inbox");
     expect(guideStatus).not.toHaveBeenCalled();
+  });
+
+  it("2.2 — con el módulo de agente de IA deshabilitado /onboarding no existe (404)", async () => {
+    getSessionOrNull.mockResolvedValue(owner);
+    politicaModuloAgente.mockResolvedValue({ estado: "deshabilitado" });
+    await expect(OnboardingPage()).rejects.toThrow("notFound");
   });
 
   it("el propietario ve la guía resuelta en el servidor", async () => {

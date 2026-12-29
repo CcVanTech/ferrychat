@@ -6,6 +6,7 @@ import { parseAgendaFlag } from "@/server/agenda/flag";
 import { parseAtribucionFlag } from "@/server/attribution/flag";
 import { parseChannels } from "@/server/channels/enabled";
 import { mediaDirStatus } from "@/server/media-dir";
+import { secretosLegibles } from "@/server/secretos";
 import { conteoGlobal } from "@/server/webhooks/eventos";
 
 /**
@@ -40,6 +41,12 @@ import { conteoGlobal } from "@/server/webhooks/eventos";
  * siguen en reintento y los agotados. Tampoco baja `ok`: un agotado pide que
  * alguien lo mire, no que se reinicie el contenedor. Sale en `null` si la
  * consulta falla.
+ *
+ * `secretsReadable` dice si la `ENCRYPTION_KEY` abre los secretos guardados.
+ * Tampoco baja `ok`: con la clave equivocada la Bandeja sigue recibiendo y
+ * desde Ajustes se puede reconectar; un healthcheck en rojo sacaría el
+ * contenedor del proxy y quitaría justo eso. Sale en `null` si no se pudo
+ * comprobar; un despliegue que quiera detenerse exige `true`.
  */
 
 export type HealthFeatures = {
@@ -62,6 +69,7 @@ export type HealthOk = {
   features: HealthFeatures;
   mediaWritable: boolean;
   webhooks: { pendientes: number; agotados: number } | null;
+  secretsReadable: boolean | null;
 };
 
 export type HealthDown = {
@@ -116,6 +124,7 @@ export async function checkHealth(): Promise<HealthResult> {
   const { commit, verified } = resolveCommit();
   const media = await mediaDirStatus();
   const webhooks = await conteoGlobal().catch(() => null);
+  const secretsReadable = await secretosLegibles();
   return {
     status: 200,
     body: {
@@ -125,6 +134,7 @@ export async function checkHealth(): Promise<HealthResult> {
       features: healthFeatures(),
       mediaWritable: media?.writable ?? false,
       webhooks,
+      secretsReadable,
     },
   };
 }

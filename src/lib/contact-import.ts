@@ -1,3 +1,5 @@
+import { armarPlantilla, esNotacionCientifica } from "@/lib/csv-archivo";
+import { telefonoInternacional } from "@/lib/region";
 import { normalizeMx } from "@/lib/meta/client";
 
 /**
@@ -17,7 +19,7 @@ export type ImportProblem = {
   /** Renglón del archivo, contando el encabezado como 1. */
   line: number;
   name: string;
-  reason: "sin_telefono" | "sin_codigo_pais" | "telefono_invalido" | "repetido";
+  reason: "sin_telefono" | "sin_codigo_pais" | "telefono_invalido" | "repetido" | "notacion_cientifica" | "ejemplo";
 };
 
 export const PROBLEM_LABELS: Record<ImportProblem["reason"], string> = {
@@ -25,12 +27,43 @@ export const PROBLEM_LABELS: Record<ImportProblem["reason"], string> = {
   sin_codigo_pais: "le falta el código de país",
   telefono_invalido: "teléfono inválido",
   repetido: "repetido en el archivo",
+  notacion_cientifica: "Excel convirtió el teléfono en notación científica; escríbelo con espacios",
+  ejemplo: "es un ejemplo de la plantilla; no se importa",
 };
 
+/** Comillas abiertas al inicio de un campo y nunca cerradas. */
+export class CsvSinCerrar extends Error {
+  constructor(readonly linea: number) {
+    super(`En la línea ${linea} hay unas comillas sin cerrar. Ciérralas o quítalas y vuelve a subir el archivo.`);
+    this.name = "CsvSinCerrar";
+  }
+}
+
 /**
- * CSV a tabla. Soporta comillas, comillas dobles escapadas, saltos de línea
- * dentro de un campo, y `;` o tabulador como separador (Excel en español
- * exporta con `;`).
+ * El campo entrecomillado que abre en `desde`: su texto y dónde sigue la
+ * lectura. `null` = tras el cierre hay más texto, así que no era un campo
+ * entrecomillado y las comillas son suyas (`"Especial" 1/2"`).
+ */
+function campoEntreComillas(src: string, desde: number, delimiter: string): { texto: string; sigue: number } | null {
+  let texto = "";
+  for (let i = desde + 1; i < src.length; i++) {
+    if (src[i] !== '"') texto += src[i];
+    else if (src[i + 1] === '"') texto += src[++i];
+    else {
+      let sigue = i + 1;
+      while (src[sigue] !== delimiter && (src[sigue] === " " || src[sigue] === "\t")) sigue++;
+      const fin = sigue >= src.length || [delimiter, "\r", "\n"].includes(src[sigue]!);
+      return fin ? { texto, sigue } : null;
+    }
+  }
+  throw new CsvSinCerrar(src.slice(0, desde).split(/\r\n|\r|\n/).length);
+}
+
+/**
+ * CSV a tabla. `;`, `,` o tabulador como separador (Excel en español exporta
+ * con `;`). Las comillas solo abren texto al INICIO del campo (los espacios de
+ * antes no cuentan), y dentro valen comillas dobladas y saltos de línea; en
+ * medio son un carácter más: `Tubo 1/2" PVC`. Lanza `CsvSinCerrar`.
  */
 export function parseCsv(text: string): string[][] {
   const src = text.replace(/^﻿/, "");
@@ -42,19 +75,13 @@ export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
-  let quoted = false;
   for (let i = 0; i < src.length; i++) {
     const ch = src[i]!;
-    if (quoted) {
-      if (ch === '"' && src[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else field += ch;
-      continue;
-    }
-    if (ch === '"') quoted = true;
-    else if (ch === delimiter) {
+    const entrecomillado = ch === '"' && field.trim() === "" ? campoEntreComillas(src, i, delimiter) : null;
+    if (entrecomillado) {
+      field = entrecomillado.texto;
+      i = entrecomillado.sigue - 1;
+    } else if (ch === delimiter) {
       row.push(field);
       field = "";
     } else if (ch === "\n" || ch === "\r") {
@@ -65,6 +92,7 @@ export function parseCsv(text: string): string[][] {
       field = "";
     } else field += ch;
   }
+  // `""` al final del archivo deja un campo vacío que también cuenta.
   if (field !== "" || row.length > 0) {
     row.push(field);
     rows.push(row);
@@ -82,6 +110,25 @@ const plain = (s: string) =>
 const PHONE_HEADERS = ["telefono", "phone", "whatsapp", "celular", "movil", "numero", "tel"];
 const NAME_HEADERS = ["nombre", "name", "contacto", "first name", "firstname"];
 const SURNAME_HEADERS = ["apellido", "apellidos", "last name", "lastname"];
+
+/**
+ * 131 — Las columnas de la plantilla. El encabezado sale de las mismas listas
+ * con las que se detectan las columnas al importar. Los teléfonos de ejemplo van
+ * con espacios para que Excel no los convierta en número.
+ */
+export const COLUMNAS_CONTACTOS = [
+  { columna: NAME_HEADERS[0]!, obligatoria: true, ejemplos: ["EJEMPLO Ana", "EJEMPLO Luis"], nota: "La columna debe estar; una celda vacía toma el teléfono como nombre." },
+  { columna: SURNAME_HEADERS[0]!, obligatoria: false, ejemplos: ["Borra esta fila", ""], nota: "Se une al nombre." },
+  { columna: PHONE_HEADERS[0]!, obligatoria: true, ejemplos: ["593 99 000 0000", "099 000 0001"], nota: "Con código de país; un número de Ecuador (099…) se completa solo. Escríbelo con espacios para que Excel no lo cambie." },
+];
+
+const NOMBRES_DE_EJEMPLO = new Set(["EJEMPLO Ana Borra esta fila", "EJEMPLO Luis"]);
+
+export const plantillaContactos = (): string =>
+  armarPlantilla([
+    COLUMNAS_CONTACTOS.map((c) => c.columna),
+    ...[0, 1].map((n) => COLUMNAS_CONTACTOS.map((c) => c.ejemplos[n]!)),
+  ]);
 
 /**
  * Qué columna es cuál, por el encabezado. Devuelve null si no hay columna de
@@ -114,7 +161,9 @@ export function detectColumns(
 export function normalizeImportPhone(
   raw: string
 ): { ok: true; phone: string } | { ok: false; reason: ImportProblem["reason"] } {
-  const digits = raw.replace(/\D/g, "");
+  // 131 — «5,93991E+11» sin esto quedaba como un número de 14 dígitos válido y falso.
+  if (esNotacionCientifica(raw)) return { ok: false, reason: "notacion_cientifica" };
+  const digits = telefonoInternacional(raw);
   if (!digits) return { ok: false, reason: "sin_telefono" };
   if (digits.length > 15) return { ok: false, reason: "telefono_invalido" };
   if (digits.length < 11) return { ok: false, reason: "sin_codigo_pais" };
@@ -132,6 +181,11 @@ export function prepareImport(rows: { name: string; phone: string }[]): {
   rows.forEach((r, i) => {
     const line = i + 2;
     const name = r.name.replace(/\s+/g, " ").trim().slice(0, 120);
+    // 131 — Los ejemplos de la plantilla se reconocen por su nombre exacto.
+    if (NOMBRES_DE_EJEMPLO.has(name)) {
+      problems.push({ line, name, reason: "ejemplo" });
+      return;
+    }
     const res = normalizeImportPhone(r.phone);
     if (!res.ok) {
       problems.push({ line, name, reason: res.reason });
@@ -155,7 +209,13 @@ export function readImportFile(
 ):
   | { ok: true; valid: ImportRow[]; problems: ImportProblem[]; total: number }
   | { ok: false; error: string } {
-  const table = parseCsv(text);
+  let table: string[][];
+  try {
+    table = parseCsv(text);
+  } catch (err) {
+    if (err instanceof CsvSinCerrar) return { ok: false, error: err.message };
+    throw err;
+  }
   if (table.length < 2) {
     return { ok: false, error: "El archivo está vacío o solo trae el encabezado." };
   }

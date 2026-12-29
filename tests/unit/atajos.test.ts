@@ -51,7 +51,7 @@ describe("055 — combinaciones", () => {
   });
 
   it("la ayuda lista cada atajo que existe", () => {
-    expect(ATAJOS.map((a) => a.teclas.join("+"))).toEqual(["Ctrl+K", "?", "Alt+J", "Alt+K", "/", "Alt+R", "Alt+N"]);
+    expect(ATAJOS.map((a) => a.teclas.join("+"))).toEqual(["Ctrl+K", "?", "Alt+J", "Alt+K", "/", "Alt+R", "Alt+N", "/"]);
   });
 });
 

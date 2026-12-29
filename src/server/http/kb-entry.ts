@@ -1,4 +1,7 @@
+import { actorDe } from "@/server/actividad/constancia";
+import { dejar } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
@@ -15,12 +18,15 @@ const patchSchema = z.object({
 });
 
 export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
 
   const db = getDb();
-  const updated = await db
+  const updated = await db.transaction(async (tx) => {
+    const filas = await tx
     .update(schema.kbEntry)
     .set({ ...body.data, updatedAt: new Date() })
     .where(
@@ -31,14 +37,20 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
       )
     )
     .returning();
+    if (filas[0]) await dejar(tx, actorDe(session), session.organizationId, "conocimiento.editado", "conocimiento", id);
+    return filas;
+  });
   if (!updated[0]) return apiError(404, "not_found", "Entrada no encontrada");
   return Response.json({ entry: updated[0] });
 });
 
 export const DELETE = conSesion(async (session, _req: Request, ctx: Params) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const { id } = await ctx.params;
   const db = getDb();
-  const deleted = await db
+  const deleted = await db.transaction(async (tx) => {
+    const filas = await tx
     .delete(schema.kbEntry)
     .where(
       scoped(
@@ -48,6 +60,9 @@ export const DELETE = conSesion(async (session, _req: Request, ctx: Params) => {
       )
     )
     .returning();
+    if (filas[0]) await dejar(tx, actorDe(session), session.organizationId, "conocimiento.eliminado", "conocimiento", id);
+    return filas;
+  });
   if (!deleted[0]) return apiError(404, "not_found", "Entrada no encontrada");
   return Response.json({ deleted: true });
 });

@@ -56,16 +56,41 @@ for (const [i, p] of people.entries()) {
     data: { phoneNumberId: PN, ...p, waMessageId: `wamid.s.${S}.${i}` },
   });
 }
-await new Promise((res) => setTimeout(res, 2500));
-const convs = (await (await req.get(`${BASE}/api/conversations`)).json()).conversations;
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hasta(fn, ms = 15000) {
+  const fin = Date.now() + ms;
+  for (;;) {
+    const v = await fn().catch(() => null);
+    if (v || Date.now() > fin) return v;
+    await espera(150);
+  }
+}
+const convs = await hasta(async () => {
+  const l = (await (await req.get(`${BASE}/api/conversations`)).json()).conversations ?? [];
+  return people.every((p) => l.some((c) => c.contact.name === p.name)) ? l : null;
+}, 30000);
 ok("las 3 personas de prueba están en la bandeja",
-   people.every((p) => convs.some((c) => c.contact.name === p.name)),
-   JSON.stringify(convs.map((c) => c.contact.name)));
+   Boolean(convs) && people.every((p) => convs.some((c) => c.contact.name === p.name)),
+   JSON.stringify((convs ?? []).map((c) => c.contact.name)));
 
 const page = await ctx.newPage();
 // Cada fila trae además el botón de fijar (070), sin texto: solo cuentan las filas.
 // 079 — Solo la lista de chats: desde 3 letras, debajo sale la sección «Mensajes».
 const rows = async () => (await page.locator("[data-lista-chats] > li button").allInnerTexts()).filter((t) => t.trim());
+// 113 — La búsqueda y los filtros van al servidor con un debounce: se espera
+// a la respuesta de la lista y a que deje de estar ocupada (`aria-busy`).
+const esperarLista = async (accion) => {
+  const respuesta = page
+    .waitForResponse((r) => {
+      const u = new URL(r.url());
+      return u.pathname === "/api/conversations" && u.searchParams.has("limit");
+    }, { timeout: 15000 })
+    .catch(() => null);
+  await accion();
+  await respuesta;
+  await hasta(async () => (await page.locator('[aria-busy="true"]').count()) === 0, 8000);
+  await espera(100);
+};
 
 console.log("\n== Bandeja: teclear mientras la página aún carga (el bug) ==");
 await page.goto(`${BASE}/inbox`, { waitUntil: "commit" });
@@ -83,8 +108,7 @@ ok("y la lista quedó filtrada a esa persona",
 
 console.log("\n== Bandeja: búsqueda tolerante ==");
 const search = async (q) => {
-  await box.fill(q);
-  await page.waitForTimeout(400);
+  await esperarLista(() => box.fill(q));
   return rows();
 };
 const has = (l, name) => l.some((t) => t.includes(name));
@@ -111,8 +135,7 @@ ok("dos dígitos sueltos no emparejan teléfonos",
    !has(list, `Zoraida${S}`), JSON.stringify(list));
 
 await search(`Zoraida${S}`);
-await page.getByLabel("Limpiar búsqueda").click();
-await page.waitForTimeout(300);
+await esperarLista(() => page.getByLabel("Limpiar búsqueda").click());
 ok("el botón X limpia la búsqueda", (await box.inputValue()) === "");
 ok("y vuelven todas las conversaciones", (await rows()).length >= 3);
 
@@ -125,20 +148,17 @@ const options = await sel.locator("option").allInnerTexts();
 ok("ofrece 'Toda etapa' + las etapas presentes",
    options[0] === "Toda etapa" && options.length > 1, JSON.stringify(options));
 const stage = options[1];
-await sel.selectOption(stage);
-await page.waitForTimeout(400);
+await esperarLista(() => sel.selectOption(stage));
 list = await rows();
 ok(`filtrar por '${stage}' deja solo esa etapa`,
    list.length > 0 && list.every((t) => t.includes(stage)), JSON.stringify(list.length));
-await sel.selectOption("all");
-await page.waitForTimeout(300);
+await esperarLista(() => sel.selectOption("all"));
 ok("volver a 'Toda etapa' restaura la lista", (await rows()).length >= 3);
 
-await box.fill(`Zoraida${S}`);
+await esperarLista(() => box.fill(`Zoraida${S}`));
 // El menú se cierra al hacer clic fuera: se vuelve a abrir si hace falta.
 if (!(await sel.isVisible())) await page.getByRole("button", { name: /^Filtrar/ }).click();
-await sel.selectOption(stage);
-await page.waitForTimeout(400);
+await esperarLista(() => sel.selectOption(stage));
 list = await rows();
 ok("búsqueda y etapa se combinan (nunca contradicen)",
    list.every((t) => t.includes(`Zoraida${S}`) && t.includes(stage)), JSON.stringify(list));
@@ -167,12 +187,15 @@ cl = await cRows();
 ok("la etapa se pinta en la ficha del contacto", cl.some((t) => t.includes(stage)),
    JSON.stringify(cl.slice(0, 2)));
 
-const cSel = cp.getByLabel("Filtrar por etapa del embudo");
+// 112 — En Contactos la etapa son chips dentro del popover «Filtros».
+await cp.getByRole("button", { name: /^Filtros/ }).click();
+const cSel = cp.getByRole("group", { name: "Etapa", exact: true });
 ok("Contactos tiene selector de etapa", await cSel.isVisible());
-const cOptions = await cSel.locator("option").allInnerTexts();
+const cOptions = (await cSel.getByRole("button").allInnerTexts()).map((t) => t.trim());
 ok("las etapas vienen del pipeline completo",
-   cOptions[0] === "Toda etapa" && cOptions.length > 1, JSON.stringify(cOptions));
-await cSel.selectOption(stage);
+   cOptions[0] === "Todas" && cOptions.length > 1, JSON.stringify(cOptions));
+const elegir = (nombre) => cSel.getByRole("button", { name: nombre, exact: true }).click();
+await elegir(stage);
 await cp.waitForTimeout(900);
 cl = await cRows();
 ok(`Contactos filtrado por '${stage}'`,
@@ -180,7 +203,7 @@ ok(`Contactos filtrado por '${stage}'`,
 
 // Camino infeliz: una etapa sin nadie no debe romper la pantalla.
 const empty = cOptions[cOptions.length - 1];
-await cSel.selectOption(empty);
+await elegir(empty);
 await cp.waitForTimeout(900);
 const emptyCount = (await cRows()).length;
 ok(`etapa '${empty}' sin contactos → pantalla estable (${emptyCount} filas)`,

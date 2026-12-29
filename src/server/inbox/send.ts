@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -54,6 +55,8 @@ import {
   uploadGraphMedia,
   validateOutgoing,
 } from "@/server/whatsapp/media";
+import { AVISO_INCIERTO } from "@/lib/envio";
+import { conEnvioUnico } from "@/server/inbox/envio-unico";
 
 /** Error tipado del envío; `code` mapea a HTTP en la capa de API. */
 export class SendError extends Error {
@@ -69,23 +72,56 @@ export class SendError extends Error {
     | "meta_error"
     | "meta_unavailable"
     | "upload_failed"
+    /** No se sabe si la plataforma lo recibió: reenviar puede duplicar. */
+    | "send_unknown"
     /** 039: el mensaje a citar no es de aquí, no salió a la plataforma, o el canal no cita. */
     | "reply_unavailable";
   /** 008: presente cuando el fallo ocurrió TRAS persistir el mensaje (failed). */
   messageId?: string;
   /** 068: código numérico de Meta (`errors[0].code`) cuando el rechazo vino de Graph. */
   metaCode?: number | null;
+  /** La plataforma pudo haberlo recibido (sin respuesta, 5xx, 2xx sin id). */
+  dudoso: boolean;
 
   constructor(
     code: SendError["code"],
     message: string,
-    opts?: { metaCode?: number | null }
+    opts?: { metaCode?: number | null; dudoso?: boolean }
   ) {
     super(message);
     this.name = "SendError";
     this.code = code;
     this.metaCode = opts?.metaCode ?? null;
+    this.dudoso = opts?.dudoso ?? false;
   }
+}
+
+/**
+ * Lo que puede haber llegado: todo fallo de la llamada de envío que no sea un
+ * rechazo confirmado. Solo se aplica a errores de la llamada, no a los previos.
+ */
+export function quizaLlego(err: unknown): boolean {
+  return err instanceof SendError ? err.dudoso || err.code === "meta_unavailable" : true;
+}
+
+export function envioIncierto(messageId: string | null): SendError {
+  const err = new SendError("send_unknown", AVISO_INCIERTO);
+  if (messageId) err.messageId = messageId;
+  return err;
+}
+
+/** `conEnvioUnico` con el vocabulario de errores del envío. */
+export function unaSolaVez(
+  envio: { organizationId: string; conversationId: string; clientKey?: string },
+  enviar: () => Promise<{ messageId: string }>
+): Promise<{ messageId: string }> {
+  return conEnvioUnico(envio, enviar, {
+    crear: envioIncierto,
+    es: (err) =>
+      err instanceof SendError && err.code === "send_unknown"
+        ? { messageId: err.messageId ?? null }
+        : null,
+  });
 }
 
 type SendResult = { messageId: string };
@@ -320,6 +356,9 @@ async function prepareSend(
   if (!credentials) {
     throw new SendError("not_connected", "No hay número de WhatsApp conectado");
   }
+  // Un token ilegible falla aquí, antes de anotar nada: ya dentro del envío se
+  // confundiría con «no sabemos si llegó».
+  void credentials.token;
   if (credentials.status === "reconnect_required") {
     throw new SendError(
       "reconnect_required",
@@ -464,6 +503,8 @@ async function persistOutbound(input: {
 
 /** Envía un mensaje de texto libre por WhatsApp. */
 export async function sendText(input: {
+  /** Clave de cliente: repetirla no reenvía (ver `envio-unico.ts`). */
+  clientKey?: string;
   conversationId: string;
   organizationId: string;
   text: string;
@@ -471,6 +512,12 @@ export async function sendText(input: {
   /** 039: id local del mensaje al que se responde citando. */
   replyToMessageId?: string;
 }): Promise<SendResult> {
+  return unaSolaVez(input, () => enviarTexto(input));
+}
+
+async function enviarTexto(
+  input: Parameters<typeof sendText>[0]
+): Promise<SendResult> {
   const target = await prepareSend(
     input.conversationId,
     input.organizationId,
@@ -524,40 +571,56 @@ export async function sendText(input: {
       return await enviarPorWhatsapp(true);
     } catch (err) {
       if (!cita || !esRechazoDeParametro(err)) throw err;
-      console.warn(
-        `[envío] Meta rechazó con 131009 un texto que citaba en ${input.conversationId} (cuerpo=${text.length} car.); se reintenta como texto simple`
+      log.aviso(
+        "envío", "Meta rechazó con 131009 un texto que citaba; se reintenta como texto simple", { conversacion: input.conversationId, caracteres: text.length }
       );
       cita = null;
       return enviarPorWhatsapp(false);
     }
   };
 
-  const waMessageId = target.instagram
-    ? await callInstagramSend(target, text)
-    : target.messenger
-      ? await callMessengerSend(target, text)
-      : target.tiktok
-        ? await callTiktokSend(target, text)
-        : await enviarPorWhatsappConRespaldo();
+  const guardar = (waMessageId: string | null, error: string | null = null) =>
+    persistOutbound({
+      organizationId: input.organizationId,
+      conversationId: input.conversationId,
+      waMessageId,
+      type: "text",
+      text,
+      // Un canal sin acuses de entrega confirma al aceptar; uno con acuses
+      // avanza despues por webhook. Sin esta distincion el mensaje se queda
+      // con el reloj puesto para siempre.
+      status:
+        error || capabilitiesFor(target.conversation.channel).deliveryReceipts
+          ? "pending"
+          : "sent",
+      error,
+      aiGenerated: input.aiGenerated,
+      origin: input.aiGenerated ? "ai" : "operator",
+      cita,
+    });
 
-  const messageId = await persistOutbound({
-    organizationId: input.organizationId,
-    conversationId: input.conversationId,
-    waMessageId,
-    type: "text",
-    text,
-    // Un canal sin acuses de entrega confirma al aceptar; uno con acuses
-    // avanza despues por webhook. Sin esta distincion el mensaje se queda
-    // con el reloj puesto para siempre.
-    status: capabilitiesFor(target.conversation.channel).deliveryReceipts
-      ? "pending"
-      : "sent",
-    aiGenerated: input.aiGenerated,
-    origin: input.aiGenerated ? "ai" : "operator",
-    cita,
-  });
+  let waMessageId: string;
+  try {
+    waMessageId = target.instagram
+      ? await callInstagramSend(target, text)
+      : target.messenger
+        ? await callMessengerSend(target, text)
+        : target.tiktok
+          ? await callTiktokSend(target, text)
+          : await enviarPorWhatsappConRespaldo();
+  } catch (err) {
+    // Sin clave (bot, API v1) todo sigue como antes.
+    if (!input.clientKey || !quizaLlego(err)) throw err;
+    throw envioIncierto(await guardar(null, AVISO_INCIERTO).catch(() => null));
+  }
 
-  return { messageId };
+  try {
+    return { messageId: await guardar(waMessageId) };
+  } catch (err) {
+    if (!input.clientKey) throw err;
+    log.error("envío", "salió pero no se pudo guardar", { conversacion: input.conversationId }, err);
+    throw envioIncierto(null);
+  }
 }
 
 /**
@@ -567,6 +630,7 @@ export async function sendText(input: {
  * hilo, nunca se pierde en silencio) y el SendError lleva `messageId`.
  */
 export async function sendMediaMessage(input: {
+  clientKey?: string;
   conversationId: string;
   organizationId: string;
   file: { data: Buffer; mimeType: string; fileName?: string };
@@ -576,6 +640,12 @@ export async function sendMediaMessage(input: {
   /** 044: grabado en el compositor; sale como nota de voz si es Ogg/Opus. */
   voz?: boolean;
 }): Promise<SendResult> {
+  return unaSolaVez(input, () => enviarAdjunto(input));
+}
+
+async function enviarAdjunto(
+  input: Parameters<typeof sendMediaMessage>[0]
+): Promise<SendResult> {
   // 044: un WebM grabado se pasa a Ogg antes de validar (WhatsApp no acepta WebM).
   const audio = input.file.mimeType.startsWith("audio/")
     ? prepararAudioSaliente(input.file, input.voz === true)
@@ -619,6 +689,9 @@ export async function sendMediaMessage(input: {
     .returning();
   const asset = assetRows[0]!;
 
+  // Desde que se llama a /messages, un fallo ya no prueba que no llegó.
+  let pidiendoEnvio = false;
+  let aceptado: string | null = null;
   try {
     const waMediaId = await uploadGraphMedia(credentials!, file);
     await db
@@ -632,6 +705,7 @@ export async function sendMediaMessage(input: {
     if (kind === "document" && file.fileName) {
       mediaPayload.filename = file.fileName;
     }
+    pidiendoEnvio = true;
     const waMessageId = await callGraphSend(
       credentials!,
       conCita(
@@ -644,6 +718,7 @@ export async function sendMediaMessage(input: {
         cita?.message.waMessageId
       )
     );
+    aceptado = waMessageId;
 
     const messageId = await persistOutbound({
       organizationId: input.organizationId,
@@ -659,6 +734,12 @@ export async function sendMediaMessage(input: {
     });
     return { messageId };
   } catch (err) {
+    // Meta ya lo aceptó y falló el guardado: decir «no enviado» lo duplicaría.
+    if (aceptado) {
+      log.error("envío", "salió pero no se pudo guardar", { conversacion: input.conversationId }, err);
+      throw envioIncierto(null);
+    }
+    const dudoso = pidiendoEnvio && quizaLlego(err);
     let sendErr: SendError;
     if (err instanceof SendError) {
       sendErr = err;
@@ -675,20 +756,21 @@ export async function sendMediaMessage(input: {
         "No se pudo subir el adjunto a WhatsApp"
       );
     }
-    // El contenido NO se pierde: mensaje failed con el asset ya en disco.
+    // El contenido NO se pierde: mensaje failed (o en duda) con el asset en disco.
     sendErr.messageId = await persistOutbound({
       organizationId: input.organizationId,
       conversationId: input.conversationId,
       waMessageId: null,
       type: kind,
       text: null,
-      status: "failed",
-      error: sendErr.message,
+      status: dudoso ? "pending" : "failed",
+      error: dudoso ? AVISO_INCIERTO : sendErr.message,
       origin: "operator",
       mediaAssetId: assetId,
       media: asset,
       cita,
     });
+    if (dudoso && input.clientKey) throw envioIncierto(sendErr.messageId);
     throw sendErr;
   }
 }
@@ -797,7 +879,9 @@ export async function callGraphSend(
       { method: "POST", token: credentials.token, body: payload }
     );
     const id = res.messages?.[0]?.id;
-    if (!id) throw new SendError("meta_error", "Meta no devolvió ID de mensaje");
+    if (!id) {
+      throw new SendError("meta_error", "Meta no devolvió ID de mensaje", { dudoso: true });
+    }
     return id;
   } catch (err) {
     if (err instanceof MetaApiError) {

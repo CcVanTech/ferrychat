@@ -1,5 +1,6 @@
 "use client";
 
+import { ZONA_POR_DEFECTO } from "@/lib/region";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -292,7 +293,7 @@ export function AgendaClient() {
               id="tz"
               value={settings.timezone}
               onChange={(e) => patch({ timezone: e.target.value })}
-              placeholder="America/Mexico_City"
+              placeholder={ZONA_POR_DEFECTO}
             />
           </div>
         </CardContent>

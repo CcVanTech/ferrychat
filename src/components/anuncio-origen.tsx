@@ -4,6 +4,8 @@ import { useState } from "react";
 import { ExternalLink, Megaphone } from "lucide-react";
 import type { AnuncioDto } from "@/lib/types";
 import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
+import { formatearFecha } from "@/lib/fechas";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 /**
  * 019 — Miniatura del creativo para listas y tablas (Resultados). Sin imagen,
@@ -54,13 +56,10 @@ export function AnuncioOrigen({ anuncio }: { anuncio: AnuncioDto }) {
   // La imagen puede no estar (caducó antes de copiarse, host no permitido) o
   // dejar de servirse: la tarjeta sigue diciendo lo importante sin ella.
   const [imagenRota, setImagenRota] = useState(false);
+  const zona = useZonaNegocio();
   const etiqueta = etiquetaDeOrigen(anuncio.sourceType);
   const titular = titularDeOrigen(anuncio.headline, anuncio.sourceType);
-  const fecha = new Date(anuncio.capturedAt).toLocaleDateString("es-MX", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const fecha = formatearFecha(anuncio.capturedAt, { zona, hoy: new Date() });
 
   return (
     <div

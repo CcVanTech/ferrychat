@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
@@ -46,8 +47,9 @@ export async function saveZoomCredentials(input: {
   accountId: string;
   clientId: string;
   clientSecret: string;
-}): Promise<void> {
-  const db = getDb();
+},
+  que?: Constancia
+): Promise<void> {
   const enc = encryptSecret(input.clientSecret);
   const values = {
     accountId: input.accountId,
@@ -57,28 +59,32 @@ export async function saveZoomCredentials(input: {
     secretTag: enc.tag,
     status: "connected" as const,
   };
-  await db
-    .insert(schema.zoomCredentials)
-    .values({
-      id: newId("zoomCredentials"),
-      organizationId: input.organizationId,
-      ...values,
-    })
-    .onConflictDoUpdate({
-      target: [schema.zoomCredentials.organizationId],
-      set: { ...values, updatedAt: new Date() },
-    });
-  // El token cacheado se emitió con las credenciales viejas.
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.zoomCredentials)
+      .values({
+        id: newId("zoomCredentials"),
+        organizationId: input.organizationId,
+        ...values,
+      })
+      .onConflictDoUpdate({
+        target: [schema.zoomCredentials.organizationId],
+        set: { ...values, updatedAt: new Date() },
+      });
+    // El token cacheado se emitió con las credenciales viejas.
+  });
   clearZoomTokenCache();
 }
 
 export async function deleteZoomCredentials(
-  organizationId: string
+  organizationId: string,
+  que?: Constancia
 ): Promise<void> {
-  const db = getDb();
-  await db
-    .delete(schema.zoomCredentials)
-    .where(scoped(schema.zoomCredentials.organizationId, organizationId));
+  await conConstancia(que, async (tx) => {
+    await tx
+      .delete(schema.zoomCredentials)
+      .where(scoped(schema.zoomCredentials.organizationId, organizationId));
+  });
   clearZoomTokenCache();
 }
 

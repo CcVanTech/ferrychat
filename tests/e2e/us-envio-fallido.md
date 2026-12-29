@@ -33,6 +33,12 @@ el hilo. El operador no tenía forma de saber si el problema era suyo o de Meta.
    ✅ El motivo aparece **sin recargar**: el evento SSE `message.status` ahora
    viaja con `error`.
 
+5. Meta acepta y la respuesta se pierde (texto con `[sin-respuesta]` en el mock).
+   ✅ 409 `send_unknown`; el hilo dice «No sabemos si llegó: revisa antes de
+   reenviar». Repetir la misma `clientKey` no vuelve a llamar a Meta.
+6. Llega `read` y después `delivered`.
+   ✅ El mensaje sigue en `read`.
+
 ## Reglas del traductor (`lib/meta/send-errors.ts`)
 
 - Código conocido → frase accionable en español + `(Meta <código>)`.

@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { getEnv } from "@/lib/env";
+import { ErrorDeConfiguracion } from "@/lib/log-seguro";
 import * as schema from "./schema";
 
 /**
@@ -39,10 +40,17 @@ const globalForDb = globalThis as unknown as {
 
 function createClient() {
   const env = getEnv();
-  return postgres(env.DATABASE_URL, {
-    max: 10,
-    ...PG_CONNECTION_OPTIONS,
-  });
+  try {
+    return postgres(env.DATABASE_URL, {
+      max: 10,
+      ...PG_CONNECTION_OPTIONS,
+    });
+  } catch {
+    // El error original lleva la URL entera, con su clave.
+    throw new ErrorDeConfiguracion(
+      "DATABASE_URL no es una URL de Postgres válida (postgresql://usuario:clave@host:5432/base)"
+    );
+  }
 }
 
 export function getSql() {
@@ -56,5 +64,12 @@ export function getDb() {
   if (!cachedDb) cachedDb = drizzle(getSql(), { schema });
   return cachedDb;
 }
+
+type Db = ReturnType<typeof getDb>;
+/**
+ * La conexión o una transacción abierta. Lo reciben las funciones que también
+ * deben poder correr dentro de la transacción de quien las llama.
+ */
+export type Ejecutor = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export { schema };

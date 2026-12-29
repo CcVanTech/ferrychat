@@ -25,6 +25,7 @@ vi.mock("@/lib/auth/session", async (original) => ({
   requireSession: m.session,
 }));
 vi.mock("@/server/inbox/queries", () => ({ getConversation: m.conversation }));
+vi.mock("@/server/agent/estado", () => ({ moduloAgenteActivado: async () => true }));
 vi.mock("@/server/inbox/send", async (original) => ({
   ...(await original<typeof import("@/server/inbox/send")>()),
   sendText: m.sendText,

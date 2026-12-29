@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { GUIA_DEL_PAR } from "@/server/onboarding/guide";
 import { MAX_HISTORIAL, MAX_TEXTO, MAX_TURNOS, simular } from "@/server/lab/simular";
@@ -35,6 +36,8 @@ const cuerpo = z.object({
 });
 
 export const POST = conSesion(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, cuerpo);
   if (!body.ok) return body.response;
 
@@ -69,6 +72,9 @@ export const POST = conSesion(async (session, req: Request) => {
   }
 
   if (!r.ok) {
+    if (r.code === "module_disabled") {
+      return apiError(404, "module_disabled", r.detalle);
+    }
     return Response.json(
       {
         error: {

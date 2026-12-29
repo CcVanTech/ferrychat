@@ -1,208 +1,173 @@
 "use client";
 
 import type { SalesBlockDto } from "@/lib/analytics";
+import { formatearFecha } from "@/lib/fechas";
 import { formatMoneyCents } from "@/lib/money";
+import { cn } from "@/lib/utils";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { Funnel } from "./funnel";
-import { Section, Subhead } from "./section";
-import { RateCard, StatCard } from "./stat-card";
-import { TimeBars } from "./time-bars";
+import { KpiRow } from "./kpis";
+import { SerieChart } from "./serie";
+import { VentasSkeleton } from "./skeleton";
 
-const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
-
-/** 019 — Ventas: los indicadores, la serie, el embudo y las pérdidas. */
+/**
+ * #14 — Ventas del periodo, en tres piezas:
+ * 1) las cuatro cifras (blancas, con una principal y su mini serie),
+ * 2) una sola gráfica ancha con selector y el periodo anterior tenue,
+ * 3) «Dónde se quedan los prospectos» a todo el ancho (embudo + días + motivos)
+ *    y, aparte, «Hoy en el embudo», que no depende del periodo.
+ *
+ * El periodo anterior es un bloque aparte pedido solo con «Comparar» activo:
+ * si falla o no hay base, la gráfica y las cifras siguen sin él.
+ */
 export function SalesSection({
   data,
+  anterior,
+  comparar,
   loading,
   error,
   currency,
+  pedidosHabilitados = false,
 }: {
   data: SalesBlockDto | null;
+  anterior: SalesBlockDto | null;
+  comparar: boolean;
   loading: boolean;
   error: string | null;
   currency: string;
+  /** Con PEDIDOS y permiso: el esqueleto ya no repite la fila principal de pedidos. */
+  pedidosHabilitados?: boolean;
 }) {
+  const zona = useZonaNegocio();
   const money = (c: number | null) => formatMoneyCents(c, currency) ?? "—";
+
+  if (!data) {
+    if (error) {
+      return (
+        <section className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5">
+          <h2 id="t-ventas" className="text-[15px] font-bold tracking-tight">
+            Ventas y embudo
+          </h2>
+          <p className="py-6 text-center text-sm text-danger-text" role="status">
+            {error}
+          </p>
+        </section>
+      );
+    }
+    return <VentasSkeleton conPedidos={pedidosHabilitados} />;
+  }
+
+  const conPedidos = data.pedidos !== null;
+
+  if (data.empty && !conPedidos) {
+    return (
+      <section className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5">
+        <h2 id="t-ventas" className="text-[15px] font-bold tracking-tight">
+          Ventas y embudo
+        </h2>
+        <p className="py-6 text-center text-sm text-text-3">
+          No hay prospectos ni cierres en este periodo. Prueba con un rango más amplio.
+        </p>
+      </section>
+    );
+  }
+
+  const { pipeline } = data;
+  const ultima = data.funnel[data.funnel.length - 1];
+
   return (
-    <Section
+    <div
       id="ventas"
-      title="Ventas"
-      hint="Lo que entró, lo que se cerró y dónde se atoran los tratos."
-      loading={loading}
-      error={error}
-      hasData={!!data}
-      empty={!!data?.empty}
-      emptyText="No hay prospectos ni cierres en este periodo. Prueba con un rango más amplio."
+      aria-busy={loading}
+      className={cn("space-y-3 transition-opacity", loading && "opacity-60")}
     >
-      {data && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3 xl:grid-cols-6">
-            <StatCard
-              label="Prospectos nuevos"
-              value={String(data.kpis.newLeads.current)}
-              compare={data.kpis.newLeads}
-            />
-            <StatCard
-              label="Tratos ganados"
-              value={String(data.kpis.won.current)}
-              compare={data.kpis.won}
-            />
-            <StatCard
-              label="Dinero ganado"
-              value={money(data.kpis.wonCents.current)}
-              compare={data.kpis.wonCents}
-            />
-            <StatCard
-              label="Tratos perdidos"
-              value={String(data.kpis.lost.current)}
-              compare={data.kpis.lost}
-              inverted
-            />
-            <RateCard
-              label="Tasa de cierre"
-              rate={data.kpis.winRate}
-              unit="tratos cerrados"
-            />
-            <StatCard
-              label="Ticket promedio"
-              value={money(data.kpis.avgTicketCents)}
-              hint={
-                data.kpis.avgTicketCents === null
-                  ? "ningún trato ganado con monto"
-                  : undefined
-              }
-            />
-          </div>
+      {conPedidos ? (
+        <section aria-labelledby="t-pipeline" className="space-y-2.5">
+          <h2 id="t-pipeline" className="text-[15px] font-bold tracking-tight">
+            Pipeline
+          </h2>
+          <KpiRow data={data} currency={currency} secundario />
+        </section>
+      ) : (
+        <KpiRow data={data} currency={currency} />
+      )}
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <TimeBars
-              title="Prospectos nuevos"
-              unit="prospectos"
-              points={data.series.map((s) => ({ bucket: s.bucket, value: s.newLeads }))}
-              format={(v) => String(v)}
-            />
-            <TimeBars
-              title="Tratos ganados"
-              unit="tratos ganados"
-              points={data.series.map((s) => ({
-                bucket: s.bucket,
-                value: s.won,
-                detail: s.wonCents > 0 ? money(s.wonCents) : undefined,
-              }))}
-              format={(v) => String(v)}
-              emptyText="Ningún trato ganado en el periodo."
-            />
-          </div>
+      <section
+        aria-labelledby="t-grafica"
+        className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5"
+      >
+        <h2 id="t-grafica" className="sr-only">
+          Cómo se mueve el negocio
+        </h2>
+        <SerieChart data={data} anterior={anterior} comparar={comparar} currency={currency} />
+      </section>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div>
-              <Subhead>Embudo de los que entraron en este periodo</Subhead>
-              <Funnel steps={data.funnel} />
-            </div>
-
-            <div className="space-y-6">
-              <div>
-                <Subhead>Dónde se atoran</Subhead>
-                {data.timing.length === 0 ? (
-                  <p className="text-sm text-text-3">
-                    Todavía no hay movimientos suficientes para medir tiempos.
-                  </p>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead className="sr-only">
-                      <tr>
-                        <th scope="col">Etapa</th>
-                        <th scope="col">Días en promedio</th>
-                        <th scope="col">Movimientos medidos</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.timing.map((t) => (
-                        <tr key={t.stageId ?? t.name} className="border-b last:border-0">
-                          <td className="py-1.5 pr-2">{t.name}</td>
-                          <td className="py-1.5 text-right tabular-nums">
-                            {t.avgDays ?? "—"} días
-                          </td>
-                          <td className="w-24 py-1.5 text-right text-xs text-text-3 tabular-nums">
-                            {t.sample} mov.
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-                {data.timeToWinDays !== null && (
-                  <p className="mt-2 text-xs text-text-3">
-                    Del primer contacto al cierre:{" "}
-                    <strong className="font-semibold text-foreground">
-                      {data.timeToWinDays} días
-                    </strong>{" "}
-                    en promedio.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <Subhead>Por qué se perdieron</Subhead>
-                {data.lossReasons.length === 0 ? (
-                  <p className="text-sm text-text-3">Ningún trato perdido en este periodo.</p>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead className="sr-only">
-                      <tr>
-                        <th scope="col">Motivo</th>
-                        <th scope="col">Tratos</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.lossReasons.map((r) => (
-                        <tr key={r.reason} className="border-b last:border-0">
-                          <td className="py-1.5 pr-2">{r.label}</td>
-                          <td className="py-1.5 text-right tabular-nums">{r.count}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <Subhead>Hoy en el embudo</Subhead>
-            <p className="-mt-1 mb-2 text-xs text-text-3">
-              No depende del periodo: son los tratos abiertos en este momento.
-            </p>
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:max-w-xl">
-              <StatCard label="Dinero en tratos abiertos" value={money(data.pipeline.openCents)} />
-              <StatCard
-                label="Tratos sin monto"
-                value={String(data.pipeline.withoutAmount)}
-                hint={data.pipeline.withoutAmount > 0 ? "no suman al dinero abierto" : undefined}
-              />
-            </div>
-            {data.pipeline.otherCurrency > 0 && (
-              <p className="mt-3 rounded-md border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
-                {plural(data.pipeline.otherCurrency, "trato", "tratos")} con monto en otra
-                moneda no {data.pipeline.otherCurrency === 1 ? "entra" : "entran"} en los
-                totales: mezclar monedas daría una suma falsa.
-              </p>
-            )}
-          </div>
-
-          {data.completeFrom && (
-            <p className="text-[11px] text-text-3">
-              Los tiempos usan movimientos registrados desde el{" "}
-              {new Date(data.completeFrom).toLocaleDateString("es-MX", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-              . Lo anterior se sembró al instalar la bitácora de etapas y no se usa para
-              medir duraciones.
+      <section
+        aria-labelledby="t-embudo"
+        className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5"
+      >
+        <div className="mb-1">
+          <h2 id="t-embudo" className="text-[15px] font-bold tracking-tight">
+            Dónde se quedan los prospectos
+          </h2>
+          {ultima && (
+            <p className="mt-0.5 text-xs text-text-3">
+              De los {data.funnel[0]?.reached ?? 0} que entraron en el periodo, {ultima.reached}{" "}
+              {ultima.reached === 1 ? "llegó" : "llegaron"} a {ultima.name.toLowerCase()}.
             </p>
           )}
         </div>
-      )}
-    </Section>
+        <Funnel
+          steps={data.funnel}
+          timing={data.timing}
+          timeToWinDays={data.timeToWinDays}
+          lossReasons={data.lossReasons}
+        />
+      </section>
+
+      <section
+        aria-labelledby="t-hoy-embudo"
+        className="rounded-2xl border border-border-strong bg-card px-4 py-3 sm:px-5"
+      >
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-6 sm:gap-y-1">
+          <h2 id="t-hoy-embudo" className="text-[15px] font-bold tracking-tight">
+            Hoy en el embudo
+          </h2>
+          <p className="text-[13px] text-text-3">
+            Dinero en tratos abiertos{" "}
+            <strong className="whitespace-nowrap font-semibold text-foreground tabular-nums">
+              {money(pipeline.openCents)}
+            </strong>
+          </p>
+          <p className="text-[13px] text-text-3">
+            Tratos sin monto{" "}
+            <strong className="font-semibold text-foreground tabular-nums">
+              {pipeline.withoutAmount}
+            </strong>
+            {pipeline.withoutAmount > 0 && (
+              <span className="text-text-3"> · no suman al dinero abierto</span>
+            )}
+          </p>
+          <span className="text-[11.5px] text-text-3 sm:ml-auto">
+            No depende del periodo: es ahora.
+          </span>
+        </div>
+        {pipeline.otherCurrency > 0 && (
+          <p className="mt-2.5 rounded-lg border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
+            {pipeline.otherCurrency}{" "}
+            {pipeline.otherCurrency === 1 ? "trato" : "tratos"} con monto en otra moneda no{" "}
+            {pipeline.otherCurrency === 1 ? "entra" : "entran"} en los totales: mezclar monedas
+            daría una suma falsa.
+          </p>
+        )}
+        {data.completeFrom && (
+          <p className="mt-2 text-[11.5px] text-text-3">
+            Los tiempos usan movimientos registrados desde el{" "}
+            {formatearFecha(data.completeFrom, { zona, hoy: new Date() })}. Lo anterior se sembró
+            al instalar la bitácora de etapas y no se usa para medir duraciones.
+          </p>
+        )}
+      </section>
+    </div>
   );
 }

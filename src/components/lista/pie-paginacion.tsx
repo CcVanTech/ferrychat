@@ -2,12 +2,15 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonDato } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { numerosDePagina } from "@/lib/movimientos-pagina";
 
 /**
- * 080 — Pie de paginación compartido por los listados (Pedidos, Inventario y
- * Movimientos).
+ * 080 — Pie de paginación compartido por los listados (Pedidos, Inventario,
+ * Movimientos y Envíos). 102 — Con `mostrando`/`totalGeneral` añade el rango
+ * visible y el total general sin filtros («Mostrando 1–25 de 37 · 142 en
+ * total · Página 1 de 6»); sin ellos conserva el texto histórico.
  *
  * Siempre enseña el total y «Página X de Y», incluso con una sola página; solo
  * esconde la navegación cuando no hay a dónde ir. Quien lo coloca decide si va
@@ -20,6 +23,34 @@ const BOTON_PAGINA =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:pointer-events-none disabled:opacity-40";
 
 export type SustantivoPaginacion = { singular: string; plural: string };
+export type MostrandoDePagina = { desde: number; hasta: number };
+
+/** Texto visible del pie, puro para probarlo sin DOM. */
+export function textoPiePaginacion({
+  total,
+  pagina,
+  paginas,
+  sustantivo = { singular: "movimiento", plural: "movimientos" },
+  mostrando,
+  totalGeneral,
+}: {
+  total: number;
+  pagina: number;
+  paginas: number;
+  sustantivo?: SustantivoPaginacion;
+  mostrando?: MostrandoDePagina;
+  totalGeneral?: number;
+}): string {
+  const nombre = total === 1 ? sustantivo.singular : sustantivo.plural;
+  if (mostrando === undefined && totalGeneral === undefined) {
+    return `${total} ${nombre} · Página ${pagina} de ${paginas}`;
+  }
+  const rango = !mostrando || total === 0 || mostrando.hasta < mostrando.desde
+    ? "Mostrando 0 de 0"
+    : `Mostrando ${mostrando.desde}–${mostrando.hasta} de ${total}`;
+  const general = typeof totalGeneral === "number" ? ` · ${totalGeneral} en total` : "";
+  return `${rango}${general} · Página ${pagina} de ${paginas}`;
+}
 
 export function PiePaginacion({
   total,
@@ -31,7 +62,10 @@ export function PiePaginacion({
   onReintentar,
   sustantivo = { singular: "movimiento", plural: "movimientos" },
   etiquetaNav = "Paginación de movimientos",
+  mostrando,
+  totalGeneral,
   className,
+  sinDatos = false,
 }: {
   total: number;
   pagina: number;
@@ -44,9 +78,14 @@ export function PiePaginacion({
   sustantivo?: SustantivoPaginacion;
   /** Nombre accesible de la navegación de páginas. */
   etiquetaNav?: string;
+  /** Rango visible de la página (1-based) para el texto «Mostrando 1–25 de 37». */
+  mostrando?: MostrandoDePagina;
+  /** Total antes de filtros de la persona para «· 142 en total». */
+  totalGeneral?: number;
   className?: string;
+  /** Primera carga sin datos: el texto se sustituye por un esqueleto (ni ceros falsos ni ceros al lector). */
+  sinDatos?: boolean;
 }) {
-  const nombre = total === 1 ? sustantivo.singular : sustantivo.plural;
   return (
     <div
       className={cn(
@@ -54,10 +93,12 @@ export function PiePaginacion({
         className
       )}
     >
-      <p role="status" aria-live="polite" className="min-w-0 text-xs tabular-nums text-text-2">
+      <p role="status" aria-live="polite" className="inline-flex min-h-4 min-w-0 items-center text-xs tabular-nums text-text-2">
         {error
           ? "No se pudo cargar esta página."
-          : `${total} ${nombre} · Página ${pagina} de ${paginas}`}
+          : sinDatos
+            ? <SkeletonDato ancho="w-64" />
+            : textoPiePaginacion({ total, pagina, paginas, sustantivo, mostrando, totalGeneral })}
       </p>
       {error ? (
         <Button size="sm" variant="outline" onClick={onReintentar}>

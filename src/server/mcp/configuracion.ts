@@ -302,7 +302,7 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
         bufferMinutes: { type: "number", description: "Margen entre citas en minutos" },
         minNoticeHours: { type: "number", description: "Horas de anticipación mínima" },
         maxDaysAhead: { type: "number", description: "Hasta cuántos días adelante se puede agendar" },
-        timezone: { type: "string", description: "Zona IANA, p. ej. America/Mexico_City" },
+        timezone: { type: "string", description: "Zona IANA, p. ej. America/Guayaquil" },
         connector: { type: "string", description: "Cómo se entrega la reunión (p. ej. enlace-fijo); ver get_calendar_settings" },
         meetingLink: { type: ["string", "null"], description: "Enlace fijo de reunión (con el conector enlace-fijo)" },
       },

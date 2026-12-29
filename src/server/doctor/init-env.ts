@@ -7,9 +7,9 @@ import path from "node:path";
  * ya generados, para que `docker compose up -d` arranque sin editar nada.
  *
  * La lógica es pura (texto → texto) a propósito: se prueba sin tocar el
- * disco, y el CLI (scripts/init-env.ts) solo decide si puede escribir. Los
- * comentarios del ejemplo se conservan: el `.env` resultante sigue siendo la
- * guía inline de cada variable.
+ * disco, y el CLI (scripts/init-env.ts) solo decide si puede escribir. El
+ * ejemplo no lleva comentarios de guía: el `.env` resultante tiene las mismas
+ * variables, en el mismo orden, con sus opcionales comentadas (`# NOMBRE=`).
  */
 
 /** Prefijo de los valores de ejemplo que hay que sustituir. */
@@ -21,7 +21,7 @@ export const DEFAULT_DOMAIN = "localhost";
 /**
  * Los secretos que el arranque exige (src/lib/env.ts) más la contraseña de
  * Postgres del compose. El comando `openssl` es el que pedía la documentación:
- * `pnpm doctor` lo sugiere cuando falta uno en un `.env` que ya existe.
+ * `pnpm run doctor` lo sugiere cuando falta uno en un `.env` que ya existe.
  */
 export const GENERATED_SECRETS = {
   POSTGRES_PASSWORD: {
@@ -71,6 +71,8 @@ export type RenderedEnv = {
   generated: string[];
   /** Variables fijadas a un valor no secreto (DOMAIN, APP_BASE_URL). */
   set: Record<string, string>;
+  /** El código del primer registro: se enseña una vez, para escribirlo en la pantalla. */
+  installCode: string | null;
   /** Variables activas que siguen con REEMPLAZA_ (hoy ninguna; por si el ejemplo crece). */
   pending: string[];
 };
@@ -82,7 +84,11 @@ export type RenderedEnv = {
  */
 export function renderInitEnv(
   example: string,
-  opts: { domain?: string; secrets?: Record<GeneratedSecret, string> } = {}
+  opts: {
+    domain?: string;
+    secrets?: Record<GeneratedSecret, string>;
+    installCode?: string;
+  } = {}
 ): RenderedEnv {
   const domain = opts.domain ?? DEFAULT_DOMAIN;
   const secrets = opts.secrets ?? generateSecrets();
@@ -92,9 +98,16 @@ export function renderInitEnv(
   };
   const generated: string[] = [];
   const pending: string[] = [];
+  const codigo = opts.installCode ?? randomBytes(12).toString("hex");
+  let installCode: string | null = null;
   const eol = example.includes("\r\n") ? "\r\n" : "\n";
 
   const lines = example.split(/\r?\n/).map((line) => {
+    // Viene comentada en el ejemplo; en una instalación nueva queda puesta.
+    if (/^# ?CODIGO_INSTALACION=/.test(line)) {
+      installCode = codigo;
+      return `CODIGO_INSTALACION=${codigo}`;
+    }
     const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
     if (!match) return line;
     const key = match[1] as string;
@@ -118,7 +131,7 @@ export function renderInitEnv(
     return line;
   });
 
-  return { content: lines.join(eol), generated, set, pending };
+  return { content: lines.join(eol), generated, set, pending, installCode };
 }
 
 export type InitEnvIo = {

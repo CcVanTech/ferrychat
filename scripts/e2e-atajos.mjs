@@ -84,9 +84,17 @@ try {
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.keyboard.press("Control+K");
   ok("Ctrl+K abre la barra desde Pipeline", await hasta(() => barra.isVisible(), 5000));
-  await page.keyboard.type(`jose atajos ${S}`);
+  const consultaJose = `jose atajos ${S}`;
+  const busquedaJose = page.waitForResponse((r) => {
+    const u = new URL(r.url());
+    return u.pathname === "/api/conversations" && u.searchParams.get("q") === consultaJose;
+  });
+  await page.keyboard.type(consultaJose);
+  // La búsqueda pasa por Next: se ha medido una respuesta fría de 23 s.
+  ok("el servidor devuelve la búsqueda sin acentos", (await busquedaJose).ok());
   const opcion = barra.getByRole("option").filter({ hasText: NOMBRES[2] });
-  ok("sin acentos encuentra a «José»", await hasta(async () => (await opcion.count()) === 1, 8000));
+  await opcion.waitFor();
+  ok("sin acentos encuentra a «José»", (await opcion.count()) === 1);
   await page.screenshot({ path: `${SALIDA}/055-barra-${TEMA}.png` });
   await page.keyboard.press("Enter");
   ok(
@@ -109,7 +117,7 @@ try {
   await page.keyboard.press("Shift+?");
   ok("«?» abre la ayuda", await hasta(() => ayuda.isVisible(), 5000));
   const filas = await ayuda.locator("dt").allInnerTexts();
-  ok("con todos los atajos", filas.length === 7, JSON.stringify(filas));
+  ok("con todos los atajos", filas.length === 8 && filas.some((f) => /Buscar en la lista/i.test(f)), JSON.stringify(filas));
   await page.screenshot({ path: `${SALIDA}/055-ayuda-${TEMA}.png` });
   await page.keyboard.press("Escape");
   ok("Escape la cierra", (await ayuda.count()) === 0);
@@ -119,9 +127,16 @@ try {
   const buscador = page.getByLabel("Buscar conversación");
   await buscador.waitFor({ timeout: 20000 });
   await page.getByText(NOMBRES[0]).first().waitFor({ timeout: 20000 });
-  // Un filtro puesto: solo las tres de esta corrida.
+  // Un filtro puesto: solo las tres de esta corrida. 113 — la búsqueda va al
+  // servidor con un debounce: se espera a su respuesta y a que la lista deje
+  // de estar ocupada antes de leer el orden o usar los atajos.
+  const respuestaBusqueda = page.waitForResponse((r) => {
+    const u = new URL(r.url());
+    return u.pathname === "/api/conversations" && u.searchParams.get("q") === `Atajos ${S}`;
+  });
   await buscador.fill(`Atajos ${S}`);
-  await espera(400);
+  await respuestaBusqueda.catch(() => null);
+  await hasta(async () => (await page.locator('[aria-busy="true"]').count()) === 0, 5000);
   const orden = (await page.locator("ul > li button").allInnerTexts()).map((t) => NOMBRES.find((n) => t.includes(n))).filter(Boolean);
   ok("la búsqueda deja las tres", orden.length === 3, JSON.stringify(orden));
   const activa = async () => {

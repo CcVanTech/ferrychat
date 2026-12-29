@@ -1,3 +1,5 @@
+import { log } from "@/lib/log-seguro";
+import { huella } from "@/server/registro/huella";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -80,7 +82,7 @@ export async function registrarEdicionWhatsApp(
   try {
     const edicion = extraerEdicion(msg);
     if (!edicion) {
-      console.warn(`[ediciones] edición ${msg.id} sin mensaje original o sin texto: ignorada`);
+      log.aviso("ediciones", "edición sin mensaje original o sin texto: ignorada", { mensajeExterno: huella(msg.id) });
       return;
     }
     const db = getDb();
@@ -117,7 +119,9 @@ export async function registrarEdicionWhatsApp(
       )
       .limit(1);
     if (!fila) {
-      console.log(`[ediciones] edición ${msg.id} de un mensaje que no está en el CRM: ignorada`);
+      log.info(
+        "ediciones", "edición de un mensaje que no está en el CRM: ignorada", { mensajeExterno: huella(msg.id) }
+      );
       return;
     }
 
@@ -130,11 +134,13 @@ export async function registrarEdicionWhatsApp(
           (!!id.phone && id.phone === fila.contact.phone) ||
           (!!id.waUserId && id.waUserId === fila.contact.waUserId));
       if (!esElAutor) {
-        console.warn(`[ediciones] edición ${msg.id} de alguien que no es el autor: ignorada`);
+        log.aviso("ediciones", "edición de alguien que no es el autor: ignorada", { mensajeExterno: huella(msg.id) });
         return;
       }
     } else if (fila.message.direction !== "out") {
-      console.warn(`[ediciones] eco de edición ${msg.id} sobre un mensaje del cliente: ignorado`);
+      log.aviso(
+        "ediciones", "eco de edición sobre un mensaje del cliente: ignorado", { mensajeExterno: huella(msg.id) }
+      );
       return;
     }
 
@@ -185,6 +191,6 @@ export async function registrarEdicionWhatsApp(
       },
     });
   } catch (err) {
-    console.error(`[ediciones] no se pudo registrar la edición ${msg.id}:`, err);
+    log.error("ediciones", "no se pudo registrar la edición", { mensajeExterno: huella(msg.id) }, err);
   }
 }

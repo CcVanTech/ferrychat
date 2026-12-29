@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BENEFICIOS_ACCESO,
+  columnaDeAcceso,
   SUBTITULO_ACCESO,
   titularDeAcceso,
 } from "@/lib/auth/copy-acceso";
@@ -39,5 +40,18 @@ describe("titularDeAcceso", () => {
 
   it("la marca de origen conserva el titular de su landing", () => {
     expect(titularDeAcceso(true)).toEqual({ base: "El CRM ", acento: "que es tuyo." });
+  });
+});
+
+describe("sin el módulo de agente no se promete un agente", () => {
+  it.each([true, false])("pedidos=%s", (pedidos) => {
+    const { subtitulo, beneficios } = columnaDeAcceso({ agente: false, pedidos });
+    const todo = [subtitulo, ...beneficios.flatMap((b) => [b.titulo, b.texto]), titularDeAcceso(false, false).acento].join(" ");
+    expect(todo).not.toMatch(/agente|\bIA\b/i);
+    expect(beneficios.some((b) => b.icono === "pedidos")).toBe(pedidos);
+  });
+
+  it("con agente queda como estaba", () => {
+    expect(columnaDeAcceso({ agente: true, pedidos: true })).toEqual({ subtitulo: SUBTITULO_ACCESO, beneficios: BENEFICIOS_ACCESO });
   });
 });

@@ -24,6 +24,7 @@ export const EVENTO_A_MANEJADOR = {
   "conversation.deleted": "onConversationDeleted",
   "lab.run": "onLabRun",
   "booking.updated": "onBookingUpdated",
+  "pipeline.updated": "onPipelineUpdated",
 } as const;
 
 const ABIERTA = 1;
@@ -46,6 +47,8 @@ export type EntornoSse = {
 
 export type DepsHub = {
   crearFuente: () => FuenteSse;
+  /** EventSource no expone el estado HTTP; un HEAD separa revocación de un corte. */
+  accesoDenegado?: () => Promise<boolean>;
   esperaReintento: (intento: number) => number;
   registrarConexion: (reintentar: () => void) => EstadoConexion;
   entorno: EntornoSse;
@@ -74,6 +77,7 @@ export function crearHub(deps: DepsHub): Hub {
   let intento = 0;
   let espera: unknown = null;
   let activo = false;
+  let accesoRetirado = false;
   let estado: EstadoConexion | null = null;
   let soltarEntorno: (() => void)[] = [];
 
@@ -88,7 +92,7 @@ export function crearHub(deps: DepsHub): Hub {
   };
 
   const conectar = () => {
-    if (!activo) return;
+    if (!activo || accesoRetirado) return;
     if (espera) quitarProg(espera);
     espera = null;
     fuente?.close();
@@ -113,7 +117,22 @@ export function crearHub(deps: DepsHub): Hub {
       estado?.caida();
       // CERRADA: el navegador ya no va a reintentar. Se reabre con espera.
       if (es.readyState === CERRADA && !espera) {
-        espera = prog(conectar, deps.esperaReintento(intento++));
+        const programar = () => {
+          if (activo && es === fuente && !espera && !accesoRetirado) {
+            espera = prog(conectar, deps.esperaReintento(intento++));
+          }
+        };
+        if (!deps.accesoDenegado) return programar();
+        void deps.accesoDenegado().then((denegado) => {
+          if (es !== fuente) return;
+          if (denegado) {
+            accesoRetirado = true;
+            estado?.quitar();
+            estado = null;
+          } else {
+            programar();
+          }
+        }, programar);
       }
     };
     es.onopen = () => {
@@ -151,6 +170,7 @@ export function crearHub(deps: DepsHub): Hub {
 
   const arrancar = () => {
     activo = true;
+    accesoRetirado = false;
     hadError = false;
     intento = 0;
     estado = deps.registrarConexion(reabrirSiHaceFalta);

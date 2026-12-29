@@ -3,6 +3,7 @@ node_modules
 .git
 .env*
 !.env.example
+!.env.e2e.example
 *.log
 coverage
 .playwright-mcp

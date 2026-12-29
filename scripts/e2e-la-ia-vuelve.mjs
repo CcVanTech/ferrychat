@@ -385,7 +385,7 @@ async function pausaManual(cerebro) {
 
   const m = await api(`/api/conversations/${cv.id}`, { method: "PATCH", body: JSON.stringify({ aiEnabled: false, pauseFor: "manana" }) });
   const fin = m.json?.conversation?.aiPausedUntil ? new Date(m.json.conversation.aiPausedUntil) : null;
-  const zona = (await api("/api/calendar/settings")).json?.settings?.timezone ?? "America/Mexico_City";
+  const zona = (await api("/api/calendar/settings")).json?.settings?.timezone ?? "America/Guayaquil";
   const enZona = fin
     ? new Intl.DateTimeFormat("en-GB", { timeZone: zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(fin)
     : "";

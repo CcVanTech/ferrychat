@@ -22,6 +22,8 @@ node --env-file=.env scripts/e2e-importar.mjs
 
 ## Un archivo de 50 renglones
 
+0. Un número nacional de Ecuador (`09` + 8 dígitos) entra con `593` delante;
+   sin el 0 inicial sigue rechazado.
 1. 50 renglones buenos, con los teléfonos como vienen en una hoja de cálculo
    (`+52 1…`, con espacios, sin el 1), más cuatro que no sirven → 200,
    `created: 50`, y los cuatro vuelven con su renglón y su motivo
@@ -63,3 +65,17 @@ node --env-file=.env scripts/e2e-importar.mjs
   lista los que se quedan fuera con su motivo.
 - Tras importar con la casilla marcada, la lista enseña «Sin agente».
 - «Editar» de un contacto trae la casilla «El agente no le responde».
+
+### Plantilla y selector (131, contactos e inventario)
+
+- Inventario → «Exportar» (y el CSV de movimientos) → abrir en Excel en español:
+  sale en columnas, con coma decimal. Subir el catálogo sin cambios: todo se
+  omite.
+
+- «Descargar plantilla» → abrir en Excel en español (sale en columnas) → subirla
+  sin cambios: los dos ejemplos se ven omitidos y «Importar» queda apagado.
+- Cambiar los ejemplos por datos propios con acentos, guardar como «CSV
+  (delimitado por comas)» y subir: aviso de codificación y acentos correctos.
+- Selector: Tab hasta «Elegir archivo CSV» + Enter abre el diálogo; arrastrar un
+  CSV lo toma; dos archivos, un `.png` o un `.xlsx` se rechazan con motivo;
+  elegir de nuevo el mismo archivo vuelve a revisarlo.

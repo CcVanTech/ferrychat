@@ -1,7 +1,9 @@
 "use client";
 
+import { LOCALE_NUMEROS } from "@/lib/region";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Plus, Sparkles, Trash2 } from "lucide-react";
 import { BrainStatusCard } from "@/components/agent/brain-status-card";
 import { externalDown, type BrainStatusDto } from "@/lib/brain-status";
@@ -41,6 +43,7 @@ type KbEntry = {
 };
 
 export function AgentClient() {
+  const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [aiConfigured, setAiConfigured] = useState(true);
   const [aiMensaje, setAiMensaje] = useState<string | null>(null);
@@ -130,7 +133,12 @@ export function AgentClient() {
       void refetch();
       return false;
     }
-    if (patch.enabled !== undefined) setSwitchError(null);
+    if (patch.enabled !== undefined) {
+      setSwitchError(null);
+      // El layout decide la visibilidad de «Inteligencia artificial» en el
+      // menú con el interruptor real: se relee en el servidor al alternarlo.
+      router.refresh();
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     void refetch();
@@ -466,7 +474,7 @@ function KbSection({
           </div>
           {kbSize && (
             <Badge variant={kbSize.warning ? "warning" : "secondary"}>
-              {kbSize.chars.toLocaleString("es-MX")} caracteres
+              {kbSize.chars.toLocaleString(LOCALE_NUMEROS)} caracteres
             </Badge>
           )}
         </div>

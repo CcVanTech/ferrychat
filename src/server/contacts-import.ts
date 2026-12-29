@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia, type Ejecutor } from "@/server/actividad/constancia";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -39,9 +40,10 @@ export type ImportResult = {
 export async function importContacts(
   organizationId: string,
   rows: ImportRow[],
-  opts: { aiPaused: boolean }
+  opts: { aiPaused: boolean },
+  que?: (resultado: ImportResult) => Constancia | null
 ): Promise<ImportResult> {
-  const db = getDb();
+  return conConstancia(que, async (db) => {
   let created = 0;
   let existing = 0;
   let paused = 0;
@@ -122,11 +124,12 @@ export async function importContacts(
           )
         );
       paused += existingIds.length;
-      await pauseConversations(organizationId, existingIds, true);
+      await pauseConversations(organizationId, existingIds, true, db);
     }
   }
 
   return { created, existing, paused };
+  });
 }
 
 /**
@@ -140,10 +143,11 @@ export async function importContacts(
 export async function pauseConversations(
   organizationId: string,
   contactIds: string[],
-  paused: boolean
+  paused: boolean,
+  db: Ejecutor | ReturnType<typeof getDb> = getDb()
 ): Promise<void> {
   if (contactIds.length === 0) return;
-  await getDb()
+  await db
     .update(schema.conversation)
     .set({ aiEnabled: !paused, updatedAt: new Date() })
     .where(

@@ -21,9 +21,13 @@ vi.mock("@/server/api-v1/handler", () => ({
   limitado: () => Response.json({ error: { code: "rate_limited" } }, { status: 429 }),
   autenticarLlave: async () =>
     st.auth.status === "ok"
-      ? { ctx: {}, llave: { id: "ak_1", scopes: st.auth.scopes } }
+      ? {
+          ctx: { organizationId: "org_1" },
+          llave: { id: "ak_1", organizationId: "org_1", scopes: st.auth.scopes },
+        }
       : Response.json({ error: { code: st.auth.status === 401 ? "invalid_key" : "insufficient_scope" } }, { status: st.auth.status }),
 }));
+vi.mock("@/server/agent/estado", () => ({ moduloAgenteActivado: async () => true }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => ({ allowed: st.limite, remaining: 1 }) }));
 process.env.APP_BASE_URL = "https://crm.negocio.test";
 

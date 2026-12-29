@@ -24,7 +24,7 @@ export function clasePestana(variante: VariantePestanas, marcada: boolean): stri
     );
   }
   return cn(
-    "inline-flex h-9 min-w-0 items-center justify-center truncate rounded-full px-2 text-[13px] font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+    "inline-flex h-9 max-sm:h-11 min-w-0 items-center justify-center truncate rounded-full px-2 text-[13px] font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
     marcada ? "bg-card text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
   );
 }

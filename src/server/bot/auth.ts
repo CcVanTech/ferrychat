@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { markBotSeen } from "@/server/bot/status";
+import { politicaModuloAgente } from "@/server/agent/estado";
 
 /**
  * Autenticación de la API de servicio `/api/bot/*`.
@@ -99,6 +100,26 @@ export async function resolveInstanceOrg(): Promise<string | null> {
     .limit(1);
   cachedOrgId = rows[0]?.id ?? null;
   return cachedOrgId;
+}
+
+/**
+ * 2.2 — La superficie `/api/bot/*` solo existe con el módulo de agente de IA
+ * activado para la organización de la instancia. Deshabilitado o habilitado
+ * sin activar responde 404 antes de autenticar: el módulo no se revela y no
+ * se ejecuta ninguna acción de IA. Cuando está activado, los códigos y formas
+ * publicados no cambian.
+ */
+export async function requireBotModule(): Promise<Response | null> {
+  const organizationId = await resolveInstanceOrg();
+  if (!organizationId) return null;
+  const politica = await politicaModuloAgente(organizationId);
+  return politica.estado === "activado"
+    ? null
+    : apiError(
+        404,
+        "module_disabled",
+        "El módulo de agente de IA no está habilitado en esta instancia"
+      );
 }
 
 /** Solo para tests. */

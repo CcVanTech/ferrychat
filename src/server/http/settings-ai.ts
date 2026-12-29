@@ -1,4 +1,6 @@
+import { constancia } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { apiError, parseBody } from "@/lib/api";
 import {
   AiCredentialError,
@@ -20,10 +22,14 @@ import {
  */
 
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   return Response.json(await vistaAjustesIa(session.organizationId));
 });
 
 export const PUT = conSesion(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, aiSettingsPutSchema);
   if (!body.ok) return body.response;
 
@@ -34,7 +40,7 @@ export const PUT = conSesion(async (session, req: Request) => {
       baseUrl: baseUrlEfectiva(body.data.provider, body.data.baseUrl),
       model: body.data.model,
       token: body.data.token,
-    });
+    }, constancia(session, "ajustes.cambiados", { despues: { seccion: "ia" } }));
   } catch (err) {
     if (err instanceof AiCredentialError) {
       return apiError(422, err.code, err.message);
@@ -45,6 +51,8 @@ export const PUT = conSesion(async (session, req: Request) => {
 });
 
 export const DELETE = conSesion(async (session) => {
-  await deleteAiCredential(session.organizationId);
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
+  await deleteAiCredential(session.organizationId, constancia(session, "ajustes.cambiados", { despues: { seccion: "ia" } }));
   return Response.json(await vistaAjustesIa(session.organizationId));
 });

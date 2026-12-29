@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import {
@@ -5,6 +6,8 @@ import {
   normalizeBranding,
   type Branding,
 } from "@/lib/branding";
+
+type Lector = ReturnType<typeof getDb> | Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
 /** Marca guardada en organization.metadata (JSON de Better Auth). */
 
@@ -28,9 +31,9 @@ function parseMetadata(metadata: string | null): Record<string, unknown> {
  * también tiene pestaña), donde no hay sesión de la que sacarlo.
  */
 export async function getBrandingContext(
-  organizationId?: string | null
+  organizationId?: string | null,
+  db: Lector = getDb(),
 ): Promise<{ organizationId: string | null; branding: Branding }> {
-  const db = getDb();
   const rows = organizationId
     ? await db
         .select({ id: schema.organization.id, metadata: schema.organization.metadata })
@@ -53,14 +56,16 @@ export async function getBrandingContext(
 }
 
 export async function getBranding(
-  organizationId?: string | null
+  organizationId?: string | null,
+  db?: Lector,
 ): Promise<Branding> {
-  return (await getBrandingContext(organizationId)).branding;
+  return (await getBrandingContext(organizationId, db)).branding;
 }
 
 export async function saveBranding(
   organizationId: string,
-  branding: Branding
+  branding: Branding,
+  que?: Constancia
 ): Promise<void> {
   const db = getDb();
   const rows = await db
@@ -70,8 +75,10 @@ export async function saveBranding(
     .limit(1);
   const meta = parseMetadata(rows[0]?.metadata ?? null);
   meta.branding = normalizeBranding(branding);
-  await db
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
+  await conConstancia(que, async (tx) => {
+    await tx
+      .update(schema.organization)
+      .set({ metadata: JSON.stringify(meta) })
+      .where(eq(schema.organization.id, organizationId));
+  });
 }

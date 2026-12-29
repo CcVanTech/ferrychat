@@ -12,8 +12,9 @@ import { chromium } from "playwright";
 
 /** 061 — En escritorio, avisos, instalar y cerrar sesión viven en el menú de la cuenta del riel. */
 async function abrirCuenta(p) {
-  const c = p.getByRole("button", { name: "Tu cuenta" });
+  const c = p.locator('[data-nav-escritorio="lateral"] > nav[aria-label="Secciones"] button[aria-label="Tu cuenta"]');
   if ((await c.isVisible().catch(() => false)) && (await c.getAttribute("aria-expanded")) !== "true") await c.click();
+  return p.getByRole("dialog", { name: "Tu cuenta" });
 }
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
@@ -138,8 +139,8 @@ try {
   console.log("\n== AC6 · cerrar sesión los borra todos ==");
   const antesLogout = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ferrychat.borrador.")).length);
   ok("había borradores", antesLogout >= 2, String(antesLogout));
-  await abrirCuenta(page);
-  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+  const dialogo = await abrirCuenta(page);
+  await dialogo.getByRole("button", { name: "Cerrar sesión" }).click();
   await page.waitForURL(/\/login/, { timeout: 15000 }).catch(() => {});
   const despuesLogout = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ferrychat.borrador.")).length);
   ok("tras cerrar sesión no queda ninguno", despuesLogout === 0, String(despuesLogout));

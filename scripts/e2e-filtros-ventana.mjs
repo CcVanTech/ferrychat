@@ -123,7 +123,8 @@ try {
   console.log("\n== AC-E3 · con la búsqueda y No leídas ==");
   await page.keyboard.press("Escape");
   await page.getByLabel("Buscar conversación").fill(CERRADA);
-  await espera(400);
+  // 113 — La búsqueda va al servidor (debounce + petición): se espera la respuesta pintada.
+  await page.getByText("Sin resultados para este filtro.").waitFor({ timeout: 15000 }).catch(() => {});
   ok("búsqueda de la cerrada + por vencer → vacío", !(await enLista(VENCE)) && !(await enLista(CERRADA)));
   await page.getByLabel("Buscar conversación").fill("");
   await page.getByRole("tab", { name: /^No leídas/ }).click();
@@ -138,7 +139,8 @@ try {
   await menu.getByRole("button", { name: "Limpiar filtros" }).click();
   ok("«Limpiar filtros» los quita todos", (await nombreFiltrar()) === "Filtrar", await nombreFiltrar());
   await page.keyboard.press("Escape");
-  ok("y vuelve toda la lista", (await enLista(RECIEN)) && (await enLista(VENCE)) && (await enLista(CERRADA)));
+  const todas = async () => (await enLista(RECIEN)) && (await enLista(VENCE)) && (await enLista(CERRADA));
+  ok("y vuelve toda la lista", await hasta(todas));
 
   console.log("\n== AC-E5 · celular ==");
   await page.setViewportSize({ width: 390, height: 844 });

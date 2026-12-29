@@ -1,6 +1,8 @@
+import { anotarExportacion } from "@/server/actividad/exportacion";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { nombreArchivoConFecha } from "@/lib/inventario-csv";
+import { businessTimezone } from "@/server/analytics/period";
 import { pedidosDisabledResponse, pedidosEnabled } from "@/server/orders/flag";
 import { exportarMovimientosCsv } from "@/server/orders/inventario-csv";
 import { respuestaCsv } from "@/server/orders/respuesta-csv";
@@ -23,6 +25,7 @@ export const GET = withAuth(async (session, request: Request) => {
   const { csv, truncado } = await exportarMovimientosCsv({
     organizationId: session.organizationId, kind: tipo, itemId, q, desde, hasta,
   });
-  return respuestaCsv(csv, nombreArchivoConFecha("movimientos-inventario"),
+  await anotarExportacion(session, "movimientos", csv);
+  return respuestaCsv(csv, nombreArchivoConFecha("movimientos-inventario", new Date(), await businessTimezone(session.organizationId)),
     truncado ? { "x-exportacion-truncada": "true" } : {});
 });

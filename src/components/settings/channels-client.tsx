@@ -55,6 +55,9 @@ const DOT: Record<Level, string> = {
   error: "bg-destructive",
 };
 
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { formatearFechaYHora } from "@/lib/fechas";
+
 /** «hace 5 min», «hace 3 h», «hace 2 días». */
 function hace(iso: string, now: number): string {
   const min = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
@@ -65,11 +68,12 @@ function hace(iso: string, now: number): string {
   return `hace ${Math.round(h / 24)} días`;
 }
 
-function fecha(iso: string): string {
-  return new Date(iso).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
+function fecha(iso: string, zona: string): string {
+  return formatearFechaYHora(iso, { zona });
 }
 
 export function ChannelsClient() {
+  const zona = useZonaNegocio();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -212,7 +216,7 @@ export function ChannelsClient() {
                     {r.lastInboundAt ? (
                       <>
                         {hace(r.lastInboundAt, now)}
-                        <span className="text-text-2"> · {fecha(r.lastInboundAt)}</span>
+                        <span className="text-text-2"> · {fecha(r.lastInboundAt, zona)}</span>
                       </>
                     ) : (
                       <span className="text-text-2">Todavía no entra ninguno por este canal</span>

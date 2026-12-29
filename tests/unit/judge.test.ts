@@ -5,6 +5,7 @@ const chatJson = vi.fn();
 vi.mock("@/lib/ai", () => ({
   chatJson: (...args: unknown[]) => chatJson(...args),
 }));
+vi.mock("@/server/agent/estado", () => ({ moduloAgenteActivado: async () => true }));
 
 import { computeScore, judgeCase } from "@/server/lab/judge";
 

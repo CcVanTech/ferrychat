@@ -355,7 +355,9 @@ describe("panel de pedidos · rutas y Postgres", () => {
     expect(await historia(id)).toEqual([]);
     expect(await movimientos(id)).toEqual([]);
     await updateInventoryItem({ ...base, patch: { active: true } });
-    await cambio(await confirmarId(id));
+    // El importe ya no es el que se vio: primero se pide revisión y después se confirma con el vigente.
+    await error(await confirmarId(id), 409, "importe_requiere_revision");
+    await cambio(await confirmar(peticion(`${ruta}/${id}/confirm`, "POST", { totalVisto: 560 }), params(id)));
     expect(await deleteInventoryItem(base)).toEqual({ status: "tiene_historial" });
     const dto = await json<DatosPedido>(await get(id), 200);
     expect(dto.order).toMatchObject({ subtotalMinor: 498, taxMinor: 62, totalMinor: 560 });

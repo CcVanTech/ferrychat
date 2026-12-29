@@ -1,4 +1,5 @@
 import { onboardingStatus } from "@/server/onboarding/status";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { conSesion } from "./compartido";
 import { origenPublico, pendientesConEnlaces } from "./enlaces";
 
@@ -8,6 +9,8 @@ import { origenPublico, pendientesConEnlaces } from "./enlaces";
  * resuelve. La puerta (`configure`) la pone la ruta.
  */
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const estado = await onboardingStatus(session.organizationId);
   return Response.json(
     { ...estado, pendientes: pendientesConEnlaces(estado.steps, origenPublico()) },

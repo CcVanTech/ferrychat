@@ -22,6 +22,8 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { chromium } from "playwright";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const CAPTURAS = process.env.CAPTURAS_DIR || "";
@@ -88,9 +90,13 @@ const mEmail = `equipo-pin-${S.toLowerCase()}@ferrychat.test`;
 const mPass = "password-equipo-pin";
 r = await req.post(`${BASE}/api/settings/team`, {
   headers: { origin: BASE },
-  data: { name: "Equipo E2E", email: mEmail, password: mPass },
+  data: { name: "Equipo E2E", email: mEmail, password: temporalDe(mPass), perfil: { tipo: "sistema", clave: "vendedor" } },
 });
 ok("alta de una persona del equipo", r.status() === 201, `${r.status()} ${await r.text()}`);
+await asignarPerfilSiAplica(async (method, ruta, data) => {
+  const x = await req.fetch(`${BASE}${ruta}`, { method, data, headers: { origin: BASE } });
+  return { status: x.status(), json: await x.json().catch(() => null) };
+}, mEmail);
 
 // C6 entra primero (el más viejo) y C1 al final (el más reciente). Cada uno
 // es un mensaje real por el webhook, así que el orden por actividad es el de
@@ -223,11 +229,9 @@ console.log("\n== 4 · Persisten y son de cada usuario ==");
 await page.reload({ waitUntil: "load" });
 ok("al recargar, el orden sigue", await until(async () => (await orden(page)) === "6,3,5,1,2,4"), await orden(page));
 const ctxEquipo = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-r = await ctxEquipo.request.post(`${BASE}/api/auth/sign-in/email`, {
-  headers: { origin: BASE },
-  data: { email: mEmail, password: mPass },
-});
-ok("login de la persona del equipo", r.ok(), String(r.status()));
+const entradaEquipo = await primeraEntrada(async (ruta, data) =>
+  (await ctxEquipo.request.post(`${BASE}${ruta}`, { headers: { origin: BASE }, data })).status(), mEmail, mPass);
+ok("login de la persona del equipo", entradaEquipo === 200, String(entradaEquipo));
 const pageEquipo = await nuevaPagina(ctxEquipo);
 await pageEquipo.goto(`${BASE}/inbox`, { waitUntil: "load" });
 ok("ve los seis en orden de actividad, sin los fijados de la dueña", await until(async () => (await orden(pageEquipo)) === "1,2,3,4,5,6"), await orden(pageEquipo));

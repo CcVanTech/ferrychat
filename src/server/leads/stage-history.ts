@@ -1,9 +1,10 @@
 ﻿import { and, asc, eq } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import type { LossReason, StageChangeSource } from "@/lib/types";
 import { reportStageChange } from "@/server/attribution/conversions";
+import { publish } from "@/server/events/bus";
 
 /**
  * La ÚNICA puerta que escribe `lead.stage_id`.
@@ -151,6 +152,19 @@ export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
   // que el negocio marcó como "lead calificado" o a una etapa ganada se le
   // reporta a Meta. Best-effort y ya fuera de la transacción: un fallo aquí
   // jamás puede costar el movimiento del lead, que ya está en firme.
+  // 120 — Tras el commit, el tablero escucha el movimiento (ids mínimos).
+  if (result.ok && result.changed) {
+    publish(input.organizationId, {
+      type: "pipeline.updated",
+      data: {
+        leadId: result.lead.id,
+        stageId: result.lead.stageId,
+        contactId: result.lead.contactId,
+        motivo: "movido",
+      },
+    });
+  }
+
   if (result.ok && result.changed && toStageKind !== null) {
     await reportStageChange({
       organizationId: input.organizationId,
@@ -180,8 +194,9 @@ export async function recordLeadCreated(input: {
   occurredAt?: Date;
   actorUserId?: string | null;
   source?: StageChangeSource;
+  db?: Ejecutor;
 }): Promise<void> {
-  const db = getDb();
+  const db = input.db ?? getDb();
   const stage = await db
     .select({
       id: schema.pipelineStage.id,

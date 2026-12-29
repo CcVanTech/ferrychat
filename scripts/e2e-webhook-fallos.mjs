@@ -19,6 +19,8 @@ import { createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import postgres from "postgres";
 import { chromium } from "playwright";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const VT = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
@@ -130,8 +132,10 @@ async function main() {
   mkdirSync(".tmp", { recursive: true });
 
   console.log("== Preparación ==");
-  const email = "e2e-047@ferrychat.test";
-  const password = "password-e2e-047";
+  // La instancia aislada ya trae dueña sembrada y el registro está cerrado:
+  // se usa la cuenta del entorno (`E2E_EMAIL`/`E2E_PASSWORD`).
+  const email = process.env.E2E_EMAIL ?? "e2e@ferrychat.test";
+  const password = process.env.E2E_PASSWORD ?? "password-e2e-123";
   let su = await api("/api/auth/sign-up/email", { method: "POST", body: JSON.stringify({ email, password, name: "Dueña 047" }) });
   if (!su.res.ok) su = await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email, password }) });
   ok("registro o login de la dueña", su.res.ok, JSON.stringify(su.json));
@@ -193,7 +197,7 @@ async function main() {
     return e?.agotados >= 1 ? e : null;
   }, 20000);
   ok("queda agotado tras seis intentos", e5?.agotados === 1, JSON.stringify(e5));
-  ok("con el último error, sin datos del cliente", /fallo de prueba/.test(e5?.ultimoError ?? "") && !(e5?.ultimoError ?? "").includes("cemento"), e5?.ultimoError);
+  ok("con el último error, sin datos del cliente", /^error=Error ref=/.test(e5?.ultimoError ?? "") && !/cemento|fallo de prueba/.test(e5?.ultimoError ?? ""), e5?.ultimoError);
   ok("el mensaje NO está en la bandeja", (await mensajesCon(m5.name, m5.text)).length === 0);
   const h = (await api("/api/health")).json;
   ok("/api/health cuenta el agotado sin bajar ok", h?.ok === true && h?.webhooks?.agotados >= 1, JSON.stringify(h?.webhooks));
@@ -217,7 +221,7 @@ async function main() {
     await tarjeta.waitFor({ timeout: 60000 });
     const texto = await tarjeta.innerText();
     ok(`[${tema}] la tarjeta avisa que una entrega no entró`, /1 entrega no pudo entrar/.test(texto), texto);
-    ok(`[${tema}] enseña el error`, /fallo de prueba/.test(texto));
+    ok(`[${tema}] enseña el error`, /error=Error ref=/.test(texto));
     await tarjeta.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `.tmp/e2e-047-agotado-${tema}.png`, fullPage: true });
     if (tema === "dark") {
@@ -302,11 +306,15 @@ async function main() {
   const mEmail = `miembro-047-${RUN}@ferrychat.test`;
   const alta = await api("/api/settings/team", {
     method: "POST",
-    body: JSON.stringify({ name: "Vendedor 047", email: mEmail, password: "password-miembro-047" }),
+    body: JSON.stringify({ name: "Vendedor 047", email: mEmail, password: temporalDe("password-miembro-047"), perfil: { tipo: "sistema", clave: "vendedor" } }),
   });
   ok("alta del miembro", alta.res.status === 201, JSON.stringify(alta.json));
+  await asignarPerfilSiAplica(async (method, ruta, body) => {
+    const x = await api(ruta, { method, body: body && JSON.stringify(body) });
+    return { status: x.res.status, json: x.json };
+  }, mEmail);
   const miembro = cliente();
-  await miembro("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email: mEmail, password: "password-miembro-047" }) });
+  await primeraEntrada(async (ruta, cuerpo) => (await miembro(ruta, { method: "POST", body: JSON.stringify(cuerpo) })).res.status, mEmail, "password-miembro-047");
   ok("GET de entregas: 403", (await miembro("/api/settings/webhook/eventos")).res.status === 403);
   ok(
     "POST reintentar: 403",

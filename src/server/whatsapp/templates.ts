@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { conConstancia } from "@/server/actividad/constancia";
 import { and, eq } from "drizzle-orm";
 import {
   countVariables,
@@ -16,7 +18,14 @@ import {
   getCredentialsByWabaId,
   markReconnectRequired,
 } from "@/server/whatsapp/credentials";
-import { callGraphSend, SendError } from "@/server/inbox/send";
+import {
+  callGraphSend,
+  envioIncierto,
+  quizaLlego,
+  SendError,
+  unaSolaVez,
+} from "@/server/inbox/send";
+import { AVISO_INCIERTO } from "@/lib/envio";
 import { serializeMessage } from "@/server/inbox/ingest";
 import type { WebhookValue } from "@/server/inbox/webhook";
 
@@ -76,7 +85,8 @@ export async function createTemplate(
     body: string;
     /** Un ejemplo por variable, en orden; es lo que ve quien revisa en Meta. */
     examples?: string[];
-  }
+  },
+  actor?: ActorAuditoria
 ): Promise<TemplateRow> {
   const variableError = validateBodyVariables(input.body);
   if (variableError) throw new TemplateError("invalid", variableError);
@@ -149,8 +159,10 @@ export async function createTemplate(
     throw err;
   }
 
-  const db = getDb();
-  const inserted = await db
+  // Meta ya la creó: la fila local y su constancia van juntas.
+  const inserted = await conConstancia<{ id: string }[]>(
+    actor ? (f) => ({ organizationId, actor, accion: "plantilla.creada", objetivoTipo: "plantilla", objetivoId: f[0]!.id }) : undefined,
+    (tx) => tx
     .insert(schema.template)
     .values({
       id: newId("template"),
@@ -177,8 +189,8 @@ export async function createTemplate(
         updatedAt: new Date(),
       },
     })
-    .returning();
-  return inserted[0]!;
+    .returning());
+  return inserted[0] as TemplateRow;
 }
 
 /**
@@ -412,11 +424,18 @@ export async function applyTemplateStatusEvent(
 
 /** Envía una plantilla APROBADA a una conversación (ventana cerrada, FR-051). */
 export async function sendTemplate(input: {
+  clientKey?: string;
   organizationId: string;
   conversationId: string;
   templateId: string;
   variables?: string[];
 }): Promise<{ messageId: string }> {
+  return unaSolaVez(input, () => enviarPlantilla(input));
+}
+
+async function enviarPlantilla(
+  input: Parameters<typeof sendTemplate>[0]
+): Promise<{ messageId: string }> {
   const db = getDb();
 
   const templates = await db
@@ -497,7 +516,7 @@ export async function sendTemplate(input: {
     );
   }
 
-  const waMessageId = await callGraphSend(creds, {
+  const payload = {
     messaging_product: "whatsapp",
     ...destinatario,
     type: "template",
@@ -515,8 +534,9 @@ export async function sendTemplate(input: {
           }
         : {}),
     },
-  });
+  };
 
+  const guardar = async (waMessageId: string | null, error: string | null) => {
   const inserted = await db
     .insert(schema.message)
     .values({
@@ -528,6 +548,7 @@ export async function sendTemplate(input: {
       type: "template",
       text: renderBody(template.body, values),
       status: "pending",
+      error,
       origin: "template",
     })
     .returning();
@@ -546,5 +567,20 @@ export async function sendTemplate(input: {
     },
   });
 
-  return { messageId: message.id };
+  return message.id;
+  };
+
+  let waMessageId: string;
+  try {
+    waMessageId = await callGraphSend(creds, payload);
+  } catch (err) {
+    if (!input.clientKey || !quizaLlego(err)) throw err;
+    throw envioIncierto(await guardar(null, AVISO_INCIERTO).catch(() => null));
+  }
+  try {
+    return { messageId: await guardar(waMessageId, null) };
+  } catch (err) {
+    if (!input.clientKey) throw err;
+    throw envioIncierto(null);
+  }
 }

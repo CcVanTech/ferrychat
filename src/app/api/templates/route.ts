@@ -1,3 +1,4 @@
+import { actorDe } from "@/server/actividad/constancia";
 import { desc } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
@@ -40,7 +41,7 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!body.ok) return body.response;
 
   try {
-    const template = await createTemplate(session.organizationId, body.data);
+    const template = await createTemplate(session.organizationId, body.data, actorDe(session));
     return Response.json(
       { template: serializeTemplate(template) },
       { status: 201 }

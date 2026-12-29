@@ -78,6 +78,13 @@ describe("renderInitEnv sobre el .env.example real", () => {
     expect(parsed.success).toBe(true);
   });
 
+  it("deja puesto CODIGO_INSTALACION y lo devuelve aparte para enseñarlo una vez", () => {
+    const r = renderInitEnv(EJEMPLO);
+    expect(r.installCode).toMatch(/^[0-9a-f]{24}$/);
+    expect(parseEnv(r.content).CODIGO_INSTALACION).toBe(r.installCode);
+    expect(r.generated).not.toContain("CODIGO_INSTALACION");
+  });
+
   it("la contraseña de Postgres es la misma en POSTGRES_PASSWORD y dentro de DATABASE_URL", () => {
     const secrets = { ...generateSecrets(), POSTGRES_PASSWORD: "abc123def456" };
     const vars = parseEnv(renderInitEnv(EJEMPLO, { secrets }).content);
@@ -91,12 +98,13 @@ describe("renderInitEnv sobre el .env.example real", () => {
     expect(vars.APP_BASE_URL).toBe("https://crm.ejemplo.com");
   });
 
-  it("conserva los comentarios y las opcionales comentadas: el .env sigue siendo la guía inline", () => {
+  it("conserva las opcionales comentadas y el resto de líneas tal cual (solo cambian las que se generan)", () => {
     const r = renderInitEnv(EJEMPLO);
     const antes = EJEMPLO.split(/\r?\n/);
     const despues = r.content.split(/\r?\n/);
     expect(despues).toHaveLength(antes.length);
     antes.forEach((linea, i) => {
+      if (/^# ?CODIGO_INSTALACION=/.test(linea)) return;
       if (!/^[A-Z][A-Z0-9_]*=/.test(linea)) expect(despues[i]).toBe(linea);
     });
     expect(r.content).toContain("# OPENROUTER_API_TOKEN=");

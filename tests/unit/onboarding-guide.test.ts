@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const onboardingStatus = vi.hoisted(() => vi.fn());
 vi.mock("@/server/onboarding/status", () => ({ onboardingStatus }));
+const moduloAgenteActivado = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@/server/agent/estado", () => ({ moduloAgenteActivado }));
 
 import { GUIA_DEL_PAR, guideFirst, guideFrom } from "@/server/onboarding/guide";
 import type { ReadinessStep } from "@/server/onboarding/status";
@@ -128,6 +130,13 @@ describe("guideFirst: ¿la guía es la primera pantalla?", () => {
   it("036 — una bandeja manual (sin cerebro) no se queda atrapada en la guía", async () => {
     onboardingStatus.mockResolvedValue({ steps: all({ brain: "pending" }), enabled: false });
     expect(await guideFirst({ organizationId: "org_1", role: "owner" })).toBe(false);
+  });
+
+  it("2.2 — con el módulo de agente de IA no activado no hay guía: siempre a la Bandeja", async () => {
+    moduloAgenteActivado.mockResolvedValue(false);
+    expect(await guideFirst({ organizationId: "org_1", role: "owner" })).toBe(false);
+    expect(onboardingStatus).not.toHaveBeenCalled();
+    moduloAgenteActivado.mockResolvedValue(true);
   });
 
   it("con todo listo y el agente encendido se entra a la Bandeja como siempre", async () => {

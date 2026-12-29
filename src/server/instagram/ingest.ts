@@ -1,5 +1,8 @@
+import { log } from "@/lib/log-seguro";
+import { huella } from "@/server/registro/huella";
 import { IG_PREFIX } from "@/server/inbox/identity";
 import { ingerirPartes } from "@/server/inbox/partes";
+import { procesarTodos } from "@/server/webhooks/procesar-todos";
 import { splitInbound, type RemoteAttachment } from "@/server/inbox/remote-media";
 import {
   getInstagramCredentialsByAccountRef,
@@ -38,9 +41,8 @@ export async function processZernioEvent(payload: unknown): Promise<void> {
 
   const creds = await getInstagramCredentialsByAccountRef(accountRef);
   if (!creds) {
-    console.warn(
-      `[ig] evento para accountId desconocido (${accountRef}): ` +
-        "guarda la conexion en Configuracion -> Instagram para recibir mensajes"
+    log.aviso(
+      "ig", "evento para accountId desconocido ({cuenta}): guarda la conexion en Configuracion -> Instagram para recibir mensajes", { cuenta: accountRef }
     );
     return;
   }
@@ -48,15 +50,15 @@ export async function processZernioEvent(payload: unknown): Promise<void> {
     // Defensa en profundidad: esta instancia no habla con Zernio, asi que un
     // payload con su forma no puede ser legitimo aunque llegue por la URL
     // correcta. Sin esto, la unica barrera de la forma ajena es la URL.
-    console.warn(
-      `[ig] payload de Zernio en una instancia configurada como '${creds.source}': descartado`
+    log.aviso(
+      "ig", "payload de Zernio en una instancia configurada con otra fuente: descartado", { motivo: creds.source }
     );
     return;
   }
 
   const igsid = evt.message?.sender?.id;
   if (!igsid) {
-    console.warn(`[ig] evento ${evt.id ?? "?"} sin sender.id: descartado`);
+    log.aviso("ig", "evento sin sender.id: descartado", { mensajeExterno: huella(evt.id) });
     return;
   }
 
@@ -68,7 +70,7 @@ export async function processZernioEvent(payload: unknown): Promise<void> {
   // que se mantiene entre reentregas, que es lo que hay que colapsar.
   const zernioMessageId = evt.message?.id;
   if (!zernioMessageId) {
-    console.warn(`[ig] evento ${evt.id ?? "?"} sin id de mensaje: descartado`);
+    log.aviso("ig", "evento sin id de mensaje: descartado", { mensajeExterno: huella(evt.id) });
     return;
   }
 
@@ -129,36 +131,35 @@ export async function processMetaInstagramPayload(
   const body = payload as MetaIgPayload;
   if (body.object !== "instagram") return;
 
-  for (const entry of body.entry ?? []) {
+  await procesarTodos(body.entry ?? [], async (entry) => {
     const igUserId = entry.id;
-    if (!igUserId) continue;
+    if (!igUserId) return;
 
     const creds = await getInstagramCredentialsByIgUserId(igUserId);
     if (!creds) {
-      console.warn(
-        `[ig] evento para IG_ID desconocido (${igUserId}): ` +
-          "guarda la conexion en Configuracion -> Instagram para recibir mensajes"
+      log.aviso(
+        "ig", "evento para IG_ID desconocido ({cuenta}): guarda la conexion en Configuracion -> Instagram para recibir mensajes", { cuenta: igUserId }
       );
-      continue;
+      return;
     }
     if (creds.source !== "meta") {
       // Idem: sin app propia de Meta, un payload con su forma no puede venir
       // de Meta. Cierra la inyeccion en instancias que solo usan Zernio, donde
       // META_APP_SECRET no existe y la firma no se puede verificar.
-      console.warn(
-        `[ig] payload de Meta en una instancia configurada como '${creds.source}': descartado`
+      log.aviso(
+        "ig", "payload de Meta en una instancia configurada con otra fuente: descartado", { motivo: creds.source }
       );
-      continue;
+      return;
     }
 
-    for (const m of entry.messaging ?? []) {
+    await procesarTodos(entry.messaging ?? [], async (m) => {
       // Los echos son mensajes que el dueno mando desde la app de Instagram.
       // Fuera del alcance del 014: se ignoran sin ruido.
-      if (m.message?.is_echo) continue;
+      if (m.message?.is_echo) return;
 
       const igsid = m.sender?.id;
       const mid = m.message?.mid;
-      if (!igsid || !mid) continue;
+      if (!igsid || !mid) return;
 
       // 074: ya no solo texto. Un mensaje por texto y uno por adjunto, y lo
       // que Meta no entrega (`is_unsupported`) se guarda con su aviso.
@@ -172,7 +173,7 @@ export async function processMetaInstagramPayload(
         "meta",
         m.message?.is_unsupported === true
       );
-      if (partes.length === 0) continue;
+      if (partes.length === 0) return;
 
       await ingerirPartes(
         {
@@ -194,6 +195,6 @@ export async function processMetaInstagramPayload(
         `ig_${mid}`,
         partes
       );
-    }
-  }
+    });
+  });
 }

@@ -15,6 +15,7 @@ import {
 import { LOSS_REASON_LABEL, type LossReason } from "@/lib/types";
 import type { ResolvedPeriod } from "@/server/analytics/period";
 import { localDateExpr, notLabContact } from "@/server/analytics/shared";
+import { pedidosBlock } from "@/server/analytics/pedidos";
 
 /**
  * 019 — Bloque de ventas y embudo.
@@ -30,9 +31,13 @@ import { localDateExpr, notLabContact } from "@/server/analytics/shared";
 export async function salesBlock(
   organizationId: string,
   period: ResolvedPeriod,
-  businessCurrency: string
+  businessCurrency: string,
+  opciones: { pedidos?: boolean } = {}
 ): Promise<SalesBlockDto> {
   const { start, end, previousStart, previousEnd } = period;
+  const pedidosPromise = opciones.pedidos
+    ? pedidosBlock(organizationId, period, businessCurrency)
+    : Promise.resolve(null);
 
   // El desenlace de cada lead se resuelve UNA vez y de ahí salen los
   // indicadores, la serie y los motivos de pérdida. Si cada bloque lo dedujera
@@ -44,7 +49,7 @@ export async function salesBlock(
   const cerrados = clasificarCierres(desenlaces, businessCurrency);
   const cerradosPrev = clasificarCierres(desenlacesPrev, businessCurrency);
 
-  const [nuevos, nuevosPrev, timeToWinDays, serie, embudo, tiempos, completeFrom, vivo] =
+  const [nuevos, nuevosPrev, timeToWinDays, serie, embudo, tiempos, completeFrom, vivo, pedidos] =
     await Promise.all([
       contarNuevos(organizationId, start, end),
       contarNuevos(organizationId, previousStart, previousEnd),
@@ -54,6 +59,7 @@ export async function salesBlock(
       tiemposPorEtapa(organizationId, start, end),
       primerEventoReal(organizationId),
       pipelineVivo(organizationId, businessCurrency),
+      pedidosPromise,
     ]);
 
   const wonCount = cerrados.won.length;
@@ -87,6 +93,7 @@ export async function salesBlock(
     // "Vacío" habla del PERIODO, no del tablero: el embudo de hoy casi siempre
     // tiene algo, y si contara un rango de 2020 nunca podría declararse vacío.
     empty: nuevos === 0 && wonCount === 0 && lostCount === 0,
+    pedidos,
   };
 }
 

@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
@@ -52,8 +53,9 @@ export async function saveGoogleCredentials(input: {
   clientSecret: string;
   refreshToken: string;
   calendarId?: string | null;
-}): Promise<void> {
-  const db = getDb();
+},
+  que?: Constancia
+): Promise<void> {
   const secret = encryptSecret(input.clientSecret);
   const refresh = encryptSecret(input.refreshToken);
   const values = {
@@ -67,27 +69,31 @@ export async function saveGoogleCredentials(input: {
     calendarId: input.calendarId?.trim() || "primary",
     status: "connected" as const,
   };
-  await db
-    .insert(schema.googleCredentials)
-    .values({
-      id: newId("googleCredentials"),
-      organizationId: input.organizationId,
-      ...values,
-    })
-    .onConflictDoUpdate({
-      target: [schema.googleCredentials.organizationId],
-      set: { ...values, updatedAt: new Date() },
-    });
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.googleCredentials)
+      .values({
+        id: newId("googleCredentials"),
+        organizationId: input.organizationId,
+        ...values,
+      })
+      .onConflictDoUpdate({
+        target: [schema.googleCredentials.organizationId],
+        set: { ...values, updatedAt: new Date() },
+      });
+  });
   clearGoogleTokenCache();
 }
 
 export async function deleteGoogleCredentials(
-  organizationId: string
+  organizationId: string,
+  que?: Constancia
 ): Promise<void> {
-  const db = getDb();
-  await db
-    .delete(schema.googleCredentials)
-    .where(scoped(schema.googleCredentials.organizationId, organizationId));
+  await conConstancia(que, async (tx) => {
+    await tx
+      .delete(schema.googleCredentials)
+      .where(scoped(schema.googleCredentials.organizationId, organizationId));
+  });
   clearGoogleTokenCache();
 }
 

@@ -4,22 +4,26 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
- * 026 — Confirmación de borrado. Es irreversible, así que dice con todas sus
- * letras qué se va y qué se queda — y lo dice distinto según la casilla,
- * porque «también el contacto» cambia los números de Resultados y eso no se
- * adivina.
+ * 026 — Confirmación de borrado SOLO de la conversación. Es irreversible, así
+ * que dice con todas sus letras qué se va y qué se queda.
+ *
+ * 118 (opción A): eliminar los datos personales del contacto ya no se ofrece
+ * aquí; esa intención va al diálogo real de Privacidad desde el menú de la
+ * ficha y jamás se degrada a borrar solo el chat.
  */
 export function DeleteConversationDialog({
   contactName,
+  agenteIa = true,
   onCancel,
   onConfirm,
 }: {
   contactName: string;
+  /** 2.2 — Sin módulo de agente activado no se habla de lo que recuerda un agente. */
+  agenteIa?: boolean;
   onCancel: () => void;
   /** Devuelve el mensaje de error, o null si se eliminó. */
-  onConfirm: (alsoContact: boolean) => Promise<string | null>;
+  onConfirm: () => Promise<string | null>;
 }) {
-  const [alsoContact, setAlsoContact] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,7 +40,7 @@ export function DeleteConversationDialog({
   async function confirm() {
     setBusy(true);
     setError(null);
-    const problema = await onConfirm(alsoContact);
+    const problema = await onConfirm();
     // Si salió bien, quien abrió el diálogo ya lo cerró: no hay estado que tocar.
     if (problema) {
       setError(problema);
@@ -58,28 +62,24 @@ export function DeleteConversationDialog({
       >
         <h3 className="mb-1 font-semibold">¿Eliminar esta conversación?</h3>
         <p className="mb-3 text-[13px] leading-relaxed text-text-2">
-          Se borran los mensajes con {contactName}, sus adjuntos, la ficha y lo
-          que el agente recuerda de esta conversación. Si vuelve a escribir, el
-          agente empieza de cero.
+          {agenteIa ? (
+            <>
+              Se borran solo los mensajes con {contactName}, sus adjuntos, la ficha
+              y lo que el agente recuerda de esta conversación. Si vuelve a escribir,
+              el agente empieza de cero.
+            </>
+          ) : (
+            <>
+              Se borran solo los mensajes con {contactName}, sus adjuntos y la ficha.
+              Si vuelve a escribir, la conversación empieza de cero.
+            </>
+          )}
         </p>
-
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border bg-subtle p-3">
-          <input
-            type="checkbox"
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--danger)]"
-            checked={alsoContact}
-            disabled={busy}
-            onChange={(e) => setAlsoContact(e.target.checked)}
-          />
-          <span className="text-[13px] leading-snug">
-            <span className="font-medium">Borrar también el contacto y su lead</span>
-            <span className="mt-0.5 block text-xs text-text-3">
-              {alsoContact
-                ? "Se van además sus notas, su etapa en el pipeline y sus citas pasadas. Deja de contar en Resultados."
-                : "Sin marcar, el contacto conserva sus notas, su etapa y sus citas."}
-            </span>
-          </span>
-        </label>
+        <p className="rounded-md border bg-subtle p-3 text-xs leading-snug text-text-2">
+          El contacto, su lead, sus etapas y su consentimiento se conservan. Para
+          revisar o descargar sus datos personales usa «Privacidad y datos» en
+          el menú ⋮ de la ficha.
+        </p>
 
         <p className="mt-3 text-xs font-medium text-danger-text">No se puede deshacer.</p>
 
@@ -97,11 +97,7 @@ export function DeleteConversationDialog({
             Cancelar
           </Button>
           <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>
-            {busy
-              ? "Eliminando…"
-              : alsoContact
-                ? "Eliminar conversación y contacto"
-                : "Eliminar conversación"}
+            {busy ? "Eliminando…" : "Eliminar conversación"}
           </Button>
         </div>
       </div>

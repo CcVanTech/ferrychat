@@ -103,7 +103,7 @@ export const filtrosPorDefecto = (): FiltrosPedidos => ({
 const mismoConjunto = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x) => b.includes(x));
 
-/** Cuántos filtros difieren del valor por defecto (el número de «Filtros · N»). */
+/** Cuántos filtros difieren del valor por defecto (la insignia del botón «Filtros»). */
 export function filtrosActivos(f: FiltrosPedidos): number {
   return (mismoConjunto(f.estados, FILTROS_DEFECTO.estados) ? 0 : 1)
     + (f.tipo !== FILTROS_DEFECTO.tipo ? 1 : 0)
@@ -320,8 +320,8 @@ export function paginar<T>(items: readonly T[], tamano = 10): { visibles: T[]; t
  * Línea 2 de una fila: «Retiro · Hoy · 09:40 · 3 artículos». Con `conTipo`
  * en false se omite «Retiro» (la fila lo pinta aparte, con su icono).
  */
-export function textoLinea2(p: PedidoListado, ahora: Date, conTipo = true): string {
-  const partes = [conTipo ? ETIQUETA_TIPO_CORTA[tipoDe(p)] : "", fechaCortaRelativa(p.createdAt, ahora)];
+export function textoLinea2(p: PedidoListado, ahora: Date, conTipo = true, zona?: string): string {
+  const partes = [conTipo ? ETIQUETA_TIPO_CORTA[tipoDe(p)] : "", fechaCortaRelativa(p.createdAt, ahora, zona)];
   if (typeof p.lineCount === "number") partes.push(plural(p.lineCount, "artículo", "artículos"));
   return partes.filter(Boolean).join(" · ");
 }
@@ -440,8 +440,12 @@ export type EventoCambio = { id: string; kind: string; occurredAt: string };
 export type CambioDePedido = { id: string; texto: string; occurredAt: string };
 
 const TEXTO_CAMBIO: Record<string, string> = {
-  direccion: "Dirección cambiada", nota: "Nota cambiada",
+  direccion: "Dirección cambiada", fecha: "Fecha de entrega cambiada", nota: "Nota cambiada",
   tipo: "Tipo de entrega cambiado", lineas: "Artículos cambiados",
+  modalidad: "Modalidad de cobro cambiada",
+  responsable_cobro: "Responsable de cobro cambiado",
+  abono_registrado: "Abono registrado", abono_anulado: "Abono anulado",
+  devolucion_registrada: "Devolución registrada", devolucion_anulada: "Devolución anulada",
 };
 
 /** Historial de estados + cambios de campos, el más reciente primero. */

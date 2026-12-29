@@ -12,7 +12,7 @@
  */
 import { chromium } from "playwright";
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const PN = "PN-FAIL-1";
 const S = Math.random().toString(36).slice(2, 6).toUpperCase();
 let failures = 0;
@@ -132,6 +132,31 @@ await page.waitForTimeout(2500);
 const thread2 = await page.locator("main, body").first().innerText();
 ok("el motivo aparece SIN recargar la página (evento SSE)",
    thread2.includes("131049"), thread2.slice(-200));
+
+console.log("\n== Meta aceptó y se perdió la respuesta: no se reenvía a ciegas ==");
+const perdido = `perdido ${S} [sin-respuesta]`;
+const cuantos = async () =>
+  (await (await req.get(`${BASE}/api/dev/wa-mock/outbox`)).json()).outbox.filter((o) => o.body?.text?.body === perdido).length;
+const envio = { data: { text: perdido, clientKey: `clave-${S}-12345` } };
+const uno = await req.post(`${BASE}/api/conversations/${conv.id}/messages`, envio);
+ok("409 send_unknown, distinto de un rechazo", uno.status() === 409 && (await uno.json()).error?.code === "send_unknown");
+const dos = await req.post(`${BASE}/api/conversations/${conv.id}/messages`, envio);
+ok("repetir la misma clave tampoco envía", dos.status() === 409);
+ok("Meta lo recibió una sola vez", (await cuantos()) === 1, String(await cuantos()));
+await page.getByText("No sabemos si llegó: revisa antes de reenviar").first().waitFor({ timeout: 15000 });
+ok("el hilo dice que no se sabe, no 'No se entregó'", true);
+
+console.log("\n== Un acuse viejo no degrada uno leído ==");
+const waId3 = (await (await req.get(`${BASE}/api/dev/wa-mock/outbox`)).json()).outbox.find((o) => o.waMessageId === waMessageId)?.waMessageId;
+const nuevo = await req.post(`${BASE}/api/conversations/${conv.id}/messages`, { data: { text: `leido ${S}` } });
+const idNuevo = (await nuevo.json()).messageId;
+const waId4 = (await (await req.get(`${BASE}/api/dev/wa-mock/outbox`)).json()).outbox.at(-1)?.waMessageId;
+for (const status of ["read", "delivered"]) {
+  await req.post(`${BASE}/api/dev/wa-mock/status`, { data: { waMessageId: waId4, status } });
+  await page.waitForTimeout(1200);
+}
+msgs = (await (await req.get(`${BASE}/api/conversations/${conv.id}/messages`)).json()).messages;
+ok("sigue en read", msgs.find((m) => m.id === idNuevo)?.status === "read" && Boolean(waId3));
 
 await page.screenshot({ path: ".tmp/e2e-fallo.png" });
 await browser.close();

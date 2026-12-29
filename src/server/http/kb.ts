@@ -1,4 +1,7 @@
+import { actorDe } from "@/server/actividad/constancia";
+import { dejar } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { asc } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
@@ -8,6 +11,8 @@ import { scoped } from "@/lib/db/tenant";
 
 
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const db = getDb();
   const entries = await db
     .select()
@@ -31,11 +36,14 @@ const createSchema = z
   ]);
 
 export const POST = conSesion(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
 
   const db = getDb();
-  const inserted = await db
+  const inserted = await db.transaction(async (tx) => {
+    const filas = await tx
     .insert(schema.kbEntry)
     .values({
       id: newId("kbEntry"),
@@ -46,6 +54,9 @@ export const POST = conSesion(async (session, req: Request) => {
       content: body.data.kind === "block" ? body.data.content : null,
     })
     .returning();
+    if (filas[0]) await dejar(tx, actorDe(session), session.organizationId, "conocimiento.creado", "conocimiento", filas[0].id);
+    return filas;
+  });
   if (!inserted[0]) return apiError(500, "internal", "No se pudo crear");
   return Response.json({ entry: inserted[0] }, { status: 201 });
 });

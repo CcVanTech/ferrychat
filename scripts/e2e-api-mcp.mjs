@@ -27,6 +27,8 @@ import { mkdirSync } from "node:fs";
 import postgres from "postgres";
 import { chromium } from "playwright";
 import { apagarAgente, levantarCerebroFalso, urlDelDespacho } from "./lib/cerebro-falso.mjs";
+import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
+import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
 const BASE = (process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const BOT_KEY = process.env.BOT_API_KEY ?? "";
@@ -141,11 +143,15 @@ async function guion(cerebro, duena) {
   ok("login de la dueña", r.res.ok, r.texto);
   await duena("/api/settings/whatsapp", { method: "PUT", body: JSON.stringify({ wabaId: "WABA-API", phoneNumberId: PN, token: "tok-api" }) });
   const mEmail = `miembro-api-${RUN}@ferrychat.test`;
-  r = await duena("/api/settings/team", { method: "POST", body: JSON.stringify({ name: "Laura API", email: mEmail, password: "password-miembro-api" }) });
+  r = await duena("/api/settings/team", { method: "POST", body: JSON.stringify({ name: "Laura API", email: mEmail, password: temporalDe("password-miembro-api"), perfil: { tipo: "sistema", clave: "vendedor" } }) });
   ok("alta de un miembro del equipo", r.res.status === 201, r.texto);
+  await asignarPerfilSiAplica(async (method, ruta, body) => {
+    const x = await duena(ruta, { method, body: body && JSON.stringify(body) });
+    return { status: x.res.status, json: x.json };
+  }, mEmail);
   const miembro = sesion();
-  r = await miembro("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email: mEmail, password: "password-miembro-api" }) });
-  ok("login del miembro", r.res.ok, r.texto);
+  const entrada = await primeraEntrada(async (ruta, cuerpo) => (await miembro(ruta, { method: "POST", body: JSON.stringify(cuerpo) })).res.status, mEmail, "password-miembro-api");
+  ok("login del miembro", entrada === 200, entrada);
 
   console.log("\n== 1 · Ajustes → API y MCP ==");
   r = await duena("/api/settings/api-keys");

@@ -265,6 +265,10 @@ async function limites() {
   ok("un archivo sin un solo teléfono válido → 422 nothing_to_import", vacio.res.status === 422 && vacio.json?.error?.code === "nothing_to_import", `${vacio.res.status} ${JSON.stringify(vacio.json)}`);
   const nada = await importar([], false);
   ok("una lista vacía → 422", nada.res.status === 422, String(nada.res.status));
+  const local = `09${String(Date.now()).slice(-8)}`;
+  await importar([{ name: `Local ${MARCA}`, phone: local }], false);
+  const [deEcuador] = await contactos(`Local ${MARCA}`);
+  ok("un número nacional de Ecuador entra con 593", deEcuador?.phone === `593${local.slice(1)}`, JSON.stringify(deEcuador?.phone));
   const muchos = await importar(Array.from({ length: 2001 }, (_, i) => ({ name: `M${i}`, phone: `5215500${String(i).padStart(6, "0")}` })), false);
   ok("más de 2,000 renglones → 422, sin importar ninguno", muchos.res.status === 422 && (await contactos("M2000")).length === 0, String(muchos.res.status));
   cookie = "";

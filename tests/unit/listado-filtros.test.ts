@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  contarPorFiltro,
-  filtrarListado,
-  hashDeDetalle,
-  leerParametroHash,
-  normalizarBusqueda,
-  patronIlike,
+  FILTRO_ENTREGA_TODOS, FILTRO_TODOS, FILTROS_ENTREGA, contarPorFiltro,
+  cumpleFiltroEntrega, esFiltroEntrega, filtrarListado, filtrarPorEntrega, hashDeDetalle,
+  leerParametroHash, normalizarBusqueda, patronIlike, tipoEntregaDe,
 } from "@/lib/listado";
 
 /** 080 — Búsqueda y filtro compartidos por Pedidos e Inventario. */
@@ -66,6 +63,61 @@ describe("080 — patrón ILIKE de la búsqueda en servidor", () => {
     expect(patronIlike("50%")).toBe("%50\\%%");
     expect(patronIlike("a_b")).toBe("%a\\_b%");
     expect(patronIlike("c\\d")).toBe("%c\\\\d%");
+  });
+});
+
+describe("filtro por tipo de entrega de Pedidos", () => {
+  type Pedido = { id: string; cliente: string; estado: string; deliveryType?: string | null };
+  const pedidos: Pedido[] = [
+    { id: "dom_1", cliente: "Ana", estado: "confirmado", deliveryType: "domicilio" },
+    { id: "ret_1", cliente: "Beto", estado: "confirmado", deliveryType: "retiro" },
+    { id: "old_1", cliente: "Carla", estado: "borrador" }, // sin campo: pedido antiguo
+    { id: "dom_2", cliente: "Diana", estado: "borrador", deliveryType: "domicilio" },
+    { id: "raro", cliente: "Eva", estado: "cancelado", deliveryType: "otro" },
+  ];
+  const opcionesBase = {
+    texto: "", filtro: FILTRO_TODOS, textosDe: (p: Pedido) => [p.id, p.cliente], filtroDe: (p: Pedido) => p.estado,
+  };
+
+  it("las opciones son Todas, A domicilio y Retiro; «todos» no filtra", () => {
+    expect(FILTROS_ENTREGA.map((o) => [o.valor, o.etiqueta])).toEqual([
+      ["todos", "Todas"], ["domicilio", "A domicilio"], ["retiro", "Retiro"],
+    ]);
+    expect(esFiltroEntrega("domicilio")).toBe(true);
+    expect(esFiltroEntrega("retiro")).toBe(true);
+    expect(esFiltroEntrega("todos")).toBe(true);
+    expect(esFiltroEntrega("otro")).toBe(false);
+    expect(filtrarPorEntrega(pedidos, FILTRO_ENTREGA_TODOS).map((p) => p.id)).toEqual(pedidos.map((p) => p.id));
+    expect(filtrarPorEntrega(pedidos, "").map((p) => p.id)).toEqual(pedidos.map((p) => p.id));
+  });
+
+  it("domicilio deja solo los pedidos a domicilio; retiro incluye el antiguo sin deliveryType", () => {
+    expect(filtrarPorEntrega(pedidos, "domicilio").map((p) => p.id)).toEqual(["dom_1", "dom_2"]);
+    expect(filtrarPorEntrega(pedidos, "retiro").map((p) => p.id)).toEqual(["ret_1", "old_1", "raro"]);
+    expect(tipoEntregaDe({})).toBe("retiro");
+    expect(tipoEntregaDe({ deliveryType: null })).toBe("retiro");
+    expect(tipoEntregaDe({ deliveryType: "domicilio" })).toBe("domicilio");
+    expect(cumpleFiltroEntrega({ deliveryType: "raro" }, "retiro")).toBe(true);
+    expect(filtrarPorEntrega(pedidos, "raro")).toEqual([]);
+  });
+
+  it("se combina con búsqueda, estado y «con saldo» (otro filtro de la pantalla)", () => {
+    const confirmados = filtrarListado(pedidos, {
+      ...opcionesBase, filtro: "confirmado",
+    });
+    expect(filtrarPorEntrega(confirmados, "domicilio").map((p) => p.id)).toEqual(["dom_1"]);
+    expect(filtrarPorEntrega(confirmados, "retiro").map((p) => p.id)).toEqual(["ret_1"]);
+    const porCliente = filtrarListado(pedidos, {
+      ...opcionesBase, texto: "diana",
+    });
+    expect(filtrarPorEntrega(porCliente, "retiro")).toEqual([]);
+    expect(filtrarPorEntrega(porCliente, "domicilio").map((p) => p.id)).toEqual(["dom_2"]);
+  });
+
+  it("no muta la lista de entrada", () => {
+    const copia = [...pedidos];
+    filtrarPorEntrega(pedidos, "domicilio");
+    expect(pedidos).toEqual(copia);
   });
 });
 

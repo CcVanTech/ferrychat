@@ -572,6 +572,10 @@ export async function POST(req: Request, ctx: Params) {
       body,
       at: new Date().toISOString(),
     });
+    // Meta lo aceptó y la respuesta se perdió: el arnés lo pide con el texto.
+    if (JSON.stringify(body).includes("[sin-respuesta]")) {
+      return new Response("upstream", { status: 502 });
+    }
     return Response.json({
       messaging_product: "whatsapp",
       contacts: [{ input: body.to, wa_id: body.to }],

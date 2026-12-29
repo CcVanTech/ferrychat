@@ -128,7 +128,7 @@ function ejemplo(s: Schema | undefined): unknown {
   if (t === "boolean") return true;
   if (s.format === "date") return "2026-11-04";
   if (s.format === "date-time") return "2026-11-04T16:00:00Z";
-  return s.pattern ? "5215512345678" : "texto";
+  return s.pattern ? "593991234567" : "texto";
 }
 
 function curl(base: string, verbo: string, path: string, op: Operation): string {

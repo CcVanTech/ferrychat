@@ -11,8 +11,15 @@
  * inyecta, así se prueba sin navegador.
  */
 
+import { esFechaValida } from "@/lib/pedidos-entrega";
+
 export const PREFIJO_BORRADOR_PEDIDO = "ferrychat:pedido-borrador:";
-export const VERSION_BORRADOR_PEDIDO = 1;
+/**
+ * Versión que se escribe. 2 (087) suma `fecha` y `direccionId`. Las copias de la
+ * versión 1 siguen leyéndose (sin fecha ni dirección guardada): no se pierden.
+ */
+export const VERSION_BORRADOR_PEDIDO = 2;
+const VERSIONES_LEIBLES = [1, VERSION_BORRADOR_PEDIDO];
 export const VIGENCIA_BORRADOR_PEDIDO_MS = 7 * 24 * 60 * 60 * 1000;
 export const RETRASO_ESCRITURA_BORRADOR_MS = 400;
 
@@ -28,6 +35,10 @@ export type BorradorPedidoLocal = {
   lineas: LineaLocal[];
   deliveryType: TipoEntregaLocal;
   direccion: string;
+  /** 087 — Fecha de entrega (o de retiro) `AAAA-MM-DD` elegida; null = sin fecha. */
+  fecha: string | null;
+  /** 087 — Dirección guardada elegida (solo origen: el texto está en `direccion`). */
+  direccionId: string | null;
   nota: string;
 };
 
@@ -47,16 +58,19 @@ function esLinea(v: unknown): v is LineaLocal {
 export function normalizarBorradorPedido(valor: unknown): BorradorPedidoLocal | null {
   if (!valor || typeof valor !== "object") return null;
   const b = valor as Record<string, unknown>;
-  if (b.version !== VERSION_BORRADOR_PEDIDO) return null;
+  if (typeof b.version !== "number" || !VERSIONES_LEIBLES.includes(b.version)) return null;
   if (typeof b.guardadoEn !== "number" || !Number.isFinite(b.guardadoEn)) return null;
   if (typeof b.actualizadoServidor !== "string") return null;
   if (!Array.isArray(b.lineas) || !b.lineas.every(esLinea)) return null;
   if (b.deliveryType !== "retiro" && b.deliveryType !== "domicilio") return null;
   if (typeof b.direccion !== "string" || typeof b.nota !== "string") return null;
+  // Versión 1: sin estos campos. En la 2 deben ser texto o null; una fecha rota se descarta.
+  const fecha = typeof b.fecha === "string" && esFechaValida(b.fecha) ? b.fecha : null;
+  const direccionId = typeof b.direccionId === "string" && b.direccionId.length > 0 ? b.direccionId : null;
   return {
-    version: VERSION_BORRADOR_PEDIDO, guardadoEn: b.guardadoEn, actualizadoServidor: b.actualizadoServidor,
+    version: b.version, guardadoEn: b.guardadoEn, actualizadoServidor: b.actualizadoServidor,
     lineas: b.lineas.map((l) => ({ inventoryItemId: l.inventoryItemId, quantity: l.quantity })),
-    deliveryType: b.deliveryType, direccion: b.direccion, nota: b.nota,
+    deliveryType: b.deliveryType, direccion: b.direccion, fecha, direccionId, nota: b.nota,
   };
 }
 

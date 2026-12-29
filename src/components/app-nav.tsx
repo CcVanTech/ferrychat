@@ -1,29 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertTriangle, Bell, BellOff, LogOut, Menu, X } from "lucide-react";
+import { AlertTriangle, Bell, BellOff, ChevronDown, LogOut, Menu, X } from "lucide-react";
 import { BrandTile } from "@/components/brand-mark";
 import { BotonInstalar } from "@/components/pwa";
 import { BotonActivarAvisos } from "@/components/activar-avisos";
 import { limpiarBorradores } from "@/lib/borradores";
 import { limpiarBorradoresPedidoDelNavegador } from "@/lib/borrador-pedido-local";
 import {
-  alDesmontarBandeja,
-  alPublicarLista,
   bandejaMontada,
   esperarLista,
   unaALaVez,
-  type ConversacionDeLista,
 } from "@/lib/lista-compartida";
 import type { Branding } from "@/lib/branding";
 import type { Apariencia } from "@/lib/temas";
+import type { NavegacionEscritorio } from "@/lib/nav-escritorio";
 import { cn, initials } from "@/lib/utils";
-import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { appNavGroups, isNavActive, type NavItem } from "@/lib/nav";
 import { signOut } from "@/lib/auth/client";
+import type { Permiso } from "@/lib/permisos/catalogo";
 import { vaciarCachesCliente } from "@/lib/cache-cliente";
 import { useEvents } from "@/components/use-events";
+import { CAMBIO_DE_COBRO } from "@/lib/cobro";
 import {
   debeSonar,
   guardarSonido,
@@ -53,6 +53,12 @@ import {
 } from "@/lib/version";
 import { RESPALDO_MS } from "@/lib/esperando";
 import { publicarParaEsperando } from "@/components/esperando/estado";
+import {
+  alPedirReconciliarResumen,
+  publicarResumen,
+  useResumen,
+  type ResumenBandejaDto,
+} from "@/lib/resumen-bandeja";
 
 /**
  * Un renglón del menú, como el `side-item` del mockup de la landing: texto
@@ -71,22 +77,56 @@ export function navItemClass(active: boolean) {
   );
 }
 
+/** Icono, texto y contador de una entrada: lo comparten lateral y barra superior. */
+function contenidoItem(
+  item: NavItem,
+  active: boolean,
+  contador: number,
+  etiquetaClase: string
+) {
+  return (
+    <>
+      <item.icon
+        className={cn("h-5 w-5 shrink-0", active ? "text-brand" : "text-text-3")}
+        strokeWidth={1.8}
+        aria-hidden
+      />
+      <span className={etiquetaClase}>{item.label}</span>
+      {contador > 0 && (
+        <span
+          aria-label={item.badge === "saldos" ? `${contador} pedidos con saldo pendiente` : undefined}
+          className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg"
+        >
+          {contador}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function AppNav({
   branding,
   userName,
   role,
+  permisos,
   apariencia,
   commit,
   agenda = false,
   pedidos = false,
+  campanas = false,
+  agente = false,
   kicker = "CRM · WhatsApp",
   open = false,
   onClose,
+  modo = "lateral",
 }: {
   branding: Branding;
   userName: string;
   role: string;
+  permisos?: readonly Permiso[];
   apariencia: Apariencia;
+  /** Prototipo A/B — Lateral (por defecto) o barra superior en escritorio. */
+  modo?: NavegacionEscritorio;
   /**
    * Commit resuelto en el servidor. Gana al de build porque puede venir de la
    * plataforma cuando quien construyó no lo pasó como build-arg — y en ese
@@ -102,48 +142,73 @@ export function AppNav({
    */
   agenda?: boolean;
   pedidos?: boolean;
+  campanas?: boolean;
+  agente?: boolean;
   /** Solo aplica por debajo de `lg`: en escritorio el lateral es fijo. */
   open?: boolean;
   onClose?: () => void;
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [unread, setUnread] = useState(0);
+  // 113 — Los contadores salen del resumen del servidor, con y sin la
+  // Bandeja abierta: nadie baja la lista completa solo para contar.
+  const resumen = useResumen();
+  const unread = resumen?.noLeidos ?? 0;
   // 045 — Chats con algo sin leer: es lo que WhatsApp cuenta en la pestaña.
-  const [chats, setChats] = useState(0);
+  const chats = resumen?.chatsSinLeer ?? 0;
   const [sonido, setSonido] = useState(true);
+  const [saldos, setSaldos] = useState(0);
+  const vePedidos = pedidos && (permisos?.includes("pedidos.ver") ?? true);
+  const veBandeja = permisos?.includes("conversaciones.ver") ?? true;
 
-  const contar = useCallback((lista: ConversacionDeLista[]) => {
-    setUnread(lista.reduce((a, c) => a + c.unreadCount, 0));
-    setChats(lista.filter((c) => c.unreadCount > 0).length);
-    // 077 — El cintillo y el aviso de «Esperando» cuentan sobre esta misma
-    // lista: la de la Bandeja si está abierta, o la que pide el menú.
-    publicarParaEsperando(lista);
-  }, []);
-
-  const pedirLista = useCallback(async () => {
-    const res = await fetch("/api/conversations").catch(() => null);
-    if (!res?.ok) return null;
-    const data = (await res.json()) as { conversations: ConversacionDeLista[] };
-    contar(data.conversations);
-    return data.conversations;
-  }, [contar]);
-
-  // 064 — Con la Bandeja abierta, el contador sale de la lista que ella ya
-  // trajo: el menú no pide otra. Fuera de la Bandeja pide la suya, y las
-  // recargas seguidas se juntan en una.
-  const pedirJunta = useMemo(() => unaALaVez(pedirLista), [pedirLista]);
-  const refetchUnread = useCallback(
-    () => (bandejaMontada() ? Promise.resolve(null) : pedirJunta()),
-    [pedirJunta]
-  );
-
-  useEffect(() => alPublicarLista(contar), [contar]);
-  // Al salir de la Bandeja, el contador vuelve a depender del menú.
-  useEffect(() => alDesmontarBandeja(() => void pedirLista()), [pedirLista]);
   useEffect(() => {
-    if (!bandejaMontada()) void pedirLista();
-  }, [pedirLista]);
+    if (!vePedidos) return;
+    let vigente = true;
+    let turno = 0;
+    const contar = async () => {
+      if (document.visibilityState === "hidden") return;
+      const actual = ++turno;
+      const r = await fetch("/api/orders/pending-balances?countOnly=1").catch(() => null);
+      const datos = r?.ok ? await r.json().catch(() => null) : null;
+      if (vigente && actual === turno && typeof datos?.count === "number") setSaldos(datos.count);
+    };
+    void contar();
+    const t = setInterval(() => void contar(), RESPALDO_MS);
+    window.addEventListener(CAMBIO_DE_COBRO, contar);
+    document.addEventListener("visibilitychange", contar);
+    return () => {
+      vigente = false;
+      clearInterval(t);
+      window.removeEventListener(CAMBIO_DE_COBRO, contar);
+      document.removeEventListener("visibilitychange", contar);
+    };
+  }, [vePedidos]);
+
+  const pedirResumen = useCallback(async () => {
+    if (!veBandeja) return null;
+    const res = await fetch("/api/conversations/resumen").catch(() => null);
+    if (!res?.ok) return null;
+    const data = (await res.json().catch(() => null)) as ResumenBandejaDto | null;
+    if (!data || typeof data.noLeidos !== "number" || !Array.isArray(data.esperando?.clientes)) {
+      return null;
+    }
+    publicarResumen(data);
+    // 077 — El cintillo y el aviso de «Esperando» cuentan con lo mismo que el
+    // menú: los clientes que da el resumen.
+    publicarParaEsperando(data.esperando.clientes);
+    return data;
+  }, [veBandeja]);
+
+  // 064/113 — Las recargas seguidas se juntan en una; con la Bandeja abierta
+  // el menú ya no baja la lista, solo el resumen (y en una sola petición por
+  // ráfaga). Si el resumen falla se conserva el último número bueno.
+  const pedirJunta = useMemo(() => unaALaVez(pedirResumen), [pedirResumen]);
+  const refetchUnread = useCallback(() => pedirJunta(), [pedirJunta]);
+
+  useEffect(() => {
+    void refetchUnread();
+  }, [refetchUnread]);
+  useEffect(() => alPedirReconciliarResumen(() => void refetchUnread()), [refetchUnread]);
 
   useEffect(() => setSonido(sonidoActivado()), []);
 
@@ -177,7 +242,7 @@ export function AppNav({
     onMessageNew: async ({ conversationId, message }) => {
       const m = message as Parameters<typeof cuerpoAviso>[0] & { direction?: string };
       if (debeSonar({ direction: m.direction, conversationId })) reproducirAviso();
-      // 056 · D2 — Se decide ANTES de releer la lista: lo que cuenta es si el
+      // 056 · D2 — Se decide ANTES de releer el resumen: lo que cuenta es si el
       // operador miraba cuando llegó.
       const avisar = debeAvisarSistema({
         direction: m.direction,
@@ -186,34 +251,39 @@ export function AppNav({
         visible: document.visibilityState === "visible",
         foco: document.hasFocus(),
       });
-      // Con la Bandeja abierta, el nombre llega en la lista que ella publica.
-      const lista = bandejaMontada()
-        ? await esperarLista(8000, (l) => !avisar || l.some((c) => c.id === conversationId))
-        : await refetchUnread();
-      // El nombre sale de la Bandeja: una conversación del Laboratorio no está
-      // en la lista y no avisa.
-      const conv = avisar ? lista?.find((c) => c.id === conversationId) : undefined;
-      if (conv) {
-        void mostrarAvisoSistema({
-          titulo: conv.contact.name,
-          cuerpo: cuerpoAviso(m),
-          tag: conversationId,
-          url: urlDeConversacion(conversationId),
-          icono: appIconHref(branding, 192),
-          alAbrir: (url) => abrirConversacionDeAviso(url, (u) => router.push(u)),
-        });
+      void refetchUnread();
+      if (!avisar) return;
+      // Con la Bandeja abierta, el nombre llega en la lista que ella publica
+      // (sin pedirla otra vez); fuera de ella, el aviso es genérico.
+      let nombre: string | undefined;
+      if (bandejaMontada()) {
+        const lista = await esperarLista(8000, (l) => l.some((c) => c.id === conversationId));
+        nombre = lista?.find((c) => c.id === conversationId)?.contact.name;
+        // Una conversación del Laboratorio no está en la lista y no avisa.
+        if (!nombre) return;
       }
+      void mostrarAvisoSistema({
+        titulo: nombre ?? "Nuevo mensaje",
+        cuerpo: cuerpoAviso(m),
+        tag: conversationId,
+        url: urlDeConversacion(conversationId),
+        icono: appIconHref(branding, 192),
+        alAbrir: (url) => abrirConversacionDeAviso(url, (u) => router.push(u)),
+      });
     },
     onConversationUpdated: () => void refetchUnread(),
     // 077: tras un corte, lo que pasó mientras tanto (alguien contestó, otro
     // cliente escribió) cambia quién espera.
     onReconnect: () => void refetchUnread(),
-  });
+  }, veBandeja);
 
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };
   // #87 — Qué hay en el menú y en qué grupo lo decide `appNavGroups`; aquí
   // solo se pinta.
-  const groups = appNavGroups({ agenda, pedidos, role });
+  const groups = appNavGroups({ agenda, pedidos, campanas, agente, role, permisos });
+
+  const contadorDe = (item: NavItem) =>
+    item.badge === "saldos" ? saldos : item.badge ? unread : 0;
 
   function renderItem(item: NavItem) {
     const active = isNavActive(pathname, item.href);
@@ -224,17 +294,7 @@ export function AppNav({
         className={navItemClass(active)}
         aria-current={active ? "page" : undefined}
       >
-        <item.icon
-          className={cn("h-5 w-5 shrink-0", active ? "text-brand" : "text-text-3")}
-          strokeWidth={1.8}
-          aria-hidden
-        />
-        <span className="flex-1">{item.label}</span>
-        {item.badge && unread > 0 && (
-          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg">
-            {unread}
-          </span>
-        )}
+        {contenidoItem(item, active, contadorDe(item), "flex-1")}
       </Link>
     );
   }
@@ -325,9 +385,8 @@ export function AppNav({
       <BotonActivarAvisos className={navItemClass(false)} />
       <BotonInstalar className={navItemClass(false)} />
 
-      {/* Ajustes va abajo, solo: no es trabajo del día. */}
-      {renderItem(SETTINGS_ITEM)}
-
+      {/* Administración (Guía de inicio y Ajustes) ya viene en los grupos:
+          Ajustes cierra el menú sin pintarse dos veces. */}
       <div className="mt-1 flex items-center gap-2.5 rounded-sm px-2.5 py-2 hover:bg-accent">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-text">
           {initials(userName)}
@@ -384,22 +443,41 @@ export function AppNav({
 
   return (
     <>
-    <Riel
-      branding={branding}
-      groups={groups}
-      pathname={pathname}
-      unread={unread}
-      userName={userName}
-      role={role}
-      apariencia={apariencia}
-      campana={campana}
-      version={versionTexto}
-      versionTitulo={versionTitulo}
-      onSalir={() => void salir()}
-      panel={panel}
-      expandido={expandido}
-      onAlternar={alternar}
-    />
+    {modo === "superior" ? (
+      <BarraSuperior
+        branding={branding}
+        kicker={kicker}
+        groups={groups}
+        pathname={pathname}
+        unread={unread}
+        saldos={saldos}
+        userName={userName}
+        role={role}
+        apariencia={apariencia}
+        campana={campana}
+        version={versionTexto}
+        versionTitulo={versionTitulo}
+        onSalir={() => void salir()}
+      />
+    ) : (
+      <Riel
+        branding={branding}
+        groups={groups}
+        pathname={pathname}
+        unread={unread}
+        saldos={saldos}
+        userName={userName}
+        role={role}
+        apariencia={apariencia}
+        campana={campana}
+        version={versionTexto}
+        versionTitulo={versionTitulo}
+        onSalir={() => void salir()}
+        panel={panel}
+        expandido={expandido}
+        onAlternar={alternar}
+      />
+    )}
     <aside
       // Móvil: cajón que se desliza desde la izquierda (siempre montado, así
       // la transición corre en ambos sentidos). Escritorio: columna fija.
@@ -424,6 +502,340 @@ export function AppNav({
 }
 
 /**
+ * Prototipo A/B — La barra superior de escritorio: la misma marca, las mismas
+ * entradas que el riel (según rol, banderas y ruta activa) y los mismos
+ * controles de cuenta. Se pinta solo desde `lg`; debajo, el cajón vertical
+ * sigue siendo el de siempre. Si los destinos no caben, los que sobran se
+ * pliegan en «Más» (sin scroll horizontal ni pérdida de secciones).
+ */
+function BarraSuperior({
+  branding,
+  kicker,
+  groups,
+  pathname,
+  unread,
+  saldos,
+  userName,
+  role,
+  apariencia,
+  campana,
+  version,
+  versionTitulo,
+  onSalir,
+}: {
+  branding: Branding;
+  kicker: string;
+  groups: ReturnType<typeof appNavGroups>;
+  pathname: string;
+  unread: number;
+  saldos: number;
+  userName: string;
+  role: string;
+  apariencia: Apariencia;
+  campana: React.ReactNode;
+  version: React.ReactNode;
+  versionTitulo: string;
+  onSalir: () => void;
+}) {
+  const items = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const [visibles, setVisibles] = useState(items.length);
+  const [masAbierto, setMasAbierto] = useState(false);
+  const [cuenta, setCuenta] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  const medirRef = useRef<HTMLDivElement>(null);
+  const masMedidaRef = useRef<HTMLSpanElement>(null);
+  const masRef = useRef<HTMLDivElement>(null);
+  const masBotonRef = useRef<HTMLButtonElement>(null);
+  const cuentaRef = useRef<HTMLDivElement>(null);
+  const cuentaBotonRef = useRef<HTMLButtonElement>(null);
+  const idMas = useId();
+  const idCuenta = useId();
+
+  const contadorDe = (item: NavItem) =>
+    item.badge === "saldos" ? saldos : item.badge ? unread : 0;
+
+  const medir = useCallback(() => {
+    const nav = navRef.current;
+    const fila = medirRef.current;
+    if (!nav || !fila) return;
+    const anchoDisponible = nav.getBoundingClientRect().width;
+    // Oculta (móvil/tableta) o sin medir todavía: no hay nada que decidir.
+    if (anchoDisponible <= 0) return;
+    const hijos = Array.from(fila.children) as HTMLElement[];
+    if (hijos.length === 0) return;
+    const anchos = hijos.map((h) => h.getBoundingClientRect().width);
+    const anchoMas = (masMedidaRef.current?.getBoundingClientRect().width ?? 64) + 4;
+    // Rect y offsetWidth comparten el zoom de `.app-escala`; el gap es 2px.
+    const escala = nav.offsetWidth > 0 ? anchoDisponible / nav.offsetWidth : 1;
+    const gap = 2 * escala;
+    const total = anchos.reduce((a, b) => a + b, 0) + gap * (anchos.length - 1);
+    if (total <= anchoDisponible + 0.5) {
+      setVisibles((n) => (n === items.length ? n : items.length));
+      return;
+    }
+    let acumulado = 0;
+    let cuantos = 0;
+    for (let i = 0; i < anchos.length; i++) {
+      const conItem = acumulado + (i > 0 ? gap : 0) + (anchos[i] ?? 0);
+      // Se reserva el hueco de «Más» para que nada quede recortado.
+      if (conItem + gap + anchoMas <= anchoDisponible + 0.5) {
+        acumulado = conItem;
+        cuantos++;
+      } else {
+        break;
+      }
+    }
+    setVisibles((n) => (n === cuantos ? n : cuantos));
+  }, [items.length]);
+
+  const firmaItems = items.map((i) => `${i.href}:${i.label}`).join("|");
+  useLayoutEffect(() => {
+    medir();
+  }, [medir, firmaItems, unread, saldos]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const fila = medirRef.current;
+    if (!nav) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => medir()) : null;
+    ro?.observe(nav);
+    if (fila) ro?.observe(fila);
+    window.addEventListener("resize", medir);
+    let vigente = true;
+    document.fonts?.ready.then(() => { if (vigente) medir(); }).catch(() => {});
+    return () => {
+      vigente = false;
+      ro?.disconnect();
+      window.removeEventListener("resize", medir);
+    };
+  }, [medir]);
+
+  useEffect(() => {
+    setMasAbierto(false);
+    setCuenta(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!masAbierto) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setMasAbierto(false);
+      masBotonRef.current?.focus();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && masRef.current?.contains(e.target)) return;
+      setMasAbierto(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [masAbierto]);
+
+  useEffect(() => {
+    if (!cuenta) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setCuenta(false);
+      cuentaBotonRef.current?.focus();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && cuentaRef.current?.contains(e.target)) return;
+      setCuenta(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [cuenta]);
+
+  const visiblesSeguro = Math.min(visibles, items.length);
+  const restantes = items.slice(visiblesSeguro);
+  const hayMas = restantes.length > 0;
+  const activoEnMas = restantes.some((item) => isNavActive(pathname, item.href));
+
+  const itemBarra = (item: NavItem) => {
+    const active = isNavActive(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className={cn(navItemClass(active), "shrink-0 whitespace-nowrap")}
+        aria-current={active ? "page" : undefined}
+      >
+        {contenidoItem(item, active, contadorDe(item), "whitespace-nowrap")}
+      </Link>
+    );
+  };
+
+  const itemMenu = (item: NavItem) => {
+    const active = isNavActive(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className={cn(navItemClass(active), "w-full")}
+        aria-current={active ? "page" : undefined}
+      >
+        {contenidoItem(item, active, contadorDe(item), "flex-1")}
+      </Link>
+    );
+  };
+
+  return (
+    <div
+      data-nav-escritorio="superior"
+      className="tarjeta relative z-30 hidden shrink-0 items-center gap-2 px-3 py-2 text-foreground lg:flex"
+    >
+      <div className="flex min-w-0 max-w-[240px] shrink items-center gap-2">
+        <BrandLogo branding={branding} className="min-w-0" />
+        <span className="kicker hidden min-w-0 truncate xl:block" title={kicker}>
+          {kicker}
+        </span>
+      </div>
+
+      <nav
+        ref={navRef}
+        aria-label="Secciones"
+        className="relative flex min-w-0 flex-1 items-center gap-0.5"
+      >
+        {/* Medición invisible (sin enlaces ni semántica) para saber cuánto
+            ocupan las entradas antes de decidir cuáles pasan a «Más». */}
+        <div
+          ref={medirRef}
+          aria-hidden
+          className="pointer-events-none invisible absolute left-0 top-0 flex items-center gap-0.5"
+        >
+          {items.map((item) => (
+            <span
+              key={item.href}
+              className={cn(navItemClass(false), "shrink-0 whitespace-nowrap")}
+            >
+              {contenidoItem(item, false, contadorDe(item), "whitespace-nowrap")}
+            </span>
+          ))}
+        </div>
+        <span
+          ref={masMedidaRef}
+          aria-hidden
+          className={cn(
+            navItemClass(false),
+            "pointer-events-none invisible absolute left-0 top-0 shrink-0 whitespace-nowrap"
+          )}
+        >
+          Más
+          <ChevronDown className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden />
+        </span>
+
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+          {items.slice(0, visiblesSeguro).map(itemBarra)}
+        </div>
+
+        {hayMas && (
+          <div ref={masRef} className="relative shrink-0">
+            <button
+              ref={masBotonRef}
+              type="button"
+              aria-expanded={masAbierto}
+              aria-controls={idMas}
+              aria-haspopup="true"
+              aria-label={
+                activoEnMas ? "Más secciones (incluye la página actual)" : "Más secciones"
+              }
+              onClick={() => {
+                setCuenta(false);
+                setMasAbierto((v) => !v);
+              }}
+              className={cn(navItemClass(activoEnMas), "shrink-0 whitespace-nowrap")}
+            >
+              <span>Más</span>
+              {activoEnMas && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand" />}
+              <ChevronDown
+                className={cn("h-4 w-4 shrink-0 transition-transform", masAbierto && "rotate-180")}
+                strokeWidth={1.8}
+                aria-hidden
+              />
+            </button>
+            {masAbierto && (
+              <div
+                id={idMas}
+                className="absolute right-0 top-full z-50 mt-1 max-h-[70vh] w-60 space-y-0.5 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-pop"
+              >
+                {restantes.map(itemMenu)}
+              </div>
+            )}
+          </div>
+        )}
+      </nav>
+
+      <div className="flex shrink-0 items-center gap-1">
+        {campana}
+        <ThemeToggle initial={apariencia} />
+        <div ref={cuentaRef} className="relative shrink-0">
+          <button
+            ref={cuentaBotonRef}
+            type="button"
+            onClick={() => {
+              setMasAbierto(false);
+              setCuenta((v) => !v);
+            }}
+            aria-label="Tu cuenta"
+            aria-expanded={cuenta}
+            aria-controls={idCuenta}
+            aria-haspopup="dialog"
+            title={userName}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-riel-activo text-[13px] font-bold text-riel-activo-texto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {initials(userName)}
+          </button>
+          {cuenta && (
+            <div
+              id={idCuenta}
+              role="dialog"
+              aria-label="Tu cuenta"
+              className="absolute right-0 top-full z-50 mt-1 w-64 space-y-1 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-pop"
+            >
+              <div className="px-2.5 pb-1.5 pt-1">
+                <p className="truncate text-[14px] font-semibold">{userName}</p>
+                <p className="text-[12px] text-text-3">
+                  {role === "owner" ? "Propietario" : "Equipo"} · En línea
+                </p>
+              </div>
+              <div className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13.5px] text-text-2">
+                Tema
+                <ThemeToggle initial={apariencia} />
+              </div>
+              <BotonActivarAvisos className={navItemClass(false)} />
+              <BotonInstalar className={navItemClass(false)} />
+              <button
+                type="button"
+                onClick={onSalir}
+                className={cn(navItemClass(false), "w-full")}
+              >
+                <LogOut className="h-5 w-5 shrink-0 text-text-3" strokeWidth={1.8} aria-hidden />
+                Cerrar sesión
+              </button>
+              <p
+                className="px-2.5 pb-1 pt-1.5 font-mono text-[10.5px] tracking-[0.06em] text-text-2"
+                title={versionTitulo}
+              >
+                {version}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * 061 · D2 — El riel de iconos del escritorio: la marca arriba, las mismas
  * entradas del menú (según rol y banderas) como botones redondos, y abajo la
  * campana, Ajustes y la cuenta. La activa va rellena con la tinta del tema.
@@ -433,6 +845,7 @@ function Riel({
   groups,
   pathname,
   unread,
+  saldos,
   userName,
   role,
   apariencia,
@@ -448,6 +861,7 @@ function Riel({
   groups: ReturnType<typeof appNavGroups>;
   pathname: string;
   unread: number;
+  saldos: number;
   userName: string;
   role: string;
   apariencia: Apariencia;
@@ -479,11 +893,12 @@ function Riel({
 
   const boton = (item: NavItem) => {
     const active = isNavActive(pathname, item.href);
+    const contador = item.badge === "saldos" ? saldos : item.badge ? unread : 0;
     return (
       <Tip key={item.href} texto={item.label}>
       <Link
         href={item.href}
-        aria-label={item.label}
+        aria-label={item.badge === "saldos" && contador > 0 ? `${item.label}, ${contador} con saldo pendiente` : item.label}
         aria-current={active ? "page" : undefined}
         className={cn(
           "relative flex h-11 items-center rounded-full border transition-colors",
@@ -495,9 +910,9 @@ function Riel({
         )}
       >
         <item.icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden />
-        {item.badge && unread > 0 && (
+        {contador > 0 && (
           <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg">
-            {unread > 99 ? "99+" : unread}
+            {contador > 99 ? "99+" : contador}
           </span>
         )}
       </Link>
@@ -508,6 +923,7 @@ function Riel({
   // Un solo contenedor anima el ancho; el riel y el menú se cruzan por opacidad.
   return (
     <div
+      data-nav-escritorio="lateral"
       className={cn(
         "tarjeta relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out motion-reduce:transition-none lg:block",
         expandido ? "w-[17rem]" : "w-[76px]"
@@ -559,7 +975,6 @@ function Riel({
         <Tip texto="Sonido de mensajes">
           <span className="flex h-11 w-11 items-center justify-center">{campana}</span>
         </Tip>
-        {boton(SETTINGS_ITEM)}
         <div ref={cuentaRef} className="relative">
           <Tip texto={userName} desactivado={cuenta}>
           <button

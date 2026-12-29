@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { after } from "next/server";
 import { guardarEvento, type FuenteWebhook } from "./eventos";
 import { resolverOrganizacion } from "./organizacion";
@@ -31,16 +32,15 @@ export async function recibirEvento(
         try {
           await procesarFuente(fuente, payload);
         } catch (err) {
-          console.error(`[${etiqueta}] error procesando un evento sin organización:`, resumen(err));
+          log.error(etiqueta, "error procesando un evento sin organización", undefined, err);
         }
       });
       return Response.json({ received: true });
     }
     evento = await guardarEvento({ organizationId, fuente, payload, rawBody });
   } catch (err) {
-    console.error(
-      `[${etiqueta}] no se pudo guardar el evento; se responde 503 para que la fuente reintente:`,
-      resumen(err)
+    log.error(
+      etiqueta, "no se pudo guardar el evento; se responde 503 para que la fuente reintente", undefined, err
     );
     return Response.json({ received: false }, { status: 503 });
   }
@@ -48,8 +48,4 @@ export async function recibirEvento(
   // Una entrega repetida ya está guardada: la procesa (o la procesó) su fila.
   if (evento.nuevo) after(() => procesarEvento(evento.id));
   return Response.json({ received: true });
-}
-
-function resumen(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

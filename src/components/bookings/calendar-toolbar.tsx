@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { MAX_RANGE_DAYS, type CalendarView } from "@/lib/time/calendar";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import type { CalendarView } from "@/lib/time/calendar";
 import { Button } from "@/components/ui/button";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { cn } from "@/lib/utils";
 
 /**
@@ -52,8 +52,6 @@ export function CalendarToolbar({
   onListRange: (from: string, to: string) => void;
   onBlock: () => void;
 }) {
-  const picker = useRef<HTMLInputElement>(null);
-
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
       <h2 className="mr-1 text-[17px] font-bold tracking-tight">Citas</h2>
@@ -72,61 +70,30 @@ export function CalendarToolbar({
 
       {view === "lista" ? (
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <label className="sr-only" htmlFor="lista-desde">
-            Desde
-          </label>
-          <input
+          <CampoFecha
             id="lista-desde"
-            type="date"
+            aria-label="Desde"
             value={anchor}
-            onChange={(e) => e.target.value && onListRange(e.target.value, listTo)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
+            onChange={(iso) => iso && onListRange(iso, listTo)}
+            className="w-auto"
           />
           <span className="text-text-3">al</span>
-          <label className="sr-only" htmlFor="lista-hasta">
-            Hasta
-          </label>
-          <input
+          <CampoFecha
             id="lista-hasta"
-            type="date"
+            aria-label="Hasta"
             value={listTo}
             min={anchor}
-            onChange={(e) => e.target.value && onListRange(anchor, e.target.value)}
-            title={`Hasta ${MAX_RANGE_DAYS} días`}
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
+            onChange={(iso) => iso && onListRange(anchor, iso)}
+            className="w-auto"
           />
         </div>
       ) : (
-        <span className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              const el = picker.current;
-              if (!el) return;
-              try {
-                el.showPicker();
-              } catch {
-                el.focus();
-              }
-            }}
-            className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[17px] font-semibold tracking-tight hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
-            aria-label={`${label}. Elegir otra fecha`}
-          >
-            {label}
-            <ChevronDown className="h-4 w-4 text-text-3" />
-          </button>
-          {/* El selector nativo, anclado bajo la etiqueta: el del sistema es el
-              que mejor funciona en el celular. */}
-          <input
-            ref={picker}
-            type="date"
-            tabIndex={-1}
-            aria-hidden
-            value={anchor}
-            onChange={(e) => e.target.value && onJump(e.target.value)}
-            className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
-          />
-        </span>
+        <CampoFecha
+          value={anchor}
+          onChange={(iso) => iso && onJump(iso)}
+          aria-label={`${label}. Elegir otra fecha`}
+          className="w-[11.5rem] max-w-full"
+        />
       )}
 
       {loading && (

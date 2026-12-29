@@ -40,7 +40,7 @@ Ver, buscar y mover pedidos manuales (borrador → confirmado → preparando →
 |---|---|
 | Normal / hover / focus | Hecho (tarjeta con borde y sombra al hover; `ring-brand-soft` al foco; fila de tabla `hover:bg-accent`). |
 | Disabled | Botones del pie con `disabled={loading}`. |
-| Cargando | Solo texto «Cargando pedidos…» / «Cargando pedido…». **Falta skeleton.** |
+| Cargando | Esqueleto de la vista activa (Lista y Tabla; el cajón de detalle y el hilo de la Bandeja tienen el suyo) tras ~150 ms, con la forma y el alto reales. En la primera carga únicamente; al cambiar filtro, orden o página se conservan las filas anteriores atenuadas (`aria-busy`, `inert`) y el contador no vuelve a «0 de 0». |
 | Vacío | `EmptyState` «Todavía no hay pedidos» + enlace a la bandeja. |
 | Sin resultados | `EmptyState` + «Limpiar búsqueda». |
 | Error de red | Solo una línea `role="status"` bajo el encabezado; **falta estado de error con «Reintentar»**. |

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -94,7 +95,7 @@ export async function resolverCita(
     const citas = await resolverCitas(organizationId, [m]);
     return citas.get(m.replyToWaMessageId) ?? null;
   } catch (err) {
-    console.warn("[citas] no se resolvió la cita:", err);
+    log.aviso("citas", "no se resolvió la cita", undefined, err);
     return null;
   }
 }

@@ -1,6 +1,7 @@
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { estadoIaDe, mensajeDeEstado } from "@/lib/ai/provider";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * ¿Hay que avisarle al dueño de que su agente no puede contestar?
@@ -18,6 +19,7 @@ import { estadoIaDe, mensajeDeEstado } from "@/lib/ai/provider";
 export type AvisoIa = { mensaje: string; accion: string } | null;
 
 export async function avisoIaDe(organizationId: string): Promise<AvisoIa> {
+  if (!(await moduloAgenteActivado(organizationId))) return null;
   const estado = await estadoIaDe(organizationId);
   if (estado.activa) return null;
 

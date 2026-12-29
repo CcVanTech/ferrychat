@@ -1,6 +1,7 @@
 ---
 name: whatsapp-saas-meta-infra
-description: Implement and troubleshoot WhatsApp SaaS infrastructure on Meta Graph API and WhatsApp Cloud API. Use when building Embedded Signup, OAuth callbacks, webhook verification, message status handling, data deletion or deauthorize callbacks, Supabase persistence, or Vercel deployment for a product where each customer connects their own WhatsApp Business account.
+description: Implement and troubleshoot WhatsApp SaaS infra on Meta Graph/WhatsApp Cloud API: Embedded Signup, OAuth callbacks, webhook verification, message statuses, data deletion/deauthorize callbacks, Supabase persistence and Vercel deployment.
+
 ---
 
 # WhatsApp SaaS Meta Infra

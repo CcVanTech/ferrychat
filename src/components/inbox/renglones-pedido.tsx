@@ -66,6 +66,12 @@ export function useSeleccionRenglones(ids: ReadonlyArray<string>) {
     sel,
     alternar: (id: string) => setCruda(alternarSeleccion(sel, id)),
     limpiar: () => setCruda(new Set()),
+    /** «Cancelar»: como `limpiar`, pero antes lleva el foco a la casilla del primero (el botón desaparece). */
+    cancelar: () => {
+      const primero = [...sel][0];
+      if (primero) document.querySelector<HTMLElement>(`[data-fila="${CSS.escape(primero)}"] button[aria-pressed]`)?.focus({ preventScroll: true });
+      setCruda(new Set());
+    },
   };
 }
 
@@ -89,11 +95,6 @@ function Importes({ fila, dinero, compacto }: { fila: FilaRenglon; dinero: (c: n
   );
 }
 
-function Tope({ fila }: { fila: FilaRenglon }) {
-  if (fila.max === undefined || fila.cantidad < fila.max) return null;
-  return <span className="whitespace-nowrap text-[11px] font-semibold text-warning-text">Máx. {fila.max}</span>;
-}
-
 /** Adapta un renglón del cajón a lo que piden las piezas compartidas (`catalogo-tarjeta.tsx`). */
 const vistaDeFila = (f: FilaRenglon): ArticuloVista => ({
   nombre: f.nombre, sku: f.sku, unidad: f.unidad, stock: f.stock, imagenUrl: f.imagenUrl,
@@ -101,26 +102,26 @@ const vistaDeFila = (f: FilaRenglon): ArticuloVista => ({
 });
 
 /**
- * Un renglón del cajón con las mismas piezas que el catálogo: tarjeta (foto arriba, casilla en la
- * esquina, stepper a la izquierda) o fila de Lista. Aquí la casilla SELECCIONA para quitar, el
+ * Un renglón del cajón con las mismas piezas que el catálogo: tarjeta (foto a la izquierda, casilla arriba a la
+ * derecha, stepper abajo a la izquierda) o fila de Lista. Aquí la casilla SELECCIONA para quitar, el
  * mínimo del stepper es 1, tocar el cuerpo alterna la selección y se conservan «Máx. N» y los
  * importes (c/u, total y punto de precio por actualizar).
  */
-function RenglonDelCajon({ fila, dinero, marcada, abierta, onAlternar, onEditor, onCantidad, deshabilitado, tarjeta }: {
-  fila: FilaRenglon; dinero: (c: number) => string; marcada: boolean; abierta: boolean; onAlternar: () => void;
+function RenglonDelCajon({ fila, dinero, marcada, seleccionando, abierta, onAlternar, onEditor, onCantidad, deshabilitado, tarjeta }: {
+  fila: FilaRenglon; dinero: (c: number) => string; marcada: boolean; seleccionando: boolean; abierta: boolean; onAlternar: () => void;
   onEditor: () => void; onCantidad: (n: number) => void; deshabilitado?: boolean; tarjeta: boolean;
 }) {
   const comunes = {
-    articulo: vistaDeFila(fila), cantidad: fila.cantidad, deshabilitado, idFila: fila.id,
+    articulo: { ...vistaDeFila(fila), maximo: fila.max !== undefined && fila.cantidad >= fila.max ? fila.max : undefined }, cantidad: fila.cantidad, deshabilitado, idFila: fila.id,
     precio: <Importes fila={fila} dinero={dinero} compacto={!tarjeta} />,
     casilla: {
-      etiqueta: `${marcada ? "Quitar selección de" : "Seleccionar"} ${fila.nombre}`, titulo: "Seleccionar para quitar", marcada, onAlternar,
+      etiqueta: `${marcada ? "Quitar selección de" : "Seleccionar"} ${fila.nombre}`, titulo: "Seleccionar para quitar", marcada, onAlternar, visible: seleccionando,
     },
     cantidadProps: { min: 1, max: fila.max, deshabilitado, onCantidad },
-    onTocar: onAlternar, tope: <Tope fila={fila} />,
+    onTocar: onAlternar,
   };
   return tarjeta
-    ? <TarjetaCatalogo {...comunes} conStepper estiloMarcada="fondo" />
+    ? <TarjetaCatalogo {...comunes} conStepper />
     : <FilaListaPedido fila={fila} dinero={dinero} marcada={marcada} abierta={abierta} onAlternar={onAlternar}
         onEditor={onEditor} onCantidad={onCantidad} deshabilitado={deshabilitado} />;
 }
@@ -234,7 +235,7 @@ export function RenglonesPedido({
         <ul aria-label="Artículos en el pedido"
           className={enLista ? "divide-y overflow-hidden rounded-xl border bg-card" : "space-y-2"}>
           {filas.map((f) => (
-            <RenglonDelCajon key={f.id} fila={f} dinero={dinero} tarjeta={!enLista} marcada={seleccion.has(f.id)}
+            <RenglonDelCajon key={f.id} fila={f} dinero={dinero} tarjeta={!enLista} marcada={seleccion.has(f.id)} seleccionando={seleccion.size > 0}
               abierta={editorEfectivo === f.id} onAlternar={() => onAlternar(f.id)}
               onEditor={() => setEditor(editorEfectivo === f.id ? null : f.id)}
               onCantidad={(c) => onCantidad(f.id, c)} deshabilitado={deshabilitado} />
@@ -247,21 +248,26 @@ export function RenglonesPedido({
 }
 
 /** Barra fija sobre el pie mientras haya renglones seleccionados. */
-export function BarraSeleccion({ cantidad, onQuitar, deshabilitado, motivoBloqueo }: {
-  cantidad: number; onQuitar: () => void; deshabilitado?: boolean;
+export function BarraSeleccion({ cantidad, onQuitar, onCancelar, deshabilitado, motivoBloqueo }: {
+  cantidad: number; onQuitar: () => void; onCancelar: () => void; deshabilitado?: boolean;
   /** Si no se puede quitar lo seleccionado, por qué (se lee junto al botón). */
   motivoBloqueo?: string;
 }) {
   if (cantidad === 0) return null;
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2.5 border-t bg-brand-tint px-4 py-1.5 text-[12.5px] font-semibold text-brand-ink">
+    <div data-barra-seleccion className="flex shrink-0 items-center justify-between gap-2.5 border-t bg-brand-tint px-4 py-1.5 text-[12.5px] font-semibold text-brand-ink">
       <span role="status" className="whitespace-nowrap">{textoSeleccion(cantidad)}</span>
       {motivoBloqueo && <span className="min-w-0 flex-1 text-right text-[11px] font-medium text-text-2">{motivoBloqueo}</span>}
-      <Button type="button" size="sm" variant="outline" disabled={deshabilitado || !!motivoBloqueo}
-        className="h-7 shrink-0 rounded-full border-danger-soft px-2.5 text-[11.5px] font-bold text-danger-text hover:bg-danger-tint active:bg-danger-soft"
-        onClick={onQuitar}>
-        Quitar
-      </Button>
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <Button type="button" size="sm" variant="outline" className="h-7 rounded-full px-2.5 text-[11.5px] font-bold text-foreground" onClick={onCancelar}>
+          Cancelar
+        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={deshabilitado || !!motivoBloqueo}
+          className="h-7 rounded-full border-danger-soft px-2.5 text-[11.5px] font-bold text-danger-text hover:bg-danger-tint active:bg-danger-soft"
+          onClick={onQuitar}>
+          Quitar
+        </Button>
+      </div>
     </div>
   );
 }

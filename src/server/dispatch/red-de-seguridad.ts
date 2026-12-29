@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, desc, eq, gt, isNull, lte, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -9,6 +10,7 @@ import { todoEsCierre } from "@/server/dispatch/cierres";
 import { encolarDespacho, type FilaDespacho } from "@/server/dispatch/outbox";
 import { programarTanda } from "@/server/dispatch/worker";
 import { publish } from "@/server/events/bus";
+import { moduloAgenteActivado } from "@/server/agent/estado";
 
 /**
  * 075 — La red de seguridad del despacho: que nadie se quede sin respuesta.
@@ -89,6 +91,8 @@ export type EntradaDecision = {
   hayRespuesta: boolean;
   despachoActivo: boolean;
   agenteEncendido: boolean;
+  /** 2.2 — El módulo de agente de IA está activado para la organización. */
+  moduloActivo: boolean;
   conversacion: {
     isTest: boolean;
     aiEnabled: boolean;
@@ -108,6 +112,7 @@ export type EntradaDecision = {
  */
 export function decidir(e: EntradaDecision): Decision {
   const nada = (motivo: string): Decision => ({ accion: "nada", motivo });
+  if (!e.moduloActivo) return nada("módulo de agente de IA no habilitado");
   if (e.hayPosterior) return nada("el cliente volvió a escribir: lo contesta el despacho siguiente");
   if (e.hayRespuesta) return nada("ya salió una respuesta después de la entrega");
   const conv = e.conversacion;
@@ -240,6 +245,7 @@ async function leer(fila: FilaDespacho, ahora: Date) {
     .limit(1);
 
   const pendientes = conv ? await rafagaDe(org, conv.id, fila.messageIds ?? []) : [];
+  const moduloActivo = await moduloAgenteActivado(org);
   return {
     pendientes,
     decision: decidir({
@@ -248,6 +254,7 @@ async function leer(fila: FilaDespacho, ahora: Date) {
       hayRespuesta: Boolean(salida),
       despachoActivo: leerConfigDespacho().active,
       agenteEncendido: perfil?.enabled === true,
+      moduloActivo,
       conversacion: conv
         ? {
             isTest: conv.isTest,
@@ -319,14 +326,14 @@ export async function barrido(
       const minutos = Math.round((ahora.getTime() - fila.updatedAt.getTime()) / 60_000);
       // Al log solo ids y cuentas: ni el texto del cliente ni su teléfono.
       if (decision.accion === "traspasar") {
-        console.error(
-          `[red] ${fila.id} en ${fila.conversationId}: sin respuesta tras ${MAX_RELANZAMIENTOS} relanzamientos (${minutos} min); pasa a una persona`
+        log.error(
+          "red", "sin respuesta tras los relanzamientos permitidos; pasa a una persona", { despacho: fila.id, conversacion: fila.conversationId, maximo: MAX_RELANZAMIENTOS, minutos }
         );
         if (await traspasar(fila.organizationId, fila.conversationId, ahora)) resumen.traspasados++;
         continue;
       }
-      console.warn(
-        `[red] ${fila.id} en ${fila.conversationId}: ${pendientes.length} mensaje(s) sin respuesta desde hace ${minutos} min; se relanza (vuelta ${decision.vuelta})`
+      log.aviso(
+        "red", "mensaje(s) sin respuesta; se relanza", { despacho: fila.id, conversacion: fila.conversationId, total: pendientes.length, minutos, vuelta: decision.vuelta }
       );
       const { notBefore } = await encolarDespacho({
         organizationId: fila.organizationId,
@@ -338,7 +345,7 @@ export async function barrido(
       resumen.relanzados++;
     }
   } catch (err) {
-    console.error("[red] el barrido falló; se reintenta en el siguiente:", err);
+    log.error("red", "el barrido falló; se reintenta en el siguiente", undefined, err);
   } finally {
     e.corriendo = false;
   }

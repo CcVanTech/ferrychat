@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { graphRequest, MetaApiError } from "@/lib/meta/client";
@@ -48,7 +49,7 @@ const putSchema = z.object({
  */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!isChannelEnabled("messenger")) return channelDisabledResponse();
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede conectar la página");
   }
   const body = await parseBody(req, putSchema);
@@ -88,7 +89,7 @@ export const PUT = withAuth(async (session, req: Request) => {
       accountRef: cuenta.account._id,
       token: data.token,
       webhookSecret,
-    });
+    }, constancia(session, "canal.cambiado", { despues: { canal: "messenger" } }));
     const webhook = await ensureWebhookForOrg(session.organizationId, {
       secret: data.webhookSecret,
     });
@@ -113,7 +114,7 @@ export const PUT = withAuth(async (session, req: Request) => {
     accountRef: null,
     token: data.token,
     webhookSecret,
-  });
+  }, constancia(session, "canal.cambiado", { despues: { canal: "messenger" } }));
 
   return Response.json({ ok: true, pageName: check.pageName });
 });

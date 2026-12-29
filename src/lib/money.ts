@@ -1,3 +1,5 @@
+import { LOCALE_NUMEROS } from "@/lib/region";
+
 /**
  * Dinero. Vive en `lib/` (no en `server/`) porque el tablero suma sus columnas
  * en el cliente y no puede arrastrar la BD al bundle.
@@ -89,7 +91,7 @@ export function sumable(
 export function formatMoneyCents(
   cents: number | null | undefined,
   currency: string,
-  locale = "es-MX"
+  locale = LOCALE_NUMEROS
 ): string | null {
   if (cents === null || cents === undefined) return null;
   try {

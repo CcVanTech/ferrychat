@@ -1,5 +1,5 @@
 import { apiError } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import { pensarPorElCerebro } from "@/server/bot/llm-proxy";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,8 @@ export const maxDuration = 300;
  * `src/server/bot/llm-proxy.ts`.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ ruta: string[] }> }) {
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return moduleDenied;
   const denied = requireBotKey(req);
   if (denied) return denied;
 

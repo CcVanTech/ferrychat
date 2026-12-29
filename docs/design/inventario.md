@@ -38,7 +38,7 @@ Mantener el catálogo y las existencias, con ajustes trazables, para que confirm
 |---|---|
 | Normal / hover / focus | Hecho (mismas piezas que Pedidos). |
 | Disabled | «Ajustar» y «Guardar artículo» con `disabled={saving}`. |
-| Cargando | Texto «Cargando inventario…» / «Cargando movimientos…». **Falta skeleton.** |
+| Cargando | Esqueleto tras ~150 ms en la primera carga: Lista, Tabla y Tarjetas de Artículos y Lista/Tabla de Movimientos (también Contactos, Bandeja y Pipeline). Al cambiar filtro, orden o página se conservan las filas anteriores atenuadas (`aria-busy`, `inert`). |
 | Vacío | `EmptyState` «Todavía no hay artículos» + «Agregar artículo». |
 | Sin resultados | `EmptyState` + «Limpiar búsqueda». |
 | Error | Línea `role="status"` (carga, 409 de SKU, ajuste bajo cero). **Falta error de carga con «Reintentar».** |

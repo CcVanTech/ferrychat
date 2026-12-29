@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -90,7 +91,9 @@ export async function saveMessengerCredentials(input: {
   accountRef: string | null;
   token: string;
   webhookSecret: string | null;
-}): Promise<void> {
+},
+  que?: Constancia
+): Promise<void> {
   const db = getDb();
   const enc = encryptSecret(input.token);
   const existing = await getMessengerCredentialsByOrg(input.organizationId);
@@ -116,9 +119,11 @@ export async function saveMessengerCredentials(input: {
       .where(eq(schema.messengerCredentials.id, existing.id));
     return;
   }
-  await db
-    .insert(schema.messengerCredentials)
-    .values({ id: newId("credentials"), ...values });
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.messengerCredentials)
+      .values({ id: newId("credentials"), ...values });
+  });
 }
 
 /** El token murió: se pausan los envíos y la UI pide reconectar. */

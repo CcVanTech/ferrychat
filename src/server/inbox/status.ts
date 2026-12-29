@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { describeSendError } from "@/lib/meta/send-errors";
 import { publish } from "@/server/events/bus";
@@ -22,12 +22,23 @@ export function isUpgrade(current: string, next: string): boolean {
   return n > c;
 }
 
+const ESTADOS: MessageStatus[] = ["pending", "sent", "delivered", "read", "failed"];
+
+/**
+ * El mensaje de un acuse todavía no está (Meta lo mandó antes de que se
+ * guardara, o no es del CRM). El barrido reintenta el evento pocas veces.
+ */
+export class AcuseSinMensaje extends Error {
+  override name = "AcuseSinMensaje";
+}
+
+/** `false` si no hay ningún mensaje con ese id. */
 export async function applyStatusUpdate(
   organizationId: string,
   status: WebhookStatus
-): Promise<void> {
+): Promise<boolean> {
   const next = status.status;
-  if (!(next in STATUS_RANK) && next !== "failed") return; // estado desconocido
+  if (!(next in STATUS_RANK) && next !== "failed") return true; // estado desconocido
 
   const db = getDb();
   const rows = await db
@@ -45,8 +56,8 @@ export async function applyStatusUpdate(
     )
     .limit(1);
   const msg = rows[0];
-  if (!msg) return;
-  if (!isUpgrade(msg.status, next)) return;
+  if (!msg) return false;
+  if (!isUpgrade(msg.status, next)) return true;
 
   const failure = status.errors?.[0];
   const error =
@@ -54,10 +65,19 @@ export async function applyStatusUpdate(
       ? describeSendError(failure?.code, failure?.message ?? failure?.title)
       : null;
 
-  await db
+  // La condición va en el propio UPDATE: dos acuses a la vez leen el mismo
+  // estado, y el más viejo no puede pisar al nuevo.
+  const escritas = await db
     .update(schema.message)
     .set({ status: next as MessageStatus, error })
-    .where(eq(schema.message.id, msg.id));
+    .where(
+      and(
+        eq(schema.message.id, msg.id),
+        inArray(schema.message.status, ESTADOS.filter((s) => isUpgrade(s, next)))
+      )
+    )
+    .returning({ id: schema.message.id });
+  if (escritas.length === 0) return true;
 
   publish(organizationId, {
     type: "message.status",
@@ -69,4 +89,5 @@ export async function applyStatusUpdate(
       error,
     },
   });
+  return true;
 }

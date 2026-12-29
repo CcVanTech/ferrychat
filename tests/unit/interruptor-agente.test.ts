@@ -28,9 +28,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
     };
     return q;
   };
-  return {
-    ...real,
-    getDb: () => ({
+  const db = {
       select: consulta,
       update: () => ({
         set: (v: unknown) => {
@@ -39,8 +37,11 @@ vi.mock("@/lib/db", async (importOriginal) => {
           return w;
         },
       }),
-    }),
+      // 124 — El cambio y su constancia van en la misma transacción.
+      insert: () => ({ values: async () => undefined }),
+      transaction: async <T,>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(db),
   };
+  return { ...real, getDb: () => db };
 });
 
 const encolarDespacho = vi.hoisted(() => vi.fn(async () => ({ notBefore: new Date() })));
@@ -56,6 +57,13 @@ vi.mock("@/server/dispatch/worker", () => ({ iniciarWorker: () => {}, programarT
 
 const getBrainHealth = vi.hoisted(() => vi.fn());
 vi.mock("@/server/bot/status", () => ({ getBrainHealth }));
+vi.mock("@/server/agent/estado", () => ({
+  agenteEncendido: async () => true,
+  moduloAgenteActivado: async () => true,
+}));
+vi.mock("@/server/agent/http", () => ({
+  bloqueoModuloAgente: async () => null,
+}));
 
 vi.mock("@/lib/auth/session", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},

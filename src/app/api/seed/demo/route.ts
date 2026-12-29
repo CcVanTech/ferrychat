@@ -1,6 +1,6 @@
 import { apiError, withAuth } from "@/lib/api";
 import { getDb } from "@/lib/db";
-import { leerBodySeedDemo } from "@/lib/demos";
+import { demoDisponible, leerBodySeedDemo } from "@/lib/demos";
 import { demoPorClave, isDomainEmpty, seedDemo } from "@/server/seed/demo";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
  * sin él se carga la ferretería, como siempre.
  */
 export const POST = withAuth(async (session, req: Request) => {
+  if (!demoDisponible()) return new Response(null, { status: 404 });
   const body = leerBodySeedDemo(await req.text());
   if (!body.ok) {
     const detalle =

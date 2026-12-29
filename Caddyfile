@@ -1,5 +1,18 @@
 # HTTPS automático con el dominio de la variable DOMAIN.
 # Para pruebas locales usa DOMAIN=localhost (certificado interno).
+# Sus errores de proxy (p. ej. 502 mientras la app reinicia) anotan la URI: se
+# ocultan el token de los webhooks y toda la query. Solo cambia lo registrado.
+{
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(/api/webhooks/[^/?]+/)[^/?]+|\?.*$" "${1}[oculto]"
+			}
+		}
+	}
+}
+
 {$DOMAIN} {
 	reverse_proxy app:3000 {
 		# SSE: sin buffering ni timeouts cortos en el proxy

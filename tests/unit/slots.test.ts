@@ -199,10 +199,12 @@ describe("etiquetas para el cliente", () => {
   });
 
   it("partsInTz separa fecha, hora y día", () => {
-    const parts = partsInTz("2026-08-05T15:00:00.000Z", MX);
+    const now = new Date("2026-08-05T20:00:00.000Z");
+    const parts = partsInTz("2026-08-05T15:00:00.000Z", MX, now);
     expect(parts.time).toBe("09:00");
-    expect(parts.date).toContain("2026");
+    expect(parts.date).toBe("5 ago");
     expect(parts.weekday.length).toBeGreaterThan(0);
+    expect(partsInTz("2026-08-05T15:00:00.000Z", MX, new Date("2027-01-01T12:00:00.000Z")).date).toBe("5 ago, 2026");
   });
 
   it("timeInTz da solo la hora local", () => {
@@ -229,7 +231,7 @@ describe("dayLabelInTz — el día EN PALABRAS", () => {
     expect(label).toMatch(/^hoy /);
     expect(label).toContain("miércoles");
     expect(label).toContain("5");
-    expect(label).toContain("agosto");
+    expect(label).toContain("ago");
   });
 
   it("marca 'mañana' en el día siguiente", () => {

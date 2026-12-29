@@ -104,7 +104,7 @@ de los datos del propio CRM: no pide conectar nada, y el Laboratorio no cuenta.
 No trae gasto publicitario ni retorno por anuncio, a propósito: ese dato no
 vive en el CRM. Con la agenda encendida suma las citas (realizadas, no
 llegaron, canceladas). Los días se cortan en la zona horaria de la agenda; si
-no hay agenda configurada, en la de Ciudad de México.
+no hay agenda configurada, en la de Guayaquil (Ecuador).
 
 ### 🤖 Tu agente, con TU conocimiento
 
@@ -132,13 +132,17 @@ Con docker compose, el par se levanta junto (la receta completa, con Coolify,
 está en [`docs/migrar-a-2.0.md`](docs/migrar-a-2.0.md#el-par-crm--nea)):
 
 ```bash
-# en tu .env: BOT_API_KEY, BRAIN_DISPATCH_URL=http://nea:8000/vocero/dispatch
+# en tu .env: COMPOSE_PROFILES=agente, BOT_API_KEY, BRAIN_DISPATCH_URL=http://nea:8000/vocero/dispatch
 # y BRAIN_HEALTH_URL=http://nea:8000/health
 docker compose up -d
 ```
 
-Mientras se publica la imagen 2.0.0 de Nea, el servicio va detrás del perfil
-`nea`; con el cierre de la 2.0 se levanta siempre.
+En ARM64 el compose completo no funciona tal cual: la imagen pública
+`ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae `linux/amd64` (comprobado con
+`docker manifest inspect`). Construye Nea para arm64 o conecta otro cerebro; sin
+Nea, no actives el perfil `agente` (las variables `BRAIN_*` van vacías por defecto).
+
+El servicio va tras el perfil `agente` (`docker compose --profile agente up -d`).
 
 | Endpoint | Para qué |
 |---|---|
@@ -297,9 +301,9 @@ Meta y tu proveedor LLM opcional.
 
 ## Requisitos
 
-- Un VPS con Docker (2 GB de RAM bastan para correr la imagen publicada) — con
-  o sin [Coolify](https://coolify.io). La imagen es `linux/amd64`; en un VPS
-  ARM construyes desde el código, que tarda varios minutos y pide más memoria.
+- Un VPS con Docker (2 GB de RAM bastan para correr la imagen de FerryChat) — con
+  o sin [Coolify](https://coolify.io). La imagen trae `linux/amd64` y
+  `linux/arm64`.
 - Un dominio apuntando al VPS (Meta exige **https** para webhooks).
 - Un número de WhatsApp en la Cloud API de Meta (ver [Conexión](#conexión-del-número-de-whatsapp)).
 - Opcional: una API key de [OpenRouter](https://openrouter.ai) (o cualquier
@@ -310,10 +314,14 @@ Meta y tu proveedor LLM opcional.
 ## Instalación (~15 minutos)
 
 Cada versión se publica como imagen de Docker:
-`ghcr.io/ccvantech/ferrychat:<versión>` (p. ej. `2.12.2`). Instalar desde
-la imagen es el camino recomendado: tu servidor la descarga en vez de
-construirla. Construir desde el código sigue funcionando, y es lo que
-necesitas en un VPS ARM o si tu fork cambia el código.
+`ghcr.io/ccvantech/ferrychat:<versión>` (p. ej. `3.0.0`). La imagen es
+**privada**: descargarla exige acceso al paquete y un login en el servidor
+([acceso a la imagen privada](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+Con ese acceso, instalar desde la imagen es el camino recomendado: tu servidor
+la descarga en vez de construirla. La imagen trae `linux/amd64` y `linux/arm64`
+(desde 3.0.0). Sin acceso, construye desde el código: sigue funcionando, y es lo
+que necesitas si tu fork cambia el código. Para instalar de cero en un servidor
+ARM con Coolify, sigue [la lista de comprobación](docs/instalacion-produccion-arm.md).
 
 ### 0. Apunta tu dominio
 
@@ -325,44 +333,54 @@ que resuelva.
 Abre tu asistente de IA (p. ej. Claude Code con el MCP de Coolify), pásale el
 archivo [`INSTALL-IA.md`](INSTALL-IA.md) y responde 3 preguntas (dominio, token
 de OpenRouter opcional, ruta). El asistente crea la base de datos y una app de
-tipo «Docker Image» con la imagen de la versión, le monta el volumen de
-`/data`, genera los secretos y verifica el healthcheck. La misma guía trae la
+tipo «Docker Image» con la imagen de la versión (privada: antes, el login en
+Registries; ver [acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)),
+le monta el volumen de `/data`, genera los secretos y verifica el healthcheck. La misma guía trae la
 variante que construye desde el repositorio.
 
 ### Ruta B — docker compose
 
+Referencia del compose (servicios, perfiles, variables, HTTPS y registros):
+[`docs/despliegue-compose.md`](docs/despliegue-compose.md).
+
 ```bash
 git clone https://github.com/CcVanTech/ferrychat.git ferrychat && cd ferrychat
 pnpm install && pnpm init-env --domain crm.tudominio.com   # crea .env con los secretos ya generados
-pnpm doctor                                                 # revisa el .env antes de arrancar
+pnpm run doctor                                                 # revisa el .env antes de arrancar
 docker compose up -d
 ```
+
+En ARM64 el compose completo no funciona tal cual: la imagen pública
+`ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae `linux/amd64` (comprobado con
+`docker manifest inspect`). Construye Nea para arm64 o conecta otro cerebro; sin
+Nea, no actives el perfil `agente` (las variables `BRAIN_*` van vacías por defecto).
 
 `pnpm init-env` crea el `.env` a partir de `.env.example` con todos los
 secretos generados (nunca pisa uno existente); sin `--domain` deja
 `DOMAIN=localhost` para probar en la misma máquina. Necesita Node 22 y pnpm
 (`corepack enable`); sin ellos en el VPS, `cp .env.example .env` y rellena a
-mano (cada variable trae su comando `openssl`). `pnpm doctor` valida las
+mano (qué es cada una y cómo generarla: [`INSTALL-IA.md`](INSTALL-IA.md#variables-de-entorno-ambas-rutas)). `pnpm run doctor` valida las
 variables con el mismo esquema que el arranque, prueba la base de datos, el
 directorio de adjuntos y, si ya hay un número conectado, el token de WhatsApp:
 cada ✗ sale con el comando que la arregla, y nunca imprime un secreto.
 
-`docker-compose.yml` declara las dos cosas: la imagen publicada (`image`) y el
+`docker-compose.yml` declara las dos cosas: la imagen oficial, privada (`image`), y el
 código (`build: .`). Sin `pull_policy`, la
 [especificación de Compose](https://docs.docker.com/reference/compose-file/build/#using-build-and-image)
 dice qué pasa: intenta primero descargar la imagen y solo la construye desde el
 código si no la encuentra ni en el registro ni en tu máquina. Así que:
 
-- `docker compose up -d` corre la imagen publicada de la versión que fija el
-  compose. Para otra versión publicada, `FERRYCHAT_VERSION=X.Y.Z` en tu
-  `.env`.
+- `docker compose up -d` descarga la imagen de la versión que fija el compose;
+  es privada, así que necesita acceso y login
+  ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+  Para otra versión publicada, `FERRYCHAT_VERSION=X.Y.Z` en tu `.env`. Sin
+  acceso, usa `--build` (abajo).
 - `docker compose up -d --build` la construye desde tu copia del código. Es lo
-  que necesitas en un VPS ARM y en un fork con cambios propios; en el fork,
-  úsalo siempre: lo que construyes queda con el mismo nombre de imagen, y sin
+  que necesitas en un fork con cambios propios; ahí úsalo siempre: lo que construyes queda con el mismo nombre de imagen, y sin
   `--build` Compose puede correr la oficial en vez de tus cambios.
 
 Caddy emite el certificado HTTPS solo. Verifica con
-`https://crm.tudominio.com/api/health` → `{"ok":true,"version":"2.12.2",…}`.
+`https://crm.tudominio.com/api/health` → `{"ok":true,"version":"3.0.0",…}`.
 
 ### Demos y reset (desarrollo)
 
@@ -394,18 +412,22 @@ contactos). El flujo completo está en
 ### Otras plataformas: Render, Fly y Railway
 
 Hay un manifest por plataforma en la raíz del repo. Los tres corren la misma
-imagen publicada, montan `/data` y vigilan `/api/health`; cada uno declara lo
-que su plataforma le deja declarar y documenta, en comentarios, lo que queda a
-mano. La imagen va fijada a la versión (una prueba lo exige). Verifica igual
-que arriba: `curl -s https://<tu-url>/api/health` →
-`{"ok":true,"version":"2.12.2",…,"mediaWritable":true}`.
+imagen de FerryChat, que es privada: cada plataforma necesita una credencial de
+registro para descargarla ([acceso a la imagen](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada)).
+Montan `/data` y vigilan `/api/health`; cada uno declara lo que su plataforma le
+deja declarar y documenta, en comentarios, lo que queda a mano. La imagen va
+fijada a la versión (una prueba lo exige). Verifica igual que arriba: `curl -s https://<tu-url>/api/health` →
+`{"ok":true,"version":"3.0.0",…,"mediaWritable":true}`.
 
 **Render** — [`render.yaml`](render.yaml) es un Blueprint completo: servicio
 web desde la imagen, base Postgres gestionada, disco de 1 GB en `/data`,
 healthcheck y variables obligatorias; `BETTER_AUTH_SECRET` y `ENCRYPTION_KEY`
 las genera Render (256 bits en base64: justo los 32 bytes que pide la clave)
 y `APP_BASE_URL` sale de la URL `.onrender.com` del servicio. Se aplica con
-**New → Blueprint** sobre tu fork o con el botón de abajo. Queda a mano:
+**New → Blueprint** sobre tu fork o con el botón de abajo. La imagen es privada:
+crea antes una credencial de registro en Render (Workspace Settings → Container
+Registry Credentials, con un token clásico `read:packages`) y descomenta `creds`
+en `render.yaml`. Queda a mano:
 `META_WEBHOOK_VERIFY_TOKEN` cuando Render lo pida (`openssl rand -hex 32`:
 Render genera base64, con `/`, y el token es un segmento de la URL del
 webhook), el token de OpenRouter y, con dominio propio, `APP_BASE_URL`. El
@@ -420,8 +442,9 @@ poner en el archivo ni secretos ni la base. Queda a mano, una vez, con los
 comandos exactos escritos en el propio `fly.toml`: `fly apps create`,
 `fly volumes create`, `fly postgres create` + `fly postgres attach` (deja
 `DATABASE_URL`), `fly secrets set` con los tres secretos y
-`fly deploy --ha=false`. Ese Postgres es el no gestionado (barato; Fly ya no
-lo mantiene): el gestionado es `fly mpg create` + `fly mpg attach`. La máquina
+`fly deploy --ha=false`. La imagen es privada y esta guía no documenta cómo
+autenticar Fly en `ghcr.io`: confírmalo antes de desplegar. Ese Postgres es el
+no gestionado (barato; Fly ya no lo mantiene): el gestionado es `fly mpg create` + `fly mpg attach`. La máquina
 no se apaga sola a propósito: el despacho a tu agente y el Laboratorio corren
 dentro del proceso.
 
@@ -430,8 +453,9 @@ dentro del proceso.
 el dominio y las variables se crean con la CLI, con los comandos exactos
 escritos en el propio archivo (`railway add --database postgres`,
 `railway volume add --mount-path /data`, `railway domain --port 3000`,
-`railway variable set …`, `railway up`). Para la imagen publicada sin build:
-`railway add --image ghcr.io/ccvantech/ferrychat:2.12.2`, y entonces el
+`railway variable set …`, `railway up`). Para la imagen sin build (privada: las credenciales de
+registro van en Settings → Source → Registry Credentials, que requiere el plan Pro):
+`railway add --image ghcr.io/ccvantech/ferrychat:3.0.0`, y entonces el
 healthcheck se fija en el panel. Railway declaró obsoleto este formato a
 favor de su Infrastructure as Code (`.railway/railway.ts`); lo sigue leyendo
 hasta el 2026-12-01.
@@ -441,7 +465,9 @@ hasta el 2026-12-01.
 Por defecto, los adjuntos, el logo y el icono viven en el volumen de `/data`.
 Si tu plataforma no tiene disco persistente, o prefieres guardarlos aparte,
 mándalos a un bucket S3-compatible **tuyo** con `MEDIA_STORE=bucket` y las
-`MEDIA_BUCKET_*` (guía en [`.env.example`](.env.example)):
+`MEDIA_BUCKET_*`: `ENDPOINT` (la dirección del servicio), `NAME` (el bucket),
+`REGION`, `KEY_ID` y `SECRET` (la llave de acceso; con MinIO, el secreto lleva
+8 caracteres o más).
 
 - **MinIO en el mismo servidor**: `docker compose --profile bucket up -d`
   levanta MinIO y crea el bucket; `MEDIA_BUCKET_ENDPOINT=http://minio:9000`.
@@ -451,12 +477,16 @@ mándalos a un bucket S3-compatible **tuyo** con `MEDIA_STORE=bucket` y las
 Lo nuevo va al bucket y lo que ya estaba en el volumen se sigue leyendo de
 ahí: no hay que migrar nada, y quitar la bandera tampoco deja nada ilegible.
 Si el bucket no acepta una escritura, ese archivo se guarda en el volumen
-(no se pierde) y `/api/health` (`mediaWritable: false`) y `pnpm doctor` lo
+(no se pierde) y `/api/health` (`mediaWritable: false`) y `pnpm run doctor` lo
 dicen. FerryChat firma las peticiones él mismo: no trae el SDK de AWS.
 
 Vercel y similares siguen fuera: con el bucket ya no dependen del disco, pero
 quedan el trabajo en segundo plano (el despacho, el Laboratorio), el SSE en
 memoria y las migraciones al arrancar.
+
+### Ver los logs
+
+`docker compose logs -t app`; los errores llevan `nivel=error` y una referencia `ref=`. No registran datos de clientes. Cómo filtrar y la rotación (el compose del repo la limita a 5 × 10 MB por servicio): [docs/agents/registro.md](docs/agents/registro.md).
 
 ### Actualizar
 
@@ -469,10 +499,81 @@ en el archivo (Render sincroniza el Blueprint; Fly, `fly deploy`; Railway
 construye desde el código: `git pull` y `railway up`). Las migraciones corren
 solas al arrancar.
 
+### Preview y releases de la imagen
+
+El workflow `Docker Build & Publish` tiene dos caminos separados:
+
+- **Release:** solo al empujar un tag `vX.Y.Z` publica
+  `ghcr.io/ccvantech/ferrychat:X.Y.Z`, `X.Y` y `latest` si no es prerelease, en
+  `linux/amd64` y `linux/arm64` bajo la misma etiqueta, cada una construida en
+  su runner nativo. Las etiquetas solo se crean cuando las dos terminaron bien,
+  y el tag debe coincidir con `version` de `package.json`. No pasa por el
+  entorno de preview. Antes de construir espera **una** aprobación en el entorno
+  `production` (Settings → Environments → `production`, con **Required
+  reviewers** y **Deployment branches and tags** limitado a tags `v*`): sin
+  aprobar no se escribe nada en GHCR. En un fork hay que crearlo así antes del
+  primer tag; si no existe, GitHub lo crea sin protección y publica directo.
+- **Preview manual:** `workflow_dispatch` con el selector nativo de rama/tag
+  («Use workflow from»), siempre sobre el commit exacto `github.sha`, y una
+  acción. Todo el job `preview` corre dentro del entorno protegido `preview`:
+  la aprobación ocurre **antes** de cualquier escritura en GHCR, incluido
+  mover la etiqueta `:preview`. El repositorio se normaliza a minúsculas
+  (`ghcr.io/${GITHUB_REPOSITORY,,}`; en los scripts se usa `tr` para funcionar
+  también con bash 3.2) para inspección y creación.
+
+| Acción | Qué hace |
+|---|---|
+| `automatico` | Inspecciona `sha-arm64-<7>`; distingue un manifiesto ausente de un error de red/autenticación (estos fallan y se muestran). Si existe, valida digest y label `org.opencontainers.image.revision` = `github.sha` sobre la referencia inmutable `@sha256:…`; si es ARM64 válida mueve `:preview` al mismo digest sin reconstruir. Si falta o no es válida, construye. Después pide el reinicio. |
+| `construir` | Construye de nuevo `linux/arm64` y publica `sha-arm64-<7>` y `preview`; después pide el reinicio. |
+| `usar_existente` | Exige la imagen exacta ARM64 ya publicada; si falta o no valida falla con error explícito y no construye. Si existe, reutiliza el digest validado en `:preview` sin construir. |
+| `solo_reiniciar` | No consulta GHCR ni construye ni publica: pide a Coolify `/restart?latest=false`. Según la API documentada de Coolify, `latest=false` no pide descargar imágenes; el workflow no lo probó en vivo y **no garantiza** una versión o digest exacto: reinicia con la imagen local que tenga el servidor. |
+
+Un disparo manual nunca publica versiones (`X.Y.Z`, `X.Y`) ni `latest`, ni
+siquiera si se elige un tag en el selector; solo `sha-arm64-<7>` y `preview`
+(los tags `sha-<7>` y las versiones quedan reservados a las releases del push
+de tag).
+
+**Configuración manual obligatoria en GitHub (una vez):**
+
+1. Settings → Environments → **New environment** con el nombre `preview`.
+2. Activa **obligatoriamente** **Required reviewers** y limita **Deployment
+   branches and tags**; no dejes el entorno abierto. Permite `main` y, solo si
+   se quiere, añade explícitamente `feat/issue-14-tanda-1` (el selector sigue
+   siendo el nativo de ramas/tags de GitHub).
+3. En ese entorno (no en el repo), crea la variable propia de habilitación
+   explícita `PREVIEW_ENABLED=true`. Sin ella el workflow **falla cerrado**
+   antes de tocar GHCR. Define también `COOLIFY_URL` (debe empezar por
+   `https://`) y `COOLIFY_SERVICE_UUID`, y el secreto `COOLIFY_TOKEN`. El
+   token de Coolify solo se pasa a los pasos de validación y `curl`, nunca a
+   los builds.
+4. **Antes de activar esto**, retira `COOLIFY_TOKEN` y demás credenciales de
+   Coolify del nivel repositorio: las sucursales y tags viejos conservan su
+   workflow anterior y podrían seguir usando esas credenciales de repo.
+5. Revisa el código de la rama o tag antes de lanzar o aprobar: GitHub usa el
+   archivo de workflow de la referencia seleccionada, así que una rama
+   autorizada ejecuta su propio código.
+6. La preview debe usar una **base de datos aislada** (no la de producción) y
+   un servicio Coolify con la imagen `ghcr.io/ccvantech/ferrychat:preview` (o
+   la del fork), puerto 3000 y volumen `/data`; en «Docker Image» deja la
+   etiqueta `preview`.
+
+**Migraciones:** el workflow no consulta la base de datos ni simula una
+comprobación de migraciones pendientes. Coolify no expone una API para
+consultar SQL y abrir la base a GitHub exigiría exponer la red y credenciales
+nuevas; no se hace. Las migraciones siguen corriendo solas al arrancar el
+contenedor (`node migrate.mjs && node server.js`) en cada despliegue y
+reinicio; por eso la preview necesita su BD aislada. Revisa los logs del
+contenedor y `/api/health` para confirmar que arrancó. `latest=false` es el
+valor documentado por el endpoint `/restart` de Coolify para no pedir pull,
+pero no se verificó contra una instancia real ni garantiza una versión exacta;
+si necesitas desplegar una imagen concreta usa `automatico`, `construir` o
+`usar_existente`.
+
 ### Primer arranque
 
 1. Entra y **regístrate**: el primer registro crea tu organización y cierra el
-   registro público.
+   registro público. **Recomendado**: define antes `CODIGO_INSTALACION`
+   (`openssl rand -hex 12`); solo quien lo sepa puede quedar como propietario.
 2. Lo primero que ves es la **Guía de inicio**: configura tu agente, vincula
    tu proveedor de IA, conecta tu número de WhatsApp y, opcional, **conecta tu
    agente** (Nea u otro; su dirección va en las variables de entorno, el paso
@@ -488,7 +589,8 @@ solas al arrancar.
    propietario). Si no conectas agente, con los demás pasos listos entras
    directo a la Bandeja. La guía no encierra a nadie: desde el menú vas a
    cualquier pantalla en cualquier momento.
-4. Opcional: en la Bandeja, pulsa **"Cargar datos de demostración"** para
+4. Opcional y solo en desarrollo (en producción no existe): en la Bandeja,
+   pulsa **"Cargar datos de demostración"** para
    explorar con la **Ferretería El Martillo** (contactos, conversaciones,
    pipeline, un knowledge base con huecos a propósito y una corrida de
    Laboratorio de ejemplo — corre el Laboratorio y mira cómo los encuentra).
@@ -527,8 +629,9 @@ Embedded Signup. Hay dos formas de obtenerlo:
    **URL del webhook** y el **verify token** que FerryChat te muestra, y suscribe
    el campo `messages` (y `message_template_status_update` si usarás
    plantillas). Es una sola vez por app.
-5. Recomendado: agrega `META_APP_SECRET` (App Secret de tu app) a las
-   variables de la instancia para la verificación de firma de cada evento.
+5. Antes de conectar la línea real: agrega `META_APP_SECRET` (App Secret de tu
+   app) a las variables de la instancia; sin ella no se verifica la firma de los
+   eventos. Si la app es de un proveedor y no tienes su secreto, queda sin ella.
 
 ### Modo agencia (Tech Provider) — para agencias
 
@@ -797,7 +900,8 @@ nuevo. En modo directo usa un token de usuario del sistema (no expira).
 
 **Error 131030 al enviar** — El número destino no está en la lista de
 permitidos (números de prueba de Meta) o el formato es inválido. FerryChat ya
-normaliza los números de México (521 → 52).
+normaliza los números de México (521 → 52). Al dar de alta o importar, un
+número nacional de Ecuador (`0991234567`) se completa con 593.
 
 **El agente no responde** — FerryChat no trae agente: ¿hay uno conectado? La
 tarjeta «Quién responde» de la pantalla Agente lo dice (y si su `/health`
@@ -812,7 +916,7 @@ base64 (44 caracteres): `openssl rand -base64 32`.
 `DATABASE_URL` apunta mal o alguna variable obligatoria no pasa la
 validación (p. ej. una `ENCRYPTION_KEY` mal generada): el healthcheck
 responde 503 en los tres casos. Revisa los logs (`docker compose logs app`); el de arranque nombra la
-variable que falló. Desde el repo, `pnpm doctor` revisa las tres cosas y dice
+variable que falló. Desde el repo, `pnpm run doctor` revisa las tres cosas y dice
 cómo arreglar cada una.
 
 **Subir el logo o el icono da error, o los adjuntos no se ven** — La app no
@@ -822,23 +926,21 @@ arranque lo dice (`[boot] MEDIA_DIR … no es escribible`). Monta un volumen en
 `MEDIA_DIR` en la plataforma: el contenedor le da el volumen al usuario de la
 app al arrancar.
 
-**Olvidé mi contraseña y no puedo entrar** — FerryChat no manda correos (sería una
-dependencia externa) y el registro público se cierra con la primera
-organización, así que no hay flujo de "olvidé mi contraseña". La salida es
-reescribir el hash en la base:
+**Olvidé mi contraseña y no puedo entrar** — FerryChat no manda correos, así que
+no hay flujo de «olvidé mi contraseña». Si conoces la contraseña, cámbiala en
+Ajustes → Mi cuenta → Contraseña. Si la olvidó otra persona del equipo, el
+Propietario la restablece en Ajustes → Equipo: le da una temporal, que se muestra
+una vez y obliga a crear una propia al entrar. Si es el Propietario quien la
+olvida, en la terminal del contenedor de la app:
 
 ```bash
-NEW_PASSWORD='tu-contraseña-nueva' node scripts/reset-password.mjs tu@correo.com
+read -rs NEW_PASSWORD && export NEW_PASSWORD
+node restablecer-contrasena.mjs tu@correo.com
 ```
 
-El script **no toca la base**: te imprime el `UPDATE` para que lo pegues tú en
-la consola de Postgres. Corre desde tu máquina, con el repo clonado y
-`pnpm install` hecho — la contraseña nueva nunca sale de ahí. Va por variable de
-entorno y no por argumento porque un argumento queda en el historial del shell
-y se ve en `ps`.
-
-Debe responder `UPDATE 1`. Si responde `UPDATE 0`, el correo no coincide;
-míralos con `SELECT email FROM "user";`.
+Cambia la contraseña y cierra las sesiones de esa cuenta. Con una imagen anterior
+que no traiga ese comando, `scripts/reset-password.mjs` (desde el repo) imprime el
+`UPDATE` para pegarlo en Postgres.
 
 ## Versiones
 
@@ -862,13 +964,13 @@ a guardar: revisa el volumen. Ese sondeo escribe de verdad y se recuerda un
 minuto, así que el healthcheck no toca el disco en cada llamada.
 
 La versión sale de `package.json` y se congela al **construir**. El commit,
-solo si llega **al build**. La imagen publicada ya lo trae (se construye con
+solo si llega **al build**. La imagen de FerryChat ya lo trae (se construye con
 el commit del tag), así que con ella `/api/health` responde
 `"commitVerified":true` sin hacer nada. Si construyes desde el código, pásalo
 como build arg `SOURCE_COMMIT` en cada despliegue. Con docker compose,
 `docker compose build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD)` y
 luego `docker compose up -d --pull never` (sin `--build`, que reconstruiría
-sin él, y sin descargar la imagen publicada en lugar de la tuya); en Coolify o
+sin él, y sin descargar la imagen oficial en lugar de la tuya); en Coolify o
 en cualquier otra plataforma, que el valor llegue como build arg
 `SOURCE_COMMIT`, no solo como variable de entorno. Así queda dentro del
 binario y sale con `"commitVerified":true`.

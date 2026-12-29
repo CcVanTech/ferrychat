@@ -1,9 +1,251 @@
 # Cambios
 
-Qué trae cada versión de Vocero CRM y qué hacer para actualizar. La versión
-sigue el SemVer del [README](README.md#versiones): una menor trae funciones
-nuevas y actualizar es redesplegar. Desde 1.4.0, cada tag `vX.Y.Z` publica la
-imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
+Qué trae cada versión de FerryChat y qué hacer para actualizar. La versión
+sigue el SemVer del [README](README.md#versiones). Desde 3.0.0, cada tag
+`vX.Y.Z` publica la imagen `ghcr.io/ccvantech/ferrychat:X.Y.Z`.
+
+FerryChat deriva de Vocero CRM: las entradas 2.12.2 y anteriores son el
+historial de Vocero CRM, con su nombre e imagen de entonces, y se conservan tal
+cual. La numeración salta a 3.0.0 porque los números 2.13 y 2.14 ya se usaron
+en la línea original.
+
+## 3.0.0 — pendiente de publicación
+
+Primera versión con el nombre FerryChat. Trae pedidos e inventario, permisos por
+persona, la actividad del negocio y la imagen para servidores ARM. **Antes de
+actualizar, lee los avisos**: cambian la moneda por omisión, los permisos,
+algunos nombres de la instalación y la forma de activar el agente de IA.
+
+### Avisos antes de actualizar
+
+- **Fija tu moneda ANTES de actualizar.** La moneda por omisión pasó de pesos
+  mexicanos (MXN) a dólares (USD). Si nunca la guardaste, tus importes se
+  mostrarán y sumarán como USD. El propietario la guarda en la versión actual,
+  en Ajustes → Marca: elige la moneda y pulsa «Guardar marca».
+- **Zona horaria.** Si tu negocio no tiene una guardada, pasa a
+  `America/Guayaquil` (Ecuador). Revísala en Ajustes después de actualizar.
+- **Con docker compose no basta `git pull` y `docker compose up -d`.** Cambiaron
+  la imagen (`ghcr.io/kevinrivm/vocero-crm` → `ghcr.io/ccvantech/ferrychat`),
+  la base (`vocero` → `ferrychat`), los volúmenes (`vocero_*` → `ferrychat_*`)
+  y la variable de versión (`VOCERO_CRM_VERSION` → `FERRYCHAT_VERSION`). El
+  compose nuevo arrancaría vacío: tus datos seguirían en los volúmenes
+  anteriores, pero no los usaría. Hay que trasladar la base y los adjuntos.
+- **La imagen oficial es privada.** Antes de desplegar, da acceso a tu servidor
+  o plataforma: [cómo entrar a la imagen privada](docs/instalacion-produccion-arm.md#acceso-a-la-imagen-privada).
+- **La base de datos cambia y no retrocede.** Haz antes una copia de seguridad.
+- **La actualización desde 2.12.2 no se ha ensayado.** Pruébala primero sobre
+  una copia.
+
+### Actualizar desde 2.12.2
+
+1. Guarda tu moneda (ver los avisos).
+2. Haz una **copia de seguridad** de Postgres y de los adjuntos (`/data` o tu
+   bucket) y anota la imagen que usas hoy.
+3. Decide las banderas `PEDIDOS` y `AGENTE_IA`.
+4. **Solo si usas compose con Nea:** ahora va tras el perfil `agente` y las
+   `BRAIN_*` vienen vacías. Añade a tu `.env`, antes de levantarlo:
+   `COMPOSE_PROFILES=agente`,
+   `BRAIN_DISPATCH_URL=http://nea:8000/vocero/dispatch` y
+   `BRAIN_HEALTH_URL=http://nea:8000/health`.
+5. Cambia la imagen a `ghcr.io/ccvantech/ferrychat:3.0.0` y redespliega sobre
+   la misma base y los mismos adjuntos (con compose, lee antes el aviso de
+   arriba). Las migraciones corren solas al arrancar: 26 nuevas
+   (`0033`–`0058`; 59 en total). No cambian las contraseñas ni cierran las
+   sesiones vigentes.
+6. Comprueba `/api/health` (`"version":"3.0.0"`).
+7. Los permisos anteriores siguen hasta que apliques la política: primero
+   `pnpm run-ts scripts/permisos-migrar.ts` (solo lee), luego con `--aplicar`
+   (desde una copia del repositorio con acceso a la base) y por último
+   «aplicar» en Ajustes → Equipo. No hay botón para retirarla.
+
+Para volver a 2.12.2 lee la sección «Reversión» de la
+[compatibilidad de permisos](docs/contratos/permisos/compatibilidad.md): la
+versión anterior no conoce los perfiles y devuelve a todos sus accesos amplios.
+
+**Solo si ya usabas una versión previa de la 3.0.0** (construida desde el código
+o la imagen de prueba):
+
+- Si usas pedidos, ejecuta en la base antes de actualizar:
+
+  ```sql
+  SELECT count(*) FROM customer_order_line WHERE line_subtotal_minor < 0;
+  ```
+
+  Debe dar `0`. Si da otra cosa, no actualices: la migración fallaría.
+- Si importaste inventario con una columna `iva` o `impuesto`, revisa esas
+  tarifas: 15 se guardaba como 0,15 %.
+- Los perfiles propios y «Equipo (transitorio)» que ya estuvieran guardados no
+  reciben solos el permiso «Ver saldo en etiquetas de contraentrega». Si
+  vienes de 2.12.2 no te afecta: «Equipo (transitorio)» se crea ya con él.
+
+### Nuevo
+
+- **Zona horaria**: en Ajustes se busca escribiendo (país, ciudad o «UTC-5») y se ve el desfase y la hora actual de cada zona.
+
+Con `PEDIDOS=on` (apagado por defecto):
+
+- **Inventario**: familias y subfamilias con icono, ficha con descripción y
+  fecha de reposición, costo y margen estimado por artículo, y listas que se
+  cargan por páginas.
+- **IVA por artículo**, con fecha de vigencia. Se elige en una lista (Sin
+  definir, 15, 8, 5, 0 % o Personalizado) con desglose al momento; Lista y
+  Tarjetas destacan el precio final y puedes filtrar por tarifa. Al importar un
+  CSV, la columna `iva` o `impuesto` va en porcentaje (15 = 15 %) y
+  `iva_puntos_base` en puntos base (1500 = 15 %).
+- **Pedidos y cobro**: direcciones de entrega guardadas, abonos y saldos,
+  modalidad de cobro (anticipado, crédito o contraentrega), fecha de
+  seguimiento de cobro y registro de devoluciones de pedidos cancelados. El
+  dinero se mueve fuera de FerryChat: aquí solo se anota.
+- **Envíos**: pestaña de envíos por día e impresión de etiquetas. En
+  contraentrega con saldo, la casilla «Incluir instrucciones de cobro»
+  (apagada de inicio) las añade a la etiqueta. El importe requiere el permiso
+  «Ver saldo en etiquetas de contraentrega», que traen Admin, Supervisor,
+  Vendedor y Bodega; sin él la etiqueta pide confirmar el cobro, sin cifra.
+- **Promociones**: códigos de descuento y ofertas automáticas; en cada
+  artículo gana el mejor descuento, sin sumarlos, y vender por debajo del costo
+  pide autorización.
+
+Sin bandera:
+
+- **Permisos por perfiles** (Propietario, Admin, Supervisor, Vendedor, Bodega y
+  perfiles propios), con registro de los cambios.
+- **Actividad del negocio** (Ajustes → Mi negocio, solo Propietario): quién hizo
+  qué, con filtros y búsqueda. Anota precios y costos, catálogo, impuestos,
+  categorías, familias, promociones, etapas, respuestas rápidas, plantillas,
+  conocimiento, apps conectadas, conversaciones eliminadas, exportaciones,
+  importaciones, cambios de Ajustes, canales y llaves de API, y la activación
+  del agente. Lo anterior a actualizar no se reconstruye.
+- **Resultados** ordenados por lo urgente; con `PEDIDOS=on`, ventas, cobros y
+  devoluciones salen de los pedidos.
+- **Contactos** con ciudad, origen, saldo (con `PEDIDOS=on`), direcciones,
+  páginas y filtros, y registro del consentimiento o la baja de promociones.
+- **Privacidad y datos**: copia parcial de los datos de un cliente en PDF o
+  JSON y revisión de qué impediría borrarlos.
+- **Pipeline** con filtros, orden, «Nuevo trato», carga por partes y cambios en
+  vivo.
+- **Bandeja** que carga chats y mensajes por partes, con la conversación y el
+  pedido abiertos en la dirección de la página.
+- Menú ordenado por áreas, opción de navegación arriba y panel de detalle a la
+  derecha en pantallas grandes.
+- **Código de instalación** para el primer registro (`CODIGO_INSTALACION`,
+  opcional y recomendado). `init-env` lo genera y `doctor` avisa si falta.
+- **Cuentas del equipo** (Ajustes → Equipo): el propietario quita a una persona
+  (pierde el acceso en el momento; sus ventas y mensajes conservan su nombre;
+  sus cobros pendientes pasan a quien elija) y solo él puede volver a añadirla
+  con el mismo correo, conservando su nombre. También restablece su contraseña: recibe una temporal y debe
+  crear la suya al entrar.
+- Toda cuenta que se da de alta en Equipo, también al volver a añadirla, crea su
+  propia contraseña al entrar por primera vez. El primer registro y las cuentas
+  que ya existían no cambian.
+- Cada persona cambia su contraseña en Ajustes → Mi cuenta → Contraseña. Si el
+  propietario olvida la suya, se restablece desde el contenedor.
+- Importar inventario y contactos ofrece una plantilla CSV lista para Excel,
+  explica qué va en cada columna y permite elegir o arrastrar el archivo. Las
+  filas de ejemplo no se importan.
+- `FERRYCHAT_DATA_DIR` permite elegir en Compose el disco de los archivos sin
+  mover PostgreSQL; sin definirla se usa el volumen `ferrychat_data`.
+- La imagen publicada trae `linux/amd64` y `linux/arm64`.
+
+### Cambios
+
+- **Permisos.** Cuando la política queda aplicada, quien era «miembro» pasa a
+  **Equipo (transitorio)**: atiende chats y contactos, opera el pipeline, las
+  citas y los pedidos, registra abonos, hace envíos y ajusta existencias.
+  **Pierde** cambiar precios e IVA, administrar el catálogo, importar,
+  exportar, ver los resultados globales y entrar o cambiar la configuración
+  (WhatsApp, IA, integraciones, plantillas, agente, conocimiento, Laboratorio,
+  etapas, agenda y datos de demostración). Lo que cada quien necesite se le
+  concede en Ajustes → Equipo. Detalle en
+  [compatibilidad de permisos](docs/contratos/permisos/compatibilidad.md). En
+  una instalación nueva rige desde el primer registro; en una que actualiza,
+  solo cuando el propietario la aplica.
+- **Los Admin pueden crear cuentas de Vendedor y Bodega.** El propietario puede
+  quitárselo a cada Admin con una excepción («Alta operativa de cuentas»). Al
+  añadir una persona se elige su perfil, y la actividad dice quién creó la
+  cuenta.
+- **Saldos por API y MCP.** Con la política aplicada, las llaves y apps
+  conectadas ya no reciben el saldo de los contactos, y filtrar por saldo
+  responde 403. Sin la política, responden como antes. Una llave también puede
+  empezar a recibir 403 en lo que su persona ya no puede hacer.
+- **Agente de IA.** Nueva variable `AGENTE_IA`. Una instalación que ya tenía el
+  agente encendido lo conserva. En las demás (y en las nuevas) Agente,
+  Laboratorio y Ajustes → IA no aparecen hasta poner `AGENTE_IA=on`, habilitar
+  el módulo dentro del contenedor (`node agente-ia.mjs habilitar`) y activarlo
+  en Ajustes. Con el módulo apagado, `/api/bot/*` responde 404.
+- **Una instalación nueva arranca en Ecuador**: zona `America/Guayaquil`,
+  fechas `es-EC`, moneda USD, plantillas en «Español (general)» y los números
+  `09…` completados con 593. Los importes se siguen viendo como `1,234.50`.
+- **«Exportar» se abre en columnas en Excel en español**: el catálogo, su
+  respaldo y los movimientos salen separados por `;` y con coma decimal en los
+  importes. Las columnas se llaman igual y los archivos exportados antes se
+  siguen importando; si otro programa los lee, ajusta su separador y su decimal.
+- De `/api/auth/*` solo responden entrar, registrarse, salir, leer la sesión y
+  cambiar la contraseña; el resto de rutas de la librería responde 404.
+- **Borrar un cliente completo está deshabilitado**, también para el
+  propietario. Borrar una conversación sigue igual y conserva el contacto.
+- La importación de contactos es ahora todo o nada: si falla, no queda ninguno.
+- **Los registros del servidor ya no llevan datos personales** y cada error
+  trae una referencia para buscarlo ([cómo leerlos](docs/agents/registro.md)).
+  Los errores que salían como `error=Error` pelado dicen ahora el motivo, y los
+  que son cosa del cliente bajan a aviso o información. Un fallo de migración
+  dice qué arreglar sin imprimir valores.
+- Con los compose del repo, los registros de Docker quedan limitados a 5
+  archivos de 10 MB por servicio, Caddy y Postgres ocultan datos sensibles y la
+  app tiene 30 s para terminar antes de cortarla. Se aplica al recrear los
+  contenedores (`docker compose up -d`) y no borra datos de la base.
+- Cabeceras de seguridad en todas las respuestas y HSTS si `APP_BASE_URL` es
+  https.
+- Publicar una release espera una aprobación en el entorno `production` de
+  GitHub. En un fork, créalo con revisor antes del primer tag.
+
+### Correcciones
+
+- Al importar, las comillas de una medida (`Tubo 1/2" PVC`) ya no se comen las
+  columnas ni juntan filas; unas comillas sin cerrar se avisan con su línea.
+- Los CSV guardados por Excel en Windows ya no pierden acentos ni eñes al
+  importarlos.
+- Un teléfono o un código que Excel convirtió en notación científica se rechaza
+  en vez de importarse mal.
+- Un envío repetido o reintentado ya no se duplica, y «No sabemos si llegó» se
+  distingue de «no enviado».
+- Los acuses solo avanzan; hay aviso cuando no se verifica la firma; los
+  adjuntos no se guardan en caché a ciegas y los errores de webhook se guardan
+  sin datos.
+- Los webhooks se procesan al momento aunque el reloj de la base vaya
+  adelantado.
+- Con una `ENCRYPTION_KEY` distinta, el arranque, `/api/health`
+  (`secretsReadable`) y Ajustes → WhatsApp lo dicen; se puede reconectar o
+  desconectar, y los mensajes entrantes se siguen guardando.
+- Dos registros a la vez en una instancia vacía ya no dejan una cuenta sin
+  negocio.
+- La copia de datos y los saldos respetan el permiso de ver pedidos.
+- El tablero del Pipeline se puede deslizar en el móvil mientras carga.
+- Los datos de demostración no existen en producción (sin botón y la ruta
+  responde 404). En desarrollo, la carga ya no borra artículos propios que
+  compartan SKU con la demo.
+- Un pedido con el envío «En camino» no se puede cancelar ni volver a borrador;
+  primero hay que marcarlo «Por enviar» en Envíos.
+- Si el precio o el IVA cambiaron desde lo que se veía, confirmar ya no cobra
+  otro importe: el pedido sigue en borrador para revisarlo.
+- «Anular abonos» sigue el permiso de cada persona, con excepciones incluidas.
+- Descargar el catálogo o su respaldo en CSV exige poder ver precios.
+- Resultados responde antes con muchos pedidos.
+
+### Limitaciones conocidas
+
+- **El borrado definitivo de clientes no está habilitado.** La copia de datos
+  es parcial, no una exportación legal completa.
+- **FerryChat no emite facturas electrónicas.**
+- **Las campañas son una simulación** con datos ficticios, disponible solo en
+  desarrollo: en producción no aparecen y no envían nada.
+- **El MCP no incluye los módulos comerciales** (inventario, pedidos, cobros,
+  envíos ni promociones).
+- La imagen no trae la migración de permisos: se ejecuta desde una copia del
+  repositorio con acceso a la base.
+- La imagen pública `ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae
+  `linux/amd64` (comprobado con `docker manifest inspect`): en ARM64 hay que
+  construir Nea para arm64 o conectar otro cerebro. Sin el perfil `agente`, el
+  compose funciona en ARM.
 
 ## 2.12.2 — 2026-12-02
 

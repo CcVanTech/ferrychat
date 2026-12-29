@@ -3,16 +3,20 @@
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PasoPlantilla } from "@/components/ui/paso-plantilla";
+import { SelectorArchivo } from "@/components/ui/selector-archivo";
+import { AVISO_ANSI, leerArchivoCsv } from "@/lib/csv-archivo";
+import { textoIva } from "@/lib/inventario-iva";
 import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
-  IMPORT_INVENTARIO_MAX_BYTES, type Accion, type Cambio, type FilaPlan, type ResumenPlan,
+  COLUMNAS_INVENTARIO, IMPORT_INVENTARIO_MAX_BYTES, PIE_COLUMNAS_INVENTARIO, plantillaInventario, type Accion, type Cambio, type FilaPlan, type ResumenPlan,
 } from "@/lib/inventario-csv";
 
 type Fase =
   | { tipo: "inicio" }
   | { tipo: "leyendo" }
-  | { tipo: "vista"; resumen: ResumenPlan; filas: FilaPlan[]; csv: string }
+  | { tipo: "vista"; resumen: ResumenPlan; filas: FilaPlan[]; csv: string; ansi: boolean }
   | { tipo: "aplicado"; resumen: ResumenPlan; backupId: string | null };
 
 const ETIQUETA_ACCION: Record<Accion, string> = {
@@ -34,6 +38,7 @@ export function textoResumen(r: ResumenPlan): string {
 }
 
 function valor(campo: string, v: Cambio["actual"], moneda: string): string {
+  if (campo === "iva") return textoIva(v as number | null);
   if (v === null) return "—";
   if (campo === "precio" && typeof v === "number") return formatMoneyCents(v, moneda) ?? String(v);
   if (typeof v === "boolean") return v ? "sí" : "no";
@@ -44,7 +49,8 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
   currency: string; onClose: () => void; onImported: () => void;
 }) {
   const [fase, setFase] = useState<Fase>({ tipo: "inicio" });
-  const [archivo, setArchivo] = useState("");
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actualizar, setActualizar] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -55,35 +61,35 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
     return () => window.removeEventListener("keydown", alTeclear);
   }, [onClose]);
 
-  async function leer(file: File | undefined) {
+  function reiniciar(elegido: File | null, motivo: string | null) {
+    setArchivo(elegido);
+    setErrorArchivo(motivo);
     setError(null);
     setActualizar(false);
     setFase({ tipo: "inicio" });
-    if (!file) return;
-    setArchivo(file.name);
-    if (file.size === 0) { setError("El archivo está vacío."); return; }
+  }
+
+  async function leer(file: File) {
+    reiniciar(file, null);
+    const falla = (motivo: string) => { setFase({ tipo: "inicio" }); setErrorArchivo(motivo); };
+    if (file.size === 0) return falla("El archivo está vacío.");
     if (file.size > IMPORT_INVENTARIO_MAX_BYTES) {
-      setError(`El archivo pesa ${(file.size / 1_000_000).toFixed(1)} MB; el máximo es 1 MB.`);
-      return;
+      return falla(`El archivo pesa ${(file.size / 1_000_000).toFixed(1)} MB; el máximo es 1 MB.`);
     }
     setFase({ tipo: "leyendo" });
-    const csv = await file.text().catch(() => null);
-    if (csv === null || !csv.trim()) {
-      setFase({ tipo: "inicio" });
-      setError(csv === null ? "No se pudo leer el archivo." : "El archivo está vacío.");
-      return;
-    }
+    const leido = await leerArchivoCsv(file);
+    if (!leido.ok) return falla(leido.error);
+    const csv = leido.texto;
+    if (!csv.trim()) return falla("El archivo está vacío.");
     const res = await fetch("/api/inventory/import/preview", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ csv }),
     }).catch(() => null);
     const data = await res?.json().catch(() => null) as
       | { resumen?: ResumenPlan; filas?: FilaPlan[]; error?: { message?: string } } | null;
     if (!res?.ok || !data?.resumen || !data.filas) {
-      setFase({ tipo: "inicio" });
-      setError(data?.error?.message ?? "No se pudo revisar el archivo. Revisa tu conexión.");
-      return;
+      return falla(data?.error?.message ?? "No se pudo revisar el archivo. Revisa tu conexión.");
     }
-    setFase({ tipo: "vista", resumen: data.resumen, filas: data.filas, csv });
+    setFase({ tipo: "vista", resumen: data.resumen, filas: data.filas, csv, ansi: leido.codificacion === "windows-1252" });
   }
 
   async function aplicar() {
@@ -116,11 +122,7 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
         className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-lg border bg-card p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}>
         <h3 className="mb-1 font-semibold">Importar inventario</h3>
-        <p className="mb-4 text-xs text-text-3">
-          Un CSV con las columnas <strong>sku</strong>, <strong>nombre</strong> y <strong>precio</strong>; opcionales:
-          unidad, iva_puntos_base, existencia, minimo y activo (el mismo formato de «Exportar»).
-          La existencia solo se toma como inicial en los SKU nuevos y no crea movimientos; en los que ya existen se ignora.
-        </p>
+        <p className="mb-4 text-xs text-text-3">La existencia solo cuenta en artículos nuevos; el IVA va en porcentaje.</p>
 
         {fase.tipo === "aplicado" ? (
           <div className="space-y-2 rounded-md border border-success-soft bg-success-tint px-3 py-2.5 text-[13px] text-success-text">
@@ -140,15 +142,17 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
           </div>
         ) : (
           <>
-            <input type="file" accept=".csv,text/csv,text/plain" aria-label="Archivo CSV de inventario"
-              onChange={(e) => void leer(e.target.files?.[0])}
-              className="block w-full text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-card file:px-3 file:py-1.5 file:text-sm" />
-            {fase.tipo === "leyendo" && <p role="status" className="mt-3 text-sm text-text-3">Revisando el archivo…</p>}
+            <PasoPlantilla csv={plantillaInventario()} nombre="plantilla-inventario.csv" columnas={COLUMNAS_INVENTARIO} pie={PIE_COLUMNAS_INVENTARIO} />
+            <h4 className="mb-2 text-sm font-semibold">2. Súbela y revisa antes de importar</h4>
+            <SelectorArchivo nombreAccesible="Archivo CSV de inventario" archivo={archivo} error={errorArchivo}
+              leyendo={fase.tipo === "leyendo"} deshabilitado={guardando}
+              onArchivo={(f) => void leer(f)} onRechazo={(motivo) => reiniciar(null, motivo)} />
             {vista && (
               <div className="mt-4 space-y-3">
                 <p role="status" className="text-sm">
-                  <strong>{textoResumen(vista.resumen)}</strong> <span className="text-text-3">({archivo})</span>
+                  <strong>{textoResumen(vista.resumen)}</strong> <span className="break-all text-text-3">({archivo?.name})</span>
                 </p>
+                {vista.ansi && <p className="rounded-md border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">{AVISO_ANSI}</p>}
                 <div className="max-h-64 overflow-auto rounded-md border">
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-muted text-text-3">
@@ -165,7 +169,7 @@ export function ImportarInventarioDialog({ currency, onClose, onImported }: {
                               ? <ul>{f.cambios.map((c) => (
                                 <li key={c.campo}>{c.campo}: <span className="text-text-3">{valor(c.campo, c.actual, currency)}</span> → <strong>{valor(c.campo, c.nuevo, currency)}</strong></li>
                               ))}</ul>
-                              : f.accion === "crear" ? <span>{f.datos?.name} · {formatMoneyCents(f.datos?.priceMinor ?? 0, currency)} · existencia inicial {f.datos?.stock}</span>
+                              : f.accion === "crear" ? <span>{f.datos?.name} · {formatMoneyCents(f.datos?.priceMinor ?? 0, currency)} · IVA {textoIva(f.datos?.taxRateBps ?? null).toLowerCase()} · existencia inicial {f.datos?.stock}</span>
                               : null}
                             {f.aviso && <p className="text-text-3">{f.aviso}</p>}
                           </td>

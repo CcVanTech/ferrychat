@@ -1,9 +1,14 @@
-# Postgres local para desarrollo. Uso: docker compose -f docker-compose.dev.yml up -d
-# `name` propio: evita colisionar con el proyecto del docker-compose.yml (Ruta B).
 name: ferrychat-dev
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:

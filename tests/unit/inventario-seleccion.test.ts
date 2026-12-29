@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CABECERA_CATALOGO } from "@/lib/inventario-csv";
-import { formularioDe, textoIva, validarEdicion } from "@/lib/inventario-editar";
+import { formularioDe, validarEdicion } from "@/lib/inventario-editar";
 import {
   csvDeSeleccion, resumenDesactivacion, resumenEliminacion, textoSeleccionados,
 } from "@/lib/inventario-seleccion";
@@ -19,16 +19,16 @@ describe("inventario — CSV de la selección", () => {
   it("lleva los encabezados del export del catálogo y solo lo seleccionado, en orden de lista", () => {
     const csv = csvDeSeleccion(items, new Set(["c", "a"]));
     const lineas = csv.replace(/^﻿/, "").split("\r\n");
-    expect(lineas[0]).toBe(CABECERA_CATALOGO.join(","));
-    expect(lineas[1]).toMatch(/^CAB-1,"Cable, grueso",pieza,125\.50,1600,4,2,si,/);
-    expect(lineas[2]).toMatch(/^'=SUMA,/);
+    expect(lineas[0]).toBe(CABECERA_CATALOGO.join(";"));
+    expect(lineas[1]).toMatch(/^CAB-1;Cable, grueso;pieza;125,50;1600;4;2;si;/);
+    expect(lineas[2]).toMatch(/^'=SUMA;/);
     expect(lineas).toHaveLength(4); // 2 filas + cabecera + salto final
   });
 
   it("escapa comillas y saltos de línea, y deja el IVA vacío si no hay", () => {
     const csv = csvDeSeleccion(items, new Set(["b"]));
     expect(csv).toContain('"Martillo ""pro""\nacero"');
-    expect(csv).toMatch(/pieza,125\.50,,4,2,no,/);
+    expect(csv).toMatch(/pieza;125,50;;4;2;no;/);
   });
 
   it("sin selección no revienta", () => {
@@ -58,27 +58,25 @@ describe("inventario — resúmenes de lote", () => {
 
 describe("inventario — validar la edición", () => {
   it("convierte precio, IVA y mínimo a lo que espera el PATCH", () => {
-    const r = validarEdicion({ price: "125.50", taxPercent: "16", minimumStock: "3" });
+    const r = validarEdicion({ price: "125.50", iva: "otro", taxPercent: "16", minimumStock: "3" });
     expect(r).toEqual({ ok: true, datos: { priceMinor: 12550, taxRateBps: 1600, minimumStock: 3 } });
   });
 
   it("IVA vacío es sin IVA", () => {
-    const r = validarEdicion({ price: "10", taxPercent: " ", minimumStock: "0" });
+    const r = validarEdicion({ price: "10", iva: "", taxPercent: " ", minimumStock: "0" });
     expect(r.ok && r.datos.taxRateBps).toBeNull();
   });
 
   it("señala el campo con error", () => {
-    expect(validarEdicion({ price: "abc", taxPercent: "", minimumStock: "1" })).toMatchObject({ ok: false, campo: "price" });
-    expect(validarEdicion({ price: "1", taxPercent: "101", minimumStock: "1" })).toMatchObject({ ok: false, campo: "taxPercent" });
-    expect(validarEdicion({ price: "1", taxPercent: "", minimumStock: "1.5" })).toMatchObject({ ok: false, campo: "minimumStock" });
-    expect(validarEdicion({ price: "1", taxPercent: "", minimumStock: "-1" })).toMatchObject({ ok: false, campo: "minimumStock" });
-    expect(validarEdicion({ price: "1", taxPercent: "", minimumStock: "" })).toMatchObject({ ok: false, campo: "minimumStock" });
+    expect(validarEdicion({ price: "abc", iva: "", taxPercent: "", minimumStock: "1" })).toMatchObject({ ok: false, campo: "price" });
+    expect(validarEdicion({ price: "1", iva: "otro", taxPercent: "101", minimumStock: "1" })).toMatchObject({ ok: false, campo: "taxPercent" });
+    expect(validarEdicion({ price: "1", iva: "", taxPercent: "", minimumStock: "1.5" })).toMatchObject({ ok: false, campo: "minimumStock" });
+    expect(validarEdicion({ price: "1", iva: "", taxPercent: "", minimumStock: "-1" })).toMatchObject({ ok: false, campo: "minimumStock" });
+    expect(validarEdicion({ price: "1", iva: "", taxPercent: "", minimumStock: "" })).toMatchObject({ ok: false, campo: "minimumStock" });
   });
 
   it("el formulario parte de los valores actuales y el IVA se lee", () => {
     expect(formularioDe({ priceMinor: 12550, taxRateBps: 1600, minimumStock: 2 }))
-      .toEqual({ price: "125.50", taxPercent: "16", minimumStock: "2" });
-    expect(textoIva(1500)).toBe("15 %");
-    expect(textoIva(null)).toBe("Sin IVA");
+      .toEqual({ price: "125.50", iva: "otro", taxPercent: "16", minimumStock: "2" });
   });
 });

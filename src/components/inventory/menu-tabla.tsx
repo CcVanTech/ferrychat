@@ -13,8 +13,7 @@ const ICONO = "h-4 w-4 shrink-0 text-text-3";
 
 /**
  * Engranaje de la tabla de Artículos: recargar, columnas visibles y selección
- * múltiple. Columnas y selección solo aplican a la vista Tabla; en Lista y
- * Tarjetas aparecen deshabilitadas con su explicación.
+ * múltiple. las columnas se eligen solo en Tabla (Lista y Tarjetas destacan el precio final).
  */
 
 export function MenuTabla({
@@ -28,7 +27,7 @@ export function MenuTabla({
   onRecargar,
 }: {
   esTabla: boolean;
-  /** La selección múltiple vale en Tabla y Tarjetas; en Lista no hay dónde poner la casilla. */
+  /** La selección múltiple vale en Tabla y Tarjetas (un solo interruptor); en Lista no hay dónde poner la casilla. */
   permiteSeleccion?: boolean;
   /** La selección múltiple solo trae acciones de administrador: sin serlo, no se ofrece. */
   puedeAdministrar: boolean;
@@ -112,9 +111,9 @@ export function MenuTabla({
             {seleccionMultiple && <Check className="h-4 w-4 shrink-0 text-brand" aria-hidden />}
           </button>
           {!permiteSeleccion ? (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas solo aplican a la vista Tabla; la selección múltiple, a Tabla y Tarjetas.</p>
+            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">La selección múltiple está en Tabla y Tarjetas.</p>
           ) : !esTabla ? (
-            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas solo aplican a la vista Tabla.</p>
+            <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] text-text-3">Las columnas se eligen en la vista Tabla.</p>
           ) : null}
             </>
           )}

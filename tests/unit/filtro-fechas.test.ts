@@ -127,10 +127,11 @@ describe("rangoDeFiltro", () => {
 });
 
 describe("fechaISOHoy", () => {
-  it("usa el día local, no UTC", () => {
-    expect(fechaISOHoy(new Date(2026, 11, 6, 0, 5))).toBe("2026-12-06");
-    expect(fechaISOHoy(new Date(2026, 11, 6, 23, 59))).toBe("2026-12-06");
-    expect(fechaISOHoy(new Date(2027, 0, 1, 12, 0))).toBe("2027-01-01");
+  it("usa el día de la zona del negocio, no UTC", () => {
+    // 05:05Z del 6 todavía es el 5 en Ciudad de México.
+    expect(fechaISOHoy(new Date("2026-12-06T05:05:00Z"), "America/Mexico_City")).toBe("2026-12-05");
+    expect(fechaISOHoy(new Date("2026-12-06T05:05:00Z"), "UTC")).toBe("2026-12-06");
+    expect(fechaISOHoy(new Date("2027-01-01T12:00:00Z"), "UTC")).toBe("2027-01-01");
   });
 });
 

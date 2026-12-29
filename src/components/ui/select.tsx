@@ -30,7 +30,7 @@ const VARIANTES: Record<SelectVariant, string> = {
 };
 
 const TAMANOS: Record<SelectSize, string> = {
-  default: "h-9 pl-3 pr-9 text-sm",
+  default: "h-9 max-sm:h-11 pl-3 pr-9 text-sm",
   sm: "h-[34px] pl-2.5 pr-8 text-[13px] font-semibold",
   xs: "h-8 pl-2 pr-7 text-[13px]",
   chip: "py-1.5 pl-2 pr-7 text-[13px]",

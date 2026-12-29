@@ -1,3 +1,5 @@
+import { ZONA_POR_DEFECTO } from "@/lib/region";
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -21,7 +23,7 @@ import {
 
 export type WeeklyHours = Partial<Record<WeekdayKey, Interval[]>>;
 
-export const DEFAULT_TIMEZONE = "America/Mexico_City";
+export const DEFAULT_TIMEZONE = ZONA_POR_DEFECTO;
 
 /** L-V 09:00-18:00 — se ajusta en Ajustes → Agenda. */
 export const DEFAULT_WEEKLY_HOURS: WeeklyHours = {
@@ -114,7 +116,8 @@ export type CalendarSettingsInput = Partial<
 
 export async function upsertSettings(
   organizationId: string,
-  input: CalendarSettingsInput
+  input: CalendarSettingsInput,
+  que?: Constancia
 ): Promise<CalendarSettings> {
   const current = await getSettings(organizationId);
 
@@ -160,7 +163,6 @@ export async function upsertSettings(
     ),
   };
 
-  const db = getDb();
   const values = {
     weeklyHours: next.weeklyHours,
     slotMinutes: next.slotMinutes,
@@ -171,18 +173,19 @@ export async function upsertSettings(
     connector: next.connector,
     meetingLink: next.meetingLink,
   };
-  await db
-    .insert(schema.calendarSettings)
-    .values({
-      id: newId("calendarSettings"),
-      organizationId,
-      ...values,
-    })
-    .onConflictDoUpdate({
-      target: schema.calendarSettings.organizationId,
-      set: { ...values, updatedAt: new Date() },
-    });
-
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.calendarSettings)
+      .values({
+        id: newId("calendarSettings"),
+        organizationId,
+        ...values,
+      })
+      .onConflictDoUpdate({
+        target: schema.calendarSettings.organizationId,
+        set: { ...values, updatedAt: new Date() },
+      });
+  });
   return next;
 }
 

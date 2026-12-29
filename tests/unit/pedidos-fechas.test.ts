@@ -17,8 +17,10 @@ import {
 const pedido = (id: string, createdAt: string) => ({ id, createdAt });
 
 describe("fecha corta con año (columna con hora aparte)", () => {
-  it("devuelve «4 dic, 2026» en la zona pedida y vacío si la fecha no es válida", () => {
-    expect(fechaCortaConAnio("2026-12-05T02:45:00Z", "America/Mexico_City")).toBe("4 dic, 2026");
+  const hoy = new Date("2026-12-21T12:00:00Z");
+  it("devuelve «4 dic» en el año actual y «4 dic, 2026» en otro; vacío si no es una fecha", () => {
+    expect(fechaCortaConAnio("2026-12-05T02:45:00Z", "America/Mexico_City", hoy)).toBe("4 dic");
+    expect(fechaCortaConAnio("2026-12-05T02:45:00Z", "America/Mexico_City", new Date("2027-01-01T12:00:00Z"))).toBe("4 dic, 2026");
     expect(fechaCortaConAnio("no-es-fecha", "UTC")).toBe("");
   });
 });
@@ -37,7 +39,7 @@ describe("080 — agrupar pedidos por día", () => {
     expect(grupos.map((g) => g.etiqueta)).toEqual([
       "Hoy",
       "Ayer",
-      "12 de diciembre de 2026",
+      "12 dic",
     ]);
     expect(grupos.map((g) => g.pedidos.map((p) => p.id))).toEqual([
       ["ord_hoy_tarde", "ord_hoy_manana"],
@@ -93,18 +95,22 @@ describe("080 — etiquetas de fecha y hora", () => {
     expect(horaDePedido("2026-12-15T00:05:00Z", "UTC")).toBe("00:05");
   });
 
-  it("el día largo en español lleva día, mes y año", () => {
+  it("el día en español lleva día, mes y año solo si no es el actual", () => {
     expect(diaDePedido("2026-12-12T10:00:00Z", ahora, "UTC")).toEqual({
       clave: "2026-12-12",
-      etiqueta: "12 de diciembre de 2026",
+      etiqueta: "12 dic",
     });
+    expect(diaDePedido("2026-12-12T10:00:00Z", new Date("2027-01-01T12:00:00Z"), "UTC").etiqueta).toBe("12 dic, 2026");
     expect(diaDePedido("2026-12-15T10:00:00Z", ahora, "UTC").etiqueta).toBe("Hoy");
     expect(diaDePedido("2026-12-14T10:00:00Z", ahora, "UTC").etiqueta).toBe("Ayer");
   });
 
   it("la fecha y hora juntas sirven para la tabla", () => {
     expect(fechaYHoraDePedido("2026-12-12T10:00:00Z", ahora, "UTC")).toBe(
-      "12 de diciembre de 2026 · 10:00"
+      "12 dic · 10:00"
+    );
+    expect(fechaYHoraDePedido("2026-12-12T10:00:00Z", new Date("2027-01-01T12:00:00Z"), "UTC")).toBe(
+      "12 dic, 2026 · 10:00"
     );
     expect(fechaYHoraDePedido("2026-12-15T09:40:00Z", ahora, "UTC")).toBe(
       "Hoy · 09:40"

@@ -141,9 +141,12 @@ try {
 
   console.log("\n== AC6 · el sol y la luna ==");
   await p.getByRole("button", { name: "Tu cuenta" }).click();
-  await p.getByRole("button", { name: "Tema: Menta" }).click();
+  // El menú expandido del riel (oculto, `inert`) también pinta su sol/luna:
+  // la comprobación va sobre el diálogo de la cuenta, que es el visible.
+  const cuenta = p.getByRole("dialog", { name: "Tu cuenta" });
+  await cuenta.getByRole("button", { name: "Tema: Menta" }).click();
   ok("Menta salta a Noche", (await attr("data-tema")) === "noche" && (await attr("data-theme")) === "dark");
-  await p.getByRole("button", { name: "Tema: Noche" }).click();
+  await cuenta.getByRole("button", { name: "Tema: Noche" }).click();
   ok("y Noche vuelve a Menta", (await attr("data-tema")) === "menta" && (await attr("data-theme")) === "light");
   await p.keyboard.press("Escape");
 

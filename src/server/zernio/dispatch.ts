@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { isChannelEnabled } from "@/server/channels/enabled";
 import { processZernioEvent } from "@/server/instagram/ingest";
 import { processZernioMessengerEvent } from "@/server/messenger/ingest";
@@ -98,9 +99,7 @@ export async function processZernioPayload(payload: unknown): Promise<void> {
   if (!channel) return; // otra plataforma conectada a la misma llave: no es nuestra
 
   if (!isChannelEnabled(channel)) {
-    console.warn(
-      `[zernio] evento de ${channel} con el canal apagado en esta instancia: descartado`
-    );
+    log.aviso("zernio", "evento con el canal apagado en esta instancia: descartado", { canal: channel });
     return;
   }
 

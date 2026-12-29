@@ -4,3 +4,5 @@ allowBuilds:
   unrs-resolver: true
 overrides:
   sharp: ^0.35.5
+  # Next 15 fija PostCSS 8.4.31; su propia actualización no elimina los avisos.
+  "next@15.5.x>postcss": ^8.5.35

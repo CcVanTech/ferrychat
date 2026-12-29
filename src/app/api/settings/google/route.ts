@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
@@ -50,7 +51,7 @@ export const PUT = withAuth(async (session, req: Request) => {
     organizationId: session.organizationId,
     ...body.data,
     calendarId,
-  });
+  }, constancia(session, "ajustes.cambiados", { despues: { seccion: "google" } }));
 
   return Response.json({
     connection: {
@@ -63,6 +64,6 @@ export const PUT = withAuth(async (session, req: Request) => {
 
 export const DELETE = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
-  await deleteGoogleCredentials(session.organizationId);
+  await deleteGoogleCredentials(session.organizationId, constancia(session, "ajustes.cambiados", { despues: { seccion: "google" } }));
   return Response.json({ ok: true });
 });

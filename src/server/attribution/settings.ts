@@ -1,3 +1,4 @@
+import { conConstancia, type Constancia } from "@/server/actividad/constancia";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -68,44 +69,49 @@ export async function saveCapiSettings(input: {
   datasetId: string;
   token: string;
   qualifiedStageId: string | null;
-}): Promise<void> {
-  const db = getDb();
+},
+  que?: Constancia
+): Promise<void> {
   const enc = encryptSecret(input.token);
-  await db
-    .insert(schema.capiSettings)
-    .values({
-      id: newId("capiSettings"),
-      organizationId: input.organizationId,
-      datasetId: input.datasetId,
-      tokenCipher: enc.cipher,
-      tokenIv: enc.iv,
-      tokenTag: enc.tag,
-      qualifiedStageId: input.qualifiedStageId,
-      status: "connected",
-    })
-    .onConflictDoUpdate({
-      target: [schema.capiSettings.organizationId],
-      set: {
+  await conConstancia(que, async (tx) => {
+    await tx
+      .insert(schema.capiSettings)
+      .values({
+        id: newId("capiSettings"),
+        organizationId: input.organizationId,
         datasetId: input.datasetId,
         tokenCipher: enc.cipher,
         tokenIv: enc.iv,
         tokenTag: enc.tag,
         qualifiedStageId: input.qualifiedStageId,
         status: "connected",
-        updatedAt: new Date(),
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: [schema.capiSettings.organizationId],
+        set: {
+          datasetId: input.datasetId,
+          tokenCipher: enc.cipher,
+          tokenIv: enc.iv,
+          tokenTag: enc.tag,
+          qualifiedStageId: input.qualifiedStageId,
+          status: "connected",
+          updatedAt: new Date(),
+        },
+      });
+  });
 }
 
 export async function deleteCapiSettings(
-  organizationId: string
+  organizationId: string,
+  que?: Constancia
 ): Promise<void> {
-  const db = getDb();
   // Los eventos ya registrados NO se borran: son la bitácora de lo que se le
   // dijo a Meta, y eso no deja de ser cierto porque el negocio desconecte.
-  await db
-    .delete(schema.capiSettings)
-    .where(scoped(schema.capiSettings.organizationId, organizationId));
+  await conConstancia(que, async (tx) => {
+    await tx
+      .delete(schema.capiSettings)
+      .where(scoped(schema.capiSettings.organizationId, organizationId));
+  });
 }
 
 /** ¿Esa etapa es de esta organización? (multi-tenancy: III). */

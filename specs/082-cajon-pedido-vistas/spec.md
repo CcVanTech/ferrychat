@@ -91,6 +91,15 @@ nombre accesible (en español).
 - B3. En el tope de stock el botón «+» está deshabilitado y junto al stepper
   aparece «Máx. N».
 
+> **Enmienda (issue #14, Fase 1.8) — posición de la casilla en tarjetas.** En
+> toda tarjeta seleccionable (Cómoda, «Buscar en catálogo», Inventario y
+> Envíos) la casilla va **arriba a la izquierda**, con un área real de
+> ≥ 44 × 44 px en pantalla (también en tamaño «chico») y la casilla de 22 px nominales al centro, y es la primera en el orden de
+> tabulación de la tarjeta. Donde hay imagen, se superpone a su esquina.
+> Sustituye «arriba a la derecha» de B1. Solo cambia la posición (y el área
+> táctil) en tarjetas: nombres accesibles, `aria-pressed`, comportamiento y
+> las filas y tablas (C3, C9, E1) siguen igual.
+
 ### C. Vista Lista (compacta, sin imágenes) — diseño final
 
 > Reemplaza al diseño anterior (casilla a la izquierda, chip «×N» y precio

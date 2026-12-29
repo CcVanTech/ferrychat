@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  */
 describe.each([
   ["src/app/(auth)/login/page.tsx", "signIn.email"],
-  ["src/app/(auth)/register/page.tsx", "signUp.email"],
+  ["src/app/(auth)/register/register-form.tsx", "signUp.email"],
 ])("%s vacía las cachés del cliente", (ruta, llamada) => {
   const fuente = readFileSync(ruta, "utf8");
 

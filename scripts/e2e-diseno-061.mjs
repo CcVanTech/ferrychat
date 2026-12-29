@@ -99,10 +99,12 @@ try {
       const tarjetas = [...document.querySelectorAll("[class*='tarjeta']")]
         .filter((el) => el.getBoundingClientRect().width > 0)
         .map((el) => ({ r: parseFloat(css(el).borderTopLeftRadius), w: Math.round(el.getBoundingClientRect().width) }));
-      const riel = document.querySelector('nav[aria-label="Secciones"].tarjeta');
-      const activa = riel?.querySelector('[aria-current="page"]');
-      const badge = riel?.querySelector('a[aria-label="Bandeja"] span');
-      const enlaces = [...(riel?.querySelectorAll("a[aria-label]") ?? [])].map((a) => a.getAttribute("aria-label"));
+      // 1c83f9b3 — La tarjeta es el contenedor que se expande; el riel va dentro.
+      const riel = document.querySelector('[data-nav-escritorio="lateral"].tarjeta');
+      const iconos = riel?.querySelector(':scope > nav[aria-label="Secciones"]');
+      const activa = iconos?.querySelector('[aria-current="page"]');
+      const badge = iconos?.querySelector('a[aria-label="Bandeja"] span');
+      const enlaces = [...(iconos?.querySelectorAll("a[aria-label]") ?? [])].map((a) => a.getAttribute("aria-label"));
       const burbujaIn = document.querySelector(".burbuja-in");
       const burbujaOut = document.querySelector(".burbuja-out");
       const horaIn = burbujaIn?.querySelector("span.float-right .font-mono");
@@ -138,7 +140,7 @@ try {
     ok("AC1 · el marco lleva su degradado", m.marco.includes("gradient"), m.marco.slice(0, 60));
     ok("AC1 · al menos cinco tarjetas con radio de 24 px (riel, buscador, lista, cabecera, hilo, panel)", m.tarjetas.filter((t) => t.r >= 20).length >= 5, JSON.stringify(m.tarjetas));
     ok("AC2 · el riel mide 76 px", m.riel === 76, String(m.riel));
-    ok("AC2 · trae las entradas del menú", ["Bandeja", "Pipeline", "Contactos", "Agente", "Laboratorio", "Resultados", "Ajustes"].every((e) => m.enlaces.includes(e)), JSON.stringify(m.enlaces));
+    ok("AC2 · trae las entradas del menú", ["Bandeja", "Contactos", "Pipeline", "Resultados", "Ajustes"].every((e) => m.enlaces.includes(e)), JSON.stringify(m.enlaces));
     ok("AC2 · la activa va rellena y su icono se lee", contraste(m.activa, m.rielFondo) >= 3 && contraste(m.activaIcono, m.activa) >= 4.5, `${m.activa} / ${m.activaIcono}`);
     ok("AC3 · el cliente en burbuja de alto contraste con su texto", contraste(m.inTexto, m.inFondo) >= 7, `${m.inTexto} sobre ${m.inFondo}`);
     ok("AC3 · la hora dentro de la burbuja del cliente se lee (AA)", contraste(m.inHora, m.inFondo) >= 4.5, `${m.inHora} sobre ${m.inFondo}`);
@@ -174,7 +176,7 @@ try {
     t.on("pageerror", (e) => errores.push(e.message));
     await t.goto(`${BASE}/inbox`);
     await t.getByText(NOMBRE).first().waitFor({ timeout: 20000 });
-    ok("AC5 · en el teléfono no hay riel", !(await t.locator('nav[aria-label="Secciones"].tarjeta').isVisible()));
+    ok("AC5 · en el teléfono no hay riel", !(await t.locator('[data-nav-escritorio="lateral"]').isVisible()));
     await t.getByRole("button", { name: "Abrir el menú" }).click();
     await espera(300);
     ok("AC5 · el cajón del menú abre", await t.getByRole("link", { name: /Pipeline/ }).first().isVisible());

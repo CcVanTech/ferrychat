@@ -3,6 +3,7 @@ import { and, count, desc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { categoriaDeError } from "@/lib/log-seguro";
 
 /**
  * 047 — Los eventos de webhook guardados antes de procesarse.
@@ -45,10 +46,22 @@ export function huellaDe(rawBody: string): string {
   return createHash("sha256").update(rawBody, "utf8").digest("hex");
 }
 
-/** Pura: lo que se guarda de un error. Nunca el cuerpo: solo el mensaje, recortado. */
-export function resumenDeError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err);
-  return (msg || "error desconocido").slice(0, 300);
+/**
+ * Pura: lo que se guarda y enseña de un error. Categoría, código y referencia;
+ * nunca su mensaje, que puede traer parámetros SQL o datos del cliente. La
+ * referencia es el id del evento, que también va en el log (`evento=`).
+ */
+export function resumenDeError(err: unknown, referencia?: string): string {
+  const { nombre, codigo, restriccion } = categoriaDeError(err);
+  return [
+    `error=${nombre}`,
+    codigo && `codigo=${codigo}`,
+    restriccion && `restriccion=${restriccion}`,
+    referencia && `ref=${referencia}`,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 300);
 }
 
 /**
@@ -66,6 +79,12 @@ export async function guardarEvento(params: {
   const db = getDb();
   const huella = huellaDe(params.rawBody);
   const id = newId("webhookEvent");
+  // Una sola fuente de reloj para la comparación de `not_before`: la app lo
+  // fija con su `new Date()`, que es lo que `tomarEvento` compara luego. Si lo
+  // pusiera el `now()` de Postgres, un reloj de la base adelantado (aunque sea
+  // milisegundos, o en otra máquina) haría que el reclamo inmediato no case y
+  // el mensaje esperara al barrido de 10 s.
+  const notBefore = new Date();
   const [nueva] = await db
     .insert(schema.webhookEvent)
     .values({
@@ -74,6 +93,7 @@ export async function guardarEvento(params: {
       fuente: params.fuente,
       payload: params.payload as object,
       huella,
+      notBefore,
     })
     .onConflictDoNothing({ target: schema.webhookEvent.huella })
     .returning({ id: schema.webhookEvent.id });
@@ -201,7 +221,7 @@ export async function reintentarOAgotar(
   err: unknown,
   ahora: Date = new Date()
 ): Promise<Date | null> {
-  const lastError = resumenDeError(err);
+  const lastError = resumenDeError(err, fila.id);
   if (fila.attempts >= MAX_INTENTOS) {
     await getDb()
       .update(schema.webhookEvent)

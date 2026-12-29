@@ -176,7 +176,7 @@ function RegistroEnLinea({
           <Input className="mt-1 h-11" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="52 555 000 1234" />
         </label>
         <p className="text-[11px] text-text-3">
-          Incluye el código de país (52 para México): sin él, WhatsApp no lo reconoce como la misma persona que te escriba después.
+          Incluye el código de país (593 para Ecuador; un número local como 0991234567 se completa solo): sin él, WhatsApp no lo reconoce como la misma persona que te escriba después.
         </p>
         {duplicado && (
           <div role="alert" className="rounded-md border border-warning-soft bg-warning-tint px-3 py-2.5 text-[13px] text-warning-text">

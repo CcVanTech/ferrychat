@@ -129,8 +129,8 @@ describe("pedidos-ui: textos", () => {
     expect(metaDeLineas([{ quantity: 2 }, { quantity: 3 }])).toBe("2 artículos · 5 unidades");
   });
   it("línea 2: tipo · fecha · artículos", () => {
-    expect(textoLinea2(p("a", "borrador", "2026-12-11T09:40:00", { lineCount: 3 }), AHORA)).toBe("Retiro · Hoy · 09:40 · 3 artículos");
-    expect(textoLinea2(p("a", "borrador", "2026-12-10T09:40:00", { deliveryType: "domicilio", lineCount: 1 }), AHORA))
+    expect(textoLinea2(p("a", "borrador", "2026-12-11T09:40:00Z", { lineCount: 3 }), AHORA, true, "UTC")).toBe("Retiro · Hoy · 09:40 · 3 artículos");
+    expect(textoLinea2(p("a", "borrador", "2026-12-10T09:40:00Z", { deliveryType: "domicilio", lineCount: 1 }), AHORA, true, "UTC"))
       .toBe("A domicilio · Ayer · 09:40 · 1 artículo");
   });
   it("pagina en cliente", () => {

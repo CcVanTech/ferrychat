@@ -233,7 +233,9 @@ describe("escala y etiquetas de la serie", () => {
   });
 
   it("fechas cortas en español", () => {
-    expect(etiqueta("2026-08-13")).toBe("13 ago");
-    expect(etiqueta("2026-01")).toBe("ene 26");
+    const hoy = new Date("2026-12-21T12:00:00Z");
+    expect(etiqueta("2026-08-13", { zona: "UTC", hoy })).toBe("13 ago");
+    expect(etiqueta("2026-08-13", { zona: "UTC", hoy: "2027-01-01" })).toBe("13 ago, 2026");
+    expect(etiqueta("2026-01", { zona: "UTC", hoy })).toBe("ene 26");
   });
 });

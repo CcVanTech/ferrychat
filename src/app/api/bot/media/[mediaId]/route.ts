@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { apiError } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { requireBotKey, resolveInstanceOrg, requireBotModule } from "@/server/bot/auth";
 import { getCredentialsByOrg } from "@/server/whatsapp/credentials";
 import {
   downloadGraphMedia,
@@ -34,6 +34,8 @@ export async function GET(
   req: Request,
   ctx: { params: Promise<{ mediaId: string }> }
 ) {
+  const moduleDenied = await requireBotModule();
+  if (moduleDenied) return moduleDenied;
   const denied = requireBotKey(req);
   if (denied) return denied;
 

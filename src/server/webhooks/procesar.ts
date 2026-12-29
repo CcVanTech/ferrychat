@@ -5,7 +5,9 @@ import { processMetaInstagramPayload } from "@/server/instagram/ingest";
 import { processMetaPagePayload } from "@/server/messenger/ingest";
 import { processZernioPayload } from "@/server/zernio/dispatch";
 import { lanzarFalloDePrueba } from "@/server/dev/webhook-fallo";
+import { AcuseSinMensaje } from "@/server/inbox/status";
 import type { FuenteWebhook } from "./eventos";
+import { procesarTodos } from "./procesar-todos";
 
 /**
  * 047 — Quién procesa cada evento guardado. Antes cada ruta llamaba a su
@@ -36,18 +38,24 @@ export async function procesarFuente(
 
 /** El cuerpo de un webhook de WhatsApp: mensajes, echos de coexistence y estados de plantillas. */
 async function procesarWhatsapp(payload: WebhookPayload): Promise<void> {
-  for (const entry of payload.entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      if (!change.value) continue;
-      if (change.field === "messages") {
-        await processMessagesValue(change.value);
-      } else if (change.field === "smb_message_echoes") {
-        // 008: mensajes enviados a mano desde la app del teléfono (coexistence)
-        await processEchoesValue(change.value);
-      } else if (change.field === "message_template_status_update") {
-        await processTemplateStatusValue(entry.id ?? null, change.value);
-      }
-      // otros fields: ignorar sin error
+  const cambios = (payload.entry ?? []).flatMap((entry) =>
+    (entry.changes ?? []).map((change) => ({ entry, change }))
+  );
+  let acuse: AcuseSinMensaje | null = null;
+  await procesarTodos(cambios, async ({ entry, change }) => {
+    if (!change.value) return;
+    if (change.field === "messages") {
+      await processMessagesValue(change.value).catch((err) => {
+        if (!(err instanceof AcuseSinMensaje)) throw err;
+        acuse = err;
+      });
+    } else if (change.field === "smb_message_echoes") {
+      // 008: mensajes enviados a mano desde la app del teléfono (coexistence)
+      await processEchoesValue(change.value);
+    } else if (change.field === "message_template_status_update") {
+      await processTemplateStatusValue(entry.id ?? null, change.value);
     }
-  }
+    // otros fields: ignorar sin error
+  });
+  if (acuse) throw acuse;
 }

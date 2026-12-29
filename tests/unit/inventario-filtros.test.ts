@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLAVE_PANEL_FILTROS, FILTROS_INICIALES, aplicarFiltros, cantidadFiltrosActivos, chipsActivos,
   contarFacetas, guardarPanelVisibleEn, hayFiltros, leerPanelVisibleEn, limpiarTodo, precioAplicable,
-  quitarChip, tieneIva, validarPrecio, type ArticuloFiltrable, type FiltrosInventario,
+  quitarChip, filtroIvaDe, validarPrecio, type ArticuloFiltrable, type FiltrosInventario,
 } from "@/lib/inventario-filtros";
 
 const AHORA = new Date(2026, 11, 7, 12, 0, 0);
@@ -43,12 +43,14 @@ describe("inventario — aplicar filtros", () => {
     expect(filtrar(con({ estado: "activos" }))).toHaveLength(4);
   });
 
-  it("IVA: 0 % y sin tasa cuentan como sin IVA", () => {
-    expect(tieneIva({ taxRateBps: 0 })).toBe(false);
-    expect(tieneIva({ taxRateBps: null })).toBe(false);
-    expect(tieneIva({ taxRateBps: 800 })).toBe(true);
-    expect(filtrar(con({ iva: ["sin"] }))).toEqual(["Martillo", "Árbol de levas"]);
-    expect(filtrar(con({ iva: ["con", "sin"] }))).toHaveLength(5);
+  it("IVA: sin definir, 0 % explícito, tarifas fijas y otra son distintas", () => {
+    expect([null, 0, 500, 800, 1500, 1250].map((taxRateBps) => filtroIvaDe({ taxRateBps })))
+      .toEqual(["sin", "0", "500", "800", "1500", "otro"]);
+    expect(filtrar(con({ iva: ["sin"] }))).toEqual(["Árbol de levas"]);
+    expect(filtrar(con({ iva: ["0"] }))).toEqual(["Martillo"]);
+    expect(filtrar(con({ iva: ["0", "sin"] }))).toEqual(["Martillo", "Árbol de levas"]);
+    expect(filtrar(con({ iva: ["otro"] }))).toEqual(["Cable", "Pintura", "Viejo"]);
+    expect(filtrar(con({ iva: ["1500"] }))).toEqual([]);
   });
 
   it("precio: límites inclusivos, con uno solo o con ambos", () => {
@@ -80,7 +82,7 @@ describe("inventario — conteos por faceta", () => {
     const c = contarFacetas(CATALOGO, FILTROS_INICIALES, AHORA);
     expect(c.disponibilidad).toEqual({ normal: 3, bajo: 1, agotado: 1 });
     expect(c.estado).toEqual({ activos: 4, inactivos: 1, todos: 5 });
-    expect(c.iva).toEqual({ con: 3, sin: 2 });
+    expect(c.iva).toEqual({ "1500": 0, "800": 0, "500": 0, "0": 1, sin: 1, otro: 3 });
   });
 
   it("el conteo de una faceta ignora su propio filtro pero respeta los demás", () => {
@@ -91,7 +93,7 @@ describe("inventario — conteos por faceta", () => {
     // Estado ignora «activos» pero respeta «agotado»: solo el árbol, activo.
     expect(c.estado).toEqual({ activos: 1, inactivos: 0, todos: 1 });
     // IVA respeta ambos.
-    expect(c.iva).toEqual({ con: 0, sin: 1 });
+    expect(c.iva).toEqual({ "1500": 0, "800": 0, "500": 0, "0": 0, sin: 1, otro: 0 });
   });
 
   it("el texto y el precio recortan todos los conteos", () => {
@@ -114,11 +116,11 @@ describe("inventario — chips", () => {
 
   it("un chip por cada filtro activo, con su etiqueta", () => {
     const f = con({
-      disponibilidad: ["bajo"], estado: "activos", iva: ["con"],
+      disponibilidad: ["bajo"], estado: "activos", iva: ["1500"],
       precioMinMinor: 1000, precioMaxMinor: 5000, fecha: { tipo: "hoy" },
     });
     expect(chipsActivos(f, dinero).map((c) => c.etiqueta)).toEqual([
-      "Stock bajo", "Estado: Activos", "Con IVA", "Precio: $10.00 – $50.00", "Actualizado: Hoy",
+      "Stock bajo", "Estado: Activos", "IVA 15 %", "Precio: $10.00 – $50.00", "Actualizado: Hoy",
     ]);
     expect(cantidadFiltrosActivos(f)).toBe(5);
   });
@@ -130,12 +132,12 @@ describe("inventario — chips", () => {
 
   it("quitar un chip deja solo ese filtro en su valor inicial", () => {
     const f = con({
-      disponibilidad: ["bajo", "agotado"], estado: "inactivos", iva: ["con", "sin"],
+      disponibilidad: ["bajo", "agotado"], estado: "inactivos", iva: ["1500", "sin"],
       precioMinMinor: 1, precioMaxMinor: 2, fecha: { tipo: "hoy" }, texto: "x",
     });
     expect(quitarChip(f, "disp:bajo").disponibilidad).toEqual(["agotado"]);
     expect(quitarChip(f, "estado").estado).toBe("todos");
-    expect(quitarChip(f, "iva:con").iva).toEqual(["sin"]);
+    expect(quitarChip(f, "iva:1500").iva).toEqual(["sin"]);
     const sinPrecio = quitarChip(f, "precio");
     expect([sinPrecio.precioMinMinor, sinPrecio.precioMaxMinor]).toEqual([null, null]);
     expect(quitarChip(f, "fecha").fecha).toEqual({ tipo: "todas" });
@@ -143,7 +145,7 @@ describe("inventario — chips", () => {
     expect(quitarChip(f, "estado").texto).toBe("x");
   });
 
-  it("«Limpiar todo» vuelve al estado inicial, texto incluido", () => {
+  it("«Limpiar filtros» vuelve al estado inicial, texto incluido", () => {
     expect(limpiarTodo()).toEqual(FILTROS_INICIALES);
   });
 });

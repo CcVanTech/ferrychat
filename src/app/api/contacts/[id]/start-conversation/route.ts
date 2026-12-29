@@ -21,6 +21,7 @@ type Params = { params: Promise<{ id: string }> };
 const bodySchema = z.object({
   templateId: z.string().min(1),
   variables: z.array(z.string().trim().max(500)).max(10).optional(),
+  clientKey: z.string().trim().min(8).max(100).optional(),
 });
 
 /**
@@ -75,6 +76,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       conversationId: conversation.id,
       templateId: body.data.templateId,
       variables: body.data.variables,
+      clientKey: body.data.clientKey,
     });
     // 076: la escribió una persona del equipo, aunque sea plantilla.
     await anotarSalidaDelEquipo(session.organizationId, conversation.id);
@@ -87,6 +89,9 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       return apiError(templateErrorStatus(err), err.code, err.message);
     }
     if (err instanceof SendError) {
+      if (err.code === "send_unknown") {
+        return apiError(409, err.messageId ? err.code : "send_unknown_unsaved", err.message);
+      }
       return apiError(409, err.code, err.message);
     }
     throw err;

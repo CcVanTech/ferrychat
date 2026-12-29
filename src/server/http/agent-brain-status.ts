@@ -1,4 +1,5 @@
 import { conSesion } from "@/server/http/compartido";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { urlSaludCerebro } from "@/server/brains/config";
@@ -18,6 +19,8 @@ import { estadoDelDespacho } from "@/server/dispatch/estado";
  * `server/bot/status.ts`.
  */
 export const GET = conSesion(async (session) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const db = getDb();
   const [rows, health, aiConfigured, dispatch] = await Promise.all([
     db

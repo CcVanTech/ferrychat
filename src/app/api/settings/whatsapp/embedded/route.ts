@@ -1,3 +1,5 @@
+import { constancia } from "@/server/actividad/constancia";
+import { log } from "@/lib/log-seguro";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
@@ -27,7 +29,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 export const GET = withAuth(async (session) => {
   const cfg = embeddedConfig();
   if (!cfg.ready) return new Response(null, { status: 404 });
-  const canManage = canConfigure(session.role);
+  const canManage = Boolean(session.efectivos) || canConfigure(session.role);
   if (!canManage) return Response.json({ ready: true, canManage }, { headers: NO_STORE });
   return Response.json(
     {
@@ -52,7 +54,7 @@ const inputSchema = z.object({
 
 export const POST = withAuth(async (session, req: Request) => {
   if (!embeddedConfig().ready) return new Response(null, { status: 404 });
-  if (!canConfigure(session.role)) {
+  if (!session.efectivos && !canConfigure(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra la cuenta puede conectar WhatsApp.");
   }
   if (!mismoOrigen(req)) return apiError(403, "invalid_origin", "Origen no autorizado.");
@@ -68,6 +70,7 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!body.ok) return body.response;
   try {
     const r = await completarAltaEmbebida({
+      constancia: constancia(session, "canal.cambiado", { despues: { canal: "whatsapp" } }),
       organizationId: session.organizationId,
       ...body.data,
     });
@@ -75,7 +78,7 @@ export const POST = withAuth(async (session, req: Request) => {
   } catch (err) {
     if (err instanceof EmbeddedSignupError) return apiError(err.status, err.code, err.message);
     // Nunca el error crudo: puede traer el código o el token.
-    console.error("[embedded] fallo no controlado en el alta");
+    log.error("embedded", "fallo no controlado en el alta");
     return apiError(
       503,
       "connection_failed",

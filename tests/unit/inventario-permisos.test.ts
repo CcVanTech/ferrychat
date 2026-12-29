@@ -168,13 +168,14 @@ describe("interfaz sin administrador", () => {
   const noop = () => {};
   const opciones = (puedeAdministrar: boolean, activo = true) => renderToStaticMarkup(
     createElement(OpcionesFila, {
-      activo, puedeAdministrar, onEditar: noop, onAjustar: noop, onAlternarActivo: noop, onEliminar: noop,
+      activo, puedeAdministrar, onEditar: noop, onAjustar: noop, onReponer: noop, onAlternarActivo: noop, onEliminar: noop,
     }));
 
-  it("el menú de fila de un miembro solo trae Editar y Ajustar existencia", () => {
+  it("un miembro puede editar, ajustar existencia y reponer", () => {
     const html = opciones(false);
     expect(html).toMatch(/Editar/);
     expect(html).toMatch(/Ajustar existencia/);
+    expect(html).toMatch(/Reponer/);
     expect(html).not.toMatch(/Desactivar|Reactivar|Eliminar|role="separator"/);
   });
 

@@ -1,4 +1,5 @@
 import { addDaysISO, tzOffsetMinutes, WEEKDAYS, zonedWallClockToUtc, type Interval, type WeekdayKey } from "@/lib/time/slots";
+import { MESES_CORTOS, formatearFecha } from "@/lib/fechas";
 
 /**
  * 215 — Aritmética del calendario de Citas: qué días se ven en cada vista, cómo
@@ -36,9 +37,7 @@ const MONTHS = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
   "septiembre", "octubre", "noviembre", "diciembre",
 ];
-const MONTHS_SHORT = [
-  "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
-];
+const MONTHS_SHORT = MESES_CORTOS;
 /** De lunes a domingo, como `WEEKDAYS` y como el horario de Ajustes → Agenda. */
 const WEEKDAYS_LONG = [
   "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo",
@@ -186,46 +185,47 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** "18 de sep de 2026", con el año solo si se pide. */
-function shortDate(iso: string, withYear: boolean, withMonth = true): string {
-  const { y, m, d } = parts(iso);
-  const month = withMonth ? ` de ${MONTHS_SHORT[m - 1]}` : "";
-  return `${d}${month}${withYear ? ` de ${y}` : ""}`;
-}
+export type OpcionesEtiquetaFecha = { zona?: string; hoy?: Date | string };
 
 /**
- * «14 – 20 de sep de 2026» · «28 de sep – 4 de oct de 2026» ·
- * «29 de dic de 2025 – 4 de ene de 2026»: lo mismo que escribe Google.
+ * Rango con la regla 097: cada fecha se escribe «día mes» (y «, año» si no es
+ * el actual de la zona del negocio). Sin abreviaturas de rango que escondan
+ * el año: «14 sep, 2026 – 20 sep, 2026» o «14 sep – 20 sep».
  */
-export function spanLabel(range: DateRange): string {
-  if (range.from === range.to) return shortDate(range.from, true);
-  const a = parts(range.from);
-  const b = parts(range.to);
-  if (a.y !== b.y) return `${shortDate(range.from, true)} – ${shortDate(range.to, true)}`;
-  if (a.m !== b.m) return `${shortDate(range.from, false)} – ${shortDate(range.to, true)}`;
-  return `${a.d} – ${shortDate(range.to, true)}`;
+export function spanLabel(range: DateRange, opts: OpcionesEtiquetaFecha = {}): string {
+  const desde = formatearFecha(range.from, opts);
+  const hasta = formatearFecha(range.to, opts);
+  if (!desde) return "";
+  if (range.from === range.to) return desde;
+  return `${desde} – ${hasta}`;
 }
 
 /** Lo que dice la barra: el día, la semana, el mes o el rango de la Lista. */
-export function rangeLabel(view: CalendarView, anchor: string, listTo?: string | null): string {
+export function rangeLabel(
+  view: CalendarView,
+  anchor: string,
+  listTo?: string | null,
+  opts: OpcionesEtiquetaFecha = {}
+): string {
   switch (view) {
     case "dia":
-      return capitalize(`${longDayLabel(anchor)} de ${parts(anchor).y}`);
+      return capitalize(longDayLabel(anchor, opts));
     case "semana":
-      return spanLabel(visibleRange("semana", anchor));
+      return spanLabel(visibleRange("semana", anchor), opts);
     case "mes": {
       const { y, m } = parts(anchor);
       return capitalize(`${MONTHS[m - 1]} de ${y}`);
     }
     case "lista":
-      return spanLabel(visibleRange("lista", anchor, listTo));
+      return spanLabel(visibleRange("lista", anchor, listTo), opts);
   }
 }
 
-/** "viernes, 18 de septiembre". */
-export function longDayLabel(iso: string): string {
-  const { m, d } = parts(iso);
-  return `${WEEKDAYS_LONG[weekdayIndex(iso)]}, ${d} de ${MONTHS[m - 1]}`;
+/** "viernes, 18 sep" (o «, 2026» si no es el año en curso del negocio). */
+export function longDayLabel(iso: string, opts: OpcionesEtiquetaFecha = {}): string {
+  const fecha = formatearFecha(iso, opts);
+  if (!fecha) return "";
+  return `${WEEKDAYS_LONG[weekdayIndex(iso)]}, ${fecha}`;
 }
 
 /** Encabezado de columna: "vie" y 18. */

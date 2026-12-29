@@ -1,4 +1,5 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { bloqueoModuloAgente } from "@/server/agent/http";
 import { probeProvider } from "@/lib/ai/probe";
 import { apiRoot } from "@/lib/ai/presets";
 import { getAiCredentialPublic, marcarActiva } from "@/server/ai/credentials";
@@ -18,6 +19,8 @@ export const dynamic = "force-dynamic";
  * de «recargué saldo» sin pegar la misma llave otra vez.
  */
 export const POST = withAuth(async (session, req: Request) => {
+  const bloqueo = await bloqueoModuloAgente(session.organizationId);
+  if (bloqueo) return bloqueo;
   const body = await parseBody(req, aiProbeSchema);
   if (!body.ok) return body.response;
 

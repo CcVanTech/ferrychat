@@ -4,24 +4,22 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useZonaNegocio } from "@/components/zona-negocio";
+import { formatearFechaYHora } from "@/lib/fechas";
 
 type Entregas = {
   pendientes: number;
   agotados: number;
   ultimoError: string | null;
   ultimoFalloEn: string | null;
+  firmaActiva: boolean;
 };
 
 /** Cada cuánto se refresca mientras hay algo en reintento. */
 const REFRESCO_MS = 15_000;
 
-function hora(iso: string): string {
-  return new Date(iso).toLocaleString("es-MX", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function hora(iso: string, zona: string): string {
+  return formatearFechaYHora(iso, { zona });
 }
 
 /**
@@ -33,6 +31,7 @@ function hora(iso: string): string {
  * API responde 403 y la tarjeta no aparece.
  */
 export function EntregasCard() {
+  const zona = useZonaNegocio();
   const [estado, setEstado] = useState<Entregas | null>(null);
   const [reintentando, setReintentando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -88,6 +87,13 @@ export function EntregasCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {estado.firmaActiva === false && (
+          <p className="flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-xs text-warning-text">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            No se verifica la firma de los avisos de WhatsApp. Si la app de Meta es
+            tuya, define META_APP_SECRET en el servidor antes de usar la línea real.
+          </p>
+        )}
         {estado.agotados > 0 ? (
           <div
             role="alert"
@@ -102,7 +108,7 @@ export function EntregasCard() {
               </p>
               {estado.ultimoError && (
                 <p className="break-words text-danger-text opacity-80">
-                  {estado.ultimoFalloEn ? `${hora(estado.ultimoFalloEn)} · ` : ""}
+                  {estado.ultimoFalloEn ? `${hora(estado.ultimoFalloEn, zona)} · ` : ""}
                   {estado.ultimoError}
                 </p>
               )}

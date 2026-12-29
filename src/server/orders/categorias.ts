@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { dejar } from "@/server/actividad/constancia";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -66,7 +68,7 @@ export type CrearCategoriaResultado =
 
 export async function crearCategoria(input: {
   organizationId: string; name: string; icon?: string | null;
-}): Promise<CrearCategoriaResultado> {
+}, actor?: ActorAuditoria): Promise<CrearCategoriaResultado> {
   const nombre = validarNombreCategoria(input.name);
   if (!nombre.ok) return { status: "nombre_invalido", message: nombre.message };
   if (!iconoValido(input.icon)) return { status: "icono_invalido" };
@@ -80,6 +82,7 @@ export async function crearCategoria(input: {
       position: (maximo?.valor ?? -1) + 1,
     }).onConflictDoNothing({ target: [cat.organizationId, cat.nameKey] }).returning();
     if (!fila) return { status: "existe" };
+    await dejar(tx, actor, input.organizationId, "categoria.creada", "categoria", fila.id);
     return { status: "ok", category: aDto(fila, 0) };
   });
 }
@@ -94,7 +97,7 @@ export type ActualizarCategoriaResultado =
 export async function actualizarCategoria(input: {
   organizationId: string; categoryId: string;
   name?: string; active?: boolean; icon?: string | null;
-}): Promise<ActualizarCategoriaResultado> {
+}, actor?: ActorAuditoria): Promise<ActualizarCategoriaResultado> {
   const cat = schema.inventoryCategory;
   let cambios: { name: string; nameKey: string } | null = null;
   if (input.name !== undefined) {
@@ -104,12 +107,16 @@ export async function actualizarCategoria(input: {
   }
   if (!iconoValido(input.icon)) return { status: "icono_invalido" };
   try {
-    const [fila] = await getDb().update(cat).set({
-      ...(cambios ?? {}),
-      ...(input.active !== undefined && { active: input.active }),
-      ...(input.icon !== undefined && { icon: input.icon }),
-      updatedAt: new Date(),
-    }).where(scoped(cat.organizationId, input.organizationId, eq(cat.id, input.categoryId))).returning();
+    const [fila] = await getDb().transaction(async (tx) => {
+      const filas = await tx.update(cat).set({
+        ...(cambios ?? {}),
+        ...(input.active !== undefined && { active: input.active }),
+        ...(input.icon !== undefined && { icon: input.icon }),
+        updatedAt: new Date(),
+      }).where(scoped(cat.organizationId, input.organizationId, eq(cat.id, input.categoryId))).returning();
+      if (filas[0]) await dejar(tx, actor, input.organizationId, "categoria.editada", "categoria", filas[0].id);
+      return filas;
+    });
     if (!fila) return { status: "not_found" };
     const [conteo] = await getDb().select({ total: sql<number>`count(*)::int` }).from(schema.inventoryItem).where(scoped(
       schema.inventoryItem.organizationId, input.organizationId,
@@ -130,7 +137,7 @@ export type OrdenarCategoriasResultado =
 /** Reescribe `position` 0..n-1 con la lista completa de ids, de forma atómica. */
 export async function ordenarCategorias(input: {
   organizationId: string; ids: string[];
-}): Promise<OrdenarCategoriasResultado> {
+}, actor?: ActorAuditoria): Promise<OrdenarCategoriasResultado> {
   const cat = schema.inventoryCategory;
   return getDb().transaction(async (tx): Promise<OrdenarCategoriasResultado> => {
     // Se bloquean las filas para que una alta concurrente no deje la lista incompleta a medias.
@@ -146,6 +153,7 @@ export async function ordenarCategorias(input: {
       await tx.update(cat).set({ position: posicion, updatedAt: new Date() })
         .where(scoped(cat.organizationId, input.organizationId, eq(cat.id, id)));
     }
+    await dejar(tx, actor, input.organizationId, "categoria.editada");
     return { status: "ok" };
   });
 }
@@ -165,7 +173,7 @@ export type EliminarCategoriaResultado =
  */
 export async function eliminarCategoria(input: {
   organizationId: string; categoryId: string; moveTo?: string;
-}): Promise<EliminarCategoriaResultado> {
+}, actor?: ActorAuditoria): Promise<EliminarCategoriaResultado> {
   const cat = schema.inventoryCategory;
   const item = schema.inventoryItem;
   try {
@@ -191,12 +199,17 @@ export async function eliminarCategoria(input: {
           if (!otra) return { status: "move_to_invalido" };
           destino = otra.id;
         }
+        const articulos = scoped(item.organizationId, input.organizationId, eq(item.categoryId, fila.id));
+        // Las reasignaciones de familias y categorías pueden tocar los mismos artículos.
+        await tx.select({ id: item.id }).from(item).where(articulos)
+          .orderBy(sql`${item.id} collate "C"`).for("no key update");
         const movidos = await tx.update(item).set({ categoryId: destino, updatedAt: new Date() })
-          .where(scoped(item.organizationId, input.organizationId, eq(item.categoryId, fila.id)))
+          .where(articulos)
           .returning({ id: item.id });
         moved = movidos.length;
       }
       await tx.delete(cat).where(scoped(cat.organizationId, input.organizationId, eq(cat.id, fila.id)));
+      await dejar(tx, actor, input.organizationId, "categoria.eliminada", "categoria", fila.id);
       return { status: "ok", moved };
     });
   } catch (error) {

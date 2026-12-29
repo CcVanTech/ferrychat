@@ -187,7 +187,7 @@ await page.evaluate(async (b64) => {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
 }, PNG_B64);
 await box.click();
-await box.press("Control+V");
+await box.press("ControlOrMeta+V"); // en macOS pegar es ⌘V
 ok("Ctrl+V con una imagen la deja como adjunto", await until(async () => (await quitar.count()) === 1, 5000));
 ok("con vista previa", (await page.locator('img[src^="blob:"]').count()) === 1);
 await quitar.click();
@@ -221,7 +221,7 @@ await page.route("**/messages/media", (route) => route.abort("failed"));
 await page.getByRole("button", { name: "Enviar", exact: true }).click();
 ok(
   "si la red falla, se avisa",
-  await until(async () => (await alerta.innerText().catch(() => "")).includes("No se pudo conectar"), 5000),
+  await until(async () => (await alerta.innerText().catch(() => "")).includes("No sabemos si llegó"), 5000), // 271d804f
 );
 ok(
   "y el adjunto y el pie se quedan",
@@ -264,10 +264,15 @@ ok(
 const radioCerrada = dialogo.getByRole("radio", { name: new RegExp(NOMBRES.cerrada) });
 ok("la de ventana cerrada está deshabilitada", await radioCerrada.isDisabled());
 await dialogo.getByRole("textbox", { name: "Buscar destinatario" }).fill(NOMBRES.destino.slice(0, 7));
+// 113 — Los destinos se buscan en el servidor: se espera la respuesta pintada.
 ok(
   "la búsqueda filtra",
-  (await dialogo.getByRole("radio").count()) >= 1 &&
-    (await dialogo.getByText(NOMBRES.cerrada, { exact: true }).count()) === 0,
+  await until(
+    async () =>
+      (await dialogo.getByText(NOMBRES.cerrada, { exact: true }).count()) === 0 &&
+      (await dialogo.getByRole("radio").count()) >= 1,
+    10000,
+  ),
 );
 await dialogo.getByRole("radio", { name: new RegExp(NOMBRES.destino) }).check();
 const confirmar = dialogo.getByRole("button", { name: `Reenviar a ${NOMBRES.destino}` });

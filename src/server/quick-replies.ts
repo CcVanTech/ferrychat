@@ -1,3 +1,5 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { dejar } from "@/server/actividad/constancia";
 import { asc, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
@@ -61,7 +63,8 @@ export async function listarRespuestas(organizationId: string): Promise<Respuest
 
 export async function crearRespuesta(
   organizationId: string,
-  datos: z.infer<typeof respuestaSchema>
+  datos: z.infer<typeof respuestaSchema>,
+  actor?: ActorAuditoria
 ): Promise<RespuestaRapida> {
   const db = getDb();
   const [{ n } = { n: 0 }] = await db
@@ -72,10 +75,14 @@ export async function crearRespuesta(
     throw new QuickReplyError(409, "tope", `Caben hasta ${TOPE_RESPUESTAS} respuestas rápidas`);
   }
   try {
-    const [fila] = await db
-      .insert(schema.quickReply)
-      .values({ id: newId("quickReply"), organizationId, ...datos })
-      .returning();
+    const fila = await db.transaction(async (tx) => {
+      const [nueva] = await tx
+        .insert(schema.quickReply)
+        .values({ id: newId("quickReply"), organizationId, ...datos })
+        .returning();
+      await dejar(tx, actor, organizationId, "respuesta.creada", "respuesta", nueva!.id);
+      return nueva;
+    });
     return aDto(fila!);
   } catch (err) {
     if (esDuplicado(err)) throw duplicado(datos.atajo);
@@ -86,14 +93,19 @@ export async function crearRespuesta(
 export async function editarRespuesta(
   organizationId: string,
   id: string,
-  datos: z.infer<typeof respuestaSchema>
+  datos: z.infer<typeof respuestaSchema>,
+  actor?: ActorAuditoria
 ): Promise<RespuestaRapida> {
   try {
-    const [fila] = await getDb()
-      .update(schema.quickReply)
-      .set({ ...datos, updatedAt: new Date() })
-      .where(scoped(schema.quickReply.organizationId, organizationId, eq(schema.quickReply.id, id)))
-      .returning();
+    const fila = await getDb().transaction(async (tx) => {
+      const [editada] = await tx
+        .update(schema.quickReply)
+        .set({ ...datos, updatedAt: new Date() })
+        .where(scoped(schema.quickReply.organizationId, organizationId, eq(schema.quickReply.id, id)))
+        .returning();
+      if (editada) await dejar(tx, actor, organizationId, "respuesta.editada", "respuesta", id);
+      return editada;
+    });
     if (!fila) throw new QuickReplyError(404, "not_found", "Respuesta no encontrada");
     return aDto(fila);
   } catch (err) {
@@ -102,11 +114,15 @@ export async function editarRespuesta(
   }
 }
 
-export async function borrarRespuesta(organizationId: string, id: string): Promise<void> {
-  const filas = await getDb()
-    .delete(schema.quickReply)
-    .where(scoped(schema.quickReply.organizationId, organizationId, eq(schema.quickReply.id, id)))
-    .returning({ id: schema.quickReply.id });
+export async function borrarRespuesta(organizationId: string, id: string, actor?: ActorAuditoria): Promise<void> {
+  const filas = await getDb().transaction(async (tx) => {
+    const borradas = await tx
+      .delete(schema.quickReply)
+      .where(scoped(schema.quickReply.organizationId, organizationId, eq(schema.quickReply.id, id)))
+      .returning({ id: schema.quickReply.id });
+    if (borradas[0]) await dejar(tx, actor, organizationId, "respuesta.eliminada", "respuesta", id);
+    return borradas;
+  });
   if (!filas[0]) throw new QuickReplyError(404, "not_found", "Respuesta no encontrada");
 }
 

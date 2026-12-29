@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { graphRequest, MetaApiError } from "@/lib/meta/client";
 
 export type ConnectionCheck =
@@ -179,8 +180,8 @@ export async function registerWebhookForNumber(opts: {
   const override = await wabaOverride(wabaId, token);
   if (override && !sameWebhookPath(override, ownPath) && !opts.forzar) {
     const host = hostOf(override);
-    console.log(
-      `[connect] la WABA ${wabaId} enruta sus webhooks a un override (${host}): se respeta y no se registra el del número`
+    log.info(
+      "connect", "la WABA enruta sus webhooks a un override ({host}): se respeta y no se registra el del número", { cuenta: wabaId, host }
     );
     await unregisterWebhookForNumber({ phoneNumberId, token, webhookPath: ownPath });
     return { ok: true, skipped: "waba_override", host };
@@ -188,8 +189,8 @@ export async function registerWebhookForNumber(opts: {
   let cuentaPartida = false;
   if (!override || (opts.forzar && !sameWebhookPath(override, ownPath))) {
     if (override) {
-      console.log(
-        `[connect] recuperar el webhook: se quita el override de la WABA ${wabaId} (${hostOf(override)})`
+      log.info(
+        "connect", "recuperar el webhook: se quita el override de la WABA ({host})", { cuenta: wabaId, host: hostOf(override) }
       );
     }
     try {
@@ -229,8 +230,8 @@ export async function registerWebhookForNumber(opts: {
       };
     }
     if (!messagingAccount.ok) return messagingAccount;
-    console.log(
-      `[connect] la cuenta de WhatsApp ${wabaId} respondió 2388339; la de mensajes quedó suscrita y se sigue`
+    log.info(
+      "connect", "la cuenta de WhatsApp respondió 2388339; la de mensajes quedó suscrita y se sigue", { cuenta: wabaId }
     );
   }
 
@@ -303,10 +304,7 @@ export async function unregisterWebhookForNumber(opts: {
       body: { webhook_configuration: { override_callback_uri: "" } },
     });
   } catch (err) {
-    console.warn(
-      "[connect] no se pudo quitar el webhook del número al desconectar:",
-      err instanceof MetaApiError ? `${err.status} ${err.code ?? ""}` : "sin respuesta"
-    );
+    log.aviso("connect", "no se pudo quitar el webhook del número al desconectar", undefined, err);
   }
 }
 
@@ -332,8 +330,8 @@ async function registerWebhookForMessagingAccount(opts: {
   if (actual && sameWebhookPath(actual, ownPath)) return { ok: true };
   if (actual && !opts.forzar) {
     const host = hostOf(actual);
-    console.log(
-      `[connect] la cuenta de mensajes ${messagingAccountId} enruta a un override (${host}): se respeta`
+    log.info(
+      "connect", "la cuenta de mensajes enruta a un override ({host}): se respeta", { cuenta: messagingAccountId, host }
     );
     return { ok: true, skipped: "override_ajeno", host };
   }
@@ -390,9 +388,8 @@ export async function unregisterWebhookForMessagingAccount(opts: {
       token,
     });
   } catch (err) {
-    console.warn(
-      "[connect] no se pudo quitar el webhook de la cuenta de mensajes al desconectar:",
-      err instanceof MetaApiError ? `${err.status} ${err.code ?? ""}` : "sin respuesta"
+    log.aviso(
+      "connect", "no se pudo quitar el webhook de la cuenta de mensajes al desconectar", undefined, err
     );
   }
 }
@@ -458,9 +455,8 @@ async function wabaOverride(
         ) ?? null
     );
   } catch (err) {
-    console.warn(
-      "[connect] no se pudo consultar subscribed_apps; se suscribe igual (best-effort):",
-      err instanceof Error ? err.message : err
+    log.aviso(
+      "connect", "no se pudo consultar subscribed_apps; se suscribe igual (best-effort)", undefined, err
     );
     return undefined;
   }

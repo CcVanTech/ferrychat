@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Ejecutor } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { getEnv } from "@/lib/env";
@@ -88,8 +88,10 @@ export async function encolarDespacho(params: {
    * último de la ráfaga.
    */
   ventanaMs?: number;
+  /** La transacción de la ingesta: el turno se guarda junto con su mensaje. */
+  db?: Ejecutor;
 }): Promise<{ id: string; notBefore: Date }> {
-  const db = getDb();
+  const db = params.db ?? getDb();
   const ahora = params.ahora ?? new Date();
   const notBefore = new Date(
     ahora.getTime() + (params.inmediato ? 0 : (params.ventanaMs ?? ventanaCoalesceMs()))
@@ -152,7 +154,7 @@ export async function encolarDespacho(params: {
 
     const id = newId("dispatch");
     try {
-      await db.insert(schema.dispatch).values({
+      const fila: typeof schema.dispatch.$inferInsert = {
         id,
         organizationId: params.organizationId,
         conversationId: params.conversationId,
@@ -162,7 +164,14 @@ export async function encolarDespacho(params: {
         lastMessageAt: ahora,
         messageIds: messageIds.length ? messageIds : null,
         relaunchCount: params.relanzamiento ?? 0,
-      });
+      };
+      // Dentro de una transacción, con savepoint: perder el índice único no la
+      // puede abortar, porque la siguiente vuelta sigue consultando.
+      if (params.db) {
+        await params.db.transaction((tx) => tx.insert(schema.dispatch).values(fila));
+      } else {
+        await db.insert(schema.dispatch).values(fila);
+      }
       return { id, notBefore };
     } catch (err) {
       // Dos mensajes de la misma conversación entraron a la vez y el otro ganó
@@ -439,10 +448,12 @@ export async function descartarDespacho(
  */
 export async function pasarAHumano(
   organizationId: string,
-  conversationId: string
+  conversationId: string,
+  /** La transacción de la ingesta; el aviso sale después de su commit. */
+  enIngesta?: { db: Ejecutor; trasCommit: (efecto: () => void) => void }
 ): Promise<void> {
   const ahora = new Date();
-  const rows = await getDb()
+  const rows = await (enIngesta?.db ?? getDb())
     .update(schema.conversation)
     .set({
       aiEnabled: false,
@@ -459,8 +470,11 @@ export async function pasarAHumano(
     )
     .returning({ id: schema.conversation.id });
   if (!rows[0]) return;
-  publish(organizationId, {
-    type: "conversation.updated",
-    data: { conversation: { id: conversationId, handoffReason: "error" } },
-  });
+  const avisar = () =>
+    publish(organizationId, {
+      type: "conversation.updated",
+      data: { conversation: { id: conversationId, handoffReason: "error" } },
+    });
+  if (enIngesta) enIngesta.trasCommit(avisar);
+  else avisar();
 }

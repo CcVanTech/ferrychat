@@ -1,3 +1,4 @@
+import { log } from "@/lib/log-seguro";
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -221,7 +222,7 @@ export async function createSessionBooking(input: {
   if (input.conversationId) {
     await clearOffers(input.organizationId, input.conversationId).catch(
       (err) => {
-        console.warn(`[agenda] no pude limpiar la oferta: ${err}`);
+        log.aviso("agenda", "no pude limpiar la oferta", undefined, err);
       }
     );
   }
@@ -233,7 +234,7 @@ export async function createSessionBooking(input: {
     contactId,
     input.source === "ai" ? "bot" : "dueno"
   ).catch((err) => {
-    console.warn(`[agenda] avance de etapa falló: ${err}`);
+    log.aviso("agenda", "avance de etapa falló", undefined, err);
   });
 
   publish(input.organizationId, {
@@ -546,9 +547,7 @@ async function deliverMeeting(
       linkPending: CONNECTOR_META[connectorId].perBookingLink && !meeting.joinUrl,
     });
   } catch (err) {
-    console.warn(
-      `[agenda] el conector ${connectorId} no pudo entregar la reunión: ${err}`
-    );
+    log.aviso("agenda", "el conector no pudo entregar la reunión", { conector: connectorId }, err);
     if (err instanceof ConnectorError && err.isAuthError) {
       await markConnectorAuthError(booking.organizationId, connectorId).catch(
         () => {}
@@ -605,7 +604,7 @@ async function withConnector(
     );
     await run(conn, booking.externalRef);
   } catch (err) {
-    console.warn(`[agenda] efecto en ${connectorId} falló: ${err}`);
+    log.aviso("agenda", "efecto en el conector falló", { conector: connectorId }, err);
     if (err instanceof ConnectorError && err.isAuthError) {
       await markConnectorAuthError(booking.organizationId, connectorId).catch(
         () => {}
@@ -631,7 +630,7 @@ async function refreshOffer(
       FRESH_ALTERNATIVES
     );
   } catch (err) {
-    console.warn(`[agenda] no pude calcular alternativas: ${err}`);
+    log.aviso("agenda", "no pude calcular alternativas", undefined, err);
     return [];
   }
   const offers: OfferedSlot[] = fresh.map((s) => ({
@@ -640,7 +639,7 @@ async function refreshOffer(
   }));
   if (conversationId && offers.length > 0) {
     await replaceOffers(organizationId, conversationId, offers).catch((err) => {
-      console.warn(`[agenda] no pude registrar la nueva oferta: ${err}`);
+      log.aviso("agenda", "no pude registrar la nueva oferta", undefined, err);
     });
   }
   return offers;

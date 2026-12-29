@@ -1,3 +1,4 @@
+import type { Constancia } from "@/server/actividad/constancia";
 import { randomInt } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -251,6 +252,8 @@ export type ResultadoAlta = {
 };
 
 export async function completarAltaEmbebida(input: {
+  /** 124 — Constancia del cambio de canal. */
+  constancia?: Constancia;
   organizationId: string;
   code: string;
   wabaId: string;
@@ -274,7 +277,7 @@ export async function completarAltaEmbebida(input: {
     token,
     displayPhoneNumber: numero.display_phone_number ?? null,
     verifiedName: numero.verified_name ?? null,
-  });
+  }, input.constancia);
 
   const webhook = await registerWebhookForNumber({
     wabaId: input.wabaId,

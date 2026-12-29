@@ -17,8 +17,8 @@ Quien atiende muchos chats al día iba del teclado al ratón para todo.
      conversación en la Bandeja;
    - «pipe» y Enter lleva a Pipeline;
    - Escape cierra.
-3. **AC2.** «?» fuera de un campo abre la ayuda con los 7 atajos, y Escape la
-   cierra.
+3. **AC2.** «?» fuera de un campo abre la ayuda con los 8 atajos (los de la
+   Bandeja más «/» para buscar en los listados), y Escape la cierra.
 4. **AC3.** En la Bandeja, con la búsqueda dejando solo las tres:
    - Alt+J abre la primera y la segunda;
    - Alt+K vuelve, y en el extremo no da la vuelta;

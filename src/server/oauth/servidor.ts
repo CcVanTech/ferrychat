@@ -1,8 +1,12 @@
+import type { ActorAuditoria } from "@/server/permisos/auditoria";
+import { dejar } from "@/server/actividad/constancia";
+import { log } from "@/lib/log-seguro";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { rolPuede, rolVigente } from "@/server/api-v1/acceso";
+import { alcanceDePersona, debeCambiarContrasena, rolVigente } from "@/server/api-v1/acceso";
+import { cargarPolitica } from "@/server/permisos/politica";
 import {
   hashToken,
   normalizar,
@@ -192,7 +196,7 @@ async function emitirPar(organizationId: string, grantId: string, scopes: string
 }
 
 /** Revocar una app conectada: ella y todos sus tokens dejan de servir ya. */
-export async function revocarGrant(organizationId: string, grantId: string): Promise<boolean> {
+export async function revocarGrant(organizationId: string, grantId: string, actor?: ActorAuditoria): Promise<boolean> {
   return db().transaction(async (tx) => {
     const rows = await tx
       .update(schema.oauthGrant)
@@ -205,6 +209,7 @@ export async function revocarGrant(organizationId: string, grantId: string): Pro
       .update(schema.oauthToken)
       .set({ revokedAt: new Date() })
       .where(scoped(schema.oauthToken.organizationId, organizationId, eq(schema.oauthToken.grantId, grantId), isNull(schema.oauthToken.revokedAt)));
+    if (rows.length) await dejar(tx, actor, organizationId, "app.revocada", "app", grantId);
     return rows.length > 0;
   });
 }
@@ -235,9 +240,12 @@ async function gastar(id: string): Promise<boolean> {
 
 /** Recorta los permisos a lo que la persona puede HOY. Sin acceso, null. */
 async function permisosVigentes(userId: string, organizationId: string, scopes: readonly string[]) {
-  const role = await rolVigente(userId, organizationId);
+  if (await debeCambiarContrasena(userId)) return null;
+  const efectivos = await cargarPolitica(organizationId, userId);
+  const role = efectivos ? efectivos.rolBase : await rolVigente(userId, organizationId);
   if (!role) return null;
-  return normalizar(scopes).filter((s) => rolPuede(role, s));
+  const vigentes = normalizar(scopes).filter((s) => scopes.includes(s) && alcanceDePersona({ role, efectivos }, s));
+  return vigentes.includes("read") ? vigentes : null;
 }
 
 const invalido = (descripcion: string): Fallo => ({ error: "invalid_grant", descripcion });
@@ -258,16 +266,19 @@ export async function canjearCodigo(input: {
     await revocarGrant(input.organizationId, grant.id);
     return invalido("El código ya se usó");
   }
-  if (!(await gastar(token.id))) return invalido("El código ya se usó");
   if (token.revokedAt || grant.revokedAt) return invalido("La autorización fue revocada");
   if (token.expiresAt.getTime() < Date.now()) return invalido("El código caducó");
+  // Antes de gastar: quien hoy no puede (p. ej. cambio pendiente) conserva el código.
+  const scopes = await permisosVigentes(
+    grant.userId, input.organizationId, token.scopes.filter((s) => grant.scopes.includes(s)),
+  );
+  if (!scopes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
+  if (!(await gastar(token.id))) return invalido("El código ya se usó");
   if (grant.clientId !== input.clientId) return invalido("El código es de otro cliente");
   if (token.redirectUri !== input.redirectUri) return invalido("redirect_uri no coincide");
   if (!token.codeChallenge || !verificarPkce(input.verifier, token.codeChallenge)) {
     return invalido("code_verifier no coincide (PKCE)");
   }
-  const scopes = await permisosVigentes(grant.userId, input.organizationId, token.scopes);
-  if (!scopes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
   return emitirPar(input.organizationId, grant.id, scopes);
 }
 
@@ -291,7 +302,6 @@ export async function refrescar(input: {
   }
   if (token.revokedAt || grant.revokedAt) return invalido("La autorización fue revocada");
   if (token.expiresAt.getTime() < Date.now()) return invalido("El refresh token caducó");
-  if (!(await gastar(token.id))) return invalido("El refresh token ya se usó");
   // Se puede pedir menos, nunca más de lo concedido.
   let scopes: string[] = token.scopes.filter((s) => grant.scopes.includes(s));
   if (input.scope) {
@@ -301,6 +311,8 @@ export async function refrescar(input: {
   }
   const vigentes = await permisosVigentes(grant.userId, input.organizationId, scopes);
   if (!vigentes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
+  // Se gasta al final: un rechazo no destruye la conexión.
+  if (!(await gastar(token.id))) return invalido("El refresh token ya se usó");
   // El acceso viejo de este grant se apaga: un refresco deja un solo par vivo.
   await db()
     .update(schema.oauthToken)
@@ -350,7 +362,9 @@ export async function accesoPorValor(valor: string) {
         eq(schema.oauthToken.kind, "access"),
         isNull(schema.oauthToken.revokedAt),
         isNull(schema.oauthGrant.revokedAt),
-        gt(schema.oauthToken.expiresAt, new Date())
+        gt(schema.oauthToken.expiresAt, new Date()),
+        // 129 — Con contraseña temporal sin cambiar, sus apps tampoco operan.
+        sql`not exists (select 1 from ${schema.user} where ${schema.user.id} = ${schema.oauthGrant.userId} and ${schema.user.mustChangePassword})`
       )
     )
     .limit(1);
@@ -363,7 +377,7 @@ export async function registrarUsoGrant(grantId: string) {
     .update(schema.oauthGrant)
     .set({ lastUsedAt: new Date(), requestCount: sql`${schema.oauthGrant.requestCount} + 1` })
     .where(eq(schema.oauthGrant.id, grantId))
-    .catch((err) => console.error("[oauth] no se pudo registrar el uso:", err));
+    .catch((err) => log.error("oauth", "no se pudo registrar el uso", undefined, err));
 }
 
 export type AppConectada = {

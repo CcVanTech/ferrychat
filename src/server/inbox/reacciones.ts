@@ -1,3 +1,5 @@
+import { log } from "@/lib/log-seguro";
+import { huella } from "@/server/registro/huella";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -189,7 +191,9 @@ export async function registrarReaccionWhatsApp(
     if (!objetivo) return;
     const fila = await mensajePorIdPlataforma(organizationId, [objetivo], "whatsapp");
     if (!fila) {
-      console.log(`[reacciones] reacción a un mensaje que no está en el CRM (${msg.id}): ignorada`);
+      log.info(
+        "reacciones", "reacción a un mensaje que no está en el CRM: ignorada", { mensajeExterno: huella(msg.id) }
+      );
       return;
     }
     // Solo el cliente de ESA conversación reacciona a sus mensajes.
@@ -200,7 +204,9 @@ export async function registrarReaccionWhatsApp(
         (!!quien.phone && !!fila.contact.phone && normalizeMx(fila.contact.phone) === quien.phone) ||
         (!!quien.waUserId && quien.waUserId === fila.contact.waUserId));
     if (!esElCliente) {
-      console.warn(`[reacciones] reacción ${msg.id} de alguien que no es el cliente de la conversación: ignorada`);
+      log.aviso(
+        "reacciones", "reacción de alguien que no es el cliente de la conversación: ignorada", { mensajeExterno: huella(msg.id) }
+      );
       return;
     }
     await guardarReaccion({
@@ -212,7 +218,7 @@ export async function registrarReaccionWhatsApp(
       userId: null,
     });
   } catch (err) {
-    console.error(`[reacciones] no se pudo registrar la reacción ${msg.id}:`, err);
+    log.error("reacciones", "no se pudo registrar la reacción", { mensajeExterno: huella(msg.id) }, err);
   }
 }
 
@@ -230,7 +236,7 @@ export async function registrarReaccionZernio(
     if (!r || !evt.account) return;
     const found = await findZernioConnection(channel, evt.account);
     if (!found) {
-      console.warn(`[reacciones] reacción de ${channel} para una cuenta que nadie conectó aquí: ignorada`);
+      log.aviso("reacciones", "reacción para una cuenta que nadie conectó aquí: ignorada", { canal: channel });
       return;
     }
     const organizationId = found.connection.organizationId;
@@ -240,14 +246,18 @@ export async function registrarReaccionZernio(
       .flatMap((id) => [`${pre}${id}`, id]);
     const fila = await mensajePorIdPlataforma(organizationId, candidatos, channel);
     if (!fila) {
-      console.log(`[reacciones] reacción de ${channel} a un mensaje que no está en el CRM (${evt.id ?? "?"}): ignorada`);
+      log.info(
+        "reacciones", "reacción a un mensaje que no está en el CRM: ignorada", { canal: channel, mensajeExterno: huella(evt.id) }
+      );
       return;
     }
     // El negocio también puede reaccionar desde la app: su id no es el del
     // cliente y se ignora (D8).
     const prefijoIdentidad = channel === "messenger" ? FB_PREFIX : IG_PREFIX;
     if (!r.sender?.id || fila.contact.waIdentity !== `${prefijoIdentidad}${r.sender.id}`) {
-      console.log(`[reacciones] reacción de ${channel} que no es del cliente (${evt.id ?? "?"}): ignorada`);
+      log.info(
+        "reacciones", "reacción que no es del cliente: ignorada", { canal: channel, mensajeExterno: huella(evt.id) }
+      );
       return;
     }
     await guardarReaccion({
@@ -259,7 +269,9 @@ export async function registrarReaccionZernio(
       userId: null,
     });
   } catch (err) {
-    console.error(`[reacciones] no se pudo registrar la reacción de ${channel} ${evt?.id ?? "?"}:`, err);
+    log.error(
+      "reacciones", "no se pudo registrar la reacción", { canal: channel, mensajeExterno: huella(evt?.id) }, err
+    );
   }
 }
 

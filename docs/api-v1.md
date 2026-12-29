@@ -66,6 +66,11 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
   usa la UI (`src/server/http/`): una regla de negocio cambia en un solo lugar.
   Los handlers deciden «configurar» con `canConfigure(session.role)`, así que
   sin `configure` la puerta les pasa el rol `member`.
+- **Saldos de contactos.** En `GET /contacts` el campo `saldoMinor` es opcional
+  y `conSaldo` exige `pedidos.ver`, igual que en la pantalla: con la política de
+  permisos aplicada, una llave sin ese permiso no recibe el importe (hoy el
+  catálogo no concede `pedidos.ver` a credenciales) y recibe 403 si filtra por
+  saldo; sin política aplicada se conserva la respuesta histórica.
 - **Límites**: 120 peticiones por minuto por llave, 20 envíos por minuto, y 30
   credenciales fallidas por minuto por IP. Al pasarse, 429 con `Retry-After: 60`.
 - **Una cookie de sesión no abre la API.** Solo cuenta `Authorization`.

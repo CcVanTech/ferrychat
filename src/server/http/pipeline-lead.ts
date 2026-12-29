@@ -93,6 +93,15 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
       )
       .returning();
     if (!updated[0]) return apiError(404, "not_found", "Lead no encontrado");
+    publish(session.organizationId, {
+      type: "pipeline.updated",
+      data: {
+        leadId: updated[0].id,
+        stageId: updated[0].stageId,
+        contactId: updated[0].contactId,
+        motivo: "editado",
+      },
+    });
     return Response.json({ lead: updated[0] });
   }
 

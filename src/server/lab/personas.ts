@@ -84,7 +84,7 @@ export const PERSONAS: Persona[] = [
   {
     key: "errores_modismos",
     label: "Errores y modismos",
-    description: "Escribe con faltas de ortografía y modismos mexicanos.",
+    description: "Escribe con faltas de ortografía y modismos ecuatorianos.",
     phone: "5210000000006",
     contactName: "[Prueba] Errores y modismos",
     script: [

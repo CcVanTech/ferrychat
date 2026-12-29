@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ErrorDeConfiguracion } from "@/lib/log-seguro";
 
 /**
  * Validación central del entorno.
@@ -91,6 +92,13 @@ export const envSchema = z.object({
   AGENDA: z.string().optional(),
   // 080 — Pedidos e inventario no se exponen salvo habilitación explícita.
   PEDIDOS: z.string().optional(),
+  // 2.2 (C04/P4) — Módulo de agente de IA. `off` lo veta siempre; `on` lo
+  // habilita y deja pasar a la habilitación comercial local por organización
+  // (CLI del operador) y la activación del responsable en Ajustes. Ausente:
+  // modo de actualización; conserva las instalaciones que ya lo tenían activo
+  // (`agent_profile.enabled = true` al migrar) y no expone el módulo a nadie
+  // más. Cualquier valor desconocido se trata como `off`.
+  AGENTE_IA: z.string().optional(),
   // 016: atribucion de anuncios y reporte a la Conversions API de Meta.
   // Apagada por defecto: sin ella no se captura de que anuncio vino una
   // conversacion, no se le reporta nada a Meta y la superficie da 404.
@@ -110,6 +118,9 @@ export const envSchema = z.object({
     .default("https://www.googleapis.com/calendar/v3"),
   GOOGLE_OAUTH_BASE_URL: z.string().url().default("https://oauth2.googleapis.com"),
   ALLOW_SIGNUP: z.string().optional(),
+  // Si está y no hay organización, el primer registro debe escribirlo
+  // (server/auth/registration.ts). Después no se usa.
+  CODIGO_INSTALACION: z.string().optional(),
   AGENT_COALESCE_MS: z.coerce.number().int().min(0).default(6000),
   // 078: la espera cuando el último mensaje deja la ráfaga abierta («Hola»,
   // «Ok», el texto del anuncio, una foto). Nunca es menor que la de arriba.
@@ -143,7 +154,7 @@ export const envSchema = z.object({
   // el logo y el icono en un S3-compatible propio; se leen siempre de los dos
   // sitios (src/lib/storage/medios.ts). Las MEDIA_BUCKET_* no se validan aquí,
   // por lo mismo que BRAIN_HEALTH_URL: mal escritas, se escribe en disco y
-  // `pnpm doctor` y /api/health lo dicen, en vez de tumbar el CRM entero.
+  // `pnpm run doctor` y /api/health lo dicen, en vez de tumbar el CRM entero.
   MEDIA_STORE: z.string().default("disco"),
   MEDIA_BUCKET_ENDPOINT: z.string().optional(),
   MEDIA_BUCKET_NAME: z.string().optional(),
@@ -167,7 +178,7 @@ let cached: Env | null = null;
 
 /**
  * Valida un entorno contra el esquema SIN lanzar ni cachear. Es lo que usa
- * `getEnv()` y también `pnpm doctor` (scripts/doctor.ts): un solo esquema y
+ * `getEnv()` y también `pnpm run doctor` (scripts/doctor.ts): un solo esquema y
  * una sola regla para los strings vacíos, que cuentan como ausentes porque
  * los compose/paneles suelen inyectar VAR="" para opcionales y eso debe
  * activar los defaults.
@@ -187,7 +198,7 @@ export function getEnv(): Env {
     const missing = parsed.error.issues
       .map((i) => `${i.path.join(".")}: ${i.message}`)
       .join("\n  ");
-    throw new Error(
+    throw new ErrorDeConfiguracion(
       `Variables de entorno inválidas o faltantes:\n  ${missing}\n` +
         "Revisa .env.example para la guía de cada variable."
     );

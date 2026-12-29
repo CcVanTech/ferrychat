@@ -1,3 +1,4 @@
+import { constancia } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import {
@@ -51,7 +52,7 @@ const putSchema = z.object({
  */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!isChannelEnabled("tiktok")) return channelDisabledResponse();
-  if (session.role !== "owner") {
+  if (!session.efectivos && session.role !== "owner") {
     return apiError(403, "forbidden", "Solo el propietario puede conectar TikTok");
   }
   const body = await parseBody(req, putSchema);
@@ -72,7 +73,7 @@ export const PUT = withAuth(async (session, req: Request) => {
     // Sin secreto nuevo se conserva el que había: reconectar no debe apagar
     // la verificación de firma.
     webhookSecret: body.data.webhookSecret ?? previa?.webhookSecret ?? null,
-  });
+  }, constancia(session, "canal.cambiado", { despues: { canal: "tiktok" } }));
   const webhook = await ensureWebhookForOrg(session.organizationId, {
       secret: body.data.webhookSecret,
     });

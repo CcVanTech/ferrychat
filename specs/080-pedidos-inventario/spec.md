@@ -63,3 +63,11 @@ Pruebas de unidad/integración para stock insuficiente, reintento de confirmaci�
 confirmaciones concurrentes, ajuste y cancelación repetida, aislamiento por
 organización y transiciones inválidas. E2E: crear desde Bandeja, confirmar,
 preparar y entregar; y camino infeliz de stock insuficiente.
+
+## Enmienda — importe confirmado
+
+Confirmar acepta `totalVisto` (opcional, unidades menores). Si no coincide con
+el total que se va a registrar, responde 409 `importe_requiere_revision` y no
+toca existencia. Sin el dato (cliente antiguo) se comparan precio e IVA del
+borrador con los vigentes. Con token de promoción o fiscal manda el token.
+Reenviar las mismas líneas de un borrador relee precio e IVA.

@@ -8,6 +8,7 @@ import {
   ESPERANDO_COOKIE_MAX_AGE,
   RELOJ_MS,
   type AvisoEsperandoDto,
+  type ClienteEsperando,
   type Espera,
 } from "@/lib/esperando";
 import type { ConversacionDeLista } from "@/lib/lista-compartida";
@@ -49,12 +50,28 @@ export function useCambiosDeAjuste(alCambiar: (a: AvisoEsperandoDto) => void): v
   }, []);
 }
 
-let ultima: readonly ConversacionDeLista[] | null = null;
+type ConEspera = {
+  id: string;
+  contact: { name: string };
+  espera?: { desde: string; hasta: string } | null;
+};
+
+let ultima: readonly ConEspera[] | null = null;
 const oyentes = new Set<() => void>();
 
-/** El menú avisa que tiene una lista nueva. */
-export function publicarParaEsperando(lista: readonly ConversacionDeLista[]): void {
-  ultima = lista;
+/**
+ * El menú avisa que tiene esperas nuevas. Acepta la lista completa de la
+ * Bandeja (clientes antiguos) o la forma reducida del resumen del servidor
+ * `{ id, nombre, desde, hasta }`, que es lo que trae `GET /resumen`.
+ */
+export function publicarParaEsperando(
+  lista: readonly (ClienteEsperando | ConversacionDeLista)[]
+): void {
+  ultima = lista.map((c) =>
+    "nombre" in c
+      ? { id: c.id, contact: { name: c.nombre }, espera: { desde: c.desde, hasta: c.hasta } }
+      : c
+  );
   for (const o of oyentes) o();
 }
 

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { MESES_CORTOS, formatearFecha } from "@/lib/fechas";
+import { useZonaNegocio } from "@/components/zona-negocio";
 
 export type TimePoint = {
   bucket: string;
@@ -36,6 +38,8 @@ export function TimeBars({
   emptyText?: string;
 }) {
   const [activo, setActivo] = useState<number | null>(null);
+  const zona = useZonaNegocio();
+  const etiquetaPunto = (bucket: string) => etiqueta(bucket, { zona, hoy: new Date() });
   const max = Math.max(0, ...points.map((p) => p.value));
   const tope = escalaLimpia(max);
   const n = points.length;
@@ -97,6 +101,7 @@ export function TimeBars({
                 n={n}
                 bottomPct={(points[activo].value / tope) * 100}
                 format={format}
+                etiquetaDeBucket={etiquetaPunto}
               />
             )}
           </div>
@@ -109,7 +114,7 @@ export function TimeBars({
                   className="absolute top-0 whitespace-nowrap"
                   style={anclaje(i, n)}
                 >
-                  {etiqueta(p.bucket)}
+                  {etiquetaPunto(p.bucket)}
                 </span>
               ) : null
             )}
@@ -126,7 +131,7 @@ export function TimeBars({
             <tbody>
               {points.map((p) => (
                 <tr key={p.bucket}>
-                  <td>{etiqueta(p.bucket)}</td>
+                  <td>{etiquetaPunto(p.bucket)}</td>
                   <td>
                     {format(p.value)}
                     {p.detail ? ` · ${p.detail}` : ""}
@@ -147,12 +152,14 @@ function Tooltip({
   n,
   bottomPct,
   format,
+  etiquetaDeBucket,
 }: {
   point: TimePoint;
   index: number;
   n: number;
   bottomPct: number;
   format: (v: number) => string;
+  etiquetaDeBucket: (bucket: string) => string;
 }) {
   return (
     <div
@@ -161,7 +168,7 @@ function Tooltip({
     >
       <strong className="font-semibold text-foreground">{format(point.value)}</strong>
       {point.detail && <span className="text-text-2"> · {point.detail}</span>}
-      <span className="text-text-3"> · {etiqueta(point.bucket)}</span>
+      <span className="text-text-3"> · {etiquetaDeBucket(point.bucket)}</span>
     </div>
   );
 }
@@ -191,12 +198,13 @@ export function escalaLimpia(max: number): number {
   return 10 * potencia;
 }
 
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-
-/** `2026-08-13` → `13 ago` · `2026-08` → `ago 26`. */
-export function etiqueta(bucket: string): string {
-  const partes = bucket.split("-");
-  const mes = MESES[Number(partes[1]) - 1] ?? "";
-  if (partes.length === 2) return `${mes} ${partes[0]!.slice(2)}`;
-  return `${Number(partes[2])} ${mes}`;
+/** `2026-08-13` → `13 ago` (o `13 ago, 2027`) · `2026-08` → `ago 26` (mes, no día). */
+export function etiqueta(bucket: string, opts: { zona?: string; hoy?: Date | string } = {}): string {
+  if (!bucket.includes("-")) return bucket;
+  if (/^\d{4}-\d{2}$/.test(bucket)) {
+    const partes = bucket.split("-");
+    const mes = MESES_CORTOS[Number(partes[1]) - 1] ?? "";
+    return `${mes} ${partes[0]!.slice(2)}`;
+  }
+  return formatearFecha(bucket, opts);
 }

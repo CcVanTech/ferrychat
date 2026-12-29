@@ -1,3 +1,4 @@
+import { actorDe } from "@/server/actividad/constancia";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { canConfigure } from "@/lib/auth/roles";
@@ -19,13 +20,13 @@ const patchSchema = z.object({
 
 export const PATCH = withAuth(async (session, request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede editar categorías");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede editar categorías");
   const parsed = await parseBody(request, patchSchema);
   if (!parsed.ok) return parsed.response;
   const { categoryId } = await context.params;
   const resultado = await actualizarCategoria({
     organizationId: session.organizationId, categoryId, ...parsed.data,
-  });
+  }, actorDe(session));
   switch (resultado.status) {
     case "not_found": return apiError(404, "not_found", "No existe una categoría con ese ID");
     case "existe": return apiError(409, "categoria_existe", "Ya existe una categoría con ese nombre");
@@ -38,10 +39,10 @@ export const PATCH = withAuth(async (session, request: Request, context: Context
 /** `?moveTo=<id|none>`: obligatorio si la categoría tiene artículos. */
 export const DELETE = withAuth(async (session, request: Request, context: Context) => {
   if (!pedidosEnabled()) return pedidosDisabledResponse();
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede eliminar categorías");
+  if (!session.efectivos && !canConfigure(session.role)) return apiError(403, "forbidden", "Solo un administrador puede eliminar categorías");
   const { categoryId } = await context.params;
   const moveTo = new URL(request.url).searchParams.get("moveTo")?.trim() || undefined;
-  const resultado = await eliminarCategoria({ organizationId: session.organizationId, categoryId, moveTo });
+  const resultado = await eliminarCategoria({ organizationId: session.organizationId, categoryId, moveTo }, actorDe(session));
   switch (resultado.status) {
     case "not_found": return apiError(404, "not_found", "No existe una categoría con ese ID");
     case "con_articulos":

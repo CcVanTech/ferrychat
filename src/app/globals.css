@@ -25,6 +25,8 @@
        data-densidad. */
     --escala: 1;
     --hueco: 12px;
+    /* Lado del área de selección de tarjetas; dentro de la app compensa el zoom. */
+    --area-seleccion: 44px;
 
     /* Neutros: papel frío de la landing */
     --bg: #ffffff;
@@ -46,6 +48,9 @@
     --on-color-oscuro: #000000;
     --border: #e1e9e4;
     --border-strong: #cfdad3;
+    /* Contorno en reposo de las tarjetas de lista (.tarjeta-lista): ≈ 2:1 contra la tarjeta blanca, para que cada
+       fila se vea sin esperar al cursor. Lo medimos en tests/unit/contraste-temas.test.ts. */
+    --border-card: #abbab1;
     /* Chips dentro de una fila y la fila bajo el cursor. En claro coinciden
        con --bg y --bg-subtle; en oscuro NO: ahí --bg-subtle es más oscuro que
        --bg y un chip con fondo --bg desaparece dentro de la fila. */
@@ -189,6 +194,8 @@
     /* Bordes ≥ 1.6:1 contra la página (214) y ≥ 1.4:1 contra lo que flota. */
     --border: #3d4e46;
     --border-strong: #506259;
+    /* Tarjetas de lista: el mismo borde visible de siempre (1.8:1 sobre la tarjeta). */
+    --border-card: #3d4e46;
 
     /* Chat */
     --chat-bg: #121916;
@@ -293,6 +300,7 @@
     --text-4: #55648a;
     --border: #263866;
     --border-strong: #34498a;
+    --border-card: var(--border);
     --chip-bg: #142040;
     --row-hover: #111b36;
     --accent-ink: var(--accent-text);
@@ -491,6 +499,97 @@
     border-width: 0;
   }
 
+  /*
+   * Tarjetas de LISTA (Envíos, Pedidos e Inventario, en tarjetas o en filas): cada una es un elemento que se elige.
+   * Un solo contrato para los tres estados, que cambian solo color y sombra (nunca el grosor del borde ni el tamaño):
+   *  - Reposo: borde --border-card, visible sin esperar al cursor.
+   *  - Hover (solo con puntero): borde de marca y sombra suave.
+   *  - Seleccionada (`data-seleccionada`): borde de marca, tinte de marca y un anillo interior de 1 px. Es más intensa
+   *    que el hover: el tinte y el anillo no aparecen al pasar el cursor.
+   *  - Foco con teclado (la tarjeta o algo dentro): 2 px de tinta separados por 2 px del fondo del tema.
+   * Ese separador mantiene el contraste incluso si el borde o el tinte de marca se parecen al anillo.
+   * En reposo no hay sombra (`none`); con foco se conserva la sombra propia del estado.
+   */
+  /* Un solo color de hover para tarjetas y filas de tabla: mezcla suave del tinte de marca con el fondo. Se declara
+     en cada elemento para que siga a `--accent-tint` y `--bg` del tema y de la marca que le toquen. */
+  .tarjeta-lista,
+  .tarjeta-eleccion,
+  .fila-lista {
+    --sobre-lista: color-mix(in srgb, var(--accent-tint) 50%, var(--bg));
+  }
+  .tarjeta-lista {
+    border-color: var(--border-card);
+    box-shadow: var(--sombra-estado-lista, none);
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+  @media (hover: hover) {
+    .tarjeta-lista:hover {
+      background-color: var(--sobre-lista);
+      border-color: var(--accent);
+      --sombra-estado-lista: var(--shadow-sm);
+    }
+    .tarjeta-lista[data-seleccionada]:hover {
+      --sombra-estado-lista: inset 0 0 0 1px var(--accent), var(--shadow-sm);
+    }
+  }
+  .tarjeta-lista[data-seleccionada] {
+    border-color: var(--accent);
+    background-color: var(--accent-tint);
+    --sombra-estado-lista: inset 0 0 0 1px var(--accent);
+  }
+  /* El detalle abierto NO es una selección: borde de marca y el color de hover, sin tinte ni anillo interior. */
+  .tarjeta-lista[data-abierta]:not([data-seleccionada]) {
+    border-color: var(--accent);
+    background-color: var(--sobre-lista);
+  }
+  .tarjeta-lista:focus-visible,
+  .tarjeta-lista:has(:focus-visible) {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--bg), var(--sombra-estado-lista, 0 0 transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tarjeta-lista { transition: none; }
+  }
+
+  /* Tarjetas de artículo (cajón de pedido y catálogo): los mismos colores que las de lista. */
+  .tarjeta-eleccion {
+    border-color: var(--border-card);
+    background-color: var(--bg);
+  }
+  @media (hover: hover) {
+    .tarjeta-eleccion[data-clicable]:hover {
+      border-color: var(--accent);
+      background-color: var(--sobre-lista);
+    }
+  }
+  .tarjeta-eleccion[data-seleccionada],
+  .tarjeta-eleccion[data-seleccionada]:hover {
+    border-color: var(--accent);
+    background-color: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  /* Filas de tabla de Envíos, Inventario y Pedidos. Fondos opacos: la celda fija de acciones los hereda. */
+  .fila-lista {
+    background-color: var(--bg);
+  }
+  @media (hover: hover) {
+    .fila-lista[data-interactiva]:hover {
+      background-color: var(--sobre-lista);
+    }
+  }
+  .fila-lista[data-abierta] {
+    background-color: var(--sobre-lista);
+  }
+  .fila-lista[data-seleccionada],
+  .fila-lista[data-seleccionada]:hover {
+    background-color: var(--accent-tint);
+  }
+  .fila-lista[data-seleccionada] > td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
   /* 061 — Dentro de una burbuja se redeclaran los neutros, como hace .nav-dark
      con la barra: así la hora (text-3), la cita (quote), los enlaces
      (accent-ink) y un documento (bg) se leen sobre la burbuja oscura sin
@@ -505,6 +604,7 @@
     --bg-subtle: var(--bubble-in-raised);
     --border: var(--bubble-in-line);
     --border-strong: var(--bubble-in-line);
+    --border-card: var(--bubble-in-line);
     --quote-bg: rgba(127, 127, 127, 0.18);
     --quote-bg-hover: rgba(127, 127, 127, 0.28);
     color: var(--text);
@@ -530,5 +630,292 @@
   .app-escala {
     zoom: var(--escala);
     height: calc(100dvh / var(--escala));
+    /* ≥ 44 px en pantalla también en «chico»; los 0.02 px evitan que el redondeo del navegador baje de 44. */
+    --area-seleccion: calc(44px / min(var(--escala), 1) + 0.02px);
+  }
+}
+
+/* 092 — Rejilla de tarjetas de Envíos (ver abajo) y su tabla. */
+.envios-lista { container: envios-lista / inline-size; }
+/*
+ * Tarjetas de Envíos: tantas columnas de 300 px como quepan y el sobrante se reparte (`1fr`), así todas
+ * miden lo mismo y llenan el contenedor también con 1–2 tarjetas. El contenido reserva las mismas zonas
+ * (nombre, chips, dirección y saldo) en todas, de modo que el alto es el mismo entre filas y días.
+ */
+.envios-grupo {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+/*
+ * Zona de chips de la tarjeta de Envío: una línea si la tarjeta alcanza para los tres chips más largos
+ * («Confirmado», «Por cobrar», «Por enviar»: 263.98 px + 24 px de relleno = 287.98 px de contenido);
+ * por debajo, dos líneas reservadas en TODAS. La container query va en cada tarjeta porque todas miden lo
+ * mismo: todas las visibles comparten la misma regla y ninguna se corta (los chips envuelven).
+ */
+.tarjeta-envio { container: envio-tarjeta / inline-size; }
+.envios-chips { align-content: flex-start; min-height: 22px; }
+@container envio-tarjeta (max-width: 287.5px) {
+  .envios-chips { min-height: 47px; }
+}
+/*
+ * Envíos (tanda 1): UNA sola medida decide la forma de la pestaña, el ÁREA DE CONTENIDO de `.envios-raiz`
+ * (no la ventana ni la tabla), y las dos reglas usan el mismo `@container`:
+ *  - ≥ 760 px: el conmutador Tarjetas | Tabla está disponible y la tabla se puede elegir (y se recuerda).
+ *  - < 760 px: solo tarjetas. El conmutador sale del árbol visual y de Tab (display: none, sin hueco; el contador
+ *    «N de M» queda a la derecha por su propio `ml-auto`) y la preferencia «tabla» se conserva guardada, pero se
+ *    muestran tarjetas: al ensanchar vuelve la tabla.
+ * Las tarjetas que cede la preferencia «tabla» (`.envios-cedida`) se ocultan desde 760 px; la tabla, por debajo.
+ */
+.envios-raiz { container: envios-raiz / inline-size; }
+@container envios-raiz (max-width: 759px) {
+  .envios-raiz .envios-conmutador { display: none; }
+  .envios-raiz .envios-tabla { display: none; }
+  /* Sin conmutador la barra de lote no reserva el sitio de la píldora (ni a la derecha ni en la fila de acciones). */
+  .envios-raiz .barra-pedidos .barra-lote { --bl-conmutador: 0rem; }
+}
+@container envios-raiz not (max-width: 759px) {
+  .envios-raiz .envios-cedida { display: none; }
+}
+
+/*
+ * Barra de Pedidos (tanda 1): su forma depende del ANCHO DEL CONTENIDO, no de la ventana
+ * (el cajón de detalle y el menú lateral cambian ese ancho). ≥ 1100 px: buscador y filtros en
+ * una fila. Por debajo: buscador a todo el ancho (flex 1) + botón «Filtros (n)» a 12 px.
+ */
+.barra-pedidos { container: barra-pedidos / inline-size; }
+.barra-pedidos .bl-cont-raiz { flex-wrap: wrap; gap: 4px 12px; }
+.barra-pedidos .bl-cont-buscar { flex: 1 1 0; min-width: 0; }
+.barra-pedidos .bl-cont-controles { display: none; }
+.barra-pedidos .bp-solo-ancha { display: none; }
+.barra-pedidos .bp-solo-estrecha { display: flex; }
+@container barra-pedidos (min-width: 1100px) {
+  .barra-pedidos .bl-cont-raiz { gap: 0.625rem; }
+  .barra-pedidos .bl-cont-buscar { flex: 1 1 240px; max-width: 340px; }
+  .barra-pedidos .bl-cont-buscar.bl-cont-libre { flex: 1 1 0; min-width: 240px; max-width: none; }
+  .barra-pedidos .bl-cont-controles { display: flex; }
+  .barra-pedidos .bp-solo-ancha { display: flex; }
+  .barra-pedidos .bp-solo-estrecha { display: none; }
+}
+
+/*
+ * Barra de lote (ranura de la barra de herramientas, `reemplazo` de BarraListado): flota centrada sobre la barra, que sigue
+ * maquetada debajo (invisible), así que ocupa su mismo sitio y alto y no desplaza nada. Deja pasar el puntero (solo sus
+ * controles lo reciben) y reserva a la derecha el sitio del conmutador de vista (2 × 44 px + borde + 12 px).
+ * Estrecha: fila 1 (maestra, recuento, «Cancelar») y fila 2 (acciones) a la izquierda del conmutador; ancha (≥ 1100 px): una fila.
+ */
+.barra-pedidos .barra-lote { --bl-conmutador: 6.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; pointer-events: none; }
+.barra-pedidos .barra-lote > *, .barra-pedidos .barra-lote .bll-acciones > * { pointer-events: auto; }
+.barra-pedidos .barra-lote .bll-acciones { order: 3; flex-basis: 100%; padding-right: var(--bl-conmutador); pointer-events: none; }
+.barra-pedidos .barra-lote .bll-cancelar { margin-left: auto; }
+.barra-pedidos .barra-lote .bll-extra { display: none; }
+@container barra-pedidos (min-width: 1100px) {
+  .barra-pedidos .barra-lote { flex-wrap: nowrap; padding-right: var(--bl-conmutador); }
+  .barra-pedidos .barra-lote .bll-acciones { order: 0; flex-basis: auto; padding-right: 0; }
+  .barra-pedidos .barra-lote .bll-cancelar { margin-left: 0; }
+  .barra-pedidos .barra-lote .bll-extra { display: inline; }
+}
+/* Muy estrecho (320–349 px de contenido): «Imprimir» y «Más» pasan a solo icono (el nombre accesible no cambia). */
+@container barra-pedidos (max-width: 349px) {
+  .barra-pedidos .barra-lote .bll-texto { display: none; }
+}
+
+/*
+ * Inventario (tanda 1): el panel lateral de filtros y su botón «Ocultar/Mostrar filtros» dependen del ANCHO
+ * DEL ÁREA DE CONTENIDO (la fila que contiene panel y listado), no de la ventana. Mismo criterio que Pedidos:
+ * ≥ 1100 px, panel en línea; por debajo, «Filtros» (con la insignia del número de activos) abre la hoja.
+ */
+.inv-area { container: inv-area / inline-size; }
+.inv-area .inv-panel { display: none; }
+.inv-area .inv-alternar { display: none; }
+.inv-area .inv-filtros-hoja { display: inline-flex; }
+
+/*
+ * Barra de Artículos (issue #14): todos los controles miden 38 px, en píldora y con el mismo borde; 10 px entre
+ * controles y 12 entre filas. El área táctil llega a `--area-seleccion` con lo que sobresale arriba y abajo.
+ */
+.inv-barra { --inv-extra: calc((var(--area-seleccion) - 38px) / 2); }
+.inv-fila { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.inv-chips { flex-wrap: wrap; row-gap: 12px; }
+.inv-pildora {
+  position: relative; display: inline-flex; height: 38px; flex-shrink: 0; align-items: center; gap: 6px; white-space: nowrap;
+  border-width: 1px; border-radius: 9999px; padding: 0 14px; font-size: 13px; font-weight: 700;
+}
+:where(.inv-pildora) { border-color: var(--border-strong); background-color: var(--bg); color: var(--text); }
+:where(.inv-pildora):hover { background-color: var(--bg-hover); }
+/* El pseudo se mide desde dentro del borde: 1 px más por lado. */
+.inv-pildora::before { content: ""; position: absolute; inset: calc(-1px - var(--inv-extra)) -1px; }
+.inv-pildora:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* El buscador es `BarraListado` sin filtros: aquí crece sin tope y toma la forma de los demás. */
+.inv-barra .inv-buscar { min-width: 0; flex: 1 1 0; flex-wrap: nowrap; }
+.inv-barra .inv-buscar > div:empty { display: none; }
+.inv-barra .inv-buscar > div:first-of-type { max-width: none; flex: 1 1 0; border-radius: 9999px; border-color: var(--border-strong); }
+.inv-barra .inv-buscar input { height: var(--area-seleccion); }
+.inv-barra .inv-orden { width: 196px; flex: none; height: 38px; }
+/* El `<select>` mide el área táctil completa; lo visible (38 px) se pinta detrás. */
+.inv-barra .inv-orden::before {
+  content: ""; position: absolute; inset: 0; border: 1px solid var(--border-strong); border-radius: 9999px; background: var(--bg);
+}
+.inv-barra .inv-orden select {
+  position: relative; display: block; height: var(--area-seleccion); margin-top: calc(-1 * var(--inv-extra));
+  border-color: transparent; background: transparent; box-shadow: none; border-radius: 9999px; padding-left: 14px; font-size: 13px; font-weight: 700;
+}
+.inv-barra .inv-orden select:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.inv-barra [aria-label="Opciones de la tabla"] {
+  position: relative; width: 38px; height: 38px; flex-shrink: 0; border-color: var(--border-strong); background: var(--bg);
+}
+.inv-barra [aria-label="Opciones de la tabla"]::before { content: ""; position: absolute; inset: calc(-1px - var(--inv-extra)); }
+.inv-barra [role="radiogroup"] { border-color: var(--border-strong); }
+/* Filtros rápidos: se desplazan en horizontal si no caben; el relleno evita recortar el foco y el área táctil. */
+.inv-rapidos { display: flex; min-width: 0; gap: 10px; overflow-x: auto; margin: -4px; padding: 4px; scrollbar-width: none; }
+.inv-rapidos::-webkit-scrollbar { display: none; }
+.inv-contador {
+  margin-left: auto; flex-shrink: 0; white-space: nowrap; padding-right: 2px; font-size: 13px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--text-2);
+}
+@container inv-area (max-width: 599px) {
+  .inv-barra .inv-orden { width: auto; max-width: 196px; min-width: 0; flex: 1 1 0; }
+  .inv-barra .inv-orden select { padding-left: 12px; padding-right: 26px; font-size: 12px; text-overflow: ellipsis; }
+  .inv-barra .inv-pildora { padding: 0 12px; }
+}
+@container inv-area (min-width: 1100px) {
+  .inv-area .inv-panel { display: block; }
+  .inv-area .inv-alternar { display: inline-flex; }
+  .inv-area .inv-filtros-hoja { display: none; }
+}
+
+/*
+ * Fila R2-b de Pedidos (tanda 1). La fila es su propio contenedor; los umbrales son los de la caja de la lista
+ * menos 30 px (borde y relleno de la fila): ≥ 640 px de caja, entrega y cobro con texto; de 420 a 639,
+ * la entrega pasa a icono y el chip de cobro se oculta; por debajo de 420, sin hora y columna derecha de 80 px.
+ */
+.fila-r2 { container: fila-r2 / inline-size; }
+.fila-r2 .r2-entrega-icono { display: none; }
+@container fila-r2 (max-width: 609px) {
+  .fila-r2 .r2-entrega-texto, .fila-r2 .r2-cobro { display: none; }
+  .fila-r2 .r2-entrega-icono { display: grid; }
+}
+@container fila-r2 (max-width: 389px) {
+  .fila-r2 .r2-hora { display: none; }
+  .fila-r2 .r2-lado { width: 5rem; }
+  .fila-r2 .r2-total { font-size: 13px; }
+  .fila-r2 .r2-saldo { font-size: 11px; }
+}
+
+/* 118 — Contactos: barra con la forma estrecha de Envíos, tabla y tarjetas iguales. */
+.barra-contactos .bl-cont-raiz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.barra-contactos .bl-cont-buscar { flex: 1 1 100%; max-width: none; min-width: 0; }
+.barra-contactos .bl-cont-controles { display: none; }
+.barra-contactos .bp-solo-estrecha { display: flex; }
+.barra-contactos .bl-conmutador { margin-left: 0; }
+.contactos-raiz { container: contactos-raiz / inline-size; }
+.contactos-rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.contactos-tarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 164px;
+  min-width: 0;
+  padding: 10px;
+  text-align: left;
+  border-color: var(--border-card);
+  container: tarjeta-contacto / inline-size;
+}
+.contactos-segunda-linea { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 22px; overflow-x: hidden; overflow-y: hidden; white-space: nowrap; }
+.contactos-tabla table { table-layout: fixed; width: 100%; }
+.contactos-tabla .col-telefono { width: 150px; }
+.contactos-tabla .col-etapa { width: 112px; }
+.contactos-tabla .col-prioridad { width: 104px; }
+.contactos-tabla .col-pedidos { width: 74px; }
+.contactos-tabla .col-saldo { width: 160px; }
+.contactos-tabla .col-acciones { width: 88px; }
+.solo-replegado { display: none; }
+.contactos-repliegue { display: none; }
+@container tarjeta-contacto (max-width: 280px) {
+  .contactos-abrir { width: 32px; padding-left: 0; padding-right: 0; }
+  .contactos-abrir-texto { display: none; }
+}
+@container contactos-raiz (max-width: 1179px) {
+  .contactos-tabla .col-etapa, .contactos-tabla .col-prioridad { display: none; }
+  .contactos-tabla .solo-replegado.repliegue-etapa,
+  .contactos-tabla .solo-replegado.repliegue-prioridad { display: inline-flex; align-items: center; }
+  .contactos-repliegue { display: flex; }
+}
+@container contactos-raiz (max-width: 899px) {
+  .contactos-tabla .col-telefono { display: none; }
+  .contactos-tabla .solo-replegado.repliegue-telefono { display: inline-flex; }
+}
+.contactos-pie nav { margin-left: auto; }
+.contactos-tarjeta > * { min-width: 0; }
+.contactos-tabla .fila-lista { background-color: var(--bg); }
+@container contactos-raiz (max-width: 759px) {
+  .contactos-raiz .contactos-conmutador { display: none; }
+  .contactos-raiz .contactos-tabla { display: none; }
+  .contactos-raiz .contactos-cedida { display: grid; }
+}
+@container contactos-raiz (min-width: 760px) {
+  .contactos-raiz .contactos-cedida { display: none; }
+}
+
+/* 118 — Cajón de detalle ajustable: variable común y cuerpo de Contactos a dos columnas. */
+:root { --cajon-ancho: 480px; }
+.cajon-panel { container: cajon / inline-size; }
+.contacto-datos { display: flex; flex-direction: column; gap: 12px; }
+@container cajon (min-width: 560px) {
+  .cajon-panel .contacto-datos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+  }
+  .cajon-panel .contacto-datos > div { min-width: 0; margin: 0; }
+}
+
+/* 120 — Ranura del panel de detalle (CajonDetalle). En escritorio es una
+   tarjeta/columna hermana de <main> que abre y cierra su ancho en 200 ms
+   (sin animación al arrastrar el divisor ni con movimiento reducido); en
+   móvil/tableta es la capa fija del cajón de siempre. */
+[data-cajon-ranura] {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+@media (min-width: 1024px) {
+  [data-cajon-ranura] {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    display: block;
+    flex: none;
+    width: 0;
+    margin-left: 0;
+    pointer-events: auto;
+    position: relative;
+    transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      margin-left 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  [data-cajon-ranura]:has([data-cajon-raiz][data-panel-abierto="true"]) [data-cajon-raiz][data-panel-abierto="false"] {
+    display: none;
+  }
+  [data-cajon-ranura][data-abierto="true"] {
+    width: var(--cajon-ancho);
+    margin-left: var(--hueco);
+  }
+  [data-cajon-ranura][data-arrastrando="true"] {
+    transition: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cajon-ranura] {
+    transition: none !important;
   }
 }

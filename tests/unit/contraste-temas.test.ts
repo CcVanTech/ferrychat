@@ -6,6 +6,7 @@ import {
   resolveAccentSet,
   resolveNavAccentSet,
 } from "@/lib/branding";
+import { TEMAS, temaPropio } from "@/lib/temas";
 
 /**
  * R8 — Pisos de contraste de los dos temas, medidos sobre los tokens REALES de
@@ -24,7 +25,7 @@ type Vars = Record<string, string>;
 function luminancia(hex: string): number {
   const ch = [1, 3, 5]
     .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
 }
 
@@ -96,6 +97,69 @@ describe("061 — las tarjetas se despegan del marco", () => {
       piso(t, "--riel-activo-texto", "--riel-activo", 4.5);
       piso(t, "--enviar", "--chat-bg", 3);
       piso(t, "--enviar-texto", "--enviar", 4.5);
+    }
+  });
+});
+
+describe("tarjetas de lista: el borde en reposo se ve sin esperar al cursor", () => {
+  // `--border-card` es el contorno de `.tarjeta-lista` (Envíos, Pedidos, Inventario). En claro, ≈ 2:1 contra la
+  // tarjeta blanca (el `--border` de antes medía 1.15:1 y las filas se confundían con el fondo). En oscuro, el
+  // mismo borde visible de siempre: no se puede empeorar.
+  it("en claro, ≈ 2:1 contra la tarjeta (1.9–2.3:1)", () => {
+    const c = contraste(hex(claro, "--border-card"), hex(claro, "--bg"));
+    expect(c, `--border-card sobre --bg: ${c.toFixed(2)}`).toBeGreaterThanOrEqual(1.9);
+    expect(c).toBeLessThanOrEqual(2.3);
+  });
+
+  it("en oscuro, no menos que el borde de siempre (--border) y ≥ 1.6:1", () => {
+    piso(oscuro, "--border-card", "--bg", 1.6);
+    expect(contraste(hex(oscuro, "--border-card"), hex(oscuro, "--bg"))).toBeGreaterThanOrEqual(
+      contraste(hex(oscuro, "--border"), hex(oscuro, "--bg")) - 0.005
+    );
+  });
+
+  it("la burbuja redeclara su propio --border-card (no hereda el del tema claro)", () => {
+    const burbuja = css.slice(css.indexOf(".burbuja-in {"), css.indexOf("}", css.indexOf(".burbuja-in {")));
+    expect(burbuja).toMatch(/--border-card:\s*var\(--bubble-in-line\)/);
+  });
+});
+
+describe("tarjetas de lista: contraste del foco", () => {
+  it("la tinta del anillo contrasta con su separador y el fondo del listado en cada tema", () => {
+    for (const [id, tema] of Object.entries(TEMAS)) {
+      const vars = { ...(tema.modo === "dark" ? oscuro : claro), ...tema.tokens };
+      expect(contraste(hex(vars, "--text"), hex(vars, "--bg")), id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each([
+    ["#969696", "#000000", "#ffee88"],
+    ["#595959", "#ffffff", "#0d5bff"],
+  ])("un fondo propio %s con texto %s rechaza el anillo de marca %s como garantía", (fondo, texto, marca) => {
+    const tema = temaPropio({ fondo, texto, marco: fondo });
+    if (!tema.ok) throw new Error(tema.error);
+    const acento = resolveAccentSet(marca, tema.modo);
+    expect(contraste(acento.accent, fondo)).toBeLessThan(3);
+    piso(tema.tokens, "--text", "--bg", 3);
+  });
+});
+
+describe("tarjetas y filas: el texto se lee sobre el hover y sobre la selección", () => {
+  // `--sobre-lista` = 50 % `--accent-tint` sobre `--bg`; la selección usa `--accent-tint` entero.
+  const mezcla = (a: string, b: string) => "#" + [1, 3, 5]
+    .map((i) => Math.round((parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, "0"))
+    .join("");
+
+  it.each(Object.entries(TEMAS))("tema %s: secundario y terciario ≥ 4.5:1 con la marca por defecto y los presets", (_id, tema) => {
+    const vars: Vars = { ...(tema.modo === "dark" ? oscuro : claro), ...tema.tokens };
+    for (const marca of [DEFAULT_BRANDING.accent, ...Object.keys(ACCENT_PRESETS)]) {
+      const { tint } = resolveAccentSet(marca, tema.modo);
+      for (const [donde, superficie] of [["hover", mezcla(tint, hex(vars, "--bg"))], ["selección", tint]] as const) {
+        for (const token of ["--text-2", "--text-3"]) {
+          const c = contraste(hex(vars, token), superficie);
+          expect(c, `${token} sobre ${donde} (${marca}): ${c.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
     }
   });
 });

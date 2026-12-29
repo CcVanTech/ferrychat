@@ -21,8 +21,9 @@ export const GET = withApiKey("read", async (session, req: Request) => {
     key: llave ? { id: llave.id, name: llave.name, prefix: llave.prefix, last4: llave.last4 } : null,
     /** `llave` (vk_) u `oauth` (una app conectada desde claude.ai, ChatGPT…). */
     credential: llave?.tipo ?? null,
-    scopes: llave?.scopes ?? [],
+    scopes: session.alcances ?? llave?.scopes ?? [],
     capabilities: session.capabilities ?? [],
+    ...(session.efectivos && { permissions: session.efectivos.permitidos }),
     limits: { requestsPerMinute: LIMITE_POR_MINUTO, sendsPerMinute: LIMITE_ENVIOS_POR_MINUTO },
   });
 });

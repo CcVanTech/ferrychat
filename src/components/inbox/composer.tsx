@@ -1,6 +1,15 @@
 ﻿"use client";
 
 import { atajoBandeja } from "@/lib/atajos";
+import {
+  AVISO_INCIERTO,
+  cerrarClave,
+  claveDeEnvio,
+  MENSAJE_EN_EL_HILO,
+  MENSAJE_SIN_ANOTAR,
+  recordarSinAnotar,
+} from "@/lib/envio";
+import { EnviarDeTodosModos } from "./enviar-de-todos-modos";
 import { cachePlantillas, cacheRespuestasRapidas } from "@/lib/cache-datos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import {
@@ -54,7 +63,10 @@ export function Composer({
   children,
   onNota,
   draft = null,
+  agenteIa = false,
 }: {
+  /** 2.2 — Con el módulo de agente de IA sin activar no se menciona al agente. */
+  agenteIa?: boolean;
   /**
    * 074 — Texto sugerido que se escribe en la caja (no se envía): la persona
    * lo revisa y lo manda. `nonce` permite pedir el mismo texto otra vez.
@@ -376,17 +388,29 @@ export function Composer({
     );
   }
 
-  async function apiSend(path: string, init: RequestInit): Promise<string | null> {
+  /** Sube un adjunto con su clave de envío (la misma hasta saber qué pasó). */
+  async function apiSend(path: string, form: FormData): Promise<string | null> {
+    const f = form.get("file") as File;
+    const firma = [conversation.id, "adjunto", f.name, f.size, f.lastModified, form.get("caption"), form.get("replyToMessageId")].join("|");
+    form.set("clientKey", claveDeEnvio(firma));
     try {
-      const res = await fetch(path, init);
-      if (res.ok) return null;
+      const res = await fetch(path, { method: "POST", body: form });
       // apiError responde `{ error: { code, message } }`.
-      const data = (await res.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
-      return data?.error?.message ?? `Error ${res.status}`;
+      const data = res.ok
+        ? null
+        : ((await res.json().catch(() => null)) as {
+            error?: { code?: string; message?: string };
+          } | null);
+      if (res.ok || data?.error?.code === "send_unknown") cerrarClave(firma);
+      if (res.ok) return null;
+      if (data?.error?.code === "send_unknown") return MENSAJE_EN_EL_HILO;
+      if (data?.error?.code === "send_unknown_unsaved") {
+        recordarSinAnotar(firma);
+        return MENSAJE_SIN_ANOTAR;
+      }
+      return data?.error?.message ?? (res.status >= 500 ? AVISO_INCIERTO : `Error ${res.status}`);
     } catch {
-      return "No se pudo conectar con el servidor. Lo que ibas a mandar sigue aquí para reintentar.";
+      return `${AVISO_INCIERTO}. Lo que ibas a mandar sigue aquí.`;
     }
   }
 
@@ -408,15 +432,17 @@ export function Composer({
       if (replyTo) form.set("replyToMessageId", replyTo.id);
       const err = await apiSend(
         `/api/conversations/${conversation.id}/messages/media`,
-        { method: "POST", body: form }
+        form
       );
       setSending(false);
       mediaSending.current = false;
       if (err) {
         setError(err);
-        return;
+        // En duda y ya en el hilo: se suelta el adjunto para no repetirlo.
+        if (err !== MENSAJE_EN_EL_HILO) return;
       }
       pickFile(null);
+      if (err) setError(err);
       setText("");
       if (taRef.current) taRef.current.style.height = "auto";
       onReplyChange?.(null);
@@ -435,7 +461,8 @@ export function Composer({
     const cita = replyTo;
     onReplyChange?.(null);
     const err = await onSend(value, cita);
-    if (err) {
+    if (err === MENSAJE_EN_EL_HILO) setError(err);
+    else if (err) {
       setError(err);
       // 039: la cita vuelve con el texto.
       if (cita) onReplyChange?.(cita);
@@ -457,13 +484,11 @@ export function Composer({
     form.set("file", nota.archivo);
     form.set("voice", "1");
     if (replyTo) form.set("replyToMessageId", replyTo.id);
-    const err = await apiSend(`/api/conversations/${conversation.id}/messages/media`, {
-      method: "POST",
-      body: form,
-    });
+    const err = await apiSend(`/api/conversations/${conversation.id}/messages/media`, form);
     setSending(false);
     mediaSending.current = false;
-    if (err) return err;
+    if (err === MENSAJE_EN_EL_HILO) setError(err);
+    else if (err) return err;
     setGrabando(false);
     onReplyChange?.(null);
     onSent();
@@ -664,7 +689,7 @@ export function Composer({
           <p>
             <span className="font-semibold">Solo puede contestar una persona.</span>{" "}
             Pasaron más de 24 horas desde el último mensaje del cliente: {canal}{" "}
-            te deja responder a ti hasta 7 días, al agente ya no.
+            te deja responder a ti hasta 7 días{agenteIa ? ", al agente ya no" : ""}.
           </p>
         </div>
       )}
@@ -876,6 +901,9 @@ export function Composer({
         )}
       </div>
       )}
+      <div className="mt-1.5 empty:hidden">
+        <EnviarDeTodosModos error={error} onEnviar={() => void submit()} />
+      </div>
       <div className="mt-1.5 flex items-center justify-between">
         {error ? (
           <p role="alert" className="text-xs text-destructive">

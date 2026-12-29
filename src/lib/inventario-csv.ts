@@ -1,5 +1,8 @@
+import { fechaCivilEnZona } from "@/lib/fechas";
 import { z } from "zod";
-import { parseCsv } from "@/lib/contact-import";
+import { CsvSinCerrar, parseCsv } from "@/lib/contact-import";
+import { armarPlantilla, esNotacionCientifica } from "@/lib/csv-archivo";
+import { leerTarifa } from "@/lib/inventario-iva";
 import { parseMoneyToCents } from "@/lib/money";
 
 /**
@@ -29,28 +32,37 @@ export const CABECERA_MOVIMIENTOS = [
  * Una celda de texto. Una celda que empieza con `= + - @` (o tab/CR) la
  * interpretaría Excel como fórmula: se antepone `'`. Los números (columnas
  * numéricas) no pasan por aquí, así que un delta negativo sale intacto.
+ * Si el texto ya traía comillas delante (`'-10`) se suma otra, y al importar
+ * se quita solo esa: ida y vuelta exacta.
+ *
+ * Límite: el separador es `;` y la coma no se entrecomilla; un Excel que separe
+ * por comas partiría `a,=1+1` y podría leer el segundo trozo como fórmula. El
+ * dato no se altera para cubrir ese caso.
  */
 export function celdaTexto(valor: string): string {
-  const seguro = /^[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
-  return /[",;\r\n]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
+  const seguro = /^'*[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
+  return /[";\r\n]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
 }
 
-export function filaCsv(celdas: Array<string | number | boolean | null | undefined>): string {
+/** Al importar se quita la comilla que puso `celdaTexto`: no es parte del texto. */
+const sinGuardaDeFormula = (valor: string): string => valor.replace(/^'(?='*[=+\-@\t\r])/, "");
+
+export function filaCsv(celdas: Array<string | number | boolean | null | undefined>): string[] {
   return celdas.map((c) => {
     if (c === null || c === undefined) return "";
     if (typeof c === "number") return String(c);
     if (typeof c === "boolean") return c ? "si" : "no";
     return celdaTexto(c);
-  }).join(",");
+  });
 }
 
-/** BOM al inicio: Excel abre UTF-8 con acentos solo si lo ve. `parseCsv` lo ignora. */
-export function armarCsv(cabecera: readonly string[], filas: string[]): string {
-  return `﻿${[cabecera.join(","), ...filas].join("\r\n")}\r\n`;
+/** El mismo formato que la plantilla (131): Excel en español lo abre en columnas. */
+export function armarCsv(cabecera: readonly string[], filas: string[][]): string {
+  return armarPlantilla([[...cabecera], ...filas]);
 }
 
-/** El precio sale en unidades mayores con dos decimales ("125.50"): lo que `parseMoneyToCents` lee de vuelta. */
-export const precioDeCentavos = (cents: number): string => (cents / 100).toFixed(2);
+/** Unidades mayores con coma y dos decimales ("125,50"), sin separador de millares. */
+export const precioDeCentavos = (cents: number): string => (cents / 100).toFixed(2).replace(".", ",");
 
 export type ArticuloCsv = {
   sku: string; name: string; unit: string; priceMinor: number; taxRateBps: number | null;
@@ -59,7 +71,8 @@ export type ArticuloCsv = {
 
 export function catalogoACsv(items: ArticuloCsv[]): string {
   return armarCsv(CABECERA_CATALOGO, items.map((i) => filaCsv([
-    i.sku, i.name, i.unit, precioDeCentavos(i.priceMinor), i.taxRateBps,
+    // Sin permiso de precios el artículo llega sin ellos: celda vacía, no «NaN».
+    i.sku, i.name, i.unit, Number.isFinite(i.priceMinor) ? precioDeCentavos(i.priceMinor) : "", i.taxRateBps ?? null,
     i.stock, i.minimumStock, i.active, new Date(i.updatedAt).toISOString(),
   ])));
 }
@@ -76,8 +89,9 @@ export function movimientosACsv(rows: MovimientoCsv[]): string {
   ])));
 }
 
-export const nombreArchivoConFecha = (base: string, ahora = new Date()): string =>
-  `${base}-${ahora.toISOString().slice(0, 10)}.csv`;
+/** El día del nombre es el del negocio: en Ecuador, desde las 19:00 el de UTC ya es mañana. */
+export const nombreArchivoConFecha = (base: string, ahora = new Date(), zona?: string): string =>
+  `${base}-${(zona && fechaCivilEnZona(ahora, zona)) || ahora.toISOString().slice(0, 10)}.csv`;
 
 /* ───────────── Importar: lectura ───────────── */
 
@@ -93,14 +107,52 @@ const ALIAS = {
   name: ["nombre", "name", "producto", "articulo", "descripcion"],
   unit: ["unidad", "unit"],
   price: ["precio", "price"],
-  tax: ["iva_puntos_base", "iva_bps", "iva", "impuesto"],
+  // 128 — La unidad la dice la cabecera: nunca se adivina por el valor.
+  tax: ["iva_puntos_base", "iva_bps"],
+  taxPercent: ["iva", "impuesto"],
   stock: ["existencia", "stock", "cantidad"],
   minimum: ["minimo", "stock_minimo", "min"],
   active: ["activo", "active", "estado"],
 } as const;
 type Campo = keyof typeof ALIAS;
+const OBLIGATORIAS = ["sku", "name", "price"] as const;
 
-export type FilaCruda = { linea: number; valores: Partial<Record<Campo, string>> };
+/**
+ * 131 — Las columnas de la plantilla, en orden. El nombre de cada una es el
+ * primer alias con el que se importa y «obligatoria» sale de `OBLIGATORIAS`.
+ */
+const PLANTILLA: ReadonlyArray<{ campo: Campo; ejemplos: [string, string]; nota: string }> = [
+  { campo: "sku", ejemplos: ["EJEMPLO-1", "EJEMPLO-2"], nota: "Tu código. Si lleva ceros a la izquierda o es un código de barras, pon la columna como Texto en Excel." },
+  { campo: "name", ejemplos: ["Tubería de ejemplo (borra esta fila)", "Servicio de ejemplo (borra esta fila)"], nota: "Nombre del artículo." },
+  { campo: "unit", ejemplos: ["pieza", "hora"], nota: "Vacía: «pieza»." },
+  { campo: "price", ejemplos: ["8,50", "12,00"], nota: "Precio antes de IVA, por unidad." },
+  { campo: "taxPercent", ejemplos: ["15", ""], nota: "En porcentaje: 15 = 15 %. Vacía: sin definir." },
+  { campo: "stock", ejemplos: ["10", "0"], nota: "Solo cuenta en artículos nuevos; en los que ya existen se ignora." },
+  { campo: "minimum", ejemplos: ["2", "0"], nota: "Existencia mínima." },
+  { campo: "active", ejemplos: ["si", "si"], nota: "si o no." },
+];
+
+export const COLUMNAS_INVENTARIO = PLANTILLA.map((c) => ({
+  ...c, columna: ALIAS[c.campo][0], obligatoria: (OBLIGATORIAS as readonly Campo[]).includes(c.campo),
+}));
+
+/** Va bajo la tabla de columnas: «Exportar» sale con el IVA en puntos base. */
+export const PIE_COLUMNAS_INVENTARIO = "¿Vienes de «Exportar»? Su columna iva_puntos_base también sirve; no uses las dos.";
+
+export const plantillaInventario = (): string =>
+  armarPlantilla([
+    COLUMNAS_INVENTARIO.map((c) => c.columna),
+    ...[0, 1].map((n) => COLUMNAS_INVENTARIO.map((c) => c.ejemplos[n]!)),
+  ]);
+
+/** Los SKU exactos de la plantilla se omiten: nadie importa los ejemplos sin querer. */
+const SKU_DE_EJEMPLO = new Set(PLANTILLA[0]!.ejemplos.map((s) => s.toLowerCase()));
+
+export type FilaCruda = {
+  linea: number; valores: Partial<Record<Campo, string>>;
+  /** Nombre de la columna de IVA en porcentaje, para nombrarla en el error. */
+  columnaPorcentaje?: string;
+};
 
 export type LecturaCsv =
   | { ok: true; filas: FilaCruda[]; columnas: Campo[] }
@@ -108,7 +160,13 @@ export type LecturaCsv =
 
 export function leerCsvInventario(texto: string): LecturaCsv {
   if (!texto.trim()) return { ok: false, error: "El archivo está vacío." };
-  const tabla = parseCsv(texto);
+  let tabla: string[][];
+  try {
+    tabla = parseCsv(texto);
+  } catch (err) {
+    if (err instanceof CsvSinCerrar) return { ok: false, error: err.message };
+    throw err;
+  }
   if (tabla.length === 0) return { ok: false, error: "El archivo está vacío." };
   const cabecera = tabla[0]!.map(plano);
   const indice = {} as Partial<Record<Campo, number>>;
@@ -116,11 +174,15 @@ export function leerCsvInventario(texto: string): LecturaCsv {
     const i = cabecera.findIndex((c) => (ALIAS[campo] as readonly string[]).includes(c));
     if (i >= 0) indice[campo] = i;
   }
-  const faltan = (["sku", "name", "price"] as const).filter((c) => indice[c] === undefined);
+  const faltan = OBLIGATORIAS.filter((c) => indice[c] === undefined);
   if (faltan.length) {
     const nombres = { sku: "sku", name: "nombre", price: "precio" } as const;
     return { ok: false, error: `Faltan columnas obligatorias en la primera fila: ${faltan.map((c) => nombres[c]).join(", ")}.` };
   }
+  if (indice.tax !== undefined && indice.taxPercent !== undefined) {
+    return { ok: false, error: `El archivo trae el IVA en porcentaje («${cabecera[indice.taxPercent]}») y en puntos base («${cabecera[indice.tax]}»). Deja solo una de las dos columnas.` };
+  }
+  const columnaPorcentaje = indice.taxPercent === undefined ? undefined : cabecera[indice.taxPercent];
   const cuerpo = tabla.slice(1);
   if (cuerpo.length === 0) return { ok: false, error: "El archivo solo trae la cabecera, sin artículos." };
   if (cuerpo.length > IMPORT_INVENTARIO_MAX_FILAS) {
@@ -128,8 +190,8 @@ export function leerCsvInventario(texto: string): LecturaCsv {
   }
   const filas = cuerpo.map((r, n): FilaCruda => {
     const valores: FilaCruda["valores"] = {};
-    for (const [campo, i] of Object.entries(indice) as [Campo, number][]) valores[campo] = (r[i] ?? "").trim();
-    return { linea: n + 2, valores };
+    for (const [campo, i] of Object.entries(indice) as [Campo, number][]) valores[campo] = sinGuardaDeFormula((r[i] ?? "").trim());
+    return { linea: n + 2, valores, ...(columnaPorcentaje && { columnaPorcentaje }) };
   });
   return { ok: true, filas, columnas: Object.keys(indice) as Campo[] };
 }
@@ -183,6 +245,13 @@ export function interpretarFila(fila: FilaCruda): { ok: true; campos: CamposFila
     if (typeof n === "object") return { ok: false, error: n.error };
     if (n !== undefined) crudo[destino] = n;
   }
+  if (v.taxPercent) {
+    const bps = leerTarifa(v.taxPercent.replace(/\s*%$/, ""));
+    if (bps === null) {
+      return { ok: false, error: `«${fila.columnaPorcentaje}» va en porcentaje (0 a 100, hasta 2 decimales): «${v.taxPercent}». Para puntos base usa la columna «iva_puntos_base».` };
+    }
+    crudo.taxRateBps = bps;
+  }
   if (v.active) {
     const t = v.active.toLowerCase();
     if (SI.has(t)) crudo.active = true;
@@ -213,7 +282,7 @@ export type ResumenPlan = { nuevas: number; actualizan: number; omitidas: number
 export type ArticuloActual = DatosArticulo & { id: string };
 
 const ETIQUETA: Record<string, string> = {
-  name: "nombre", unit: "unidad", priceMinor: "precio", taxRateBps: "iva_puntos_base",
+  name: "nombre", unit: "unidad", priceMinor: "precio", taxRateBps: "iva",
   minimumStock: "mínimo", active: "activo",
 };
 const CAMPOS_ACTUALIZABLES = ["name", "unit", "priceMinor", "taxRateBps", "minimumStock", "active"] as const;
@@ -232,6 +301,12 @@ export function planificarImportacion(
   const plan = filas.map((fila): FilaPlan => {
     const sku = normalizarSku(fila.valores.sku ?? "");
     const base = { linea: fila.linea, sku, cambios: [] as Cambio[] };
+    if (SKU_DE_EJEMPLO.has(claveSku(sku))) {
+      return { ...base, accion: "omitir", aviso: "fila de ejemplo de la plantilla: no se importa" };
+    }
+    if (esNotacionCientifica(sku)) {
+      return { ...base, accion: "error", error: "Excel convirtió el código en notación científica; pon la columna «sku» como Texto y vuelve a escribirlo" };
+    }
     const leida = interpretarFila(fila);
     if (!leida.ok) return { ...base, accion: "error", error: leida.error };
     const clave = claveSku(sku);

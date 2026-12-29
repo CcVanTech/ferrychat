@@ -53,6 +53,13 @@ export type EventHandlers = {
   }) => void;
   /** 015 — Algo cambió en la agenda (también cuando agenda la IA). */
   onBookingUpdated?: (data: { bookingId: string }) => void;
+  /** 120 — Cambió un trato del Pipeline (creado, movido, editado o retirado). */
+  onPipelineUpdated?: (data: {
+    leadId: string;
+    stageId: string | null;
+    contactId: string;
+    motivo: "creado" | "movido" | "editado" | "retirado";
+  }) => void;
   /** Se llama tras RECONECTAR (no en la conexión inicial): catch-up con refetch. */
   onReconnect?: () => void;
 };
@@ -63,6 +70,10 @@ let hub: Hub | null = null;
 function hubCompartido(): Hub {
   hub ??= crearHub({
     crearFuente: () => new EventSource("/api/events") as never,
+    accesoDenegado: async () => {
+      const res = await fetch("/api/events", { method: "HEAD", cache: "no-store" });
+      return res.status === 401 || res.status === 403;
+    },
     esperaReintento,
     registrarConexion,
     entorno: {
@@ -101,12 +112,12 @@ export function reiniciarHubParaPruebas(): void {
  * volver la red o la página al frente. El estado se reporta a la banda «sin
  * conexión» (D5).
  */
-export function useEvents(handlers: EventHandlers): void {
+export function useEvents(handlers: EventHandlers, habilitado = true): void {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
   useEffect(
-    () => hubCompartido().suscribir(() => handlersRef.current as never),
-    []
+    () => habilitado ? hubCompartido().suscribir(() => handlersRef.current as never) : undefined,
+    [habilitado]
   );
 }

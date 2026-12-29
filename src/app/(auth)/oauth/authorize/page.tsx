@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { leerSesion } from "@/lib/auth/leer-sesion";
-import { rolPuede } from "@/server/api-v1/acceso";
+import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { destinoVisible, validarAutorizacion } from "@/server/oauth/autorizar";
 import { OAUTH_SCOPES, PERMISOS_OAUTH } from "@/server/oauth/nucleo";
 import { negocioOAuth } from "@/server/oauth/puerta";
@@ -56,6 +56,8 @@ export default async function AutorizarPage({ searchParams }: Props) {
     // ¿Hay sesión pero de alguien sin acceso a este negocio? Mandarlo al login
     // sería un ciclo: se le explica.
     const cruda = await leerSesion(await headers()).catch(() => null);
+    // 129 — Con contraseña temporal, primero la suya.
+    if (cruda && (cruda.user as { mustChangePassword?: boolean }).mustChangePassword) redirect("/cambiar-contrasena");
     if (cruda) {
       return (
         <Aviso
@@ -70,6 +72,9 @@ export default async function AutorizarPage({ searchParams }: Props) {
     redirect(`/login?next=${encodeURIComponent(aqui)}`);
   }
 
+  if (!alcanceDePersona(session, "read")) {
+    return <Aviso titulo="No puedes conectar esta app" texto="Tu acceso vigente no permite delegar lectura." />;
+  }
   const usuario = await leerSesion(await headers())
     .then((s) => s?.user ?? null)
     .catch(() => null);
@@ -95,7 +100,7 @@ export default async function AutorizarPage({ searchParams }: Props) {
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Podrá:</legend>
             {permisos.map((s) => {
-              const puede = rolPuede(session.role, s);
+              const puede = alcanceDePersona(session, s);
               return (
                 <label key={s} className="flex items-start gap-2 text-sm">
                   <input
@@ -111,7 +116,7 @@ export default async function AutorizarPage({ searchParams }: Props) {
                   <span>
                     <span className="font-semibold">{PERMISOS_OAUTH[s].titulo}</span>
                     <span className="block text-xs text-text-3">
-                      {puede ? PERMISOS_OAUTH[s].detalle : "Solo un dueño o administrador del negocio puede conceder esto."}
+                      {puede ? PERMISOS_OAUTH[s].detalle : "Tu acceso vigente no permite delegar este alcance."}
                     </span>
                   </span>
                 </label>

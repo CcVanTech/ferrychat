@@ -919,26 +919,35 @@ async function otrosCanales(cerebro) {
     });
     ok("página de Messenger conectada (wa-mock)", c.res.ok, JSON.stringify(c.json));
     const texto = `hola por Messenger ${MARCA}`;
+    const cuerpoMessenger = JSON.stringify({
+      object: "page",
+      entry: [
+        {
+          id: PAGE,
+          time: Date.now(),
+          messaging: [
+            {
+              sender: { id: psid },
+              recipient: { id: PAGE },
+              timestamp: Date.now(),
+              message: { mid: `m_${psid}_1`, text: texto },
+            },
+          ],
+        },
+      ],
+    });
+    // El webhook de Messenger firma con `META_APP_SECRET` igual que Meta.
+    const secretoMeta = process.env.META_APP_SECRET ?? "";
+    const firmaMessenger = secretoMeta
+      ? `sha256=${createHmac("sha256", secretoMeta).update(cuerpoMessenger).digest("hex")}`
+      : undefined;
     const wh = await fetch(`${BASE}/api/webhooks/messenger/${VERIFY_TOKEN}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        object: "page",
-        entry: [
-          {
-            id: PAGE,
-            time: Date.now(),
-            messaging: [
-              {
-                sender: { id: psid },
-                recipient: { id: PAGE },
-                timestamp: Date.now(),
-                message: { mid: `m_${psid}_1`, text: texto },
-              },
-            ],
-          },
-        ],
-      }),
+      headers: {
+        "content-type": "application/json",
+        ...(firmaMessenger ? { "x-hub-signature-256": firmaMessenger } : {}),
+      },
+      body: cuerpoMessenger,
     });
     ok("el webhook de Messenger respondió 200", wh.status === 200, String(wh.status));
     const conv = await hasta(async () =>

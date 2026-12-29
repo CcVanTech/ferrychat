@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { AVISO_INCIERTO, cerrarClave, claveDeEnvio, MENSAJE_SIN_ANOTAR, recordarSinAnotar } from "@/lib/envio";
+import { EnviarDeTodosModos } from "@/components/inbox/enviar-de-todos-modos";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Send } from "lucide-react";
@@ -53,22 +55,30 @@ export function StartConversation({
   async function enviar() {
     setEnviando(true);
     setError(null);
+    const firma = [contactId, "inicio", templateId, ...vars.slice(0, nVars)].join("|");
     const res = await fetch(`/api/contacts/${contactId}/start-conversation`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         templateId,
         variables: nVars > 0 ? vars.slice(0, nVars) : undefined,
+        clientKey: claveDeEnvio(firma),
       }),
     }).catch(() => null);
     setEnviando(false);
     const data = (await res?.json().catch(() => null)) as
-      | { error?: { message?: string }; conversationId?: string }
+      | { error?: { code?: string; message?: string }; conversationId?: string }
       | null;
+    if (res?.ok || data?.error?.code === "send_unknown") cerrarClave(firma);
     if (!res?.ok) {
       // El fallo de Meta se explica aquí mismo (plantilla en pausa, número
       // que no la recibe…) en vez de perderse.
-      setError(data?.error?.message ?? "No se pudo iniciar la conversación");
+      if (data?.error?.code === "send_unknown_unsaved") {
+        recordarSinAnotar(firma);
+        setError(MENSAJE_SIN_ANOTAR);
+        return;
+      }
+      setError(data?.error?.message ?? (!res || res.status >= 500 ? AVISO_INCIERTO : "No se pudo iniciar la conversación"));
       return;
     }
     onStarted(data?.conversationId ?? "");
@@ -144,6 +154,7 @@ export function StartConversation({
         <Send className="mr-1.5 h-3.5 w-3.5" strokeWidth={1.7} />
         {enviando ? "Enviando…" : "Iniciar conversación"}
       </Button>
+      <EnviarDeTodosModos error={error} onEnviar={() => void enviar()} />
       {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
