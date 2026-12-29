@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { effectiveSource } from "@/server/contact-source";
@@ -9,9 +9,13 @@ export function serializeContact(
   stageName: string | null = null,
   priority: PriorityValue | null = null,
   /** 018: si llegó por un anuncio, la fuente no capturada se deduce "anuncio". */
-  llegoPorAnuncio = false
+  llegoPorAnuncio = false,
+  /** 133 — Cerrado por defecto: sin pedirlo, la forma es la de siempre. */
+  extras: { datos?: boolean; cedula?: boolean } = {}
 ) {
   return {
+    ...(extras.datos ? { email: c.email, city: c.city } : {}),
+    ...(extras.cedula ? { cedula: c.nationalId } : {}),
     id: c.id,
     name: c.name,
     phone: c.phone,
@@ -70,4 +74,21 @@ export async function getContactStage(
     )
     .limit(1);
   return rows[0] ?? null;
+}
+
+/** 133 — Otros contactos con la misma cédula (también archivados). Solo para quien la ve. */
+export async function contactosConLaCedula(organizationId: string, cedula: string, excluirId: string) {
+  return getDb()
+    .select({ id: schema.contact.id, name: schema.contact.name })
+    .from(schema.contact)
+    .where(
+      scoped(
+        schema.contact.organizationId,
+        organizationId,
+        eq(schema.contact.nationalId, cedula),
+        ne(schema.contact.id, excluirId)
+      )
+    )
+    .orderBy(schema.contact.name)
+    .limit(5);
 }

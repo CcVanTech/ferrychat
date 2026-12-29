@@ -33,6 +33,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SOURCE_LABELS } from "@/server/contact-source";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
+import { buscarContactos, pareceDocumento } from "@/lib/datos-contacto";
+import {
+  AvisoRepetida, CamposDatosContacto, cambiosDeDatos, valoresDeDatos, type Repetida, type ValoresDatos,
+} from "./datos-contacto";
 import { ImportContactsDialog } from "./import-contacts-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
@@ -176,7 +180,8 @@ function DirectorioContactos({
   // Página/filtros viven en la URL: recargar o volver los conserva. `replaceState` no ensucia el historial.
   useEffect(() => {
     const url = new URL(window.location.href);
-    const qs = escribirEstadoDirectorio(estado);
+    // 133 — Una búsqueda que puede ser una cédula no se guarda en la dirección.
+    const qs = escribirEstadoDirectorio(pareceDocumento(estado.q) ? { ...estado, q: "" } : estado);
     url.search = qs ? `?${qs}` : "";
     window.history.replaceState(window.history.state, "", url);
   }, [estado]);
@@ -201,7 +206,7 @@ function DirectorioContactos({
     setErrorCarga(false);
     void (async () => {
       try {
-        const res = await fetch(`/api/contacts?${params}`, { signal: ctrl.signal, cache: "no-store" });
+        const res = await buscarContactos(new URLSearchParams(params), { signal: ctrl.signal, cache: "no-store" });
         if (mia !== secuencia.current) return;
         if (!res.ok) throw new Error("respuesta");
         const data = await res.json().catch(() => null) as RespuestaDirectorioPagina | null;
@@ -337,7 +342,7 @@ function DirectorioContactos({
       <BarraListado
         variante="contenedor"
         buscadorLibre
-        placeholder="Buscar por nombre o teléfono…"
+        placeholder={consentimiento.editar ? "Nombre, teléfono o cédula…" : "Buscar por nombre o teléfono…"}
         ariaLabel="Buscar contacto"
         valor={estadoVisible.q}
         onCambio={(texto) => actualizarFiltros({ q: texto })}
@@ -712,8 +717,18 @@ function DirectorioContactos({
           agenteIa={agenteIa}
           onClose={() => setEditing(null)}
           onSave={async (patchBody) => {
-            await patch(editing.id, patchBody);
+            const r = await fetch(`/api/contacts/${editing.id}`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(patchBody),
+            }).catch(() => null);
+            const d = await r?.json().catch(() => null) as
+              { cedulaRepetida?: Repetida[]; error?: { message?: string } } | null;
+            if (!r?.ok) return { error: d?.error?.message ?? "No se pudo guardar el contacto." };
+            recargar();
+            if (d?.cedulaRepetida?.length) return { repetida: d.cedulaRepetida };
             setEditing(null);
+            return {};
           }}
         />
       )}
@@ -747,6 +762,7 @@ function DirectorioContactos({
 
       {creando && (
         <NewContactDialog
+          conCedula={consentimiento.editar}
           onClose={() => setCreando(false)}
           onCreated={() => { setCreando(false); recargar(); }}
           onOpenExisting={(contactId) => {
@@ -761,7 +777,7 @@ function DirectorioContactos({
 
 function partesDeContacto(c: ContactoDirectorio): string[] {
   const partes: string[] = [];
-  const ciudad = c.ciudad?.trim();
+  const ciudad = c.city?.trim() || c.ciudad?.trim();
   if (ciudad) partes.push(ciudad);
   const origen = etiquetaOrigen(c.origin);
   if (origen) partes.push(origen);
@@ -827,8 +843,13 @@ function EditDialog({
   contact: ContactoDirectorio;
   agenteIa?: boolean;
   onClose: () => void;
-  onSave: (patch: { name: string; notes: string; aiPaused?: boolean }) => Promise<void>;
+  onSave: (patch: { name: string; notes: string; aiPaused?: boolean } & Partial<ValoresDatos>) =>
+    Promise<{ error?: string; repetida?: Repetida[] }>;
 }) {
+  const [datosCliente, setDatosCliente] = useState(() => valoresDeDatos(contact));
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const [repetida, setRepetida] = useState<Repetida[]>([]);
   const [name, setName] = useState(contact.name);
   const [notes, setNotes] = useState(contact.notes ?? "");
   const [aiPaused, setAiPaused] = useState(contact.aiPaused ?? false);
@@ -846,6 +867,9 @@ function EditDialog({
             <label className="text-sm font-medium" htmlFor="edit-notes">Notas</label>
             <Textarea id="edit-notes" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
+          <CamposDatosContacto valores={datosCliente} onCambio={setDatosCliente} conCedula={"cedula" in contact} />
+          {error && <p role="alert" className="text-xs text-danger-text">{error}</p>}
+          {repetida.length > 0 && <AvisoRepetida personas={repetida} />}
           {agenteIa && (
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" checked={aiPaused} onChange={(e) => setAiPaused(e.target.checked)} className="mt-0.5 accent-primary" />
@@ -857,14 +881,21 @@ function EditDialog({
           )}
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button variant="ghost" onClick={onClose}>{repetida.length > 0 ? "Cerrar" : "Cancelar"}</Button>
           <Button
-            disabled={!name.trim()}
-            onClick={() => void onSave({
-              name: name.trim(),
-              notes,
-              ...(aiPaused !== (contact.aiPaused ?? false) ? { aiPaused } : {}),
-            })}
+            disabled={!name.trim() || guardando}
+            onClick={async () => {
+              setGuardando(true); setError(""); setRepetida([]);
+              const r = await onSave({
+                name: name.trim(),
+                notes,
+                ...cambiosDeDatos(valoresDeDatos(contact), datosCliente),
+                ...(aiPaused !== (contact.aiPaused ?? false) ? { aiPaused } : {}),
+              });
+              setGuardando(false);
+              setError(r.error ?? "");
+              setRepetida(r.repetida ?? []);
+            }}
           >
             Guardar
           </Button>

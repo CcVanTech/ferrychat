@@ -88,3 +88,18 @@ export const telefonoParaCsv = (v: string): string => {
 
 /** Una búsqueda así puede ser una cédula: no debe quedar en ninguna URL. */
 export const pareceDocumento = (q: string): boolean => q.replace(/\D/g, "").length >= 6;
+
+/**
+ * `GET /api/contacts`, o `POST /api/contacts/search` cuando el texto trae
+ * dígitos: la cédula se busca solo así, para que no quede en ninguna URL.
+ */
+export function buscarContactos(params: URLSearchParams, init: RequestInit = {}): Promise<Response> {
+  if ((params.get("q") ?? "").replace(/\D/g, "").length < 3) {
+    const qs = params.toString();
+    return fetch(`/api/contacts${qs ? `?${qs}` : ""}`, init);
+  }
+  return fetch("/api/contacts/search", {
+    ...init, method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(Object.fromEntries(params)),
+  });
+}

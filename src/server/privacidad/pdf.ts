@@ -210,6 +210,9 @@ function construirLineas(datos: DatosCopia): Linea[] {
   agregar(`Canal: ${c.canal}`);
   agregar(`Identidad de canal: ${c.identidadCanal}`);
   if (c.telefono) agregar(`Teléfono: ${c.telefono}`);
+  if (c.correo) agregar(`Correo: ${c.correo}`);
+  if (c.ciudad) agregar(`Ciudad: ${c.ciudad}`);
+  if (c.cedulaRuc) agregar(`Cédula o RUC: ${c.cedulaRuc}`);
   if (c.waUserId) agregar(`Identificador de usuario de WhatsApp: ${c.waUserId}`);
   if (c.origen) agregar(`Origen: ${c.origen}`);
   if (c.fuente) agregar(`Fuente: ${c.fuente}`);

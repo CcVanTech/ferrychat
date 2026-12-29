@@ -65,7 +65,7 @@ describe("118 — exportación acotada sin volcar filas completas", () => {
   const now = new Date("2026-12-20T12:00:00Z");
   const contacto = {
     id: "ct_1", organizationId: "org_1", channel: "whatsapp", waIdentity: "5215500000000",
-    origin: "whatsapp", phone: "5215500000000", waUserId: "bsuid_1", name: "Persona Ficticia",
+    origin: "whatsapp", phone: "5215500000000", nationalId: null, email: null, city: null, waUserId: "bsuid_1", name: "Persona Ficticia",
     nameSource: "manual", notes: "Nota propia del contacto", ficha: { interes: "pintura" },
     source: "anuncio", aiPaused: false, archivedAt: null, createdAt: now, updatedAt: now,
   } as typeof schema.contact.$inferSelect;

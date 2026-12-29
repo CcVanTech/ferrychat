@@ -48,6 +48,12 @@ export type FiltrosDirectorio = {
   conSaldo?: boolean;
   /** 119 — false omite el importe de saldo (sin permiso para verlo). */
   incluirSaldo?: boolean;
+  /** 133 — Correo y ciudad del contacto; false por defecto. */
+  incluirDatos?: boolean;
+  /** 133 — Cédula en la respuesta; false por defecto. */
+  incluirCedula?: boolean;
+  /** 133 — `q` también busca por cédula (solo quien la ve). */
+  buscarCedula?: boolean;
 };
 
 export type FiltrosDirectorioPagina = FiltrosDirectorio & {
@@ -113,7 +119,7 @@ const CONTACTO_CON_SALDO = sql`exists (
 const ORDEN_PRIORIDAD = sql`case ${LEAD_PRIORIDAD}
   when 'alta' then 0 when 'media' then 1 when 'baja' then 2 else 3 end`;
 
-function condicionBusqueda(q: string | undefined) {
+function condicionBusqueda(q: string | undefined, porCedula = false) {
   if (!q) return undefined;
   const qDigits = digitsOnly(q);
   const qLike = normalizeText(q).replace(/[\\%_]/g, "\\$&");
@@ -121,6 +127,9 @@ function condicionBusqueda(q: string | undefined) {
     sql`lower(translate(${schema.contact.name}, ${UNACCENT_FROM}, ${UNACCENT_TO})) like ${`%${qLike}%`}`,
     qDigits.length >= 3
       ? sql`regexp_replace(coalesce(${schema.contact.phone}, ''), '\\D', '', 'g') like ${`%${qDigits}%`}`
+      : undefined,
+    porCedula && qDigits.length >= 3
+      ? sql`${schema.contact.nationalId} like ${`%${qDigits}%`}`
       : undefined
   );
 }
@@ -130,7 +139,7 @@ function condicionesDeFiltro(organizationId: string, filtros: FiltrosDirectorio)
   const stage = filtros.stage?.trim();
   const prioridades = normalizarPrioridades(filtros.priority ?? []);
   const condiciones = [
-    condicionBusqueda(q || undefined),
+    condicionBusqueda(q || undefined, filtros.buscarCedula),
     stage ? sql`${LEAD_ETAPA} = ${stage}` : undefined,
     prioridades.length
       ? or(...prioridades.map((p) => p === "ninguna"
@@ -177,10 +186,11 @@ async function armarContactos(
     priority: "alta" | "media" | "baja" | null;
   }>,
   incluirSaldo: boolean,
-  db: Db
+  db: Db,
+  extras: { datos?: boolean; cedula?: boolean }
 ): Promise<ContactoDirectorio[]> {
   const contacts = filas.map((c) => ({
-    ...serializeContact(c.contact, c.stageName ?? null, c.priority ?? null),
+    ...serializeContact(c.contact, c.stageName ?? null, c.priority ?? null, false, extras),
     ciudad: c.ciudad,
     pedidos: c.pedidos,
   }));
@@ -209,6 +219,7 @@ export async function listarDirectorio(
 ): Promise<Directorio | DirectorioPagina> {
   const baseDb = db ?? getDb();
   const incluirSaldo = filtros.incluirSaldo !== false;
+  const extras = { datos: filtros.incluirDatos === true, cedula: filtros.incluirCedula === true };
   const incluirArchivados = filtros.includeArchived === true;
 
   const paginado = "pagina" in filtros && filtros.pagina !== undefined ? filtros : null;
@@ -238,7 +249,7 @@ export async function listarDirectorio(
       .limit(limite)
       .offset((posicion.pagina - 1) * limite);
     const [contacts, { currency }] = await Promise.all([
-      armarContactos(organizationId, filas, incluirSaldo, baseDb),
+      armarContactos(organizationId, filas, incluirSaldo, baseDb, extras),
       getBranding(organizationId),
     ]);
     return {
@@ -262,7 +273,7 @@ export async function listarDirectorio(
     .orderBy(desc(schema.contact.updatedAt))
     .limit(CONTACTOS_LIMITE_HISTORICO);
   const [contacts, { currency }] = await Promise.all([
-    armarContactos(organizationId, filas, incluirSaldo, baseDb),
+    armarContactos(organizationId, filas, incluirSaldo, baseDb, extras),
     getBranding(organizationId),
   ]);
   return { contacts, currency };

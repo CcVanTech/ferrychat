@@ -182,6 +182,10 @@ export type ContactDto = {
   aiPaused?: boolean;
   /** 087 — De dónde llegó el cliente (red); null = sin dato. */
   origin?: string | null;
+  /** 133 — Solo llegan a una persona; `cedula` además exige editar contactos (ausente ≠ vacía). */
+  email?: string | null;
+  city?: string | null;
+  cedula?: string | null;
   /** 091 — Ciudad de la dirección principal del contacto; null/ausente = sin dato. */
   ciudad?: string | null;
   /** 091 — Pedidos que no son borrador ni cancelado (solo en el directorio). */

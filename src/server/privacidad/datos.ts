@@ -1,3 +1,4 @@
+import { veCedula } from "@/server/contactos-acceso";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
@@ -29,6 +30,7 @@ import {
 const INCLUYE_SIN_PEDIDOS = [
   "Perfil del contacto (nombre, canal, origen y fechas).",
   "Teléfono, identidad de canal y BSUID si existe.",
+  "Correo, ciudad y cédula/RUC (esta última solo si quien genera la copia puede verla).",
   "Direcciones de entrega del contacto (sin referencias libres).",
   "Consentimientos y bajas registrados (sin nota libre).",
 ] as const;
@@ -36,6 +38,8 @@ const INCLUYE_PEDIDOS = [
   "Pedidos propios: folio, estado, fechas, importes, abonos y devoluciones.",
   "Líneas de pedido (SKU, nombre, cantidad, precio e impuesto), sin costos.",
 ] as const;
+
+const CEDULA_OMITIDA = "Omitida: quien generó la copia no puede ver la cédula.";
 
 export const ALCANCE_EXPORTACION = {
   version: "ferrychat-datos-personales-v1",
@@ -104,6 +108,8 @@ export type EntradaExportacion = {
   devoluciones: readonly DevolucionFila[];
   /** true cuando quien genera la copia no tiene `pedidos.ver`: no se leyó ni se entrega. */
   pedidosOmitidos?: boolean;
+  /** 133 — true cuando quien genera la copia no puede ver la cédula. */
+  cedulaOmitida?: boolean;
 };
 
 /**
@@ -149,6 +155,11 @@ export function armarExportacionContacto(entrada: EntradaExportacion) {
       canal: contacto.channel,
       identidadCanal: contacto.waIdentity,
       telefono: contacto.phone,
+      correo: contacto.email,
+      ciudad: contacto.city,
+      ...(entrada.cedulaOmitida === false
+        ? { cedulaRuc: contacto.nationalId }
+        : { cedulaRuc: CEDULA_OMITIDA }),
       waUserId: contacto.waUserId,
       origen: contacto.origin,
       fuente: contacto.source,
@@ -347,7 +358,7 @@ export async function exportarDatosPersonales(
     leerExportacion(tx, session.organizationId, contactId, pedidosOmitidos)
   );
   if (!entrada) return { ok: false, motivo: "no_encontrado" };
-  const datos = armarExportacionContacto(entrada);
+  const datos = armarExportacionContacto({ ...entrada, cedulaOmitida: !veCedula(session) });
   let bytes: Uint8Array;
   if (opciones.formato === "pdf") {
     try {

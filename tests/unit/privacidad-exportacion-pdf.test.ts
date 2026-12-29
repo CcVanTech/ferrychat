@@ -20,7 +20,7 @@ function crearDatos(nombre = "José Piñón") {
   const now = new Date("2026-12-20T12:00:00Z");
   const contacto = {
     id: "ct_1", organizationId: "org_1", channel: "whatsapp", waIdentity: "5215500000000",
-    origin: "whatsapp", phone: "5215500000000", waUserId: "wa-ficticio-1", name: nombre,
+    origin: "whatsapp", phone: "5215500000000", nationalId: null, email: null, city: null, waUserId: "wa-ficticio-1", name: nombre,
     nameSource: "manual", notes: "NOTA_PRIVADA_SENTINELA", ficha: { interes: "FICHA_SENTINELA" },
     source: "anuncio", aiPaused: false, archivedAt: null, createdAt: now, updatedAt: now,
   } as typeof schema.contact.$inferSelect;

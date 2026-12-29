@@ -46,6 +46,7 @@ import { Pestanas } from "@/components/ui/pestanas";
 import { Tooltip } from "@/components/ui/tooltip";
 import { FichaPanel } from "@/components/ficha-panel";
 import { OrigenContacto } from "./origen-contacto";
+import { DatosDelCliente } from "@/components/contacts/datos-contacto";
 import { esOrigenContacto, type OrigenContacto as ValorOrigen } from "@/lib/origen-contacto";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { MenuMasPanel, type AccionMenuPanel } from "./menu-mas-panel";
@@ -598,6 +599,8 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
         )}
 
         <OrigenContacto valor={origen} onCambio={(o) => void guardarOrigen(o)} deshabilitado={!notesLoaded} />
+
+        <DatosDelCliente key={contactId} contactId={contactId} />
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}

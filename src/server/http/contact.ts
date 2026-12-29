@@ -5,11 +5,14 @@ import { apiError, parseBody } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import {
+  contactosConLaCedula,
   getContactById,
   getContactStage,
   serializeContact,
 } from "@/server/contacts";
 import { upsertFicha } from "@/server/bot/ficha";
+import { extrasDeContacto, veCedula, veDatosDeContacto } from "@/server/contactos-acceso";
+import { camposDeContacto } from "@/lib/datos-contacto";
 import { pauseConversations } from "@/server/contacts-import";
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { ORIGENES_CONTACTO } from "@/lib/origen-contacto";
@@ -35,7 +38,7 @@ export const GET = conSesion(async (session, _req: Request, ctx: Params) => {
     repararImagenSiFalta(session.organizationId, id);
   }
   return Response.json({
-    contact: serializeContact(contact, null, null, cuentaComoAnuncio(anuncio)),
+    contact: serializeContact(contact, null, null, cuentaComoAnuncio(anuncio), extrasDeContacto(session)),
     // 018 — de qué anuncio llegó, o null si escribió por su cuenta.
     anuncio,
     stage: stageRow
@@ -66,6 +69,8 @@ export const patchSchema = z.object({
    * borrara lo recién descubierto al otro.
    */
   ficha: z.record(z.string(), z.unknown()).optional(),
+  /** 133 — Solo una sesión; por llave u OAuth se ignoran. */
+  ...camposDeContacto,
 });
 
 export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
@@ -104,6 +109,12 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
   }
   if (body.data.aiPaused !== undefined) set.aiPaused = body.data.aiPaused;
   if (body.data.origin !== undefined) set.origin = body.data.origin;
+  if (veDatosDeContacto(session)) {
+    if (body.data.email !== undefined) set.email = body.data.email;
+    if (body.data.city !== undefined) set.city = body.data.city;
+  }
+  const cedula = veCedula(session) ? body.data.cedula : undefined;
+  if (cedula !== undefined) set.nationalId = cedula;
 
   const db = getDb();
   const updated = await db
@@ -124,7 +135,9 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
     await pauseConversations(session.organizationId, [id], body.data.aiPaused);
   }
   const anuncio = await anuncioDelContacto(session.organizationId, id);
+  const repetida = cedula ? await contactosConLaCedula(session.organizationId, cedula, id) : [];
   return Response.json({
-    contact: serializeContact(updated[0], null, null, cuentaComoAnuncio(anuncio)),
+    contact: serializeContact(updated[0], null, null, cuentaComoAnuncio(anuncio), extrasDeContacto(session)),
+    ...(repetida.length ? { cedulaRepetida: repetida } : {}),
   });
 });
