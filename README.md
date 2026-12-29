@@ -399,7 +399,7 @@ cancelado y borrador).
 
 ```bash
 pnpm seed --cliente ferreteria --reset   # 14 contactos, 8 KB, 5 categorías, 11 artículos, 30 movimientos, 7 pedidos, 4 respuestas rápidas y 1 corrida de Laboratorio
-pnpm seed --cliente ferreteria-ec --reset # misma estructura en Guayaquil (+593, USD): 14 contactos, 8 KB, 5 categorías, 11 artículos, 30 movimientos, 7 pedidos, 4 respuestas rápidas y 1 corrida de Laboratorio
+pnpm seed --cliente ferreteria-ec --reset # Guayaquil (+593, USD): 14 contactos con direcciones, 30 artículos, 14 pedidos con envíos y cobros, 3 códigos y 8 respuestas rápidas
 pnpm seed --cliente agencia --reset      # 6 contactos, 13 KB, 5 categorías, 16 artículos, 26 movimientos, 4 pedidos, moneda USD y una corrida de Laboratorio
 pnpm db:reset                            # deja la instancia vacía, sin contactos, inventario ni pedidos
 ```
