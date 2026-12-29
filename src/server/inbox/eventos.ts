@@ -173,6 +173,7 @@ async function eventosDePedidos(organizationId: string, conversationId: string):
       id: f.id,
       tipo: "pedido",
       texto: textoEventoPedido({ folio: folioPedido(f.orderId), cambio: f.kind, actorNombre: f.actorNombre }),
+      cambio: f.kind,
       createdAt: f.occurredAt.toISOString(),
     });
   }
