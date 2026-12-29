@@ -1,8 +1,10 @@
 /**
  * Zonas horarias para Ajustes: desfase, etiqueta y búsqueda. Todo sale de
  * `Intl` para la fecha que se le pase (el desfase cambia con el horario de
- * verano); aquí no se escribe ninguno a mano.
+ * verano); aquí no se escribe ninguno a mano. La lista la arma el servidor
+ * (`opcionesDeZona`); el navegador solo la filtra.
  */
+import { isValidTimeZone } from "@/lib/time/slots";
 
 /** Los nombres IANA no dicen el país: las zonas habituales, con nombre en español. */
 export const HABITUALES = [
@@ -74,14 +76,14 @@ export function textoDesfase(minutos: number): string {
   return `UTC${minutos < 0 ? "−" : "+"}${Math.floor(total / 60)}${resto ? `:${String(resto).padStart(2, "0")}` : ""}`;
 }
 
-/** «Ahora son las 10:15 en esta zona» (a la una, «es la»). */
-export function fraseHora(zona: string, fecha: Date): string {
+/** «Ahora son las 10:15 en esta zona» (a la una, «es la»); null si este `Intl` no conoce la zona. */
+export function fraseHora(zona: string, fecha: Date): string | null {
+  if (!isValidTimeZone(zona)) return null;
   const { hour, minute } = partes(zona, fecha);
   return `Ahora ${hour === 1 ? "es la" : "son las"} ${hour}:${String(minute).padStart(2, "0")} en esta zona`;
 }
 
-/** Nombre sin desfase: igual en servidor y navegador. */
-export function nombreDeZona(zona: string): string {
+function nombreDeZona(zona: string): string {
   return HABITUALES.find(([z]) => z === zona)?.[1] ?? zona.replace(/_/g, " ").replace(/\//g, " / ");
 }
 
@@ -149,7 +151,8 @@ function opcion(zona: string, fecha: Date): OpcionZona {
 
 /**
  * Habituales primero, en su orden; el resto por desfase y nombre. `guardada`
- * se conserva aunque no esté en la lista del navegador.
+ * se conserva aunque no esté en la lista. Solo ofrece lo que acepta el PUT
+ * (`isValidTimeZone`).
  */
 export function opcionesDeZona(fecha: Date, guardada: string): OpcionZona[] {
   const habituales: string[] = HABITUALES.map(([z]) => z);
@@ -158,8 +161,9 @@ export function opcionesDeZona(fecha: Date, guardada: string): OpcionZona[] {
   const resto = Intl.supportedValuesOf("timeZone").filter((z) => !repetidas.has(z));
   if (!habituales.includes(guardada) && !resto.includes(guardada)) resto.push(guardada);
   return [
-    ...habituales.map((z) => opcion(z, fecha)),
+    ...habituales.filter(isValidTimeZone).map((z) => opcion(z, fecha)),
     ...resto
+      .filter(isValidTimeZone)
       .map((z) => opcion(z, fecha))
       .sort((a, b) => a.desfase - b.desfase || a.zona.localeCompare(b.zona, "es")),
   ];
@@ -178,5 +182,11 @@ export function buscarZonas(opciones: OpcionZona[], texto: string): OpcionZona[]
   const desfase = desfaseEscrito(consulta);
   if (desfase !== null) return opciones.filter((o) => o.desfase === desfase);
   const palabras = consulta.split(" ");
-  return opciones.filter((o) => palabras.every((p) => o.indice.includes(p)));
+  const halladas = opciones.filter((o) => palabras.every((p) => o.indice.includes(p)));
+  // Palabra completa primero («india» antes que «Indiana»), sin alterar el resto del orden.
+  const completa = (o: OpcionZona) => {
+    const suyas = new Set(o.indice.split(/[^a-z0-9]+/));
+    return palabras.every((p) => suyas.has(p));
+  };
+  return [...halladas.filter(completa), ...halladas.filter((o) => !completa(o))];
 }

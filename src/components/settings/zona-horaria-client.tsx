@@ -1,32 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Combobox } from "@/components/ui/combobox";
-import { buscarZonas, fraseHora, nombreDeZona, opcionesDeZona } from "@/lib/zonas-horarias";
+import { buscarZonas, fraseHora, type OpcionZona } from "@/lib/zonas-horarias";
 
-export function ZonaHorariaClient({ inicial }: { inicial: string }) {
+export function ZonaHorariaClient({ inicial, opciones }: { inicial: string; opciones: OpcionZona[] }) {
   const router = useRouter();
   const [zona, setZona] = useState(inicial);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
-  // La hora y los desfases solo en el navegador: los del servidor podrían no
-  // coincidir y romper la hidratación.
+  // El reloj, solo en el navegador: el del servidor rompería la hidratación.
   const [ahora, setAhora] = useState<Date | null>(null);
   useEffect(() => {
     setAhora(new Date());
     const reloj = setInterval(() => setAhora(new Date()), 5_000);
     return () => clearInterval(reloj);
   }, []);
-  // Se recalcula al cambiar la hora en punto o el cuarto: ahí cambia un desfase.
-  const cuarto = ahora ? Math.floor(ahora.getTime() / 900_000) : null;
-  const opciones = useMemo(
-    () => (cuarto === null ? [] : opcionesDeZona(new Date(cuarto * 900_000), inicial)),
-    [cuarto, inicial]
-  );
 
   async function guardar() {
     setGuardando(true);
@@ -60,7 +53,7 @@ export function ZonaHorariaClient({ inicial }: { inicial: string }) {
           <Combobox
             id="zona-horaria"
             valor={zona}
-            texto={opciones.find((o) => o.zona === zona)?.etiqueta ?? nombreDeZona(zona)}
+            texto={opciones.find((o) => o.zona === zona)?.etiqueta ?? zona}
             filtrar={(consulta) =>
               buscarZonas(opciones, consulta).map((o) => ({ valor: o.zona, etiqueta: o.etiqueta }))
             }

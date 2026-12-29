@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { PUT } from "@/app/api/settings/timezone/route";
 import { ZonaHorariaClient } from "@/components/settings/zona-horaria-client";
 import {
   HABITUALES,
@@ -11,6 +12,26 @@ import {
   textoDesfase,
 } from "@/lib/zonas-horarias";
 
+vi.mock("@/lib/auth/session", () => ({
+  requireSession: async () => ({ organizationId: "org", userId: "u", role: "owner" }),
+  UnauthorizedError: class extends Error {},
+}));
+vi.mock("@/server/actividad/constancia", async (original) => ({
+  ...(await original<typeof import("@/server/actividad/constancia")>()),
+  constancia: () => undefined,
+}));
+// Base mínima: sin fila guardada y el upsert no escribe. La validación del PUT es la real.
+vi.mock("@/lib/db", async (original) => ({
+  ...(await original<typeof import("@/lib/db")>()),
+  getDb: () => {
+    const db = {
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+      insert: () => ({ values: () => ({ onConflictDoUpdate: async () => {} }) }),
+      transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+    };
+    return db;
+  },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 const ENERO = new Date("2026-01-15T15:15:00Z");
@@ -59,7 +80,32 @@ describe("lista de zonas", () => {
   });
 });
 
+describe("lo que ofrece la lista lo acepta el PUT", () => {
+  const guardar = (timezone: string) =>
+    PUT(
+      new Request("http://local/api/settings/timezone", { method: "PUT", body: JSON.stringify({ timezone }) })
+    );
+
+  it("cada zona ofrecida responde 200", async () => {
+    const rechazadas: string[] = [];
+    for (const { zona } of opciones) if ((await guardar(zona)).status !== 200) rechazadas.push(zona);
+    expect(rechazadas).toEqual([]);
+  });
+
+  it("una zona inventada responde 422 y no se ofrece aunque esté guardada", async () => {
+    expect((await guardar("Luna/Base")).status).toBe(422);
+    expect(opcionesDeZona(ENERO, "Luna/Base").map((o) => o.zona)).not.toContain("Luna/Base");
+    expect(fraseHora("Luna/Base", ENERO)).toBeNull();
+  });
+});
+
 describe("búsqueda", () => {
+  it("pone la palabra completa antes que el comienzo de otra", () => {
+    const halladas = zonas("india");
+    expect(halladas[0]).toBe("Asia/Calcutta");
+    expect(halladas).toContain("America/Indianapolis");
+  });
+
   it("ignora acentos y mayúsculas y busca por país o ciudad", () => {
     expect(zonas("PERU")).toContain("America/Lima");
     expect(zonas("méxico")).toContain("America/Mexico_City");
@@ -91,11 +137,12 @@ describe("búsqueda", () => {
 });
 
 describe("campo de zona horaria", () => {
-  it("se dibuja en el servidor sin desfase ni hora (evita el error de hidratación)", () => {
-    const html = renderToStaticMarkup(createElement(ZonaHorariaClient, { inicial: "America/Guayaquil" }));
+  it("el servidor dibuja la etiqueta con desfase y sin hora (evita el error de hidratación)", () => {
+    const html = renderToStaticMarkup(
+      createElement(ZonaHorariaClient, { inicial: "America/Guayaquil", opciones })
+    );
     expect(html).toContain('role="combobox"');
-    expect(html).toContain('value="Ecuador (Quito, Guayaquil)"');
-    expect(html).not.toContain("UTC");
+    expect(html).toContain('value="Ecuador (Quito, Guayaquil) · UTC−5"');
     expect(html).not.toContain("Ahora");
   });
 });
