@@ -201,7 +201,7 @@ describe("117 — autorización de precio normal bajo costo", () => {
     const id = await item("P-CSV", 8000, 9000);
     await autorizarPrecioBajoCosto({ organizationId: org, itemId: id, actorUserId: actor, reason: "CSV inicial", reference: ref(id, 8000, 9000) });
     const csv = await exportarCatalogoCsv(org);
-    const cambiado = csv.replace(",80.00,", ",75.00,");
+    const cambiado = csv.replace(";80,00;", ";75,00;");
     expect(cambiado).not.toBe(csv);
     const r = await aplicarImportacion({ organizationId: org, actorUserId: actor, csv: cambiado, actualizarExistentes: true });
     expect(r.ok).toBe(true);
