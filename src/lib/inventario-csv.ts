@@ -45,7 +45,7 @@ export function celdaTexto(valor: string): string {
 }
 
 /** Al importar se quita la comilla que puso `celdaTexto`: no es parte del texto. */
-const sinGuardaDeFormula = (valor: string): string => valor.replace(/^'(?='*[=+\-@\t\r])/, "");
+export const sinGuardaDeFormula = (valor: string): string => valor.replace(/^'(?='*[=+\-@\t\r])/, "");
 
 export function filaCsv(celdas: Array<string | number | boolean | null | undefined>): string[] {
   return celdas.map((c) => {

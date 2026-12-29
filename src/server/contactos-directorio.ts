@@ -4,6 +4,7 @@ import { scoped } from "@/lib/db/tenant";
 import { digitsOnly, normalizeText } from "@/lib/search";
 import { ESTADOS_CON_COBRO } from "@/lib/cobro";
 import { serializeContact } from "@/server/contacts";
+import { notLabContact } from "@/server/analytics/shared";
 import { getBranding } from "@/server/branding";
 import { saldoPorContacto } from "@/server/contactos-saldo";
 import {
@@ -277,4 +278,18 @@ export async function listarDirectorio(
     getBranding(organizationId),
   ]);
   return { contacts, currency };
+}
+
+/** 133 — Lo mismo que se ve con los filtros puestos, todas las páginas, para el CSV. */
+export async function filasParaExportar(organizationId: string, filtros: FiltrosDirectorio) {
+  return getDb()
+    .select(filaSeleccionada())
+    .from(schema.contact)
+    .where(scoped(
+      schema.contact.organizationId, organizationId,
+      condicionesDeFiltro(organizationId, filtros),
+      condicionArchivado(filtros.includeArchived === true),
+      notLabContact(schema.contact.id)
+    ))
+    .orderBy(schema.contact.name, schema.contact.id);
 }

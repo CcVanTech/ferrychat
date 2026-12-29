@@ -36,7 +36,7 @@ export const consultaSchema = z.object({
     .optional(),
 });
 
-function esVerdadero(valor: string | undefined): boolean {
+export function esVerdadero(valor: string | undefined): boolean {
   return valor === "true" || valor === "1";
 }
 

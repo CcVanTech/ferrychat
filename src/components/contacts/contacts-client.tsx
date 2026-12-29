@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  LayoutGrid, MessageSquareText, Phone, Search, Table2, Upload, UserPlus, Users,
+  Download, LayoutGrid, MessageSquareText, Phone, Search, Table2, Upload, UserPlus, Users,
 } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
 import { CAMBIO_DE_COBRO } from "@/lib/cobro";
@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SOURCE_LABELS } from "@/server/contact-source";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
 import { buscarContactos, pareceDocumento } from "@/lib/datos-contacto";
+import { IMPORT_MAX_ROWS } from "@/lib/contact-import";
 import {
   AvisoRepetida, CamposDatosContacto, cambiosDeDatos, valoresDeDatos, type Repetida, type ValoresDatos,
 } from "./datos-contacto";
@@ -72,7 +73,10 @@ export function ContactsClient({
   puedeVerSaldo,
   puedeEnviarPlantilla = true,
   puedePrivacidad = false,
+  puedeExportar = false,
 }: {
+  /** 133 — `contactos.exportar`. */
+  puedeExportar?: boolean;
   pedidos?: boolean;
   /** 2.2 — Módulo de agente de IA activado: sin él no hay «Sin agente» ni pausa de IA. */
   agenteIa?: boolean;
@@ -106,6 +110,7 @@ export function ContactsClient({
       verSaldo={verSaldo}
       puedeEnviarPlantilla={puedeEnviarPlantilla}
       puedePrivacidad={puedePrivacidad}
+      puedeExportar={puedeExportar}
     />
   );
 }
@@ -118,7 +123,9 @@ function DirectorioContactos({
   verSaldo,
   puedeEnviarPlantilla,
   puedePrivacidad,
+  puedeExportar,
 }: {
+  puedeExportar: boolean;
   inicial: EstadoDirectorio;
   pedidos: boolean;
   agenteIa: boolean;
@@ -288,6 +295,24 @@ function DirectorioContactos({
     recargar();
   }
 
+  const [exportando, setExportando] = useState(false);
+  const [errorExportar, setErrorExportar] = useState("");
+  async function exportar() {
+    setExportando(true); setErrorExportar("");
+    const r = await fetch("/api/contacts/export.csv", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new URLSearchParams(consultaDirectorioApi(filtros)))),
+    }).catch(() => null);
+    const archivo = r?.ok ? await r.blob().catch(() => null) : null;
+    setExportando(false);
+    if (!archivo) { setErrorExportar("No se pudo exportar."); return; }
+    const enlace = document.createElement("a");
+    enlace.href = URL.createObjectURL(archivo);
+    enlace.download = /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "contactos.csv";
+    enlace.click();
+    URL.revokeObjectURL(enlace.href);
+  }
+
   const accionesBase = (c: ContactoDirectorio): AccionesDeContacto => ({
     puedeVerDetalle: pedidos || consentimiento.ver,
     puedeEditar: consentimiento.editar,
@@ -333,6 +358,17 @@ function DirectorioContactos({
           <Upload className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
           Importar
         </Button>
+        {puedeExportar && (
+          <Button size="sm" variant="secondary" disabled={exportando || datos === null} onClick={() => void exportar()}
+            title="Descarga lo que se ve con los filtros puestos, en todas las páginas">
+            <Download className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
+            {exportando ? "Exportando…" : "Exportar"}
+          </Button>
+        )}
+        {errorExportar && <p role="alert" className="text-xs text-danger-text">{errorExportar}</p>}
+        {puedeExportar && totalFiltrado > IMPORT_MAX_ROWS && (
+          <p className="text-xs text-text-3">Para volver a importarlo, divide el archivo en partes de {IMPORT_MAX_ROWS}.</p>
+        )}
       </div>
     </header>
   );
@@ -755,6 +791,7 @@ function DirectorioContactos({
       {importando && (
         <ImportContactsDialog
           agenteIa={agenteIa}
+          puedeEditar={consentimiento.editar}
           onClose={() => setImportando(false)}
           onImported={() => { recargar(); }}
         />
