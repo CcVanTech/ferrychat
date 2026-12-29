@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 /** 135 — El ancla de «Ver en el chat» en Postgres aislado y migrado. */
@@ -41,8 +42,8 @@ describe.skipIf(!URL_AISLADA)("del pedido a su momento en el chat", () => {
     await db.insert(schema.conversation).values({ id, organizationId, contactId, isTest });
     return { id, contactId };
   }
-  async function mensaje(conversationId: string, id: string, createdAt: Date) {
-    await db.insert(schema.message).values({ id, organizationId: org, conversationId, direction: "in", type: "text", text: "hola", createdAt });
+  async function mensaje(conversationId: string, id: string, createdAt: Date, organizationId = org) {
+    await db.insert(schema.message).values({ id, organizationId, conversationId, direction: "in", type: "text", text: "hola", createdAt });
     return id;
   }
   async function pedido(contactId: string, conversationId: string | null, createdAt: Date, organizationId = org) {
@@ -82,28 +83,50 @@ describe.skipIf(!URL_AISLADA)("del pedido a su momento en el chat", () => {
     expect((await resolver(o))?.messageId).toBe(`${p}a`);
   });
 
+  it("compara microsegundos y no elige mensajes de otra organización", async () => {
+    const c = await chat();
+    const o = await pedido(c.contactId, c.id, hora(1));
+    const p = `msg_${randomUUID()}`;
+    const anterior = await mensaje(c.id, `${p}a`, hora(1));
+    const posterior = await mensaje(c.id, `${p}b`, hora(1));
+    await mensaje(c.id, `${p}c`, hora(1), otra);
+    await db.update(schema.customerOrder).set({ createdAt: sql`${schema.customerOrder.createdAt} + interval '2 microseconds'` }).where(eq(schema.customerOrder.id, o));
+    await db.update(schema.message).set({ createdAt: sql`${schema.message.createdAt} + interval '3 microseconds'` }).where(eq(schema.message.id, posterior));
+    const chatDelPedido = await resolver(o);
+    expect(chatDelPedido).toEqual({ conversationId: c.id, messageId: anterior });
+  });
+
   it("no hay chat para otra organización, otro contacto, prueba o sin conversación", async () => {
     const c = await chat();
     const ajeno = await chat();
     const prueba = await chat(org, true);
     const o = await pedido(c.contactId, c.id, hora(1));
     expect(await resolver(o, otra)).toBeNull();
+    const cOtra = await chat(otra);
+    expect(await resolver(await pedido(cOtra.contactId, cOtra.id, hora(1)))).toBeNull();
     expect(await resolver(await pedido(c.contactId, ajeno.id, hora(1)))).toBeNull();
     expect(await resolver(await pedido(prueba.contactId, prueba.id, hora(1)))).toBeNull();
     expect(await resolver(await pedido(c.contactId, null, hora(1)))).toBeNull();
     expect(await resolver("ord_no_existe")).toBeNull();
+    await db.delete(schema.conversation).where(eq(schema.conversation.id, c.id));
+    expect(await resolver(o)).toBeNull();
   });
 
   it("la ruta exige ver pedidos y conversaciones", async () => {
     const c = await chat();
+    await db.update(schema.contact).set({ nationalId: "cedula-interna" }).where(eq(schema.contact.id, c.contactId));
     const o = await pedido(c.contactId, c.id, hora(1));
+    await db.update(schema.customerOrder).set({ paymentFollowUpNote: "nota interna" }).where(eq(schema.customerOrder.id, o));
+    const messageId = await mensaje(c.id, `msg_${randomUUID()}`, hora(1));
     const { GET } = await import("@/app/api/orders/[id]/chat/route");
     const pedir = async (...permitidos: string[]) => {
       sesion.actual = { userId: "u", organizationId: org, role: "member", efectivos: { permitidos } };
-      return (await GET(new Request(`http://localhost:3000/api/orders/${o}/chat`), { params: Promise.resolve({ id: o }) })).status;
+      return GET(new Request(`http://localhost:3000/api/orders/${o}/chat`), { params: Promise.resolve({ id: o }) });
     };
-    expect(await pedir("pedidos.ver", "conversaciones.ver")).toBe(200);
-    expect(await pedir("pedidos.ver")).toBe(403);
-    expect(await pedir("conversaciones.ver")).toBe(403);
+    const permitido = await pedir("pedidos.ver", "conversaciones.ver");
+    expect(permitido.status).toBe(200);
+    expect(await permitido.json()).toEqual({ conversationId: c.id, messageId });
+    expect((await pedir("pedidos.ver")).status).toBe(403);
+    expect((await pedir("conversaciones.ver")).status).toBe(403);
   });
 });

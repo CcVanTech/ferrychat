@@ -165,6 +165,12 @@ export function InboxClient({
   const cobroAbierto = useCallback(() => setCobroPedido(null), []);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
+  const creacionEnCurso = useRef<{ orderId: string; direccion: string } | null>(null);
+  const cancelarSaltoDePedido = useCallback(() => {
+    creacionEnCurso.current = null;
+    if (creacionDeUrl(window.location.search) !== null) escribirUrlDeBandeja({ sinCreacion: true });
+  }, []);
+  useEffect(() => () => { creacionEnCurso.current = null; }, []);
   // 045 — El aviso sonoro no suena por la conversación que ya estás mirando.
   useEffect(() => {
     setConversacionAbierta(selectedId);
@@ -367,12 +373,14 @@ export function InboxClient({
   }, [refetchEventos]);
 
   const select = useCallback(
-    (id: string, opciones?: { alrededor?: string }) => {
+    (id: string, opciones?: { alrededor?: string; marcarLeido?: boolean }) => {
+      creacionEnCurso.current = null;
       // 103 — El pedido del hash es de la conversación que dice la dirección:
       // al pasar a otra se quita; si se llega por el enlace, se conserva.
       escribirUrlDeBandeja({
         conversacion: id,
         sinContacto: true,
+        sinCreacion: true,
         ...(conversacionDeUrl(window.location.search) === id ? {} : { pedido: null }),
       });
       selectedIdRef.current = id;
@@ -383,7 +391,7 @@ export function InboxClient({
       void cargarVentana(id, opciones);
       void refetchNotas(id);
       void refetchEventos(id);
-      void fetch(`/api/conversations/${id}`, {
+      if (opciones?.marcarLeido !== false) void fetch(`/api/conversations/${id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ markRead: true }),
@@ -395,29 +403,31 @@ export function InboxClient({
   // 079 — Mensaje al que saltar, elegido en el buscador de la Bandeja.
   const [salto, setSalto] = useState<{ conversationId: string; messageId: string; nonce: number } | null>(null);
   const abrirMensaje = useCallback(
-    (r: { conversationId: string; messageId: string }) => {
+    (r: { conversationId: string; messageId: string | null }, marcarLeido = true) => {
+      cancelarSaltoDePedido();
       setPedida(null);
-      setSalto({ conversationId: r.conversationId, messageId: r.messageId, nonce: Date.now() });
+      setSalto(r.messageId ? { conversationId: r.conversationId, messageId: r.messageId, nonce: Date.now() } : null);
       // 135 — Sin mensajes en el chat no hay ventana que pedir.
       const alrededor = r.messageId || undefined;
       if (selectedIdRef.current !== r.conversationId) {
         // 113 — Si el mensaje no está en los últimos 50, se pide su ventana.
-        select(r.conversationId, { alrededor });
+        select(r.conversationId, { alrededor, marcarLeido });
       } else {
         void cargarVentana(r.conversationId, { alrededor });
       }
     },
-    [select, cargarVentana]
+    [select, cargarVentana, cancelarSaltoDePedido]
   );
   /** 113 — Tocar una cita cuyo original no está cargado: se pide `alrededor`. */
   const saltarAMensaje = useCallback(
     (messageId: string) => {
       const id = selectedIdRef.current;
       if (!id) return;
+      cancelarSaltoDePedido();
       setSalto({ conversationId: id, messageId, nonce: Date.now() });
       void cargarVentana(id, { alrededor: messageId });
     },
-    [cargarVentana]
+    [cargarVentana, cancelarSaltoDePedido]
   );
   /** 103 — Lo que pidió la dirección o un aviso y aún no está en la lista. */
   const [pedida, setPedida] = useState<string | null>(null);
@@ -455,31 +465,44 @@ export function InboxClient({
 
   /** 135 — «Ver en el chat»: el servidor dice en qué punto se creó el pedido. */
   const [avisoChat, setAvisoChat] = useState<string | null>(null);
-  const creacionEnCurso = useRef<string | null>(null);
   const irAlPedido = useCallback(
-    async (orderId: string) => {
-      creacionEnCurso.current = orderId;
+    async (orderId: string, desdeUrl = false) => {
+      const direccion = window.location.pathname + window.location.search;
+      const peticion = { orderId, direccion };
+      creacionEnCurso.current = peticion;
+      const vigente = () => creacionEnCurso.current === peticion &&
+        direccion === window.location.pathname + window.location.search;
       setAvisoChat(null);
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/chat`, { cache: "no-store" }).catch(() => null);
+      setPedida(null);
+      const res = orderId
+        ? await fetch(`/api/orders/${encodeURIComponent(orderId)}/chat`, { cache: "no-store" }).catch(() => null)
+        : null;
       const chat = res?.ok
         ? ((await res.json().catch(() => null)) as { conversationId: string; messageId: string | null } | null)
         : null;
-      const fila = chat ? await buscarChat({ id: chat.conversationId }) : null;
-      if (creacionEnCurso.current !== orderId) return;
-      creacionEnCurso.current = null;
+      if (!vigente()) return;
+      // Un enlace viejo permite ver el chat de su dirección, no marcarlo leído.
+      const alterno = desdeUrl && (!orderId || res?.status === 404) ? conversacionDeUrl(window.location.search) : null;
+      const destino = chat?.conversationId ?? alterno;
+      const fila = destino ? await buscarChat({ id: destino }) : null;
+      if (!vigente()) return;
       if (chat && fila) {
         recordar(fila);
         // En pantallas angostas el panel tapa el hilo (sin tocar la preferencia).
         if (!isWideEnoughForPanel()) setPanelOpen(false);
-        abrirMensaje({ conversationId: chat.conversationId, messageId: chat.messageId ?? "" });
+        abrirMensaje(chat);
       } else {
         setAvisoChat(AVISO_SIN_CHAT);
-        const enUrl = conversacionDeUrl(window.location.search);
-        if (enUrl && enUrl !== selectedIdRef.current) setPedida(enUrl);
+        if (alterno && fila && alterno !== selectedIdRef.current) {
+          recordar(fila);
+          abrirMensaje({ conversationId: alterno, messageId: null }, false);
+        } else if (desdeUrl && conversacionDeUrl(window.location.search) !== selectedIdRef.current) {
+          escribirUrlDeBandeja({ conversacion: selectedIdRef.current, pedido: null, sinCreacion: true });
+        }
       }
-      escribirUrlDeBandeja({ sinCreacion: true });
+      cancelarSaltoDePedido();
     },
-    [abrirMensaje, recordar]
+    [abrirMensaje, cancelarSaltoDePedido, recordar]
   );
   useEffect(() => {
     const alPedir = (e: Event) => void irAlPedido((e as CustomEvent<string>).detail);
@@ -493,8 +516,11 @@ export function InboxClient({
   const searchParams = useSearchParams();
   useEffect(() => {
     const creacion = creacionDeUrl(window.location.search);
-    if (creacion) {
-      if (creacion !== creacionEnCurso.current) void irAlPedido(creacion);
+    if (creacion !== null) {
+      const enCurso = creacionEnCurso.current;
+      if (creacion !== enCurso?.orderId || enCurso.direccion !== window.location.pathname + window.location.search) {
+        void irAlPedido(creacion, true);
+      }
       return;
     }
     const enUrl = conversacionDeUrl(window.location.search);
@@ -510,10 +536,13 @@ export function InboxClient({
   }, [searchParams, irAlPedido]);
   // 056 — Al tocar un aviso del sistema de la conversación que ya dice la URL.
   useEffect(() => {
-    const alPedir = (e: Event) => setPedida((e as CustomEvent<string>).detail);
+    const alPedir = (e: Event) => {
+      cancelarSaltoDePedido();
+      setPedida((e as CustomEvent<string>).detail);
+    };
     window.addEventListener(EVENTO_ABRIR_CONVERSACION, alPedir);
     return () => window.removeEventListener(EVENTO_ABRIR_CONVERSACION, alPedir);
-  }, []);
+  }, [cancelarSaltoDePedido]);
   const chatsRef = useRef(lista.chats);
   chatsRef.current = lista.chats;
   const hayLista = lista.chats !== null;
@@ -547,7 +576,7 @@ export function InboxClient({
   }, [pedida, select, recordar]);
   const contactParam = searchParams.get("contact");
   useEffect(() => {
-    if (!contactParam || !hayLista || selectedIdRef.current || conversacionDeUrl(window.location.search)) return;
+    if (!contactParam || !hayLista || selectedIdRef.current || creacionEnCurso.current || conversacionDeUrl(window.location.search)) return;
     const match = chatsRef.current?.find((c) => c.contact.id === contactParam);
     if (match) return select(match.id);
     let vigente = true;

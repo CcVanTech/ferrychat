@@ -27,6 +27,13 @@ algunos nombres de la instalación y la forma de activar el agente de IA.
   mensajes al cliente.
 - Actualizar no pide pasos: la migración solo agrega columnas.
 
+### Bandeja y pedidos (132, 134 y 135)
+
+- Respuestas rápidas junto a «Responder» y «Nota interna».
+- Saldo pendiente visible en la lista, la conversación y el pipeline.
+- «Ver en el chat» abre el pedido en el momento en que se creó. Los eventos
+  del hilo distinguen pedidos, abonos, reversos y cambios de entrega por ícono.
+
 ### Avisos antes de actualizar
 
 - **Fija tu moneda ANTES de actualizar.** La moneda por omisión pasó de pesos

@@ -20,8 +20,7 @@ export function urlVerEnElChat(conversationId: string, orderId: string): string 
 }
 
 export function creacionDeUrl(search: string): string | null {
-  const id = new URLSearchParams(search).get(CLAVE_CREACION);
-  return id && /^ord_[A-Za-z0-9_-]+$/.test(id) ? id : null;
+  return new URLSearchParams(search).get(CLAVE_CREACION);
 }
 
 export const AVISO_PEDIDO_AJENO = "El pedido del enlace no existe o no es de este contacto.";

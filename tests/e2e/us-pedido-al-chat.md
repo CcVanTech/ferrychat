@@ -23,7 +23,10 @@ App viva con `WA_MOCK_ENABLED=true` y `PEDIDOS=on`, sobre una base desechable.
 ## Camino infeliz
 
 - Pedido sin conversación: 404 y sin botón.
-- Enlace a un pedido inexistente: aviso y se abre el chat.
+- Enlace a un pedido inexistente: aviso y se muestra el chat sin marcarlo leído.
+- Enlace manipulado: se toma el chat del pedido, no el parámetro de la URL.
+- Elegir otra conversación mientras se resuelve un salto cancela el anterior.
+- Un Bearer sin sesión de la aplicación no abre el chat.
 - Conversación borrada: sin botón y el enlace viejo avisa.
 
 Los permisos, el empate de hora y la otra organización se prueban en

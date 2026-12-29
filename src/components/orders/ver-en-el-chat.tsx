@@ -12,20 +12,20 @@ import { cn } from "@/lib/utils";
  * a dónde ir (chat vigente y permiso de conversaciones): si no, no hay botón.
  */
 export function VerEnElChat({ orderId }: { orderId: string }) {
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [chat, setChat] = useState<{ orderId: string; conversationId: string } | null>(null);
   useEffect(() => {
     let vivo = true;
     void fetch(`/api/orders/${encodeURIComponent(orderId)}/chat`, { cache: "no-store" })
       .then(async (r) => (r.ok ? ((await r.json()) as { conversationId: string }).conversationId : null))
       .catch(() => null)
-      .then((id) => { if (vivo) setConversationId(id); });
+      .then((id) => { if (vivo) setChat(id ? { orderId, conversationId: id } : null); });
     return () => { vivo = false; };
   }, [orderId]);
 
-  if (!conversationId) return null;
+  if (chat?.orderId !== orderId) return null;
   return (
     <Link
-      href={urlVerEnElChat(conversationId, orderId)}
+      href={urlVerEnElChat(chat.conversationId, orderId)}
       onClick={(e) => {
         // Un clic con modificador abre pestaña nueva, como cualquier enlace.
         if (window.location.pathname !== "/inbox" || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

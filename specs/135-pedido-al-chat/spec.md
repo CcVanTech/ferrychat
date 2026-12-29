@@ -14,7 +14,8 @@
   de la Bandeja salta sin recargar; en pantallas angostas cierra el panel.
 - Exige `pedidos.ver` y `conversaciones.ver`. Sin permiso, sin conversación,
   conversación borrada, de prueba o de otro contacto u organización: no hay
-  botón, y un enlace viejo avisa. Abrirlo marca leído igual que abrir el chat.
+  botón, y un enlace viejo avisa. Un salto válido marca leído igual que abrir
+  el chat; ver el historial como alternativa de un enlace viejo no lo marca.
 - En el hilo, los eventos de pedido llevan ícono según un campo aditivo
   `cambio` del evento (pedido, abono, anulación o devolución, entrega), nunca
   según el texto.

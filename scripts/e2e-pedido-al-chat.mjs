@@ -81,6 +81,14 @@ try {
   if (!llegados) throw new Error("El wa-mock no terminó de entregar los entrantes.");
 
   const chat = (await api(`/api/orders/${orderId}/chat`)).json;
+  for (const [tipo, credencial] of [["llave API", "vk_prueba"], ["OAuth", "vat_prueba"]]) {
+    const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const r = await anon.request.get(`${BASE}/api/orders/${orderId}/chat`, {
+      headers: { Authorization: `Bearer ${credencial}` },
+    });
+    ok(`${tipo} sin sesión de la aplicación → 401`, r.status() === 401);
+    await anon.close();
+  }
   // El wa-mock entrega en segundo plano: se espera a que el ancla salga de la última página.
   ok("el ancla queda fuera de los últimos 50", Boolean(chat?.messageId) && await hasta(async () =>
     !(await api(`/api/conversations/${conv.id}/messages?limit=50`)).json.messages.some((m) => m.id === chat.messageId)));
@@ -120,6 +128,11 @@ try {
   const directo = await nueva();
   await directo.goto(`${BASE}${href}`);
   await enElMomento(directo, "enlace compartido");
+  const manipulado = new URL(href, BASE);
+  manipulado.searchParams.set("conversation", "cv_no_es_el_del_pedido");
+  await directo.goto(manipulado.href);
+  await enElMomento(directo, "enlace manipulado");
+  ok("la dirección termina en el chat que resolvió el servidor", new URL(directo.url()).searchParams.get("conversation") === conv.id);
   await directo.close();
 
   console.log("\n== Dentro de la Bandeja ==");
@@ -147,9 +160,47 @@ try {
   await page.goto(`${BASE}/orders#pedido=${sinChat}`);
   await page.getByRole("button", { name: `Copiar folio ${folio(sinChat)}` }).waitFor();
   ok("sin conversación no hay botón", await boton(page).count() === 0);
+  const lecturas = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && new URL(r.url()).pathname.startsWith("/api/conversations/") &&
+        r.postDataJSON()?.markRead === true) lecturas.push(r.url());
+  });
   await page.goto(`${BASE}/inbox?conversation=${conv.id}&creacion=ord_noexiste`);
   await page.getByRole("alert").filter({ hasText: "No se pudo ir al momento del pedido" }).waitFor();
   ok("un enlace a un pedido inexistente avisa y abre el chat", await hasta(async () => (await ultimo(page).count()) > 0));
+  ok("el enlace viejo no marca leído el chat alternativo", lecturas.length === 0);
+
+  console.log("\n== Un salto pendiente no pisa una elección nueva ==");
+  const otroNombre = `Otro Chat ${S}`;
+  await api("/api/dev/wa-mock/inbound", "POST", {
+    phoneNumberId: PN, from: `52155543${Math.floor(1000 + Math.random() * 8999)}`, name: otroNombre, text: "un chat distinto",
+  });
+  const otraFila = page.getByText(otroNombre, { exact: true }).first();
+  await otraFila.waitFor();
+  await abrirEnPanel(page);
+  let liberar, interceptada, atendida;
+  const pausa = new Promise((r) => { liberar = r; });
+  const recibida = new Promise((r) => { interceptada = r; });
+  const respondida = new Promise((r) => { atendida = r; });
+  await page.route(`**/api/orders/${orderId}/chat`, async (route) => {
+    interceptada();
+    await pausa;
+    await route.fulfill({ json: chat });
+    atendida();
+  }, { times: 1 });
+  try {
+    await boton(page).click();
+    await recibida;
+    await otraFila.click();
+    await page.locator("[data-message-id]").filter({ hasText: "un chat distinto" }).waitFor();
+  } finally {
+    liberar();
+  }
+  await respondida;
+  await page.unrouteAll({ behavior: "wait" });
+  ok("no reabre ni marca leído el chat del salto cancelado",
+    await page.locator("[data-message-id]").filter({ hasText: "un chat distinto" }).count() === 1 &&
+    !lecturas.some((url) => new URL(url).pathname === `/api/conversations/${conv.id}`));
 
   console.log("\n== Temas y teléfono ==");
   for (const [ancho, alto] of [[1440, 900], [375, 844]]) {
