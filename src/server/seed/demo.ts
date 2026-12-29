@@ -399,6 +399,9 @@ async function sembrarDemo(db: Ejecutor, organizationId: string, demo: Demo, opt
       name: contacto.name,
       notes: contacto.notes ?? null,
       origin: contacto.origin,
+      email: contacto.email,
+      city: contacto.ciudad,
+      nationalId: contacto.cedula,
       ficha: contacto.email ? { email: contacto.email } : undefined,
     });
     let direccion: ContactoSembrado["direccion"];
@@ -1065,6 +1068,7 @@ async function sembrarPedido(
     if (!seguimientoCobroElegible(pedido.status, cobro)) throw new Error(`Seguimiento demo sin saldo: ${pedido.phone}`);
     await db.update(schema.customerOrder).set({
       paymentFollowUpDate: fechaCivilDemo(now, pedido.seguimientoEnDias, zona), updatedAt: new Date(now),
+      paymentFollowUpNote: pedido.notaSeguimiento ?? null,
     }).where(scoped(schema.customerOrder.organizationId, organizationId, eq(schema.customerOrder.id, orderId)));
   }
 }

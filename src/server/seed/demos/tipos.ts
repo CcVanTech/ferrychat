@@ -35,6 +35,9 @@ export type DemoContact = {
   notes?: string;
   origin?: (typeof ORIGENES_DE_CONTACTO)[number];
   email?: string;
+  /** 133 — datos ficticios del cliente. */
+  ciudad?: string;
+  cedula?: string;
   direcciones?: DireccionDeContacto[];
   stage: string;
   thread: DemoMessage[];
@@ -139,6 +142,8 @@ export type DemoPedido = {
   }>;
   devolucion?: { monto: number; motivo: string };
   seguimientoEnDias?: number;
+  /** 133 — nota interna del seguimiento (requiere fecha). */
+  notaSeguimiento?: string;
   lines: Array<{ sku: string; quantity: number }>;
 };
 /**

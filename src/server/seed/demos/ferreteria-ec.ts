@@ -26,6 +26,8 @@ import type {
 const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   {
     phone: "593991230001",
+    ciudad: "Guayaquil",
+    cedula: "0900000019",
     name: "María Fernanda López",
     origin: "instagram",
     email: "maria.lopez@example.com",
@@ -42,6 +44,8 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   },
   {
     phone: "593991230002",
+    ciudad: "Durán",
+    cedula: "0900000027",
     name: "Carlos Ramírez",
     origin: "whatsapp",
     email: "carlos.ramirez@example.com",
@@ -56,6 +60,8 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   },
   {
     phone: "593991230003",
+    ciudad: "Guayaquil",
+    cedula: "0900000035",
     name: "Gaby Cevallos",
     origin: "facebook",
     email: "gaby.cevallos@example.com",
@@ -71,6 +77,7 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   },
   {
     phone: "593991230004",
+    ciudad: "Guayaquil",
     name: "Jorge Castillo",
     origin: "tiktok",
     email: "jorge.castillo@example.com",
@@ -100,6 +107,7 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   },
   {
     phone: "593991230006",
+    ciudad: "Durán",
     name: "Roberto Mendoza",
     origin: "otro",
     email: "roberto.mendoza@example.com",
@@ -145,6 +153,8 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
     // Atendida por una persona, con ubicación, cita de un mensaje, nota interna,
     // chat fijado y un pedido confirmado: el caso «cliente grande».
     phone: "593991230009",
+    ciudad: "Guayaquil",
+    cedula: "0900000092001",
     name: "Ing. Héctor Salas (Constructora Los Pinos)",
     origin: "facebook",
     email: "hector.salas@example.com",
@@ -189,6 +199,8 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   {
     // Fuera de la ventana de 24 h: solo se puede reabrir con una plantilla.
     phone: "593991230011",
+    ciudad: "Samborondón",
+    cedula: "0900000118",
     name: "Tomás Rivas",
     origin: "facebook",
     email: "tomas.rivas@example.com",
@@ -345,6 +357,7 @@ const FERRETERIA_EC_PEDIDOS: DemoPedido[] = [
     promo: "PINTURA15",
     abonos: [{ monto: 5000, metodo: "transferencia", referencia: "DEMO-RESERVA-007" }],
     seguimientoEnDias: 0,
+    notaSeguimiento: "Paga el saldo al recibir el pedido en la obra.",
   },
   {
     phone: "593991230012", // Doña Rosa: dos canecas de impermeabilizante — $170.00
@@ -353,6 +366,7 @@ const FERRETERIA_EC_PEDIDOS: DemoPedido[] = [
     entrega: { tipo: "domicilio", despachoDia: 0, dia: 0, enCamino: true },
     modalidad: "credito",
     seguimientoEnDias: 1,
+    notaSeguimiento: "Quedó en transferir después de las 17h00.",
     lines: [{ sku: "IMP-ACR-19", quantity: 2 }],
   },
   {
@@ -384,6 +398,7 @@ const FERRETERIA_EC_PEDIDOS: DemoPedido[] = [
     modalidad: "credito",
     abonos: [{ monto: 8000, metodo: "transferencia", referencia: "DEMO-ABONO-009" }],
     seguimientoEnDias: 2,
+    notaSeguimiento: "Factura a la constructora; confirmar con contabilidad.",
     lines: [
       { sku: "MOR-50", quantity: 4 },
       { sku: "PIN-LAT-19", quantity: 3 },
