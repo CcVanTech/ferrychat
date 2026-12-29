@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { IdCard } from "lucide-react";
-import { avisoDeCedula, leerCedula, MAX_CIUDAD, MAX_CORREO } from "@/lib/datos-contacto";
+import { avisoDeCedula, leerCedula, sinNombreDeCampo, MAX_CIUDAD, MAX_CORREO } from "@/lib/datos-contacto";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
@@ -101,7 +101,7 @@ export function DatosDelCliente({ contactId }: { contactId: string }) {
     const d = await r?.json().catch(() => null) as
       { contact?: ConDatos; cedulaRepetida?: Repetida[]; error?: { message?: string } } | null;
     setGuardando(false);
-    if (!r?.ok || !d?.contact) { setError(d?.error?.message ?? "No se pudieron guardar los datos."); return; }
+    if (!r?.ok || !d?.contact) { setError(sinNombreDeCampo(d?.error?.message) ?? "No se pudieron guardar los datos."); return; }
     setInicial(valoresDeDatos(d.contact));
     setValores(valoresDeDatos(d.contact));
     setRepetida(d.cedulaRepetida ?? []);

@@ -32,7 +32,7 @@
 - `contactos.exportar`: catálogo `{ requiere: ["contactos.ver"] }`, sin `credencial`. Admin lo hereda
   del catálogo; Supervisor/Vendedor/Bodega no. Handler: `permite(session, "contactos.exportar",
   canConfigure(role))` y rechazo de credenciales.
-- `GET /api/contacts/export.csv`, mismos filtros y `condicionesDeFiltro` del directorio;
+- `POST /api/contacts/export.csv` (filtros en el cuerpo, para no dejar una cédula en la URL), mismos filtros y `condicionesDeFiltro` del directorio;
   `anotarExportacion(session, "contactos", csv)` (el tipo ya existe en `TIPOS_DE_DATOS`).
 - Importación: `contacts[]` gana `id?`, `cedula?`, `email?`, `city?`; cuerpo gana `actualizar?`;
   respuesta gana `updated`, `cedulasRepetidas`. Todo aditivo. `cantidad` en Actividad =
@@ -54,7 +54,7 @@
 | `GET /api/contacts/[id]` (`server/http/contact.ts:28`) | editores | sí |
 | `PATCH /api/contacts/[id]` (`server/http/contact.ts:79-130`) | editores | sí |
 | `POST /api/contacts/import` (`app/api/contacts/import/route.ts:33`) | entrada: editores | entrada |
-| `GET /api/contacts/export.csv` (nuevo) | editores | sí |
+| `POST /api/contacts/export.csv` y `POST /api/contacts/search` (nuevos) | editores | sí |
 | `serializeContact` (`server/contacts.ts:7`) | cerrado por defecto | cerrado por defecto |
 | Direcciones, consentimiento, iniciar conversación (`app/api/contacts/[id]/*`) | no | no |
 | Vista previa/borrado de privacidad (`server/privacidad/datos.ts:404`, `evaluar-borrado.ts:85`) | sin valores | sin valores |

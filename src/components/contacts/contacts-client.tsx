@@ -33,7 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SOURCE_LABELS } from "@/server/contact-source";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
-import { buscarContactos, pareceDocumento } from "@/lib/datos-contacto";
+import { buscarContactos, pareceDocumento, sinNombreDeCampo } from "@/lib/datos-contacto";
 import { IMPORT_MAX_ROWS } from "@/lib/contact-import";
 import {
   AvisoRepetida, CamposDatosContacto, cambiosDeDatos, valoresDeDatos, type Repetida, type ValoresDatos,
@@ -760,7 +760,7 @@ function DirectorioContactos({
             }).catch(() => null);
             const d = await r?.json().catch(() => null) as
               { cedulaRepetida?: Repetida[]; error?: { message?: string } } | null;
-            if (!r?.ok) return { error: d?.error?.message ?? "No se pudo guardar el contacto." };
+            if (!r?.ok) return { error: sinNombreDeCampo(d?.error?.message) ?? "No se pudo guardar el contacto." };
             recargar();
             if (d?.cedulaRepetida?.length) return { repetida: d.cedulaRepetida };
             setEditing(null);

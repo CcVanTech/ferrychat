@@ -542,6 +542,8 @@ describe("118 — ensayo de borrado con pedidos conservados", () => {
           const antesB = await fotoFinanciera(tx, orgB);
           expect(antesB.ordenes.find((o) => o.currency === "USD")?.cantidad).toBe(5);
           (tx as unknown as { options: unknown }).options = (sql as unknown as { options: unknown }).options;
+          // 133 — El listado actual lee la nota de cobro; el esquema del ensayo se queda en 0054 (se revierte con todo).
+          await tx`ALTER TABLE customer_order ADD COLUMN payment_follow_up_note text`;
           const dbTx = drizzle(tx as unknown as postgres.Sql, { schema }) as unknown as ReturnType<typeof import("@/lib/db").getDb>;
           const corteServicio = "2100-01-01T00:00:00Z";
           const periodoMes = resolvePeriod({

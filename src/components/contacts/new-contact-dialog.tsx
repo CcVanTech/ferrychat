@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { sinNombreDeCampo } from "@/lib/datos-contacto";
 import { altaManualLista } from "@/lib/contacto-manual";
 import { AvisoRepetida, CamposDatosContacto, cambiosDeDatos, DATOS_VACIOS, type Repetida } from "./datos-contacto";
 
@@ -93,7 +94,7 @@ export function NewContactDialog({
       return;
     }
     if (!res.ok) {
-      setError(data?.error?.message ?? "No se pudo guardar el contacto");
+      setError(sinNombreDeCampo(data?.error?.message) ?? "No se pudo guardar el contacto");
       return;
     }
     // Ya se creó: se enseña el aviso y se cierra cuando lo lea.

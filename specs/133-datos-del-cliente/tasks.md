@@ -6,45 +6,49 @@ compositor.
 
 ## Lote 1 — Base (migración, reglas puras, permiso)
 
-- [ ] `src/lib/db/schema.ts`, `drizzle/0059_*.sql` y `drizzle/meta/*` (`pnpm db:generate`, revisar SQL)
-- [ ] `src/lib/datos-contacto.ts`; `tests/unit/datos-contacto.test.ts`
-- [ ] `contactos.exportar`: `src/lib/permisos/{catalogo,etiquetas,superficies}.ts`,
+- [x] `src/lib/db/schema.ts`, `drizzle/0059_*.sql` y `drizzle/meta/*` (`pnpm db:generate`, revisar SQL)
+- [x] `src/lib/datos-contacto.ts`; `tests/unit/datos-contacto.test.ts`
+- [x] `contactos.exportar`: `src/lib/permisos/{catalogo,etiquetas,superficies}.ts`,
       `src/lib/equipo-vista.ts` (área y delicado), `docs/contratos/permisos/matriz-permisos.md`
-- [ ] `src/server/contactos-acceso.ts`; ajustar pruebas de permisos
+- [x] `src/server/contactos-acceso.ts`; ajustar pruebas de permisos
 
 ## Lote 2 — Ficha, alta y búsqueda
 
-- [ ] `src/server/contacts.ts`, `src/server/contactos-directorio.ts`
-- [ ] `src/server/http/{contacts,contact}.ts` (entrada, salida, repetidas, credenciales)
-- [ ] `src/lib/types.ts`, `src/lib/contacto-directorio.ts`
-- [ ] `src/components/contacts/datos-contacto.tsx` (compartido), `contacto-panel.tsx`,
+- [x] `src/server/contacts.ts`, `src/server/contactos-directorio.ts`
+- [x] `src/server/http/{contacts,contact}.ts` (entrada, salida, repetidas, credenciales)
+- [x] `src/lib/types.ts`, `src/lib/contacto-directorio.ts`
+- [x] `src/components/contacts/datos-contacto.tsx` (compartido), `contacto-panel.tsx`,
       `contacts-client.tsx`, `new-contact-dialog.tsx`, `src/components/inbox/contact-panel.tsx`
-- [ ] `src/server/privacidad/{datos,pdf}.ts`
-- [ ] Unitarias y `tests/postgres/datos-cliente.test.ts`; `privacidad-exportacion.test.ts`
+- [x] `src/server/privacidad/{datos,pdf}.ts`
+- [x] Unitarias y `tests/postgres/datos-cliente.test.ts`; `privacidad-exportacion.test.ts`
 - [ ] Propuesta visual aprobada antes del código de pantalla (`docs/design/reglas.md`)
 
 ## Lote 3 — Exportar e importar
 
-- [ ] `src/lib/contactos-csv.ts`, `src/server/contactos-exportar.ts`,
+- [x] `src/lib/contactos-csv.ts`, `src/server/contactos-exportar.ts`,
       `src/app/api/contacts/export.csv/route.ts`
-- [ ] Botón en `src/app/(app)/contacts/page.tsx` y `contacts-client.tsx`
-- [ ] `src/lib/contact-import.ts`, `src/server/contacts-import.ts`,
+- [x] Botón en `src/app/(app)/contacts/page.tsx` y `contacts-client.tsx`
+- [x] `src/lib/contact-import.ts`, `src/server/contacts-import.ts`,
       `src/app/api/contacts/import/route.ts`, `import-contacts-dialog.tsx`
-- [ ] `tests/unit/contactos-csv.test.ts`, `importar-*.test.ts`, casos Postgres
+- [x] `tests/unit/contactos-csv.test.ts`, `importar-*.test.ts`, casos Postgres
 
 ## Lote 4 — Nota de cobro
 
-- [ ] `src/lib/seguimiento-cobro.ts`, `src/server/orders/{seguimiento-cobro,historial-comercial}.ts`
-- [ ] `src/app/api/orders/[id]/payment-follow-up/route.ts`
-- [ ] `src/components/orders/cobro-pedido.tsx` y tipos en `orders-client.tsx`,
+- [x] `src/lib/seguimiento-cobro.ts`, `src/server/orders/{seguimiento-cobro,historial-comercial}.ts`
+- [x] `src/app/api/orders/[id]/payment-follow-up/route.ts`
+- [x] `src/components/orders/cobro-pedido.tsx` y tipos en `orders-client.tsx`,
       `src/components/inbox/panel-pedidos-detalle.tsx`
-- [ ] Revisar respuestas que devuelven `customerOrder`; `tests/postgres/seguimiento-cobro.test.ts`
+- [x] Revisar respuestas que devuelven `customerOrder`; `tests/postgres/seguimiento-cobro.test.ts`
 
 ## Lote 5 — Cierre
 
-- [ ] Guiones y arneses E2E (`tests/e2e/us-{contactos,importar,seguimiento-cobro}.md`,
+- [x] Guiones y arneses E2E (`tests/e2e/us-{contactos,importar,seguimiento-cobro}.md`,
       `scripts/e2e-{contactos,importar,seguimiento-cobro}.mjs`), incluidos caminos infelices
 - [ ] Prueba manual en Excel en español (abrir, editar, guardar, reimportar)
-- [ ] `CHANGELOG.md` con «Actualizar desde…»
+- [x] `CHANGELOG.md` con «Actualizar desde…»
 - [ ] `pnpm typecheck && pnpm lint && pnpm test`, `pnpm build`
 - [ ] Revisión independiente de permisos y datos
+
+Notas de la implementación: exportar pasó a `POST` y se añadió `POST /api/contacts/search` para
+que la cédula no quede en URL; los guiones nuevos van en `tests/e2e/us-datos-cliente.md` y
+`scripts/e2e-datos-cliente.mjs` en lugar de ampliar los tres existentes (que se corrieron sin cambios).

@@ -86,15 +86,23 @@ export const telefonoParaCsv = (v: string): string => {
   return [d.slice(0, 3), d.slice(3, 5), d.slice(5, 8), d.slice(8)].filter(Boolean).join(" ");
 };
 
-/** Una búsqueda así puede ser una cédula: no debe quedar en ninguna URL. */
-export const pareceDocumento = (q: string): boolean => q.replace(/\D/g, "").length >= 6;
+/** `parseBody` antepone la llave («email: …»): a la persona, solo el motivo. */
+export const sinNombreDeCampo = (mensaje: string | undefined): string | undefined =>
+  mensaje?.replace(/(^|; )(cedula|email|city): /g, "$1");
+
+/** Solo números y sus separadores: puede ser una cédula (o un teléfono). Un nombre con dígitos, no. */
+const digitosDeDocumento = (q: string): number =>
+  /^[\d\s.+()\-]*$/.test(q) ? q.replace(/\D/g, "").length : 0;
+
+/** Una búsqueda así puede ser una cédula: no debe quedar en la dirección de la página. */
+export const pareceDocumento = (q: string): boolean => digitosDeDocumento(q) >= 6;
 
 /**
- * `GET /api/contacts`, o `POST /api/contacts/search` cuando el texto trae
- * dígitos: la cédula se busca solo así, para que no quede en ninguna URL.
+ * `GET /api/contacts`, o `POST /api/contacts/search` cuando el texto puede ser
+ * una cédula: se busca solo así, para que no quede en ninguna URL.
  */
 export function buscarContactos(params: URLSearchParams, init: RequestInit = {}): Promise<Response> {
-  if ((params.get("q") ?? "").replace(/\D/g, "").length < 3) {
+  if (digitosDeDocumento(params.get("q") ?? "") < 3) {
     const qs = params.toString();
     return fetch(`/api/contacts${qs ? `?${qs}` : ""}`, init);
   }

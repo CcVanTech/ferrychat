@@ -16,6 +16,17 @@ persona, la actividad del negocio y la imagen para servidores ARM. **Antes de
 actualizar, lee los avisos**: cambian la moneda por omisión, los permisos,
 algunos nombres de la instalación y la forma de activar el agente de IA.
 
+### Datos del cliente (133)
+
+- Cédula/RUC, correo y ciudad en cada contacto. La cédula solo la ve y la busca
+  quien puede editar contactos; la API, el MCP y el agente no reciben ninguno.
+- Exportar contactos a CSV (permiso nuevo «Exportar contactos»: de serie, solo
+  Propietario y Admin) e importar las mismas columnas, con opción de actualizar
+  a quienes ya existen. Una celda vacía no borra.
+- Nota interna de hasta 200 caracteres en el seguimiento de cobro. No envía
+  mensajes al cliente.
+- Actualizar no pide pasos: la migración solo agrega columnas.
+
 ### Avisos antes de actualizar
 
 - **Fija tu moneda ANTES de actualizar.** La moneda por omisión pasó de pesos
