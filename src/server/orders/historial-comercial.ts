@@ -60,6 +60,7 @@ export type CamposSensiblesDelPedido = {
   deliveryAddress?: string | null;
   deliveryAddressId?: string | null;
   note?: string | null;
+  paymentFollowUpNote?: string | null;
   promoCode?: string | null;
 };
 
@@ -73,6 +74,7 @@ export function proyectarPedidoComercial<T extends CamposSensiblesDelPedido>(ord
     ...("deliveryAddress" in order ? { deliveryAddress: null } : {}),
     ...("deliveryAddressId" in order ? { deliveryAddressId: null } : {}),
     ...("note" in order ? { note: null } : {}),
+    ...("paymentFollowUpNote" in order ? { paymentFollowUpNote: null } : {}),
     ...("promoCode" in order ? { promoCode: null } : {}),
   };
 }

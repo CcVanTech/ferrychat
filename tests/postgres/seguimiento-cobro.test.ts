@@ -204,3 +204,25 @@ it("serializa el seguimiento con un abono que liquida el pedido: o se fija antes
     expect(actual.order.paymentFollowUpDate).toBeNull();
   }
 });
+
+it("133 — nota interna: se edita sin mover la fecha, tope de 200 y quitar la fecha la borra", async () => {
+  const id = await pedido();
+  const guardar = (body: object) => seguimiento(req(`orders/${id}/payment-follow-up`, "PATCH", body), params(id));
+  const nota = async () => (await leer(id)).order.paymentFollowUpNote;
+  const fecha = "2030-01-15";
+
+  await error(await guardar({ paymentFollowUpDate: null, note: "sin fecha" }), 422, "invalid_body");
+  await error(await guardar({ paymentFollowUpDate: fecha, note: "x".repeat(201) }), 422, "invalid_body");
+  expect(await (await guardar({ paymentFollowUpDate: fecha, note: "  Paga el viernes  " })).json())
+    .toMatchObject({ changed: true, paymentFollowUpNote: "Paga el viernes" });
+  // Ausente la conserva: un cliente anterior no la borra.
+  expect(await (await fijar(id, "2030-02-01")).json()).toMatchObject({ paymentFollowUpNote: "Paga el viernes" });
+  expect(await (await guardar({ paymentFollowUpDate: "2030-02-01", note: "x".repeat(200) })).json()).toMatchObject({ changed: true });
+  expect(await nota()).toHaveLength(200);
+  expect((await (await listar(req("orders"))).json()).orders[0].paymentFollowUpNote).toHaveLength(200);
+  expect(await (await fijar(id, null)).json()).toMatchObject({ paymentFollowUpNote: null });
+  expect(await (await fijar(id, fecha)).json()).toMatchObject({ paymentFollowUpNote: null });
+
+  sesion("owner", await organizacion());
+  await error(await guardar({ paymentFollowUpDate: fecha, note: "ajena" }), 404, "not_found");
+});

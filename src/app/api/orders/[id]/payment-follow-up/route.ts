@@ -27,6 +27,7 @@ export const PATCH = withAuth(async (
     organizationId: session.organizationId,
     orderId: ruta.data.id,
     paymentFollowUpDate: parsed.data.paymentFollowUpDate,
+    note: parsed.data.note,
   });
   if (!result.ok) {
     switch (result.reason) {
@@ -43,6 +44,7 @@ export const PATCH = withAuth(async (
     orderId: result.orderId,
     changed: result.changed,
     paymentFollowUpDate: result.paymentFollowUpDate,
+    paymentFollowUpNote: result.paymentFollowUpNote,
     ...(detalle ? { detalle } : {}),
   });
 });

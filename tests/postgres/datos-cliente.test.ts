@@ -111,7 +111,7 @@ describe("133 — quién ve la cédula", () => {
 
 async function csv(s: Sesion, filtros: Record<string, string> = {}) {
   vi.mocked(requireSession).mockResolvedValue(s);
-  const r = await exportar(req("contacts/export.csv", "POST", filtros), undefined as never);
+  const r = await exportar(req("contacts/export.csv", "POST", filtros));
   return { status: r.status, texto: (await r.text()).replace(/^\uFEFF/, "") };
 }
 const auditorias = () => db().select().from(schema.authorizationAudit)
@@ -121,7 +121,7 @@ async function subir(s: Sesion, texto: string, actualizar = true) {
   vi.mocked(requireSession).mockResolvedValue(s);
   const leido = readImportFile(texto);
   if (!leido.ok) throw new Error(leido.error);
-  return json(await importar(req("contacts/import", "POST", { contacts: leido.valid, actualizar }), undefined as never));
+  return json(await importar(req("contacts/import", "POST", { contacts: leido.valid, actualizar })));
 }
 
 describe("133 — exportar e importar", () => {

@@ -70,6 +70,7 @@ type OrderDto = {
   contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
   /** 095 */
   paymentFollowUpDate?: string | null;
+  paymentFollowUpNote?: string | null;
   /** 111 — modalidad de cobro, estado de envío y responsable del aviso de crédito. */
   collectionMode?: "anticipado" | "credito" | "contraentrega" | null;
   shipmentState?: string | null;
@@ -1117,6 +1118,7 @@ export function PanelPedidosDetalle({
           { id: "cobro", etiqueta: "Cobro", clasePanel: "min-h-0 flex-1 overflow-y-auto p-4", contenido:
             <CobroPedido orderId={id} folio={folio} currency={detalle.order.currency} total={promoValida ? promoValida.totalMinor : totales.totalMinor}
               estado={estado} paymentFollowUpDate={detalle.order.paymentFollowUpDate ?? null}
+              paymentFollowUpNote={detalle.order.paymentFollowUpNote ?? null}
               modalidad={detalle.order.collectionMode ?? null}
               shipmentState={detalle.order.shipmentState ?? null}
               responsableMiembroId={detalle.order.collectionResponsibleMemberId ?? null}

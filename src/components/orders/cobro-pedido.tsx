@@ -13,7 +13,7 @@ import { formatearFechaYHora } from "@/lib/fechas";
 import { formatMoneyCents } from "@/lib/money";
 import type { AjustesDePagos } from "@/lib/negocio-ajustes";
 import { esFechaValida, etiquetaDeFecha, fechaDeHoy } from "@/lib/pedidos-entrega";
-import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR, seguimientoCobroElegible } from "@/lib/seguimiento-cobro";
+import { cobroPorRevisar, ETIQUETA_COBRO_POR_REVISAR, seguimientoCobroElegible, MAX_NOTA_SEGUIMIENTO } from "@/lib/seguimiento-cobro";
 import { type ModalidadDeCobro } from "@/lib/modalidades-cobro";
 import { SelectorModalidadCobro } from "@/components/orders/selector-modalidad-cobro";
 import {
@@ -34,6 +34,8 @@ type Props = {
   orderId: string; folio: string; currency: string; total: number; cobro: ResumenDeCobro;
   /** 095 — estado del pedido y fecha de seguimiento de cobro. */
   estado: string; paymentFollowUpDate: string | null;
+  /** 133 — nota interna del seguimiento. */
+  paymentFollowUpNote?: string | null;
   /** 111 — modalidad copiada del pedido, estado de envío y responsable del aviso de crédito. */
   modalidad?: ModalidadDeCobro | null;
   shipmentState?: string | null;
@@ -127,7 +129,8 @@ export function CobroPedido(p: Props) {
       )}
       <SeguimientoDeCobro
         orderId={p.orderId} estado={p.estado} cobro={p.cobro}
-        paymentFollowUpDate={p.paymentFollowUpDate} alCambiar={p.alCambiar}
+        paymentFollowUpDate={p.paymentFollowUpDate} paymentFollowUpNote={p.paymentFollowUpNote ?? null}
+        alCambiar={p.alCambiar}
       />
       <section aria-label="Historial de abonos">
         <h4 className="mb-2 text-sm font-semibold">Abonos</h4>
@@ -322,24 +325,28 @@ function ResponsableCobro({ orderId, responsableMiembroId, alCambiar }: {
  * 095 — Fecha de seguimiento interno de cobro. Solo se dibuja para pedidos
  * elegibles con saldo pendiente; el servidor vuelve a comprobarlo al guardar.
  */
-function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, alCambiar }: {
+function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, paymentFollowUpNote, alCambiar }: {
   orderId: string; estado: string; cobro: ResumenDeCobro; paymentFollowUpDate: string | null;
+  paymentFollowUpNote: string | null;
   alCambiar: (r: Response, aviso: string) => Promise<void>;
 }) {
   const id = useId();
   const zona = useZonaNegocio();
   const [fecha, setFecha] = useState(paymentFollowUpDate ?? "");
+  const [nota, setNota] = useState(paymentFollowUpNote ?? "");
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const enVuelo = useRef(false);
   useEffect(() => { setFecha(paymentFollowUpDate ?? ""); }, [paymentFollowUpDate]);
+  useEffect(() => { setNota(paymentFollowUpNote ?? ""); }, [paymentFollowUpNote]);
 
   if (!seguimientoCobroElegible(estado, cobro)) return null;
   const ahora = new Date();
   const hoy = fechaDeHoy(ahora, zona);
   const revisar = cobroPorRevisar({ status: estado, cobro, paymentFollowUpDate }, hoy);
   const fechaValida = esFechaValida(fecha);
-  const cambio = fechaValida && fecha !== (paymentFollowUpDate ?? "");
+  const cambioFecha = fecha !== (paymentFollowUpDate ?? "");
+  const cambio = fechaValida && (cambioFecha || nota.trim() !== (paymentFollowUpNote ?? ""));
 
   async function guardar(valor: string | null) {
     if (enVuelo.current) return;
@@ -350,7 +357,7 @@ function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, alCam
     try {
       const r = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment-follow-up`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paymentFollowUpDate: valor }),
+        body: JSON.stringify({ paymentFollowUpDate: valor, ...(valor ? { note: nota.trim() } : {}) }),
       }).catch(() => null);
       if (!r) { setError("No se pudo guardar el seguimiento. Revisa tu conexión."); return; }
       if (!r.ok) {
@@ -385,11 +392,20 @@ function SeguimientoDeCobro({ orderId, estado, cobro, paymentFollowUpDate, alCam
             onChange={setFecha} />
         </div>
         <Button type="button" size="sm" className="min-h-11" disabled={ocupado || !cambio}
-          onClick={() => void guardar(fecha)}>Guardar fecha</Button>
+          onClick={() => void guardar(fecha)}>{cambioFecha || !paymentFollowUpDate ? "Guardar fecha" : "Guardar nota"}</Button>
         {paymentFollowUpDate && (
           <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={ocupado}
             onClick={() => void guardar(null)}>Quitar fecha</Button>
         )}
+      </div>
+      <div className="mt-3">
+        <label htmlFor={`${id}-nota`} className="block text-xs font-semibold text-text-2">Nota (opcional)</label>
+        <Textarea id={`${id}-nota`} rows={2} className="mt-1" maxLength={MAX_NOTA_SEGUIMIENTO} value={nota}
+          disabled={ocupado} onChange={(e) => setNota(e.target.value)} aria-describedby={`${id}-ayuda`} />
+        <p id={`${id}-ayuda`} className="mt-1 text-xs text-text-3">
+          Nota interna del equipo: no se envía ningún mensaje al cliente. {nota.length}/{MAX_NOTA_SEGUIMIENTO}.
+          {paymentFollowUpDate ? " Quitar la fecha también la borra." : " Se guarda junto con la fecha."}
+        </p>
       </div>
       <p className="mt-2 text-xs text-text-3">En Pedidos → Con saldo se marca «Cobro por revisar» desde esa fecha (hoy inclusive).</p>
       {error && <p role="alert" className="mt-2 text-sm text-danger-text">{error}</p>}

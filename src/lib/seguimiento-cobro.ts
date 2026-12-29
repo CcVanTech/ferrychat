@@ -17,9 +17,20 @@ export const fechaSeguimientoSchema = z
   .string()
   .refine(esFechaValida, "Fecha inválida (usa AAAA-MM-DD)");
 
-/** Cuerpo de `PATCH /api/orders/:id/payment-follow-up`: la fecha o `null` para quitarla. */
+export const MAX_NOTA_SEGUIMIENTO = 200;
+
+/**
+ * Cuerpo de `PATCH /api/orders/:id/payment-follow-up`: la fecha o `null` para
+ * quitarla. 133 — `note` es interna: ausente la conserva, vacía la borra, y
+ * quitar la fecha la borra siempre.
+ */
 export const seguimientoCobroSchema = z.strictObject({
   paymentFollowUpDate: fechaSeguimientoSchema.nullable(),
+  note: z.string().trim()
+    .max(MAX_NOTA_SEGUIMIENTO, `La nota admite hasta ${MAX_NOTA_SEGUIMIENTO} caracteres`)
+    .nullable().optional(),
+}).refine((v) => v.paymentFollowUpDate !== null || !v.note, {
+  path: ["note"], message: "La nota necesita una fecha de seguimiento",
 });
 
 /** Mismas condiciones que el cobro: Confirmado, Preparando o Entregado y saldo positivo. */
