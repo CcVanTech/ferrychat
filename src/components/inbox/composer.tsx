@@ -590,7 +590,7 @@ export function Composer({
   // 050 — Las pestañas van arriba en TODAS las ramas: anotar no depende de
   // la ventana de Meta, y con la ventana cerrada es cuando más se necesita.
   const pestanas = onNota ? (
-    <div role="tablist" aria-label="Qué escribir" className="mb-2 flex gap-1">
+    <div role="tablist" aria-label="Qué escribir" className="flex gap-1">
       {(
         [
           ["responder", "Responder"],
@@ -607,7 +607,7 @@ export function Composer({
             setError(null);
           }}
           className={cn(
-            "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+            "whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition-colors max-sm:min-h-[var(--area-seleccion)]",
             modo === valor
               ? valor === "nota"
                 ? "bg-warning-tint text-warning-text ring-1 ring-warning-soft"
@@ -621,6 +621,16 @@ export function Composer({
       ))}
     </div>
   ) : null;
+
+  // 132 — Pestañas y «Respuestas» comparten fila. El alto mínimo es el del
+  // botón: ocultarlo no mueve lo de abajo.
+  const fila = (accion?: ReactNode) => (
+    <div className="relative mb-2 flex min-h-8 items-center justify-between gap-2 max-sm:min-h-[var(--area-seleccion)]">
+      {pestanas}
+      {accion}
+    </div>
+  );
+  const filaPestanas = pestanas && fila();
 
   async function guardarNota() {
     const texto = nota.trim();
@@ -636,7 +646,7 @@ export function Composer({
   if (onNota && modo === "nota") {
     return withDropZone(
       <div className="px-[18px] pb-3.5 pt-2">
-        {pestanas}
+        {filaPestanas}
         <div
           data-modo="nota"
           className="flex items-end gap-2 rounded-[18px] border border-warning-soft bg-warning-tint py-1.5 pl-3 pr-1.5"
@@ -690,7 +700,7 @@ export function Composer({
   if (!conversation.windowOpen && conversation.channel === "tiktok") {
     return withDropZone(
       <div className="px-[18px] py-3.5">
-        {pestanas}
+        {filaPestanas}
         <div className="flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
           <Clock3 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.7} />
           <div>
@@ -715,7 +725,7 @@ export function Composer({
   if (!conversation.windowOpen && human && !human.open) {
     return withDropZone(
       <div className="px-[18px] py-3.5">
-        {pestanas}
+        {filaPestanas}
         <div
           data-window="closed"
           className="flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text"
@@ -738,7 +748,7 @@ export function Composer({
   if (!conversation.windowOpen && !human) {
     return withDropZone(
       <div className="px-[18px] py-3.5">
-        {pestanas}
+        {filaPestanas}
         <div className="mb-3 flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
           <Clock3 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.7} />
           <div>
@@ -764,7 +774,73 @@ export function Composer({
 
   return withDropZone(
     <div className="relative px-[18px] pb-3.5 pt-2">
-      {pestanas}
+      {fila(permiteRespuestas && (
+        <div
+          ref={anclaRapida}
+          className="ml-auto"
+          onBlur={(e) => {
+            if (menuBoton && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setBusquedaRapida(null);
+          }}
+          onKeyDown={(e) => {
+            if (menuRapido && e.key === "Escape") teclaRapida(e, menuBarra);
+          }}
+        >
+          <Button
+            ref={botonRapido}
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-haspopup="dialog"
+            aria-expanded={menuBoton}
+            aria-controls={menuBoton ? idRespuestas : undefined}
+            className={cn("h-auto py-1 max-sm:min-h-[var(--area-seleccion)]", menuBoton && "bg-brand-tint text-brand-ink")}
+            onClick={() => {
+              setBusquedaRapida(menuBoton ? null : "");
+              setToken(null);
+              setActiva(0);
+            }}
+          >
+            <Zap aria-hidden className="h-4 w-4" strokeWidth={1.8} />
+            Respuestas
+          </Button>
+          {menuRapido && (
+            <QuickReplyMenu
+              id={idRespuestas}
+              opciones={opcionesRapidas}
+              activa={activa}
+              carga={cargaRespuestas}
+              contacto={conversation.contact.name}
+              chatRef={chatRef}
+              onElegir={elegirRespuesta}
+              onActiva={setActiva}
+              onReintentar={() => {
+                (menuBoton ? buscadorRapido : taRef).current?.focus();
+                setCargaRespuestas({ estado: "cargando" });
+                setIntentoRespuestas((i) => i + 1);
+              }}
+              buscador={menuBoton && (
+                <Input
+                  ref={buscadorRapido}
+                  role="combobox"
+                  aria-label="Buscar respuesta"
+                  aria-expanded={opcionesRapidas.length > 0}
+                  aria-autocomplete="list"
+                  {...atributosLista}
+                  placeholder="Buscar respuesta…"
+                  autoComplete="off"
+                  className="max-sm:min-h-[var(--area-seleccion)] max-sm:text-base"
+                  value={busquedaRapida ?? ""}
+                  onChange={(e) => {
+                    setBusquedaRapida(e.target.value);
+                    setActiva(0);
+                  }}
+                  onKeyDown={(e) => teclaRapida(e, false)}
+                />
+              )}
+            />
+          )}
+        </div>
+      ))}
 
       {soloPersona && (
         <div
@@ -860,73 +936,6 @@ export function Composer({
         />
       ) : (
       <>
-      {permiteRespuestas && (
-        <div
-          ref={anclaRapida}
-          className="relative mb-1.5"
-          onBlur={(e) => {
-            if (menuBoton && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setBusquedaRapida(null);
-          }}
-          onKeyDown={(e) => {
-            if (menuRapido && e.key === "Escape") teclaRapida(e, menuBarra);
-          }}
-        >
-          <Button
-            ref={botonRapido}
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-haspopup="dialog"
-            aria-expanded={menuBoton}
-            aria-controls={menuBoton ? idRespuestas : undefined}
-            className={cn("max-sm:min-h-[var(--area-seleccion)]", menuBoton && "bg-brand-tint text-brand-ink")}
-            onClick={() => {
-              setBusquedaRapida(menuBoton ? null : "");
-              setToken(null);
-              setActiva(0);
-            }}
-          >
-            <Zap aria-hidden className="h-4 w-4" strokeWidth={1.8} />
-            Respuestas
-          </Button>
-          {menuRapido && (
-            <QuickReplyMenu
-              id={idRespuestas}
-              opciones={opcionesRapidas}
-              activa={activa}
-              carga={cargaRespuestas}
-              contacto={conversation.contact.name}
-              chatRef={chatRef}
-              onElegir={elegirRespuesta}
-              onActiva={setActiva}
-              onReintentar={() => {
-                (menuBoton ? buscadorRapido : taRef).current?.focus();
-                setCargaRespuestas({ estado: "cargando" });
-                setIntentoRespuestas((i) => i + 1);
-              }}
-              buscador={menuBoton && (
-                <Input
-                  ref={buscadorRapido}
-                  role="combobox"
-                  aria-label="Buscar respuesta"
-                  aria-expanded={opcionesRapidas.length > 0}
-                  aria-autocomplete="list"
-                  {...atributosLista}
-                  placeholder="Buscar respuesta…"
-                  autoComplete="off"
-                  className="max-sm:min-h-[var(--area-seleccion)] max-sm:text-base"
-                  value={busquedaRapida ?? ""}
-                  onChange={(e) => {
-                    setBusquedaRapida(e.target.value);
-                    setActiva(0);
-                  }}
-                  onKeyDown={(e) => teclaRapida(e, false)}
-                />
-              )}
-            />
-          )}
-        </div>
-      )}
       {/* 061 · D5 — La caja en cápsula y, aparte, el botón redondo de enviar
          (o grabar), como en la referencia del diseño de tarjetas. */}
       <div className="flex items-end gap-2.5">

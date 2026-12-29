@@ -57,6 +57,7 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "calendar/settings": { GET: negocio, PUT: negocio },
   "orders": { GET: pedidos, POST: operar },
   "orders/:id": { GET: pedidos, PATCH: operar },
+  "orders/:id/chat": { GET: [pedidos, hilos] },
   "orders/:id/collection-responsible": { PATCH: [pedidos, "abonos.registrar"] },
   // Además el servicio solo devuelve los pedidos de los que se es responsable.
   "orders/collection-alerts": { GET: [pedidos, "abonos.registrar"] },

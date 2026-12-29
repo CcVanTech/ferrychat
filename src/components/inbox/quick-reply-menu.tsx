@@ -38,7 +38,7 @@ export function QuickReplyMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const listaRef = useRef<HTMLUListElement>(null);
 
-  // El panel termina antes del botón y solo crece hasta el borde visible del
+  // El panel termina antes de la fila del botón y solo crece hasta el borde visible del
   // hilo. El teclado virtual achica ese espacio; la lista se desplaza dentro.
   useLayoutEffect(() => {
     const menu = menuRef.current;
@@ -77,7 +77,7 @@ export function QuickReplyMenu({
       role={buscador ? "dialog" : undefined}
       aria-label={buscador ? "Respuestas rápidas" : undefined}
       data-testid="menu-respuestas-rapidas"
-      className="absolute bottom-full left-0 right-0 z-30 mb-2 flex max-h-[min(320px,var(--alto-respuestas,50dvh))] flex-col overflow-hidden rounded-xl border border-border-strong bg-popover text-popover-foreground shadow-lg sm:max-w-md"
+      className="absolute bottom-full left-0 right-0 z-30 sm:left-auto sm:w-full mb-2 flex max-h-[min(320px,var(--alto-respuestas,50dvh))] flex-col overflow-hidden rounded-xl border border-border-strong bg-popover text-popover-foreground shadow-lg sm:max-w-md"
     >
       {buscador ? (
         <div className="shrink-0 border-b p-2">{buscador}</div>

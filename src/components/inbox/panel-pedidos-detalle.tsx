@@ -50,6 +50,7 @@ import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton"
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
+import { VerEnElChat } from "@/components/orders/ver-en-el-chat";
 import { DetallePromocionesPreview, PromoDelPedido, ResumenImportes } from "@/components/orders/promo-pedido";
 import { FiscalDelPedido, ImportesFotografia } from "@/components/orders/fiscal-pedido";
 import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
@@ -66,6 +67,8 @@ type OrderDto = {
   /** 094 — descuento confirmado y código propuesto/aplicado. */
   discountMinor?: number; promoCode?: string | null;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
+  /** 135 — Chat en el que se creó, si lo hubo. */
+  conversationId?: string | null;
   /** 087 */
   contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
   /** 095 */
@@ -823,7 +826,7 @@ export function PanelPedidosDetalle({
   // con su botón de copiar. Cancelar vive en el menú ⋮ del panel.
   const cabecera = (
     <div className="border-b px-2 pb-2 pt-1">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
       <button
         type="button"
         onClick={volver}
@@ -833,7 +836,10 @@ export function PanelPedidosDetalle({
         <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
         {origen === "historial" ? "Volver al historial" : "Volver a la lista"}
       </button>
-      {accionesMenu.length > 0 && <MenuMasPanel acciones={accionesMenu} alcance={`${id}|${estado ?? ""}`} />}
+      <div className="ml-auto flex items-center gap-1">
+        {detalle?.order.conversationId && <VerEnElChat orderId={detalle.order.id} />}
+        {accionesMenu.length > 0 && <MenuMasPanel acciones={accionesMenu} alcance={`${id}|${estado ?? ""}`} />}
+      </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2">
       <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-0 font-mono text-base font-semibold tracking-tight text-foreground outline-none focus:outline-none focus-visible:outline-none">
@@ -923,12 +929,12 @@ export function PanelPedidosDetalle({
       <div className="shrink-0">{cabecera}</div>
       {/* Sin relleno arriba en el scroll: el encabezado `sticky` de «Artículos» se pega a la cabecera
           fija (top 0 es el borde del contenedor, no su contenido). El aire de arriba lo da la pista.
-          Pista → «Artículos»: 16 px − 12 px (margen negativo) = 4 px de caja, ≈19 px hasta el título. */}
+          Entre secciones, el mismo paso (`space-y-5`). */}
       {error && <p role="alert" className="mx-4 mt-2 rounded-xl border border-danger-soft bg-danger-tint px-3 py-2 text-[13px] text-danger-text">{error}</p>}
       <Pestanas<PestanaDetalle> activa={pestana} onCambio={setPestana} etiqueta="Detalle del pedido"
         variante="subrayada" className="flex min-h-0 flex-1 flex-col [&>div:first-child]:shrink-0"
         pestanas={[
-          { id: "pedido", etiqueta: "Pedido", clasePanel: "min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4", contenido: <>
+          { id: "pedido", etiqueta: "Pedido", clasePanel: "min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4", contenido: <>
         <TarjetaResumenEntrega
           tipo={resumenEntrega.tipo}
           etiquetaTipo={resumenEntrega.etiquetaTipo}
@@ -938,12 +944,12 @@ export function PanelPedidosDetalle({
           sinGuardar={hayCambioEntrega}
           onEditar={irAEntrega}
         />
-        <section aria-labelledby="ped-estado" className="-mb-3">
+        <section aria-labelledby="ped-estado">
           <EncabezadoSeccion id="ped-estado" icono={<ListChecks className="h-4 w-4" />}>Estado del pedido</EncabezadoSeccion>
           {/* Cancelado no está en la pista: se dice con su chip. El resto lo expresa la pista. */}
           {estado === "cancelado"
-            ? <div className="mt-3"><ChipEstadoPedido status={estado} /></div>
-            : <PistaProgreso className="mt-4" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
+            ? <div className="mt-5"><ChipEstadoPedido status={estado} /></div>
+            : <PistaProgreso className="mt-5" pasos={PASOS} actual={estado} etiqueta={`Progreso de ${folio}`} />}
         </section>
         {borradorLocal.hallada && !hayCambios && (permisos.articulos || permisos.direccionNota) && (
           <div role="status" className="flex flex-col gap-2 rounded-xl border border-warning-soft bg-warning-tint px-3 py-2 text-[13px] text-warning-text">
@@ -1036,7 +1042,7 @@ export function PanelPedidosDetalle({
           nombres={new Map(detalle.lines.map((l) => [l.id, l.name]))} />}
 
         <SeccionPlegable
-          secundaria
+          alRas
           resumenSoloPlegada
           titulo="Cambios del pedido"
           icono={<History className="h-4 w-4" />}

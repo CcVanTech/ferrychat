@@ -3,7 +3,8 @@
 **Carril ligero.** Quien atiende en la Bandeja puede abrir las respuestas
 rápidas sin conocer la barra `/`.
 
-- «Respuestas» flota sobre la caja solo donde se puede escribir una respuesta
+- «Respuestas» comparte fila con las pestañas «Responder | Nota interna»,
+  alineado a la derecha, solo donde se puede escribir una respuesta
   o un pie de adjunto. No aparece en Nota interna ni cuando no hay texto libre.
 - El botón alterna un menú con búsqueda por atajo o texto, nombre derivado del
   atajo y vista previa con `{nombre}` resuelto. Se navega con flechas y se elige
@@ -15,7 +16,7 @@ rápidas sin conocer la barra `/`.
 - El menú distingue carga, fallo con reintento, lista vacía y búsqueda sin
   resultados. El enlace a Ajustes depende del permiso de gestión existente.
 - A 375 px, el menú se desplaza por dentro si el teclado reduce el espacio;
-  queda encima de la caja y el botón conserva un objetivo táctil de 44 px.
+  queda encima de la fila y de la caja, y el botón conserva un objetivo táctil de 44 px.
 
 **Puerta constitucional:** solo cambia el cliente; mismo caché por sesión,
 permisos, API, esquema, borrador y puerta de envío. No hay nuevos terceros,

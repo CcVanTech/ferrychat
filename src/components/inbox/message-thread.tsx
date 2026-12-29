@@ -21,10 +21,13 @@ import {
   Trash2,
   UserRound,
   UserRoundCheck,
-  Package,
+  ClipboardList,
+  Truck,
+  Undo2,
+  Wallet,
 } from "lucide-react";
 import { intercalarNotas, type NotaDto } from "@/lib/notas";
-import type { EventoHiloDto } from "@/lib/eventos-hilo";
+import { iconoDePedido, type EventoHiloDto, type IconoDePedido } from "@/lib/eventos-hilo";
 import { scrollTrasAncla } from "@/lib/hilo-por-partes";
 import {
   claseReenvio,
@@ -347,6 +350,14 @@ function GestosBurbuja({
 }
 
 
+/** 135 — Los mismos íconos que el menú Pedidos y «Abonado»; `Package` es de Inventario. */
+const ICONOS_DE_PEDIDO: Record<IconoDePedido, typeof ClipboardList> = {
+  pedido: ClipboardList,
+  abono: Wallet,
+  reverso: Undo2,
+  entrega: Truck,
+};
+
 /**
  * 054 — Un evento en el hilo (cambio de etapa, traspaso a una persona): una
  * línea discreta y centrada, no una burbuja. No se responde ni se reenvía.
@@ -357,7 +368,7 @@ function EventoHilo({ evento, agenteIa = false }: { evento: EventoHiloDto; agent
     evento.tipo === "etapa"
       ? ArrowRightLeft
       : evento.tipo === "pedido"
-        ? Package
+        ? ICONOS_DE_PEDIDO[iconoDePedido(evento.cambio)]
         : evento.tipo === "vuelta" && agenteIa
           ? Bot
           : UserRoundCheck;
