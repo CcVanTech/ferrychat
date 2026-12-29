@@ -1,9 +1,9 @@
-# Guion E2E — Respuestas rápidas con «/» (049)
+# Guion E2E — Respuestas rápidas con «/» y botón (049/132)
 
-> Automatizado en `scripts/e2e-respuestas-rapidas.mjs` (37 checks en una base
-> limpia; 35 si la demo no se puede cargar). API, compositor real con Playwright en
-> escritorio y a 390 px, y Ajustes. Spec:
-> [049](../../specs/049-respuestas-rapidas/spec.md).
+> Automatizado en `scripts/e2e-respuestas-rapidas.mjs`. API, compositor real con
+> Playwright en escritorio y a 375 px, y Ajustes. Specs:
+> [049](../../specs/049-respuestas-rapidas/spec.md) y
+> [132](../../specs/132-acceso-respuestas-rapidas/spec.md).
 
 ## Por qué
 
@@ -21,6 +21,8 @@ La app tiene que estar viva con `WA_MOCK_ENABLED=true`. `E2E_EMAIL` y
 `E2E_PASSWORD` sirven para entrar con una cuenta que ya exista. La demo (AC7)
 solo se prueba sobre una base sin datos: si responde 409, el guion se la
 salta y lo dice.
+`E2E_CAPTURAS_RESPUESTAS` elige dónde guardar las capturas de 1440 y 375 px,
+en claro y oscuro. Úsalo con una base desechable que solo tenga datos ficticios.
 
 ## Camino verificado
 
@@ -42,8 +44,9 @@ salta y lo dice.
    - «Gracias /pa» + un clic → «Gracias Aceptamos…».
    - `3/4` y `https://tienda.mx` no abren el menú.
    - Enter sin menú envía, como siempre.
-5. **Celular (AC8).** A 390 px el menú cabe sin desplazamiento horizontal y
-   se elige tocando.
+5. **Celular (AC8).** A 375 px el menú cabe sin desplazamiento horizontal y
+   se elige tocando. Se verifica que cabe encima de la caja con una ventana
+   visual de 460 px, simulando el espacio que deja un teclado virtual.
 6. **Un miembro sin permiso (AC4).**
    - Lista y usa las respuestas, con `puedeEditar: false`.
    - Crear, editar y borrar dan 403.
@@ -57,6 +60,16 @@ salta y lo dice.
    - Cargarla deja `envio`, `hola`, `horario` y `pago`.
    - Cargarla otra vez no duplica nada.
 10. Sin errores de JavaScript en la página.
+11. **Botón (132).**
+    - Alterna el mismo menú; muestra «Buscar respuesta…», el nombre derivado
+      del atajo y el texto con `{nombre}` resuelto.
+    - Filtra por atajo o texto; sin resultados, Enter no escribe ni envía.
+    - Flechas y Enter añaden al final del borrador y devuelven el foco a la
+      caja, sin petición de envío. Escape devuelve el foco al botón; un clic
+      fuera cierra. La barra sigue filtrando sin un buscador aparte.
+    - No aparece en Nota interna ni con la ventana cerrada.
+    - Anuncia la carga, ofrece reintentar si falla la petición y conserva el
+      vacío con enlace cuando la lista sí carga pero no hay respuestas.
 
 ## Lo que no cubre
 

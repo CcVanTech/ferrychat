@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   aplicarRespuesta,
+  anexarRespuesta,
   ATAJO_RE,
   filtrarRespuestas,
   normalizarAtajo,
+  nombreDeRespuesta,
   primerNombre,
   rellenarVariables,
   tokenRapido,
@@ -100,5 +102,19 @@ describe("reemplazar el token por la respuesta", () => {
     const r = aplicarRespuesta("/hor y gracias", 0, 4, "Abrimos a las 8.");
     expect(r.texto).toBe("Abrimos a las 8. y gracias");
     expect(r.cursor).toBe(16);
+  });
+});
+
+describe("elegir desde el botón", () => {
+  it("deriva el nombre del atajo, sin inventar un título almacenado", () => {
+    expect(nombreDeRespuesta("horario-fin-de-semana")).toBe("Horario fin de semana");
+    expect(nombreDeRespuesta("pago_2026")).toBe("Pago 2026");
+    expect(nombreDeRespuesta("---")).toBe("---");
+  });
+
+  it("añade al final, deja el cursor después y no pierde espacios del borrador", () => {
+    expect(anexarRespuesta("Antes  ", "Después")).toEqual({ texto: "Antes  \nDespués", cursor: 15 });
+    expect(anexarRespuesta("Antes\n", "Después").texto).toBe("Antes\nDespués");
+    expect(anexarRespuesta("", "Después")).toEqual({ texto: "Después", cursor: 7 });
   });
 });

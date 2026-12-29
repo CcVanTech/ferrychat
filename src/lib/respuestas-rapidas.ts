@@ -94,3 +94,15 @@ export function aplicarRespuesta(
     cursor: inicio + insercion.length,
   };
 }
+
+/** Nombre visible, sin guardar otro campo ni cambiar el atajo. */
+export function nombreDeRespuesta(atajo: string): string {
+  const nombre = atajo.replace(/[-_]+/g, " ").trim() || atajo;
+  return nombre.charAt(0).toUpperCase() + nombre.slice(1);
+}
+
+/** Añade otro párrafo sin borrar nada del borrador ni duplicar su último salto. */
+export function anexarRespuesta(borrador: string, insercion: string) {
+  const separador = borrador && !borrador.endsWith("\n") ? "\n" : "";
+  return aplicarRespuesta(borrador, borrador.length, borrador.length, separador + insercion);
+}

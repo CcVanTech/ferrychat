@@ -14,10 +14,13 @@ import { cachePlantillas, cacheRespuestasRapidas } from "@/lib/cache-datos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
+  type KeyboardEvent as EventoTecla,
   type ReactNode,
 } from "react";
 import {
@@ -28,6 +31,7 @@ import {
   Paperclip,
   Send,
   X,
+  Zap,
 } from "lucide-react";
 import type { ConversationDto, MessageDto, TemplateDto } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -44,10 +48,13 @@ import { validarImagenAdjunta } from "@/lib/imagen-adjunta";
 import { EmojiPicker } from "./emoji-picker";
 import { insertAtSelection } from "@/lib/emojis";
 import { VoiceRecorder, type NotaGrabada } from "./voice-recorder";
-import { QuickReplyMenu } from "./quick-reply-menu";
+import { QuickReplyMenu, type CargaRespuestas } from "./quick-reply-menu";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { guardarBorrador, leerBorrador } from "@/lib/borradores";
 import {
   aplicarRespuesta,
+  anexarRespuesta,
   filtrarRespuestas,
   rellenarVariables,
   tokenRapido,
@@ -106,12 +113,18 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   // 044 — La grabadora ocupa el lugar de la caja mientras está abierta.
   const [grabando, setGrabando] = useState(false);
-  // 049 — Respuestas rápidas: la lista de la organización (null = sin cargar),
-  // el `/atajo` que se está escribiendo y la opción resaltada. `cerradoEn`
+  // 049/132 — Una sola lista, con búsqueda en el botón o en la propia caja.
+  // `cerradoEn`
   // guarda dónde empezaba el token que se cerró con Escape: no vuelve a abrir
   // hasta que se escriba otra `/`.
-  const [respuestas, setRespuestas] = useState<RespuestaRapida[] | null>(null);
-  const [puedeEditarRespuestas, setPuedeEditarRespuestas] = useState(false);
+  const [cargaRespuestas, setCargaRespuestas] = useState<CargaRespuestas>({ estado: "cargando" });
+  const [intentoRespuestas, setIntentoRespuestas] = useState(0);
+  const [busquedaRapida, setBusquedaRapida] = useState<string | null>(null);
+  const idRespuestas = useId();
+  const chatRef = useRef<HTMLDivElement>(null);
+  const anclaRapida = useRef<HTMLDivElement>(null);
+  const botonRapido = useRef<HTMLButtonElement>(null);
+  const buscadorRapido = useRef<HTMLInputElement>(null);
   const [token, setToken] = useState<{ inicio: number; consulta: string } | null>(null);
   const [activa, setActiva] = useState(0);
   const [cerradoEn, setCerradoEn] = useState<number | null>(null);
@@ -140,6 +153,23 @@ export function Composer({
   const [guardandoNota, setGuardandoNota] = useState(false);
   // Hay caja de texto libre (ventana normal, o la humana de Instagram/Messenger).
   const textoLibre = conversation.windowOpen || Boolean(conversation.humanWindow?.open);
+  const permiteRespuestas = textoLibre && modo === "responder" && !grabando && !sending;
+  const menuBoton = permiteRespuestas && busquedaRapida !== null;
+  const menuBarra = permiteRespuestas && !menuBoton && token !== null && cerradoEn !== token.inicio;
+  const menuRapido = menuBoton || menuBarra;
+  const consultaRapida = busquedaRapida ?? token?.consulta ?? "";
+  const opcionesRapidas = useMemo(
+    () => cargaRespuestas.estado === "lista" && menuRapido
+      ? filtrarRespuestas(cargaRespuestas.respuestas, consultaRapida).slice(0, 50)
+      : [],
+    [cargaRespuestas, menuRapido, consultaRapida],
+  );
+  const atributosLista = opcionesRapidas.length > 0
+    ? {
+        "aria-controls": `${idRespuestas}-lista`,
+        "aria-activedescendant": `${idRespuestas}-opcion-${activa}`,
+      }
+    : {};
 
   useEffect(() => {
     let cancelled = false;
@@ -218,19 +248,42 @@ export function Composer({
   // 049 — La lista se pide una vez: el compositor se monta de nuevo con cada
   // conversación (028 D5).
   useEffect(() => {
+    if (!permiteRespuestas) return;
     let vivo = true;
     cacheRespuestasRapidas
       .obtener()
       .then((d) => {
-        if (!vivo || !d) return;
-        setRespuestas(d.respuestas ?? []);
-        setPuedeEditarRespuestas(Boolean(d.puedeEditar));
+        if (!vivo) return;
+        setCargaRespuestas(d
+          ? { estado: "lista", respuestas: d.respuestas ?? [], puedeEditar: Boolean(d.puedeEditar) }
+          : { estado: "error" });
       })
-      .catch(() => {});
+      .catch(() => { if (vivo) setCargaRespuestas({ estado: "error" }); });
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [intentoRespuestas, permiteRespuestas]);
+
+  useEffect(() => {
+    if (permiteRespuestas) return;
+    setBusquedaRapida(null);
+    setToken(null);
+  }, [permiteRespuestas]);
+
+  useLayoutEffect(() => {
+    if (menuBoton) buscadorRapido.current?.focus();
+  }, [menuBoton]);
+
+  useEffect(() => {
+    if (!menuRapido) return;
+    function cerrarFuera(e: PointerEvent) {
+      if (!(e.target instanceof Node) || anclaRapida.current?.contains(e.target)) return;
+      setBusquedaRapida(null);
+      if (e.target !== taRef.current) setToken(null);
+    }
+    document.addEventListener("pointerdown", cerrarFuera);
+    return () => document.removeEventListener("pointerdown", cerrarFuera);
+  }, [menuRapido]);
 
   useLayoutEffect(() => {
     const el = taRef.current;
@@ -260,16 +313,52 @@ export function Composer({
     if (!t) setCerradoEn(null);
   }
 
-  /** 049 — Cambia el `/atajo` por la respuesta (con `{nombre}` relleno); no envía. */
+  /** Inserta en el borrador: solo la barra reemplaza texto. Nunca envía. */
   function elegirRespuesta(r: RespuestaRapida) {
     const el = taRef.current;
-    if (!el || !token) return;
+    if (!el || !menuRapido) return;
     const insercion = rellenarVariables(r.texto, conversation.contact.name);
-    const next = aplicarRespuesta(text, token.inicio, el.selectionStart, insercion);
-    emojiCaret.current = next.cursor;
-    setText(next.texto);
+    const next = menuBarra && token
+      ? aplicarRespuesta(text, token.inicio, el.selectionStart, insercion)
+      : anexarRespuesta(text, insercion);
+    setBusquedaRapida(null);
     setToken(null);
     setCerradoEn(null);
+    if (next.texto === text) {
+      el.focus();
+      el.setSelectionRange(next.cursor, next.cursor);
+      return;
+    }
+    emojiCaret.current = next.cursor;
+    setText(next.texto);
+  }
+
+  function teclaRapida(e: EventoTecla, desdeBarra: boolean) {
+    if (e.nativeEvent.isComposing) return false;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (desdeBarra && token) setCerradoEn(token.inicio);
+      else {
+        setBusquedaRapida(null);
+        botonRapido.current?.focus();
+      }
+      return true;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = opcionesRapidas.length;
+      if (n) setActiva((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+      return true;
+    }
+    if ((e.key === "Enter" && !e.shiftKey) || (desdeBarra && e.key === "Tab")) {
+      e.preventDefault();
+      const elegida = opcionesRapidas[activa];
+      if (elegida) elegirRespuesta(elegida);
+      else if (desdeBarra && token) setCerradoEn(token.inicio);
+      return true;
+    }
+    return false;
   }
 
   /** 041 — El emoji entra en el cursor (o en lugar de la selección); no envía. */
@@ -336,6 +425,7 @@ export function Composer({
     const acceptsDrop = conversation.composer.media && textoLibre && !sending;
     return (
       <div
+        ref={chatRef}
         role="region"
         aria-label="Chat: adjuntar imagen"
         // 061 — El hilo con su compositor es una tarjeta en escritorio. El
@@ -666,10 +756,6 @@ export function Composer({
     );
   }
 
-  // 049 — El menú de respuestas rápidas, si hay una `/` escribiéndose.
-  const opcionesRapidas = token ? filtrarRespuestas(respuestas ?? [], token.consulta).slice(0, 50) : [];
-  const menuRapido = token !== null && respuestas !== null && cerradoEn !== token.inicio;
-
   const canSubmit = file !== null || text.trim().length > 0;
   // 044 — Con la caja vacía el botón graba, como en WhatsApp.
   const puedeGrabar = conversation.composer.media && !file && !text.trim();
@@ -773,8 +859,76 @@ export function Composer({
           }}
         />
       ) : (
-      /* 061 · D5 — La caja en cápsula y, aparte, el botón redondo de enviar
-         (o grabar), como en la referencia del diseño de tarjetas. */
+      <>
+      {permiteRespuestas && (
+        <div
+          ref={anclaRapida}
+          className="relative mb-1.5"
+          onBlur={(e) => {
+            if (menuBoton && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setBusquedaRapida(null);
+          }}
+          onKeyDown={(e) => {
+            if (menuRapido && e.key === "Escape") teclaRapida(e, menuBarra);
+          }}
+        >
+          <Button
+            ref={botonRapido}
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-haspopup="dialog"
+            aria-expanded={menuBoton}
+            aria-controls={menuBoton ? idRespuestas : undefined}
+            className={cn("max-sm:min-h-[var(--area-seleccion)]", menuBoton && "bg-brand-tint text-brand-ink")}
+            onClick={() => {
+              setBusquedaRapida(menuBoton ? null : "");
+              setToken(null);
+              setActiva(0);
+            }}
+          >
+            <Zap aria-hidden className="h-4 w-4" strokeWidth={1.8} />
+            Respuestas
+          </Button>
+          {menuRapido && (
+            <QuickReplyMenu
+              id={idRespuestas}
+              opciones={opcionesRapidas}
+              activa={activa}
+              carga={cargaRespuestas}
+              contacto={conversation.contact.name}
+              chatRef={chatRef}
+              onElegir={elegirRespuesta}
+              onActiva={setActiva}
+              onReintentar={() => {
+                (menuBoton ? buscadorRapido : taRef).current?.focus();
+                setCargaRespuestas({ estado: "cargando" });
+                setIntentoRespuestas((i) => i + 1);
+              }}
+              buscador={menuBoton && (
+                <Input
+                  ref={buscadorRapido}
+                  role="combobox"
+                  aria-label="Buscar respuesta"
+                  aria-expanded={opcionesRapidas.length > 0}
+                  aria-autocomplete="list"
+                  {...atributosLista}
+                  placeholder="Buscar respuesta…"
+                  autoComplete="off"
+                  className="max-sm:min-h-[var(--area-seleccion)] max-sm:text-base"
+                  value={busquedaRapida ?? ""}
+                  onChange={(e) => {
+                    setBusquedaRapida(e.target.value);
+                    setActiva(0);
+                  }}
+                  onKeyDown={(e) => teclaRapida(e, false)}
+                />
+              )}
+            />
+          )}
+        </div>
+      )}
+      {/* 061 · D5 — La caja en cápsula y, aparte, el botón redondo de enviar
+         (o grabar), como en la referencia del diseño de tarjetas. */}
       <div className="flex items-end gap-2.5">
       <div className="flex min-w-0 flex-1 items-end gap-2 rounded-[23px] border border-border bg-background py-1.5 pl-2 pr-3 shadow-sm transition-[border-color,box-shadow] focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand-soft">
         <input
@@ -788,16 +942,6 @@ export function Composer({
             e.target.value = "";
           }}
         />
-        {menuRapido && (
-          <QuickReplyMenu
-            opciones={opcionesRapidas}
-            activa={activa}
-            vacio={(respuestas ?? []).length === 0}
-            puedeEditar={puedeEditarRespuestas}
-            onElegir={elegirRespuesta}
-            onActiva={setActiva}
-          />
-        )}
         <EmojiPicker disabled={sending} onSelect={insertEmoji} />
         {/* 028: solo lo que el canal puede mandar; en las redes, la caja sola.
             045: ubicación y contacto ya no se ofrecen (el servidor los sigue
@@ -815,6 +959,8 @@ export function Composer({
         )}
         <textarea
           ref={taRef}
+          aria-label={file ? "Pie del adjunto" : "Escribe una respuesta"}
+          {...(menuBarra ? atributosLista : {})}
           placeholder={file ? "Pie del adjunto (opcional)…" : "Escribe una respuesta…"}
           value={text}
           rows={1}
@@ -837,29 +983,12 @@ export function Composer({
             releerToken();
           }}
           onSelect={releerToken}
-          onBlur={() => setToken(null)}
+          onBlur={(e) => {
+            if (!anclaRapida.current?.contains(e.relatedTarget)) setToken(null);
+          }}
           onKeyDown={(e) => {
             // 049 — Con el menú abierto, el teclado es suyo.
-            if (menuRapido) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const n = opcionesRapidas.length;
-                if (n) setActiva((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
-                return;
-              }
-              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
-                e.preventDefault();
-                const elegida = opcionesRapidas[activa];
-                if (elegida) elegirRespuesta(elegida);
-                else setCerradoEn(token!.inicio);
-                return;
-              }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setCerradoEn(token!.inicio);
-                return;
-              }
-            }
+            if (e.nativeEvent.isComposing || (menuBarra && teclaRapida(e, true))) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void submit();
@@ -900,6 +1029,7 @@ export function Composer({
           </button>
         )}
       </div>
+      </>
       )}
       <div className="mt-1.5 empty:hidden">
         <EnviarDeTodosModos error={error} onEnviar={() => void submit()} />
