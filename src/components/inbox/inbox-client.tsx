@@ -37,6 +37,8 @@ import { citaDe, PEDIR_EN_TEXTO } from "./helpers";
 import { marcarBandejaMontada } from "@/lib/lista-compartida";
 import { buscarChat, useListaChats } from "./use-lista-chats";
 import { ContactPanel } from "./contact-panel";
+import { FranjaSaldo } from "@/components/orders/saldo-a-la-vista";
+import { useSaldosPorContacto } from "@/components/orders/use-saldos-por-contacto";
 import { conversacionDeUrl, escribirUrlDeBandeja } from "@/lib/url-bandeja";
 import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import {
@@ -83,6 +85,7 @@ export function InboxClient({
   demoDisponible = false,
   canDelete = false,
   pedidos = false,
+  puedeAbonar = false,
   agenteIa = false,
   puedePrivacidad = false,
 }: {
@@ -92,6 +95,8 @@ export function InboxClient({
   /** La demo no existe en producción; lo decide el servidor. */
   demoDisponible?: boolean;
   pedidos?: boolean;
+  /** 134 — Con permiso, la franja de saldo ofrece «Registrar abono». */
+  puedeAbonar?: boolean;
   /** 2.2 — Módulo de agente de IA activado (oculta tarjetas/acciones de IA). */
   agenteIa?: boolean;
   /** 118 — Propietario/Administrador: acciones de privacidad en la ficha. */
@@ -151,6 +156,10 @@ export function InboxClient({
       localStorage.setItem("ferrychat.panelOpen", String(open));
     }
   }, []);
+  const saldos = useSaldosPorContacto(pedidos);
+  // 134 — Pedido que la franja de saldo pide abrir en Cobro.
+  const [cobroPedido, setCobroPedido] = useState<{ conversationId: string; orderId: string } | null>(null);
+  const cobroAbierto = useCallback(() => setCobroPedido(null), []);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   // 045 — El aviso sonoro no suena por la conversación que ya estás mirando.
@@ -824,6 +833,7 @@ export function InboxClient({
           onSeeded={() => void lista.reconciliar()}
           demoDisponible={demoDisponible}
           onOpenMessage={abrirMensaje}
+          saldos={saldos}
         />
       </section>
 
@@ -897,6 +907,16 @@ export function InboxClient({
                 </button>
               )}
             </header>
+            {!selected.isTest && (
+              <FranjaSaldo
+                key={`saldo-${selected.id}`}
+                pedidos={saldos.porContacto[selected.contact.id]}
+                onAbonar={puedeAbonar ? (orderId) => {
+                  setCobroPedido({ conversationId: selected.id, orderId });
+                  setPanelOpen(true);
+                } : undefined}
+              />
+            )}
             <Composer
               // 028: uno por conversación. Sin la llave, el borrador, el adjunto
               // elegido y el panel abierto pasaban a la siguiente conversación.
@@ -1045,6 +1065,8 @@ export function InboxClient({
               conversation={selected}
               refreshKey={detailRev}
               pedidos={pedidos}
+              cobroPedido={cobroPedido?.conversationId === selected.id ? cobroPedido : null}
+              onCobroAbierto={cobroAbierto}
               panelAbierto={panelOpen}
               onAbrirPanel={abrirPanelPorEnlace}
               onPatchConversation={patchConversation}

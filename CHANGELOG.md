@@ -91,6 +91,12 @@ o la imagen de prueba):
 
 ### Nuevo
 
+- **Bandeja:** el botón «Respuestas» abre un buscador de respuestas rápidas con
+  vista previa y las añade al borrador sin enviarlas. El atajo `/` sigue disponible.
+
+- **Saldo pendiente a la vista** (con `PEDIDOS`): «Debe $…» en la lista de chats y
+  en el Pipeline, y una franja en la conversación con «Registrar abono».
+
 - **Zona horaria**: en Ajustes se busca escribiendo (país, ciudad o «UTC-5») y se ve el desfase y la hora actual de cada zona.
 
 Con `PEDIDOS=on` (apagado por defecto):

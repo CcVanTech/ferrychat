@@ -1,33 +1,31 @@
-import { inArray } from "drizzle-orm";
+import { desc, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { ESTADOS_CON_COBRO, resumenDeCobro } from "@/lib/cobro";
-import { sumaDeAbonos } from "@/server/orders/pagos";
+import { resumenDeCobro } from "@/lib/cobro";
+import type { SaldosPorContacto } from "@/lib/saldos-directorio";
+import { pedidoConSaldo, sumaDeAbonos } from "@/server/orders/pagos";
 
 type Db = ReturnType<typeof getDb>;
 
 /**
- * 091 — Saldo total pendiente por contacto (centavos enteros).
- *
- * Reutiliza la definición de T2 sin reimplementarla: suma los pedidos que T2
- * considera cobrables (`ESTADOS_CON_COBRO` = Confirmado, Preparando, Entregado)
- * y, para cada uno, aplica `resumenDeCobro` sobre el pagado que calcula
- * `sumaDeAbonos` (el SQL de T2, que ya excluye abonos anulados). Una sola
- * consulta por lote, con `inArray(contactId, …)`: no hay una consulta por
- * contacto. El saldo es 0 (y no se incluye) para contactos sin pedidos o sin
- * saldo.
+ * 091/134 — Pedidos con saldo, agrupados por contacto, en UNA consulta: de los
+ * `contactIds` dados o de toda la organización si se omiten. La regla es la de
+ * Pedidos (`pedidoConSaldo`: cobrables y con total mayor que los abonos no
+ * anulados) y el importe sale de `resumenDeCobro`.
  */
-export async function saldoPorContacto(
+export async function pedidosConSaldoPorContacto(
   organizationId: string,
-  contactIds: string[],
+  contactIds?: string[],
   db: Db = getDb()
-): Promise<Map<string, number>> {
+): Promise<SaldosPorContacto> {
   const { customerOrder: pedido } = schema;
-  if (contactIds.length === 0) return new Map();
+  if (contactIds && contactIds.length === 0) return {};
 
   const filas = await db
     .select({
+      id: pedido.id,
       contactId: pedido.contactId,
+      currency: pedido.currency,
       totalMinor: pedido.totalMinor,
       pagadoMinor: sumaDeAbonos(organizationId, pedido.id),
     })
@@ -36,17 +34,32 @@ export async function saldoPorContacto(
       scoped(
         pedido.organizationId,
         organizationId,
-        inArray(pedido.contactId, contactIds),
-        inArray(pedido.status, [...ESTADOS_CON_COBRO])
+        isNotNull(pedido.contactId),
+        contactIds ? inArray(pedido.contactId, contactIds) : undefined,
+        pedidoConSaldo(organizationId)
       )
-    );
+    )
+    .orderBy(desc(pedido.createdAt), desc(pedido.id));
 
-  const saldo = new Map<string, number>();
+  const porContacto: SaldosPorContacto = {};
   for (const fila of filas) {
     const { saldoMinor } = resumenDeCobro(fila.totalMinor, [{ amountMinor: fila.pagadoMinor }]);
-    if (saldoMinor > 0) {
-      saldo.set(fila.contactId, (saldo.get(fila.contactId) ?? 0) + saldoMinor);
-    }
+    (porContacto[fila.contactId!] ??= []).push({ id: fila.id, currency: fila.currency, saldoMinor });
   }
-  return saldo;
+  return porContacto;
+}
+
+/**
+ * 091 — Saldo total pendiente por contacto (centavos enteros), para el
+ * directorio. Un contacto sin saldo no aparece.
+ */
+export async function saldoPorContacto(
+  organizationId: string,
+  contactIds: string[],
+  db: Db = getDb()
+): Promise<Map<string, number>> {
+  const porContacto = await pedidosConSaldoPorContacto(organizationId, contactIds, db);
+  return new Map(
+    Object.entries(porContacto).map(([id, pedidos]) => [id, pedidos.reduce((s, p) => s + p.saldoMinor, 0)])
+  );
 }

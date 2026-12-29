@@ -1,5 +1,5 @@
 /**
- * Self-test E2E — 049: respuestas rápidas con «/».
+ * Self-test E2E — 049/132: respuestas rápidas con «/» y con botón.
  * Guion: tests/e2e/us-respuestas-rapidas.md.
  *
  * Requiere la app viva con WA_MOCK_ENABLED=true y META_GRAPH_BASE_URL →
@@ -7,10 +7,11 @@
  * exista (si no, se crea la suya).
  *
  * Uso: node --env-file=<env> scripts/e2e-respuestas-rapidas.mjs
- * Sale con 1 si algún check falla. Las capturas van a .tmp/.
+ * Sale con 1 si algún check falla. Capturas: E2E_CAPTURAS_RESPUESTAS o .tmp/.
  */
 import { mkdirSync } from "node:fs";
-import { chromium } from "playwright";
+import { join } from "node:path";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
 
@@ -19,6 +20,7 @@ const EMAIL = process.env.E2E_EMAIL ?? "e2e-rapidas@ferrychat.test";
 const PASSWORD = process.env.E2E_PASSWORD ?? "password-e2e-rapidas";
 const S = Date.now().toString(36);
 const PN = `PN-QR-${S}`;
+const capturas = process.env.E2E_CAPTURAS_RESPUESTAS || ".tmp";
 
 let failures = 0;
 let checks = 0;
@@ -40,12 +42,19 @@ async function hasta(fn, ms = 20000) {
   }
 }
 
-mkdirSync(".tmp", { recursive: true });
-const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+mkdirSync(capturas, { recursive: true });
+const browser = await lanzarNavegador();
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const req = ctx.request;
 const api = (p, init = {}) => req.fetch(`${BASE}${p}`, { ...init, headers: { origin: BASE, ...(init.headers ?? {}) } });
+const botonRapido = (pagina) => pagina.getByRole("button", { name: "Respuestas", exact: true });
+const buscarRapida = (pagina) => pagina.getByRole("combobox", { name: "Buscar respuesta" });
+const menuRapido = (pagina) => pagina.getByTestId("menu-respuestas-rapidas");
+const cajaRapida = (pagina) => pagina.getByPlaceholder("Escribe una respuesta");
+const tieneFoco = (locator) => locator.evaluate((el) => el === document.activeElement);
+const convDe = async (nombre) => ((await (await api("/api/conversations")).json()).conversations ?? []).find((c) => c.contact.name === nombre);
 
+let termino = false;
 try {
   console.log("== Preparación ==");
   let r = await api("/api/auth/sign-up/email", { method: "POST", data: { email: EMAIL, password: PASSWORD, name: "Dueña" } });
@@ -91,23 +100,74 @@ try {
 
   console.log("\n== El compositor ==");
   const NOMBRE = `María Fernanda ${S}`;
+  const CERRADA = `Lucía Ventana Cerrada ${S}`;
   await api("/api/dev/wa-mock/inbound", {
     method: "POST",
-    data: { phoneNumberId: PN, from: `52155540${Math.floor(1000 + Math.random() * 8999)}`, name: NOMBRE, text: `Hola ${S}` },
+    data: { phoneNumberId: PN, from: `52155540${Math.floor(1000 + Math.random() * 8999)}`, name: NOMBRE, text: "Hola, ¿hacen entregas a domicilio?" },
   });
-  ok("la conversación existe", Boolean(await hasta(async () => ((await (await api("/api/conversations")).json()).conversations ?? []).find((c) => c.contact.name === NOMBRE))));
+  await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    data: { phoneNumberId: PN, from: `52155541${Math.floor(1000 + Math.random() * 8999)}`, name: CERRADA, text: "Hola de ayer.", timestamp: Math.floor(Date.now() / 1000) - 30 * 3600 },
+  });
+  const [conversacion, cerrada] = await Promise.all([hasta(() => convDe(NOMBRE)), hasta(() => convDe(CERRADA))]);
+  if (!conversacion || !cerrada) throw new Error("No aparecieron las dos conversaciones ficticias.");
+  const chat = `${BASE}/inbox?conversation=${conversacion.id}`;
   const outbox = async () => ((await (await api("/api/dev/wa-mock/outbox")).json()).outbox ?? []).length;
   const enviadosAntes = await outbox();
 
   const page = await ctx.newPage();
   const errores = [];
   page.on("pageerror", (e) => errores.push(e.message));
-  await page.goto(`${BASE}/inbox`);
-  await page.getByText(NOMBRE).first().click();
-  const caja = page.getByPlaceholder("Escribe una respuesta");
+  await page.goto(chat);
+  const caja = cajaRapida(page);
   await caja.waitFor();
-  const menu = page.getByTestId("menu-respuestas-rapidas");
+  const menu = menuRapido(page);
   const opciones = menu.getByRole("option");
+  const boton = botonRapido(page);
+  const buscador = buscarRapida(page);
+  const peticionesEnvio = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && /\/api\/conversations\/[^/]+\/messages(?:\/media)?$/.test(req.url())) {
+      peticionesEnvio.push(req.url());
+    }
+  });
+
+  console.log("\n== 132 · Botón Respuestas ==");
+  await caja.fill("Gracias por escribirnos.");
+  await caja.evaluate((el) => el.setSelectionRange(0, 0));
+  await boton.click();
+  await opciones.first().waitFor();
+  ok("un único botón abre y enfoca el buscador", await boton.count() === 1 && await boton.getAttribute("aria-expanded") === "true" && await tieneFoco(buscador));
+  ok("la vista previa muestra el nombre y personaliza el texto", /Envio.*¡Hola María!/s.test(await opciones.first().innerText()));
+  await page.screenshot({ path: join(capturas, "1440-claro.png") });
+  await buscador.fill("tárjeta");
+  await menu.getByRole("option", { name: /pago/i }).waitFor();
+  ok("busca en el texto sin acentos", await opciones.count() === 1);
+  await buscador.fill("hor");
+  ok("busca por atajo", await opciones.count() === 1 && /\/horario/.test(await opciones.first().innerText()));
+  await buscador.fill("sin coincidencia");
+  await buscador.press("Enter");
+  ok("sin coincidencias: Enter no escribe ni envía", await menu.getByText("Ninguna respuesta coincide.").isVisible() && (await caja.inputValue()) === "Gracias por escribirnos." && peticionesEnvio.length === 0);
+  await buscador.press("Escape");
+  ok("Escape cierra solo el menú, conserva el borrador y devuelve el foco al botón", await menu.count() === 0 && await tieneFoco(boton) && (await caja.inputValue()) === "Gracias por escribirnos.");
+  await boton.click();
+  await boton.click();
+  ok("segundo clic cierra el menú", await menu.count() === 0 && await boton.getAttribute("aria-expanded") === "false");
+  await boton.click();
+  await caja.click();
+  ok("clic fuera cierra el menú", await menu.count() === 0);
+
+  await caja.evaluate((el) => el.setSelectionRange(0, 0));
+  await boton.click();
+  await buscador.press("ArrowDown");
+  await buscador.press("ArrowUp");
+  await buscador.press("Enter");
+  ok("flechas y Enter añaden al final aunque el cursor no estuviera ahí", (await caja.inputValue()) === "Gracias por escribirnos.\n¡Hola María! Enviamos el mismo día si pides antes de las 14:00.");
+  ok("devuelve el foco a la caja y no envía", await tieneFoco(caja) && peticionesEnvio.length === 0 && await outbox() === enviadosAntes);
+  await page.getByRole("tab", { name: "Nota interna" }).click();
+  ok("no aparece en Nota interna", await boton.count() === 0);
+  await page.getByRole("tab", { name: "Responder" }).click();
+  await caja.fill("");
 
   // AC1
   await caja.click();
@@ -116,7 +176,7 @@ try {
   ok("AC1 · «/» abre el menú con las tres", (await opciones.count()) === 3, String(await opciones.count()));
   await caja.pressSequentially("hor");
   ok("AC1 · «/hor» deja solo «horario»", (await opciones.count()) === 1 && /\/horario/.test(await opciones.first().innerText()));
-  await page.screenshot({ path: ".tmp/e2e-049-menu.png" });
+  ok("«/» no muestra buscador", await buscador.count() === 0);
   await caja.press("Escape");
   ok("AC1 · Escape lo cierra sin tocar el texto", (await menu.count()) === 0 && (await caja.inputValue()) === "/hor");
 
@@ -128,8 +188,7 @@ try {
   const conNombre = await caja.inputValue();
   ok("AC2 · Enter elige: «{nombre}» sale con el primer nombre", conNombre === "¡Hola María! Enviamos el mismo día si pides antes de las 14:00.", conNombre);
   ok("AC2 · el menú se cierra", (await menu.count()) === 0);
-  await espera(800);
-  ok("AC2 · no se envía solo", (await outbox()) === enviadosAntes);
+  ok("AC2 · no se envía solo", peticionesEnvio.length === 0 && (await outbox()) === enviadosAntes);
 
   // AC2 con ↓ y Tab
   await caja.fill("");
@@ -158,21 +217,68 @@ try {
   await caja.press("Enter");
   ok("Enter sin menú envía como siempre", Boolean(await hasta(async () => (await outbox()) === enviadosAntes + 1, 10000)));
 
-  // AC8 — celular
-  await page.setViewportSize({ width: 390, height: 844 });
+  await ctx.addCookies([{ name: "ferrychat-theme", value: "dark", url: BASE }]);
   await page.reload();
-  await page.getByText(NOMBRE).first().click().catch(() => {});
-  await caja.waitFor();
-  await caja.click();
-  await caja.pressSequentially("/");
-  await menu.waitFor();
-  const desborde = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  const caja390 = await menu.boundingBox();
-  ok("AC8 · a 390 px el menú cabe sin desplazamiento horizontal", !desborde && caja390 && caja390.x >= 0 && caja390.x + caja390.width <= 390, JSON.stringify(caja390));
-  await page.screenshot({ path: ".tmp/e2e-049-menu-390.png" });
-  await opciones.nth(1).tap().catch(async () => opciones.nth(1).click());
-  ok("AC8 · se elige tocando", (await caja.inputValue()) === "Abrimos de lunes a sábado de 8:00 a 19:00.", await caja.inputValue());
-  await page.setViewportSize({ width: 1280, height: 860 });
+  await boton.click();
+  await opciones.first().waitFor();
+  await page.screenshot({ path: join(capturas, "1440-oscuro.png") });
+  for (const [ancho, alto] of [[800, 900], [375, 844]]) {
+    const movil = await browser.newContext({
+      viewport: { width: ancho, height: alto }, isMobile: true, hasTouch: true,
+      storageState: await ctx.storageState(),
+    });
+    const pantalla = await movil.newPage();
+    const tecla = botonRapido(pantalla);
+    const panel = menuRapido(pantalla);
+    const filasMovil = panel.getByRole("option");
+    for (const [tema, cookie] of [["claro", "light"], ["oscuro", "dark"]]) {
+      await movil.addCookies([{ name: "ferrychat-theme", value: cookie, url: BASE }]);
+      await pantalla.goto(chat);
+      await tecla.tap();
+      await filasMovil.first().waitFor();
+      if (ancho === 375) await pantalla.screenshot({ path: join(capturas, `375-${tema}.png`) });
+      const b = await panel.boundingBox();
+      const cajaMovil = await cajaRapida(pantalla).boundingBox();
+      const desborde = await pantalla.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+      ok(`${ancho} px, ${tema}: cabe y no tapa la caja`, !desborde && b && cajaMovil && b.x >= 0 && b.x + b.width <= ancho && b.y >= 0 && b.y + b.height <= cajaMovil.y, JSON.stringify(b));
+    }
+    if (ancho === 375) {
+      ok("el botón tiene un alto táctil de al menos 44 px", (await tecla.boundingBox())?.height >= 44);
+      // Chromium de escritorio no abre el teclado del SO: se baja el alto de
+      // la ventana para comprobar que el menú se encoge y desplaza por dentro.
+      await pantalla.setViewportSize({ width: ancho, height: 460 });
+      const cabe = await hasta(async () => {
+        const b = await panel.boundingBox();
+        const pie = await cajaRapida(pantalla).boundingBox();
+        return b && pie && b.y >= 0 && b.y + b.height <= pie.y && pie.y + pie.height <= 460;
+      }, 5000);
+      ok("con poco alto caben menú y caja", Boolean(cabe));
+      await filasMovil.nth(1).tap();
+      ok("se elige tocando", (await cajaRapida(pantalla).inputValue()) === "Abrimos de lunes a sábado de 8:00 a 19:00.");
+    }
+    await movil.close();
+  }
+
+  await page.goto(`${BASE}/inbox?conversation=${cerrada.id}`);
+  await page.getByText("La ventana de 24 horas está cerrada.").waitFor();
+  ok("la ventana cerrada no ofrece Respuestas", await boton.count() === 0);
+
+  let responderCarga;
+  const cargaPendiente = new Promise((resolver) => { responderCarga = resolver; });
+  const rutaRespuestas = "**/api/quick-replies";
+  await page.route(rutaRespuestas, async (ruta) => {
+    await cargaPendiente;
+    await ruta.fulfill({ status: 503, json: {} });
+  });
+  await page.goto(chat);
+  await boton.click();
+  ok("la carga se anuncia sin mostrar un vacío falso", await menu.getByRole("status").isVisible() && /Cargando/.test(await menu.getByRole("status").innerText()));
+  responderCarga();
+  await menu.getByText("No se pudieron cargar las respuestas.").waitFor();
+  await page.unroute(rutaRespuestas);
+  await menu.getByRole("button", { name: "Reintentar" }).click();
+  await opciones.first().waitFor();
+  ok("tras un error se puede reintentar sin salir del menú", await opciones.count() === 3 && await tieneFoco(buscador));
 
   console.log("\n== AC4 · un miembro sin permiso ==");
   const mEmail = `miembro-qr-${S}@ferrychat.test`;
@@ -206,7 +312,6 @@ try {
   await page.getByRole("button", { name: "Guardar" }).click();
   await page.getByText("/direccion").waitFor({ timeout: 10000 }).catch(() => {});
   ok("crear desde la interfaz", (await page.getByText("/direccion").count()) === 1);
-  await page.screenshot({ path: ".tmp/e2e-049-ajustes.png", fullPage: true });
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Borrar /direccion" }).click();
   await page.getByText("/direccion").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
@@ -216,22 +321,24 @@ try {
   for (const q of (await (await api("/api/quick-replies")).json()).respuestas ?? []) {
     await api(`/api/quick-replies/${q.id}`, { method: "DELETE" });
   }
-  await page.goto(`${BASE}/inbox`);
-  await page.getByText(NOMBRE).first().click();
+  await page.goto(chat);
   await caja.waitFor();
   // 051 guarda el borrador de esta conversación: lo que quedó de un paso
   // anterior haría que la «/» caiga pegada al final, donde no abre el menú.
   await caja.fill("");
   await caja.click();
   await caja.pressSequentially("/");
-  await menu.waitFor();
+  await menu.getByText("Aún no hay respuestas rápidas.").waitFor();
   const vacio = await menu.innerText();
   ok("el menú dice «Aún no hay respuestas rápidas»", /Aún no hay respuestas rápidas/.test(vacio), vacio);
   ok("y a quien configura le ofrece Ajustes", /Crearlas en Ajustes/.test(vacio));
+  await boton.click();
+  ok("el menú del botón también muestra el vacío y el enlace", await menu.getByText("Aún no hay respuestas rápidas.").isVisible() && await menu.getByRole("link", { name: "Crearlas en Ajustes" }).isVisible());
 
   ok("sin errores de JavaScript en la página", errores.length === 0, errores.join(" | "));
+  termino = true;
 } finally {
-  await browser.close();
+  await cerrarNavegador(browser, { fallo: !termino || failures > 0, nombre: "respuestas-rapidas" });
 }
 
 console.log(`\n${checks - failures}/${checks} checks en verde`);
