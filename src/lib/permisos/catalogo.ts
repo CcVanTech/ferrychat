@@ -50,6 +50,8 @@ export const CATALOGO = {
   "contactos.ver": { credencial: ["read"] },
   "contactos.editar": { credencial: ["operate"], requiere: ["contactos.ver"] },
   "contactos.importar": { requiere: ["contactos.ver"] },
+  /** 133 — Sacar la lista a CSV. Solo propietario y Admin de serie; nunca por credencial. */
+  "contactos.exportar": { requiere: ["contactos.ver"] },
   "ventas.operar": { credencial: ["read", "operate"] },
   "pedidos.ver": pedidos,
   "pedidos.operar": conPedidos,

@@ -30,6 +30,7 @@ export const ETIQUETA_PERMISO: Record<Permiso, string> = {
   "contactos.ver": "Ver contactos",
   "contactos.editar": "Editar contactos",
   "contactos.importar": "Importar contactos",
+  "contactos.exportar": "Exportar contactos",
   "ventas.operar": "Operar pipeline y citas",
   "pedidos.ver": "Ver pedidos",
   "pedidos.operar": "Operar pedidos",

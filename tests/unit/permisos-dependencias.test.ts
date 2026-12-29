@@ -14,6 +14,7 @@ const TABLA: Partial<Record<Permiso, Permiso[]>> = {
   "respuestas.gestionar": ["conversaciones.ver"],
   "contactos.editar": ["contactos.ver"],
   "contactos.importar": ["contactos.ver"],
+  "contactos.exportar": ["contactos.ver"],
   "pedidos.operar": ["pedidos.ver"],
   "promociones.aplicar": ["pedidos.ver"],
   "promociones.gestionar": ["promociones.aplicar"],

@@ -19,6 +19,7 @@ El Propietario (**Prop**) tiene todo el catálogo dentro de los módulos habilit
 | `conversaciones.eliminar` | ✔ | ✔ | ✘ | ✘ | ✘ |
 | `contactos.ver` · `.editar` | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `contactos.importar` | ✔ | ✔ | ✘ | ✘ | ✘ |
+| `contactos.exportar` (133) | ✔ | ✔ | ✘ | ✘ | ✘ |
 | `ventas.operar` (pipeline, citas) | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `pedidos.ver` · `.operar` | ✔ | ✔ | ✔ | ✔A | ✘ |
 | `promociones.aplicar` | ✔ | ✔ | ✔ | ✔A | ✘ |
@@ -72,6 +73,8 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `contacts`, `contacts/[id]`, `addresses/**` | miembro | `contactos.ver` → `.editar` | Bodega 403 |
 | `contacts/[id]/consentimiento` | nuevo (sin acceso por rol legado) | `contactos.ver` → `.editar` | Bodega 403 |
 | `contacts/import` | miembro | `contactos.importar` | Vendedor 403, cero filas |
+| `contacts/search` (133) | miembro | `contactos.ver` | La cédula solo se busca y viaja con `.editar` y sesión |
+| `contacts/export.csv` (133) | propietario y Admin | `contactos.exportar` | Nunca por llave u OAuth; sin `.editar`, sin columna de cédula |
 | `pipeline/board` · `pipeline/leads/**` | miembro | `ventas.operar` | — |
 | `pipeline/stages/**` | miembro | GET `ventas.operar`; mutación `negocio.configurar` | Vendedor no crea ni borra etapas |
 | `bookings/**` | miembro | `ventas.operar` | N5 con `AGENDA` |
@@ -159,7 +162,7 @@ Sin el requisito, el permiso se deniega aunque el perfil o una excepción lo den
 | Permiso | Requiere |
 |---|---|
 | `conversaciones.responder`, `conversaciones.eliminar`, `respuestas.gestionar` | `conversaciones.ver` |
-| `contactos.editar`, `contactos.importar` | `contactos.ver` |
+| `contactos.editar`, `contactos.importar`, `contactos.exportar` | `contactos.ver` |
 | `pedidos.operar`, `promociones.aplicar`, `abonos.registrar`, `abonos.anular`, `pedidos.autorizar_bajo_costo` | `pedidos.ver` |
 | `promociones.gestionar` | `promociones.aplicar` |
 | `inventario.existencias`, `.precios`, `.costos`, `.catalogo` | `inventario.ver` |

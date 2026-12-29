@@ -1,0 +1,18 @@
+import type { SessionContext } from "@/lib/auth/session";
+import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
+
+/**
+ * 133 — La única puerta de los datos del cliente. No basta `permite`: sin
+ * política aplicada da `true` también a una llave de API o a una app OAuth.
+ */
+type Quien = Pick<SessionContext, "role" | "efectivos" | "credencial">;
+
+/** Correo y ciudad: a las personas. La API v1 y el MCP conservan su contrato. */
+export const veDatosDeContacto = (s: Quien): boolean => !s.credencial && permite(s, "contactos.ver");
+
+/** Cédula: solo una persona que puede editar contactos. */
+export const veCedula = (s: Quien): boolean => !s.credencial && permite(s, "contactos.editar");
+
+export const puedeExportarContactos = (s: Quien): boolean =>
+  !s.credencial && permite(s, "contactos.exportar", canConfigure(s.role));

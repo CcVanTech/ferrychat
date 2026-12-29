@@ -43,6 +43,8 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "contacts/:id/privacidad": { GET: "gestion" },
   "contacts/:id/privacidad/export": { POST: "gestion" },
   "contacts/import": { POST: "contactos.importar" },
+  "contacts/export.csv": { POST: "contactos.exportar" },
+  "contacts/search": { POST: "contactos.ver" },
   "pipeline/board": { GET: ventas },
   "pipeline/leads": { POST: ventas },
   "pipeline/leads/:id": { PATCH: ventas },

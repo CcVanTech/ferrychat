@@ -179,6 +179,11 @@ export const contact = pgTable(
     /** Business-Scoped User ID si se conoce (003). */
     waUserId: text("wa_user_id"),
     name: text("name").notNull(),
+    /** 133 — Cédula (10 dígitos) o RUC (13), sin separadores. Solo la ve quien edita contactos. */
+    nationalId: text("national_id"),
+    email: text("email"),
+    /** 133 — Ciudad del contacto; si falta, la ficha muestra la de su dirección principal. */
+    city: text("city"),
     /**
      * Quién puso este nombre.
      *
@@ -236,6 +241,7 @@ export const contact = pgTable(
     ),
     index("contact_org_wa_user_id_idx").on(t.organizationId, t.waUserId),
     index("contact_org_name_idx").on(t.organizationId, t.name),
+    index("contact_org_national_id_idx").on(t.organizationId, t.nationalId),
     check(
       "contact_origin_check",
       sql`${t.origin} IS NULL OR ${t.origin} IN ('instagram', 'facebook', 'tiktok', 'whatsapp', 'otro')`
@@ -2001,6 +2007,8 @@ export const customerOrder = pgTable(
     shipmentState: text("shipment_state", { enum: ["pendiente", "en_camino"] }).notNull().default("pendiente"),
     /** 095 — fecha civil (`AAAA-MM-DD`) de seguimiento interno de cobro. NULL = sin seguimiento. */
     paymentFollowUpDate: date("payment_follow_up_date", { mode: "string" }),
+    /** 133 — nota interna del seguimiento (máx. 200). No se envía al cliente. */
+    paymentFollowUpNote: text("payment_follow_up_note"),
     /** 111 — modalidad de cobro copiada al crear el pedido. NULL = legado sin restricciones nuevas. */
     collectionMode: text("collection_mode", { enum: ["anticipado", "credito", "contraentrega"] }),
     /** 111 — responsable interno del aviso de crédito. NULL = sin responsable; nunca se infiere. */
@@ -2010,6 +2018,7 @@ export const customerOrder = pgTable(
   },
   (t) => [
     index("customer_order_org_ship_date_idx").on(t.organizationId, t.shipDate),
+    check("customer_order_payment_follow_up_note_check", sql`char_length(${t.paymentFollowUpNote}) <= 200`),
     check("customer_order_shipment_state_check", sql`${t.shipmentState} IN ('pendiente', 'en_camino')`),
     check("customer_order_collection_mode_check", sql`${t.collectionMode} IN ('anticipado', 'credito', 'contraentrega')`),
     index("customer_order_org_collection_responsible_idx").on(t.organizationId, t.collectionResponsibleMemberId),

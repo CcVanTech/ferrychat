@@ -20,7 +20,7 @@ export const AREAS_PERMISOS: ReadonlyArray<{ area: string; permisos: readonly Pe
     area: "Conversaciones",
     permisos: ["conversaciones.ver", "conversaciones.responder", "conversaciones.eliminar", "respuestas.gestionar"],
   },
-  { area: "Contactos", permisos: ["contactos.ver", "contactos.editar", "contactos.importar"] },
+  { area: "Contactos", permisos: ["contactos.ver", "contactos.editar", "contactos.importar", "contactos.exportar"] },
   { area: "Pipeline y citas", permisos: ["ventas.operar"] },
   {
     area: "Pedidos y cobros",
@@ -352,7 +352,7 @@ export function cambiosEntre(antes: ReadonlyMap<string, string>, ahora: Readonly
 
 const DELICADOS = new Set<Permiso>([
   "abonos.anular", "pedidos.autorizar_bajo_costo", "inventario.costos", "inventario.precios",
-  "datos.exportar", "conversaciones.eliminar", "contactos.importar", "equipo.alta", "promociones.gestionar",
+  "datos.exportar", "conversaciones.eliminar", "contactos.importar", "contactos.exportar", "equipo.alta", "promociones.gestionar",
 ]);
 
 /** Aviso al permitir algo delicado, o null. */
