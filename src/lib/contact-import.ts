@@ -1,7 +1,7 @@
 import { armarPlantilla, esNotacionCientifica } from "@/lib/csv-archivo";
 import { telefonoInternacional } from "@/lib/region";
 import { normalizeMx } from "@/lib/meta/client";
-import { leerCedula, leerCiudad, leerCorreo } from "@/lib/datos-contacto";
+import { leerCedula, leerCiudad, leerCorreo, nombreEsElTelefono, nombreEsNumero } from "@/lib/datos-contacto";
 import { sinGuardaDeFormula } from "@/lib/inventario-csv";
 
 /**
@@ -234,6 +234,11 @@ export function prepareImport(rows: ImportRow[]): {
       return;
     }
     const phone = res.ok ? res.phone : "";
+    // 133 — Un número no es un nombre: no reemplaza el que ya hay. Sin aviso si es
+    // el propio teléfono (así entra una celda vacía cuando el servidor repasa).
+    const numerico = esNotacionCientifica(name) || nombreEsNumero(name);
+    if (numerico && !nombreEsElTelefono(name, phone)) aviso("el nombre es un número; no se importa como nombre");
+    const nombre = numerico ? "" : name;
     if (!res.ok && res.reason === "notacion_cientifica") aviso(PROBLEM_LABELS.notacion_cientifica);
     if (id ? ids.has(id) : seen.has(phone)) {
       problems.push({ line, name, reason: "repetido" });
@@ -261,7 +266,7 @@ export function prepareImport(rows: ImportRow[]): {
 
     // Sin nombre se importa igual, con el teléfono como nombre: es lo mismo
     // que hace la ingesta cuando alguien escribe sin nombre de perfil.
-    valid.push({ name: name || phone, phone, ...(id ? { id, line } : {}), ...extras });
+    valid.push({ name: nombre || phone, phone, ...(id ? { id, line } : {}), ...extras });
   });
   return { valid, problems, avisos };
 }

@@ -33,7 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SOURCE_LABELS } from "@/server/contact-source";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
-import { buscarContactos, pareceDocumento, sinNombreDeCampo } from "@/lib/datos-contacto";
+import { buscarContactos, buscaPorCedula, sinNombreDeCampo } from "@/lib/datos-contacto";
 import { IMPORT_MAX_ROWS } from "@/lib/contact-import";
 import {
   AvisoRepetida, CamposDatosContacto, cambiosDeDatos, valoresDeDatos, type Repetida, type ValoresDatos,
@@ -188,7 +188,7 @@ function DirectorioContactos({
   useEffect(() => {
     const url = new URL(window.location.href);
     // 133 — Una búsqueda que puede ser una cédula no se guarda en la dirección.
-    const qs = escribirEstadoDirectorio(pareceDocumento(estado.q) ? { ...estado, q: "" } : estado);
+    const qs = escribirEstadoDirectorio(buscaPorCedula(estado.q) ? { ...estado, q: "" } : estado);
     url.search = qs ? `?${qs}` : "";
     window.history.replaceState(window.history.state, "", url);
   }, [estado]);

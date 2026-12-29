@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requireSession } from "@/lib/auth/session";
 import { readImportFile } from "@/lib/contact-import";
+import { buscaPorCedula } from "@/lib/datos-contacto";
 import { schema } from "@/lib/db";
 import type { Permiso } from "@/lib/permisos/catalogo";
 import { PERMISOS_PERFIL, type ClavePerfil } from "@/lib/permisos/perfiles";
@@ -146,6 +147,34 @@ describe("133 — exportar e importar", () => {
     const anotadas = (await auditorias()).filter((a) => a.action === "datos.exportados");
     expect(anotadas).toHaveLength(5);
     expect(JSON.stringify(anotadas)).not.toContain(CEDULA);
+  });
+
+  it("exporta exactamente las filas de la pantalla, también con texto mixto", async () => {
+    await crear({ id: `ct_casa_${org.slice(-8)}`, name: "Casa 123", phone: "593980000001" });
+    await crear({ id: `ct_ced_${org.slice(-8)}`, name: "Solo cédula", phone: "593980000002", nationalId: "1234567890" });
+    for (const q of ["Casa 123", "123", "010", "01", "Ana"]) {
+      // La pantalla: POST si el texto puede ser una cédula, GET si no.
+      const pantalla = (await json(await (buscaPorCedula(q)
+        ? lista.BUSCAR(dueno(), req("contacts/search", "POST", { q }))
+        : lista.GET(dueno(), req(`contacts?q=${encodeURIComponent(q)}`))))).body.contacts as { id: string }[];
+      const archivo = (await csv(dueno(), { q })).texto.trim().split("\r\n").slice(1).map((l) => l.split(";")[0]);
+      expect(archivo.sort(), q).toEqual(pantalla.map((c) => c.id).sort());
+    }
+    expect((await csv(dueno(), { q: "Casa 123" })).texto).not.toContain("Solo cédula");
+  });
+
+  it("un contacto llamado como su teléfono sobrevive a Excel sin cambiar de nombre", async () => {
+    const id = `ct_tel_${org.slice(-8)}`;
+    await crear({ id, name: "593970000001", phone: "593970000001" });
+    const { texto } = await csv(dueno());
+    expect(texto).toContain(`${id};;593 97 000 0001;`);
+    for (const nombre of ["", "5,9397E+11"]) {
+      const r = await subir(dueno(), texto.replace(`${id};;`, `${id};${nombre};`));
+      expect(r.body).toMatchObject({ updated: 0, created: 0, skipped: [] });
+      expect(await fila(id)).toMatchObject({ name: "593970000001", nameSource: "perfil" });
+    }
+    await subir(dueno(), `id;nombre;telefono\n${ana};5,93991E+11;`);
+    expect((await fila(ana)).name).toBe("Ana");
   });
 
   it("solo propietario y admin de serie; nunca una llave", async () => {

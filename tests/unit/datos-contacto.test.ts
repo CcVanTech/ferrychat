@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readImportFile, prepareImport } from "@/lib/contact-import";
 import { contactosACsv } from "@/lib/contactos-csv";
-import { avisoDeCedula, cedulaParaCsv, leerCedula, leerCorreo, telefonoParaCsv } from "@/lib/datos-contacto";
+import { avisoDeCedula, buscaPorCedula, cedulaParaCsv, leerCedula, leerCorreo, telefonoParaCsv } from "@/lib/datos-contacto";
 
 describe("133 — cédula/RUC", () => {
   it("admite 10 o 13 dígitos con separadores y rechaza lo demás", () => {
@@ -71,5 +71,37 @@ describe("133 — CSV de contactos", () => {
     if (!r.ok) throw new Error(r.error);
     expect(r.valid).toEqual([{ name: "Ana", phone: "593991234567" }]);
     expect(r.avisos).toHaveLength(2);
+  });
+});
+
+describe("133 — nombres que son el teléfono", () => {
+  const base = { id: "ct_n", cedula: null, email: null, city: null };
+
+  it("salen vacíos y se vuelven a aceptar sin avisos", () => {
+    const csv = contactosACsv([
+      { ...base, name: "593991234567", phone: "593991234567" },
+      { ...base, id: "ct_mx", name: "+52 1 55 1234 5678", phone: "525512345678" },
+    ], false);
+    expect(csv).toContain("ct_n;;593 99 123 4567;");
+    expect(csv).toContain("ct_mx;;525 51 234 5678;");
+    const leido = readImportFile(csv);
+    if (!leido.ok) throw new Error(leido.error);
+    expect(leido.avisos).toEqual([]);
+    expect(leido.valid.map((v) => v.name)).toEqual(["593991234567", "525512345678"]);
+    expect(prepareImport(leido.valid).avisos).toEqual([]);
+  });
+
+  it("un número o notación científica en el nombre no es un nombre", () => {
+    const r = readImportFile("id;nombre;telefono\nct_1;5,93991E+11;593 99 123 4567\nct_2;0991234567890;\nct_3;Casa 123;\n");
+    if (!r.ok) throw new Error(r.error);
+    expect(r.valid.map((v) => v.name)).toEqual(["593991234567", "", "Casa 123"]);
+    expect(r.avisos.map((a) => a.line)).toEqual([2, 3]);
+  });
+});
+
+describe("133 — una sola regla para buscar por cédula", () => {
+  it("solo texto numérico de 3 o más", () => {
+    for (const q of ["010", "010203040-0", "593 99"]) expect(buscaPorCedula(q), q).toBe(true);
+    for (const q of ["01", "Casa 123", "ana", ""]) expect(buscaPorCedula(q), q).toBe(false);
   });
 });

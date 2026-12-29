@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { esNotacionCientifica } from "@/lib/csv-archivo";
+import { normalizeMx } from "@/lib/meta/client";
 
 /**
  * 133 — Cédula/RUC, correo y ciudad: reglas puras, compartidas por la ficha, el
@@ -90,19 +91,29 @@ export const telefonoParaCsv = (v: string): string => {
 export const sinNombreDeCampo = (mensaje: string | undefined): string | undefined =>
   mensaje?.replace(/(^|; )(cedula|email|city): /g, "$1");
 
-/** Solo números y sus separadores: puede ser una cédula (o un teléfono). Un nombre con dígitos, no. */
-const digitosDeDocumento = (q: string): number =>
-  /^[\d\s.+()\-]*$/.test(q) ? q.replace(/\D/g, "").length : 0;
+const SOLO_NUMEROS = /^[\d\s.+()\-]*$/;
 
-/** Una búsqueda así puede ser una cédula: no debe quedar en la dirección de la página. */
-export const pareceDocumento = (q: string): boolean => digitosDeDocumento(q) >= 6;
+/** Un «nombre» sin una sola letra: es un número, no cómo se llama la persona. */
+export const nombreEsNumero = (nombre: string): boolean => SOLO_NUMEROS.test(nombre) && /\d/.test(nombre);
+
+/** ¿El nombre es el propio teléfono, escrito de cualquier forma? (521 y 52 son el mismo). */
+export const nombreEsElTelefono = (nombre: string, telefono: string): boolean =>
+  nombreEsNumero(nombre) && telefono !== "" &&
+  normalizeMx(nombre.replace(/\D/g, "")) === normalizeMx(telefono.replace(/\D/g, ""));
+
+/**
+ * La única regla de «esto puede ser una cédula» (solo números, 3 o más). La usan
+ * la pantalla (buscar por POST y no dejarlo en la dirección) y el servidor
+ * (buscar por cédula), así que exportar devuelve lo mismo que se ve.
+ */
+export const buscaPorCedula = (q: string): boolean => SOLO_NUMEROS.test(q) && q.replace(/\D/g, "").length >= 3;
 
 /**
  * `GET /api/contacts`, o `POST /api/contacts/search` cuando el texto puede ser
  * una cédula: se busca solo así, para que no quede en ninguna URL.
  */
 export function buscarContactos(params: URLSearchParams, init: RequestInit = {}): Promise<Response> {
-  if (digitosDeDocumento(params.get("q") ?? "") < 3) {
+  if (!buscaPorCedula(params.get("q") ?? "")) {
     const qs = params.toString();
     return fetch(`/api/contacts${qs ? `?${qs}` : ""}`, init);
   }

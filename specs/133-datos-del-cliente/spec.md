@@ -42,7 +42,8 @@ contactos como hoy, así que ven la cédula; **exportar** queda solo para `owner
   - **Sin pasaportes** en esta versión (ver pregunta 2): admitir texto libre quita toda validación.
 - **Repetidas:** se avisa, no se bloquea («Esta cédula también está en: Ana Pérez»), con enlace.
   Cuentan los archivados. Cédula y RUC de la misma persona no se consideran repetidos.
-- **Búsqueda:** la caja del directorio encuentra por cédula (desde 3 dígitos) solo a quien la ve. La
+- **Búsqueda:** la caja del directorio encuentra por cédula (texto solo numérico, desde 3 dígitos; ese texto va por POST y no queda
+  en la dirección) solo a quien la ve. La
   misma regla vale para todo lo que usa `GET /api/contacts?q=`. Bandeja y Pipeline no cambian.
 
 ## B. Exportar a CSV
@@ -51,13 +52,15 @@ contactos como hoy, así que ven la cédula; **exportar** queda solo para `owner
   marcado como delicado). Independiente de `datos.exportar`.
 - **Exporta lo filtrado en pantalla** (búsqueda, etapa, prioridad, saldo, archivados), todas las
   páginas. Archivados: solo si «ver archivados» está activo. Sin teléfono: se incluyen, con la celda
-  vacía. Contactos de prueba del Laboratorio: no salen.
+  vacía. Sale exactamente lo que la pantalla enseña (mismas reglas de búsqueda).
 - Columnas: `id;nombre;telefono;cedula;correo;ciudad`. Sin `contactos.editar` **no existe** la columna
   `cedula`. Sin notas, ficha, saldo ni consentimiento.
 - Formato del inventario (131): `;`, BOM, CRLF, `'` delante de lo que Excel tomaría por fórmula.
 - Para sobrevivir a Excel sin apóstrofos:
   - teléfono agrupado `593 99 123 4567` (no se vuelve número ni notación científica);
   - cédula `171234567-8` y RUC `171234567-8001` (quedan como texto y conservan el cero inicial).
+- Un nombre que es el propio teléfono sale vacío; al importar, un nombre que es un número (o en
+  notación científica) se ignora con aviso y no reemplaza el actual.
 - `id` identifica al contacto al reimportar, también a los sin teléfono o de Instagram/Messenger.
 - Cada exportación queda en Actividad: quién, cuándo y cuántos. Nunca datos ni filtros. Si no se
   puede anotar, no sale el archivo.
@@ -123,6 +126,12 @@ contactos como hoy, así que ven la cédula; **exportar** queda solo para `owner
 | Dos renglones para el mismo contacto | Vale el primero; el segundo, «repetido» |
 | Nota sin fecha | 422 |
 | Pedido que deja de ser elegible al guardar | 409 `no_elegible`, como hoy |
+
+## Borrado real de una persona (118, pendiente)
+
+Cuando se implemente, **debe** vaciar la nota del seguimiento (`payment_follow_up_note`) de los
+pedidos que conserve y eliminar la cédula/RUC, el correo y la ciudad del contacto. El ensayo
+`ensayo-borrado-privacidad.test.ts` ya limpia la nota.
 
 ## Fuera de alcance
 

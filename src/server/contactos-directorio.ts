@@ -4,7 +4,7 @@ import { scoped } from "@/lib/db/tenant";
 import { digitsOnly, normalizeText } from "@/lib/search";
 import { ESTADOS_CON_COBRO } from "@/lib/cobro";
 import { serializeContact } from "@/server/contacts";
-import { notLabContact } from "@/server/analytics/shared";
+import { buscaPorCedula } from "@/lib/datos-contacto";
 import { getBranding } from "@/server/branding";
 import { saldoPorContacto } from "@/server/contactos-saldo";
 import {
@@ -129,7 +129,7 @@ function condicionBusqueda(q: string | undefined, porCedula = false) {
     qDigits.length >= 3
       ? sql`regexp_replace(coalesce(${schema.contact.phone}, ''), '\\D', '', 'g') like ${`%${qDigits}%`}`
       : undefined,
-    porCedula && qDigits.length >= 3
+    porCedula && buscaPorCedula(q)
       ? sql`${schema.contact.nationalId} like ${`%${qDigits}%`}`
       : undefined
   );
@@ -156,16 +156,18 @@ function condicionArchivado(incluirArchivados: boolean) {
   return incluirArchivados ? undefined : sql`${schema.contact.archivedAt} is null`;
 }
 
+const CIUDAD_DE_DIRECCION = sql<string | null>`(
+  select "city" from "contact_address"
+  where "contact_address"."organization_id" = "contact"."organization_id"
+    and "contact_address"."contact_id" = "contact"."id"
+    and "contact_address"."is_primary" = true
+  limit 1
+)`;
+
 function filaSeleccionada() {
   return {
     contact: schema.contact,
-    ciudad: sql<string | null>`(
-      select "city" from "contact_address"
-      where "contact_address"."organization_id" = "contact"."organization_id"
-        and "contact_address"."contact_id" = "contact"."id"
-        and "contact_address"."is_primary" = true
-      limit 1
-    )`,
+    ciudad: CIUDAD_DE_DIRECCION,
     pedidos: sql<number>`(
       select count(*)::int from "customer_order"
       where "customer_order"."organization_id" = "contact"."organization_id"
@@ -280,16 +282,25 @@ export async function listarDirectorio(
   return { contacts, currency };
 }
 
-/** 133 — Lo mismo que se ve con los filtros puestos, todas las páginas, para el CSV. */
+/**
+ * 133 — Las mismas filas que se ven con los filtros puestos, todas las páginas, y
+ * solo las columnas del CSV.
+ */
 export async function filasParaExportar(organizationId: string, filtros: FiltrosDirectorio) {
   return getDb()
-    .select(filaSeleccionada())
+    .select({
+      id: schema.contact.id,
+      name: schema.contact.name,
+      phone: schema.contact.phone,
+      cedula: schema.contact.nationalId,
+      email: schema.contact.email,
+      city: sql<string | null>`coalesce(${schema.contact.city}, ${CIUDAD_DE_DIRECCION})`,
+    })
     .from(schema.contact)
     .where(scoped(
       schema.contact.organizationId, organizationId,
       condicionesDeFiltro(organizationId, filtros),
-      condicionArchivado(filtros.includeArchived === true),
-      notLabContact(schema.contact.id)
+      condicionArchivado(filtros.includeArchived === true)
     ))
     .orderBy(schema.contact.name, schema.contact.id);
 }

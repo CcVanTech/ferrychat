@@ -35,14 +35,7 @@ export async function exportarContactos(session: SessionContext, req: Request): 
     conSaldo: esVerdadero(conSaldo),
     buscarCedula: conCedula,
   });
-  const csv = contactosACsv(filas.map(({ contact, ciudad }) => ({
-    id: contact.id,
-    name: contact.name,
-    phone: contact.phone,
-    cedula: contact.nationalId,
-    email: contact.email,
-    city: contact.city ?? ciudad,
-  })), conCedula);
+  const csv = contactosACsv(filas, conCedula);
   // Si no se puede anotar, el archivo no sale.
   await anotarExportacion(session, "contactos", csv);
   return respuestaCsv(csv, nombreArchivoConFecha("contactos", new Date(), await businessTimezone(session.organizationId)));

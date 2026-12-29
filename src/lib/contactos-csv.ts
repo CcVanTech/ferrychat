@@ -1,4 +1,4 @@
-import { cedulaParaCsv, telefonoParaCsv } from "@/lib/datos-contacto";
+import { cedulaParaCsv, nombreEsElTelefono, telefonoParaCsv } from "@/lib/datos-contacto";
 import { armarCsv, filaCsv } from "@/lib/inventario-csv";
 
 /** 133 — El CSV de contactos: el importador reconoce estas columnas. PURO. */
@@ -14,7 +14,8 @@ export function contactosACsv(contactos: ContactoCsv[], conCedula: boolean): str
     ["id", "nombre", "telefono", ...(conCedula ? ["cedula"] : []), "correo", "ciudad"],
     contactos.map((c) => filaCsv([
       c.id,
-      c.name,
+      // El nombre que es el teléfono sale vacío: Excel lo volvería `5,93991E+11`.
+      c.phone && nombreEsElTelefono(c.name, c.phone) ? "" : c.name,
       c.phone ? telefonoParaCsv(c.phone) : "",
       ...(conCedula ? [c.cedula ? cedulaParaCsv(c.cedula) : ""] : []),
       c.email,
