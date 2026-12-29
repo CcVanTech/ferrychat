@@ -87,6 +87,8 @@ export function ContactPanel({
   refreshKey = 0,
   pedidos = false,
   agenteIa = false,
+  cobroPedido,
+  onCobroAbierto,
   panelAbierto,
   onAbrirPanel,
   onPatchConversation,
@@ -102,6 +104,9 @@ export function ContactPanel({
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
   pedidos?: boolean;
+  /** 134 — La franja de saldo pide este pedido en Cobro; se avisa al atenderlo. */
+  cobroPedido?: { orderId: string } | null;
+  onCobroAbierto?: () => void;
   /** 103 — Si el panel está a la vista: solo entonces el pedido va en la dirección. */
   panelAbierto: boolean;
   onAbrirPanel: () => void;
@@ -176,6 +181,14 @@ const [pedidoAbierto, setPedidoAbierto] = useState<RegistroPedidoAbierto | null>
     setSolicitud((s) => ({ id, n: (s?.n ?? 0) + 1, historial, nuevo, cobro }));
   }
   const ordersCargados = ordersState?.contactId === contactId;
+
+  useEffect(() => {
+    if (!cobroPedido) return;
+    abrirPedidos(cobroPedido.orderId, false, false, true);
+    onCobroAbierto?.();
+    // Solo una petición nueva dispara; `abrirPedidos` se recrea en cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cobroPedido]);
 
   // Lecturas de la lista: numeradas para que una respuesta vieja nunca pise a
   // una más nueva; `fresco` descarta la caché (tras escribir o por un evento).

@@ -15,6 +15,8 @@ import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Chip } from "@/components/ui/chip";
+import { AvisoSaldosSinLeer, ChipDeuda } from "@/components/orders/saldo-a-la-vista";
+import type { SaldosDirectorio } from "@/components/orders/use-saldos-por-contacto";
 import { Select } from "@/components/ui/select";
 import { Skeleton, SkeletonDato, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import { useZonaNegocio } from "@/components/zona-negocio";
@@ -124,7 +126,10 @@ export function ConversationList({
   onOpenMessage,
   agenteIa = false,
   demoDisponible = false,
+  saldos,
 }: {
+  /** 134 — Saldo pendiente por contacto; ausente sin permiso de pedidos. */
+  saldos?: SaldosDirectorio;
   demoDisponible?: boolean;
   /** 113 — La lista por partes: filtra el servidor. */
   lista: ReturnType<typeof useListaChats>;
@@ -547,6 +552,7 @@ export function ConversationList({
         )}
       </div>
 
+      {saldos?.error && <AvisoSaldosSinLeer onReintentar={saldos.recargar} />}
       <div ref={scrollRef} onScroll={anotar} className="flex-1 overflow-y-auto [overflow-anchor:none]">
         {/* 079 — Desde 3 letras, los mensajes van en su propia sección, debajo:
             nunca filtran la lista de chats. */}
@@ -650,7 +656,8 @@ export function ConversationList({
                           </span>
                         )}
                       </span>
-                      <span className="mt-1.5 flex items-center gap-1.5">
+                      <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {!c.isTest && <ChipDeuda pedidos={saldos?.porContacto[c.contact.id]} />}
                         {c.stageName && (
                           <Chip
                             puntoColor={STAGE_DOT[c.stageName] ?? STAGE_DOT_FALLBACK}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   DndContext,
@@ -24,6 +24,9 @@ import {
 } from "lucide-react";
 import type { LossReason, PriorityValue, StageDto } from "@/lib/types";
 import { DEFAULT_CURRENCY, formatMoneyCents, isCurrency } from "@/lib/money";
+import { AvisoSaldosSinLeer, ChipDeuda } from "@/components/orders/saldo-a-la-vista";
+import { useSaldosPorContacto } from "@/components/orders/use-saldos-por-contacto";
+import type { SaldosPorContacto } from "@/lib/saldos-directorio";
 import {
   ORIGEN_LABELS,
   hayFiltros,
@@ -143,6 +146,7 @@ export function PipelineClient({
   puedeAnalizarCostosPromos?: boolean;
   currencyInicial?: string;
 } = {}) {
+  const saldos = useSaldosPorContacto(pedidos);
   const [inicializado, setInicializado] = useState(false);
   const [vista, setVista] = useState<VistaPipeline>("pipeline");
   const [estado, setEstado] = useState<EstadoTablero>(ESTADO_TABLERO_VACIO);
@@ -941,8 +945,10 @@ export function PipelineClient({
   }
 
   return (
+    <SaldosDeTarjetas.Provider value={saldos.porContacto}>
     <div className="flex h-full min-h-0 flex-col">
       {header}
+      {saldos.error && vista === "pipeline" && <AvisoSaldosSinLeer onReintentar={saldos.recargar} />}
 
       {vista === "promociones" ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
@@ -1205,6 +1211,7 @@ export function PipelineClient({
         </div>
       )}
     </div>
+    </SaldosDeTarjetas.Provider>
   );
 }
 
@@ -1476,6 +1483,9 @@ function DraggableLead({
   );
 }
 
+/** 134 — Saldo por contacto para las tarjetas, sin pasarlo columna a columna. */
+const SaldosDeTarjetas = createContext<SaldosPorContacto>({});
+
 function LeadCard({
   lead,
   currency,
@@ -1490,6 +1500,7 @@ function LeadCard({
   onEditAmount?: (lead: BoardLead) => void;
 }) {
   const zona = useZonaNegocio();
+  const deuda = useContext(SaldosDeTarjetas)[lead.contact.id];
   return (
     <div
       className={cn(
@@ -1532,13 +1543,14 @@ function LeadCard({
         )}
       </div>
       <div className="flex h-5 min-w-0 items-center justify-between gap-2">
-        {movido ? (
-          <span className="truncate rounded-full border border-brand bg-brand-tint px-1.5 py-0.5 text-[10px] font-semibold leading-none text-brand-ink">
-            Movido ahora
-          </span>
-        ) : (
-          <span aria-hidden />
-        )}
+        <span className="flex min-w-0 items-center gap-1">
+          <ChipDeuda pedidos={deuda} />
+          {movido && (
+            <span className="truncate rounded-full border border-brand bg-brand-tint px-1.5 py-0.5 text-[10px] font-semibold leading-none text-brand-ink">
+              Movido ahora
+            </span>
+          )}
+        </span>
         {!overlay && onEditAmount ? (
           <button
             type="button"
