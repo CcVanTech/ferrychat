@@ -50,6 +50,7 @@ import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton"
 import { ETIQUETA_ESTADO, TONO_ESTADO } from "@/lib/pedidos-ui";
 import { Pestanas } from "@/components/ui/pestanas";
 import { CobroPedido } from "@/components/orders/cobro-pedido";
+import { VerEnElChat } from "@/components/orders/ver-en-el-chat";
 import { DetallePromocionesPreview, PromoDelPedido, ResumenImportes } from "@/components/orders/promo-pedido";
 import { FiscalDelPedido, ImportesFotografia } from "@/components/orders/fiscal-pedido";
 import type { FiscalPedidoDto } from "@/lib/fiscal-pedido";
@@ -66,6 +67,8 @@ type OrderDto = {
   /** 094 — descuento confirmado y código propuesto/aplicado. */
   discountMinor?: number; promoCode?: string | null;
   deliveryType: TipoEntrega; deliveryAddress: string | null; note: string | null;
+  /** 135 — Chat en el que se creó, si lo hubo. */
+  conversationId?: string | null;
   /** 087 */
   contactId: string; deliveryDate: string | null; deliveryAddressId: string | null; cobro: ResumenDeCobro;
   /** 095 */
@@ -822,7 +825,7 @@ export function PanelPedidosDetalle({
   // con su botón de copiar. Cancelar vive en el menú ⋮ del panel.
   const cabecera = (
     <div className="border-b px-2 pb-2 pt-1">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
       <button
         type="button"
         onClick={volver}
@@ -832,7 +835,10 @@ export function PanelPedidosDetalle({
         <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
         {origen === "historial" ? "Volver al historial" : "Volver a la lista"}
       </button>
-      {accionesMenu.length > 0 && <MenuMasPanel acciones={accionesMenu} alcance={`${id}|${estado ?? ""}`} />}
+      <div className="ml-auto flex items-center gap-1">
+        {detalle?.order.conversationId && <VerEnElChat orderId={detalle.order.id} />}
+        {accionesMenu.length > 0 && <MenuMasPanel acciones={accionesMenu} alcance={`${id}|${estado ?? ""}`} />}
+      </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2">
       <h3 ref={encabezadoRef} tabIndex={-1} className="min-w-0 font-mono text-base font-semibold tracking-tight text-foreground outline-none focus:outline-none focus-visible:outline-none">

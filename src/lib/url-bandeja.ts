@@ -8,6 +8,21 @@ import { hashDeDetalle, leerParametroHash } from "@/lib/listado";
 
 const CLAVE_CONVERSACION = "conversation";
 const CLAVE_PEDIDO = "pedido";
+const CLAVE_CREACION = "creacion";
+
+/** 135 — «Ver en el chat» dentro de la Bandeja: salta sin navegar. */
+export const EVENTO_VER_EN_CHAT = "ferrychat:ver-en-el-chat";
+export const AVISO_SIN_CHAT = "No se pudo ir al momento del pedido: el pedido o su chat ya no están disponibles.";
+
+/** 135 — Enlace compartible al momento del chat en que se creó un pedido. */
+export function urlVerEnElChat(conversationId: string, orderId: string): string {
+  return `/inbox?${new URLSearchParams({ [CLAVE_CONVERSACION]: conversationId, [CLAVE_CREACION]: orderId })}`;
+}
+
+export function creacionDeUrl(search: string): string | null {
+  const id = new URLSearchParams(search).get(CLAVE_CREACION);
+  return id && /^ord_[A-Za-z0-9_-]+$/.test(id) ? id : null;
+}
 
 export const AVISO_PEDIDO_AJENO = "El pedido del enlace no existe o no es de este contacto.";
 export const AVISO_PEDIDO_SIN_LEER = "No se pudo abrir el pedido del enlace. Elígelo de la lista.";
@@ -33,7 +48,7 @@ export function hashEsDePedido(hash: string): boolean {
  */
 export function urlDeBandeja(
   href: string,
-  cambio: { conversacion?: string | null; pedido?: string | null; sinContacto?: boolean }
+  cambio: { conversacion?: string | null; pedido?: string | null; sinContacto?: boolean; sinCreacion?: boolean }
 ): string {
   const url = new URL(href);
   if (cambio.conversacion !== undefined) {
@@ -41,6 +56,7 @@ export function urlDeBandeja(
     else url.searchParams.delete(CLAVE_CONVERSACION);
   }
   if (cambio.sinContacto) url.searchParams.delete("contact");
+  if (cambio.sinCreacion) url.searchParams.delete(CLAVE_CREACION);
   if (cambio.pedido) url.hash = hashDeDetalle(CLAVE_PEDIDO, cambio.pedido);
   else if (cambio.pedido === null && hashEsDePedido(url.hash)) url.hash = "";
   return `${url.pathname}${url.search}${url.hash}`;

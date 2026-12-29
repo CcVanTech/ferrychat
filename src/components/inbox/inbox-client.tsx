@@ -37,9 +37,12 @@ import { citaDe, PEDIR_EN_TEXTO } from "./helpers";
 import { marcarBandejaMontada } from "@/lib/lista-compartida";
 import { buscarChat, useListaChats } from "./use-lista-chats";
 import { ContactPanel } from "./contact-panel";
+import { Button } from "@/components/ui/button";
 import { FranjaSaldo } from "@/components/orders/saldo-a-la-vista";
 import { useSaldosPorContacto } from "@/components/orders/use-saldos-por-contacto";
-import { conversacionDeUrl, escribirUrlDeBandeja } from "@/lib/url-bandeja";
+import {
+  AVISO_SIN_CHAT, conversacionDeUrl, creacionDeUrl, escribirUrlDeBandeja, EVENTO_VER_EN_CHAT,
+} from "@/lib/url-bandeja";
 import { Skeleton, SkeletonRegion, useDiferido } from "@/components/ui/skeleton";
 import {
   actualizarMensaje,
@@ -395,11 +398,13 @@ export function InboxClient({
     (r: { conversationId: string; messageId: string }) => {
       setPedida(null);
       setSalto({ conversationId: r.conversationId, messageId: r.messageId, nonce: Date.now() });
+      // 135 — Sin mensajes en el chat no hay ventana que pedir.
+      const alrededor = r.messageId || undefined;
       if (selectedIdRef.current !== r.conversationId) {
         // 113 — Si el mensaje no está en los últimos 50, se pide su ventana.
-        select(r.conversationId, { alrededor: r.messageId });
+        select(r.conversationId, { alrededor });
       } else {
-        void cargarVentana(r.conversationId, { alrededor: r.messageId });
+        void cargarVentana(r.conversationId, { alrededor });
       }
     },
     [select, cargarVentana]
@@ -448,11 +453,50 @@ export function InboxClient({
     }
   }, [quitarDeLista]);
 
+  /** 135 — «Ver en el chat»: el servidor dice en qué punto se creó el pedido. */
+  const [avisoChat, setAvisoChat] = useState<string | null>(null);
+  const creacionEnCurso = useRef<string | null>(null);
+  const irAlPedido = useCallback(
+    async (orderId: string) => {
+      creacionEnCurso.current = orderId;
+      setAvisoChat(null);
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/chat`, { cache: "no-store" }).catch(() => null);
+      const chat = res?.ok
+        ? ((await res.json().catch(() => null)) as { conversationId: string; messageId: string | null } | null)
+        : null;
+      const fila = chat ? await buscarChat({ id: chat.conversationId }) : null;
+      if (creacionEnCurso.current !== orderId) return;
+      creacionEnCurso.current = null;
+      if (chat && fila) {
+        recordar(fila);
+        // En pantallas angostas el panel tapa el hilo (sin tocar la preferencia).
+        if (!isWideEnoughForPanel()) setPanelOpen(false);
+        abrirMensaje({ conversationId: chat.conversationId, messageId: chat.messageId ?? "" });
+      } else {
+        setAvisoChat(AVISO_SIN_CHAT);
+        const enUrl = conversacionDeUrl(window.location.search);
+        if (enUrl && enUrl !== selectedIdRef.current) setPedida(enUrl);
+      }
+      escribirUrlDeBandeja({ sinCreacion: true });
+    },
+    [abrirMensaje, recordar]
+  );
+  useEffect(() => {
+    const alPedir = (e: Event) => void irAlPedido((e as CustomEvent<string>).detail);
+    window.addEventListener(EVENTO_VER_EN_CHAT, alPedir);
+    return () => window.removeEventListener(EVENTO_VER_EN_CHAT, alPedir);
+  }, [irAlPedido]);
+
   // 103 — La dirección manda: `?conversation=` (enlace, recarga o aviso) y
   // `?contact=` (Contactos/Pipeline). `searchParams` solo avisa de que cambió:
   // se lee `window.location`, que ya tiene lo último que escribimos.
   const searchParams = useSearchParams();
   useEffect(() => {
+    const creacion = creacionDeUrl(window.location.search);
+    if (creacion) {
+      if (creacion !== creacionEnCurso.current) void irAlPedido(creacion);
+      return;
+    }
     const enUrl = conversacionDeUrl(window.location.search);
     // Lo que escribimos nosotros ya está abierto: pedirlo otra vez pisaría un
     // aviso que llegue antes de que Next termine de enterarse.
@@ -463,7 +507,7 @@ export function InboxClient({
     else if (selectedIdRef.current && !searchParams.get("contact")) {
       escribirUrlDeBandeja({ conversacion: selectedIdRef.current });
     }
-  }, [searchParams]);
+  }, [searchParams, irAlPedido]);
   // 056 — Al tocar un aviso del sistema de la conversación que ya dice la URL.
   useEffect(() => {
     const alPedir = (e: Event) => setPedida((e as CustomEvent<string>).detail);
@@ -810,6 +854,12 @@ export function InboxClient({
     // 061 · D3 — En escritorio, la lista, el hilo y el panel son tarjetas
     // separadas sobre el marco.
     <div className="flex h-full lg:gap-[var(--hueco)]">
+      {avisoChat && (
+        <div role="alert" className="fixed inset-x-3 bottom-24 z-50 mx-auto flex max-w-md items-center gap-2 rounded-xl border border-warning-soft bg-warning-tint py-1 pl-4 pr-1 text-[13px] text-warning-text shadow-pop">
+          <p className="flex-1 py-2">{avisoChat}</p>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setAvisoChat(null)}>Cerrar</Button>
+        </div>
+      )}
       {/* Móvil: una columna a la vez. La lista cede la pantalla completa al
           hilo en cuanto hay conversación elegida (patrón maestro-detalle). */}
       <section
