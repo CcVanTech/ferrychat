@@ -23,6 +23,9 @@ import { CORS, origenInstancia } from "@/server/oauth/puerta";
 import { GUIA_CONFIGURAR } from "./guia";
 import { GUIA_PROBAR } from "./guia-probar";
 import { HERRAMIENTAS, herramientaPorNombre, permitidaPara, type Herramienta, type Llamada } from "./herramientas";
+import type { AiProviderId } from "@/lib/ai/presets";
+import { AiCredentialError, exigeLlaveNueva } from "@/server/ai/credentials";
+import { baseUrlEfectiva } from "@/server/ai/settings";
 import { argumentosInvalidos, exigeConfirmacion, resolverConfirmacion, type Entrada } from "./confirmacion";
 import { conPrecondicion, cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
 import { moduloAgenteActivado } from "@/server/agent/estado";
@@ -260,6 +263,15 @@ async function llamarHerramienta(
     if (!cobrar(cuota)) return { result: sinCuota() };
     const invalido = argumentosInvalidos(t.name, ll);
     if (invalido) return { result: errorDe("invalid_body", invalido) };
+    // Lo que el dominio va a rechazar no se le pide a la persona que lo apruebe.
+    if (t.name === "save_ai_key") {
+      const b = ll.body as { provider: AiProviderId; baseUrl?: string; token?: string };
+      const destino = { provider: b.provider, baseUrl: baseUrlEfectiva(b.provider, b.baseUrl) };
+      if (b.token === undefined && (await exigeLlaveNueva(ctx.organizationId, destino))) {
+        const e = new AiCredentialError("llave_requerida");
+        return { result: errorDe(e.code, e.message) };
+      }
+    }
     entrada = entradaDe(ctx, t, ll);
     if (!entrada) return { result: errorDe("confirmation_unavailable", "No se puede pedir confirmación para esta credencial") };
     const c = await pedirConfirmacion(entrada);

@@ -91,6 +91,9 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
   de contacto. Se pueden conceder **solas, sin `read`** (por OAuth o en una llave
   nueva): esa credencial no ve contactos ni conversaciones, y `whoami` no le
   enseña la lista de permisos. Así conecta un asistente quien es de Bodega.
+- **Llave de IA y destino** (137). `PUT /ai` sin `token` solo cambia el modelo.
+  Cambiar de proveedor o de dirección exige enviar la llave: `422
+  llave_requerida`. La guardada nunca se envía a otro destino.
 - **Ciudad de contactos.** Por credencial, `ciudad` llega `null` en
   `GET /contacts`.
 - **Saldos de contactos.** En `GET /contacts` el campo `saldoMinor` es opcional

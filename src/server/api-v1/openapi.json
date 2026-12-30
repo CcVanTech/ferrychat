@@ -1655,7 +1655,7 @@
       },
       "put": {
         "summary": "Guardar proveedor, modelo y llave de la IA",
-        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Sin `token` solo cambia proveedor o modelo. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API.",
+        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API. Sin `token` solo cambia el modelo: con otro `provider` u otra `baseUrl`, 422 `llave_requerida`.",
         "requestBody": {
           "required": true,
           "content": {

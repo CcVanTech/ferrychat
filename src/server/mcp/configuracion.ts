@@ -485,7 +485,7 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "save_ai_key",
     title: "Guardar la llave del proveedor de IA",
     description:
-      "Guarda la llave del proveedor de IA del negocio (cifrada) y el modelo. Pídele al usuario que la cree en https://openrouter.ai/settings/keys y te la pegue; nunca la repitas en el chat. Sin token solo cambia proveedor o modelo.",
+      "Guarda la llave del proveedor de IA del negocio (cifrada) y el modelo. Pídele al usuario que la cree en https://openrouter.ai/settings/keys y te la pegue; nunca la repitas en el chat. Sin token solo cambia el modelo: otro proveedor u otra baseUrl exigen la llave de ese destino.",
     scope: "configure",
     inputSchema: {
       type: "object",

@@ -4,7 +4,7 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import type { Precondicion } from "@/server/peticion-interna";
-import { last4, type AiProviderId, type AiStatus } from "@/lib/ai/presets";
+import { last4, mismoDestinoIa, type AiProviderId, type AiStatus, type DestinoIa } from "@/lib/ai/presets";
 
 /**
  * La credencial del proveedor de IA de la organización (puerto de
@@ -82,13 +82,23 @@ export async function getAiCredentialSecret(
   };
 }
 
+const MENSAJES = {
+  sin_token: "No hay una llave guardada: pega la llave del proveedor para configurar la IA",
+  llave_requerida:
+    "Cambiaste el proveedor o la dirección: pega la llave de ese destino. La guardada no se envía a otro sitio",
+} as const;
+
 export class AiCredentialError extends Error {
-  constructor(readonly code: "sin_token") {
-    super(
-      "No hay una llave guardada: pega la llave del proveedor para configurar la IA"
-    );
+  constructor(readonly code: keyof typeof MENSAJES) {
+    super(MENSAJES[code]);
     this.name = "AiCredentialError";
   }
+}
+
+/** 137 — ¿Guardar ese destino sin escribir la llave reutilizaría la de otro? */
+export async function exigeLlaveNueva(organizationId: string, destino: DestinoIa): Promise<boolean> {
+  const row = await rowDe(organizationId);
+  return row !== null && !mismoDestinoIa(row, destino);
 }
 
 /**
@@ -99,9 +109,10 @@ export class AiCredentialError extends Error {
  * pausada sería que arregla el problema y su agente sigue mudo sin motivo
  * visible.
  *
- * Sin token: solo cambia proveedor, base URL o modelo sobre la fila que ya
- * existe, con su llave y su estado tal cual. Cambiar de modelo no arregla una
- * llave rechazada, así que no se finge que sí.
+ * Sin token: solo cambia el modelo sobre la fila que ya existe, con su llave y
+ * su estado tal cual. Cambiar de modelo no arregla una llave rechazada, así
+ * que no se finge que sí. Otro proveedor u otra dirección exigen la llave
+ * (137): la guardada nunca sale hacia un destino distinto del suyo.
  */
 export async function saveAiCredential(input: {
   organizationId: string;
@@ -115,6 +126,14 @@ export async function saveAiCredential(input: {
   if (input.token === undefined) {
     const updated = await conConstancia(que, async (tx) => {
       await antes?.(tx);
+      // Con la fila tomada: nadie cambia el destino entre mirarlo y escribir.
+      const [actual] = await tx
+        .select()
+        .from(schema.aiCredentials)
+        .where(scoped(schema.aiCredentials.organizationId, input.organizationId))
+        .limit(1)
+        .for("update");
+      if (actual && !mismoDestinoIa(actual, input)) throw new AiCredentialError("llave_requerida");
       return tx
       .update(schema.aiCredentials)
       .set({

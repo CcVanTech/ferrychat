@@ -1,6 +1,7 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { listModels } from "@/lib/ai/probe";
+import { AiCredentialError } from "@/server/ai/credentials";
 import {
   aiModelsSchema,
   baseUrlEfectiva,
@@ -20,7 +21,14 @@ export const POST = withAuth(async (session, req: Request) => {
   const body = await parseBody(req, aiModelsSchema);
   if (!body.ok) return body.response;
 
-  const llave = await llaveParaProbar(session.organizationId, body.data.token);
+  const baseUrl = baseUrlEfectiva(body.data.provider, body.data.baseUrl);
+  let llave: Awaited<ReturnType<typeof llaveParaProbar>>;
+  try {
+    llave = await llaveParaProbar(session.organizationId, body.data.token, { provider: body.data.provider, baseUrl });
+  } catch (err) {
+    if (err instanceof AiCredentialError) return apiError(422, err.code, err.message);
+    throw err;
+  }
   if (!llave) {
     return apiError(
       422,
@@ -29,7 +37,6 @@ export const POST = withAuth(async (session, req: Request) => {
     );
   }
 
-  const baseUrl = baseUrlEfectiva(body.data.provider, body.data.baseUrl);
   const result = await listModels({ baseUrl, token: llave.token });
   if (result.ok) {
     return Response.json({ soportado: true, modelos: result.modelos });

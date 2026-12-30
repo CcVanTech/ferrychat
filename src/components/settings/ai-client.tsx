@@ -18,6 +18,7 @@ import {
   AI_PROVIDERS,
   AI_PROVIDER_PRESETS,
   AI_STATUS_LABEL,
+  mismoDestinoIa,
   presetDeBaseUrl,
   type AiProviderId,
   type AiStatus,
@@ -130,7 +131,12 @@ export function AiClient() {
   }
 
   const faltaBase = provider === "openai_compatible" && !baseUrl.trim();
-  const faltaLlave = !token.trim() && !cred;
+  // 137 — La llave guardada no se envía a otro proveedor ni a otra dirección.
+  const otroDestino = cred !== null && !faltaBase && !mismoDestinoIa(
+    { provider: cred.proveedor, baseUrl: cred.baseUrl },
+    { provider, baseUrl: preset.baseUrl ?? baseUrl },
+  );
+  const faltaLlave = !token.trim() && (!cred || otroDestino);
   const puedeProbar = !faltaBase && !faltaLlave && model.trim().length > 0;
 
   async function probar() {
@@ -373,9 +379,14 @@ export function AiClient() {
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder={
-                  cred ? `•••• ${cred.tokenLast4} (déjalo vacío para conservarla)` : preset.tokenPlaceholder
+                  cred && !otroDestino ? `•••• ${cred.tokenLast4} (déjalo vacío para conservarla)` : preset.tokenPlaceholder
                 }
               />
+              {otroDestino && !token.trim() && (
+                <p role="alert" className="text-xs text-danger-text">
+                  Cambiaste el proveedor o la dirección: pega la llave de ese destino. La guardada no se envía a otro sitio.
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 Se guarda cifrada en tu servidor. No la compartas por chat.
               </p>

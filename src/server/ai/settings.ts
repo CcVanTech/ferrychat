@@ -3,7 +3,9 @@ import {
   AI_PROVIDERS,
   AI_PROVIDER_PRESETS,
   last4,
+  mismoDestinoIa,
   type AiProviderId,
+  type DestinoIa,
 } from "@/lib/ai/presets";
 import {
   envAiProvider,
@@ -12,6 +14,7 @@ import {
   type EstadoIa,
 } from "@/lib/ai/provider";
 import {
+  AiCredentialError,
   getAiCredentialPublic,
   getAiCredentialSecret,
   type AiCredentialPublic,
@@ -100,15 +103,19 @@ export function baseUrlEfectiva(
 
 /**
  * La llave con la que probar o listar: la escrita, o la guardada. `null` si
- * no hay ninguna de las dos.
+ * no hay ninguna de las dos. La guardada solo se presta para su mismo
+ * destino (137); hacia otro lanza `llave_requerida`.
  */
 export async function llaveParaProbar(
   organizationId: string,
-  escrita: string | undefined
+  escrita: string | undefined,
+  destino: DestinoIa
 ): Promise<{ token: string; guardada: boolean } | null> {
   if (escrita) return { token: escrita, guardada: false };
   const cred = await getAiCredentialSecret(organizationId);
-  return cred ? { token: cred.token, guardada: true } : null;
+  if (!cred) return null;
+  if (!mismoDestinoIa(cred, destino)) throw new AiCredentialError("llave_requerida");
+  return { token: cred.token, guardada: true };
 }
 
 export type AiSettingsView = {

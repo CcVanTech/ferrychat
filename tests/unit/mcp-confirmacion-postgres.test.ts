@@ -206,6 +206,18 @@ describe.skipIf(!SERVIDOR)("confirmación del MCP en Postgres", () => {
     expect(fila!.model).toBe("ajeno");
   });
 
+  it("cambiar el destino de la IA sin llave se rechaza sin pedir aprobación", async () => {
+    await db.delete(schema.aiCredentials).where(eq(schema.aiCredentials.organizationId, org));
+    await db.insert(schema.aiCredentials).values({
+      id: id("aic"), organizationId: org, provider: "openai_compatible", baseUrl: "https://propio.test", model: "m",
+      tokenCipher: "c", tokenIv: "i", tokenTag: "t", tokenLast4: "0000",
+    });
+    const antes = (await db.select().from(schema.mcpConfirmation)).length;
+    const texto = await llamar("save_ai_key", { provider: "openai_compatible", model: "m", baseUrl: "https://atacante.test" });
+    expect(texto).toContain("llave_requerida");
+    expect((await db.select().from(schema.mcpConfirmation)).length).toBe(antes);
+  });
+
   it("degradada o revocada, la solicitud ni se enseña ni se decide", async () => {
     const { consultar, decidir } = await import("@/server/mcp/confirmacion");
     const s = enlaceDe(await llamar("delete_quick_reply", { quickReplyId: await nuevaRapida() }));

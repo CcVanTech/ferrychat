@@ -81,6 +81,27 @@ export function modelsUrl(baseUrl: string): string {
   return `${apiRoot(baseUrl)}/models`;
 }
 
+export type DestinoIa = { provider: AiProviderId; baseUrl: string };
+
+/** La dirección tal como la pediría el cliente HTTP (`apiRoot` + URL). */
+function direccionCanonica(baseUrl: string): string {
+  const raiz = apiRoot(baseUrl);
+  try {
+    return new URL(raiz).href;
+  } catch {
+    return raiz;
+  }
+}
+
+/**
+ * 137 — ¿Van a parar al mismo sitio? La llave guardada solo vale para el
+ * proveedor y la dirección con los que se pegó. No distinguen: mayúsculas del
+ * esquema o del host, puerto por defecto, barras finales ni el `/v1` final.
+ */
+export function mismoDestinoIa(a: DestinoIa, b: DestinoIa): boolean {
+  return a.provider === b.provider && direccionCanonica(a.baseUrl) === direccionCanonica(b.baseUrl);
+}
+
 /** Los últimos 4 del token: lo único que viaja a la UI. */
 export function last4(token: string): string {
   return token.slice(-4);

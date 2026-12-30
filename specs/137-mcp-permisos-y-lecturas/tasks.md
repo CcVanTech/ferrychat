@@ -11,7 +11,7 @@
 - [x] Separar credenciales MCP y REST.
 - [x] Confirmaciones en Postgres.
 - [x] Solo lecturas comerciales (Bodega).
-- [ ] Destino de la llave de IA.
+- [x] Destino de la llave de IA.
 - [ ] Guion `pipeline-partes` y pruebas de Postgres en el CI.
 - [ ] Cierre: typecheck, lint, test, build, Postgres, E2E y revisión visual.
 - [ ] Revisión independiente.
