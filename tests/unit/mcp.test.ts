@@ -218,7 +218,7 @@ describe("tools/list según los permisos de la llave", () => {
     for (const t of HERRAMIENTAS_ESCRITURA) {
       expect(todas).not.toContain(t.name);
       expect((await llamar(t.name, {
-        orderId: "o", productId: "p", promotionId: "r", idempotencyKey: "k".repeat(8), contactId: "c", lines: [],
+        orderId: "o", code: null, productId: "p", promotionId: "r", idempotencyKey: "k".repeat(8), contactId: "c", lines: [],
         sku: "s", name: "n", unit: "u", priceMinor: 1, kind: "percent", appliesToAll: true,
       })).result?.content[0]?.text, t.name).toContain("insufficient_scope");
     }
@@ -250,6 +250,17 @@ describe("tools/list según los permisos de la llave", () => {
     st.resoluciones = 0;
     expect((await llamar("update_product_price", { productId: "inv_1", priceMinor: -1 })).result?.content[0]?.text).toContain("invalid_body");
     expect([st.resoluciones, st.pedidas.length]).toEqual([0, 0]);
+  });
+
+  it("143 — un código solo se quita con null explícito: omitirlo no hace nada", async () => {
+    st.auth.scopes = ["promotions.apply"];
+    for (const args of [{ orderId: "ord_1" }, { orderId: "ord_1", code: "" }]) {
+      expect((await llamar("set_order_draft_promo", args)).result?.content[0]?.text).toContain("missing_argument");
+    }
+    expect(st.pedidas).toHaveLength(0);
+    await llamar("set_order_draft_promo", { orderId: "ord_1", code: null });
+    await llamar("set_order_draft_promo", { orderId: "ord_1", code: "DIEZ" });
+    expect(st.pedidas.map((p) => p.body)).toEqual([{ code: null }, { code: "DIEZ" }]);
   });
 
   it("send_message no existe: error de herramienta desconocida, sin tocar la API", async () => {

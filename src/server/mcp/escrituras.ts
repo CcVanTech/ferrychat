@@ -93,11 +93,15 @@ export const HERRAMIENTAS_ESCRITURA: Herramienta[] = [
     name: "set_order_draft_promo",
     title: "Poner o quitar un código en un borrador",
     description: "Aplica un código de promoción a un pedido en borrador (code null lo quita). El cupo solo se usa al confirmar.",
-    inputSchema: esquema({ orderId: id("Id del pedido"), code: { type: ["string", "null"] } }, ["orderId"]),
+    inputSchema: esquema({
+      orderId: id("Id del pedido"),
+      code: { type: ["string", "null"], description: "El código a aplicar; null lo quita. Obligatorio: omitirlo no quita nada." },
+    }, ["orderId", "code"]),
     annotations: escribe(),
     armar: (a) => ({
       handler: h(orderPromo.PUT), method: "PUT", path: "/api/v1/orders/{id}/promo", params: { id: String(a.orderId) },
-      body: { code: a.code ?? null },
+      // Tal cual llega: sin `code` la API responde 422, nunca se interpreta como quitar.
+      body: { code: a.code },
     }),
   },
   {

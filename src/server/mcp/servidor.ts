@@ -239,7 +239,9 @@ async function llamarHerramienta(
   }
   const args = p.arguments && typeof p.arguments === "object" && !Array.isArray(p.arguments) ? (p.arguments as Record<string, unknown>) : {};
   for (const r of t.inputSchema.required ?? []) {
-    if (args[r] === undefined || args[r] === null || args[r] === "") {
+    // Un `null` explícito vale donde el esquema lo admite (p. ej. quitar un código).
+    const admiteNulo = [(t.inputSchema.properties[r] as { type?: unknown } | undefined)?.type].flat().includes("null");
+    if (args[r] === undefined || (args[r] === null && !admiteNulo) || args[r] === "") {
       return { result: textoDeError({ error: { code: "missing_argument", message: `Falta el argumento «${r}»` } }) };
     }
   }
