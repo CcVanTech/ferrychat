@@ -35,6 +35,9 @@ Además:
   su permiso. Se pueden conceder solas, sin acceso a contactos (así conecta
   Bodega).
 - Cambiar el proveedor de IA o su dirección exige pegar de nuevo la llave.
+- La dirección del proveedor de IA ya no admite usuario, contraseña, `?` ni `#`,
+  y las peticiones con la llave no siguen redirecciones: escribe la dirección
+  final.
 - Actualizar no pide pasos: las migraciones solo agregan.
 
 ### Datos del cliente (133)

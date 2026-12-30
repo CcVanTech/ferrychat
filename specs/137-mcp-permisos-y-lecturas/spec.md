@@ -55,12 +55,14 @@ Amplía [069](../069-api-mcp/spec.md) y [098](../098-permisos-por-perfiles/spec.
 - **RF-18** La persona ve en el consentimiento solo como concedible lo que su perfil permite; Bodega: catálogo y existencias. El perfil no cambia.
 - **RF-19** Sin `read`, `whoami` (`GET /me`) responde negocio, credencial, alcances y límites, sin la lista de permisos; las demás herramientas de lectura no se listan ni responden.
 - **RF-20** Ninguna respuesta comercial lleva nombre ni contacto del cliente.
+- **RF-20b** `contactId` de un pedido, y filtrar por él, exigen además `read` y `contactos.ver`. Sin ellos el campo no sale y el filtro responde `403 insufficient_scope` antes de consultar.
 
 ### Destino de la llave de IA
 
 - **RF-21** Guardar sin llave solo cambia el modelo. Cambiar proveedor o dirección exige la llave: `422 llave_requerida`, sin escribir, desde la pantalla, la API v1 y el MCP.
 - **RF-22** «Probar conexión» y «Traer modelos» sin llave solo usan la guardada contra su mismo proveedor y dirección.
 - **RF-23** Dos direcciones son la misma si solo difieren en mayúsculas del esquema o el host, puerto por defecto, barras finales o el `/v1` final.
+- **Endurecimiento de la revisión final.** La `baseUrl` se valida por componentes (sin usuario, contraseña, query ni fragmento) y lo heredado se enseña saneado sin cambiar a dónde se llama. Las peticiones con la llave no siguen redirecciones. Los escritores de la credencial toman el mismo bloqueo, en el mismo orden (negocio, fila, auditoría); sin fila, guardar sin llave no escribe. El vencimiento de una confirmación usa el reloj de Postgres bajo bloqueo; las ilegibles se descartan; volver a pedir no gasta una aprobación.
 
 ## Restricciones de specs previas que se respetan
 
@@ -81,4 +83,4 @@ Amplía [069](../069-api-mcp/spec.md) y [098](../098-permisos-por-perfiles/spec.
 
 ## Aceptación
 
-`tests/unit/{mcp,mcp-confirmacion,mcp-confirmacion-postgres,mcp-confirmacion-almacen-postgres,comercial-v1,comercial-tenants-postgres,comercial-bodega-postgres,api-v1,oauth,canal-credencial,ai-credentials}.test.ts` (las de Postgres crean y borran su propia base en el servidor local de `POSTGRES_PRUEBAS_URL`), más `etapa-borrado-postgres` y `e2e-preflight` y `scripts/e2e-api-mcp.mjs` (secciones 4b–4d y 7b; guion `tests/e2e/us-api-mcp.md`).
+`tests/unit/{ai-redirecciones,ai-credencial-concurrencia-postgres,mcp,mcp-confirmacion,mcp-confirmacion-postgres,mcp-confirmacion-almacen-postgres,comercial-v1,comercial-tenants-postgres,comercial-bodega-postgres,api-v1,oauth,canal-credencial,ai-credentials}.test.ts` (las de Postgres crean y borran su propia base en el servidor local de `POSTGRES_PRUEBAS_URL`), más `etapa-borrado-postgres` y `e2e-preflight` y `scripts/e2e-api-mcp.mjs` (secciones 4b–4d y 7b; guion `tests/e2e/us-api-mcp.md`).

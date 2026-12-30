@@ -94,6 +94,13 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
 - **Llave de IA y destino** (137). `PUT /ai` sin `token` solo cambia el modelo.
   Cambiar de proveedor o de dirección exige enviar la llave: `422
   llave_requerida`. La guardada nunca se envía a otro destino.
+- **Dirección del proveedor** (137). Sin usuario, contraseña, query ni
+  fragmento (`422`). Lo guardado antes se sigue usando igual, pero se enseña sin
+  esas partes. Las peticiones con la llave **no siguen redirecciones**: hay que
+  escribir la dirección final.
+- **Cliente de un pedido** (137). `contactId` en `/orders` y `/orders/{id}`, y el
+  filtro `?contactId=`, exigen además `read` (ver contactos). Sin él el campo no
+  viene y el filtro responde `403 insufficient_scope`, exista o no el cliente.
 - **Ciudad de contactos.** Por credencial, `ciudad` llega `null` en
   `GET /contacts`.
 - **Saldos de contactos.** En `GET /contacts` el campo `saldoMinor` es opcional
@@ -197,7 +204,7 @@ claude mcp add --transport http ferrychat https://tu-crm.example.com/api/v1/mcp 
   rápidas, cargar un rol, guardar la llave de IA y cambiar instrucciones,
   escalado o encendido del agente responden `confirmation_required` con
   `approvalUrl`. La persona dueña de la credencial lo aprueba en el CRM y se
-  repite la misma llamada. Un token OAuth y una llave de canal MCP no abren la
+  repite la misma llamada, dentro de 10 minutos. Un token OAuth y una llave de canal MCP no abren la
   API v1, así que no la eluden; **una llave heredada sí**
   ([contrato](../specs/137-mcp-permisos-y-lecturas/contracts/mcp.md)).
 - **Topes del MCP**: cuerpo de 256 KB, lotes de 20 mensajes y una unidad del

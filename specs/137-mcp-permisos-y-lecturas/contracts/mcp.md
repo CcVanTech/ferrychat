@@ -11,6 +11,9 @@
 | Llaves con canal (`api` \| `mcp`); las anteriores, sin canal, no cambian | Aditivo |
 | Conceder solo alcances comerciales, sin `read` | Aditivo |
 | `PUT /ai` sin `token` y con otro proveedor o dirección: `422 llave_requerida` | Restricción nueva |
+| `contactId` de pedidos y su filtro exigen además `read`; sin él, sin campo y `403 insufficient_scope` | Restricción (sin publicar aún) |
+| `PUT /ai` y la prueba de Ajustes rechazan usuario, contraseña, query y fragmento en `baseUrl` | Restricción nueva |
+| Las peticiones con la llave de IA no siguen redirecciones; `/api/bot/llm` responde `502 direccion_del_proveedor` | Restricción nueva |
 | `GET /contacts` por credencial: `ciudad` en `null` | Corrección (la llave se conserva) |
 | Con Agenda apagada sus herramientas no se listan, tampoco sin política | Corrección |
 | Topes de cuerpo y lote; los `tools/call` rechazados cuentan contra el límite | Restricción nueva |
@@ -54,7 +57,7 @@ Resultado con `isError: true`:
 { "error": { "code": "confirmation_required", "message": "…", "approvalUrl": "https://…/oauth/confirmar/<id>", "expiresAt": "…" } }
 ```
 
-Tras aprobar, repetir la **misma** llamada. Si entretanto cambió lo que se iba a tocar, no se escribe y vuelve `confirmation_required`. `invalid_body`: argumentos que la API rechazaría (no se retienen). Otros códigos: `confirmation_rejected`, `confirmation_limit` (20 pendientes por credencial, 200 en total), `payload_too_large`, `confirmation_unavailable`, `rate_limited`. HTTP 413 (cuerpo > 256 KB) y 400 (lote > 20).
+El vencimiento lo decide el reloj de Postgres al decidir y al consumir, aunque se haya esperado un bloqueo. Una solicitud que ya no se puede descifrar (se cambió `ENCRYPTION_KEY`) se descarta y se pide de nuevo. Tras aprobar, repetir la **misma** llamada. Si entretanto cambió lo que se iba a tocar, no se escribe y vuelve `confirmation_required`. `invalid_body`: argumentos que la API rechazaría (no se retienen). Otros códigos: `confirmation_rejected`, `confirmation_limit` (20 pendientes por credencial, 200 en total), `payload_too_large`, `confirmation_unavailable`, `rate_limited`. HTTP 413 (cuerpo > 256 KB) y 400 (lote > 20).
 
 `POST /api/oauth/confirmar` (formulario `id`, `decision=aprobar|rechazar` y, al aprobar, `version` de lo mostrado; si ya no coincide no se aprueba): sesión y mismo origen; 401, 403 (también si la credencial, los permisos o las banderas ya no lo permiten), 404 (ajena, caducada o resuelta), 303 al terminar.
 

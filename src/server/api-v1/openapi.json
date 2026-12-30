@@ -1655,7 +1655,7 @@
       },
       "put": {
         "summary": "Guardar proveedor, modelo y llave de la IA",
-        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API. Sin `token` solo cambia el modelo: con otro `provider` u otra `baseUrl`, 422 `llave_requerida`.",
+        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API. Sin `token` solo cambia el modelo: con otro `provider` u otra `baseUrl`, 422 `llave_requerida`. La `baseUrl` no admite usuario, contraseña, query ni fragmento (422).",
         "requestBody": {
           "required": true,
           "content": {
@@ -1687,7 +1687,7 @@
                   "baseUrl": {
                     "type": "string",
                     "format": "uri",
-                    "description": "Obligatoria con `openai_compatible`"
+                    "description": "Obligatoria con `openai_compatible`. http(s), sin usuario, contraseña, query ni fragmento."
                   }
                 }
               }
@@ -1935,7 +1935,7 @@
     "/orders": {
       "get": {
         "summary": "Pedidos e historial por cliente",
-        "description": "Permiso: orders_read. Sin direcciones, notas ni datos de contacto. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "description": "Permiso: orders_read. Sin direcciones, notas ni datos de contacto. `contactId` (en cada pedido y como filtro) exige además el permiso read para ver contactos: sin él el campo no viene y filtrar responde 403 insufficient_scope. Paginación por desplazamiento: sin foto fija entre páginas.",
         "parameters": [
           {
             "name": "contactId",
@@ -2008,7 +2008,7 @@
     "/orders/{id}": {
       "get": {
         "summary": "Un pedido con renglones e historia de estados",
-        "description": "Permiso: orders_read.",
+        "description": "Permiso: orders_read. `order.contactId` solo viene si además se puede ver contactos (permiso read).",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
