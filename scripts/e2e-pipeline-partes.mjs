@@ -343,7 +343,13 @@ async function main() {
     await page.waitForTimeout(120);
     await page.mouse.up();
   }
-  const moverId = contactos[6].leadId;
+  // Sin actividad, «Más importantes» desempata por id (aleatorio): cuáles 20 de
+  // los 26 se cargan cambia en cada corrida. Se arrastra una que esté cargada.
+  await col1.locator("[data-trato-id]").nth(19).waitFor();
+  const conPrioridad = new Set([0, 1, 2, 3, 4, 5].map((i) => contactos[i].leadId));
+  const cargadas = (await col1.locator("[data-trato-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-trato-id"))))
+    .filter((id) => !conPrioridad.has(id));
+  const [moverId, falloId] = cargadas;
   async function arrastrarHastaRespuesta(leadId, destino, predicado) {
     for (let intento = 0; intento < 3; intento++) {
       const espera = page.waitForResponse(predicado, { timeout: 4000 }).catch(() => null);
@@ -370,7 +376,6 @@ async function main() {
   ok("el servidor guardó la etapa y la posición real (total de la etapa)", movidoApi?.stageId === abiertas[1].id && movidoApi?.position === 3, JSON.stringify(movidoApi));
 
   // Fallo del servidor al mover: vuelve a su sitio y avisa.
-  const falloId = contactos[7].leadId;
   await page.route(`**/api/pipeline/leads/${falloId}`, (route) =>
     route.request().method() === "PATCH" ? route.fulfill({ status: 500, body: "{}" }) : route.continue()
   );
