@@ -1,3 +1,4 @@
+import { DireccionProveedorError, fetchProveedor } from "@/lib/ai/fetch";
 import { chatCompletionsUrl, modelsUrl } from "@/lib/ai/presets";
 
 /**
@@ -64,7 +65,7 @@ export async function probeProvider(input: {
   );
   const inicio = Date.now();
   try {
-    const res = await (input.fetchImpl ?? fetch)(url, {
+    const res = await fetchProveedor(url, {
       method: "POST",
       headers: {
         // El token jamás se loguea; solo viaja en este header.
@@ -77,7 +78,7 @@ export async function probeProvider(input: {
         max_tokens: 5,
       }),
       signal: controller.signal,
-    });
+    }, input.fetchImpl);
     if (res.ok) {
       const json = (await res.json().catch(() => null)) as {
         choices?: { message?: { content?: string } }[];
@@ -95,7 +96,10 @@ export async function probeProvider(input: {
     }
     const text = await res.text().catch(() => "");
     return clasificarFallo(res.status, text);
-  } catch {
+  } catch (err) {
+    if (err instanceof DireccionProveedorError) {
+      return { ok: false, code: "bad_url", httpStatus: null, message: err.message };
+    }
     return controller.signal.aborted
       ? {
           ok: false,
@@ -223,14 +227,14 @@ export async function listModels(input: {
     input.timeoutMs ?? PROBE_TIMEOUT_MS
   );
   try {
-    const res = await (input.fetchImpl ?? fetch)(url, {
+    const res = await fetchProveedor(url, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${input.token}`,
         Accept: "application/json",
       },
       signal: controller.signal,
-    });
+    }, input.fetchImpl);
     if (res.status === 401 || res.status === 403) {
       return {
         ok: false,
@@ -268,7 +272,10 @@ export async function listModels(input: {
       .sort((a, b) => a.id.localeCompare(b.id))
       .slice(0, MAX_MODELS);
     return { ok: true, modelos };
-  } catch {
+  } catch (err) {
+    if (err instanceof DireccionProveedorError) {
+      return { ok: false, code: "bad_url", httpStatus: null, message: err.message };
+    }
     return controller.signal.aborted
       ? {
           ok: false,

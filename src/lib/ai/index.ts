@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { DireccionProveedorError, fetchProveedor } from "@/lib/ai/fetch";
 import { chatCompletionsUrl } from "@/lib/ai/presets";
 import {
   resolveAiProvider,
@@ -108,6 +109,8 @@ export async function chatJson<T>(
       return { ok: true, data: parsed.data, raw };
     } catch (err) {
       lastDetail = err instanceof Error ? err.message : String(err);
+      // Reintentar no cambia la dirección.
+      if (err instanceof DireccionProveedorError) break;
       /**
        * El estado de la credencial lo dicta QUIEN COBRA, no la UI.
        *
@@ -165,7 +168,7 @@ async function callProvider(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(chatCompletionsUrl(provider.baseUrl), {
+    const res = await fetchProveedor(chatCompletionsUrl(provider.baseUrl), {
       method: "POST",
       headers: {
         // El token jamás se loguea; solo viaja en este header.
