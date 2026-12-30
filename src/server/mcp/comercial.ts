@@ -108,10 +108,10 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     name: "list_orders",
     title: "Ver pedidos",
     description:
-      "Pedidos con estado, totales, abonado y saldo, los más recientes primero. Con contactId es el historial de ese cliente. Importes en centavos. Sin direcciones ni notas.",
+      "Pedidos con estado, totales, abonado y saldo, los más recientes primero. Con contactId es el historial de ese cliente; el cliente de cada pedido y ese filtro exigen además el permiso «read». Importes en centavos. Sin direcciones ni notas.",
     scope: "orders_read",
     inputSchema: esquema({
-      contactId: { type: "string", description: "Solo los de este cliente" },
+      contactId: { type: "string", description: "Solo los de este cliente (exige el permiso «read»)" },
       status: { type: "string", enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] },
       from: { type: "string", format: "date-time", description: "Creados desde (inclusivo)" },
       to: { type: "string", format: "date-time", description: "Creados antes de (exclusivo)" },
@@ -126,7 +126,7 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
   {
     name: "get_order",
     title: "Ver pedido",
-    description: "Un pedido con sus renglones y la historia de sus estados.",
+    description: "Un pedido con sus renglones y la historia de sus estados. El cliente (contactId) solo sale con el permiso «read».",
     scope: "orders_read",
     inputSchema: esquema({ orderId: { type: "string", description: "Id del pedido (list_orders)" } }, ["orderId"]),
     annotations: lectura,

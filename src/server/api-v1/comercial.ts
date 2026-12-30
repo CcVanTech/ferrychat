@@ -9,7 +9,7 @@ import { listarInventarioPagina, type FilaInventario } from "@/server/orders/inv
 import { corteDeConsulta, listarPedidosPagina } from "@/server/orders/listado";
 import { listarMovimientos } from "@/server/orders/movimientos";
 import { vePrecios } from "@/server/permisos/datos";
-import { cargarPolitica } from "@/server/permisos/politica";
+import { cargarPolitica, permite } from "@/server/permisos/politica";
 import { listarPromos } from "@/server/promos";
 import { estadoDeVentana } from "@/lib/promos-fechas";
 import { folioPedido } from "@/lib/eventos-hilo";
@@ -21,7 +21,8 @@ import { withApiKey, type ApiSession } from "./handler";
  * 137 — Lecturas comerciales de la API v1. Reutilizan los servicios de dominio,
  * pero cada respuesta se ARMA campo por campo (lista blanca): un campo nuevo en
  * el dominio no sale por aquí solo. Nunca costos, márgenes, direcciones, notas,
- * motivos de texto libre ni datos de contacto.
+ * motivos de texto libre ni datos de contacto. El `contactId` de un pedido solo
+ * sale, y solo filtra, para quien además puede ver contactos.
  */
 
 type Contexto = { params: Promise<Record<string, string>> };
@@ -68,6 +69,10 @@ function paginaDe<T>(pedida: number, r: { total: number; paginas: number }, item
 async function personaVePrecios(session: ApiSession) {
   return vePrecios({ efectivos: await cargarPolitica(session.organizationId, session.userId) });
 }
+
+/** `read` vigente en la credencial y, con la política aplicada, `contactos.ver` en la persona. */
+const veContactos = (session: ApiSession) =>
+  session.capabilities.includes("read") && permite(session, "contactos.ver");
 
 const categoriaDe = (c: FilaInventario["categoria"]) => (c ? { id: c.id, name: c.name } : null);
 
@@ -154,16 +159,16 @@ export const MOVIMIENTOS = lecturaComercial("stock_read", async (session, req) =
   }))));
 });
 
-type Pedido = Parameters<typeof resumenDePedido>[0];
+type Pedido = Parameters<typeof resumenDePedido>[1];
 
-function resumenDePedido(o: {
+function resumenDePedido(conContacto: boolean, o: {
   id: string; contactId: string | null; status: string; deliveryType: string;
   deliveryDate: string | null; shipDate: string | null; shipmentState: string; currency: string;
   subtotalMinor: number; discountMinor: number; taxMinor: number; totalMinor: number;
   createdAt: Date; confirmedAt: Date | null;
 }) {
   return {
-    id: o.id, folio: folioPedido(o.id), contactId: o.contactId, status: o.status,
+    id: o.id, folio: folioPedido(o.id), ...(conContacto ? { contactId: o.contactId } : {}), status: o.status,
     deliveryType: o.deliveryType, deliveryDate: o.deliveryDate, shipDate: o.shipDate,
     shipmentState: o.shipmentState, currency: o.currency, subtotalMinor: o.subtotalMinor,
     discountMinor: o.discountMinor, taxMinor: o.taxMinor, totalMinor: o.totalMinor,
@@ -171,9 +176,9 @@ function resumenDePedido(o: {
   };
 }
 
-function conCobro(o: Pedido, pagadoMinor: number) {
+function conCobro(conContacto: boolean, o: Pedido, pagadoMinor: number) {
   const cobro = resumenDeCobro(o.totalMinor, [{ amountMinor: pagadoMinor }]);
-  return { ...resumenDePedido(o), paidMinor: cobro.pagadoMinor, balanceMinor: cobro.saldoMinor };
+  return { ...resumenDePedido(conContacto, o), paidMinor: cobro.pagadoMinor, balanceMinor: cobro.saldoMinor };
 }
 
 export const PEDIDOS = lecturaComercial("orders_read", async (session, req) => {
@@ -184,11 +189,16 @@ export const PEDIDOS = lecturaComercial("orders_read", async (session, req) => {
   });
   if (!q.ok) return q.response;
   const { page, limit, contactId, status, from, to } = q.data;
+  const conContacto = veContactos(session);
+  // Antes de consultar: la respuesta no dice si ese contacto existe o compró.
+  if (contactId && !conContacto) {
+    return apiError(403, "insufficient_scope", "Filtrar por cliente (contactId) exige el permiso «read» para ver contactos");
+  }
   const r = await listarPedidosPagina({
     organizationId: session.organizationId, limite: limit, pagina: page, corte: await corteDeConsulta(),
     filtros: { contactId, estado: status, desde: from, hasta: to },
   });
-  return Response.json(paginaDe(page, r, r.filas.map((f) => conCobro(f.order, f.pagadoMinor))));
+  return Response.json(paginaDe(page, r, r.filas.map((f) => conCobro(conContacto, f.order, f.pagadoMinor))));
 });
 
 export const PEDIDO = lecturaComercial("orders_read", async (session, _req, ctx) => {
@@ -196,7 +206,7 @@ export const PEDIDO = lecturaComercial("orders_read", async (session, _req, ctx)
   const d = await detalleDePedido(session.organizationId, orderId ?? "");
   if (!d) return apiError(404, "not_found", "Pedido no encontrado");
   return Response.json({
-    order: conCobro(d.order, d.order.cobro.pagadoMinor),
+    order: conCobro(veContactos(session), d.order, d.order.cobro.pagadoMinor),
     lines: d.lines.map((l) => ({
       productId: l.inventoryItemId, sku: l.sku, name: l.name, unit: l.unit, quantity: l.quantity,
       unitPriceMinor: l.unitPriceMinor, subtotalMinor: l.lineSubtotalMinor,

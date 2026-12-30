@@ -10,6 +10,9 @@ const SECRETO = "SECRETO-no-debe-salir";
 const st = vi.hoisted(() => ({
   alcances: [] as string[],
   efectivos: null as null | { permitidos: string[] },
+  capacidades: ["read"] as string[],
+  sesionEfectivos: null as null | { permitidos: string[] },
+  consultas: [] as unknown[],
   promos: [] as Record<string, unknown>[],
 }));
 
@@ -17,7 +20,10 @@ vi.mock("@/server/api-v1/handler", () => ({
   withApiKey: (alcance: string, handler: (s: unknown, ...a: unknown[]) => Promise<Response>) =>
     async (...args: unknown[]) => {
       st.alcances.push(alcance);
-      return handler({ organizationId: "org_1", userId: "u_1", role: "member" }, ...args);
+      return handler({
+        organizationId: "org_1", userId: "u_1", role: "member",
+        capabilities: st.capacidades, efectivos: st.sesionEfectivos,
+      }, ...args);
     },
 }));
 vi.mock("@/server/branding", () => ({ getBranding: async () => ({ currency: "USD" }) }));
@@ -27,7 +33,10 @@ vi.mock("@/server/permisos/politica", async (original) => ({
 }));
 vi.mock("@/server/orders/listado", () => ({
   corteDeConsulta: async () => "2026-12-29T00:00:00.000000Z",
-  listarPedidosPagina: async () => ({ total: 30, paginas: 2, filas: [{ order: pedido(), contactName: SECRETO, pagadoMinor: 400 }] }),
+  listarPedidosPagina: async (consulta: unknown) => {
+    st.consultas.push(consulta);
+    return { total: 30, paginas: 2, filas: [{ order: pedido(), contactName: SECRETO, pagadoMinor: 400 }] };
+  },
 }));
 vi.mock("@/server/orders/detalle", () => ({
   detalleDePedido: async (org: string, id: string) =>
@@ -88,6 +97,9 @@ beforeEach(() => {
   process.env.PEDIDOS = "on";
   st.alcances = [];
   st.efectivos = null;
+  st.capacidades = ["read"];
+  st.sesionEfectivos = null;
+  st.consultas = [];
   st.promos = [];
 });
 
@@ -115,6 +127,40 @@ describe("lista blanca", () => {
     expect((await leer(v1.PRODUCTOS)).json.items[0]).not.toHaveProperty("priceMinor");
     st.efectivos = { permitidos: ["inventario.ver", "pedidos.ver"] };
     expect((await leer(v1.PRODUCTOS)).json.items[0]).toHaveProperty("priceMinor");
+  });
+});
+
+describe("el cliente de un pedido exige poder ver contactos", () => {
+  const sinContactos = [
+    ["la credencial no tiene read", [], null],
+    ["la persona no tiene contactos.ver", ["read"], { permitidos: ["pedidos.ver"] }],
+  ] as const;
+
+  it.each(sinContactos)("%s: ni contactId ni filtro", async (_caso, capacidades, efectivos) => {
+    st.capacidades = [...capacidades];
+    st.sesionEfectivos = efectivos && { permitidos: [...efectivos.permitidos] };
+    for (const [h, leido] of [[v1.PEDIDOS, "items"], [v1.PEDIDO, "order"]] as const) {
+      const r = await leer(h);
+      expect(r.status).toBe(200);
+      expect([r.json[leido]].flat()[0]).not.toHaveProperty("contactId");
+      expect(r.texto).not.toContain("ct_1");
+    }
+    st.consultas = [];
+    for (const contacto of ["ct_1", "ct_no_existe"]) {
+      const r = await leer(v1.PEDIDOS, `?contactId=${contacto}`);
+      expect(r.status).toBe(403);
+      expect(r.json.error).toMatchObject({ code: "insufficient_scope", message: expect.stringContaining("read") });
+    }
+    expect(st.consultas).toEqual([]);
+  });
+
+  it("con read, como siempre: listado, detalle y filtro", async () => {
+    st.sesionEfectivos = { permitidos: ["contactos.ver", "pedidos.ver"] };
+    expect((await leer(v1.PEDIDOS)).json.items[0].contactId).toBe("ct_1");
+    expect((await leer(v1.PEDIDO)).json.order.contactId).toBe("ct_1");
+    st.consultas = [];
+    expect((await leer(v1.PEDIDOS, "?contactId=ct_1")).status).toBe(200);
+    expect(st.consultas).toEqual([expect.objectContaining({ filtros: expect.objectContaining({ contactId: "ct_1" }) })]);
   });
 });
 

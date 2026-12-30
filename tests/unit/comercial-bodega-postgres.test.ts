@@ -128,12 +128,50 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     const c = await conectar(duena, "orders_read", ["orders_read"]);
     expect(c.tokens?.scope).toBe("orders_read");
     const token = c.tokens!.access_token;
+    const [cliente] = await (await import("@/lib/db")).getDb()
+      .select({ id: (await import("@/lib/db")).schema.contact.id }).from((await import("@/lib/db")).schema.contact);
     for (const salida of [await usar(token, "list_orders"), await usar(token, "get_order", { orderId: "ord_QA000001" })]) {
       expect(salida).toContain("ord_QA000001");
+      expect(salida).not.toContain("contactId");
+      expect(salida).not.toContain(cliente!.id);
       expect(salida).not.toContain(NOMBRE);
       expect(salida).not.toContain(TELEFONO);
     }
     expect(await usar(token, "search_contacts")).toContain("insufficient_scope");
+    for (const contactId of [cliente!.id, "ct_no_existe"]) {
+      const filtrada = await usar(token, "list_orders", { contactId });
+      expect(filtrada).toContain("insufficient_scope");
+      expect(filtrada).not.toContain("ord_QA000001");
+    }
+  });
+
+  it("con read, el cliente sale y filtra por MCP y por REST", async () => {
+    const { getDb, schema } = await import("@/lib/db");
+    const [cliente] = await getDb().select({ id: schema.contact.id }).from(schema.contact);
+    const { crearLlave } = await import("@/server/api-v1/llaves");
+    const llave = async (channel: "api" | "mcp", scopes: ("read" | "orders_read")[]) => {
+      const r = await crearLlave({ organizationId: org, userId: duena, name: `${channel}-${scopes.length}`, scopes, channel });
+      if ("error" in r) throw new Error(r.error);
+      return r.valor;
+    };
+    const mcpConRead = await llave("mcp", ["read", "orders_read"]);
+    for (const [nombre, args] of [["list_orders", {}], ["list_orders", { contactId: cliente!.id }], ["get_order", { orderId: "ord_QA000001" }]] as const) {
+      expect(await usar(mcpConRead, nombre, args), nombre).toContain(cliente!.id);
+    }
+    const listado = await import("@/app/api/v1/orders/route");
+    const detalle = await import("@/app/api/v1/orders/[id]/route");
+    for (const [scopes, ve] of [[["orders_read"], false], [["read", "orders_read"], true]] as const) {
+      const authorization = `Bearer ${await llave("api", [...scopes])}`;
+      const pedir = async (h: (q: Request, c: { params: Promise<{ id: string }> }) => Promise<Response>, query = "") => {
+        const r = await h(new Request(`${BASE}/api/v1/orders${query}`, { headers: { authorization } }), { params: Promise.resolve({ id: "ord_QA000001" }) });
+        return { status: r.status, texto: await r.text() };
+      };
+      for (const r of [await pedir(listado.GET as never), await pedir(detalle.GET as never)]) {
+        expect(r.status).toBe(200);
+        expect(r.texto.includes(cliente!.id)).toBe(ve);
+      }
+      expect((await pedir(listado.GET as never, `?contactId=${cliente!.id}`)).status).toBe(ve ? 200 : 403);
+    }
   });
 
   it("una llave solo comercial: whoami mínimo por REST y el resto cerrado", async () => {
