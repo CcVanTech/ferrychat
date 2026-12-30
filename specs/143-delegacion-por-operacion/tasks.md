@@ -5,5 +5,7 @@
 - [x] Selector compartido en consentimiento y llaves.
 - [x] Migración de perfiles personalizados.
 - [x] Pruebas unitarias, Postgres y E2E `api-mcp`.
-- [ ] Revisión visual del usuario (hito A/B).
+- [x] Revisión visual del usuario (hito A/B).
+- [x] Escrituras comerciales, idempotencia, confirmación y constancia.
+- [ ] Correcciones de la revisión estática de A/B.
 - [ ] Cierre global (typecheck, lint, test, build) y revisión independiente.

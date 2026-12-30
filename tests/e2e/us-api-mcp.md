@@ -81,5 +81,11 @@ Además de lo de arriba: `AGENTE_IA=on` (sin él, o con `off` heredado de
     en `whoami` y no abre nada más. Crear llave en la pantalla: nada marcado y
     el botón bloqueado hasta elegir.
 
+16. **Escrituras (6e).** Llave MCP con cuatro operaciones: ve solo sus
+    herramientas; crea un borrador (repetir con la clave no duplica), lo edita
+    y las existencias no cambian; cambiar el precio y crear una promoción
+    piden aprobación y no escriben; aprobado el precio, cambia; lo no concedido
+    es `insufficient_scope`; revocada la llave, 401.
+
 Camino infeliz con la bandera apagada (404 en toda la superficie sin mirar la
 llave): `tests/unit/api-v1.test.ts`.

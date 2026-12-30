@@ -55,6 +55,9 @@ export const ACCIONES_AUDITORIA = [
   "devolucion.anular",
   // 117 — autorización de venta bajo costo
   "pedido.autorizacion_costo",
+  // 143 — borradores escritos por una llave o app
+  "pedido.borrador_creado",
+  "pedido.borrador_editado",
   "precio.autorizacion_bajo_costo",
   "precio.autorizacion_revocada",
   // 118 — privacidad: exportación acotada, vista previa y cierre de borrado 026

@@ -1,3 +1,4 @@
+import type { Escritura } from "@/server/actividad/constancia";
 import { createHmac } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -556,7 +557,7 @@ export type ResultadoAplicarPromo =
  */
 export async function aplicarCodigoEnBorrador(input: {
   organizationId: string; orderId: string; code: string | null; ahora?: Date;
-}): Promise<ResultadoAplicarPromo> {
+}, escritura: Escritura = {}): Promise<ResultadoAplicarPromo> {
   const { organizationId, orderId } = input;
   return getDb().transaction(async (tx): Promise<ResultadoAplicarPromo> => {
     const [order] = await tx.select().from(customerOrder).where(scoped(
@@ -567,6 +568,7 @@ export async function aplicarCodigoEnBorrador(input: {
     if (input.code === null) {
       await tx.update(customerOrder).set({ promoCode: null, updatedAt: new Date() })
         .where(scoped(customerOrder.organizationId, organizationId, eq(customerOrder.id, orderId)));
+      await escritura.alEscribir?.(tx, orderId);
       return { ok: true, code: "" };
     }
     const code = normalizarCodigo(input.code);
@@ -597,6 +599,7 @@ export async function aplicarCodigoEnBorrador(input: {
       }
       await tx.update(customerOrder).set({ promoCode: ctx.coupon.code, updatedAt: new Date() })
         .where(scoped(customerOrder.organizationId, organizationId, eq(customerOrder.id, orderId)));
+      await escritura.alEscribir?.(tx, orderId);
       return { ok: true, code: ctx.coupon.code };
     }
     const promo = await promoParaCotizarPorCodigo(tx, organizationId, code);
@@ -609,6 +612,7 @@ export async function aplicarCodigoEnBorrador(input: {
     if (!cotizacion.ok) return { ok: false, reason: "promo_invalida", motivo: cotizacion.motivo, message: cotizacion.mensaje };
     await tx.update(customerOrder).set({ promoCode: promo.code, updatedAt: new Date() })
       .where(scoped(customerOrder.organizationId, organizationId, eq(customerOrder.id, orderId)));
+    await escritura.alEscribir?.(tx, orderId);
     return { ok: true, code: promo.code };
   });
 }

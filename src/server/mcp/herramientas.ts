@@ -20,6 +20,7 @@ import * as me from "@/app/api/v1/me/route";
 import * as stages from "@/app/api/v1/pipeline/stages/route";
 import { HERRAMIENTAS_CONFIGURACION } from "./configuracion";
 import { HERRAMIENTAS_COMERCIALES } from "./comercial";
+import { HERRAMIENTAS_ESCRITURA } from "./escrituras";
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
 type Args = Record<string, unknown>;
@@ -32,6 +33,7 @@ export type Llamada = {
   params?: Record<string, string>;
   query?: Record<string, string | undefined>;
   body?: unknown;
+  headers?: Record<string, string>;
   /** Recorta la respuesta antes de dársela al modelo (listas largas). */
   recortar?: (json: unknown) => unknown;
 };
@@ -394,7 +396,7 @@ function recortarLista(
  * final las operativas. El orden es el que ve el modelo en `tools/list`.
  */
 export const HERRAMIENTAS: Herramienta[] = [
-  OPERATIVAS[0]!, ...HERRAMIENTAS_CONFIGURACION, ...OPERATIVAS.slice(1), ...HERRAMIENTAS_COMERCIALES,
+  OPERATIVAS[0]!, ...HERRAMIENTAS_CONFIGURACION, ...OPERATIVAS.slice(1), ...HERRAMIENTAS_COMERCIALES, ...HERRAMIENTAS_ESCRITURA,
 ];
 
 export function herramientaPorNombre(nombre: string) {

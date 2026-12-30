@@ -11,6 +11,21 @@
 | El consentimiento ya no trae nada marcado | Cambia la pantalla |
 | Un 403 `insufficient_scope` nombra la operación (`«contacts.update»`) | Cambia el texto |
 
+## Escrituras
+
+| Herramienta | Operación | Ruta v1 | Confirmación MCP |
+|---|---|---|---|
+| `create_order_draft` | `orders.create` | `POST /orders` (+`Idempotency-Key`) | no |
+| `update_order_draft` | `orders.update` | `PATCH /orders/{id}` | no |
+| `set_order_draft_promo` | `promotions.apply` | `PUT /orders/{id}/promo` | no |
+| `create_product` | `products.create` | `POST /products` (+clave) | no |
+| `update_product` | `products.update` | `PATCH /products/{id}` | no |
+| `update_product_price` | `products.price_update` | `PUT /products/{id}/price` | sí |
+| `create_promotion` | `promotions.create` | `POST /promotions` (+clave) | sí |
+| `update_promotion` | `promotions.update` | `PATCH /promotions/{id}` | sí |
+
+Cuerpos y códigos: `src/server/api-v1/openapi.json`. Códigos propios: `idempotency_key_required`, `idempotency_conflict`, `pedido_no_borrador`.
+
 ## Operaciones
 
 La tabla viva es `src/lib/permisos/operaciones.ts`; `scopes_supported` de los `.well-known` la publica junto con los paquetes. Forma: `<recurso>.<verbo>` (`contacts.read`, `notes.create`, `agent.update`, `promotions.read`…). `messages.send` no existe por OAuth ni por el MCP.

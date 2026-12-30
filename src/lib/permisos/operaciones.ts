@@ -136,6 +136,46 @@ export const OPERACIONES = {
     requiere: ["pedidos.ver"], paquete: "orders_read", ...enPedidos,
     rutas: [["GET", "v1/orders"], ["GET", "v1/orders/:id"]],
   },
+  "orders.create": {
+    grupo: "pedidos", titulo: "Crear pedidos en borrador", detalle: "Sin confirmar: no descuenta existencias ni cobra.",
+    requiere: ["pedidos.ver", "pedidos.operar"], ...enPedidos,
+    rutas: [["POST", "v1/orders"]],
+  },
+  "orders.update": {
+    grupo: "pedidos", titulo: "Editar pedidos en borrador", detalle: "Productos, cantidades y entrega. Solo borradores.",
+    requiere: ["pedidos.ver", "pedidos.operar"], ...enPedidos,
+    rutas: [["PATCH", "v1/orders/:id"]],
+  },
+  "products.create": {
+    grupo: "catalogo", titulo: "Crear productos", detalle: "Con su precio e IVA. Sin existencias ni costo.",
+    requiere: ["inventario.catalogo", "inventario.precios"], ...enPedidos,
+    rutas: [["POST", "v1/products"]],
+  },
+  "products.update": {
+    grupo: "catalogo", titulo: "Editar productos", detalle: "Nombre, SKU, descripción, mínimo, categoría y familia.",
+    requiere: ["inventario.catalogo"], ...enPedidos,
+    rutas: [["PATCH", "v1/products/:id"]],
+  },
+  "products.price_update": {
+    grupo: "catalogo", titulo: "Cambiar precios e IVA", detalle: "Afecta a lo que se cobra. Por el MCP pide tu aprobación.",
+    requiere: ["inventario.precios"], ...enPedidos, sensible: true,
+    rutas: [["PUT", "v1/products/:id/price"]],
+  },
+  "promotions.apply": {
+    grupo: "promociones", titulo: "Aplicar códigos a borradores", detalle: "Pone o quita el código; el cupo se usa al confirmar.",
+    requiere: ["promociones.aplicar"], ...enPedidos,
+    rutas: [["PUT", "v1/orders/:id/promo"]],
+  },
+  "promotions.create": {
+    grupo: "promociones", titulo: "Crear promociones", detalle: "Cambia lo que se cobra. Por el MCP pide tu aprobación.",
+    requiere: ["promociones.gestionar"], ...enPedidos, sensible: true,
+    rutas: [["POST", "v1/promotions"]],
+  },
+  "promotions.update": {
+    grupo: "promociones", titulo: "Editar y pausar promociones", detalle: "Cambia lo que se cobra. Por el MCP pide tu aprobación.",
+    requiere: ["promociones.gestionar"], ...enPedidos, sensible: true,
+    rutas: [["PATCH", "v1/promotions/:id"]],
+  },
   "promotions.read": {
     grupo: "promociones", titulo: "Ver promociones vigentes", detalle: "Condiciones y vigencia. No aplica ni cambia nada.",
     requiere: ["promociones.aplicar"], paquete: "promos_read", ...enPedidos,

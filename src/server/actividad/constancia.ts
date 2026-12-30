@@ -28,6 +28,18 @@ export function constancia(
   return { ...extra, organizationId: session.organizationId, actor: actorDe(session), accion };
 }
 
+/**
+ * 143 — Quién escribe (una llave o app) y qué debe pasar en la MISMA
+ * transacción. Sin opciones, el dominio escribe como siempre.
+ */
+export type Escritura = {
+  actor?: ActorAuditoria;
+  /** Antes de escribir: p. ej. comprobar lo que la persona aprobó. */
+  antesDeEscribir?: (tx: Ejecutor) => Promise<void>;
+  /** Después, con el id de lo escrito: idempotencia y constancia. */
+  alEscribir?: (tx: Ejecutor, id: string) => Promise<void>;
+};
+
 /** Sin constancia (seed, tareas internas) la escritura va como siempre. */
 export async function conConstancia<T>(
   que: Constancia | ((resultado: T) => Constancia | null) | undefined,

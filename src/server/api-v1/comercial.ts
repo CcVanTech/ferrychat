@@ -11,6 +11,7 @@ import { listarMovimientos } from "@/server/orders/movimientos";
 import { vePrecios } from "@/server/permisos/datos";
 import { cargarPolitica, permite } from "@/server/permisos/politica";
 import { listarPromos } from "@/server/promos";
+import type { PromoDto } from "@/lib/promos";
 import { estadoDeVentana } from "@/lib/promos-fechas";
 import { folioPedido } from "@/lib/eventos-hilo";
 import { resumenDeCobro } from "@/lib/cobro";
@@ -26,10 +27,10 @@ import { withApiKey, type ApiSession } from "./handler";
  */
 
 type Contexto = { params: Promise<Record<string, string>> };
-type Lectura = (session: ApiSession, req: Request, ctx: Contexto) => Promise<Response>;
+type Manejador = (session: ApiSession, req: Request, ctx: Contexto) => Promise<Response>;
 
 /** Con `PEDIDOS` apagado la ruta no existe, antes de mirar la llave. */
-function lecturaComercial(operacion: Operacion, handler: Lectura) {
+export function rutaComercial(operacion: Operacion, handler: Manejador) {
   const conLlave = withApiKey(operacion, handler);
   return async (req: Request, ctx: Contexto) =>
     pedidosEnabled() ? conLlave(req, ctx) : pedidosDisabledResponse();
@@ -47,7 +48,7 @@ const paginacion = {
   limit: z.coerce.number().int().min(1).max(100).default(25),
 };
 const texto = z.string().trim().min(1).max(120);
-const id = z.string().min(1).max(100);
+export const idSchema = z.string().min(1).max(100);
 const fecha = z.string().datetime({ offset: true }).transform((v) => new Date(v));
 
 /** Una página fuera de rango sale vacía: repetir la última engaña a quien recorre. */
@@ -66,7 +67,7 @@ function paginaDe<T>(pedida: number, r: { total: number; paginas: number }, item
  * El precio lo decide lo que ve la PERSONA, no la credencial: la llave de
  * catálogo de quien no ve precios (Bodega) tampoco los recibe.
  */
-async function personaVePrecios(session: ApiSession) {
+export async function personaVePrecios(session: ApiSession) {
   return vePrecios({ efectivos: await cargarPolitica(session.organizationId, session.userId) });
 }
 
@@ -76,9 +77,9 @@ const veContactos = (session: ApiSession) =>
 
 const categoriaDe = (c: FilaInventario["categoria"]) => (c ? { id: c.id, name: c.name } : null);
 
-export const PRODUCTOS = lecturaComercial("catalog.read", async (session, req) => {
+export const PRODUCTOS = rutaComercial("catalog.read", async (session, req) => {
   const q = leerQuery(req, {
-    q: texto.optional(), categoryId: id.optional(), familyId: id.optional(),
+    q: texto.optional(), categoryId: idSchema.optional(), familyId: idSchema.optional(),
     includeInactive: z.enum(["true", "false"]).optional(), ...paginacion,
   });
   if (!q.ok) return q.response;
@@ -106,7 +107,7 @@ export const PRODUCTOS = lecturaComercial("catalog.read", async (session, req) =
   });
 });
 
-export const CATEGORIAS = lecturaComercial("catalog.read", async (session) => {
+export const CATEGORIAS = rutaComercial("catalog.read", async (session) => {
   const r = await listarCategorias(session.organizationId);
   return Response.json({
     categories: r.categories.map((c) => ({
@@ -116,14 +117,14 @@ export const CATEGORIAS = lecturaComercial("catalog.read", async (session) => {
   });
 });
 
-export const FAMILIAS = lecturaComercial("catalog.read", async (session) => {
+export const FAMILIAS = rutaComercial("catalog.read", async (session) => {
   const familias = await listarFamilias(session.organizationId);
   return Response.json({
     families: familias.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId, itemCount: f.itemCount })),
   });
 });
 
-export const EXISTENCIAS = lecturaComercial("stock.read", async (session, req) => {
+export const EXISTENCIAS = rutaComercial("stock.read", async (session, req) => {
   const q = leerQuery(req, {
     q: texto.optional(), availability: z.enum(["normal", "bajo", "agotado"]).optional(), ...paginacion,
   });
@@ -141,9 +142,9 @@ export const EXISTENCIAS = lecturaComercial("stock.read", async (session, req) =
   }))));
 });
 
-export const MOVIMIENTOS = lecturaComercial("stock_movements.read", async (session, req) => {
+export const MOVIMIENTOS = rutaComercial("stock_movements.read", async (session, req) => {
   const q = leerQuery(req, {
-    productId: id.optional(), type: z.enum(["ajuste", "confirmacion", "cancelacion"]).optional(),
+    productId: idSchema.optional(), type: z.enum(["ajuste", "confirmacion", "cancelacion"]).optional(),
     from: fecha.optional(), to: fecha.optional(), ...paginacion,
   });
   if (!q.ok) return q.response;
@@ -181,9 +182,9 @@ function conCobro(conContacto: boolean, o: Pedido, pagadoMinor: number) {
   return { ...resumenDePedido(conContacto, o), paidMinor: cobro.pagadoMinor, balanceMinor: cobro.saldoMinor };
 }
 
-export const PEDIDOS = lecturaComercial("orders.read", async (session, req) => {
+export const PEDIDOS = rutaComercial("orders.read", async (session, req) => {
   const q = leerQuery(req, {
-    contactId: id.optional(),
+    contactId: idSchema.optional(),
     status: z.enum(["borrador", "confirmado", "preparando", "entregado", "cancelado"]).optional(),
     from: fecha.optional(), to: fecha.optional(), ...paginacion,
   });
@@ -201,9 +202,9 @@ export const PEDIDOS = lecturaComercial("orders.read", async (session, req) => {
   return Response.json(paginaDe(page, r, r.filas.map((f) => conCobro(conContacto, f.order, f.pagadoMinor))));
 });
 
-export const PEDIDO = lecturaComercial("orders.read", async (session, _req, ctx) => {
-  const { id: orderId } = await ctx.params;
-  const d = await detalleDePedido(session.organizationId, orderId ?? "");
+/** Un pedido como sale por la v1, o 404. Lo comparten la lectura y las escrituras de borradores. */
+export async function respuestaDePedido(session: ApiSession, orderId: string, status = 200) {
+  const d = await detalleDePedido(session.organizationId, orderId);
   if (!d) return apiError(404, "not_found", "Pedido no encontrado");
   return Response.json({
     order: conCobro(veContactos(session), d.order, d.order.cobro.pagadoMinor),
@@ -213,10 +214,34 @@ export const PEDIDO = lecturaComercial("orders.read", async (session, _req, ctx)
       discountMinor: l.lineDiscountMinor, taxMinor: l.lineTaxMinor,
     })),
     history: d.history.map((e) => ({ from: e.fromStatus, to: e.toStatus, occurredAt: e.occurredAt })),
-  });
-});
+  }, { status });
+}
 
-export const PROMOCIONES = lecturaComercial("promotions.read", async (session) => {
+export const PEDIDO = rutaComercial("orders.read", async (session, _req, ctx) =>
+  respuestaDePedido(session, (await ctx.params).id ?? ""));
+
+/** Una promoción como sale por la v1: sin red ni la clave interna de las automáticas. */
+export function promocionVisible(p: PromoDto) {
+  return {
+    id: p.id,
+    // La clave interna de una automática no se enseña a nadie (117).
+    code: p.origin === "automatica" ? null : p.code,
+    automatic: p.origin === "automatica",
+    description: p.description,
+    kind: p.kind, percentBps: p.percentBps, fixedValueMinor: p.fixedValueMinor,
+    fixedScope: p.fixedScope ?? null,
+    appliesToAll: p.appliesToAll,
+    productIds: p.itemIds, familyIds: p.familyIds, categoryIds: p.categoryIds ?? [],
+    excludedProductIds: p.exclusionItemIds ?? [], excludedFamilyIds: p.exclusionFamilyIds ?? [],
+    excludedCategoryIds: p.exclusionCategoryIds ?? [],
+    minimumEligibleMinor: p.minimumEligibleMinor ?? null,
+    perCustomerLimit: p.perCustomerLimit ?? null,
+    remainingUses: p.maxUses === null ? null : p.maxUses - p.uses,
+    validFrom: p.validFrom, validTo: p.validTo, timeZone: p.timeZone,
+  };
+}
+
+export const PROMOCIONES = rutaComercial("promotions.read", async (session) => {
   const [promos, { currency }] = await Promise.all([
     listarPromos(session.organizationId), getBranding(session.organizationId),
   ]);
@@ -227,22 +252,6 @@ export const PROMOCIONES = lecturaComercial("promotions.read", async (session) =
     (p.kind !== "fixed" || p.currency === currency));
   return Response.json({
     currency,
-    promotions: vigentes.map((p) => ({
-      id: p.id,
-      // La clave interna de una automática no se enseña a nadie (117).
-      code: p.origin === "automatica" ? null : p.code,
-      automatic: p.origin === "automatica",
-      description: p.description,
-      kind: p.kind, percentBps: p.percentBps, fixedValueMinor: p.fixedValueMinor,
-      fixedScope: p.fixedScope ?? null,
-      appliesToAll: p.appliesToAll,
-      productIds: p.itemIds, familyIds: p.familyIds, categoryIds: p.categoryIds ?? [],
-      excludedProductIds: p.exclusionItemIds ?? [], excludedFamilyIds: p.exclusionFamilyIds ?? [],
-      excludedCategoryIds: p.exclusionCategoryIds ?? [],
-      minimumEligibleMinor: p.minimumEligibleMinor ?? null,
-      perCustomerLimit: p.perCustomerLimit ?? null,
-      remainingUses: p.maxUses === null ? null : p.maxUses - p.uses,
-      validFrom: p.validFrom, validTo: p.validTo, timeZone: p.timeZone,
-    })),
+    promotions: vigentes.map(promocionVisible),
   });
 });

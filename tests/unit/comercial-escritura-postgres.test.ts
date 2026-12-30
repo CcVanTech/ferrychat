@@ -1,0 +1,183 @@
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { crearBdEfimera, type BdEfimera } from "./aux-bd-efimera";
+
+/**
+ * 143 — Escrituras comerciales por llave contra un Postgres efímero y migrado:
+ * solo borradores, sin existencias ni cobros, idempotentes, con constancia a
+ * nombre de la llave y sin salir del negocio.
+ */
+const SERVIDOR = process.env.POSTGRES_PRUEBAS_URL;
+const BASE = "http://localhost:3000";
+if (SERVIDOR) {
+  Object.assign(process.env, {
+    APP_BASE_URL: BASE, API_V1: "on", PEDIDOS: "on", BETTER_AUTH_SECRET: "escritura-test-secret-123456",
+    ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"), META_WEBHOOK_VERIFY_TOKEN: "escritura-test",
+  });
+}
+
+describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
+  let bd: BdEfimera | undefined;
+  const org = `org_${randomUUID()}`;
+  const otra = `org_${randomUUID()}`;
+  const duena = `usr_${randomUUID()}`;
+  const contacto = `ct_${randomUUID()}`;
+  const item = `inv_${randomUUID()}`;
+  const ajeno = `inv_${randomUUID()}`;
+  const llaves: Record<string, string> = {};
+
+  beforeAll(async () => {
+    bd = await crearBdEfimera(SERVIDOR!);
+    const { getDb, schema } = await import("@/lib/db");
+    const db = getDb();
+    await db.insert(schema.organization).values([{ id: org, name: "Negocio" }, { id: otra, name: "Ajeno" }]);
+    await db.insert(schema.user).values({ id: duena, name: "Dueña", email: `${duena}@qa.test` });
+    await db.insert(schema.member).values({ id: `mem_${randomUUID()}`, organizationId: org, userId: duena, role: "owner" });
+    await db.insert(schema.contact).values({ id: contacto, organizationId: org, name: "Ana", waIdentity: contacto });
+    await db.insert(schema.inventoryItem).values([
+      { id: item, organizationId: org, sku: "A-1", name: "Taladro", unit: "u", priceMinor: 1000, costMinor: 777, stock: 3 },
+      { id: ajeno, organizationId: otra, sku: "B-1", name: "Ajeno", unit: "u", priceMinor: 1, stock: 1 },
+    ]);
+    // La instancia es el negocio de la primera organización con dueño.
+    const { crearLlave } = await import("@/server/api-v1/llaves");
+    const crear = async (nombre: string, scopes: Parameters<typeof crearLlave>[0]["scopes"]) => {
+      const r = await crearLlave({ organizationId: org, userId: duena, name: nombre, scopes, channel: "api" });
+      if ("error" in r) throw new Error(r.error);
+      llaves[nombre] = r.valor;
+    };
+    await crear("todo", [
+      "orders.create", "orders.update", "promotions.apply", "products.create", "products.update",
+      "products.price_update", "promotions.create", "promotions.update",
+    ]);
+    await crear("anterior", ["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
+    await crear("solo-crear", ["orders.create"]);
+  }, 90_000);
+  afterAll(async () => {
+    await bd?.borrar();
+  });
+
+  type Metodo = "POST" | "PATCH" | "PUT";
+  async function pedir(llave: string, metodo: Metodo, ruta: string, cuerpo: unknown, clave?: string, params: Record<string, string> = {}) {
+    const { resetRateLimit } = await import("@/lib/rate-limit");
+    resetRateLimit();
+    const rutas: Record<string, () => Promise<unknown>> = {
+      orders: () => import("@/app/api/v1/orders/route"),
+      "orders/{id}": () => import("@/app/api/v1/orders/[id]/route"),
+      "orders/{id}/promo": () => import("@/app/api/v1/orders/[id]/promo/route"),
+      products: () => import("@/app/api/v1/products/route"),
+      "products/{id}": () => import("@/app/api/v1/products/[id]/route"),
+      "products/{id}/price": () => import("@/app/api/v1/products/[id]/price/route"),
+      promotions: () => import("@/app/api/v1/promotions/route"),
+    };
+    const m = (await rutas[ruta]!()) as Record<
+      Metodo, (r: Request, c: { params: Promise<Record<string, string>> }) => Promise<Response>>;
+    const res = await m[metodo](new Request(`${BASE}/api/v1/${ruta.replace("{id}", params.id ?? "")}`, {
+      method: metodo,
+      headers: {
+        authorization: `Bearer ${llaves[llave]}`, "content-type": "application/json",
+        ...(clave ? { "idempotency-key": clave } : {}),
+      },
+      body: JSON.stringify(cuerpo),
+    }), { params: Promise.resolve(params) });
+    const texto = await res.text();
+    return { status: res.status, json: texto ? JSON.parse(texto) : null, texto };
+  }
+  const filas = async () => (await import("@/lib/db"));
+  const existencia = async () => {
+    const { getDb, schema } = await filas();
+    const [f] = await getDb().select().from(schema.inventoryItem).where(eq(schema.inventoryItem.id, item));
+    return f!;
+  };
+  const pedidoNuevo = { contactId: contacto, lines: [{ inventoryItemId: item, quantity: 2 }] };
+
+  it("una credencial anterior o de otra operación no escribe", async () => {
+    for (const [llave, metodo, ruta, cuerpo] of [
+      ["anterior", "POST", "orders", pedidoNuevo],
+      ["anterior", "POST", "products", { sku: "X", name: "X", unit: "u", priceMinor: 1 }],
+      ["anterior", "POST", "promotions", { code: "NO", kind: "percent", percentBps: 1, appliesToAll: true }],
+      ["solo-crear", "PATCH", "orders/{id}", { note: "x" }],
+    ] as const) {
+      const r = await pedir(llave, metodo, ruta, cuerpo, "clave-negada-1", { id: "ord_x" });
+      expect([llave, ruta, r.status, r.json.error.code]).toEqual([llave, ruta, 403, "insufficient_scope"]);
+    }
+  });
+
+  it("el borrador es idempotente, no toca existencias y queda a nombre de la llave", async () => {
+    expect((await pedir("todo", "POST", "orders", pedidoNuevo)).json.error.code).toBe("idempotency_key_required");
+    const [a, b] = await Promise.all([
+      pedir("todo", "POST", "orders", pedidoNuevo, "pedido-0001"),
+      pedir("todo", "POST", "orders", pedidoNuevo, "pedido-0001"),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    expect(a.json.order.id).toBe(b.json.order.id);
+    expect(a.json.order.status).toBe("borrador");
+    // Sin `contacts.read` la respuesta no dice de quién es.
+    expect(a.json.order).not.toHaveProperty("contactId");
+    expect(a.texto).not.toMatch(/cost|address|"note"/i);
+    expect((await existencia()).stock).toBe(3);
+    const { getDb, schema } = await filas();
+    expect(await getDb().select().from(schema.customerOrder)).toHaveLength(1);
+    const constancias = (await getDb().select().from(schema.authorizationAudit))
+      .filter((c) => c.action === "pedido.borrador_creado");
+    expect(constancias.map((c) => [c.actorType, c.targetId])).toEqual([["llave", a.json.order.id]]);
+    const distinto = await pedir("todo", "POST", "orders", { ...pedidoNuevo, deliveryType: "retiro" }, "pedido-0001");
+    expect([distinto.status, distinto.json.error.code]).toEqual([409, "idempotency_conflict"]);
+    for (const extra of [{ modalidad: "contraentrega" }, { status: "confirmado" }, { unitPriceMinor: 1 }]) {
+      expect((await pedir("todo", "POST", "orders", { ...pedidoNuevo, ...extra }, "pedido-0002")).status).toBe(422);
+    }
+    const conAjeno = { contactId: contacto, lines: [{ inventoryItemId: ajeno, quantity: 1 }] };
+    expect((await pedir("todo", "POST", "orders", conAjeno, "pedido-0003")).json.error.code).toBe("invalid_order");
+  });
+
+  it("solo se edita y se le pone código mientras es borrador", async () => {
+    const { getDb, schema } = await filas();
+    const [pedido] = await getDb().select().from(schema.customerOrder);
+    const editar = () => pedir("todo", "PATCH", "orders/{id}", { lines: [{ inventoryItemId: item, quantity: 1 }] }, undefined, { id: pedido!.id });
+    expect((await editar()).json.lines).toEqual([expect.objectContaining({ quantity: 1 })]);
+    expect((await pedir("todo", "PATCH", "orders/{id}", { modalidad: "contraentrega" }, undefined, { id: pedido!.id })).status).toBe(422);
+    const promo = await pedir("todo", "POST", "promotions",
+      { code: "DIEZ", kind: "percent", percentBps: 1000, appliesToAll: true }, "promo-0001");
+    expect(promo.status).toBe(201);
+    const aplicar = () => pedir("todo", "PUT", "orders/{id}/promo", { code: "diez" }, undefined, { id: pedido!.id });
+    expect((await aplicar()).json).toEqual({ orderId: pedido!.id, code: "DIEZ" });
+    // Un pedido confirmado no se toca por esta puerta, aunque la pantalla sí pueda cambiar su entrega.
+    await getDb().update(schema.customerOrder).set({ status: "confirmado" }).where(eq(schema.customerOrder.id, pedido!.id));
+    for (const r of [await editar(), await aplicar()]) {
+      expect([r.status, r.json.error.code]).toEqual([409, "pedido_no_borrador"]);
+    }
+    expect((await getDb().select().from(schema.promoRedemption))).toEqual([]);
+  });
+
+  it("producto: sin existencias ni costo; el precio solo por su operación", async () => {
+    const nuevo = { sku: "N-1", name: "Nuevo", unit: "u", priceMinor: 500 };
+    expect((await pedir("todo", "POST", "products", { ...nuevo, stock: 5 }, "prod-0001")).status).toBe(422);
+    expect((await pedir("todo", "POST", "products", { ...nuevo, costMinor: 5 }, "prod-0001")).status).toBe(422);
+    const a = await pedir("todo", "POST", "products", nuevo, "prod-0001");
+    expect(a.status).toBe(201);
+    expect((await pedir("todo", "POST", "products", nuevo, "prod-0001")).json.product.id).toBe(a.json.product.id);
+    expect((await pedir("todo", "POST", "products", nuevo, "prod-0002")).json.error.code).toBe("sku_exists");
+    for (const extra of [{ priceMinor: 1 }, { active: false }, { stock: 9 }, { costMinor: 1 }]) {
+      expect((await pedir("todo", "PATCH", "products/{id}", extra, undefined, { id: item })).status).toBe(422);
+    }
+    expect((await pedir("todo", "PATCH", "products/{id}", { name: "Taladro 2" }, undefined, { id: item })).status).toBe(200);
+    expect((await pedir("todo", "PATCH", "products/{id}", { name: "x" }, undefined, { id: ajeno })).status).toBe(404);
+    const precio = await pedir("todo", "PUT", "products/{id}/price", { priceMinor: 1200 }, undefined, { id: item });
+    expect(precio.json.product.priceMinor).toBe(1200);
+    expect(precio.texto).not.toMatch(/cost|777/i);
+    expect(await existencia()).toMatchObject({ priceMinor: 1200, stock: 3, costMinor: 777 });
+  });
+
+  it("si lo aprobado cambió, el precio y la promoción no se escriben", async () => {
+    const { conPrecondicion, PrecondicionIncumplida } = await import("@/server/peticion-interna");
+    const { PUT } = await import("@/app/api/v1/products/[id]/price/route");
+    const req = new Request(`${BASE}/api/v1/products/${item}/price`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${llaves.todo}`, "content-type": "application/json" },
+      body: JSON.stringify({ priceMinor: 1 }),
+    });
+    conPrecondicion(req, async () => { throw new PrecondicionIncumplida(); });
+    expect((await PUT(req, { params: Promise.resolve({ id: item }) })).status).toBe(409);
+    expect((await existencia()).priceMinor).toBe(1200);
+  });
+}, 30_000);

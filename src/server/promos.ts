@@ -1,5 +1,5 @@
 import type { ActorAuditoria } from "@/server/permisos/auditoria";
-import { dejar } from "@/server/actividad/constancia";
+import { dejar, type Escritura } from "@/server/actividad/constancia";
 import { asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -384,7 +384,7 @@ function desdeEntrada(d: PromoEntrada): PromoDto {
 }
 
 export async function crearPromo(
-  organizationId: string, actorUserId: string, entrada: PromoEntrada,
+  organizationId: string, actorUserId: string, entrada: PromoEntrada, escritura: Escritura = {},
 ): Promise<ResultadoAdminPromo> {
   const dto = desdeEntrada(entrada);
   const invalido = validarDatos(dto);
@@ -415,7 +415,8 @@ export async function crearPromo(
       await reemplazarSelecciones(tx, organizationId, dto.id, dto);
       const creado = await promoPorId(tx, organizationId, dto.id);
       if (!creado) throw new Error("No se releyó el código recién creado");
-      await dejar(tx, { tipo: "sesion", id: actorUserId }, organizationId, "promocion.creada", "promocion", dto.id);
+      await dejar(tx, escritura.actor ?? { tipo: "sesion", id: actorUserId }, organizationId, "promocion.creada", "promocion", dto.id);
+      await escritura.alEscribir?.(tx, dto.id);
       return { ok: true, promo: creado };
     });
   } catch (error) {
@@ -427,11 +428,12 @@ export async function crearPromo(
 }
 
 export async function editarPromo(
-  organizationId: string, actorUserId: string, id: string, patch: PromoPatch,
+  organizationId: string, actorUserId: string, id: string, patch: PromoPatch, escritura: Escritura = {},
 ): Promise<ResultadoAdminPromo> {
   try {
     return await getDb().transaction(async (tx): Promise<ResultadoAdminPromo> => {
       await bloquearFamilias(tx, organizationId);
+      await escritura.antesDeEscribir?.(tx);
       const actual = await promoPorId(tx, organizationId, id, true);
       if (!actual) return { ok: false, ...mensaje("no_encontrado") };
       const codigoPedido = patch.code !== undefined ? normalizarCodigo(patch.code) : actual.code;
@@ -509,7 +511,7 @@ export async function editarPromo(
       await reemplazarSelecciones(tx, organizationId, id, dto);
       const actualizado = await promoPorId(tx, organizationId, id);
       if (!actualizado) throw new Error("No se releyó el código actualizado");
-      const autor = { tipo: "sesion" as const, id: actorUserId };
+      const autor = escritura.actor ?? { tipo: "sesion" as const, id: actorUserId };
       if (dto.active !== actual.active) {
         await dejar(tx, autor, organizationId, dto.active ? "promocion.activada" : "promocion.desactivada", "promocion", id);
       }

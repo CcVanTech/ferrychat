@@ -1,6 +1,6 @@
 # 143 — Delegar a llaves y asistentes, operación por operación
 
-**Fecha:** 2026-12-30. **Carril:** ciclo completo (contratos publicados: MCP, API v1, OAuth; permisos). Migración de datos aditiva (`0063`).
+**Fecha:** 2026-12-30. **Carril:** ciclo completo (contratos publicados: MCP, API v1, OAuth; permisos; modelo de datos). Migraciones aditivas `0063` (datos) y `0064` (tabla de idempotencia).
 
 Amplía [098](../098-permisos-por-perfiles/spec.md) y [137](../137-mcp-permisos-y-lecturas/spec.md). Contrato: [contracts/mcp.md](contracts/mcp.md). Decisión: [ADR-0016](../../docs/adr/0016-delegacion-por-operacion.md).
 
@@ -21,16 +21,26 @@ Los alcances eran paquetes (`read`, `operate`, `configure`…): no se podía dar
 - **RF-02** Efectivo en cada petición: concedido ∩ permisos del CRM de la persona hoy ∩ `delegar.<operación>` ∩ módulos y banderas. Revocar cualquiera corta en la siguiente petición.
 - **RF-03** La propietaria delega todo; Admin, todo lo que tiene. Los demás, lo que su perfil o excepciones permitan. Los perfiles predefinidos delegan lo que ya podían; las operaciones nuevas, solo dueña y Admin hasta que la propietaria las encienda.
 - **RF-04** Sin política aplicada manda el rol: dueña y administrador todo; miembro solo lo que ya podía (nada de configuración ni operaciones nuevas).
-- **RF-05** Ver, aplicar y gestionar promociones son operaciones independientes; ninguna arrastra otra. (Hoy solo existe la de ver.)
+- **RF-05** Ver, aplicar, crear y editar promociones son operaciones independientes; ninguna arrastra otra.
 - **RF-06** `whoami` enseña `operations` con lo vigente, también sin `read`.
 - **RF-07** Compatibilidad: `read`, `operate`, `send`, `configure`, `catalog_read`, `stock_read`, `orders_read` y `promos_read` siguen valiendo y significan exactamente las operaciones que ya permitían. Una credencial anterior no gana operaciones nuevas: hay que reconectar o crear otra llave.
 - **RF-08** Consentimiento y creación de llaves usan el mismo selector: grupos con casilla de tres estados, despliegue aparte, contador, expandir/contraer todo, selección global. **Nada viene marcado.** Lo sensible no entra en bloque y se señala. Solo operaciones reales en la instancia.
 - **RF-09** Lo sensible conserva la confirmación humana de 137 en el MCP.
 
+## Escrituras comerciales
+
+- **RF-10** Ocho operaciones, sin paquete: `orders.create`, `orders.update`, `promotions.apply`, `products.create`, `products.update`, `products.price_update`, `promotions.create`, `promotions.update`. Exigen `PEDIDOS`.
+- **RF-11** Pedidos: solo borradores, comprobado con la fila tomada (`409 pedido_no_borrador`). El precio es el del catálogo; no se acepta modalidad de cobro, estado ni precio de línea. Aplicar un código solo lo anota en el borrador: el cupo se usa al confirmar, que es de una persona.
+- **RF-12** Productos: se crean sin existencias ni costo. Editar no cambia precio, IVA, existencias ni archiva; precio e IVA son su propia operación.
+- **RF-13** Crear exige `Idempotency-Key` (en el MCP, `idempotencyKey`): misma clave y datos devuelven lo creado; con otros datos, `409 idempotency_conflict`. La marca se escribe en la transacción del alta.
+- **RF-14** Por el MCP, cambiar precios y crear o editar promociones pide aprobación humana (137); si lo aprobado cambió, no se escribe. Por una llave de canal API no hay confirmación, como en 137.
+- **RF-15** Constancia a nombre de la llave o app en la misma transacción. Respuestas por lista blanca: nunca costos, direcciones ni notas; `contactId` solo con `contacts.read`.
+- **RF-16** 30 escrituras por minuto y credencial, además de las 120 peticiones.
+
 ## Fuera
 
-Escrituras de pedidos, productos y promociones (feature siguiente). Confirmar o cancelar pedidos, existencias, dinero, envíos y campañas: nunca.
+Confirmar, cancelar, preparar o entregar pedidos; ajustar o reponer existencias; costos; archivar o borrar productos; borrar promociones; abonos, devoluciones, envíos y campañas.
 
 ## Aceptación
 
-`tests/unit/{delegacion-operaciones,api-v1,mcp,oauth,comercial-v1,comercial-bodega-postgres,permisos-efectivos-postgres}.test.ts` y `scripts/e2e-api-mcp.mjs` (secciones 6 a 6d).
+`tests/unit/{comercial-escritura-postgres,delegacion-operaciones,api-v1,mcp,oauth,comercial-v1,comercial-bodega-postgres,permisos-efectivos-postgres}.test.ts` y `scripts/e2e-api-mcp.mjs` (secciones 6 a 6e).

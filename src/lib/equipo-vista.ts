@@ -130,6 +130,8 @@ const FRASES: Record<AccionAuditoria, { hecho: (n: Partes) => string; intento: s
   "autorizacion.politica_aplicada": { hecho: ({ a }) => `${a} aplicó los permisos del negocio`, intento: "aplicar los permisos" },
   "devolucion.registrar": { hecho: ({ a }) => `${a} registró una devolución`, intento: "registrar una devolución" },
   "devolucion.anular": { hecho: ({ a }) => `${a} anuló una devolución`, intento: "anular una devolución" },
+  "pedido.borrador_creado": { hecho: ({ a }) => `${a} creó un borrador de pedido`, intento: "crear un borrador de pedido" },
+  "pedido.borrador_editado": { hecho: ({ a }) => `${a} editó un borrador de pedido`, intento: "editar un borrador de pedido" },
   "pedido.autorizacion_costo": { hecho: ({ a }) => `${a} autorizó un pedido por debajo del costo`, intento: "autorizar un pedido bajo costo" },
   "precio.autorizacion_bajo_costo": { hecho: ({ a }) => `${a} autorizó un precio por debajo del costo`, intento: "autorizar un precio bajo costo" },
   "precio.autorizacion_revocada": {

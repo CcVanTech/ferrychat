@@ -72,7 +72,8 @@ const INSTRUCCIONES =
   "correr está en el prompt probar_agente. " +
   "También puedes buscar contactos, leer conversaciones, mover leads, dejar notas internas y agendar citas. " +
   "No puedes escribirle al cliente: eso se hace desde la Bandeja. " +
-  "Las acciones sensibles (borrar, cargar un rol, guardar la llave de IA, cambiar instrucciones o encender el agente) responden confirmation_required con un enlace: dáselo a la persona y repite la misma llamada cuando lo haya aprobado. " +
+  "Con los permisos concedidos puedes además armar pedidos en borrador (nunca confirmarlos) y editar productos y promociones. " +
+  "Las acciones sensibles (borrar, cargar un rol, guardar la llave de IA, cambiar instrucciones o encender el agente, cambiar precios o promociones) responden confirmation_required con un enlace: dáselo a la persona y repite la misma llamada cuando lo haya aprobado. " +
   "Las horas de las citas van en UTC; la zona del negocio viene en list_bookings.";
 
 /** 137 — Para una credencial sin contactos ni conversaciones: solo lo que puede hacer. */
@@ -132,7 +133,7 @@ async function ejecutar(
 ): Promise<Response> {
   const url = new URL(ll.path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(ll.params?.[k] ?? "")), req.url);
   for (const [k, v] of Object.entries(ll.query ?? {})) if (v !== undefined) url.searchParams.set(k, v);
-  const headers = new Headers({ authorization: req.headers.get("authorization") ?? "" });
+  const headers = new Headers({ ...ll.headers, authorization: req.headers.get("authorization") ?? "" });
   if (ll.body !== undefined) headers.set("content-type", "application/json");
   const interna = new Request(url, {
     method: ll.method,

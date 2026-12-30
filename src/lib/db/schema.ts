@@ -2751,6 +2751,28 @@ export const priceCostAuthorization = pgTable(
 );
 
 /** Solo inserción y sin PII (docs/contratos/permisos/auditoria.md). Los actores y objetivos no llevan FK. */
+/**
+ * 143 — Creaciones por llave o app ya hechas: reintentar con la misma clave
+ * devuelve lo creado. Se escribe en la misma transacción que el alta.
+ */
+export const apiIdempotency = pgTable(
+  "api_idempotency",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** id de la llave o de la app conectada. */
+    credentialId: text("credential_id").notNull(),
+    operation: text("operation").notNull(),
+    key: text("idempotency_key").notNull(),
+    /** sha256 del cuerpo aceptado. */
+    fingerprint: text("fingerprint").notNull(),
+    resourceId: text("resource_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.credentialId, t.operation, t.key] })]
+);
+
 export const authorizationAudit = pgTable(
   "authorization_audit",
   {

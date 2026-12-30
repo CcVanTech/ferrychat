@@ -71,14 +71,18 @@ function espia(ruta: string) {
     return st.respuesta ?? Response.json({ ok: ruta });
   };
 }
-vi.mock("@/app/api/v1/products/route", () => ({ GET: espia("products") }));
+vi.mock("@/app/api/v1/products/route", () => ({ GET: espia("products"), POST: espia("products") }));
+vi.mock("@/app/api/v1/products/[id]/route", () => ({ PATCH: espia("product") }));
+vi.mock("@/app/api/v1/products/[id]/price/route", () => ({ PUT: espia("price") }));
+vi.mock("@/app/api/v1/promotions/[id]/route", () => ({ PATCH: espia("promotion") }));
+vi.mock("@/app/api/v1/orders/[id]/promo/route", () => ({ PUT: espia("order-promo") }));
 vi.mock("@/app/api/v1/categories/route", () => ({ GET: espia("categories") }));
 vi.mock("@/app/api/v1/families/route", () => ({ GET: espia("families") }));
 vi.mock("@/app/api/v1/stock/route", () => ({ GET: espia("stock") }));
 vi.mock("@/app/api/v1/stock/movements/route", () => ({ GET: espia("movements") }));
-vi.mock("@/app/api/v1/orders/route", () => ({ GET: espia("orders") }));
-vi.mock("@/app/api/v1/orders/[id]/route", () => ({ GET: espia("order") }));
-vi.mock("@/app/api/v1/promotions/route", () => ({ GET: espia("promotions") }));
+vi.mock("@/app/api/v1/orders/route", () => ({ GET: espia("orders"), POST: espia("orders") }));
+vi.mock("@/app/api/v1/orders/[id]/route", () => ({ GET: espia("order"), PATCH: espia("order") }));
+vi.mock("@/app/api/v1/promotions/route", () => ({ GET: espia("promotions"), POST: espia("promotions") }));
 vi.mock("@/app/api/v1/me/route", () => ({ GET: espia("me") }));
 vi.mock("@/app/api/v1/contacts/route", () => ({ GET: espia("contacts"), POST: espia("contacts") }));
 vi.mock("@/app/api/v1/contacts/[id]/route", () => ({ GET: espia("contact"), PATCH: espia("contact") }));
@@ -106,6 +110,7 @@ vi.mock("@/app/api/v1/ai/route", () => ({ GET: espia("ai"), PUT: espia("ai") }))
 
 import { responderMcp, VERSIONES } from "@/server/mcp/servidor";
 import { HERRAMIENTAS, operacionDe } from "@/server/mcp/herramientas";
+import { HERRAMIENTAS_ESCRITURA } from "@/server/mcp/escrituras";
 import { definicionDeOperacion, expandirAlcances } from "@/lib/permisos/operaciones";
 import type { Herramienta } from "@/server/mcp/herramientas";
 const paqueteDe = (t: Herramienta) => (t.name === "whoami" ? "read" : definicionDeOperacion(operacionDe(t)!).paquete);
@@ -208,9 +213,43 @@ describe("tools/list según los permisos de la llave", () => {
     expect(await nombres()).toEqual(expect.arrayContaining(["move_lead", "book_appointment", "add_note"]));
     st.auth.scopes = ["read", "operate", "send", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"];
     const todas = await nombres();
-    expect(todas).toHaveLength(HERRAMIENTAS.length);
+    // 143 — Los paquetes anteriores no ganan las escrituras comerciales.
+    expect(todas).toHaveLength(HERRAMIENTAS.length - HERRAMIENTAS_ESCRITURA.length);
+    for (const t of HERRAMIENTAS_ESCRITURA) {
+      expect(todas).not.toContain(t.name);
+      expect((await llamar(t.name, {
+        orderId: "o", productId: "p", promotionId: "r", idempotencyKey: "k".repeat(8), contactId: "c", lines: [],
+        sku: "s", name: "n", unit: "u", priceMinor: 1, kind: "percent", appliesToAll: true,
+      })).result?.content[0]?.text, t.name).toContain("insufficient_scope");
+    }
+    expect(st.pedidas).toHaveLength(0);
     expect(todas).not.toContain("send_message");
     expect(HERRAMIENTAS.some((t) => operacionDe(t) === "messages.send")).toBe(false);
+  });
+
+  it("143 — cada escritura se concede sola y lo que cambia cobros pide aprobación", async () => {
+    st.auth.scopes = ["orders.create"];
+    expect(await nombres()).toEqual(["whoami", "create_order_draft"]);
+    const pedido = { contactId: "ct_1", lines: [{ inventoryItemId: "inv_1", quantity: 1 }] };
+    await llamar("create_order_draft", { idempotencyKey: "clave-0001", ...pedido });
+    expect(st.pedidas[0]).toMatchObject({ ruta: "orders", method: "POST", body: pedido });
+    expect(st.pedidas[0]!.body).not.toHaveProperty("idempotencyKey");
+
+    st.pedidas = [];
+    st.confirmacion = "pendiente";
+    st.auth.scopes = ["products.price_update", "promotions.create", "promotions.update"];
+    const casos: [string, Record<string, unknown>][] = [
+      ["update_product_price", { productId: "inv_1", priceMinor: 100 }],
+      ["create_promotion", { idempotencyKey: "clave-0002", code: "DIEZ", kind: "percent", percentBps: 1000, appliesToAll: true }],
+      ["update_promotion", { promotionId: "pr_1", active: false }],
+    ];
+    for (const [nombre, args] of casos) {
+      expect((await llamar(nombre, args)).result?.content[0]?.text, nombre).toContain("confirmation_required");
+    }
+    // Lo que la API rechazaría no llega a pedirse.
+    st.resoluciones = 0;
+    expect((await llamar("update_product_price", { productId: "inv_1", priceMinor: -1 })).result?.content[0]?.text).toContain("invalid_body");
+    expect([st.resoluciones, st.pedidas.length]).toEqual([0, 0]);
   });
 
   it("send_message no existe: error de herramienta desconocida, sin tocar la API", async () => {

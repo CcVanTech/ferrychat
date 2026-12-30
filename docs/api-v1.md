@@ -99,6 +99,11 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
   de contacto. Se pueden conceder **solas, sin `read`** (por OAuth o en una llave
   nueva): esa credencial no ve contactos ni conversaciones, y `whoami` no le
   enseña la lista de permisos (sí `operations`). Así conecta un asistente quien es de Bodega.
+- **Escrituras comerciales** (143): borradores de pedido, productos (precio
+  aparte) y promociones, cada una con su operación y sin paquete que las dé.
+  Nunca confirman, cancelan, cobran, envían ni tocan existencias. Crear exige
+  `Idempotency-Key`; 30 escrituras por minuto. Por el MCP, precios y
+  promociones piden aprobación humana.
 - **Llave de IA y destino** (137). `PUT /ai` sin `token` solo cambia el modelo.
   Cambiar de proveedor o de dirección exige enviar la llave: `422
   llave_requerida`. La guardada nunca se envía a otro destino.

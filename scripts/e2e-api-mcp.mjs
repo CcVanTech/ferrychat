@@ -618,6 +618,41 @@ async function guion(cerebro, duena) {
   ok("y no ve contactos ni pedidos", JSON.stringify((await nombres(soloPromos.json?.secret)).sort()) === '["list_active_promotions","whoami"]');
   await duena(`/api/settings/api-keys/${soloPromos.json?.key?.id}`, { method: "DELETE" });
 
+  console.log("\n== 6e · 143: escrituras comerciales ==");
+  const escribe = await duena("/api/settings/api-keys", { method: "POST", body: JSON.stringify({ name: `escribe ${RUN}`, channel: "mcp", scopes: ["orders.create", "orders.update", "products.price_update", "promotions.create"] }) });
+  ok("llave con escrituras elegidas una a una", escribe.res.status === 201, escribe.texto);
+  const w = escribe.json?.secret;
+  const vistasW = await nombres(w);
+  ok("ve solo esas herramientas", JSON.stringify([...vistasW].sort()) === '["create_order_draft","create_promotion","update_order_draft","update_product_price","whoami"]', vistasW.join(","));
+  const stockDe = async () => (await sql`select stock, price_minor from inventory_item where id = ${articulo}`)[0];
+  const antesStock = await stockDe();
+  const pedidoArgs = { idempotencyKey: `e2e-pedido-${RUN}`, contactId: contactoApi?.id, lines: [{ inventoryItemId: articulo, quantity: 1 }] };
+  t = await herramienta(w, "create_order_draft", pedidoArgs);
+  const borrador = t.datos?.order?.id;
+  ok("crea un borrador sin contactId (no ve contactos)", !t.isError && t.datos?.order?.status === "borrador" && !("contactId" in t.datos.order), JSON.stringify(t.crudo).slice(0, 300));
+  t = await herramienta(w, "create_order_draft", pedidoArgs);
+  ok("repetir con la misma clave no duplica", t.datos?.order?.id === borrador);
+  t = await herramienta(w, "update_order_draft", { orderId: borrador, lines: [{ inventoryItemId: articulo, quantity: 3 }] });
+  ok("edita el borrador", t.datos?.lines?.[0]?.quantity === 3, JSON.stringify(t.crudo).slice(0, 300));
+  ok("sin tocar existencias", (await stockDe()).stock === antesStock.stock);
+  const cambiarPrecio = () => herramienta(w, "update_product_price", { productId: articulo, priceMinor: 1800 });
+  t = await cambiarPrecio();
+  const urlPrecio = t.datos?.error?.approvalUrl ?? "";
+  ok("cambiar el precio pide aprobación y no escribe", t.datos?.error?.code === "confirmation_required" && (await stockDe()).price_minor === antesStock.price_minor, JSON.stringify(t.crudo).slice(0, 300));
+  r = await duena(urlPrecio.replace(BASE, ""), { headers: { accept: "text/html" } });
+  ok("la pantalla enseña producto y precio actual", r.texto.includes(`Taladro ${RUN}`) && r.texto.includes(String(antesStock.price_minor)), r.res.status);
+  const vPrecio = r.texto.match(/name="version" value="([0-9a-f]{64})"/)?.[1] ?? "";
+  await decidir(duena.cookie(), "aprobar", urlPrecio.split("/").pop(), BASE, {}, vPrecio);
+  t = await cambiarPrecio();
+  ok("aprobada, cambia el precio", !t.isError && Number((await stockDe()).price_minor) === 1800, JSON.stringify(t.crudo).slice(0, 300));
+  t = await herramienta(w, "create_promotion", { idempotencyKey: `e2e-promo-${RUN}`, code: `W${RUN}`.toUpperCase(), kind: "percent", percentBps: 100, appliesToAll: true });
+  ok("crear una promoción pide aprobación", t.datos?.error?.code === "confirmation_required" && (await sql`select count(*)::int as n from promo_code where code = ${`W${RUN}`.toUpperCase()}`)[0].n === 0);
+  t = await herramienta(w, "update_product", { productId: articulo, name: "colado" });
+  ok("sin la operación no edita el producto", t.datos?.error?.code === "insufficient_scope");
+  ok("y no hay herramienta para confirmar ni cobrar", !vistasW.some((n) => /confirm|cancel|pay|stock|ship/.test(n)));
+  await duena(`/api/settings/api-keys/${escribe.json?.key?.id}`, { method: "DELETE" });
+  ok("revocada, deja de escribir", (await mcp(w, "tools/list")).res.status === 401);
+
   console.log("\n== 6b · client_id por URL (como se presenta Muse de Meta) ==");
   // La app publica su documento de metadatos en su dominio; aquí lo sirve un
   // servidor local (http de loopback solo vale con los mocks encendidos).

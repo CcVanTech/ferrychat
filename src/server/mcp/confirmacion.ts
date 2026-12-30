@@ -9,6 +9,9 @@ import { bloquearCredencialIa } from "@/server/ai/credentials";
 import { herramientasEfectivas, ROLES, type ClaveRol } from "@/lib/agent-roles";
 import type { Ejecutor } from "@/server/actividad/constancia";
 import { PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
+import { precioSchema } from "@/server/api-v1/comercial-escritura";
+import { crearPromoSchema, editarPromoSchema } from "@/server/promos-http";
+import { promoPorId } from "@/server/promos";
 import { presetSchema } from "@/server/http/agent-preset";
 import { putSchema as perfilSchema } from "@/server/http/agent-profile";
 import { aiSettingsPutSchema, baseUrlEfectiva } from "@/server/ai/settings";
@@ -43,7 +46,11 @@ export const MAX_PETICION = 32_000;
 /** Campos del perfil del agente que cambian cómo (o si) le contesta a todos los clientes. */
 const CAMPOS_SENSIBLES_DEL_AGENTE = ["instructions", "escalationRules", "enabled"] as const;
 
-const SIEMPRE = new Set(["delete_knowledge", "delete_pipeline_stage", "delete_quick_reply", "load_role", "save_ai_key"]);
+const SIEMPRE = new Set([
+  "delete_knowledge", "delete_pipeline_stage", "delete_quick_reply", "load_role", "save_ai_key",
+  // 143 — Cambian lo que se le cobra a los clientes.
+  "update_product_price", "create_promotion", "update_promotion",
+]);
 
 export function exigeConfirmacion(herramienta: string, llamada: Llamada): boolean {
   if (SIEMPRE.has(herramienta)) return true;
@@ -57,6 +64,9 @@ const CUERPOS: Record<string, z.ZodType> = {
   update_agent_config: perfilSchema,
   load_role: presetSchema,
   save_ai_key: aiSettingsPutSchema,
+  update_product_price: precioSchema,
+  create_promotion: crearPromoSchema,
+  update_promotion: editarPromoSchema,
 };
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/, "Id inválido");
 
@@ -135,6 +145,9 @@ const ETIQUETAS: Record<string, string> = {
   name: "Nombre", tone: "Tono", greeting: "Saludo", tools: "Herramientas", reactivateAfterHours: "Vuelve sola (horas)",
   role: "Rol", provider: "Proveedor", model: "Modelo", baseUrl: "Dirección del proveedor", token: "Llave de IA",
   id: "Identificador", moveTo: "Etapa destino",
+  code: "Código", description: "Descripción", kind: "Tipo", percentBps: "Descuento (puntos base)",
+  fixedValueMinor: "Monto fijo (centavos)", priceMinor: "Precio (centavos)", taxRateBps: "IVA (puntos base)",
+  appliesToAll: "Aplica a todo", itemIds: "Productos", active: "Activa", validFrom: "Desde", validTo: "Hasta",
 };
 const etiqueta = (k: string) => ETIQUETAS[k] ?? k;
 
@@ -165,6 +178,29 @@ async function estadoActual(db: Ejecutor, s: Que, bloquear: boolean): Promise<Es
     if (f) detalle.push({ etiqueta: "Se borra la respuesta rápida", valor: `/${f.atajo}\n${f.texto}` });
   }
   if (herramienta === "delete_pipeline_stage" && id) return estadoDeEtapa(db, organizationId, id, p.query.moveTo, bloquear);
+
+  if (herramienta === "update_product_price" && id) {
+    const t = schema.inventoryItem;
+    const f = await fila(db.select().from(t).where(scoped(t.organizationId, organizationId, eq(t.id, id))));
+    if (f) {
+      detalle.push(
+        { etiqueta: "Producto", valor: `${f.name} (${f.sku})` },
+        { etiqueta: "Precio (ahora, centavos)", valor: enTexto(f.priceMinor) },
+        { etiqueta: "IVA (ahora, puntos base)", valor: enTexto(f.taxRateBps) },
+      );
+    }
+  }
+  if (herramienta === "update_promotion" && id) {
+    const f = await promoPorId(db, organizationId, id, bloquear);
+    if (f) {
+      detalle.push({ etiqueta: "Promoción", valor: f.description || (f.origin === "automatica" ? "Automática" : f.code) });
+      for (const c of Object.keys(p.body)) {
+        if (c in f) detalle.push({ etiqueta: `${etiqueta(c)} (ahora)`, valor: enTexto((f as Record<string, unknown>)[c]) });
+      }
+      // Cualquier otro cambio de la promoción también invalida lo aprobado.
+      return { detalle, sello: f.updatedAt };
+    }
+  }
 
   if (herramienta === "update_agent_config" || herramienta === "load_role") {
     const t = schema.agentProfile;
