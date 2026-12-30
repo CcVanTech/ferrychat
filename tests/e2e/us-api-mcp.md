@@ -64,6 +64,13 @@ Además de lo de arriba: `AGENTE_IA=on` (sin él, o con `off` heredado de
     dirección ni nota. 404, página fuera de rango y 422.
 11. **Más de 200 contactos (4d).** Total real y segunda página.
 12. **OAuth.** Lo comercial se ofrece sin marcar.
+13. **Canales (3b).** Una llave de la API no abre el MCP y una del MCP no abre la
+    API (`403 wrong_channel`), tampoco para escribir lo sensible; una llave sin
+    canal (heredada) abre las dos y Ajustes la marca. `send` no se emite para el
+    MCP (422). El token `vat_` abre el MCP y recibe 403 en la API.
+14. **Bodega (6c).** Ve «Leer» bloqueado; aunque marque todo solo concede
+    catálogo y existencias; `whoami` sin `permissions`; contactos
+    `insufficient_scope`.
 
 Camino infeliz con la bandera apagada (404 en toda la superficie sin mirar la
 llave): `tests/unit/api-v1.test.ts`.

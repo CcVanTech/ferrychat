@@ -16,6 +16,27 @@ persona, la actividad del negocio y la imagen para servidores ARM. **Antes de
 actualizar, lee los avisos**: cambian la moneda por omisión, los permisos,
 algunos nombres de la instalación y la forma de activar el agente de IA.
 
+### API y MCP (137)
+
+**Antes de actualizar** si conectas algo a la API o al MCP:
+
+- **Los tokens OAuth (`vat_`) ya solo abren el MCP.** Si algo los usaba contra
+  la API REST, recibirá `403 wrong_channel`: créale una llave de canal API.
+- **Las llaves nuevas sirven para la API o para el MCP, no para las dos.** Las
+  que ya tienes no cambian; Ajustes las marca «Heredada». Con ellas un asistente
+  puede saltarse la confirmación usando la API: reemplázalas cuando puedas.
+
+Además:
+
+- El MCP lista solo lo que la persona puede hacer hoy y pide su aprobación en el
+  CRM para borrar, cargar un rol, guardar la llave de IA y cambiar
+  instrucciones o encender el agente.
+- Lecturas nuevas de catálogo, existencias, pedidos y promociones, cada una con
+  su permiso. Se pueden conceder solas, sin acceso a contactos (así conecta
+  Bodega).
+- Cambiar el proveedor de IA o su dirección exige pegar de nuevo la llave.
+- Actualizar no pide pasos: las migraciones solo agregan.
+
 ### Datos del cliente (133)
 
 - Cédula/RUC, correo y ciudad en cada contacto. La cédula solo la ve y la busca
@@ -262,8 +283,8 @@ Sin bandera:
 - **FerryChat no emite facturas electrónicas.**
 - **Las campañas son una simulación** con datos ficticios, disponible solo en
   desarrollo: en producción no aparecen y no envían nada.
-- **El MCP no incluye los módulos comerciales** (inventario, pedidos, cobros,
-  envíos ni promociones).
+- **El MCP solo lee catálogo, existencias, pedidos y promociones**: no crea ni
+  cambia nada comercial, ni ve cobros o envíos.
 - La imagen no trae la migración de permisos: se ejecuta desde una copia del
   repositorio con acceso a la base.
 - La imagen pública `ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae
