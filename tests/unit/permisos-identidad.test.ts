@@ -2,7 +2,7 @@ import { definicionDeOperacion, expandirAlcances } from "@/lib/permisos/operacio
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { CorreoDuplicado, type PuertoIdentidad } from "@/lib/permisos/identidad";
 import { sesionDe } from "@/server/auth/sesion";
 
@@ -11,6 +11,13 @@ import { sesionDe } from "@/server/auth/sesion";
  * un doble en memoria y, si `PERMISOS_TEST_DATABASE_URL` apunta a un Postgres
  * AISLADO y ya migrado, contra el adaptador Better Auth (crea datos).
  */
+// El POST del consentimiento lee la sesión de Next; aquí se le da la de la prueba.
+const sesionDelConsentimiento = vi.hoisted(() => ({ actual: null as unknown }));
+vi.mock("@/lib/auth/session", async (original) => {
+  const real = await original<typeof import("@/lib/auth/session")>();
+  return { ...real, requireSession: async () => sesionDelConsentimiento.actual ?? real.requireSession() };
+});
+
 type Arnes = {
   proveedor: PuertoIdentidad;
   iniciarSesion(correo: string, clave: string): Promise<Headers>;
@@ -188,32 +195,69 @@ describe.skipIf(!URL_AISLADA)("API v1, OAuth y diagnóstico sobre Postgres aisla
     const conLlave = () =>
       autenticarLlave(new Request("http://localhost/api/v1/me", { headers: { authorization: `Bearer ${creada.valor}` } }), "stages.write");
 
-    const cliente = await oauth.registrarCliente(negocio, "app", ["https://app.ejemplo.test/cb"]);
+    const regreso = "https://app.ejemplo.test/cb";
+    const cliente = await oauth.registrarCliente(negocio, "app", [regreso]);
     const verifier = "v".repeat(64);
-    const code = await oauth.emitirCodigo({
-      organizationId: negocio,
-      clientId: cliente.id,
-      userId: usuarioId,
-      scopes: ["read", "configure"],
-      redirectUri: "https://app.ejemplo.test/cb",
-      codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
-    });
-    const tokens = await oauth.canjearCodigo({
-      organizationId: negocio,
-      clientId: cliente.id,
-      code,
-      redirectUri: "https://app.ejemplo.test/cb",
-      verifier,
-    });
-    if ("error" in tokens) throw new Error(tokens.descripcion);
-    // 143 — Se conceden operaciones; con Agenda apagada, las suyas no.
-    const sinAgenda = expandirAlcances(["read", "configure"]).filter((op) => definicionDeOperacion(op).modulo !== "agenda");
-    expect(tokens.scope).toBe(sinAgenda.join(" "));
+    const { POST } = await import("@/app/api/oauth/authorize/route");
+    const { cargarPolitica, ACCION_APLICAR_POLITICA } = await import("@/server/permisos/politica");
+    const { registrarAuditoria } = await import("@/server/permisos/auditoria");
+    const marcaDePolitica = eq(schema.authorizationAudit.action, ACCION_APLICAR_POLITICA);
+
+    /** Como la pantalla: POST real, que es quien filtra los módulos apagados. */
+    async function consentir() {
+      const form = new URLSearchParams({
+        response_type: "code", client_id: cliente.id, redirect_uri: regreso, scope: "read configure", decision: "permitir",
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+      });
+      form.append("permiso", "read");
+      form.append("permiso", "configure");
+      const res = await POST(new Request("http://localhost:3000/api/oauth/authorize", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000", "content-type": "application/x-www-form-urlencoded" },
+        body: form.toString(),
+      }));
+      const code = new URL(res.headers.get("location")!).searchParams.get("code")!;
+      return oauth.canjearCodigo({ organizationId: negocio, clientId: cliente.id, code, redirectUri: regreso, verifier });
+    }
+
+    // Nada sale del entorno de quien corre la prueba: módulos y política se fijan aquí.
+    vi.stubEnv("AGENTE_IA", "off");
+    let refresh = "";
+    try {
+      for (const conPolitica of [false, true]) {
+        await getDb().delete(schema.authorizationAudit).where(marcaDePolitica);
+        if (conPolitica) {
+          await getDb().transaction((tx) => registrarAuditoria(tx, {
+            organizationId: negocio, actor: { tipo: "sistema" }, accion: ACCION_APLICAR_POLITICA, resultado: "permitido",
+          }));
+        }
+        const efectivos = await cargarPolitica(negocio, usuarioId);
+        expect(efectivos !== null).toBe(conPolitica);
+        sesionDelConsentimiento.actual = { userId: usuarioId, organizationId: negocio, role: "owner", efectivos };
+        for (const agenda of ["off", "on"]) {
+          vi.stubEnv("AGENDA", agenda);
+          const tokens = await consentir();
+          if ("error" in tokens) throw new Error(tokens.descripcion);
+          // 143 — Se conceden operaciones, sin las de módulos apagados.
+          const esperadas = expandirAlcances(["read", "configure"]).filter((op) => {
+            const { modulo, rutas } = definicionDeOperacion(op);
+            const deIa = rutas.some(([, ruta]) => /^v1\/(agent|ai|brain|knowledge)(\/|$)/.test(ruta));
+            return !deIa && (agenda === "on" || modulo !== "agenda");
+          });
+          expect([conPolitica, agenda, tokens.scope]).toEqual([conPolitica, agenda, esperadas.join(" ")]);
+          expect(esperadas.includes("bookings.read")).toBe(agenda === "on");
+          refresh = tokens.refresh_token;
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      sesionDelConsentimiento.actual = null;
+    }
     expect(await conLlave()).toMatchObject({ ctx: { role: "owner" } });
 
     await getDb().update(schema.member).set({ role: "owner,admin" }).where(eq(schema.member.userId, usuarioId));
     expect((await conLlave()) as Response).toHaveProperty("status", 401);
-    expect(await oauth.refrescar({ organizationId: negocio, clientId: cliente.id, refresh: tokens.refresh_token })).toHaveProperty(
+    expect(await oauth.refrescar({ organizationId: negocio, clientId: cliente.id, refresh })).toHaveProperty(
       "error",
       "invalid_grant"
     );
