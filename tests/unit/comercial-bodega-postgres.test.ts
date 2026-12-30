@@ -224,6 +224,40 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     expect(await validarAutorizacion(negocio, doble)).toHaveProperty("mostrar", expect.stringContaining("redirect_uri"));
   });
 
+  it("una llave creada con un módulo apagado no gana sus operaciones al encenderlo, y al revés tampoco pierde", async () => {
+    const { crearLlave } = await import("@/server/api-v1/llaves");
+    const { expandirAlcances } = await import("@/lib/permisos/operaciones");
+    const { autenticarLlave } = await import("@/server/api-v1/handler");
+    const vigentes = async (valor: string) => {
+      const r = await autenticarLlave(new Request(`${BASE}/api/v1/me`, { headers: { authorization: `Bearer ${valor}` } }), null);
+      if (r instanceof Response) throw new Error(String(r.status));
+      return r.ctx.alcances!;
+    };
+    const citas = ["bookings.read", "bookings.create"];
+    const antes = process.env.AGENDA;
+    try {
+      process.env.AGENDA = "";
+      const r = await crearLlave({ organizationId: org, userId: duena, name: "sin agenda", scopes: ["send"], channel: "api" });
+      if ("error" in r) throw new Error(r.error);
+      expect(r.llave.scopes).toContain("send");
+      expect(r.llave.scopes).not.toContain("operate");
+      expect(r.llave.scopes).not.toContain("read");
+      expect(expandirAlcances(r.llave.scopes).filter((op) => citas.includes(op))).toEqual([]);
+      process.env.AGENDA = "on";
+      expect((await vigentes(r.valor)).filter((op) => citas.includes(op))).toEqual([]);
+      expect(await vigentes(r.valor)).toEqual(expect.arrayContaining(["messages.send", "contacts.create", "leads.update"]));
+      // Vuelta: creada con Agenda encendida, apagarla y encenderla la deja como estaba.
+      const con = await crearLlave({ organizationId: org, userId: duena, name: "con agenda", scopes: ["operate"], channel: "api" });
+      if ("error" in con) throw new Error(con.error);
+      expect(con.llave.scopes).toEqual(["read", "operate"]);
+      process.env.AGENDA = "";
+      process.env.AGENDA = "on";
+      expect(await vigentes(con.valor)).toEqual(expect.arrayContaining(citas));
+    } finally {
+      process.env.AGENDA = antes;
+    }
+  });
+
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
     expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
   });

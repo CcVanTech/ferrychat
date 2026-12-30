@@ -6,6 +6,7 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { type Canal } from "@/lib/permisos/catalogo";
 import { ALCANCES, type Alcance } from "@/lib/permisos/operaciones";
+import { alcancesConcedibles } from "@/server/permisos/ofrecibles";
 
 /**
  * 069 — Llaves de la API pública v1 (se crean en Ajustes → API).
@@ -87,7 +88,11 @@ export async function crearLlave(input: {
   scopes: ApiScope[];
   /** 137 — Toda llave nueva es de un canal. */
   channel?: Canal;
-}): Promise<{ llave: LlaveVisible; valor: string } | { error: "limite" }> {
+}): Promise<{ llave: LlaveVisible; valor: string } | { error: "limite" | "sin_permisos" }> {
+  // Los paquetes se normalizan UNA vez y se filtran después: volver a
+  // normalizar reintroduciría `read`/`operate`, y con ellos lo apagado (143).
+  const scopes = await alcancesConcedibles(input.organizationId, normalizarScopes(input.scopes));
+  if (!scopes.length) return { error: "sin_permisos" };
   const activas = await listarLlaves(input.organizationId);
   if (activas.length >= MAX_LLAVES) return { error: "limite" };
   const g = generarLlave();
@@ -100,7 +105,7 @@ export async function crearLlave(input: {
       prefix: g.prefix,
       last4: g.last4,
       hash: g.hash,
-      scopes: normalizarScopes(input.scopes),
+      scopes,
       channel: input.channel ?? "api",
       createdByUserId: input.userId,
     })

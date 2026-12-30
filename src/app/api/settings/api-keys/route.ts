@@ -4,7 +4,7 @@ import { withApiSettingsAuth } from "@/server/api-v1/ajustes";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { CANALES } from "@/lib/permisos/catalogo";
 import { expandirAlcances, gruposDeOperaciones, IDS_DE_OPERACION } from "@/lib/permisos/operaciones";
-import { alcancesConcedibles, operacionesOfrecibles } from "@/server/permisos/ofrecibles";
+import { operacionesOfrecibles } from "@/server/permisos/ofrecibles";
 import {
   API_SCOPES,
   crearLlave,
@@ -46,17 +46,15 @@ export const POST = withApiSettingsAuth(async (session, req: Request) => {
   if (session.efectivos && normalizarScopes(body.data.scopes).some((s) => !alcanceDePersona(session, s))) {
     return apiError(403, "forbidden", "No puedes delegar alcances que no tienes");
   }
-  // Un módulo apagado no deja permisos latentes en la llave.
-  const scopes = await alcancesConcedibles(session.organizationId, normalizarScopes(body.data.scopes));
-  if (!scopes.length) return apiError(422, "sin_permisos", "Lo elegido pertenece a módulos apagados en esta instancia");
   const r = await crearLlave({
     organizationId: session.organizationId,
     userId: session.userId,
     name: body.data.name,
-    scopes,
+    scopes: body.data.scopes,
     channel: body.data.channel,
   });
   if ("error" in r) {
+    if (r.error === "sin_permisos") return apiError(422, "sin_permisos", "Lo elegido pertenece a módulos apagados en esta instancia");
     return apiError(409, "limite", `Este negocio ya tiene ${MAX_LLAVES} llaves; revoca una antes de crear otra`);
   }
   // El valor completo sale UNA vez, aquí. Después solo quedan prefijo y últimos 4.
