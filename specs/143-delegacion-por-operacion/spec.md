@@ -34,7 +34,7 @@ Los alcances eran paquetes (`read`, `operate`, `configure`…): no se podía dar
 - **RF-11** Pedidos: solo borradores, comprobado con la fila tomada (`409 pedido_no_borrador`). El precio es el del catálogo; no se acepta modalidad de cobro, estado ni precio de línea. Aplicar un código solo lo anota en el borrador: el cupo se usa al confirmar, que es de una persona.
 - **RF-12** Productos: se crean sin existencias ni costo. Editar no cambia precio, IVA, existencias ni archiva; precio e IVA son su propia operación.
 - **RF-13** Crear exige `Idempotency-Key` (en el MCP, `idempotencyKey`): misma clave y datos devuelven lo creado; con otros datos, `409 idempotency_conflict`. La marca se escribe en la transacción del alta.
-- **RF-14** Por el MCP, cambiar precios y crear o editar promociones pide aprobación humana (137); si lo aprobado cambió, no se escribe. Por una llave de canal API no hay confirmación, como en 137.
+- **RF-14** Por el MCP, cambiar precios y crear o editar promociones pide aprobación humana (137); si lo aprobado cambió, no se escribe. Repetir un alta de promoción ya hecha (misma credencial, clave y cuerpo, con la credencial y el permiso vigentes) devuelve su recibo sin escribir ni pedir otra aprobación. Por una llave de canal API no hay confirmación, como en 137.
 - **RF-15** Constancia a nombre de la llave o app en la misma transacción. Toda escritura responde solo un recibo (ids y folio), también al repetir con la misma clave: leer el resultado exige su operación de lectura.
 - **RF-16** 30 escrituras por minuto y credencial, además de las 120 peticiones.
 

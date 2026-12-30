@@ -9,6 +9,7 @@ import { bloquearCredencialIa } from "@/server/ai/credentials";
 import { herramientasEfectivas, ROLES, type ClaveRol } from "@/lib/agent-roles";
 import type { Ejecutor } from "@/server/actividad/constancia";
 import { PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
+import { altaHecha, claveIdempotenciaSchema } from "@/server/api-v1/idempotencia";
 import { precioSchema } from "@/server/api-v1/comercial-escritura";
 import { crearPromoSchema, editarPromoSchema } from "@/server/promos-http";
 import { promoPorId } from "@/server/promos";
@@ -57,6 +58,21 @@ export function exigeConfirmacion(herramienta: string, llamada: Llamada): boolea
   if (herramienta !== "update_agent_config") return false;
   const body = (llamada.body ?? {}) as Record<string, unknown>;
   return CAMPOS_SENSIBLES_DEL_AGENTE.some((c) => c in body);
+}
+
+/**
+ * 143 — Un alta ya hecha por ESTA credencial, con la misma clave y el mismo
+ * cuerpo, no escribe nada al repetirse: devuelve su recibo sin pedir otra
+ * aprobación. Permisos y credencial se comprueban igual en cada llamada.
+ */
+export async function yaCreado(
+  herramienta: string, l: Llamada, organizationId: string, credentialId: string,
+): Promise<boolean> {
+  if (herramienta !== "create_promotion") return false;
+  const cuerpo = crearPromoSchema.safeParse(l.body);
+  const clave = claveIdempotenciaSchema.safeParse(l.headers?.["idempotency-key"]);
+  return cuerpo.success && clave.success &&
+    altaHecha({ organizationId, credentialId, operacion: "promotions.create", clave: clave.data, cuerpo: cuerpo.data });
 }
 
 /** Los mismos esquemas con los que la API valida al ejecutar. */

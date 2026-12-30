@@ -30,7 +30,7 @@ import type { AiProviderId } from "@/lib/ai/presets";
 import { AiCredentialError, exigeLlaveNueva } from "@/server/ai/credentials";
 import { baseUrlEfectiva } from "@/server/ai/settings";
 import {
-  argumentosInvalidos, exigeConfirmacion, resolverConfirmacion, volverAPedir, type Entrada,
+  argumentosInvalidos, exigeConfirmacion, resolverConfirmacion, volverAPedir, yaCreado, type Entrada,
 } from "./confirmacion";
 import { conPrecondicion, cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
 import { moduloAgenteActivado } from "@/server/agent/estado";
@@ -266,7 +266,8 @@ async function llamarHerramienta(
   let entrada: Entrada | null = null;
   let precondicion: Precondicion | undefined;
   let cambio = false;
-  if (exigeConfirmacion(t.name, ll)) {
+  const repetida = ctx.credencial !== undefined && (await yaCreado(t.name, ll, ctx.organizationId, ctx.credencial.id));
+  if (!repetida && exigeConfirmacion(t.name, ll)) {
     // Primero la cuota: un 429 o un dato mal puesto no gastan ninguna aprobación.
     if (!cobrar(cuota)) return { result: sinCuota() };
     const invalido = argumentosInvalidos(t.name, ll);

@@ -52,6 +52,12 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
     ]);
     await crear("anterior", ["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
     await crear("solo-crear", ["orders.create"]);
+    const mcp = await crearLlave({
+      organizationId: org, userId: duena, name: "asistente", channel: "mcp",
+      scopes: ["products.price_update", "promotions.create", "promotions.update"],
+    });
+    if ("error" in mcp) throw new Error(mcp.error);
+    llaves.mcp = mcp.valor;
   }, 90_000);
   afterAll(async () => {
     await bd?.borrar();
@@ -172,6 +178,70 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
     expect(await existencia()).toMatchObject({ priceMinor: 1200, stock: 3, costMinor: 777 });
   });
 
+  async function herramienta(name: string, args: Record<string, unknown>, llave = "mcp") {
+    const { resetRateLimit } = await import("@/lib/rate-limit");
+    const { responderMcp } = await import("@/server/mcp/servidor");
+    resetRateLimit();
+    const res = await responderMcp(new Request(`${BASE}/api/v1/mcp`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${llaves[llave]}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    }));
+    const cuerpo = await res.json();
+    return cuerpo.result?.content?.[0]?.text ? JSON.parse(cuerpo.result.content[0].text) : cuerpo;
+  }
+  /** Lo que hace la persona en la pantalla: ve la solicitud y la aprueba. */
+  async function aprobar(r: { error: { code: string; approvalUrl: string } }) {
+    expect(r.error.code).toBe("confirmation_required");
+    const id = r.error.approvalUrl.split("/").pop()!;
+    const { consultar, decidir } = await import("@/server/mcp/confirmacion");
+    const vista = await consultar(id, org, duena);
+    if (!vista?.acceso) throw new Error("sin vista");
+    expect((await decidir(id, org, duena, true, vista.vista!.version)).resultado).toBe("aprobada");
+  }
+
+  it("aprobado un precio que entretanto cambió, no se escribe y se vuelve a preguntar", async () => {
+    const cambiar = () => herramienta("update_product_price", { productId: item, priceMinor: 2000 });
+    await aprobar(await cambiar());
+    const { getDb, schema } = await filas();
+    await getDb().update(schema.inventoryItem).set({ priceMinor: 1300 }).where(eq(schema.inventoryItem.id, item));
+    expect((await cambiar()).error.code).toBe("confirmation_required");
+    expect((await existencia()).priceMinor).toBe(1300);
+  });
+
+  it("aprobada una promoción que entretanto cambió, tampoco", async () => {
+    const creada = await pedir("todo", "POST", "promotions",
+      { code: "VIEJA", kind: "percent", percentBps: 100, appliesToAll: true }, "promo-vieja-1");
+    const promotionId = creada.json.promotion.id as string;
+    const pausar = () => herramienta("update_promotion", { promotionId, active: false });
+    await aprobar(await pausar());
+    const { editarPromo, promoPorId } = await import("@/server/promos");
+    expect((await editarPromo(org, duena, promotionId, { percentBps: 5000 })).ok).toBe(true);
+    expect((await pausar()).error.code).toBe("confirmation_required");
+    const { getDb } = await filas();
+    expect(await promoPorId(getDb(), org, promotionId)).toMatchObject({ active: true, percentBps: 5000 });
+  });
+
+  it("crear una promoción pide aprobación una vez; repetir lo ya creado no escribe ni vuelve a pedirla", async () => {
+    const alta = { idempotencyKey: "promo-mcp-0001", code: "NUEVAMCP", kind: "percent", percentBps: 200, appliesToAll: true };
+    const crear = (args: Record<string, unknown> = alta) => herramienta("create_promotion", args);
+    await aprobar(await crear());
+    const hecha = await crear();
+    expect(hecha).toEqual({ promotion: { id: expect.any(String) } });
+    expect(await crear()).toEqual(hecha);
+    expect(await crear()).toEqual(hecha);
+    const { getDb, schema } = await filas();
+    const conEseCodigo = (await getDb().select().from(schema.promoCode)).filter((p) => p.code === "NUEVAMCP");
+    expect(conEseCodigo).toHaveLength(1);
+    // Otros datos con la misma clave no son «lo mismo»: vuelve a pedirse.
+    expect((await crear({ ...alta, percentBps: 9000 })).error.code).toBe("confirmation_required");
+    // Otra credencial tampoco, y revocada la suya no recibe nada.
+    const { revocarLlave, listarLlaves } = await import("@/server/api-v1/llaves");
+    const suya = (await listarLlaves(org)).find((l) => l.name === "asistente")!;
+    await revocarLlave(org, suya.id);
+    expect((await crear()).error.code).toBe("invalid_key");
+  });
+
   it("repetir un alta no vuelve a juzgar la categoría, y conserva permiso y conflicto", async () => {
     const { getDb, schema } = await filas();
     const categoria = `cat_${randomUUID()}`;
@@ -196,7 +266,8 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
       body: JSON.stringify({ priceMinor: 1 }),
     });
     conPrecondicion(req, async () => { throw new PrecondicionIncumplida(); });
+    const antes = (await existencia()).priceMinor;
     expect((await PUT(req, { params: Promise.resolve({ id: item }) })).status).toBe(409);
-    expect((await existencia()).priceMinor).toBe(1200);
+    expect((await existencia()).priceMinor).toBe(antes);
   });
 }, 30_000);

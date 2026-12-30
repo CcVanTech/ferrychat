@@ -48,6 +48,10 @@ vi.mock("@/server/mcp/confirmacion", async (original) => ({
       : { estado: st.confirmacion, precondicion: async () => {} };
   },
 }));
+vi.mock("@/server/api-v1/idempotencia", async (original) => ({
+  ...(await original<typeof import("@/server/api-v1/idempotencia")>()),
+  altaHecha: async () => false,
+}));
 vi.mock("@/server/agent/estado", () => ({ moduloAgenteActivado: async () => true }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => {
   st.cobros++;

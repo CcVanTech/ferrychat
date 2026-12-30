@@ -18,6 +18,14 @@ class YaRegistrada extends Error {}
 
 type Alta = { organizationId: string; credentialId: string; operacion: Operacion; clave: string; huella: string };
 
+export const huellaDeAlta = (cuerpo: unknown) => createHash("sha256").update(JSON.stringify(cuerpo)).digest("hex");
+
+/** ¿Esta credencial ya creó exactamente esto con esa clave? Repetirlo no escribe nada. */
+export async function altaHecha(a: Omit<Alta, "huella"> & { cuerpo: unknown }): Promise<boolean> {
+  const huella = huellaDeAlta(a.cuerpo);
+  return (await previa({ ...a, huella }))?.huella === huella;
+}
+
 async function previa(a: Alta): Promise<{ resourceId: string; huella: string } | null> {
   const t = schema.apiIdempotency;
   const [fila] = await getDb().select({ resourceId: t.resourceId, huella: t.fingerprint }).from(t)
@@ -46,7 +54,7 @@ export async function conIdempotencia(input: {
   }
   const alta: Alta = {
     organizationId: input.organizationId, credentialId: input.credentialId, operacion: input.operacion,
-    clave: clave.data, huella: createHash("sha256").update(JSON.stringify(input.cuerpo)).digest("hex"),
+    clave: clave.data, huella: huellaDeAlta(input.cuerpo),
   };
   const yaHecha = async () => {
     const f = await previa(alta);

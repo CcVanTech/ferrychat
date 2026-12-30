@@ -85,7 +85,8 @@ Además de lo de arriba: `AGENTE_IA=on` (sin él, o con `off` heredado de
     herramientas; crea un borrador (repetir con la clave no duplica), lo edita
     y las existencias no cambian; cambiar el precio y crear una promoción
     piden aprobación y no escriben; aprobado el precio, cambia; lo no concedido
-    es `insufficient_scope`; revocada la llave, 401.
+    es `insufficient_scope`; revocada la llave, 401. Aprobada la promoción, se
+    crea; repetir la misma llamada devuelve su recibo sin otra aprobación.
 
 Camino infeliz con la bandera apagada (404 en toda la superficie sin mirar la
 llave): `tests/unit/api-v1.test.ts`.

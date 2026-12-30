@@ -27,7 +27,7 @@
 | `create_promotion` | `promotions.create` | `POST /promotions` (+clave) | sí |
 | `update_promotion` | `promotions.update` | `PATCH /promotions/{id}` | sí |
 
-Cuerpos y códigos: `src/server/api-v1/openapi.json`. La respuesta es un recibo (`{order:{id,folio}}`, `{product:{id}}`, `{promotion:{id}}`, `{orderId,code}`), igual en la repetición. Códigos propios: `idempotency_key_required`, `idempotency_conflict`, `pedido_no_borrador`.
+Cuerpos y códigos: `src/server/api-v1/openapi.json`. La respuesta es un recibo (`{order:{id,folio}}`, `{product:{id}}`, `{promotion:{id}}`, `{orderId,code}`), igual en la repetición. `set_order_draft_promo` exige `code`: un texto lo aplica y solo `null` explícito lo quita. `create_promotion` ya hecha (misma credencial, clave y cuerpo) responde el recibo sin nueva aprobación. Códigos propios: `idempotency_key_required`, `idempotency_conflict`, `pedido_no_borrador`.
 
 ## Operaciones
 
