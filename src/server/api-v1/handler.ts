@@ -11,10 +11,12 @@ import { accesoPorValor, registrarUsoGrant } from "@/server/oauth/servidor";
 import { rolPuede, rolVigente, type Capacidad } from "./acceso";
 import { apiV1DisabledResponse, apiV1Enabled } from "./flag";
 import { llavePorValor, type ApiScope } from "./llaves";
+import { cuotaYaCobrada, PrecondicionIncumplida } from "@/server/peticion-interna";
 import { alcancesVigentes, cargarPolitica } from "@/server/permisos/politica";
 import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
 import { scoped } from "@/lib/db/tenant";
 import { esRolBase } from "@/lib/permisos/membresia";
+import { ALCANCES_COMERCIALES } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Puerta de `/api/v1/*`: la API pública, autenticada con llave.
@@ -97,14 +99,14 @@ function capacidadesDe(scopes: readonly string[]): Capacidad[] {
   const caps: Capacidad[] = ["read"];
   if (scopes.includes("operate")) caps.push("operate");
   if (scopes.includes("configure")) caps.push("configure");
+  caps.push(...ALCANCES_COMERCIALES.filter((c) => scopes.includes(c)));
   return caps;
 }
 
 /** La capacidad del rol que exige cada scope. `send` es `operate` + su propio permiso. */
 function capacidadDe(requerido: ApiScope): Capacidad {
-  if (requerido === "read") return "read";
-  if (requerido === "configure") return "configure";
-  return "operate";
+  if (requerido === "send") return "operate";
+  return requerido;
 }
 
 /** Fallos de credencial por IP antes del 429: adivinar una llave de 240 bits no es el riesgo, inundar sí. */
@@ -120,8 +122,10 @@ export type ApiSession = SessionContext & {
   capabilities: Capacidad[];
   alcances?: ApiScope[];
   /** 124 — Con qué se presentó, para anotar el tipo de actor. */
-  credencial?: { tipo: "llave" | "oauth"; id: string };
+  credencial?: { tipo: "llave" | "oauth"; id: string; nombre: string; pista: string };
 };
+
+const identidadDe = (l: Llave) => ({ tipo: l.tipo, id: l.id, nombre: l.name, pista: l.last4 });
 
 export async function autenticarLlave(
   req: Request,
@@ -175,7 +179,7 @@ export async function autenticarLlave(
       efectivos,
       alcances,
       capabilities: alcances.filter((s): s is Capacidad => s !== "send"),
-      credencial: { tipo: llave.tipo, id: llave.id },
+      credencial: identidadDe(llave),
     };
     // Con la bandera del módulo apagada responde su propio 404 en el handler.
     if (!banderaAusente(ruta) && (!alcances.includes(requerido) ||
@@ -196,8 +200,11 @@ export async function autenticarLlave(
     userId: llave.createdByUserId,
     organizationId: llave.organizationId,
     role: permitidas.includes("configure") ? role : "member",
+    // Alcances VIGENTES (llave ∩ rol de hoy): el MCP decide con ellos qué lista
+    // y `/me` los enseña. `send` es `operate` más su propio permiso.
+    alcances: [...permitidas, ...(llave.scopes.includes("send") && permitidas.includes("operate") ? ["send" as const] : [])],
     capabilities: permitidas,
-    credencial: { tipo: llave.tipo, id: llave.id },
+    credencial: identidadDe(llave),
   };
 
   // `configure` solo pasa si quien creó la llave puede configurar HOY (dueño o
@@ -249,8 +256,9 @@ export function withApiKey<Args extends unknown[]>(
     if (auth instanceof Response) return auth;
     const { ctx, llave } = auth;
 
-    const general = checkRateLimit(`api_v1:${llave.id}`, { windowMs: 60_000, max: LIMITE_POR_MINUTO });
-    if (!general.allowed) return limitado();
+    // 137 — El MCP cobra antes de gastar una confirmación y lo marca en la petición.
+    if (!cuotaYaCobrada.has(req) &&
+      !checkRateLimit(`api_v1:${llave.id}`, { windowMs: 60_000, max: LIMITE_POR_MINUTO }).allowed) return limitado();
     if (requerido === "send") {
       const envios = checkRateLimit(`api_v1_send:${llave.id}`, { windowMs: 60_000, max: LIMITE_ENVIOS_POR_MINUTO });
       if (!envios.allowed) return limitado();
@@ -260,8 +268,12 @@ export function withApiKey<Args extends unknown[]>(
     try {
       res = await handler(ctx, ...args);
     } catch (err) {
-      const id = registrarErrorSeguro("[api-v1] error no controlado", err);
-      res = respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
+      if (err instanceof PrecondicionIncumplida) {
+        res = apiError(409, "estado_cambiado", err.message);
+      } else {
+        const id = registrarErrorSeguro("[api-v1] error no controlado", err);
+        res = respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
+      }
     }
     await registrarUso(llave);
     log.info(

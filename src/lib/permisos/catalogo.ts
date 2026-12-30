@@ -4,8 +4,19 @@
  * identidad. Matriz: `docs/contratos/permisos/matriz-permisos.md`.
  */
 
-export const ALCANCES_CREDENCIAL = ["read", "operate", "send", "configure"] as const;
+/**
+ * 137 — Lecturas comerciales para llaves y apps. Cada una se concede aparte:
+ * `read` NO las incluye y ninguna credencial anterior las tiene.
+ */
+export const ALCANCES_COMERCIALES = ["catalog_read", "stock_read", "orders_read", "promos_read"] as const;
+export type AlcanceComercial = (typeof ALCANCES_COMERCIALES)[number];
+
+export const ALCANCES_CREDENCIAL = ["read", "operate", "send", "configure", ...ALCANCES_COMERCIALES] as const;
 export type AlcanceCredencial = (typeof ALCANCES_CREDENCIAL)[number];
+
+export function esAlcanceComercial(valor: string): valor is AlcanceComercial {
+  return (ALCANCES_COMERCIALES as readonly string[]).includes(valor);
+}
 
 export type Modulo = "pedidos" | "agenda" | "api";
 
@@ -53,9 +64,9 @@ export const CATALOGO = {
   /** 133 — Sacar la lista a CSV. Solo propietario y Admin de serie; nunca por credencial. */
   "contactos.exportar": { requiere: ["contactos.ver"] },
   "ventas.operar": { credencial: ["read", "operate"] },
-  "pedidos.ver": pedidos,
+  "pedidos.ver": { ...pedidos, credencial: ["orders_read"] },
   "pedidos.operar": conPedidos,
-  "promociones.aplicar": conPedidos,
+  "promociones.aplicar": { ...conPedidos, credencial: ["promos_read"] },
   /** La lista de promociones (`GET /api/promos`) exige `aplicar`. */
   "promociones.gestionar": { modulo: "pedidos", requiere: ["promociones.aplicar"] },
   /** 117 — Permiso independiente para autorizar ventas por debajo del costo: solo propietario o concesión explícita en Admin/Supervisor. */
@@ -65,8 +76,8 @@ export const CATALOGO = {
   "envios.operar": pedidos,
   /** 128 — El saldo en la etiqueta de contraentrega. Solo afecta a la etiqueta: no abre precios ni pagos. */
   "etiquetas.ver_saldo": { modulo: "pedidos", requiere: ["envios.operar"] },
-  "inventario.ver": pedidos,
-  "inventario.existencias": conInventario,
+  "inventario.ver": { ...pedidos, credencial: ["catalog_read", "stock_read"] },
+  "inventario.existencias": { ...conInventario, credencial: ["stock_read"] },
   "inventario.precios": conInventario,
   "inventario.costos": conInventario,
   "inventario.catalogo": conInventario,

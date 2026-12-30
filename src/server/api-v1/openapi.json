@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FerryChat · API pública v1",
-    "version": "1.0.0",
-    "description": "API para integrar el CRM de un negocio con n8n, scripts propios o agentes de IA (con el MCP en `/mcp`).\n\n**Encenderla.** La API existe solo con la variable de despliegue `API_V1=on`. Apagada, toda ruta responde 404 sin cuerpo, antes de revisar la llave.\n\n**Autenticación.** Cada petición lleva `Authorization: Bearer vk_…`. Las llaves se crean en Ajustes → API y MCP; el valor completo se muestra una sola vez. Un cliente MCP (claude.ai, ChatGPT, Claude Code) también puede conectarse por OAuth contra esta misma instancia y presenta un token `vat_…` con las mismas reglas.\n\n**Organización.** Una instancia de FerryChat es un negocio: la organización sale de la llave y tiene que ser la de esta instancia.\n\n**Permisos.** Una llave actúa con los permisos de quien la creó, recortados a los suyos: `read` (leer), `operate` (crear y editar), `send` (mandar mensajes a clientes) y `configure` (configurar el agente: instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA). `configure` solo funciona si quien creó la llave es dueño o administrador. Si quien la creó deja el equipo, la llave deja de servir.\n\n**Configuración.** Lo que falta para que el agente conteste está en `GET /agent/readiness` → `pendientes`, cada uno con su explicación y los enlaces donde se resuelve. No hay historial de versiones: lee antes de reemplazar. El agente que contesta (Nea u otro) se conecta en el despliegue (`BRAIN_DISPATCH_URL` + `BOT_API_KEY`); aquí solo se lee (`GET /brain`).\n\n**Límites.** 120 peticiones por minuto por llave y 20 envíos de mensajes por minuto. Al pasarse: 429 con `Retry-After`.\n\n**Errores.** Siempre `{ \"error\": { \"code\", \"message\" } }`. Códigos de la puerta: `missing_key`, `invalid_key`, `key_owner_without_access` (401), `insufficient_scope` (403), `rate_limited` (429)."
+    "version": "1.1.0",
+    "description": "API para integrar el CRM de un negocio con n8n, scripts propios o agentes de IA (con el MCP en `/mcp`).\n\n**Encenderla.** La API existe solo con la variable de despliegue `API_V1=on`. Apagada, toda ruta responde 404 sin cuerpo, antes de revisar la llave.\n\n**Autenticación.** Cada petición lleva `Authorization: Bearer vk_…`. Las llaves se crean en Ajustes → API y MCP; el valor completo se muestra una sola vez. Un cliente MCP (claude.ai, ChatGPT, Claude Code) también puede conectarse por OAuth contra esta misma instancia y presenta un token `vat_…` con las mismas reglas.\n\n**Organización.** Una instancia de FerryChat es un negocio: la organización sale de la llave y tiene que ser la de esta instancia.\n\n**Permisos.** Una llave actúa con los permisos de quien la creó, recortados a los suyos: `read` (leer), `operate` (crear y editar), `send` (mandar mensajes a clientes) y `configure` (configurar el agente: instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA). Aparte, y sin que `read` los incluya: `catalog_read` (productos, categorías, familias), `stock_read` (existencias y movimientos), `orders_read` (pedidos) y `promos_read` (promociones vigentes). `configure` solo funciona si quien creó la llave es dueño o administrador. Si quien la creó deja el equipo, la llave deja de servir.\n\n**Configuración.** Lo que falta para que el agente conteste está en `GET /agent/readiness` → `pendientes`, cada uno con su explicación y los enlaces donde se resuelve. No hay historial de versiones: lee antes de reemplazar. El agente que contesta (Nea u otro) se conecta en el despliegue (`BRAIN_DISPATCH_URL` + `BOT_API_KEY`); aquí solo se lee (`GET /brain`).\n\n**Límites.** 120 peticiones por minuto por llave y 20 envíos de mensajes por minuto. Al pasarse: 429 con `Retry-After`.\n\n**Errores.** Siempre `{ \"error\": { \"code\", \"message\" } }`. Códigos de la puerta: `missing_key`, `invalid_key`, `key_owner_without_access` (401), `insufficient_scope` (403), `rate_limited` (429)."
   },
   "servers": [
     {
@@ -94,7 +94,7 @@
     "/contacts": {
       "get": {
         "summary": "Listar y buscar contactos",
-        "description": "Permiso: read. `q` busca por nombre (sin acentos ni mayúsculas) o por dígitos del teléfono. Cada contacto puede incluir `saldoMinor` (opcional): sin política de permisos aplicada viaja como siempre; con la política aplicada requiere `pedidos.ver` y hoy ninguna credencial lo recibe, y filtrar con `conSaldo` sin ese permiso responde 403.",
+        "description": "Permiso: read. `q` busca por nombre (sin acentos ni mayúsculas) o por dígitos del teléfono. Cada contacto puede incluir `saldoMinor` (opcional): sin política de permisos aplicada viaja como siempre; con la política aplicada requiere `pedidos.ver` y hoy ninguna credencial lo recibe, y filtrar con `conSaldo` sin ese permiso responde 403. Por credencial, `ciudad` es `null`. Con `page`, paginación por desplazamiento: sin foto fija entre páginas.",
         "parameters": [
           {
             "name": "q",
@@ -120,6 +120,36 @@
                 "true"
               ]
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Activa la paginación; la respuesta añade total, totalGeneral, pagina, paginas, desde y hasta."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "description": "Solo con page: tamaño de página (por defecto 25)."
+          },
+          {
+            "name": "orden",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recientes"
+              ]
+            },
+            "description": "Solo con page: más recientes primero en vez de por prioridad."
           }
         ],
         "responses": {
@@ -1670,6 +1700,346 @@
           },
           "422": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/products": {
+      "get": {
+        "summary": "Productos del catálogo",
+        "description": "Permiso: catalog_read. El precio y el IVA solo salen si quien creó la llave puede verlos. Sin costos ni márgenes. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ currency, items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "summary": "Categorías",
+        "description": "Permiso: catalog_read.",
+        "responses": {
+          "200": {
+            "description": "`{ categories, uncategorized }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/families": {
+      "get": {
+        "summary": "Familias",
+        "description": "Permiso: catalog_read.",
+        "responses": {
+          "200": {
+            "description": "`{ families }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/stock": {
+      "get": {
+        "summary": "Existencias",
+        "description": "Permiso: stock_read. Artículos activos. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "availability",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "bajo",
+                "agotado"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/stock/movements": {
+      "get": {
+        "summary": "Movimientos de inventario",
+        "description": "Permiso: stock_read (la persona necesita gestionar existencias si hay política de permisos). Sin motivo ni pedido. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ajuste",
+                "confirmacion",
+                "cancelacion"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/orders": {
+      "get": {
+        "summary": "Pedidos e historial por cliente",
+        "description": "Permiso: orders_read. Sin direcciones, notas ni datos de contacto. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "contactId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "borrador",
+                "confirmado",
+                "preparando",
+                "entregado",
+                "cancelado"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "summary": "Un pedido con renglones e historia de estados",
+        "description": "Permiso: orders_read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ order, lines, history }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/promotions": {
+      "get": {
+        "summary": "Promociones vigentes y sus condiciones",
+        "description": "Permiso: promos_read.",
+        "responses": {
+          "200": {
+            "description": "`{ currency, promotions }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
           }
         }
       }

@@ -215,6 +215,39 @@ describe("withApiKey", () => {
     expect((await res.json()).role).toBe("member");
   });
 
+  it("137 — en modo legado los alcances vigentes siguen al rol, y lo comercial va aparte", async () => {
+    const ver = vi.fn(async (ctx: { alcances?: string[] }, _req: Request) => Response.json({ alcances: ctx.alcances }));
+    st.llave = llave(["read", "operate", "configure"]);
+    st.role = "member";
+    expect((await (await withApiKey("read", ver)(pedir() as Request)).json()).alcances).toEqual(["read", "operate"]);
+    expect((await withApiKey("orders_read", handler)(pedir())).status).toBe(403);
+    st.llave = llave(["read", "orders_read"]);
+    expect((await withApiKey("orders_read", handler)(pedir())).status).toBe(200);
+    expect((await withApiKey("catalog_read", handler)(pedir())).status).toBe(403);
+  });
+
+  it("137 — `send` sigue vigente sin política si la llave lo trae, y con política si la persona responde", async () => {
+    const ver = vi.fn(async (ctx: { alcances?: string[] }, _req: Request) => Response.json({ alcances: ctx.alcances }));
+    const vigentes = async () => (await (await withApiKey("read", ver)(pedir() as Request)).json()).alcances;
+    st.llave = llave(["read", "operate", "send"]);
+    st.role = "member";
+    expect(await vigentes()).toEqual(["read", "operate", "send"]);
+    st.llave = llave(["read", "operate"]);
+    expect(await vigentes()).toEqual(["read", "operate"]);
+
+    st.llave = llave(["read", "operate", "send"]);
+    const politica = (permitidos: string[]) =>
+      ({ rolBase: "member", permitidos } as unknown as Efectivos);
+    try {
+      st.efectivos = politica(["contactos.ver", "conversaciones.ver", "conversaciones.responder"]);
+      expect(await vigentes()).toEqual(["read", "operate", "send"]);
+      st.efectivos = politica(["contactos.ver", "conversaciones.ver", "contactos.editar"]);
+      expect(await vigentes()).toEqual(["read", "operate"]);
+    } finally {
+      st.efectivos = null;
+    }
+  });
+
   it("pasado el límite: 429 con Retry-After", async () => {
     st.limite = false;
     const res = await withApiKey("read", handler)(pedir());

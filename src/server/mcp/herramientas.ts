@@ -19,6 +19,7 @@ import * as lead from "@/app/api/v1/leads/[id]/route";
 import * as me from "@/app/api/v1/me/route";
 import * as stages from "@/app/api/v1/pipeline/stages/route";
 import { HERRAMIENTAS_CONFIGURACION } from "./configuracion";
+import { HERRAMIENTAS_COMERCIALES } from "./comercial";
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
 type Args = Record<string, unknown>;
@@ -75,7 +76,7 @@ const OPERATIVAS: Herramienta[] = [
     name: "search_contacts",
     title: "Buscar contactos",
     description:
-      "Busca contactos del CRM por nombre (sin importar acentos ni mayúsculas) o por teléfono (al menos 3 dígitos), y opcionalmente por etapa del embudo. Sin `query` lista los más recientes. Cada contacto trae su id, teléfono y etapa.",
+      "Busca contactos del CRM por nombre (sin importar acentos ni mayúsculas) o por teléfono (al menos 3 dígitos), y opcionalmente por etapa del embudo. Sin `query` lista los más recientes. Cada contacto trae su id, teléfono y etapa. Trae `total` (todos los que coinciden) y, si hay más, `nextPage`: pídela en `page`.",
     scope: "read",
     inputSchema: {
       type: "object",
@@ -83,7 +84,8 @@ const OPERATIVAS: Herramienta[] = [
         query: { type: "string", description: "Nombre o parte del teléfono" },
         stage: { type: "string", description: "Nombre exacto de una etapa (ver list_pipeline_stages)" },
         includeArchived: { type: "boolean", description: "Incluir contactos archivados" },
-        limit: { type: "integer", minimum: 1, maximum: 200, description: "Máximo de resultados (por defecto 50)" },
+        limit: { type: "integer", minimum: 1, maximum: 200, description: "Resultados por página (por defecto 50)" },
+        page: { type: "integer", minimum: 1, description: "Página (por defecto 1)" },
       },
       additionalProperties: false,
     },
@@ -92,8 +94,11 @@ const OPERATIVAS: Herramienta[] = [
       handler: h(contacts.GET),
       method: "GET",
       path: "/api/v1/contacts",
-      query: { q: str(a.query), stage: str(a.stage), archived: a.includeArchived === true ? "true" : undefined },
-      recortar: recortarLista("contacts", limite(a.limit, 50, 200)),
+      query: {
+        q: str(a.query), stage: str(a.stage), archived: a.includeArchived === true ? "true" : undefined,
+        page: String(limite(a.page, 1, 1_000_000)), limit: String(limite(a.limit, 50, 200)), orden: "recientes",
+      },
+      recortar: paginaDeContactosMcp(limite(a.page, 1, 1_000_000)),
     }),
   },
   {
@@ -359,6 +364,28 @@ const OPERATIVAS: Herramienta[] = [
 ];
 
 /**
+ * El servidor lleva una página fuera de rango a la última; para un modelo eso
+ * es repetir datos, así que aquí sale vacía.
+ */
+function paginaDeContactosMcp(pedida: number) {
+  return (json: unknown) => {
+    const r = json as { contacts?: unknown[]; currency?: string; total?: number; pagina?: number; paginas?: number };
+    if (!Array.isArray(r?.contacts) || typeof r.total !== "number") return json;
+    const paginas = r.paginas ?? 1;
+    const hayMas = pedida < paginas;
+    return {
+      contacts: pedida > paginas ? [] : r.contacts,
+      currency: r.currency,
+      total: r.total,
+      page: pedida,
+      pages: paginas,
+      truncated: hayMas,
+      ...(hayMas ? { nextPage: pedida + 1 } : {}),
+    };
+  };
+}
+
+/**
  * Las listas de la API vienen completas; a un modelo le basta con un trozo.
  * `ultimos` se queda con la cola (mensajes: lo reciente está al final).
  */
@@ -382,7 +409,9 @@ function recortarLista(
  * «Agent first»: después de `whoami`, primero las de configuración y al
  * final las operativas. El orden es el que ve el modelo en `tools/list`.
  */
-export const HERRAMIENTAS: Herramienta[] = [OPERATIVAS[0]!, ...HERRAMIENTAS_CONFIGURACION, ...OPERATIVAS.slice(1)];
+export const HERRAMIENTAS: Herramienta[] = [
+  OPERATIVAS[0]!, ...HERRAMIENTAS_CONFIGURACION, ...OPERATIVAS.slice(1), ...HERRAMIENTAS_COMERCIALES,
+];
 
 export function herramientaPorNombre(nombre: string) {
   return HERRAMIENTAS.find((t) => t.name === nombre);
@@ -396,6 +425,5 @@ export function herramientaPorNombre(nombre: string) {
  */
 export function permitidaPara(t: Herramienta, scopes: readonly string[]) {
   if (t.scope === "read") return true;
-  if (t.scope === "configure") return scopes.includes("configure");
-  return scopes.includes("operate");
+  return scopes.includes(t.scope);
 }

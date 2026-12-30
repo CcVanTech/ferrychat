@@ -3,6 +3,7 @@ import { canConfigure } from "@/lib/auth/roles";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { rolDeCompatibilidad } from "@/lib/permisos/membresia";
+import { ALCANCES_COMERCIALES, esAlcanceComercial } from "@/lib/permisos/catalogo";
 import { alcancesVigentes, type Autorizacion } from "@/server/permisos/politica";
 
 /**
@@ -14,7 +15,7 @@ import { alcancesVigentes, type Autorizacion } from "@/server/permisos/politica"
  * la sacan del equipo, su llave y sus apps dejan de servir sin que nadie tenga
  * que acordarse de revocarlas; si la bajan a miembro, dejan de configurar.
  */
-export const CAPACIDADES = ["read", "operate", "configure"] as const;
+export const CAPACIDADES = ["read", "operate", "configure", ...ALCANCES_COMERCIALES] as const;
 export type Capacidad = (typeof CAPACIDADES)[number];
 
 /** 129 — Cuenta con contraseña temporal pendiente de cambiar. */
@@ -44,5 +45,7 @@ export function alcanceDePersona(persona: Autorizacion & { role: string }, alcan
 
 export function rolPuede(role: string, capacidad: string): boolean {
   if (capacidad === "configure") return canConfigure(role);
-  return capacidad === "read" || capacidad === "operate";
+  // 137 — Sin política aplicada, cualquier miembro ya consulta pedidos,
+  // inventario y promociones en la pantalla.
+  return capacidad === "read" || capacidad === "operate" || esAlcanceComercial(capacidad);
 }

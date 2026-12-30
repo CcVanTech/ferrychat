@@ -6,6 +6,7 @@ import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { destinoVisible, validarAutorizacion } from "@/server/oauth/autorizar";
 import { OAUTH_SCOPES, PERMISOS_OAUTH } from "@/server/oauth/nucleo";
 import { negocioOAuth } from "@/server/oauth/puerta";
+import { esAlcanceComercial } from "@/lib/permisos/catalogo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -108,7 +109,8 @@ export default async function AutorizarPage({ searchParams }: Props) {
                     name="permiso"
                     value={s}
                     className="mt-1"
-                    defaultChecked={puede}
+                    // 137 — Las lecturas comerciales se conceden marcándolas: nunca vienen puestas.
+                    defaultChecked={puede && !esAlcanceComercial(s)}
                     disabled={!puede || s === "read"}
                   />
                   {/* Un checkbox deshabilitado no viaja: leer va siempre. */}

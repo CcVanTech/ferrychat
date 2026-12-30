@@ -7,7 +7,10 @@
  * el navegador.
  */
 export function siguienteSeguro(next: string | string[] | undefined): string | null {
-  if (typeof next !== "string" || !next.startsWith("/oauth/authorize?") || next.includes("//") || next.includes("\\")) {
+  // 137 — También la pantalla de confirmación de una acción sensible del MCP.
+  const propia = typeof next === "string" &&
+    (next.startsWith("/oauth/authorize?") || /^\/oauth\/confirmar\/[A-Za-z0-9_-]+$/.test(next));
+  if (typeof next !== "string" || !propia || next.includes("//") || next.includes("\\")) {
     return null;
   }
   return next;

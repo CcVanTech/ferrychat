@@ -185,6 +185,14 @@ export const V1: Readonly<Record<string, Metodos>> = {
   "v1/knowledge/:id": { PATCH: agente, DELETE: agente },
   "v1/calendar/settings": { GET: negocio, PUT: negocio },
   "v1/calendar/availability": { GET: negocio },
+  "v1/products": { GET: "inventario.ver" },
+  "v1/categories": { GET: "inventario.ver" },
+  "v1/families": { GET: "inventario.ver" },
+  "v1/stock": { GET: "inventario.ver" },
+  "v1/stock/movements": { GET: "inventario.existencias" },
+  "v1/orders": { GET: pedidos },
+  "v1/orders/:id": { GET: pedidos },
+  "v1/promotions": { GET: "promociones.aplicar" },
   "v1/mcp": { POST: "perfil" },
 };
 

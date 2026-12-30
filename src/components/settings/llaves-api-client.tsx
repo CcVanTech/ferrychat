@@ -11,7 +11,7 @@ import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatearFechaYHora } from "@/lib/fechas";
 import { OAuthApps } from "./oauth-apps";
 
-type Scope = "read" | "operate" | "send" | "configure";
+type Scope = "read" | "operate" | "send" | "configure" | "catalog_read" | "stock_read" | "orders_read" | "promos_read";
 type Llave = {
   id: string;
   name: string;
@@ -38,6 +38,10 @@ const PERMISOS: { scope: Scope; titulo: string; detalle: string }[] = [
     detalle:
       "Instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA. Cambia cómo le contesta el agente a todos tus clientes: dáselo solo a quien configura (por ejemplo, Claude con el MCP).",
   },
+  { scope: "catalog_read", titulo: "Leer catálogo", detalle: "Productos, categorías y familias. Sin costos ni márgenes." },
+  { scope: "stock_read", titulo: "Leer existencias", detalle: "Existencias y movimientos de inventario." },
+  { scope: "orders_read", titulo: "Leer pedidos", detalle: "Pedidos, sus estados y el historial por cliente. Sin direcciones ni notas." },
+  { scope: "promos_read", titulo: "Leer promociones", detalle: "Promociones vigentes y sus condiciones." },
 ];
 
 function fecha(iso: string | null, zona: string) {

@@ -11,7 +11,8 @@ const es = (ruta: string, prefijo: string) => ruta === prefijo || ruta.startsWit
 
 /** Las superficies opcionales conservan 404 incluso antes de comprobar el perfil. */
 export function banderaAusente(ruta: string): boolean {
-  if (["orders", "inventory", "promos", "settings/company", "settings/payments", "settings/printing"]
+  if (["orders", "inventory", "promos", "settings/company", "settings/payments", "settings/printing",
+    "v1/products", "v1/categories", "v1/families", "v1/stock", "v1/orders", "v1/promotions"]
     .some((p) => es(ruta, `/api/${p}`))) return !pedidosEnabled();
   if (["bookings", "calendar", "v1/bookings", "v1/calendar", "settings/google", "settings/zoom"]
     .some((p) => es(ruta, `/api/${p}`))) return !agendaEnabled();

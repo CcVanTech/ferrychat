@@ -12,7 +12,7 @@ type App = {
   clientName: string;
   redirectHost: string;
   user: { name: string; email: string };
-  scopes: ("read" | "operate" | "configure")[];
+  scopes: ("read" | "operate" | "configure" | "catalog_read" | "stock_read" | "orders_read" | "promos_read")[];
   createdAt: string;
   lastUsedAt: string | null;
   requestCount: number;
@@ -22,6 +22,10 @@ const TITULOS: Record<App["scopes"][number], string> = {
   read: "Leer",
   operate: "Operar",
   configure: "Configurar el agente",
+  catalog_read: "Leer catálogo",
+  stock_read: "Leer existencias",
+  orders_read: "Leer pedidos",
+  promos_read: "Leer promociones",
 };
 
 function fecha(iso: string | null, zona: string) {

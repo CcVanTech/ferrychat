@@ -4,6 +4,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { ALCANCES_CREDENCIAL } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Llaves de la API pública v1 (se crean en Ajustes → API).
@@ -17,7 +18,7 @@ import { scoped } from "@/lib/db/tenant";
  * `configure` va aparte de `operate`: cambia cómo le habla el agente a TODOS
  * los clientes a la vez, así que una llave de n8n que mueve leads no lo lleva.
  */
-export const API_SCOPES = ["read", "operate", "send", "configure"] as const;
+export const API_SCOPES = ALCANCES_CREDENCIAL;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 export const PREFIJO_LLAVE = "vk_";

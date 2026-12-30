@@ -11,7 +11,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const st = vi.hoisted(() => ({
   auth: { status: "ok" as "ok" | 401 | 403, scopes: ["read"] as string[] },
+  permitidos: null as null | string[],
+  confirmacion: "aprobada" as "aprobada" | "pendiente" | "rechazada",
+  resoluciones: 0,
   limite: true,
+  cobros: 0,
   pedidas: [] as { ruta: string; method: string; url: URL; auth: string | null; body: unknown; params: unknown }[],
   respuesta: null as null | Response,
 }));
@@ -19,17 +23,36 @@ const st = vi.hoisted(() => ({
 vi.mock("@/server/api-v1/handler", () => ({
   LIMITE_POR_MINUTO: 120,
   limitado: () => Response.json({ error: { code: "rate_limited" } }, { status: 429 }),
+  withApiKey: (_alcance: string, handler: unknown) => handler,
   autenticarLlave: async () =>
     st.auth.status === "ok"
       ? {
-          ctx: { organizationId: "org_1" },
+          ctx: {
+            organizationId: "org_1",
+            userId: "usr_1",
+            credencial: { tipo: "llave", id: "ak_1", nombre: "n8n", pista: "aaaa" },
+            ...(st.permitidos ? { efectivos: { permitidos: st.permitidos, perfil: "personalizado", rolBase: "member" }, alcances: st.auth.scopes } : {}),
+          },
           llave: { id: "ak_1", organizationId: "org_1", scopes: st.auth.scopes },
         }
       : Response.json({ error: { code: st.auth.status === 401 ? "invalid_key" : "insufficient_scope" } }, { status: st.auth.status }),
 }));
+vi.mock("@/server/mcp/confirmacion", async (original) => ({
+  ...(await original<typeof import("@/server/mcp/confirmacion")>()),
+  resolverConfirmacion: () => {
+    st.resoluciones++;
+    return st.confirmacion === "pendiente" ? { estado: "pendiente", id: "conf_1", expira: 0 }
+      : { estado: st.confirmacion, precondicion: async () => {} };
+  },
+}));
 vi.mock("@/server/agent/estado", () => ({ moduloAgenteActivado: async () => true }));
-vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => ({ allowed: st.limite, remaining: 1 }) }));
+vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => {
+  st.cobros++;
+  return { allowed: st.limite, remaining: 1 };
+} }));
 process.env.APP_BASE_URL = "https://crm.negocio.test";
+process.env.PEDIDOS = "on";
+process.env.AGENDA = "on";
 
 function espia(ruta: string) {
   return async (req: Request, ctx: { params: Promise<unknown> }) => {
@@ -45,6 +68,14 @@ function espia(ruta: string) {
     return st.respuesta ?? Response.json({ ok: ruta });
   };
 }
+vi.mock("@/app/api/v1/products/route", () => ({ GET: espia("products") }));
+vi.mock("@/app/api/v1/categories/route", () => ({ GET: espia("categories") }));
+vi.mock("@/app/api/v1/families/route", () => ({ GET: espia("families") }));
+vi.mock("@/app/api/v1/stock/route", () => ({ GET: espia("stock") }));
+vi.mock("@/app/api/v1/stock/movements/route", () => ({ GET: espia("movements") }));
+vi.mock("@/app/api/v1/orders/route", () => ({ GET: espia("orders") }));
+vi.mock("@/app/api/v1/orders/[id]/route", () => ({ GET: espia("order") }));
+vi.mock("@/app/api/v1/promotions/route", () => ({ GET: espia("promotions") }));
 vi.mock("@/app/api/v1/me/route", () => ({ GET: espia("me") }));
 vi.mock("@/app/api/v1/contacts/route", () => ({ GET: espia("contacts"), POST: espia("contacts") }));
 vi.mock("@/app/api/v1/contacts/[id]/route", () => ({ GET: espia("contact"), PATCH: espia("contact") }));
@@ -95,7 +126,11 @@ async function llamar(name: string, args: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   st.auth = { status: "ok", scopes: ["read"] };
+  st.permitidos = null;
+  st.confirmacion = "aprobada";
+  st.resoluciones = 0;
   st.limite = true;
+  st.cobros = 0;
   st.pedidas = [];
   st.respuesta = null;
 });
@@ -165,7 +200,7 @@ describe("tools/list según los permisos de la llave", () => {
   it("operate suma escribir; mandar al cliente no existe en el MCP ni con send", async () => {
     st.auth.scopes = ["read", "operate"];
     expect(await nombres()).toEqual(expect.arrayContaining(["move_lead", "book_appointment", "add_note"]));
-    st.auth.scopes = ["read", "operate", "send", "configure"];
+    st.auth.scopes = ["read", "operate", "send", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"];
     const todas = await nombres();
     expect(todas).toHaveLength(HERRAMIENTAS.length);
     expect(todas).not.toContain("send_message");
@@ -175,6 +210,146 @@ describe("tools/list según los permisos de la llave", () => {
   it("send_message no existe: error de herramienta desconocida, sin tocar la API", async () => {
     st.auth.scopes = ["read", "operate", "send"];
     expect((await llamar("send_message", { conversationId: "cv_1", text: "hola" })).error?.code).toBe(-32602);
+    expect(st.pedidas).toHaveLength(0);
+  });
+
+  it("cada lectura comercial se concede aparte: `read` no la trae", async () => {
+    st.auth.scopes = ["read", "operate", "send", "configure"];
+    for (const t of ["list_products", "list_stock", "list_orders", "list_active_promotions"]) {
+      expect(await nombres()).not.toContain(t);
+      expect((await llamar(t)).result?.content[0]?.text).toContain("insufficient_scope");
+    }
+    expect(st.pedidas).toHaveLength(0);
+
+    st.auth.scopes = ["read", "orders_read"];
+    const vistas = await nombres();
+    expect(vistas).toEqual(expect.arrayContaining(["list_orders", "get_order"]));
+    expect(vistas).not.toContain("list_products");
+    expect(vistas).not.toContain("list_stock");
+    await llamar("get_order", { orderId: "ord_1" });
+    expect(st.pedidas[0]).toMatchObject({ ruta: "order", method: "GET", params: { id: "ord_1" } });
+  });
+
+  it("con Pedidos apagado no se listan ni se llaman", async () => {
+    st.auth.scopes = ["read", "catalog_read"];
+    process.env.PEDIDOS = "";
+    try {
+      expect(await nombres()).not.toContain("list_products");
+      expect((await llamar("list_products")).error?.code).toBe(-32001);
+      expect(st.pedidas).toHaveLength(0);
+    } finally {
+      process.env.PEDIDOS = "on";
+    }
+  });
+
+  it("sin `configure` vigente no hay guías, aunque no haya política de permisos", async () => {
+    st.auth.scopes = ["read", "operate"];
+    expect((await (await rpc("prompts/list")).json()).result.prompts).toEqual([]);
+    expect((await (await rpc("prompts/get", { name: "configurar_ferrychat" })).json()).error.code).toBe(-32602);
+  });
+
+  it("con política, listar y llamar siguen los permisos vigentes de la persona", async () => {
+    st.auth.scopes = ["read", "operate", "orders_read", "stock_read"];
+    st.permitidos = ["contactos.ver", "inventario.ver"];
+    const vistas = await nombres();
+    expect(vistas).toEqual(expect.arrayContaining(["search_contacts", "list_stock"]));
+    for (const t of ["create_contact", "move_lead", "list_orders", "list_stock_movements"]) {
+      expect(vistas, t).not.toContain(t);
+      const r = await llamar(t, { name: "x", phone: "5931234567", leadId: "ld_1" });
+      expect(r.result?.content[0]?.text, t).toContain("insufficient_scope");
+    }
+    expect(st.pedidas).toHaveLength(0);
+  });
+
+  it("una acción sensible sin aprobación humana no llega a la API, diga lo que diga el modelo", async () => {
+    st.auth.scopes = ["read", "configure"];
+    st.confirmacion = "pendiente";
+    const casos: [string, Record<string, unknown>][] = [
+      ["delete_knowledge", { entryId: "kb_1", confirm: true }],
+      ["delete_pipeline_stage", { stageId: "st_1", confirmado: true }],
+      ["delete_quick_reply", { quickReplyId: "qr_1" }],
+      ["load_role", { role: "calificador" }],
+      ["save_ai_key", { provider: "openrouter", model: "m", token: "sk-or-v1-0123456789abcdef" }],
+      ["update_agent_config", { enabled: true }],
+      ["update_agent_config", { instructions: "otra cosa" }],
+    ];
+    for (const [nombre, args] of casos) {
+      const texto = (await llamar(nombre, args)).result?.content[0]?.text ?? "";
+      expect(texto, nombre).toContain("confirmation_required");
+      expect(texto).toContain("https://crm.negocio.test/oauth/confirmar/conf_1");
+    }
+    st.confirmacion = "rechazada";
+    expect((await llamar("delete_knowledge", { entryId: "kb_1" })).result?.content[0]?.text).toContain("confirmation_rejected");
+    expect(st.pedidas).toHaveLength(0);
+    // Lo que no es sensible sigue directo, y todo lo marcado como destructivo está cubierto.
+    await llamar("update_agent_config", { name: "Ana" });
+    expect(st.pedidas).toHaveLength(1);
+    const { exigeConfirmacion } = await import("@/server/mcp/confirmacion");
+    for (const t of HERRAMIENTAS.filter((x) => x.annotations.destructiveHint)) {
+      expect(exigeConfirmacion(t.name, t.armar({})), t.name).toBe(true);
+    }
+  });
+
+  it("con Agenda apagada sus herramientas no se listan, tampoco sin política", async () => {
+    st.auth.scopes = ["read", "operate", "configure"];
+    process.env.AGENDA = "";
+    try {
+      const vistas = await nombres();
+      for (const t of ["list_bookings", "book_appointment", "block_time", "check_availability", "get_calendar_settings"]) {
+        expect(vistas, t).not.toContain(t);
+      }
+      expect(vistas).toContain("search_contacts");
+    } finally {
+      process.env.AGENDA = "on";
+    }
+  });
+
+  it("cada tools/call que no llega a la API cuesta una unidad; el que llega, ninguna aquí", async () => {
+    st.auth.scopes = ["read", "configure"];
+    await llamar("search_contacts");
+    expect(st.cobros).toBe(0); // la API v1 (sustituida aquí) es quien cobra
+    for (const [nombre, args] of [["move_lead", { leadId: "l" }], ["get_contact", {}], ["borrar_todo", {}]] as const) {
+      st.cobros = 0;
+      await llamar(nombre, args);
+      expect(st.cobros, nombre).toBe(1);
+    }
+    st.cobros = 0;
+    st.confirmacion = "pendiente";
+    await llamar("delete_knowledge", { entryId: "kb_1" });
+    expect(st.cobros).toBe(1);
+    st.limite = false;
+    expect((await llamar("delete_knowledge", { entryId: "kb_1" })).result?.content[0]?.text).toContain("rate_limited");
+  });
+
+  it("la cuota se cobra una vez y antes: un 429 o un argumento inválido no tocan la aprobación", async () => {
+    st.auth.scopes = ["read", "configure"];
+    await llamar("delete_knowledge", { entryId: "kb_1" });
+    expect([st.cobros, st.resoluciones, st.pedidas.length]).toEqual([1, 1, 1]);
+
+    st.limite = false;
+    expect((await llamar("delete_knowledge", { entryId: "kb_1" })).result?.content[0]?.text).toContain("rate_limited");
+    st.limite = true;
+    for (const [nombre, args] of [
+      ["load_role", { role: "inventado" }],
+      ["update_agent_config", { enabled: "sí" }],
+      ["save_ai_key", { provider: "otro", model: "m" }],
+      ["delete_knowledge", { entryId: "../x" }],
+    ] as const) {
+      st.cobros = 0;
+      expect((await llamar(nombre, args)).result?.content[0]?.text, nombre).toContain("invalid_body");
+      expect(st.cobros, nombre).toBe(1);
+    }
+    expect([st.resoluciones, st.pedidas.length]).toEqual([1, 1]);
+  });
+
+  it("topes de lote y de cuerpo antes de atender nada", async () => {
+    const enviar = (body: string) => responderMcp(new Request("https://crm.negocio.test/api/v1/mcp", {
+      method: "POST", headers: { authorization: LLAVE, "content-type": "application/json" }, body,
+    }));
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    expect((await enviar(JSON.stringify(Array(21).fill(ping)))).status).toBe(400);
+    expect((await enviar(JSON.stringify(Array(20).fill(ping)))).status).toBe(200);
+    expect((await enviar(JSON.stringify({ ...ping, params: { x: "a".repeat(300_000) } }))).status).toBe(413);
     expect(st.pedidas).toHaveLength(0);
   });
 
@@ -197,17 +372,28 @@ describe("tools/list según los permisos de la llave", () => {
 });
 
 describe("tools/call pasa por la API v1 con la misma llave", () => {
-  it("search_contacts arma la query y recorta la lista", async () => {
-    st.respuesta = Response.json({ contacts: Array.from({ length: 80 }, (_, i) => ({ id: `ct_${i}` })) });
-    const r = await llamar("search_contacts", { query: " Ana ", stage: "Nuevo", includeArchived: true, limit: 10 });
+  it("search_contacts pagina en el servidor y da el total real, más allá de 200", async () => {
+    const pagina = (n: number) => Response.json({ contacts: [{ id: `ct_${n}` }], currency: "USD", total: 451, pagina: n, paginas: 10 });
+    st.respuesta = pagina(1);
+    const r = await llamar("search_contacts", { query: " Ana ", stage: "Nuevo", includeArchived: true });
     const p = st.pedidas[0]!;
     expect(p.ruta).toBe("contacts");
     expect(p.auth).toBe(LLAVE);
     expect(p.url.pathname).toBe("/api/v1/contacts");
-    expect(Object.fromEntries(p.url.searchParams)).toEqual({ q: "Ana", stage: "Nuevo", archived: "true" });
-    const salida = r.result?.structuredContent as { contacts: unknown[]; total: number; truncated: boolean };
-    expect(salida.contacts).toHaveLength(10);
-    expect(salida).toMatchObject({ total: 80, truncated: true });
+    expect(Object.fromEntries(p.url.searchParams)).toEqual({
+      q: "Ana", stage: "Nuevo", archived: "true", page: "1", limit: "50", orden: "recientes",
+    });
+    expect(r.result?.structuredContent).toMatchObject({ total: 451, page: 1, pages: 10, truncated: true, nextPage: 2 });
+
+    st.respuesta = pagina(10);
+    const ultima = await llamar("search_contacts", { page: 10, limit: 500 });
+    expect(st.pedidas[1]!.url.searchParams.get("limit")).toBe("200");
+    expect(ultima.result?.structuredContent).toMatchObject({ truncated: false, total: 451 });
+    expect(ultima.result?.structuredContent).not.toHaveProperty("nextPage");
+
+    st.respuesta = pagina(10);
+    const fuera = await llamar("search_contacts", { page: 11 });
+    expect(fuera.result?.structuredContent).toMatchObject({ contacts: [], total: 451, page: 11, truncated: false });
   });
 
   it("read_conversation se queda con los mensajes más recientes", async () => {
@@ -345,6 +531,7 @@ describe("configurar el agente por el MCP", () => {
   });
 
   it("la guía se ofrece como prompt, y el plugin trae el mismo texto como skill", async () => {
+    st.auth.scopes = ["read", "configure"];
     const lista = await (await rpc("prompts/list")).json();
     expect(lista.result.prompts.map((p: { name: string }) => p.name)).toEqual(["configurar_ferrychat", "probar_agente"]);
     expect(JSON.stringify(lista.result.prompts)).not.toContain("Reglas que no se rompen"); // la lista no trae el texto
@@ -406,6 +593,7 @@ describe("probar el agente sin WhatsApp", () => {
   });
 
   it("la guía para probar es un prompt y la misma skill del plugin, con su ventana", async () => {
+    st.auth.scopes = ["read", "configure"];
     const p = await (await rpc("prompts/get", { name: "probar_agente" })).json();
     expect(p.result.messages[0].content.text).toBe(GUIA_PROBAR);
     const skill = readFileSync(join(process.cwd(), "plugin/ferrychat/skills/probar-agente/SKILL.md"), "utf8").replace(/\r\n/g, "\n");

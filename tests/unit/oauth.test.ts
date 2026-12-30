@@ -42,9 +42,9 @@ describe("PKCE S256", () => {
 });
 
 describe("scopes", () => {
-  it("sin scope o con uno desconocido se piden todos", () => {
-    expect(parsearScopes(undefined)).toEqual(["read", "operate", "configure"]);
-    expect(parsearScopes("openid profile")).toEqual(["read", "operate", "configure"]);
+  it("sin scope o con uno desconocido se ofrecen todos (los comerciales, sin marcar)", () => {
+    expect(parsearScopes(undefined)).toEqual(["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
+    expect(parsearScopes("openid profile")).toEqual(["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
   });
   it("leer va siempre y `send` no existe por OAuth", () => {
     expect(parsearScopes("configure")).toEqual(["read", "configure"]);
@@ -114,6 +114,8 @@ describe("tokens y login", () => {
     expect(siguienteSeguro("https://evil.example")).toBeNull();
     expect(siguienteSeguro("//evil.example/oauth/authorize?")).toBeNull();
     expect(siguienteSeguro("/oauth/authorize?x=//evil")).toBeNull();
+    expect(siguienteSeguro("/oauth/confirmar/Ab_1-x")).toBe("/oauth/confirmar/Ab_1-x");
+    expect(siguienteSeguro("/oauth/confirmar/../inbox")).toBeNull();
     expect(siguienteSeguro("/inbox")).toBeNull();
     expect(siguienteSeguro(["/oauth/authorize?a"])).toBeNull();
   });

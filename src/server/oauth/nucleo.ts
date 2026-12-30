@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { ALCANCES_COMERCIALES } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Las piezas puras del OAuth del MCP: sin base de datos ni
@@ -10,7 +11,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
  */
 
 /** Lo que se puede conceder. `send` no existe por OAuth: el MCP no le escribe al cliente. */
-export const OAUTH_SCOPES = ["read", "operate", "configure"] as const;
+export const OAUTH_SCOPES = ["read", "operate", "configure", ...ALCANCES_COMERCIALES] as const;
 export type OAuthScope = (typeof OAUTH_SCOPES)[number];
 
 export const PERMISOS_OAUTH: Record<OAuthScope, { titulo: string; detalle: string }> = {
@@ -20,6 +21,10 @@ export const PERMISOS_OAUTH: Record<OAuthScope, { titulo: string; detalle: strin
     titulo: "Configurar el agente",
     detalle: "Instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA.",
   },
+  catalog_read: { titulo: "Leer catálogo", detalle: "Productos, categorías y familias. Sin costos ni márgenes." },
+  stock_read: { titulo: "Leer existencias", detalle: "Existencias y movimientos de inventario." },
+  orders_read: { titulo: "Leer pedidos", detalle: "Pedidos, sus estados y el historial por cliente. Sin direcciones ni notas." },
+  promos_read: { titulo: "Leer promociones", detalle: "Promociones vigentes y sus condiciones." },
 };
 
 /** Vidas: el código es de un solo uso y corto; el acceso caduca pronto; el refresco rota. */
