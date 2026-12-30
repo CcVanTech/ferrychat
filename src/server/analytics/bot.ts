@@ -230,7 +230,7 @@ async function coberturaDeFicha(organizationId: string, start: Date, end: Date) 
           organizationId,
           gte(schema.contact.createdAt, start),
           lt(schema.contact.createdAt, end),
-          notLabContact(schema.contact.id)
+          notLabContact(schema.contact.id, organizationId)
         )
       ),
     db
@@ -241,7 +241,7 @@ async function coberturaDeFicha(organizationId: string, start: Date, end: Date) 
           schema.contact.organizationId,
           organizationId,
           conFicha,
-          notLabContact(schema.contact.id)
+          notLabContact(schema.contact.id, organizationId)
         )
       ),
   ]);

@@ -1,4 +1,5 @@
 import { delta, type AdRowDto, type AdsBlockDto, type Comparable, type FunnelStepDto, type RateDto, type SourceRowDto } from "@/lib/analytics";
+import { LOCALE_NUMEROS } from "@/lib/region";
 import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
 import { MESES_CORTOS } from "@/lib/fechas";
 
@@ -39,8 +40,8 @@ export function tonoDeDelta(d: number, invertir = false): Tono {
 
 /**
  * Una variación legible con su valor anterior real. Sin base previa
- * (`previous === 0`) devuelve `null`: la UI no pinta nada en vez de un
- * «sin base previa» repetido.
+ * (`previous <= 0`) devuelve `null`: cada vista distingue base ausente o
+ * importe anterior conocido sin porcentaje comparable.
  */
 export function comparacionEnPalabras(
   c: Comparable | null | undefined,
@@ -178,7 +179,7 @@ export function indicesDeMarcas(labels: string[], ancho: number, minimoPx = 10):
  */
 export function mayorCaida(steps: FunnelStepDto[]): number | null {
   let mejor: number | null = null;
-  let minimo = Infinity;
+  let minimo = 100;
   steps.forEach((step, i) => {
     const r = step.advanceRate;
     if (!r || r.value === null || !r.reliable) return;
@@ -367,18 +368,21 @@ export function techoBonito(max: number): number {
   return paso * 4;
 }
 
-/** Valor del eje en compacto: «$0», «$5k», «$1.2M» (dinero en centavos). */
-export function ejeCompacto(valor: number, esDinero: boolean): string {
-  const signo = valor < 0 ? "-" : "";
-  const abs = Math.abs(valor);
-  if (!esDinero) {
-    if (abs >= 1_000_000) return `${signo}${Math.round((abs / 1_000_000) * 10) / 10}M`;
-    if (abs >= 1_000) return `${signo}${Math.round((abs / 1_000) * 10) / 10}k`;
-    return `${signo}${Math.round(abs)}`;
-  }
-  const unidades = abs / 100;
-  if (unidades === 0) return "$0";
-  if (unidades >= 1_000_000) return `${signo}$${Math.round((unidades / 1_000_000) * 10) / 10}M`;
-  if (unidades >= 1_000) return `${signo}$${Math.round((unidades / 1_000) * 10) / 10}k`;
-  return `${signo}$${Math.round(unidades)}`;
+const UMBRAL_CANCELACION = 0.20;
+const formatoImporte = new Intl.NumberFormat(LOCALE_NUMEROS, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function importeResultados(centavos: number | null, moneda: string): string {
+  if (centavos === null) return "—";
+  return `${moneda} ${formatoImporte.format(centavos / 100)}`;
+}
+
+export function alertaCancelacion(confirmado: number, cancelado: number): string | null {
+  if (cancelado <= 0) return null;
+  if (confirmado <= 0) return "Cancelaste pedidos sin confirmar otros en este periodo.";
+  const parte = cancelado / confirmado;
+  if (parte < UMBRAL_CANCELACION) return null;
+  return `Cancelaste el ${Math.round(parte * 100)} % de lo confirmado`;
 }

@@ -21,12 +21,13 @@
  * Uso (configuración estándar de la 036, ver `scripts/lib/cerebro-falso.mjs`):
  *   node --env-file=.env.e2e-036 scripts/e2e-resultados.mjs
  * Requiere: app viva con los mocks (WA_MOCK_ENABLED=true, META_GRAPH_BASE_URL →
- * wa-mock, OPENROUTER_BASE_URL → ai-mock), BOT_API_KEY,
+ * wa-mock, OPENROUTER_BASE_URL → ai-mock), AGENTE_IA=on, BOT_API_KEY,
  * BRAIN_DISPATCH_URL=http://127.0.0.1:3261/vocero/dispatch y la BD migrada.
  * Corre con AGENDA apagada o encendida: lo lee del mismo entorno que la app.
  */
 import postgres from "postgres";
 import { apagarAgente, encenderAgente, levantarCerebroFalso } from "./lib/cerebro-falso.mjs";
+import { cerrarNavegador, lanzarNavegador } from "./aux-navegador.mjs";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const BOT_KEY = process.env.BOT_API_KEY ?? "";
@@ -180,6 +181,7 @@ async function main() {
   cerebro = await levantarCerebroFalso({ base: BASE, botKey: BOT_KEY });
   const encendido = await encenderAgente(api);
   ok("agente encendido para la corrida (contesta el cerebro falso)", encendido.res.ok, JSON.stringify(encendido.json));
+  if (!encendido.res.ok) throw new Error("No se pudo activar el agente: verifica AGENTE_IA=on y el despacho local antes de sembrar.");
 
   const board = (await api("/api/pipeline/board")).json;
   const abiertas = (board?.stages ?? [])
@@ -408,8 +410,24 @@ async function main() {
   ok("motivo de pérdida «precio»: +1", d((f) => motivo(f, "precio")) === 1);
   ok("embudo: los 9 del periodo están en la primera etapa", d((f) => paso(f, "open")) === 9,
     `Δ=${d((f) => paso(f, "open"))}`);
-  ok("embudo: 3 llegaron a Ganado (también el que se devolvió)", d((f) => paso(f, "won")) === 3,
+  ok("embudo: 2 están hoy en Ganado (el que se devolvió no cuenta)", d((f) => paso(f, "won")) === 2,
     `Δ=${d((f) => paso(f, "won"))}`);
+  ok("la tasa de la cohorte usa los mismos prospectos nuevos",
+    despues.sales.cohortWinRate.sample === despues.sales.kpis.newLeads.current);
+  ok("el embudo y el total por origen cuentan la misma cohorte en Ganado",
+    paso(despues, "won") === despues.ads.sources.reduce((n, f) => n + f.won, 0));
+  const resumen = await api("/api/conversations/resumen");
+  ok("Hoy usa los mensajes sin leer de la insignia de Bandeja",
+    resumen.res.ok && despues.sales.mensajesSinLeer === resumen.json?.noLeidos);
+  if (despues.sales.pedidos) {
+    const saldos = await api("/api/orders/pending-balances?countOnly=1");
+    ok("Hoy usa los pedidos con saldo de la insignia de Pedidos",
+      saldos.res.ok && despues.sales.pedidos.pedidosConSaldo === saldos.json?.count);
+    ok("los desgloses de Pedidos cuadran por moneda", despues.sales.pedidos.monedas.every((m) =>
+      m.formasDePago.reduce((n, f) => n + f.totalMinor, 0) === m.recibidoMinor &&
+      m.productos.reduce((n, p) => n + p.totalMinor, 0) === m.vendidoMinor &&
+      m.deudores.clientes.reduce((n, c) => n + c.saldoMinor, m.deudores.otrosMinor) === m.porCobrarMinor));
+  }
   ok("hoy en el embudo: +$3,000.00 abiertos", d((f) => f.sales.pipeline.openCents) === 3_000_00,
     `Δ=${d((f) => f.sales.pipeline.openCents)}`);
   ok("hoy en el embudo: +6 tratos abiertos sin monto", d((f) => f.sales.pipeline.withoutAmount) === 6,
@@ -511,6 +529,8 @@ async function main() {
   const ventana = despues.hygiene.closingWindows.find((c) => c.contactId === ct(5));
   ok("la ventana por cerrarse aparece con ~3 h", !!ventana && ventana.hoursLeft > 2.5 && ventana.hoursLeft <= 3,
     JSON.stringify(ventana));
+  ok("la API expone los umbrales que explica la pantalla",
+    despues.hygiene.closingWithinHours > ventana?.hoursLeft && despues.hygiene.silenceDays < 8);
 
   console.log("\n== 7 · El Laboratorio no existe para Resultados ==");
   // Un lead para un contacto cuya ÚNICA conversación es de prueba (el
@@ -549,6 +569,25 @@ async function main() {
   ok("origen y anuncios: sin cambios", igual((f) => [f.ads.conversations, f.ads.sources]));
   ok("higiene: sin cambios", igual((f) => [f.hygiene.silentCount, f.hygiene.failedMessages.map((m) => m.count)]));
 
+  if (despues.sales.pedidos) {
+    const base = despues.sales.pedidos.pedidosPorEntregar;
+    const org = (await sql`select organization_id from contact where id = ${ct(1)}`)[0]?.organization_id;
+    for (const [i, estado, contacto] of [
+      [1, "confirmado", ct(1)], [2, "preparando", ct(2)], [3, "entregado", ct(3)],
+      ...(labContacto ? [[4, "confirmado", labContacto.id]] : []),
+    ]) {
+      await sql`insert into customer_order (id, organization_id, contact_id, status, currency, subtotal_minor, total_minor, confirmed_at)
+        values (${`ord_res_${RUN}_${i}`}, ${org}, ${contacto}, ${estado}, ${despues.sales.pedidos.monedas[0].currency}, 12000, 12000, now() - interval '2 days')`;
+    }
+    const [rango, fuera] = await Promise.all([
+      api(`/api/analytics/sales?${q}`),
+      api(`/api/analytics/sales?from=${porDefecto.previousFrom}&to=${porDefecto.previousTo}`),
+    ]);
+    ok("Por entregar: solo los dos pendientes reales, sin depender del rango",
+      rango.json?.pedidos?.pedidosPorEntregar === base + 2 &&
+      fuera.json?.pedidos?.pedidosPorEntregar === base + 2);
+  }
+
   console.log("\n== 8 · La pantalla y la sesión ==");
   const pagina = await fetch(`${BASE}/results`, { headers: { cookie } });
   const html = await pagina.text();
@@ -559,10 +598,63 @@ async function main() {
     ok(`sin sesión, /api/analytics/${b} responde 401`, r.status === 401, `status=${r.status}`);
   }
 
+  if (!process.env.E2E_SIN_UI) await comprobarPantalla(Boolean(despues.sales.pedidos));
+
   await cerrarCerebro();
   await sql.end();
   console.log(`\n===== ${checks - failures}/${checks} checks OK, ${failures} fallos =====`);
   process.exit(failures > 0 ? 1 : 0);
+}
+
+async function comprobarPantalla(pedidos) {
+  const browser = await lanzarNavegador();
+  const inicioFallos = failures;
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 850 }, reducedMotion: "reduce" });
+    await context.addCookies(cookie.split("; ").map((par) => {
+      const i = par.indexOf("=");
+      return { name: par.slice(0, i), value: par.slice(i + 1), url: BASE };
+    }));
+    const page = await context.newPage();
+    await page.goto(`${BASE}/results`);
+    await page.getByRole("heading", { name: "Pipeline", exact: true }).waitFor();
+    const selector = page.locator('[data-periodo="pill"]');
+    ok("el selector está en En el periodo, no en Hoy",
+      await selector.evaluate((el) => el.closest("section")?.getAttribute("aria-labelledby") === "resultados-periodo"));
+    ok("mensajes sin leer usa el filtro real No leídas",
+      await page.getByRole("link", { name: /Mensajes sin leer/ }).getAttribute("href") === "/inbox?vista=no-leidas");
+    const aviso = page.getByRole("button", { name: /Ver personas: .*ventana/ });
+    await aviso.click();
+    ok("el aviso abre una acción Responder hacia el contacto",
+      await aviso.getAttribute("aria-expanded") === "true" &&
+      await page.getByRole("link", { name: /Responder a/ }).first().getAttribute("href").then((href) => href?.startsWith("/inbox?contact=")));
+    const origen = page.getByRole("button", { name: /De dónde llegan/ });
+    ok("Origen se carga plegado", await origen.getAttribute("aria-expanded") === "false");
+    await origen.click();
+    await page.getByText("Hoy en venta", { exact: true }).first().waitFor({ state: "attached" });
+    ok("Origen despliega las filas", await origen.getAttribute("aria-expanded") === "true");
+    if (pedidos) {
+      const grafica = page.getByRole("img", { name: /Gráfica de vendido y cobrado/ });
+      await grafica.focus();
+      await grafica.press("Home");
+      ok("la gráfica doble anuncia por teclado los dos importes",
+        await grafica.locator("..").locator("[aria-live=polite]").textContent().then((texto) => /Vendido.*Cobrado/.test(texto ?? "")));
+      await page.getByRole("button", { name: "Ver tabla" }).click();
+      ok("la tabla tiene ambas columnas", await page.getByRole("columnheader", { name: "Cobrado", exact: true }).isVisible());
+      await page.getByRole("button", { name: "Ver tabla" }).click();
+      await page.getByRole("link", { name: /Por cobrar/ }).click();
+      await page.getByRole("button", { name: "Con saldo" }).waitFor();
+      ok("Por cobrar activa el filtro Con saldo", await page.getByRole("button", { name: "Con saldo" }).getAttribute("aria-pressed") === "true");
+      await page.goBack();
+      await page.getByRole("heading", { name: "Pipeline", exact: true }).waitFor();
+    } else {
+      ok("sin PEDIDOS no hay celdas ni tarjetas de pedidos", await page.getByText("Pedidos por entregar", { exact: true }).count() === 0);
+    }
+    ok("Resultados a 375 px no tiene desplazamiento horizontal",
+      await page.locator("[data-resultados-scroller]").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  } finally {
+    await cerrarNavegador(browser, { nombre: "resultados", fallo: failures > inicioFallos });
+  }
 }
 
 let cerebro = null;

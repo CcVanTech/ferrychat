@@ -133,12 +133,13 @@ export function PeriodPicker({
   });
 
   return (
-    <div className="relative min-w-0" ref={raiz}>
+    <div className="relative min-w-0 max-sm:w-full" ref={raiz}>
       <button
         ref={pill}
         type="button"
         data-periodo="pill"
         aria-haspopup="dialog"
+        aria-label={resumen}
         aria-expanded={abierto}
         aria-controls={abierto ? menuId : undefined}
         onClick={() => {
@@ -149,10 +150,10 @@ export function PeriodPicker({
             setAviso("");
           }
         }}
-        className="inline-flex h-10 max-w-full items-center gap-2 rounded-full border border-border-strong bg-card px-3.5 text-[13px] font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-border-strong bg-card px-3.5 text-[13px] font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:w-full"
       >
         <CalendarDays className="h-4 w-4 shrink-0 text-text-2" aria-hidden />
-        <span className="truncate">{resumen}</span>
+        <span className="flex-1 truncate text-left">{nombre}</span>
         <ChevronDown
           className={cn("h-4 w-4 shrink-0 text-text-2 transition-transform", abierto && "rotate-180")}
           aria-hidden
@@ -169,7 +170,7 @@ export function PeriodPicker({
           id={menuId}
           role="dialog"
           aria-label="Elegir periodo"
-          className="absolute right-0 top-[calc(100%+8px)] z-40 max-h-[min(600px,calc(100vh-88px))] w-[min(360px,calc(100vw-24px))] overflow-y-auto rounded-2xl border border-border-strong bg-popover p-3 shadow-pop max-sm:left-0 max-sm:right-auto"
+          className="absolute right-0 top-[calc(100%+8px)] z-40 max-h-[min(600px,calc(100vh-88px))] w-[min(360px,calc(100vw-24px))] overflow-y-auto rounded-2xl border border-border-strong bg-popover p-3 shadow-pop max-sm:left-0 max-sm:right-auto max-sm:px-2"
         >
           <p className="mb-1.5 px-1 font-mono text-[10.5px] uppercase tracking-[0.09em] text-text-3">
             Atajos
@@ -182,7 +183,7 @@ export function PeriodPicker({
                 aria-pressed={activo?.label === a.label}
                 onClick={() => aplicarAtajo(a.range)}
                 className={cn(
-                  "h-9 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "min-h-11 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   activo?.label === a.label
                     ? "border-transparent bg-foreground text-background"
                     : "border-border-strong bg-background text-foreground hover:bg-accent"
@@ -256,7 +257,7 @@ const BotonFecha = ({
     aria-expanded={abierto}
     onClick={onClick}
     className={cn(
-      "flex min-w-0 flex-col items-start gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      "flex min-h-11 min-w-0 flex-col items-start gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       abierto
         ? "border-foreground bg-accent"
         : "border-border-strong bg-background hover:bg-accent"

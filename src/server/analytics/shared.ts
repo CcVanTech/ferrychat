@@ -1,5 +1,9 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
+import { eq, gte, lt } from "drizzle-orm";
+import { schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
 
 /**
  * 019 — Piezas de SQL que comparten los cuatro bloques de Resultados.
@@ -23,19 +27,34 @@ import type { PgColumn } from "drizzle-orm/pg-core";
  * que además tenga una conversación de laboratorio sigue contando: lo real pesa
  * más que lo simulado.
  */
-export function notLabContact(contactIdColumn: PgColumn): SQL {
+export function notLabContact(contactIdColumn: PgColumn, organizationId: string): SQL {
   // Conjunto sin correlacionar: Postgres lo calcula una vez por consulta. La
   // versión por fila recorría las conversaciones enteras por cada pedido.
+  const lab = alias(schema.conversation, "lab");
+  const real = alias(schema.conversation, "real_conv");
   return sql`(
     ${contactIdColumn} is null
     or ${contactIdColumn} not in (
-      select lab."contact_id" from "conversation" lab
-      where lab."is_test" = true and not exists (
-        select 1 from "conversation" real_conv
-        where real_conv."contact_id" = lab."contact_id" and real_conv."is_test" = false
-      )
+      select ${lab.contactId} from ${schema.conversation} lab
+      where ${scoped(lab.organizationId, organizationId, eq(lab.isTest, true))}
+        and not exists (
+          select 1 from ${schema.conversation} real_conv
+          where ${scoped(real.organizationId, organizationId, eq(real.contactId, lab.contactId), eq(real.isTest, false))}
+        )
     )
   )`;
+}
+
+/** La misma cohorte en Prospectos nuevos, Pipeline y Origen. */
+export function prospectosDelPeriodo(organizationId: string, start: Date, end: Date) {
+  const { lead } = schema;
+  return scoped(
+    lead.organizationId,
+    organizationId,
+    gte(lead.createdAt, start),
+    lt(lead.createdAt, end),
+    notLabContact(lead.contactId, organizationId)
+  );
 }
 
 /**

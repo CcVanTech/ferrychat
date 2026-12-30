@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { Info } from "lucide-react";
 import type { AdsBlockDto, RateDto } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
@@ -20,9 +21,9 @@ const NOTAS = {
   conv: "Conversaciones que empezaron en el periodo, según el origen capturado en el contacto o el anuncio que las abrió.",
   prosp: "Prospectos (contactos del embudo) creados en el periodo.",
   ganado:
-    "Prospectos del periodo que hoy están en Ganado. No es lo mismo que «Tratos ganados»: ahí cuentan los cierres del periodo, aunque el prospecto sea de antes.",
+    "Prospectos del periodo que hoy están en la etapa de venta. No es lo mismo que «Tratos ganados»: ahí cuentan los cierres del periodo, aunque el prospecto sea de antes.",
   cierre:
-    "Prospectos del periodo que hoy están en Ganado ÷ prospectos del periodo. Con menos de 10 prospectos es una pista, no una tasa.",
+    "Prospectos del periodo que hoy están en venta ÷ prospectos del periodo. Con menos de 10 prospectos es una pista, no una tasa.",
 } as const;
 
 type Nota = keyof typeof NOTAS;
@@ -33,8 +34,8 @@ type Nota = keyof typeof NOTAS;
  * Cada fila es un origen sin anuncio o un anuncio concreto (la fila agregada
  * «Anuncio» solo se usa si no hay anuncios detallados, para no contar doble).
  * Las barras viven dentro de la celda y las notas largas pasan a un «ⓘ» junto
- * al encabezado. La columna «Hoy en Ganado» es la cohorte de prospectos del
- * periodo que hoy están en Ganado: distinta de «Tratos ganados» (cierres del
+ * al encabezado. La columna «Hoy en venta» mide la cohorte de prospectos del
+ * periodo que hoy están en la etapa de venta: distinta de «Tratos ganados» (cierres del
  * periodo); el «ⓘ» lo explica.
  */
 export function AdsSection({
@@ -71,6 +72,8 @@ export function AdsSection({
   const maxProsp = Math.max(1, ...visibles.map((f) => f.leads));
   const maxGanado = Math.max(1, ...visibles.map((f) => f.won));
   const pctAnuncio = data.adShare.value;
+  const prospectos = data.sources.reduce((n, fuente) => n + fuente.leads, 0);
+  const porAnuncio = data.sources.find((f) => f.value === "anuncio")?.leads ?? 0;
 
   const opciones: { id: FiltroOrigen; label: string; n: number }[] = [
     { id: "todos", label: "Todos", n: conteos.todos },
@@ -80,18 +83,18 @@ export function AdsSection({
 
   return (
     <section
-      aria-labelledby="t-origen"
+      aria-label="De dónde llegan"
       aria-busy={loading}
       className={cn(
-        "rounded-2xl border border-border-strong bg-card p-4 transition-opacity sm:p-5",
+        "min-w-0 border-y transition-opacity",
         loading && "opacity-60"
       )}
     >
+      <SeccionPlegable titulo="De dónde llegan" resumen={`${prospectos} ${prospectos === 1 ? "prospecto" : "prospectos"}, ${porAnuncio} por anuncio`} alRas
+        className="[&>button>span:last-of-type]:mr-auto [&>button>span:last-of-type]:ml-0">
+      <div className="pb-3">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2.5">
         <div className="min-w-0">
-          <h3 id="t-origen" className="text-[15px] font-bold tracking-tight">
-            De dónde llegan
-          </h3>
           <p className="mt-0.5 text-xs text-text-3">
             {data.empty
               ? "Por dónde llegan las conversaciones y qué anuncio trae gente que compra."
@@ -112,7 +115,7 @@ export function AdsSection({
               aria-pressed={filtro === o.id}
               onClick={() => setFiltro(o.id)}
               className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 filtro === o.id
                   ? "bg-foreground text-background"
                   : "text-text-2 hover:bg-accent hover:text-foreground"
@@ -148,7 +151,7 @@ export function AdsSection({
         <table className="w-full table-fixed border-collapse text-[12px] sm:text-[13.5px]">
           <caption className="sr-only">
             Origen y anuncio de las conversaciones del periodo, con conversaciones, prospectos,
-            prospectos que hoy están en Ganado y tasa de cierre
+            prospectos que hoy están en la etapa de venta y tasa de cierre
           </caption>
           <thead>
             <tr className="border-b border-border-strong text-[10.5px] text-text-3 sm:text-[11.5px]">
@@ -162,7 +165,7 @@ export function AdsSection({
                 <Cabecera nota="prosp" etiqueta="Prospectos" />
               </th>
               <th scope="col" className="w-[16.5%] px-1 pb-1.5 text-right align-bottom font-medium">
-                <Cabecera nota="ganado" etiqueta="Hoy en Ganado" />
+                <Cabecera nota="ganado" etiqueta="Hoy en venta" />
               </th>
               <th scope="col" className="w-[16.5%] pl-1 pb-1.5 text-right align-bottom font-medium">
                 <Cabecera nota="cierre" etiqueta="Cierre" />
@@ -192,6 +195,8 @@ export function AdsSection({
           </div>
         </>
       )}
+      </div>
+      </SeccionPlegable>
     </section>
   );
 }
@@ -347,7 +352,7 @@ function TarjetaOrigen({
       <dl className="mt-2 grid grid-cols-4 gap-x-2">
         <DatoTarjeta etiqueta="Conversaciones" valor={String(fila.conversations)} pct={(fila.conversations / maxConv) * 100} />
         <DatoTarjeta etiqueta="Prospectos" valor={String(fila.leads)} pct={(fila.leads / maxProsp) * 100} />
-        <DatoTarjeta etiqueta="Hoy en Ganado" valor={String(fila.won)} pct={(fila.won / maxGanado) * 100} />
+        <DatoTarjeta etiqueta="Hoy en venta" valor={String(fila.won)} pct={(fila.won / maxGanado) * 100} />
         <DatoTarjeta
           etiqueta="Cierre"
           valor={r.value === null ? "—" : `${r.value} %`}

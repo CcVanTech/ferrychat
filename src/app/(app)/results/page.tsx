@@ -35,6 +35,7 @@ export default async function ResultsPage() {
       timezone={timezone}
       agente={agente}
       pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}
+      bandeja={permite(session, "conversaciones.ver")}
     />
   );
 }

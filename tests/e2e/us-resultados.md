@@ -2,8 +2,10 @@
 
 > Automatizado en `scripts/e2e-resultados.mjs` (`pnpm e2e resultados`,
 > app viva con los mocks). Spec: [019](../../specs/019-resultados/spec.md).
-> Corre con la bandera `AGENDA` apagada o encendida: la lee del mismo entorno
-> que la app.
+> Solo contra la app local con mocks y Postgres desechable. `AGENDA` puede
+> estar apagada o encendida. El agente necesita `AGENTE_IA=on`, habilitación
+> comercial en esa instancia y activación por la dueña (el entorno
+> `--aislado` lo siembra), además del cerebro falso en un puerto libre.
 
 La instancia puede traer datos de otros guiones, así que el guion toma una
 foto de las cuatro secciones ANTES de sembrar y otra DESPUÉS, y compara la
@@ -32,9 +34,12 @@ anterior) y, con `AGENDA`, citas de cada desenlace más una de prueba.
    existe (31 de febrero) o de varios años → **422 con mensaje**.
 2. **Ventas**: +9 prospectos (+1 en el anterior), +2 ganados (el devuelto no
    cuenta; el ganado dos veces, una), +1 perdido, +$17,000.00 ganados, tasa de
-   cierre con su denominador, «precio» +1, embudo (+9 en la primera etapa, +3
-   llegaron a Ganado), hoy en el embudo (+$3,000 abiertos, +6 sin monto), una
-   cubeta por día del periodo y la serie cuadra con los indicadores.
+   cierre con su denominador, «precio» +1, embudo (+9 en la primera etapa, +2
+   están hoy en Ganado, igual que el agregado por origen), hoy en el embudo
+   (+$3,000 abiertos, +6 sin monto), una cubeta por día del periodo y la serie
+   cuadra con los indicadores. «Hoy» usa el contador de Bandeja y, con
+   `PEDIDOS`, el de saldos de Pedidos; métodos, productos y deudores cuadran
+   con sus tarjetas por moneda.
 3. **Origen y anuncios**: +9 conversaciones (+1 en el anterior); «Anuncio»
    +4/+4/+2; la publicación cuenta como «Sin identificar», no como anuncio;
    lo capturado («Referido») manda; ni una llave de gasto, costo o retorno. R1
@@ -56,17 +61,16 @@ anterior) y, con `AGENDA`, citas de cada desenlace más una de prueba.
 7. `/results` carga con sesión y el menú lleva ahí; sin sesión, las cuatro
    rutas de analítica responden 401.
 
-La responsividad de `/results` (sin recorte a lo ancho en teléfono, tableta y
-escritorio) la cubre `scripts/e2e-responsive.mjs`.
+El arnés también comprueba el ancho del scroll interno a 375 px; el recorrido
+general de tablet y escritorio lo cubre `scripts/e2e-responsive.mjs`.
 
-## Pantalla `/results` (issue 14)
+## Pantalla `/results` ([spec 143](../../specs/143-resultados-estructura/spec.md))
 
-La API y los números no cambian; lo que sigue es lo observable en la pantalla
-con sesión:
-
-1. **Cabecera**: «Resultados» y una sola píldora de periodo
-   («Últimos 30 días · 24 nov – 23 dic»). La píldora abre el menú con los cinco atajos, «Desde» y «Hasta»
-   con fecha legible («24 nov 2026») y «Días en <zona>».
+1. **Hoy** queda antes del selector. Con Pedidos, los saldos y los pedidos
+   pendientes no se mueven al ir al periodo anterior. El arnés siembra dos
+   pendientes reales, uno entregado y uno de Laboratorio; solo cuentan los
+   dos primeros. Por cobrar abre «Con saldo», los no leídos abren «No leídas».
+   Por devolver solo aparece con saldo.
 2. **Calendario**: tocar «Desde» abre el mes en español (lunes primero, hoy
    marcado, posteriores a hoy deshabilitados). Elegir un día actualiza el
    inicio y pasa el foco a «Hasta»; al elegir el fin se piden los datos una
@@ -74,30 +78,25 @@ con sesión:
    más de 366 días se rechaza con aviso. Esc cierra primero el calendario
    (foco al botón de fecha) y luego el menú (foco a la píldora). Un atajo
    aplica y cierra.
-3. **Para atender hoy** es lo primero: tres avisos como máximo (ventanas por
-   cerrarse, clientes en silencio, mensajes que no llegaron) con su número y
-   un botón que despliega la lista; las personas enlazan a
-   `/inbox?contact=<id>`. Solo «en silencio» muestra dinero en riesgo
-   (`silentAmountCents`); los mensajes fallidos no tienen enlace. Sin
-   pendientes: una línea verde.
-4. **Cifras**: Dinero ganado (principal), Tratos ganados, Prospectos nuevos y
-   Tasa de cierre (con «N ganados · M perdidos»). Con base previa:
-   píldora «+12 %» con el valor anterior en su `title` y para lector de
-   pantalla; sin base previa no aparece comparación. Cada una
-   pinta su mini serie si hay al menos dos días con datos.
-5. **Gráfica**: selector Dinero ganado / Prospectos / Tratos ganados; con
-   «Comparar periodo anterior» activo pide el periodo anterior a `/api/analytics/sales` y lo
-   pinta discontinuo; si falla o no hay base, no se muestra. Puntero y
-   teclado (`← →`, Inicio, Fin, Esc); «Ver tabla» la despliega.
-   El botón de opciones cambia a línea, área o barras y a curva recta o suave
-   (sin curva en barras); Esc o tocar fuera lo cierra.
-6. **Embudo**: una fila por etapa con barra, número, «Pasan a la siguiente»
-   con su muestra y «Días aquí»; una sola marca «Mayor caída» si hay tasas
-   fiables. En móvil cada etapa ocupa dos líneas. Debajo, motivos de pérdida
-   y «Del primer contacto al cierre: N días».
-7. **De dónde llegan**: una tabla con origen y anuncio juntos, filtro
-   Todos / Con anuncio / Sin anuncio, barras en la celda, columna «Hoy en
-   Ganado» (distinta de «Tratos ganados») y notas en «ⓘ».
-8. **Sin base previa** (negocio recién creado): sin textos de comparación, sin
-   línea anterior, avisos limpios en una línea y embudo con la línea «Aún no
-   hay tratos perdidos ni tiempos que medir» si no hay motivos ni tiempos.
+3. **Avisos**: la primera ventana indica tiempo y «Urgente». «Responder»
+   abre `/inbox?contact=<id>`; los fallidos no tienen enlace. El importe en
+   riesgo y «Sin alertas urgentes» se comprueban con y sin avisos.
+4. **En el periodo**: tarjetas Vendido, Cobrado y Ticket promedio, comprueba
+   anterior visible y mensaje explícito sin base. Abre «Ver detalle» y
+   concilia ambos netos. Repite con cancelaciones de confirmaciones previas
+   (incluido 0 confirmado y más de 100 %), importe negativo y ticket nulo.
+5. **Gráfica**: Vendido y Cobrado por día, agrupado y rayado; Inicio mueve el
+   foco de datos y anuncia ambas series. «Ver tabla» tiene ambas columnas.
+   Cambia tipo, curva, series de Pipeline y comparación; sin serie previa no
+   hay trazo anterior. La dona y los importes del ranking deben cuadrar.
+6. **Pipeline**: nombres reales, tasas con muestra y sin deducir caídas de
+   las barras; el paso final puede ser más ancho. Verifica motivos, tiempos
+   e importes en el detalle, y saldos abiertos en la tarjeta. Sin `PEDIDOS`,
+   sigue disponible junto a la gráfica principal; no hay cifras de Pedidos.
+7. **De dónde llegan** inicia plegado, abre la tabla con el botón, usa los
+   filtros existentes y muestra «Hoy en venta» y sus notas.
+8. **Fotos con datos reales de la BD aislada:** Menta/Noche a 375 y 1440 px,
+   con detalle y avisos abiertos, sin base previa, sin Pedidos y con dos
+   monedas (importe largo). Comprueba foco visible, sin scroll horizontal,
+   color no exclusivo y objetivos de 44 px. Detén los servicios y borra
+   el Postgres desechable; nunca uses la demo.

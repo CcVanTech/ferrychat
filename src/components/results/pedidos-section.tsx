@@ -1,241 +1,219 @@
 "use client";
 
-import { Package, ReceiptText, Undo2, Wallet } from "lucide-react";
-import type { PedidosBlockDto, PedidosMonedaDto, PeriodDto } from "@/lib/analytics";
-import { esRangoMensual } from "@/lib/analytics";
-import { formatMoneyCents } from "@/lib/money";
+import Link from "next/link";
+import { useId, useState } from "react";
+import { ChevronDown, ChevronRight, Package, ReceiptText, TriangleAlert, Wallet } from "lucide-react";
+import type { PedidosMonedaDto, PedidosSerieDto, SalesBlockDto } from "@/lib/analytics";
+import { formatearFecha } from "@/lib/fechas";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { useZonaNegocio } from "@/components/zona-negocio";
 import { Marco, Variacion } from "./kpis";
-import { comparacionEnPalabras, tamanoImporteImportante } from "./resultados";
-import { PedidosSkeleton } from "./skeleton";
+import { alertaCancelacion, comparacionEnPalabras, importeResultados } from "./resultados";
+import { SerieChart } from "./serie";
+import { Hueso, PedidosSkeleton } from "./skeleton";
 
-/**
- * #14 — Dinero de Pedidos, la fila principal de Resultados.
- *
- * Sin caja exterior: son tarjetas con el mismo marco que los KPI. Debajo va
- * «Pipeline» (los KPI de leads) más discreto. Cada moneda va en su propio
- * grupo: nunca se suma una moneda con otra, y solo se identifica cuando hay
- * más de una. Las devoluciones bajan Cobrado, nunca Vendido.
- */
+export const tarjetaResultados = "min-w-0 rounded-2xl border border-border-strong bg-popover p-4 sm:p-5";
+
 export function PedidosSection({
-  data,
-  period,
-  loading,
-  error,
-  currency,
+  data, anterior, comparar, onComparar, loading, error, currency,
 }: {
-  data: PedidosBlockDto | null;
-  period: PeriodDto | null;
+  data: SalesBlockDto | null;
+  anterior: SalesBlockDto | null;
+  comparar: boolean;
+  onComparar: (v: boolean) => void;
   loading: boolean;
   error: string | null;
   currency: string;
 }) {
-  if (!data) {
-    if (error || !loading) return null;
-    return <PedidosSkeleton />;
-  }
-
-  const mensual = period ? esRangoMensual(period) : false;
-  const variasMonedas = data.monedas.length > 1;
+  if (!data?.pedidos) return error ? <p role="status" className={`${tarjetaResultados} text-sm text-danger-text`}>{error}</p> : loading ? <PedidosSkeleton /> : null;
+  const { monedas, canceladosSinEvento, seriesPorMoneda } = data.pedidos;
 
   return (
-    <section
-      id="pedidos-cobros"
-      aria-labelledby="t-pedidos"
-      aria-busy={loading}
-      className={cn("space-y-3 transition-opacity", loading && "opacity-60")}
-    >
-      <h2 id="t-pedidos" className="sr-only">
-        Pedidos y cobros
-      </h2>
-
-      <div className="space-y-4">
-        {data.monedas.map((moneda) => (
-          <MonedaBloque
-            key={moneda.currency}
-            moneda={moneda}
-            mostrarMoneda={variasMonedas}
-            monedaDelNegocio={moneda.currency === currency}
-            mensual={mensual}
-            series={
-              moneda.currency === currency
-                ? {
-                    vendido: data.series.map((s) => s.vendidoMinor),
-                    cobrado: data.series.map((s) => s.cobradoMinor),
-                  }
-                : null
-            }
-          />
-        ))}
-      </div>
-
-      {data.canceladosSinEvento > 0 && (
+    <div aria-busy={loading} className={cn("space-y-4 transition-opacity", loading && "opacity-60")}>
+      {monedas.map((m) => (
+        <section key={m.currency} aria-label={`Pedidos en ${m.currency}`} className="space-y-4">
+          {monedas.length > 1 && <h3 className="text-sm font-semibold text-text-2">{m.currency}{m.currency === currency && " · moneda del negocio"}</h3>}
+          <Tarjetas moneda={m} serie={seriesPorMoneda[m.currency] ?? []} />
+          <Ajustes moneda={m} />
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
+            <div className={tarjetaResultados}>
+              <SerieChart data={data} anterior={anterior} comparar={comparar} onComparar={onComparar}
+                currency={m.currency} soloPedidos={m.currency !== currency} />
+            </div>
+            <FormasDePago moneda={m} />
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Productos moneda={m} />
+            <Deudores moneda={m} bandeja={data.mensajesSinLeer !== null} />
+          </div>
+        </section>
+      ))}
+      {canceladosSinEvento > 0 && (
         <p className="rounded-lg border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
-          {data.canceladosSinEvento === 1
-            ? "1 pedido cancelado no tiene fecha de cancelación. No se cuenta en Vendido."
-            : `${data.canceladosSinEvento} pedidos cancelados no tienen fecha de cancelación. No se cuentan en Vendido.`}
+          Pedidos cancelados sin fecha de cancelación (no suman en Vendido): {canceladosSinEvento}.
         </p>
       )}
-    </section>
+    </div>
   );
 }
 
-function MonedaBloque({
-  moneda,
-  mostrarMoneda,
-  monedaDelNegocio,
-  mensual,
-  series,
-}: {
-  moneda: PedidosMonedaDto;
-  mostrarMoneda: boolean;
-  monedaDelNegocio: boolean;
-  mensual: boolean;
-  series: { vendido: number[]; cobrado: number[] } | null;
-}) {
-  const money = (cents: number) => formatMoneyCents(cents, moneda.currency) ?? "—";
-  const mostrarDevolver = moneda.porDevolverMinor > 0;
-  const vendido = money(moneda.vendidoMinor);
-  const cobrado = money(moneda.cobradoMinor);
-  const porCobrar = money(moneda.porCobrarMinor);
-  const porDevolver = money(moneda.porDevolverMinor);
-  // Toda la fila comparte el tamaño de la cifra más larga: «$200.00» no puede
-  // salir más grande que «$13,560.00».
-  const valores = mostrarDevolver
-    ? [vendido, cobrado, porCobrar, porDevolver]
-    : [vendido, cobrado, porCobrar];
-  const claseValor = tamanoImporteImportante(Math.max(...valores.map((v) => v.length)));
-  // En móvil, Por cobrar y Por devolver van en dos columnas solo si los
-  // importes caben sin recortarse; si no, se apilan.
-  const cabenDosColumnas = Math.max(porCobrar.length, porDevolver.length) <= 11;
-
+function Tarjetas({ moneda: m, serie }: { moneda: PedidosMonedaDto; serie: PedidosSerieDto[] }) {
+  const dinero = (valor: number | null) => importeResultados(valor, m.currency);
+  const tarjetas = [
+    { titulo: "Vendido", icono: Package, valor: m.vendidoMinor, previo: m.huboVentasAntes ? m.vendidoAnteriorMinor : null,
+      sinBase: "Sin ventas en el periodo anterior", nota: m.pedidosNetos < 0 ? "Más cancelaciones que confirmaciones" : `${m.pedidosNetos} ${m.pedidosNetos === 1 ? "pedido neto" : "pedidos netos"}`,
+      serie: serie.map((s) => s.vendidoMinor) },
+    { titulo: "Cobrado", icono: Wallet, valor: m.cobradoMinor, previo: m.huboCobrosAntes ? m.cobradoAnteriorMinor : null,
+      sinBase: "Sin cobros en el periodo anterior", nota: `${m.pagosRecibidos} ${m.pagosRecibidos === 1 ? "pago recibido" : "pagos recibidos"}`,
+      serie: serie.map((s) => s.cobradoMinor) },
+    { titulo: "Ticket promedio", icono: ReceiptText, valor: m.ticketPromedioMinor, previo: m.ticketPromedioAnteriorMinor,
+      sinBase: "Sin ticket en el periodo anterior", nota: m.ticketPromedioMinor === null ? "Requiere pedidos netos positivos y vendido no negativo" : `Vendido entre ${m.pedidosNetos} ${m.pedidosNetos === 1 ? "pedido" : "pedidos"}` },
+  ];
   return (
-    <div>
-      {mostrarMoneda && (
-        <p className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.09em] text-text-3">
-          {moneda.currency}
-          {monedaDelNegocio ? " · moneda del negocio" : ""}
-        </p>
-      )}
-      <div
-        className={cn(
-          "grid gap-2.5 sm:gap-3 xl:gap-3.5",
-          cabenDosColumnas ? "grid-cols-2" : "grid-cols-1",
-          "sm:grid-cols-2",
-          mostrarDevolver ? "xl:grid-cols-4" : "xl:grid-cols-3"
-        )}
-      >
-        <Marco
-          label="Vendido"
-          icono={Package}
-          valor={vendido}
-          claseValor={claseValor}
-          serie={series?.vendido}
-          className="col-span-full sm:col-span-1"
-          detalle={
-            moneda.canceladoMinor > 0 && (
-              <Desglose
-                filas={[
-                  ["Confirmado", money(moneda.confirmadoMinor)],
-                  ["Cancelado", `−${money(moneda.canceladoMinor)}`],
-                ]}
-              >
-                {moneda.canceladoAntesMinor > 0 && (
-                  <p className="mt-1 text-[11.5px] leading-snug text-text-3 [text-wrap:balance]">
-                    <span className="font-medium text-text-2 tabular-nums">
-                      {money(moneda.canceladoAntesMinor)}
-                    </span>{" "}
-                    {mensual ? "de meses anteriores" : "de antes del periodo"}
-                  </p>
-                )}
-              </Desglose>
-            )
-          }
-          pie={
-            <Variacion
-              c={comparacionEnPalabras(
-                { current: moneda.vendidoMinor, previous: moneda.vendidoAnteriorMinor },
-                { formatoAnterior: money }
-              )}
-            />
-          }
-        />
+    <div className="grid gap-3 md:grid-cols-3">
+      {tarjetas.map((t) => {
+        const c = t.valor === null || t.previo === null ? null : comparacionEnPalabras({ current: t.valor, previous: t.previo }, { formatoAnterior: dinero });
+        return <Marco key={t.titulo} label={t.titulo} icono={t.icono} valor={dinero(t.valor)} serie={t.serie}
+          detalle={<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-3">
+            {c && c.direccion !== "sin" ? <Variacion c={c} /> : t.previo !== null && <span className="rounded-full bg-subtle px-2 py-0.5">Sin % comparable</span>}
+            {t.previo === null ? t.sinBase : <>Antes {dinero(t.previo)}</>}
+          </div>}
+          pie={<p className="text-xs text-text-2">{t.nota}</p>} />;
+      })}
+    </div>
+  );
+}
 
-        <Marco
-          label="Cobrado"
-          icono={Wallet}
-          valor={cobrado}
-          claseValor={claseValor}
-          serie={series?.cobrado}
-          className="col-span-full sm:col-span-1"
-          detalle={
-            moneda.devueltoMinor > 0 && (
-              <Desglose
-                filas={[
-                  ["Recibido", money(moneda.recibidoMinor)],
-                  ["Devuelto", `−${money(moneda.devueltoMinor)}`],
-                ]}
-              />
-            )
-          }
-          pie={
-            <Variacion
-              c={comparacionEnPalabras(
-                { current: moneda.cobradoMinor, previous: moneda.cobradoAnteriorMinor },
-                { formatoAnterior: money }
-              )}
-            />
-          }
-        />
-
-        <Marco
-          label="Por cobrar hoy"
-          icono={ReceiptText}
-          valor={porCobrar}
-          claseValor={claseValor}
-          className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
-          pie={<SaldoActual />}
-        />
-
-        {mostrarDevolver && (
-          <Marco
-            label="Por devolver hoy"
-            icono={Undo2}
-            valor={porDevolver}
-            claseValor={claseValor}
-            className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
-            pie={<SaldoActual />}
-          />
-        )}
+function Ajustes({ moneda: m }: { moneda: PedidosMonedaDto }) {
+  const [abierto, setAbierto] = useState(false);
+  const id = useId();
+  if (m.canceladoMinor === 0 && m.devueltoMinor === 0) return null;
+  const dinero = (valor: number) => importeResultados(valor, m.currency);
+  const alerta = alertaCancelacion(m.confirmadoMinor, m.canceladoMinor);
+  return (
+    <div className="text-xs text-text-2">
+      <div className={cn("inline-flex flex-wrap items-center gap-x-2 rounded-xl", alerta && "border border-warning-soft bg-warning-tint px-3 py-1")}>
+        {alerta && <strong className="inline-flex items-center gap-2 text-warning-text"><TriangleAlert className="size-4 shrink-0" aria-hidden />{alerta}</strong>}
+        <span>Cancelado {dinero(m.canceladoMinor)} · Devuelto {dinero(m.devueltoMinor)}</span>
+        <Button type="button" size="sm" variant="ghost" className="-ml-2 min-h-11 text-brand-ink"
+          aria-expanded={abierto} aria-controls={id} onClick={() => setAbierto(!abierto)}>
+          {abierto ? "Ocultar detalle" : "Ver detalle"} <ChevronDown className={cn("size-4", abierto && "rotate-180")} aria-hidden />
+        </Button>
+      </div>
+      <div id={id} hidden={!abierto} className="mt-1 rounded-xl bg-subtle p-3 sm:p-4">
+        <div className="grid gap-3 sm:grid-cols-2 sm:gap-x-6">
+          <Cuenta moneda={m.currency} filas={[["Confirmado", m.confirmadoMinor], ["− Cancelado", m.canceladoMinor], ["= Vendido", m.vendidoMinor]]} />
+          <Cuenta moneda={m.currency} filas={[["Recibido", m.recibidoMinor], ["− Devuelto", m.devueltoMinor], ["= Cobrado", m.cobradoMinor]]} />
+        </div>
+        {m.canceladoAntesMinor > 0 && <p className="mt-2 text-text-3">{dinero(m.canceladoAntesMinor)} cancelados se confirmaron antes del periodo.</p>}
       </div>
     </div>
   );
 }
 
-/** Los saldos son de ahora: no tienen periodo anterior ni serie. */
-function SaldoActual() {
-  return <p className="text-[11.5px] font-semibold text-text-3">Saldo actual</p>;
+function Cuenta({ filas, moneda }: { filas: [string, number][]; moneda: string }) {
+  return <dl className="space-y-1">
+    {filas.map(([etiqueta, valor], i) => <div key={etiqueta} className={cn("flex flex-wrap justify-between gap-x-2 py-1 tabular-nums", i === filas.length - 1 && "border-t font-bold text-foreground")}>
+      <dt>{etiqueta}</dt><dd>{importeResultados(valor, moneda)}</dd>
+    </div>)}
+  </dl>;
 }
 
-/** Confirmado/Cancelado y Recibido/Devuelto: etiqueta izquierda, importe derecha. */
-function Desglose({
-  filas,
-  children,
-}: {
-  filas: [string, string][];
-  children?: React.ReactNode;
-}) {
+function FormasDePago({ moneda: m }: { moneda: PedidosMonedaDto }) {
+  let inicio = 0;
+  const partes = m.formasDePago.map((forma, i, todas) => {
+    const proporcion = forma.totalMinor / m.recibidoMinor;
+    const segmento = { ...forma, inicio, proporcion, opacidad: 1 - (i / todas.length) * 0.7 };
+    inicio += proporcion;
+    return segmento;
+  });
   return (
-    <>
-      <dl className="space-y-0.5 text-[11.5px]">
-        {filas.map(([etiqueta, importe]) => (
-          <div key={etiqueta} className="flex items-baseline justify-between gap-3">
-            <dt className="text-text-3">{etiqueta}</dt>
-            <dd className="whitespace-nowrap font-medium text-text-2 tabular-nums">{importe}</dd>
+    <section className={tarjetaResultados}>
+      <h3 className="text-base font-bold tracking-tight">Cómo te pagan</h3>
+      <p className="text-xs text-text-3">Sobre lo recibido, antes de devoluciones</p>
+      {m.recibidoMinor <= 0 ? <p className="mt-6 text-sm text-text-3">Sin pagos recibidos en este periodo.</p> : <>
+        <div className="relative mx-auto my-6 grid aspect-square w-full max-w-[178px] place-items-center">
+          <svg viewBox="0 0 100 100" className="absolute inset-0 size-full -rotate-90 text-brand-ink" aria-hidden>
+            {partes.map((p) => <circle key={p.key ?? "otras"} cx="50" cy="50" r="43" pathLength="100"
+              stroke="currentColor" strokeWidth="14" fill="none" opacity={p.opacidad}
+              strokeDasharray={`${Math.max(0, p.proporcion * 100 - 0.35)} 100`} strokeDashoffset={-p.inicio * 100} />)}
+          </svg>
+          <div className="relative w-[78%] text-center">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-text-3">Recibido</p>
+            <strong className="text-[13px] tabular-nums">{importeResultados(m.recibidoMinor, m.currency)}</strong>
           </div>
-        ))}
-      </dl>
-      {children}
-    </>
+        </div>
+        <ul className="divide-y">
+          {partes.map((p) => <li key={p.key ?? "otras"} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2 text-xs">
+            <span className="inline-block size-2 shrink-0 rounded-[2px] bg-brand-ink" style={{ opacity: p.opacidad }} aria-hidden />
+            <span className="min-w-0 flex-1 break-words font-semibold">{p.label}</span>
+            <span className="tabular-nums">{importeResultados(p.totalMinor, m.currency)}</span>
+            <span className="w-12 text-right tabular-nums text-text-3">{(p.proporcion * 100).toFixed(1)} %</span>
+          </li>)}
+        </ul>
+      </>}
+    </section>
   );
+}
+
+function Productos({ moneda: m }: { moneda: PedidosMonedaDto }) {
+  const max = Math.max(1, ...m.productos.map((p) => p.totalMinor));
+  return <section className={tarjetaResultados}>
+    <h3 className="text-base font-bold tracking-tight">Lo más vendido</h3>
+    <p className="text-xs text-text-3">Por importe, parte de lo vendido</p>
+    {m.productos.length === 0 ? <p className="mt-4 text-sm text-text-3">Sin productos vendidos en este periodo.</p> :
+      <ol className="mt-3 space-y-3">{m.productos.map((p, i) => (
+        <li key={p.key ?? "otros"}>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
+            <span className="w-3 text-text-3">{i + 1}</span>
+            <strong className="min-w-0 flex-1 break-words">{p.label}</strong>
+            <span className="font-semibold tabular-nums">{importeResultados(p.totalMinor, m.currency)}</span>
+            {m.vendidoMinor > 0 && p.totalMinor >= 0 && <span className="w-12 text-right tabular-nums text-text-3">{(p.totalMinor / m.vendidoMinor * 100).toFixed(1)} %</span>}
+          </div>
+          {p.totalMinor > 0 && <div className="mt-1.5 h-2.5 rounded-full bg-subtle" aria-hidden>
+            <div className="h-full rounded-full bg-brand-ink" style={{ width: `${p.totalMinor / max * 100}%` }} />
+          </div>}
+        </li>
+      ))}</ol>}
+  </section>;
+}
+
+function Deudores({ moneda: m, bandeja }: { moneda: PedidosMonedaDto; bandeja: boolean }) {
+  const zona = useZonaNegocio();
+  const dinero = (valor: number) => importeResultados(valor, m.currency);
+  return <section className={tarjetaResultados}>
+    <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+      <div><h3 className="text-base font-bold tracking-tight">Quién te debe</h3>
+        <p className="text-xs text-text-3">Saldo de hoy, no cambia con las fechas</p></div>
+      <strong className="text-sm tabular-nums" aria-label={`Total: ${dinero(m.porCobrarMinor)}`}>{dinero(m.porCobrarMinor)}</strong>
+    </div>
+    {m.porCobrarMinor <= 0 ? <p className="mt-4 text-sm text-text-3">No hay saldo por cobrar.</p> :
+      <ul className="mt-2 divide-y">
+        {m.deudores.clientes.map((c) => <li key={c.contactId}>
+          <Link href={bandeja ? `/inbox?contact=${encodeURIComponent(c.contactId)}` : "/orders?conSaldo=true"}
+            className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 rounded py-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-subtle text-[10px] font-bold uppercase text-text-2" aria-hidden>
+              {c.name.trim().split(/\s+/).slice(0, 2).map((n) => n[0]).join("")}
+            </span>
+            <span className="min-w-0 flex-1 break-words text-xs">
+              <strong>{c.name}</strong>
+              <span className="block text-text-3">Último pedido, {formatearFecha(c.ultimoPedidoAt, { zona })}</span>
+            </span>
+            <span className="text-xs font-semibold tabular-nums">{dinero(c.saldoMinor)}</span>
+            <ChevronRight className="size-4 shrink-0 text-text-3" aria-hidden />
+          </Link>
+        </li>)}
+        {m.deudores.otrosMinor > 0 && <li className="flex flex-wrap justify-between gap-2 py-2 text-xs">
+          <span>Resto no listado</span><strong className="tabular-nums">{dinero(m.deudores.otrosMinor)}</strong>
+        </li>}
+      </ul>}
+  </section>;
+}
+
+export function PulsoSkeleton({ pedidos, bandeja }: { pedidos: boolean; bandeja: boolean }) {
+  return <div role="status" className="grid gap-px rounded-2xl border border-border-strong bg-card p-4 sm:grid-flow-col sm:auto-cols-fr">
+    <span className="sr-only">Cargando pendientes de hoy</span>
+    {Array.from({ length: (pedidos ? 2 : 0) + Number(bandeja) }, (_, i) => <Hueso key={i} className="my-1 h-[80px] w-full" />)}
+  </div>;
 }

@@ -3,13 +3,14 @@ import { comparable, rate, type AdsBlockDto, type FunnelStepDto } from "@/lib/an
 import {
   comparacionEnPalabras,
   conteosOrigen,
-  ejeCompacto,
+  alertaCancelacion,
   etiquetaBucket,
   filasDeOrigen,
   filtrarOrigen,
   formatearDias,
   haySerie,
   indicesDeMarcas,
+  importeResultados,
   mayorCaida,
   partesImporte,
   rangoCorto,
@@ -98,6 +99,7 @@ describe("#14 · resultados: mayor caída del embudo", () => {
       paso("Interesado", 3, null),
     ];
     expect(mayorCaida(pasos)).toBeNull();
+    expect(mayorCaida([{ ...pasos[0]!, advanceRate: rate(10, 10) }])).toBeNull();
   });
 
   it("con dos fiables marca solo la menor", () => {
@@ -169,13 +171,20 @@ describe("#14 · resultados: marcas del eje y formatos", () => {
     expect(rangoCorto("2026-12-09", "2026-12-09")).toBe("9 dic");
   });
 
-  it("escala y eje compacto", () => {
+  it("usa el mismo formato monetario en eje, tabla y tarjetas, con moneda explícita", () => {
     expect(techoBonito(196)).toBe(200);
     expect(techoBonito(1)).toBe(4);
-    expect(ejeCompacto(0, true)).toBe("$0");
-    expect(ejeCompacto(1_200_000, true)).toBe("$12k");
-    expect(ejeCompacto(123_456_789, true)).toBe("$1.2M");
-    expect(ejeCompacto(57, false)).toBe("57");
+    expect(importeResultados(0, "USD")).toBe("USD\u00a00.00");
+    expect(importeResultados(123_456_789, "USD")).toBe("USD\u00a01,234,567.89");
+    expect(importeResultados(-2075, "MXN")).toBe("MXN\u00a0-20.75");
+  });
+
+  it("alerta desde el 20 %, sin inventar un denominador ni limitar a 100 %", () => {
+    expect(alertaCancelacion(1000, 199)).toBeNull();
+    expect(alertaCancelacion(1000, 200)).toBe("Cancelaste el 20 % de lo confirmado");
+    expect(alertaCancelacion(1000, 1300)).toBe("Cancelaste el 130 % de lo confirmado");
+    expect(alertaCancelacion(0, 1300)).toBe("Cancelaste pedidos sin confirmar otros en este periodo.");
+    expect(alertaCancelacion(0, 0)).toBeNull();
   });
 });
 

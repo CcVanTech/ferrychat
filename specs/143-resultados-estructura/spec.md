@@ -1,0 +1,23 @@
+# 143 — Resultados: datos para Hoy, En el periodo y Pipeline
+
+**Carril ligero.** Resultados separa lo que atender hoy, el rendimiento del periodo y Pipeline. Se amplía el DTO interno; no hay migraciones ni contrato publicado. Puerta constitucional: lecturas por organización, permisos antes de consultar, sin Laboratorio, sin nuevos proveedores ni escrituras.
+
+## Criterios de aceptación
+
+1. **Hoy no cambia al mover el calendario.** «Pedidos con saldo pendiente» cuenta los mismos pedidos que el menú de Pedidos, no entregas pendientes. «Mensajes sin leer» suma los mensajes sin leer de la Bandeja como su menú; no son chats ni respuestas pendientes. Los contadores excluyen Laboratorio en ambas superficies. Los avisos conservan sus tres categorías; el cierre de ventana usa el límite libre de cada canal.
+2. **Por cobrar y Quién te debe.** Los pedidos con saldo usan la regla de Pedidos (total menos abonos vigentes, en estados cobrables). Se suman por contacto y moneda. Se listan los cinco mayores saldos por moneda, con id de contacto, nombre, fecha del último pedido con saldo y número total de contactos con saldo. El resto, incluidos pedidos desvinculados, se informa como importe no listado; lista más resto cuadra con Por cobrar. Los desvinculados no inventan clientes.
+3. **Vendido y ticket.** Una confirmación suma su total y una cancelación válida lo resta en su propia fecha, aun si el pedido se confirmó antes del rango. Se exponen ambos conteos; el ticket es Vendido / (confirmados − cancelados), redondeado al menor entero monetario más cercano, con la misma regla en el periodo anterior. Con Vendido negativo o conteo neto no positivo se devuelve `null`. Si no hay base anterior, su ticket es `null`.
+4. **Cobrado y formas de pago.** El número de pagos cuenta abonos vigentes por fecha de pago. La dona reparte Recibido (sin restar devoluciones ni incluir abonos anulados): cuatro métodos principales y «Otras» cuando sobran. Usa etiquetas de Ajustes, incluso de métodos desactivados; para claves retiradas se usan las etiquetas predeterminadas conocidas o se humaniza la clave. Las partes suman Recibido.
+5. **Productos por importe neto.** Cada confirmación acredita y cada cancelación válida revierte las líneas del pedido, con sus importes guardados (subtotal − descuento + IVA). Se agrupa por id de producto, con nombre de las líneas. Se muestran hasta cinco productos con neto positivo; el resto, las reversiones netas y los importes sin línea o diferencias históricas se concentran en «Otros», incluso si es negativo. Las filas suman Vendido.
+6. **Pipeline.** «Entraron» son todos los prospectos creados en el rango, incluidos los que no tienen historial; las etapas abiertas usan la etapa actual y el máximo avance registrado, sin inventar fechas. «Ganado» en la cohorte es el estado actual de esos mismos prospectos, igual que el agregado por origen. No se imputan etapas intermedias a los ganados directamente: la última barra puede superar a la anterior, así que el porcentaje entre pasos computa su intersección y el cierre de la cohorte usa todos los prospectos como denominador. «Tratos ganados» sigue contando cierres registrados en el rango (último movimiento del lead; puede incluir prospectos anteriores o excluir ganados sin evento); no se reinterpreta.
+7. **Permisos y bordes.** `PEDIDOS` y `pedidos.ver` son ambos obligatorios: sin uno se devuelve `pedidos: null` y no se consulta esa rama. Sin `conversaciones.ver`, el contador de mensajes es `null` y no se consulta. No mezclar monedas ni incluir Laboratorio. Las fechas se resuelven en la zona del negocio, fin exclusivo; el rango vacío conserva totales cero, listas vacías y tickets nulos.
+
+## Fuera de alcance
+
+No se inventan estados, eventos, productos ni métodos históricos, ni se altera la contabilización de cancelaciones sin fecha válida. Tampoco se cambia la granularidad de la serie para rangos largos.
+
+## Pantalla
+
+- **Hoy:** «Pedidos por entregar» cuenta `confirmado` y `preparando` aunque estén pagados; no incluye `entregado` aunque tenga saldo. Excluye Laboratorio y requiere `PEDIDOS` y `pedidos.ver`. No sigue el rango. «Pedidos con saldo» solo contextualiza «Por cobrar».
+- **En el periodo:** muestra Vendido, Cobrado y Ticket promedio por moneda; sin base no inventa una variación. Las cancelaciones de confirmaciones anteriores se explican aparte; se alerta desde 20 % del importe confirmado. Si se canceló sin haber confirmado, se dice así sin porcentaje; la proporción puede exceder 100 %.
+- **Series, productos y deudores** van separados por moneda; la serie de Pipeline conserva la moneda del negocio. Pipeline usa los porcentajes medidos y su muestra, no la diferencia entre barras.

@@ -163,6 +163,26 @@ export type PedidosMonedaDto = {
   vendidoAnteriorMinor: number;
   /** Cobrado del periodo anterior (misma duración), para la comparación. */
   cobradoAnteriorMinor: number;
+  huboVentasAntes: boolean;
+  huboCobrosAntes: boolean;
+  pedidosConfirmados: number;
+  pedidosCancelados: number;
+  /** Confirmaciones menos cancelaciones del periodo; puede ser negativo. */
+  pedidosNetos: number;
+  pagosRecibidos: number;
+  ticketPromedioMinor: number | null;
+  ticketPromedioAnteriorMinor: number | null;
+  /** `key: null` representa «Otras». Suma recibidoMinor. */
+  formasDePago: { key: string | null; label: string; totalMinor: number }[];
+  /** `key: null` representa «Otros». Suma vendidoMinor. */
+  productos: { key: string | null; label: string; totalMinor: number }[];
+  deudores: DeudoresDto;
+};
+
+export type DeudoresDto = {
+  totalClientes: number;
+  otrosMinor: number;
+  clientes: { contactId: string; name: string; saldoMinor: number; ultimoPedidoAt: string }[];
 };
 
 export type PedidosSerieDto = {
@@ -176,8 +196,13 @@ export type PedidosBlockDto = {
   monedas: PedidosMonedaDto[];
   /** Serie diaria (o mensual en rangos largos) SOLO de la moneda del negocio. */
   series: PedidosSerieDto[];
+  seriesPorMoneda: Record<string, PedidosSerieDto[]>;
   /** Pedidos cancelados que estuvieron confirmados y no tienen fecha de cancelación. */
   canceladosSinEvento: number;
+  /** Insignia de Pedidos: pedidos con saldo, no pedidos por entregar. */
+  pedidosConSaldo: number;
+  /** Confirmados o preparando, sin depender del rango ni del saldo. */
+  pedidosPorEntregar: number;
 };
 
 export type SalesBlockDto = {
@@ -200,9 +225,12 @@ export type SalesBlockDto = {
     withoutAmount: number;
     /** Leads excluidos del total por estar en otra moneda. */
     otherCurrency: number;
+    openCount: number;
   };
   series: { bucket: string; newLeads: number; won: number; wonCents: number }[];
   funnel: FunnelStepDto[];
+  /** Prospectos del periodo que hoy están en Ganado, igual que en Origen. */
+  cohortWinRate: RateDto;
   timing: StageTimingDto[];
   timeToWinDays: number | null;
   /**
@@ -219,6 +247,8 @@ export type SalesBlockDto = {
    * pedidos: en ese caso la API no calcula ni devuelve estas cifras.
    */
   pedidos: PedidosBlockDto | null;
+  /** Insignia de Bandeja: mensajes sin leer hoy. `null` sin conversaciones.ver. */
+  mensajesSinLeer: number | null;
 };
 
 /* ── Origen y anuncios (solo conteos) ───────────────────────────── */
@@ -301,6 +331,8 @@ export type BotBlockDto = {
 /* ── Higiene (el ahora, sin rango) ──────────────────────────────── */
 
 export type HygieneBlockDto = {
+  silenceDays: number;
+  closingWithinHours: number;
   /** Los primeros de la lista; `silentCount` dice cuántos son en total. */
   silent: {
     leadId: string;

@@ -1,6 +1,8 @@
-import { eq, isNull, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { notLabContact } from "@/server/analytics/shared";
 
 /**
  * 118 — Lectura segura del historial comercial de pedidos cerrados sin
@@ -52,6 +54,21 @@ export function pedidoLegibleSinJoin(organizationId: string): SQL {
         and c."organization_id" = ${organizationId}
     )
   )`;
+}
+
+/** Lectura comercial sin Laboratorio para Resultados y la insignia de Pedidos. */
+export function visibleSinLab(organizationId: string): SQL {
+  const conv = alias(schema.conversation, "conv_pedido");
+  // `pedido.conversationId` calificado incluso dentro de un SELECT de una tabla.
+  const conversacionDelPedido = sql.raw(`"customer_order"."conversation_id"`);
+  return and(
+    pedidoLegibleSinJoin(organizationId),
+    notLabContact(pedido.contactId, organizationId),
+    sql`not exists (
+      select 1 from ${schema.conversation} conv_pedido
+      where ${scoped(conv.organizationId, organizationId, sql`${conv.id} = ${conversacionDelPedido}`, eq(conv.isTest, true))}
+    )`
+  )!;
 }
 
 export type CamposSensiblesDelPedido = {

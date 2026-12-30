@@ -174,9 +174,10 @@ function FilaPedido({ order, conSaldo, hoy }: { order: Order; conSaldo: boolean;
 type VistaDePedidos = "pedidos" | "envios";
 const COLUMNAS_ORDENABLES = ["id", "cliente", "fecha", "estado", "entrega", "pago", "total"] as const;
 
-export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }: {
+export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true, conSaldoInicial = false }: {
   puedeCrearPedido?: boolean;
   puedeVerEnvios?: boolean;
+  conSaldoInicial?: boolean;
 } = {}) {
   const zona = useZonaNegocio();
   // 092 — «Pedidos» | «Envíos». `?vista=envios` abre Envíos (y vuelve a ella tras imprimir etiquetas).
@@ -186,7 +187,7 @@ export function OrdersClient({ puedeCrearPedido = true, puedeVerEnvios = true }:
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState(FILTRO_TODOS);
   const [filtroEntrega, setFiltroEntrega] = useState<FiltroEntrega>(FILTRO_ENTREGA_TODOS);
-  const [conSaldo, setConSaldo] = useState(false);
+  const [conSaldo, setConSaldo] = useState(conSaldoInicial);
   const [fecha, setFecha] = useState<FiltroFecha>({ tipo: "todas" });
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [repitiendo, setRepitiendo] = useState(false);

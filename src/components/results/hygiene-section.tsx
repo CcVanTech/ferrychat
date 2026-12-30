@@ -1,246 +1,119 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CheckCircle2, ChevronDown } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, MessageCircle, TriangleAlert } from "lucide-react";
 import type { HygieneBlockDto } from "@/lib/analytics";
 import { formatearFecha } from "@/lib/fechas";
-import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useZonaNegocio } from "@/components/zona-negocio";
+import { importeResultados } from "./resultados";
 import { HoySkeleton } from "./skeleton";
 
-/**
- * #14 — «Para atender hoy»: lo primero de la pantalla.
- *
- * Como mucho tres avisos accionables, cada uno con su número y la lista de
- * personas desplegable (enlace real a `/inbox?contact=…`). Solo «clientes en
- * silencio» lleva dinero en riesgo: es el único dato que la API da
- * (`silentAmountCents`). Los mensajes fallidos no traen conversación ni
- * contacto, así que no inventan enlace ni «Reintentar envío». Sin pendientes,
- * una sola línea verde y delgada.
- */
 export function HygieneSection({
-  data,
-  loading,
-  error,
-  currency,
+  data, loading, error, currency, bandeja,
 }: {
   data: HygieneBlockDto | null;
   loading: boolean;
   error: string | null;
   currency: string;
+  bandeja: boolean;
 }) {
   const zona = useZonaNegocio();
-  const [abierto, setAbierto] = useState<string | null>(null);
+  if (!data) return error ? <p className="py-2 text-sm text-danger-text" role="status">{error}</p> : <HoySkeleton />;
 
-  if (!data) {
-    if (error) {
-      return (
-        <p className="py-2 text-sm text-danger-text" role="status">
-          {error}
-        </p>
-      );
-    }
-    return <HoySkeleton />;
-  }
-
-  const money = (cents: number) => formatMoneyCents(cents, currency) ?? "—";
-  const totalFallidos = data.failedMessages.reduce((a, m) => a + m.count, 0);
-
-  const avisos = [
-    data.closingWindows.length > 0
-      ? {
-          key: "ventanas",
-          num: data.closingWindows.length,
-          titulo:
-            data.closingWindows.length === 1
-              ? "ventana por cerrarse"
-              : "ventanas por cerrarse",
-          detalle:
-            data.closingWindows.length === 1
-              ? `${data.closingWindows[0]!.name} espera respuesta; su ventana de 24 h se cierra pronto.`
-              : `La más próxima es la de ${data.closingWindows[0]!.name}, con ${horas(data.closingWindows[0]!.hoursLeft)}.`,
-          dinero: null as string | null,
-          desplegable: "Ver personas",
-          contenido: (
-            <ul className="space-y-1">
-              {data.closingWindows.map((c) => (
-                <li
-                  key={c.conversationId}
-                  className="flex items-baseline justify-between gap-3"
-                >
-                  <ContactoLink contactId={c.contactId} name={c.name} />
-                  <span className="shrink-0 text-xs text-warning-text tabular-nums">
-                    {c.hoursLeft <= 0 ? "se cierra ya" : `quedan ${horas(c.hoursLeft)}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ),
-        }
-      : null,
-    data.silentCount > 0
-      ? {
-          key: "silencio",
-          num: data.silentCount,
-          titulo:
-            data.silentCount === 1
-              ? "cliente en silencio hace más de una semana"
-              : "clientes en silencio hace más de una semana",
-          detalle: "Su último mensaje tiene más de una semana.",
-          dinero:
-            data.silentAmountCents > 0
-              ? `${money(data.silentAmountCents)} en tratos que se enfrían`
-              : null,
-          desplegable: "Ver personas",
-          contenido: (
-            <>
-              <ul className="space-y-1">
-                {data.silent.map((s) => (
-                  <li
-                    key={s.leadId}
-                    className="flex items-baseline justify-between gap-3"
-                  >
-                    <ContactoLink contactId={s.contactId} name={s.name} />
-                    <span className="shrink-0 text-xs text-text-3 tabular-nums">
-                      {s.days} {s.days === 1 ? "día" : "días"}
-                      {s.amountCents !== null ? ` · ${money(s.amountCents)}` : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {data.silentCount > data.silent.length && (
-                <p className="mt-1.5 text-xs text-text-3">
-                  y {data.silentCount - data.silent.length} más.
-                </p>
-              )}
-            </>
-          ),
-        }
-      : null,
-    totalFallidos > 0
-      ? {
-          key: "fallidos",
-          num: totalFallidos,
-          titulo:
-            totalFallidos === 1 ? "mensaje que no llegó" : "mensajes que no llegaron",
-          detalle: "Meta rechazó el envío en los últimos 30 días.",
-          dinero: null as string | null,
-          desplegable: "Ver errores",
-          contenido: (
-            <ul className="space-y-1">
-              {data.failedMessages.map((m) => (
-                <li
-                  key={m.error}
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"
-                >
-                  <span className="min-w-0 break-words text-sm">{m.error}</span>
-                  <span className="shrink-0 text-xs text-text-3 tabular-nums">
-                    {m.count} {m.count === 1 ? "vez" : "veces"} ·{" "}
-                    {formatearFecha(m.lastAt, { zona, hoy: new Date() })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ),
-        }
-      : null,
-  ].filter((a): a is NonNullable<typeof a> => a !== null).slice(0, 3);
-
-  if (data.clean || avisos.length === 0) {
-    return (
-      <section aria-labelledby="t-hoy" className={cn(loading && "opacity-60 transition-opacity")}>
-        <h3 id="t-hoy" className="sr-only">
-          Para atender hoy
-        </h3>
-        <p className="flex items-center gap-2 border-b border-border py-2.5 text-[13px] text-success-text">
-          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-          Nada pendiente: ni silencios, ni mensajes fallidos, ni ventanas por cerrarse.
-        </p>
-      </section>
-    );
-  }
+  const dinero = (cents: number) => importeResultados(cents, currency);
+  const primera = data.closingWindows[0];
+  const ventanas = data.closingWindows.length;
+  const fallidos = data.failedMessages.reduce((a, m) => a + m.count, 0);
 
   return (
-    <section
-      aria-labelledby="t-hoy"
-      aria-busy={loading}
-      className={cn(
-        "rounded-2xl border border-border-strong bg-card px-4 py-3 sm:px-5",
-        loading && "opacity-60 transition-opacity"
+    <section aria-busy={loading} className={cn("space-y-1", loading && "opacity-60 transition-opacity")}>
+      <h3 className="text-sm font-bold">Para atender hoy</h3>
+      {data.clean && <p className="flex items-center gap-2 py-2 text-sm text-success-text"><CheckCircle2 className="size-4" aria-hidden />Sin alertas urgentes</p>}
+      {primera && (
+        <Aviso urgente titulo={`${ventanas} ${ventanas === 1 ? "ventana por cerrarse" : "ventanas por cerrarse"}`}
+          icono={<Clock className="size-4" />} detalle={<>
+            {primera.hoursLeft <= 0 ? "La primera se cierra ya." : `La primera, en ${tiempo(primera.hoursLeft)}.`}
+            <span className="hidden sm:inline"> Se muestran las que cierran en menos de {data.closingWithinHours} h.</span>
+          </>}>
+          <ul className="divide-y">
+            {data.closingWindows.map((c) => <Persona key={c.conversationId} {...c} bandeja={bandeja}
+              detalle={c.hoursLeft <= 0 ? "Se cierra ya" : `Quedan ${tiempo(c.hoursLeft)}`} />)}
+          </ul>
+        </Aviso>
       )}
-    >
-      <h3 id="t-hoy" className="text-[15px] font-bold tracking-tight">
-        Para atender hoy
-      </h3>
-      <ul className="mt-1">
-        {avisos.map((a) => {
-          const desplegado = abierto === a.key;
-          const idLista = `hoy-${a.key}`;
-          return (
-            <li key={a.key} className="border-t border-border py-3 first:border-t-0 first:pt-1.5">
-              <div className="grid grid-cols-[2.2rem_minmax(0,1fr)] items-start gap-x-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_auto]">
-                <span className="text-[25px] font-bold leading-none tabular-nums" aria-hidden>
-                  {a.num}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">
-                    <span className="sr-only">{a.num} </span>
-                    {a.titulo}
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-3">{a.detalle}</p>
-                </div>
-                <div className="col-start-2 mt-1.5 flex flex-col items-start gap-1.5 sm:col-start-3 sm:mt-0 sm:items-end">
-                  {a.dinero && (
-                    <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums">
-                      {a.dinero}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    aria-expanded={desplegado}
-                    aria-controls={idLista}
-                    onClick={() => setAbierto(desplegado ? null : a.key)}
-                    className="inline-flex h-8 items-center gap-1 rounded-full border border-border-strong bg-card px-2.5 text-xs font-semibold text-text-2 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {desplegado ? "Ocultar" : `${a.desplegable} (${a.num})`}
-                    <ChevronDown
-                      className={cn("h-3.5 w-3.5 transition-transform", desplegado && "rotate-180")}
-                      aria-hidden
-                    />
-                  </button>
-                </div>
-              </div>
-              {desplegado && (
-                <div
-                  id={idLista}
-                  className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-border bg-background px-3 py-2 sm:ml-[3.25rem]"
-                >
-                  {a.contenido}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {data.silentCount > 0 && (
+        <Aviso titulo={`${data.silentCount} ${data.silentCount === 1 ? "cliente en silencio" : "clientes en silencio"}`}
+          icono={<MessageCircle className="size-4" />} detalle={<>
+            {data.silentAmountCents > 0 && <strong className="text-foreground">{dinero(data.silentAmountCents)} en riesgo. </strong>}
+            <span className={data.silentAmountCents > 0 ? "hidden sm:inline" : undefined}>Más de {data.silenceDays} días sin contestar.</span>
+          </>}>
+          <ul className="divide-y">
+            {data.silent.map((s) => <Persona key={s.leadId} {...s} bandeja={bandeja}
+              detalle={`${s.days} días${s.amountCents === null ? "" : ` · ${dinero(s.amountCents)}`}`} />)}
+          </ul>
+          {data.silentCount > data.silent.length && <p className="pt-1 text-xs text-text-3">Y {data.silentCount - data.silent.length} más.</p>}
+        </Aviso>
+      )}
+      {fallidos > 0 && (
+        <Aviso fallido titulo={`${fallidos} ${fallidos === 1 ? "mensaje que no llegó" : "mensajes que no llegaron"}`}
+          icono={<TriangleAlert className="size-4" />} detalle="El cliente no los ha visto.">
+          <ul className="divide-y">
+            {data.failedMessages.map((m) => <li key={m.error} className="flex flex-wrap justify-between gap-2 py-2 text-xs">
+              <span className="min-w-0 break-words font-semibold">{m.error}</span>
+              <span className="text-text-3">{m.count} {m.count === 1 ? "vez" : "veces"} · {formatearFecha(m.lastAt, { zona })}</span>
+            </li>)}
+          </ul>
+        </Aviso>
+      )}
     </section>
   );
 }
 
-/** Horas con coma decimal y sin ceros de más: «0,7 h», «3 h». */
-function horas(n: number): string {
-  const r = Math.round(n * 10) / 10;
-  return `${String(r).replace(".", ",")} h`;
+function Aviso({ urgente, fallido, titulo, icono, detalle, children }: {
+  urgente?: boolean; fallido?: boolean; titulo: string; icono: ReactNode; detalle: ReactNode; children: ReactNode;
+}) {
+  const id = useId();
+  const [abierto, abrir] = useState(false);
+  const accion = fallido ? "Ver errores" : "Ver personas";
+  return (
+    <div className={cn("border-b border-border", urgente && "rounded-xl border-warning bg-warning-tint ring-1 ring-inset ring-warning")}>
+      <div className="flex min-h-12 items-center gap-2 px-2 py-1 sm:gap-3 sm:px-3">
+        <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand-ink",
+          urgente && "hidden bg-warning text-[var(--on-color-oscuro)] sm:grid", fallido && "bg-danger-tint text-danger-text")} aria-hidden>{icono}</span>
+        {urgente && <span className="rounded-full border border-warning-text px-2 py-0.5 text-[11px] font-bold text-warning-text">Urgente</span>}
+        <p className="min-w-0 flex-1 text-xs">
+          <strong className="text-sm sm:mr-2">{titulo}</strong>
+          <span className={cn("block text-text-3 sm:inline", fallido && "hidden sm:inline")}>{detalle}</span>
+        </p>
+        <Button size="sm" variant="outline" className="min-h-11 min-w-11 shrink-0 rounded-lg bg-card max-sm:px-2"
+          aria-label={`${accion}: ${titulo}`} aria-expanded={abierto} aria-controls={id} onClick={() => abrir(!abierto)}>
+          <span className="hidden sm:inline">{abierto ? "Ocultar" : accion}</span>
+          <ChevronDown className={cn("size-4 transition-transform", abierto && "rotate-180")} aria-hidden />
+        </Button>
+      </div>
+      <div id={id} hidden={!abierto} className="mx-2 mb-2 max-h-60 overflow-y-auto rounded-lg border bg-card px-3">
+        {children}
+      </div>
+    </div>
+  );
 }
 
-function ContactoLink({ contactId, name }: { contactId: string; name: string }) {
-  return (
-    <Link
-      href={`/inbox?contact=${encodeURIComponent(contactId)}`}
-      className="min-w-0 truncate text-sm font-medium text-brand-ink underline underline-offset-2 decoration-1 hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {name}
-    </Link>
-  );
+function tiempo(h: number) {
+  const minutos = Math.ceil(h * 60);
+  if (minutos < 60) return `${minutos} min`;
+  const resto = minutos % 60;
+  return `${Math.floor(minutos / 60)} h${resto > 0 ? ` ${resto} min` : ""}`;
+}
+
+function Persona({ contactId, name, detalle, bandeja }: { contactId: string; name: string; detalle: string; bandeja: boolean }) {
+  return <li className="flex items-center justify-between gap-2 py-1">
+    <div className="min-w-0 break-words text-xs">
+      <p className="font-semibold">{name}</p><p className="text-text-3">{detalle}</p>
+    </div>
+    {bandeja && <Link href={`/inbox?contact=${encodeURIComponent(contactId)}`}
+      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11 shrink-0")} aria-label={`Responder a ${name}`}>Responder</Link>}
+  </li>;
 }

@@ -184,8 +184,8 @@ export function ConversationList({
   // que se ve tiene que ser lo mismo que contó el cintillo.
   const vista = useSearchParams().get("vista");
   useEffect(() => {
-    const verEsperando = () => {
-      setFilter("esperando");
+    const ver = (filtro: "esperando" | "unread") => {
+      setFilter(filtro);
       setStage("all");
       setSoloPorVencer(false);
       setSoloAnuncios(false);
@@ -193,7 +193,9 @@ export function ConversationList({
       if (inputRef.current) inputRef.current.value = "";
       setQuery("");
     };
+    const verEsperando = () => ver("esperando");
     if (vista === "esperando") verEsperando();
+    if (vista === "no-leidas") ver("unread");
     window.addEventListener(EVENTO_VER_ESPERANDO, verEsperando);
     return () => window.removeEventListener(EVENTO_VER_ESPERANDO, verEsperando);
   }, [vista]);
