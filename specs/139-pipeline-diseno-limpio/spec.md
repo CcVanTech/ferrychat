@@ -9,7 +9,7 @@ contrato publicado. Usa el color por etapa de la 138.
   la barra de herramientas comparten ese fondo, sin líneas divisorias.
 - **Columnas:** sin franja superior de color ni iconos de ganada/perdida. Cada
   columna se tiñe con su tono al 9 % sobre `--bg-raised`, radio 16 px, relleno
-  de 14 px y 22 px de aire entre columnas. El título va a 15 px en negrita con
+  de 14 px, entre 280 y 360 px de ancho y 22 px de aire entre columnas. El título va a 15 px en negrita con
   la tinta del tono (`neutral` → `--text-2`). El tablero respira más: 14/24/30
   px en escritorio y 10/16/24 px en móvil.
 - **Contador circular:** 28 px, fondo blanco (`--on-color-claro`), borde

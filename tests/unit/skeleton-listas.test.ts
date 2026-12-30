@@ -69,7 +69,7 @@ describe("112 — primitivo de skeleton", () => {
     const tabla = renderToStaticMarkup(createElement(EsqueletoTabla, { texto: "Cargando inventario…", filas: 3, columnas: 4 }));
     expect(tabla).toContain("rounded-xl");
     const pipeline = renderToStaticMarkup(createElement(EsqueletoPipeline, { texto: "Cargando pipeline…" }));
-    expect(pipeline).toContain("min-w-[240px]");
+    expect(pipeline).toContain("min-w-[280px]");
     expect(pipeline).toContain("h-[84px]");
     expect(pipeline).toContain("Cargando pipeline…");
     const esq = fuente("src/components/lista/esqueletos.tsx");

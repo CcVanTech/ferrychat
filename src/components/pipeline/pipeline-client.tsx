@@ -1225,7 +1225,7 @@ function StageColumn({
       data-columna={stage.id}
       aria-label={`Columna ${stage.name}`}
       className={cn(
-        "relative flex h-full min-h-0 min-w-[240px] flex-1 basis-0 snap-start flex-col overflow-hidden rounded-[16px] p-[14px] transition-[box-shadow,background-color] motion-reduce:transition-none",
+        "relative flex h-full min-h-0 min-w-[280px] max-w-[360px] flex-1 basis-0 snap-start flex-col overflow-hidden rounded-[16px] p-[14px] transition-[box-shadow,background-color] motion-reduce:transition-none",
         estilo.fondo,
         isOver && "ring-[3px] ring-brand-soft"
       )}
