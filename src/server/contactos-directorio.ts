@@ -51,6 +51,8 @@ export type FiltrosDirectorio = {
   incluirSaldo?: boolean;
   /** 133 — Correo y ciudad del contacto; false por defecto. */
   incluirDatos?: boolean;
+  /** 137 — false deja `ciudad` en null (credenciales). */
+  incluirCiudad?: boolean;
   /** 133 — Cédula en la respuesta; false por defecto. */
   incluirCedula?: boolean;
   /** 133 — `q` también busca por cédula (solo quien la ve). */
@@ -62,6 +64,8 @@ export type FiltrosDirectorioPagina = FiltrosDirectorio & {
   pagina: number;
   /** 119 — tamaño de página; por defecto 25. */
   limite?: number;
+  /** 137 — orden por actividad reciente en vez de por prioridad. */
+  recientes?: boolean;
 };
 
 export type ContactoDirectorio = ContactDto & {
@@ -190,11 +194,11 @@ async function armarContactos(
   }>,
   incluirSaldo: boolean,
   db: Db,
-  extras: { datos?: boolean; cedula?: boolean }
+  extras: { datos?: boolean; cedula?: boolean; ciudad?: boolean }
 ): Promise<ContactoDirectorio[]> {
   const contacts = filas.map((c) => ({
     ...serializeContact(c.contact, c.stageName ?? null, c.priority ?? null, false, extras),
-    ciudad: c.ciudad,
+    ciudad: extras.ciudad === false ? null : c.ciudad,
     pedidos: c.pedidos,
   }));
   if (!incluirSaldo) return contacts;
@@ -222,7 +226,10 @@ export async function listarDirectorio(
 ): Promise<Directorio | DirectorioPagina> {
   const baseDb = db ?? getDb();
   const incluirSaldo = filtros.incluirSaldo !== false;
-  const extras = { datos: filtros.incluirDatos === true, cedula: filtros.incluirCedula === true };
+  const extras = {
+    datos: filtros.incluirDatos === true, cedula: filtros.incluirCedula === true,
+    ciudad: filtros.incluirCiudad !== false,
+  };
   const incluirArchivados = filtros.includeArchived === true;
 
   const paginado = "pagina" in filtros && filtros.pagina !== undefined ? filtros : null;
@@ -243,12 +250,15 @@ export async function listarDirectorio(
     ]);
     const total = Number(conteo?.total ?? 0);
     const totalGeneral = Number(general?.total ?? 0);
-    const posicion = paginaDeContactos(paginado.pagina, total);
+    const posicion = paginaDeContactos(paginado.pagina, total, limite);
     const filas = total === 0 ? [] : await baseDb
       .select(filaSeleccionada())
       .from(schema.contact)
       .where(scoped(schema.contact.organizationId, organizationId, where, archivado))
-      .orderBy(sql`${ORDEN_PRIORIDAD} asc`, desc(schema.contact.updatedAt), schema.contact.id)
+      .orderBy(
+        ...(paginado.recientes ? [] : [sql`${ORDEN_PRIORIDAD} asc`]),
+        desc(schema.contact.updatedAt), schema.contact.id,
+      )
       .limit(limite)
       .offset((posicion.pagina - 1) * limite);
     const [contacts, { currency }] = await Promise.all([

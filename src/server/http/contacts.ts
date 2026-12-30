@@ -6,7 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { normalizeMx } from "@/lib/meta/client";
 import { contactosConLaCedula, serializeContact } from "@/server/contacts";
-import { extrasDeContacto, veCedula, veDatosDeContacto } from "@/server/contactos-acceso";
+import { extrasDeContacto, veCedula, veCiudadDeDireccion, veDatosDeContacto } from "@/server/contactos-acceso";
 import { camposDeContacto } from "@/lib/datos-contacto";
 import type { SessionContext } from "@/lib/auth/session";
 import { listarDirectorio } from "@/server/contactos-directorio";
@@ -29,6 +29,10 @@ export const consultaSchema = z.object({
   archived: z.enum(["true", "false", "1", "0"]).optional(),
   page: z.coerce.number().int().min(1).max(1_000_000).optional(),
   conSaldo: z.enum(["true", "false", "1", "0"]).optional(),
+  /** 137 — Solo con `page`: tamaño de página (el MCP y la API v1). */
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  /** 137 — Solo con `page`: los más recientes primero, como el listado sin página. */
+  orden: z.enum(["recientes"]).optional(),
   priority: z
     .string()
     .trim()
@@ -43,13 +47,15 @@ export function esVerdadero(valor: string | undefined): boolean {
 async function listar(session: SessionContext, params: unknown, porPost: boolean) {
   const parsed = consultaSchema.safeParse(params);
   if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de contactos inválidos");
-  const { q, stage, archived, page, conSaldo, priority } = parsed.data;
+  const { q, stage, archived, page, limit, orden, conSaldo, priority } = parsed.data;
   // Con política aplicada decide `pedidos.ver`, igual que en una sesión: la API
   // v1 y el MCP pasan por este mismo handler y no reciben el saldo sin permiso
   // (ninguna credencial obtiene `pedidos.ver` porque el catálogo no le declara
   // alcance). Sin política aplicada (`efectivos` ausente/null), `permite`
   // conserva el contrato histórico y el importe viaja como antes.
-  const puedeVerSaldo = permite(session, "pedidos.ver");
+  // 137 — Ni siquiera con `orders_read`: los saldos no viajan por credencial
+  // cuando hay política (119).
+  const puedeVerSaldo = permite(session, "pedidos.ver") && !(session.efectivos && "credencial" in session);
   if (esVerdadero(conSaldo) && !puedeVerSaldo) {
     return apiError(403, "forbidden", "No tienes permiso para filtrar por saldo");
   }
@@ -62,11 +68,14 @@ async function listar(session: SessionContext, params: unknown, porPost: boolean
     incluirSaldo: puedeVerSaldo,
     // 133 — La cédula se busca solo por POST: así no queda en ninguna URL.
     incluirDatos: veDatosDeContacto(session),
+    incluirCiudad: veCiudadDeDireccion(session),
     incluirCedula: veCedula(session),
     buscarCedula: porPost && veCedula(session),
   };
   if (page !== undefined) {
-    const resultado = await listarDirectorio(session.organizationId, { ...filtros, pagina: page });
+    const resultado = await listarDirectorio(session.organizationId, {
+      ...filtros, pagina: page, limite: limit, recientes: orden === "recientes",
+    });
     return Response.json(resultado);
   }
   const resultado = await listarDirectorio(session.organizationId, filtros);

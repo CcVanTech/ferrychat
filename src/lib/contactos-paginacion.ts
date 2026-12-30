@@ -139,18 +139,18 @@ export function limpiarFiltrosContactos(): FiltrosContactos {
 }
 
 /** Página servida: la pedida si existe, o la última si se pasó. */
-export function paginaDeContactos(pedida: number, total: number): {
+export function paginaDeContactos(pedida: number, total: number, porPagina = CONTACTOS_POR_PAGINA): {
   pagina: number; paginas: number; desde: number; hasta: number;
 } {
-  const paginas = totalDePaginas(total, CONTACTOS_POR_PAGINA);
-  const pagina = paginaEfectiva(pedida, total, CONTACTOS_POR_PAGINA);
+  const paginas = totalDePaginas(total, porPagina);
+  const pagina = paginaEfectiva(pedida, total, porPagina);
   if (total === 0) return { pagina: 1, paginas, desde: 0, hasta: 0 };
-  const inicio = (pagina - 1) * CONTACTOS_POR_PAGINA;
+  const inicio = (pagina - 1) * porPagina;
   return {
     pagina,
     paginas,
     desde: inicio + 1,
-    hasta: Math.min(inicio + CONTACTOS_POR_PAGINA, total),
+    hasta: Math.min(inicio + porPagina, total),
   };
 }
 
