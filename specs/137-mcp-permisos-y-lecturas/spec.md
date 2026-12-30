@@ -1,6 +1,6 @@
 # 137 — MCP: permisos efectivos, confirmación humana y lecturas comerciales
 
-**Fecha:** 2026-12-29. **Carril:** ciclo completo (contratos publicados: MCP, API v1, OAuth). Sin migración.
+**Fecha:** 2026-12-29. **Carril:** ciclo completo (contratos publicados: MCP, API v1, OAuth). Migración aditiva (decisiones del 2026-12-30).
 
 Amplía [069](../069-api-mcp/spec.md) y [098](../098-permisos-por-perfiles/spec.md). Contrato: [contracts/mcp.md](contracts/mcp.md).
 
@@ -10,6 +10,9 @@ Amplía [069](../069-api-mcp/spec.md) y [098](../098-permisos-por-perfiles/spec.
 2. **P1.** Como dueño, quiero aprobar yo, en el CRM, lo que borra o cambia cómo contesta el agente.
 3. **P2.** Como dueño, quiero buscar entre todos mis contactos, no solo los primeros 200.
 4. **P2.** Como dueño, quiero que un asistente consulte catálogo, existencias, pedidos y promociones, sin ver costos ni datos de mis clientes, y solo si se lo concedo.
+5. **P1.** Como dueño, quiero que la credencial que le doy a un asistente no pueda saltarse la confirmación usando la API REST.
+6. **P2.** Como persona de Bodega, quiero conectar un asistente solo a catálogo y existencias, sin abrirle contactos ni conversaciones.
+7. **P1.** Como dueño, quiero que la llave de IA guardada nunca viaje a un proveedor o dirección distintos de aquellos para los que la pegué.
 
 ## Requisitos
 
@@ -33,6 +36,32 @@ Amplía [069](../069-api-mcp/spec.md) y [098](../098-permisos-por-perfiles/spec.
 - **RF-08b** En `GET /contacts`, `ciudad` llega `null` a una credencial. `GET /me` enseña los alcances vigentes, `send` incluido.
 - **RF-09** Promociones: solo las aplicables hoy (activas, en ventana, con cupo, en la moneda del negocio). La clave interna de las automáticas no sale.
 
+### Canal de la credencial (ADR-0014)
+
+- **RF-10** Un token OAuth solo abre `/api/v1/mcp`; en cualquier otra ruta v1, `403 wrong_channel`.
+- **RF-11** Toda llave nueva es de canal `api` (por defecto) o `mcp`; en la otra puerta, `403 wrong_channel`. Una llave `mcp` no admite `send`.
+- **RF-12** Las llaves anteriores no tienen canal: siguen abriendo las dos puertas, Ajustes las marca «Heredada» y avisa de que con ellas la confirmación se puede eludir por REST.
+- **RF-13** El canal se comprueba en la puerta. Las llamadas del MCP a los handlers v1 siguen funcionando y no se pueden imitar desde fuera.
+
+### Confirmaciones persistentes (ADR-0012)
+
+- **RF-14** Las solicitudes viven en `mcp_confirmation`, con `organization_id`; sobreviven reinicios y sirven a varios procesos. Una aprobación la consume un solo proceso.
+- **RF-15** Ningún secreto de los argumentos queda en claro, ni en la base ni en los logs.
+- **RF-16** Se conservan RF-03 a RF-03e. Los topes de RF-03b se cumplen entre procesos; las caducadas se limpian al pedir otra.
+
+### Solo lecturas comerciales
+
+- **RF-17** Por OAuth y en llaves nuevas se pueden conceder solo alcances comerciales: no se añade `read`. Si se pide `operate` o `configure`, `read` sigue siendo obligatorio.
+- **RF-18** La persona ve en el consentimiento solo como concedible lo que su perfil permite; Bodega: catálogo y existencias. El perfil no cambia.
+- **RF-19** Sin `read`, `whoami` (`GET /me`) responde negocio, credencial, alcances y límites, sin la lista de permisos; las demás herramientas de lectura no se listan ni responden.
+- **RF-20** Ninguna respuesta comercial lleva nombre ni contacto del cliente.
+
+### Destino de la llave de IA
+
+- **RF-21** Guardar sin llave solo cambia el modelo. Cambiar proveedor o dirección exige la llave: `422 llave_requerida`, sin escribir, desde la pantalla, la API v1 y el MCP.
+- **RF-22** «Probar conexión» y «Traer modelos» sin llave solo usan la guardada contra su mismo proveedor y dirección.
+- **RF-23** Dos direcciones son la misma si solo difieren en mayúsculas del esquema o el host, puerto por defecto, barras finales o el `/v1` final.
+
 ## Restricciones de specs previas que se respetan
 
 - 115: el costo no sale por v1/MCP.
@@ -42,14 +71,14 @@ Amplía [069](../069-api-mcp/spec.md) y [098](../098-permisos-por-perfiles/spec.
 
 ## Límites conocidos (fuera de alcance)
 
-- La confirmación es de las **herramientas del MCP**. Llave `vk_` y token OAuth `vat_` operan también la API v1, que ejecuta sin confirmación: conectar por OAuth **no** es una protección. Cerrar esa frontera requiere una decisión aparte.
+- Las llaves heredadas abren MCP y API v1: con ellas la confirmación se puede eludir por REST hasta revocarlas.
+- Una llave de canal API con `configure` ejecuta sin confirmación: está pensada para integraciones, no para asistentes.
 - Una aprobación se gasta al intentar ejecutar: si la operación falla por otra causa (p. ej. `sin_cerebro` o un error del servidor), hay que volver a aprobar.
 - No exigen confirmación: `update_knowledge`, `update_quick_reply`, `update_pipeline_stage`, `update_calendar_settings`, `update_contact`, `move_lead`.
-- El perfil Bodega **no puede usar hoy las lecturas comerciales**: MCP y OAuth exigen `read`, y crear llaves exige `integraciones.configurar`, que no tiene (la llave actúa con los permisos de quien la crea).
+- Crear llaves sigue exigiendo `integraciones.configurar`: Bodega conecta por OAuth, no crea llaves.
 - La paginación es por desplazamiento (`page`), sin foto fija: con cambios concurrentes puede repetir o saltar elementos.
-- Las solicitudes viven en memoria: se pierden al reiniciar y suponen un proceso por instancia.
 - Sin escrituras comerciales ni campañas.
 
 ## Aceptación
 
-`tests/unit/{mcp,mcp-confirmacion,mcp-confirmacion-postgres,comercial-v1,comercial-tenants-postgres,api-v1,oauth}.test.ts` (las de Postgres crean y borran su propia base en el servidor local de `POSTGRES_PRUEBAS_URL`), más `etapa-borrado-postgres` y `e2e-preflight` y `scripts/e2e-api-mcp.mjs` (secciones 4b–4d y 7b; guion `tests/e2e/us-api-mcp.md`).
+`tests/unit/{mcp,mcp-confirmacion,mcp-confirmacion-postgres,comercial-v1,comercial-tenants-postgres,api-v1,oauth,canal-credencial,ai-credentials}.test.ts` (las de Postgres crean y borran su propia base en el servidor local de `POSTGRES_PRUEBAS_URL`), más `etapa-borrado-postgres` y `e2e-preflight` y `scripts/e2e-api-mcp.mjs` (secciones 4b–4d y 7b; guion `tests/e2e/us-api-mcp.md`).

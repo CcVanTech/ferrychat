@@ -6,13 +6,32 @@
 |---|---|
 | Alcances, rutas y herramientas nuevas; `page`, `limit`, `orden` en `GET /contacts` | Aditivo |
 | `search_contacts`: añade `page`, `pages`, `nextPage`; `total` pasa a ser el real | Aditivo y corrección |
-| Acciones sensibles del MCP responden `confirmation_required` | **Cambia el comportamiento** (pedido expresamente; por eso `serverInfo.version` 1.1.0). La API v1 no cambia |
+| Acciones sensibles del MCP responden `confirmation_required` | **Cambia el comportamiento** (pedido expresamente; por eso `serverInfo.version` 1.1.0) |
+| Los tokens OAuth `vat_` dejan de abrir la API v1 fuera de `/api/v1/mcp` | **Incompatible** (ADR-0014; OpenAPI 1.2.0, producto 3.0.0) |
+| Llaves con canal (`api` \| `mcp`); las anteriores, sin canal, no cambian | Aditivo |
+| Conceder solo alcances comerciales, sin `read` | Aditivo |
+| `PUT /ai` sin `token` y con otro proveedor o dirección: `422 llave_requerida` | Restricción nueva |
 | `GET /contacts` por credencial: `ciudad` en `null` | Corrección (la llave se conserva) |
 | Con Agenda apagada sus herramientas no se listan, tampoco sin política | Corrección |
 | Topes de cuerpo y lote; los `tools/call` rechazados cuentan contra el límite | Restricción nueva |
 | Sin política: sin `configure` vigente no hay herramientas de configuración ni guías | Corrección |
 
 Formas, parámetros y códigos de la v1: `src/server/api-v1/openapi.json`.
+
+## Canal
+
+| Credencial | `/api/v1/mcp` | resto de `/api/v1/*` |
+|---|---|---|
+| `vat_` (OAuth) | sí | `403 wrong_channel` |
+| `vk_` canal `api` | `403 wrong_channel` | sí |
+| `vk_` canal `mcp` | sí | `403 wrong_channel` |
+| `vk_` heredada (sin canal) | sí | sí |
+
+`POST /api/settings/api-keys` (no publicado) acepta `channel` (`api` por defecto, `mcp`); `send` con `mcp` es 422.
+
+## Sin `read`
+
+Una credencial con solo alcances comerciales: `tools/list` devuelve `whoami` y sus lecturas; `whoami` omite `permissions`. Las demás rutas responden `403 insufficient_scope`.
 
 ## Herramientas nuevas
 

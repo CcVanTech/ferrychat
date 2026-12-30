@@ -7,6 +7,11 @@
 - [x] Pruebas unitarias y secciones del arnés `api-mcp`.
 - [x] Primera revisión independiente y sus correcciones.
 - [x] Segunda revisión y sus correcciones.
-- [ ] Tercera revisión.
-- [ ] Cuatro decisiones: persistencia, separación REST/MCP, Bodega y destino del proveedor.
-- [ ] Cierre: typecheck, lint, test, build y E2E `api-mcp`.
+- [x] Revisiones tercera a quinta.
+- [x] Separar credenciales MCP y REST.
+- [ ] Confirmaciones en Postgres.
+- [ ] Solo lecturas comerciales (Bodega).
+- [ ] Destino de la llave de IA.
+- [ ] Guion `pipeline-partes` y pruebas de Postgres en el CI.
+- [ ] Cierre: typecheck, lint, test, build, Postgres, E2E y revisión visual.
+- [ ] Revisión independiente.
