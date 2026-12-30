@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { crearBdEfimera, type BdEfimera } from "./aux-bd-efimera";
 
 /**
@@ -220,6 +220,79 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
     expect((await pausar()).error.code).toBe("confirmation_required");
     const { getDb } = await filas();
     expect(await promoPorId(getDb(), org, promotionId)).toMatchObject({ active: true, percentBps: 5000 });
+  });
+
+  const automatica = (idempotencyKey: string) => ({
+    idempotencyKey, origin: "automatica", kind: "percent", percentBps: 300, appliesToAll: true,
+    validFrom: "2020-01-01", validTo: "2099-12-31",
+  });
+  const promociones = async () => {
+    const { getDb, schema } = await filas();
+    return (await getDb().select().from(schema.promoCode)).filter((p) => p.percentBps === 300).length;
+  };
+
+  it("la aprobación de una clave no sirve para otra, ni con un reintento entre el consumo y el commit", async () => {
+    const { getDb, schema } = await filas();
+    const { bloquearFamilias } = await import("@/server/orders/familias");
+    const a = () => herramienta("create_promotion", automatica("promo-clave-A"));
+    const b = () => herramienta("create_promotion", automatica("promo-clave-B"));
+    await aprobar(await a());
+
+    // El alta de A queda detenida en su transacción: su aprobación ya se gastó, aún no hay marca.
+    let soltar!: () => void;
+    const puerta = new Promise<void>((r) => { soltar = r; });
+    let tomado!: () => void;
+    const conCandado = new Promise<void>((r) => { tomado = r; });
+    const candado = getDb().transaction(async (tx) => {
+      await bloquearFamilias(tx, org);
+      tomado();
+      await puerta;
+    });
+    await conCandado;
+    const primera = a();
+    await vi.waitFor(async () => {
+      const aprobadas = (await getDb().select().from(schema.mcpConfirmation)).filter((c) => c.state === "aprobada");
+      expect(aprobadas).toEqual([]);
+    });
+    // El reintento de A vuelve a preguntar y la persona aprueba otra vez.
+    await aprobar(await a());
+    // Con la MISMA carga y otra clave, esa segunda aprobación no vale.
+    expect((await b()).error.code).toBe("confirmation_required");
+    soltar();
+    await candado;
+    const hecha = await primera;
+    expect(hecha).toEqual({ promotion: { id: expect.any(String) } });
+    expect((await b()).error.code).toBe("confirmation_required");
+    expect(await promociones()).toBe(1);
+    // El reintento exacto sigue devolviendo solo el recibo, sin escribir.
+    expect(await a()).toEqual(hecha);
+    expect(await promociones()).toBe(1);
+  });
+
+  it("una aprobación anterior sin clave ligada no se puede ver, aprobar ni gastar", async () => {
+    const { getDb, schema } = await filas();
+    const { resolverConfirmacion, consultar, decidir } = await import("@/server/mcp/confirmacion");
+    const { listarLlaves } = await import("@/server/api-v1/llaves");
+    const llave = (await listarLlaves(org)).find((l) => l.name === "asistente")!;
+    await getDb().delete(schema.mcpConfirmation);
+    const { idempotencyKey: _, ...cuerpo } = automatica("promo-vieja-09");
+    // Como quedaba antes: la solicitud no lleva la clave del alta.
+    const vieja = await resolverConfirmacion({
+      origen: {
+        organizationId: org, userId: duena, credencial: { tipo: "llave", id: llave.id },
+        alcance: "promotions.create", method: "POST", path: "/api/v1/promotions", moduloIa: false,
+      },
+      solicitante: "asistente", herramienta: "create_promotion", titulo: "Crear promoción",
+      llamada: { handler: async () => new Response(), method: "POST", path: "/api/v1/promotions", body: cuerpo },
+    });
+    if (vieja.estado !== "pendiente") throw new Error(vieja.estado);
+    expect(await consultar(vieja.id, org, duena)).toBeNull();
+    expect((await decidir(vieja.id, org, duena, true, "x")).resultado).toBe("no_existe");
+    await getDb().update(schema.mcpConfirmation).set({ state: "aprobada" }).where(eq(schema.mcpConfirmation.id, vieja.id));
+    const antes = await promociones();
+    expect((await herramienta("create_promotion", automatica("promo-vieja-09"))).error.code).toBe("confirmation_required");
+    expect(await promociones()).toBe(antes);
+    expect((await herramienta("create_promotion", automatica("corta"))).error.code).toBe("invalid_body");
   });
 
   it("crear una promoción pide aprobación una vez; repetir lo ya creado no escribe ni vuelve a pedirla", async () => {

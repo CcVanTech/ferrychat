@@ -92,13 +92,20 @@ export function argumentosInvalidos(herramienta: string, l: Llamada): string | n
     if (valor !== undefined && !idSchema.safeParse(valor).success) return "Id inválido";
   }
   if (l.query?.moveTo && l.query.moveTo === l.params?.id) return "La etapa destino es la que se borra";
+  if (APROBADAS_POR_CLAVE.has(herramienta) && !claveIdempotenciaSchema.safeParse(claveDeAlta(l)).success) {
+    return "idempotencyKey: de 8 a 100 letras, números, _ o -";
+  }
   const esquema = CUERPOS[herramienta];
   if (!esquema) return null;
   const r = esquema.safeParse(l.body ?? {});
   return r.success ? null : r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
 }
 
-type Peticion = { params: Record<string, string>; query: Record<string, string | undefined>; body: Record<string, unknown> };
+type Peticion = {
+  params: Record<string, string>; query: Record<string, string | undefined>; body: Record<string, unknown>;
+  /** Clave de idempotencia del alta que se aprueba. */
+  alta?: string;
+};
 export type Detalle = { etiqueta: string; valor: string }[];
 
 export type Solicitud = {
@@ -130,8 +137,15 @@ function canonico(v: unknown): unknown {
 const enCanonico = (v: unknown) => JSON.stringify(canonico(v));
 const sha = (v: unknown) => createHash("sha256").update(enCanonico(v)).digest("hex");
 
+/** La clave de un alta: la aprobación es de ESA creación, no de cualquiera con el mismo cuerpo. */
+const claveDeAlta = (l: Llamada) => l.headers?.["idempotency-key"];
+/** Herramientas cuya aprobación solo vale ligada a la clave. */
+const APROBADAS_POR_CLAVE = new Set(["create_promotion"]);
+
+// Sin clave, `alta` queda fuera del JSON: las huellas de lo demás no cambian.
 const enBruto = (herramienta: string, l: Llamada) => ({
   herramienta, method: l.method, path: l.path, params: l.params ?? {}, query: l.query ?? {}, body: l.body ?? null,
+  alta: claveDeAlta(l),
 });
 
 /** Con clave: la petición puede llevar la llave de IA y la base no debe permitir adivinarla. */
@@ -296,10 +310,14 @@ type Fila = typeof schema.mcpConfirmation.$inferSelect;
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 const t = schema.mcpConfirmation;
 
-/** `null` si ya no se puede abrir (se cambió `ENCRYPTION_KEY`): vale como caducada. */
+/**
+ * `null` si ya no se puede abrir (se cambió `ENCRYPTION_KEY`) o si es una
+ * solicitud de alta anterior a que se ligaran a su clave: vale como caducada.
+ */
 function peticionDe(f: Fila): Peticion | null {
   try {
-    return JSON.parse(decryptSecret({ cipher: f.requestCipher, iv: f.requestIv, tag: f.requestTag })) as Peticion;
+    const p = JSON.parse(decryptSecret({ cipher: f.requestCipher, iv: f.requestIv, tag: f.requestTag })) as Peticion;
+    return APROBADAS_POR_CLAVE.has(f.tool) && !p.alta ? null : p;
   } catch (err) {
     if (err instanceof SecretoIlegibleError) return null;
     throw err;
@@ -415,6 +433,7 @@ async function atender(input: Entrada, consumir: boolean): Promise<Veredicto> {
     const peticion: Peticion = {
       params: input.llamada.params ?? {}, query: input.llamada.query ?? {},
       body: cuerpoVisible(input.herramienta, input.llamada),
+      alta: claveDeAlta(input.llamada),
     };
     const cifrada = encryptSecret(JSON.stringify(peticion));
     const id = randomBytes(24).toString("base64url");
