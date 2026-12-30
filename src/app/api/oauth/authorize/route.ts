@@ -40,6 +40,18 @@ export async function POST(req: Request) {
   if (!v.ok) return "redirigir" in v ? ver(v.redirigir) : new Response(v.mostrar, { status: 400 });
   const { peticion } = v;
 
+  // Forma de lo propio del consentimiento: una decisión y permisos, todo texto.
+  const decisiones = form.getAll("decision");
+  const permisos = form.getAll("permiso");
+  if (decisiones.length > 1 || [...decisiones, ...permisos].some((x) => typeof x !== "string")) {
+    return ver(urlDeRegreso(peticion.redirectUri, {
+      error: "invalid_request",
+      error_description: "El formulario de consentimiento no es válido",
+      state: peticion.state,
+      iss: negocio.origen,
+    }));
+  }
+
   if (campo("decision") !== "permitir") {
     return ver(urlDeRegreso(peticion.redirectUri, {
       error: "access_denied",
@@ -51,7 +63,7 @@ export async function POST(req: Request) {
 
   // Lo marcado en la pantalla, sin pasar de lo que la app pidió ni de lo que
   // esta persona puede delegar HOY (143). Nada se añade por su cuenta.
-  const marcados = normalizar(form.getAll("permiso").filter((x): x is string => typeof x === "string"));
+  const marcados = normalizar(permisos as string[]);
   const vivas: readonly string[] = await operacionesOfrecibles(negocio.id, OPERACIONES_OAUTH);
   const elegidos = marcados.filter((s) => vivas.includes(s) && peticion.scopes.includes(s) && alcanceDePersona(session, s));
   if (!elegidos.length) {

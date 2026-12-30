@@ -11,7 +11,7 @@
 | El consentimiento ya no trae nada marcado | Cambia la pantalla |
 | `scope` explícito sin ningún permiso concedible (desconocido, vacío, `messages.send`) redirige con `invalid_scope`; antes ofrecía todo. Omitirlo sigue ofreciendo todo | Restricción |
 | Refresco con `scope` vacío o mayor que el concedido: `invalid_request` | Restricción |
-| Un parámetro repetido en `/oauth/authorize` (pantalla y formulario) es `invalid_request`; con `client_id` o `redirect_uri` repetidos no se redirige. `resource` puede repetirse y se valida cada uno | Restricción |
+| Un parámetro repetido en `/oauth/authorize` (pantalla y formulario) es `invalid_request`; con `client_id` o `redirect_uri` repetidos no se redirige. `resource` puede repetirse y se valida cada uno. Un parámetro presente que no es texto (archivo en multipart) es inválido, nunca «omitido» | Restricción |
 | Un 403 `insufficient_scope` nombra la operación (`«contacts.update»`) | Cambia el texto |
 
 ## Escrituras

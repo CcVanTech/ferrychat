@@ -39,9 +39,13 @@ export async function validarAutorizacion(
     return typeof v === "string" ? v : null;
   };
   const repetido = UNICOS.find((nombre) => p.getAll(nombre).length > 1);
-  // Con la app o el regreso repetidos no se sabe a quién devolver el error.
-  if (repetido === "client_id" || repetido === "redirect_uri") {
-    return { ok: false, mostrar: `La petición repite «${repetido}». Vuelve a conectar desde la app.` };
+  // Un formulario multipart puede mandar un archivo: está PRESENTE y no es
+  // texto. Tratarlo como ausente convertiría un `scope` así en «todo».
+  const noTextual = [...UNICOS, "resource"].find((nombre) => p.getAll(nombre).some((v) => typeof v !== "string"));
+  // Con la app o el regreso repetidos o ilegibles no se sabe a quién devolver el error.
+  const sinDestino = [repetido, noTextual].find((n) => n === "client_id" || n === "redirect_uri");
+  if (sinDestino) {
+    return { ok: false, mostrar: `La petición trae mal «${sinDestino}». Vuelve a conectar desde la app.` };
   }
   const clientId = texto("client_id");
   const redirectUri = texto("redirect_uri");
@@ -69,12 +73,13 @@ export async function validarAutorizacion(
     redirigir: urlDeRegreso(redirectUri, { error, error_description: descripcion, state, iss: negocio.origen }),
   });
   if (repetido) return volver("invalid_request", `El parámetro ${repetido} va repetido`);
+  if (noTextual) return volver("invalid_request", `El parámetro ${noTextual} no es texto`);
   if (texto("response_type") !== "code") return volver("unsupported_response_type", "Solo response_type=code");
   const challenge = texto("code_challenge");
   if (!challengeValido(challenge) || texto("code_challenge_method") !== "S256") {
     return volver("invalid_request", "PKCE obligatorio: code_challenge con code_challenge_method=S256");
   }
-  const recursos = p.getAll("resource").map(String);
+  const recursos = p.getAll("resource") as string[];
   if (recursos.some((r) => !recursoValido(negocio.origen, r))) {
     return volver("invalid_target", "resource no es el MCP de este negocio");
   }

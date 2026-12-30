@@ -258,6 +258,48 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     }
   });
 
+  it("un parámetro que no es texto no concede nada; omitir el scope sigue valiendo", async () => {
+    const { registrarCliente } = await import("@/server/oauth/servidor");
+    const { POST } = await import("@/app/api/oauth/authorize/route");
+    const { cargarPolitica } = await import("@/server/permisos/politica");
+    const { getDb, schema } = await import("@/lib/db");
+    Object.assign(sesion, { userId: duena, organizationId: org, role: "owner", efectivos: await cargarPolitica(org, duena) });
+    const regreso = "http://127.0.0.1:53999/callback";
+    const cliente = await registrarCliente(org, "Multipart", [regreso]);
+    const base: [string, string | Blob][] = [
+      ["response_type", "code"], ["client_id", cliente.id], ["redirect_uri", regreso],
+      ["code_challenge", createHash("sha256").update(verificador).digest("base64url")], ["code_challenge_method", "S256"],
+      ["decision", "permitir"], ["permiso", "contacts.read"],
+    ];
+    const enviar = async (cambios: [string, string | Blob][], quitar: string[] = []) => {
+      const form = new FormData();
+      for (const [k, v] of [...base.filter(([k]) => !quitar.includes(k)), ...cambios]) form.append(k, v);
+      return POST(new Request(`${BASE}/api/oauth/authorize`, { method: "POST", headers: { origin: BASE }, body: form }));
+    };
+    const archivo = () => new Blob(["contacts.read"]);
+    const concedidos = async () => (await getDb().select().from(schema.oauthToken)).length;
+    const antes = await concedidos();
+    for (const [cambios, quitar] of [
+      [[["scope", archivo()]], []],
+      [[["scope", "contacts.read"], ["scope", archivo()]], []],
+      [[["state", archivo()]], []],
+      [[["resource", archivo()]], []],
+      [[["decision", archivo()]], ["decision"]],
+      [[["decision", "permitir"]], []],
+      [[["permiso", archivo()]], []],
+    ] as [[string, string | Blob][], string[]][]) {
+      const res = await enviar(cambios, quitar);
+      const vuelta = new URL(res.headers.get("location")!);
+      expect([cambios[0]![0], vuelta.searchParams.get("error"), vuelta.searchParams.get("code")])
+        .toEqual([cambios[0]![0], "invalid_request", null]);
+    }
+    expect((await enviar([["client_id", archivo()]], ["client_id"])).status).toBe(400);
+    expect(await concedidos()).toBe(antes);
+    const omitido = await enviar([]);
+    expect(new URL(omitido.headers.get("location")!).searchParams.get("code")).toBeTruthy();
+    expect(await concedidos()).toBe(antes + 1);
+  });
+
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
     expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
   });
