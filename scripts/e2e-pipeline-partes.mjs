@@ -192,6 +192,22 @@ async function main() {
   ok("el fin de la columna es claro", await col1.getByText("Fin de la columna").isVisible());
   ok("contador global «N de M»", /26 de 30|30 de 30/.test(await page.locator("main [role=status]").first().innerText()));
 
+  // La rueda horizontal pasa al tablero aun sobre las tarjetas, y la vertical
+  // sobre la cabecera de la columna mueve su lista.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const tablero = col1.locator("xpath=../..");
+  await col1.locator("[data-trato-id]").first().hover();
+  await page.mouse.wheel(400, 0);
+  ok("la rueda horizontal sobre una tarjeta mueve el tablero", await hasta(async () => (await tablero.evaluate((el) => el.scrollLeft)) > 0));
+  await tablero.evaluate((el) => { el.scrollLeft = 0; });
+  const cuerpoRueda = col1.locator("[data-cuerpo-columna]");
+  await cuerpoRueda.evaluate((el) => { el.scrollTop = 0; });
+  await col1.locator("[data-contador-etapa]").hover();
+  await page.mouse.wheel(0, 300);
+  ok("la rueda sobre la cabecera desplaza la columna", await hasta(async () => (await cuerpoRueda.evaluate((el) => el.scrollTop)) > 0));
+  await cuerpoRueda.evaluate((el) => { el.scrollTop = 0; });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // Altura fija de todas las tarjetas visibles.
   const alturas = await page.evaluate(() =>
     [...document.querySelectorAll("main [data-trato-id] > div")].map((el) => Math.round(el.getBoundingClientRect().height * 10) / 10)

@@ -1011,7 +1011,7 @@ export function PipelineClient({
               <div
                 ref={tableroScrollRef}
                 aria-busy={cargando || undefined}
-                className="flex min-h-0 flex-1 snap-x snap-mandatory gap-[22px] overflow-x-auto scroll-px-4 px-4 pb-6 pt-2.5 sm:scroll-px-6 sm:px-6 sm:pb-[30px] sm:pt-3.5"
+                className="flex min-h-0 flex-1 snap-x snap-mandatory gap-[22px] overflow-x-auto scroll-px-4 px-4 pb-6 pt-2.5 sm:snap-none sm:scroll-px-6 sm:px-6 sm:pb-[30px] sm:pt-3.5"
               >
                 <DndContext
                   sensors={sensors}
@@ -1223,6 +1223,14 @@ function StageColumn({
         columnaRef(el);
       }}
       data-columna={stage.id}
+      // La rueda sobre la cabecera, el pie o el borde también mueve la lista.
+      // El eje horizontal no se toca: lo desplaza el tablero.
+      onWheel={(e) => {
+        const cuerpo = cuerpoLocalRef.current;
+        if (!cuerpo || e.ctrlKey || e.shiftKey || cuerpo.contains(e.target as Node)) return;
+        if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+        cuerpo.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      }}
       aria-label={`Columna ${stage.name}`}
       className={cn(
         "relative flex h-full min-h-0 min-w-[280px] max-w-[360px] flex-1 basis-0 snap-start flex-col overflow-hidden rounded-[16px] p-[14px] transition-[box-shadow,background-color] motion-reduce:transition-none",
@@ -1276,7 +1284,7 @@ function StageColumn({
         }}
         data-cuerpo-columna
         onScroll={(e) => onScroll(e.currentTarget.scrollTop)}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-0.5"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-contain p-0.5"
       >
         {visibles.length === 0 && filtrosActivos && (
           <p className="px-1 py-3 text-center text-[11.5px] text-muted-foreground">
