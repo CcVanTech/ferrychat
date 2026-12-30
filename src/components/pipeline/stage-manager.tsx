@@ -49,7 +49,7 @@ const ASA =
 
 /**
  * Carril derecho de ancho fijo: papelera en etapas abiertas o píldora
- * ganado/perdido en las ancla. Sin `onEliminar` es la réplica del overlay.
+ * venta/perdido en las ancla. Sin `onEliminar` es la réplica del overlay.
  */
 function CarrilEtapa({
   stage,
@@ -62,7 +62,7 @@ function CarrilEtapa({
     <div className="flex w-20 shrink-0 items-center justify-end">
       {stage.kind !== "open" ? (
         <Badge variant={stage.kind === "won" ? "success" : "secondary"}>
-          {stage.kind === "won" ? "ganado" : "perdido"}
+          {stage.kind === "won" ? "venta" : "perdido"}
         </Badge>
       ) : onEliminar ? (
         <Button
@@ -368,7 +368,7 @@ export function StageManager({
                       width:
                         anchoFila.current > 0 ? anchoFila.current : undefined,
                     }}
-                    className="pointer-events-none scale-[1.01] rounded-md border border-border-strong bg-popover shadow-[0_1px_2px_color-mix(in_srgb,var(--overlay)_60%,transparent),0_10px_24px_-6px_var(--overlay),0_30px_80px_-20px_var(--overlay)] ring-1 ring-border-strong"
+                    className="pointer-events-none scale-[1.01] rounded-md border border-border bg-popover shadow-[0_4px_12px_-4px_color-mix(in_srgb,var(--overlay)_35%,transparent)]"
                   >
                     <div className={FILA_LAYOUT}>
                       <span aria-hidden className={cn(ASA, "cursor-grabbing")}>
@@ -491,7 +491,7 @@ function FilaOrdenable({
       className={cn(
         "rounded-md border border-transparent",
         isDragging &&
-          "border-dashed border-border-strong bg-subtle shadow-[inset_0_2px_6px_var(--overlay)]"
+          "border-dashed border-border-strong bg-subtle"
       )}
     >
       <div className={cn(FILA_LAYOUT, isDragging && "opacity-0")}>
