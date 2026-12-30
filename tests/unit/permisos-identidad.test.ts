@@ -1,3 +1,4 @@
+import { definicionDeOperacion, expandirAlcances } from "@/lib/permisos/operaciones";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -205,7 +206,9 @@ describe.skipIf(!URL_AISLADA)("API v1, OAuth y diagnóstico sobre Postgres aisla
       verifier,
     });
     if ("error" in tokens) throw new Error(tokens.descripcion);
-    expect(tokens.scope).toBe("read configure");
+    // 143 — Se conceden operaciones; con Agenda apagada, las suyas no.
+    const sinAgenda = expandirAlcances(["read", "configure"]).filter((op) => definicionDeOperacion(op).modulo !== "agenda");
+    expect(tokens.scope).toBe(sinAgenda.join(" "));
     expect(await conLlave()).toMatchObject({ ctx: { role: "owner" } });
 
     await getDb().update(schema.member).set({ role: "owner,admin" }).where(eq(schema.member.userId, usuarioId));
