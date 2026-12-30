@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   DndContext,
   DragOverlay,
@@ -90,12 +91,11 @@ function PuntoColor({ tono }: { tono: TonoEtapa }) {
   return (
     <span
       aria-hidden
-      className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-border-strong bg-background max-sm:h-11 max-sm:w-11"
-    >
-      <span
-        className={cn("h-4 w-4 rounded-full border border-border", PUNTO_TONO[tono])}
-      />
-    </span>
+      className={cn(
+        "block h-7 w-7 shrink-0 rounded-[8px] border border-[color-mix(in_srgb,var(--bg-raised)_45%,transparent)] max-sm:h-11 max-sm:w-11 max-sm:rounded-[10px]",
+        PUNTO_TONO[tono]
+      )}
+    />
   );
 }
 
@@ -355,29 +355,38 @@ export function StageManager({
               ))}
             </ul>
           </SortableContext>
-          <DragOverlay dropAnimation={null} className="pointer-events-none">
-            {arrastrando ? (
-              <div
-                style={{
-                  width: anchoFila.current > 0 ? anchoFila.current : undefined,
-                }}
-                className="pointer-events-none rounded-md border bg-popover shadow-pop"
+          {typeof document !== "undefined" &&
+            createPortal(
+              <DragOverlay
+                dropAnimation={null}
+                zIndex={60}
+                className="pointer-events-none"
               >
-                <div className={FILA_LAYOUT}>
-                  <span aria-hidden className={cn(ASA, "cursor-grabbing")}>
-                    <GripVertical className="h-4 w-4" />
-                  </span>
-                  <PuntoColor
-                    tono={tonoDeEtapa(arrastrando, arrastrando.position)}
-                  />
-                  <div className="flex h-9 min-w-0 flex-1 items-center truncate rounded-md border border-input bg-background px-3 text-sm shadow-sm">
-                    <span className="truncate">{arrastrando.name}</span>
+                {arrastrando ? (
+                  <div
+                    style={{
+                      width:
+                        anchoFila.current > 0 ? anchoFila.current : undefined,
+                    }}
+                    className="pointer-events-none scale-[1.01] rounded-md border border-border-strong bg-popover shadow-[0_1px_2px_color-mix(in_srgb,var(--overlay)_60%,transparent),0_10px_24px_-6px_var(--overlay),0_30px_80px_-20px_var(--overlay)] ring-1 ring-border-strong"
+                  >
+                    <div className={FILA_LAYOUT}>
+                      <span aria-hidden className={cn(ASA, "cursor-grabbing")}>
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                      <PuntoColor
+                        tono={tonoDeEtapa(arrastrando, arrastrando.position)}
+                      />
+                      <div className="flex h-9 min-w-0 flex-1 items-center truncate rounded-md border border-input bg-background px-3 text-sm shadow-sm">
+                        <span className="truncate">{arrastrando.name}</span>
+                      </div>
+                      <CarrilEtapa stage={arrastrando} />
+                    </div>
                   </div>
-                  <CarrilEtapa stage={arrastrando} />
-                </div>
-              </div>
-            ) : null}
-          </DragOverlay>
+                ) : null}
+              </DragOverlay>,
+              document.body
+            )}
         </DndContext>
 
         {deleting && (
@@ -481,7 +490,8 @@ function FilaOrdenable({
       data-fila-etapa={stage.id}
       className={cn(
         "rounded-md border border-transparent",
-        isDragging && "border-dashed border-border-strong bg-subtle"
+        isDragging &&
+          "border-dashed border-border-strong bg-subtle shadow-[inset_0_2px_6px_var(--overlay)]"
       )}
     >
       <div className={cn(FILA_LAYOUT, isDragging && "opacity-0")}>
