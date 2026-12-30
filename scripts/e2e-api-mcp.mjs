@@ -46,7 +46,7 @@ let checks = 0;
 /** Los diagnósticos acaban en el log: sin llaves, tokens ni códigos de autorización. */
 const sinSecretos = (texto) => texto
   .replace(/\b(vk|vat|vrt)_[A-Za-z0-9_-]+/g, "$1_•••")
-  .replace(/("(?:secret|access_token|refresh_token|code)"\s*:\s*")[^"]*/g, "$1•••")
+  .replace(/("(?:secret|access_token|refresh_token)"\s*:\s*")[^"]*/g, "$1•••")
   .replace(/([?&]code=)[^&\s"]+/g, "$1•••");
 function ok(name, cond, extra = "") {
   checks++;
@@ -408,15 +408,19 @@ async function guion(cerebro, duena) {
   ok("sin read: filtrar por cliente es 403 (REST)", r.res.status === 403 && r.json?.error?.code === "insufficient_scope", r.res.status);
   r = await v1(comercial.secret, `/orders/${pedidoId}`);
   ok("sin read: el detalle sale sin contactId", r.res.ok && !("contactId" in (r.json?.order ?? {})), r.res.status);
-  const conCliente = await crear(`historial ${RUN}`, ["read", "orders_read"]);
-  t = await herramienta(conCliente.mcp, "list_orders", { contactId: contactoApi?.id });
-  ok("con read, el historial del cliente por MCP", t.datos?.items?.some((o) => o.id === pedidoId && o.contactId === contactoApi?.id), JSON.stringify(t.crudo).slice(0, 300));
-  r = await v1(conCliente.secret, `/orders?contactId=${contactoApi?.id}`);
-  ok("con read, el historial del cliente por REST", r.res.ok && r.json?.items?.some((o) => o.contactId === contactoApi?.id), r.res.status);
   t = await herramienta(comercial.mcp, "get_order", { orderId: "ord_no_existe" });
   ok("un pedido que no existe: isError", t.isError && t.datos?.error?.code === "not_found");
   ok("página fuera de rango vacía", (await v1(comercial.secret, "/orders?page=99")).json?.items?.length === 0);
   ok("parámetro desconocido: 422", (await v1(comercial.secret, "/stock/movements?q=x")).res.status === 422);
+  // Hay un tope de llaves activas: las comerciales ya cumplieron, se revocan antes de crear otras.
+  for (const llave of [comercial.key, comercial.keyMcp]) await duena(`/api/settings/api-keys/${llave.id}`, { method: "DELETE" });
+  const conCliente = await crear(`historial ${RUN}`, ["read", "orders_read"]);
+  ok("llave con read y pedidos", conCliente.status === 201, conCliente.status);
+  t = await herramienta(conCliente.mcp, "list_orders", { contactId: contactoApi?.id });
+  ok("con read, el historial del cliente por MCP", t.datos?.items?.some((o) => o.id === pedidoId && o.contactId === contactoApi?.id), JSON.stringify(t.crudo).slice(0, 300));
+  r = await v1(conCliente.secret, `/orders?contactId=${contactoApi?.id}`);
+  ok("con read, el historial del cliente por REST", r.res.ok && r.json?.items?.some((o) => o.contactId === contactoApi?.id), r.res.status);
+  for (const llave of [conCliente.key, conCliente.keyMcp]) await duena(`/api/settings/api-keys/${llave.id}`, { method: "DELETE" });
 
   console.log("\n== 4d · 137: más de 200 contactos ==");
   const [{ organization_id: org }] = await sql`select organization_id from api_key where name = ${`comercial ${RUN}`}`;
