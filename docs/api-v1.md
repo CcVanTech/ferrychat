@@ -66,6 +66,13 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
   usa la UI (`src/server/http/`): una regla de negocio cambia en un solo lugar.
   Los handlers deciden «configurar» con `canConfigure(session.role)`, así que
   sin `configure` la puerta les pasa el rol `member`.
+- **Lecturas comerciales, cada una aparte** (137): `catalog_read`,
+  `stock_read`, `orders_read` y `promos_read`. `read` no las incluye y ninguna
+  llave anterior las tiene. Exigen `PEDIDOS` encendido, recortan lo que la
+  persona puede y nunca devuelven costos, márgenes, direcciones, notas ni datos
+  de contacto.
+- **Ciudad de contactos.** Por credencial, `ciudad` llega `null` en
+  `GET /contacts`.
 - **Saldos de contactos.** En `GET /contacts` el campo `saldoMinor` es opcional
   y `conSaldo` exige `pedidos.ver`, igual que en la pantalla: con la política de
   permisos aplicada, una llave sin ese permiso no recibe el importe (hoy el
@@ -159,6 +166,23 @@ claude mcp add --transport http ferrychat https://tu-crm.example.com/api/v1/mcp 
   servidor le dicen al modelo que las siga. Una sola fuente
   (`src/server/mcp/guia.ts`, `guia-probar.ts`); el plugin de Claude Code
   (`plugin/ferrychat/`) las trae como skills y una prueba exige que digan lo mismo.
+- **Lecturas comerciales** (137): `list_products`, `list_categories`,
+  `list_families`, `list_stock`, `list_stock_movements`, `list_orders`,
+  `get_order` y `list_active_promotions`.
+- **Paginación**: `search_contacts` devuelve `total` real y `nextPage`.
+- **Confirmación humana** (137): borrar conocimiento, etapas o respuestas
+  rápidas, cargar un rol, guardar la llave de IA y cambiar instrucciones,
+  escalado o encendido del agente responden `confirmation_required` con
+  `approvalUrl`. La persona dueña de la credencial lo aprueba en el CRM y se
+  repite la misma llamada. **Solo protege las herramientas del MCP**: la misma
+  credencial, sea llave `vk_` o token OAuth `vat_`, ejecuta esas operaciones en
+  la API v1 sin confirmación
+  ([contrato](../specs/137-mcp-permisos-y-lecturas/contracts/mcp.md)).
+- **Topes del MCP**: cuerpo de 256 KB, lotes de 20 mensajes y una unidad del
+  límite por cada `tools/call`, llegue o no a la API.
+- **Paginación por desplazamiento** (`page`): no es una foto fija. Si los datos
+  cambian entre una página y otra, un elemento puede repetirse o saltarse (en
+  contactos, ordenados por actividad, basta con que escriban).
 - **El MCP no le escribe al cliente**, ni con `send` («agent first»): mandar por
   máquina es `POST /conversations/{id}/messages` de la API.
 - **Cada herramienta es una llamada a la API v1**, no código aparte: aislamiento,
@@ -180,7 +204,8 @@ iniciar sesión si hace falta) y, al aceptar, se queda con un token. Las llaves
   `/oauth/authorize` (la pantalla; PKCE S256 obligatorio), `POST /api/oauth/token`
   (código y refresco que rota) y `POST /api/oauth/revoke`. El 401 del MCP lleva
   `WWW-Authenticate: Bearer resource_metadata="…"`.
-- **Permisos**: `read`, `operate` y `configure` (no hay `send`). La pantalla
+- **Permisos**: `read`, `operate`, `configure` y las cuatro lecturas
+  comerciales, sin marcar (no hay `send`). La pantalla
   dice qué app pide acceso, a qué negocio, a qué dirección volverá y con qué
   permisos; `configure` solo lo concede un dueño o administrador.
 - **Mismas reglas que una llave**: los tokens `vat_` pasan por

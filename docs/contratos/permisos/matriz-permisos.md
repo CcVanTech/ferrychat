@@ -120,6 +120,10 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `v1/agent/**`, `v1/knowledge/**`, `v1/brain` | `configure` | `agente.configurar` | — |
 | `v1/calendar/**` | `configure` | `negocio.configurar` | — |
 | `v1/ai` | `configure` | `integraciones.configurar` | — |
+| `v1/products`, `v1/categories`, `v1/families` (137) | `catalog_read` | `inventario.ver` | Llave `read` 403 |
+| `v1/stock` · `v1/stock/movements` (137) | `stock_read` | `inventario.ver` · `.existencias` | Vendedor no lee movimientos |
+| `v1/orders/**` (137) | `orders_read` | `pedidos.ver` | Bodega 403 |
+| `v1/promotions` (137) | `promos_read` | `promociones.aplicar` | — |
 | `v1/mcp` `tools/list` · `tools/call` | por alcance | el de la ruta v1 a la que llama | Herramienta listada antes de revocar falla al llamar; lista nueva la omite |
 | `oauth/authorize`, página `/oauth/authorize` | sesión; recorta por rol | alcances ⊆ permisos vigentes | Sin asignar no concede |
 | `oauth/token` (canje y refresco) | recorta por rol | igual | Refresco tras retirar permiso no lo conserva |
