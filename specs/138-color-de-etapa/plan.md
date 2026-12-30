@@ -45,9 +45,9 @@ interna y solo suma la llave `color` en la respuesta y el `StageDto`; el
   nombre, ✓ en la activa), navegación con flechas/Inicio/Fin, Escape cierra y
   devuelve el foco, clic fuera cierra. `StageManager` lo inserta en cada fila,
   envía `PATCH { color }`, invalida `cacheEtapas`, llama `onChanged()`, muestra
-  el error del servidor si falla y deshabilita el selector mientras guarda. La
-  fila añade una barra lateral con `color-mix(in srgb, var(--token) 70%,
-  transparent)` y los puntos usan `bg-text-3/bg-brand/bg-warning/bg-success/
+  el error del servidor si falla y deshabilita el selector mientras guarda. El
+  color de la etapa se muestra en el botón selector (sin barra lateral en la
+  fila) y en el tablero; los puntos usan `bg-text-3/bg-brand/bg-warning/bg-success/
   bg-danger`; nada de hex ni opacidades Tailwind sobre variables.
 - **Pruebas:** unitarias de `pipeline-colores` (color explícito gana, `neutral`
   admitido, sin color deriva como hoy, valores inválidos se ignoran) y prueba

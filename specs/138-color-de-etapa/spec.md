@@ -39,10 +39,11 @@ actual para las que no lo tengan.
 - El selector funciona con teclado (flechas, Inicio/Fin, Escape que cierra y
   devuelve el foco al botón), cierra al tocar fuera, expone `aria-expanded`,
   `aria-haspopup` y etiquetas accesibles en español.
-- La fila de etapa aplica su tono de forma visible (barra lateral derivada del
-  tono con `color-mix` sobre variables del tema) sin hex ni opacidades sobre
-  variables en Tailwind. Se ve correctamente en tema claro y oscuro, en
-  escritorio y en móvil (375 px) sin romper el scroll ni el layout del diálogo.
+- El color de la etapa se ve en el botón selector de la fila (el punto pinta el
+  tono con variables del tema) y en el tablero; la fila no lleva barra lateral
+  de color. Sin hex ni opacidades sobre variables en Tailwind. Se ve
+  correctamente en tema claro y oscuro, en escritorio y en móvil (375 px) sin
+  romper el scroll ni el layout del diálogo.
 
 ## Criterios de aceptación verificables
 

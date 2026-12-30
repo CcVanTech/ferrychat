@@ -11,8 +11,9 @@
       `PATCH /api/pipeline/stages/:id` con Zod, conservando permisos, 404,
       constancia y respuesta `{ stage }`.
 - [x] Crear `SelectorColorEtapa` (punto con paleta accesible) e integrarlo en
-      `StageManager` con guardado, error, estado ocupado y barra de color en la
-      fila usando solo tokens del tema.
+      `StageManager` con guardado, error y estado ocupado; el color se ve en el
+      botón selector y en el tablero, sin barra lateral en la fila, usando solo
+      tokens del tema.
 - [x] Actualizar `tests/unit/pipeline-colores.test.ts` y escribir la prueba
       Postgres `tests/unit/color-etapa-postgres.test.ts`.
 - [ ] Correr la prueba Postgres de color de etapa contra un servidor local

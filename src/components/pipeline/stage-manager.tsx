@@ -5,21 +5,11 @@ import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { cacheEtapas } from "@/lib/cache-datos";
 import type { StageDto } from "@/lib/types";
 import { tonoDeEtapa, type TonoEtapa } from "@/lib/pipeline-colores";
-import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SelectorColorEtapa } from "./selector-color-etapa";
-
-/** Barra de color de la fila, mezclada con el fondo para no competir con el texto. */
-const BARRA_TONO: Record<TonoEtapa, string> = {
-  neutral: "bg-[color-mix(in_srgb,var(--text-3)_70%,transparent)]",
-  brand: "bg-[color-mix(in_srgb,var(--accent)_70%,transparent)]",
-  warning: "bg-[color-mix(in_srgb,var(--warning)_70%,transparent)]",
-  success: "bg-[color-mix(in_srgb,var(--success)_70%,transparent)]",
-  danger: "bg-[color-mix(in_srgb,var(--danger)_70%,transparent)]",
-};
 
 /** Gestión de etapas: renombrar, reordenar, agregar, eliminar (con reasignación). */
 export function StageManager({
@@ -145,10 +135,6 @@ export function StageManager({
             const tono = tonoDeEtapa(s, s.position);
             return (
             <li key={s.id} className="flex items-center gap-2">
-              <span
-                aria-hidden
-                className={cn("h-7 w-1 shrink-0 rounded-full", BARRA_TONO[tono])}
-              />
               <Input
                 defaultValue={s.name}
                 onBlur={(e) => void rename(s, e.target.value)}
