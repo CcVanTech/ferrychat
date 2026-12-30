@@ -26,7 +26,9 @@ import { HERRAMIENTAS, herramientaPorNombre, permitidaPara, type Herramienta, ty
 import type { AiProviderId } from "@/lib/ai/presets";
 import { AiCredentialError, exigeLlaveNueva } from "@/server/ai/credentials";
 import { baseUrlEfectiva } from "@/server/ai/settings";
-import { argumentosInvalidos, exigeConfirmacion, resolverConfirmacion, type Entrada } from "./confirmacion";
+import {
+  argumentosInvalidos, exigeConfirmacion, resolverConfirmacion, volverAPedir, type Entrada,
+} from "./confirmacion";
 import { conPrecondicion, cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
 import { moduloAgenteActivado } from "@/server/agent/estado";
 import { esAlcanceComercial } from "@/lib/permisos/catalogo";
@@ -175,8 +177,8 @@ function entradaDe(ctx: ApiSession, t: Herramienta, ll: Llamada): Entrada | null
 }
 
 /** Deja (o lee) la solicitud; con visto bueno devuelve la precondición de la mutación. */
-async function pedirConfirmacion(entrada: Entrada) {
-  const v = await resolverConfirmacion(entrada);
+async function pedirConfirmacion(entrada: Entrada, resolver = resolverConfirmacion) {
+  const v = await resolver(entrada);
   if (v.estado === "aprobada") return { precondicion: v.precondicion };
   const rechazo =
     v.estado === "rechazada" ? errorDe("confirmation_rejected", "La persona rechazó la acción: no se hizo nada")
@@ -184,7 +186,9 @@ async function pedirConfirmacion(entrada: Entrada) {
     : v.estado === "demasiado_grande" ? errorDe("payload_too_large", "La petición es demasiado grande para confirmarla")
     : errorDe(
         "confirmation_required",
-        "No se hizo nada todavía. Dale a la persona el enlace para que lo apruebe en el CRM y, cuando lo haya hecho, repite esta llamada sin cambiar nada.",
+        v.estado === "ya_aprobada"
+          ? "No se hizo nada. Ya hay una aprobación nueva para esto: repite esta llamada sin cambiar nada."
+          : "No se hizo nada todavía. Dale a la persona el enlace para que lo apruebe en el CRM y, cuando lo haya hecho, repite esta llamada sin cambiar nada.",
         { approvalUrl: `${origenInstancia()}/oauth/confirmar/${v.id}`, expiresAt: new Date(v.expira).toISOString() },
       );
   return { rechazo };
@@ -289,7 +293,7 @@ async function llamarHerramienta(
   const res = await ejecutar(req, ll, { cobrada: cuota.cobrada, precondicion });
   cuota.cobrada = true;
   // Cambió entre la aprobación y la escritura: no se escribió nada y se vuelve a preguntar.
-  if (cambio && entrada) return { result: (await pedirConfirmacion({ ...entrada, cambio: true })).rechazo! };
+  if (cambio && entrada) return { result: (await pedirConfirmacion(entrada, volverAPedir)).rechazo! };
   const cuerpo = await res.text();
   let json: unknown = null;
   try {

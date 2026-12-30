@@ -194,11 +194,16 @@ describe.skipIf(!SERVIDOR)("confirmación del MCP en Postgres", () => {
     await db.delete(schema.aiCredentials).where(eq(schema.aiCredentials.organizationId, org));
     const a = { provider: "openrouter", model: "mio", token: "sk-or-qa-mio-1234" };
     await aprobada("save_ai_key", a);
+    const { bloquearCredencialIa } = await import("@/server/ai/credentials");
     const texto = await cruzada(
-      (tx) => tx.insert(schema.aiCredentials).values({
-        id: id("aic"), organizationId: org, baseUrl: "https://x", model: "ajeno",
-        tokenCipher: "c", tokenIv: "i", tokenTag: "t", tokenLast4: "0000",
-      }),
+      // Como cualquier escritor de la credencial: primero su bloqueo.
+      async (tx) => {
+        await bloquearCredencialIa(tx, org);
+        await tx.insert(schema.aiCredentials).values({
+          id: id("aic"), organizationId: org, baseUrl: "https://x", model: "ajeno",
+          tokenCipher: "c", tokenIv: "i", tokenTag: "t", tokenLast4: "0000",
+        });
+      },
       () => llamar("save_ai_key", a),
     );
     expect(texto).toContain("confirmation_required");

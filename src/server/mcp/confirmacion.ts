@@ -1,15 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
-import { count, eq, gt, lte, sql } from "drizzle-orm";
+import { count, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { decryptSecret, encryptSecret, huellaConClave } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, huellaConClave, SecretoIlegibleError } from "@/lib/crypto";
+import { AI_PROVIDERS, baseUrlSinSecretos, type AiProviderId } from "@/lib/ai/presets";
+import { bloquearCredencialIa } from "@/server/ai/credentials";
 import { herramientasEfectivas, ROLES, type ClaveRol } from "@/lib/agent-roles";
 import type { Ejecutor } from "@/server/actividad/constancia";
 import { PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
 import { presetSchema } from "@/server/http/agent-preset";
 import { putSchema as perfilSchema } from "@/server/http/agent-profile";
-import { aiSettingsPutSchema } from "@/server/ai/settings";
+import { aiSettingsPutSchema, baseUrlEfectiva } from "@/server/ai/settings";
 import { leerBorradoDeEtapa } from "@/server/pipeline/borrado-etapa";
 import type { Llamada } from "./herramientas";
 import { sigueVigente, type Origen } from "./vigencia";
@@ -28,7 +30,8 @@ import { sigueVigente, type Origen } from "./vigencia";
  * su misma transacción, y si cambió no escribe nada.
  *
  * Vive en Postgres (`mcp_confirmation`): sobrevive reinicios y sirve a varios
- * procesos. Caduca a los 10 minutos y se borra al gastarse.
+ * procesos. Caduca a los 10 minutos por el reloj de Postgres —también si se
+ * esperó un bloqueo— y se borra al gastarse.
  */
 
 export const VIDA_CONFIRMACION_MS = 10 * 60_000;
@@ -110,8 +113,18 @@ export const huellaDe = (herramienta: string, l: Llamada): string =>
   huellaConClave("mcp-confirmacion", enCanonico(enBruto(herramienta, l)));
 
 const tapar = (v: unknown) => (typeof v === "string" && v.length >= 12 ? `••••${v.slice(-4)}` : "••••");
-/** `https://usuario:clave@host` lleva un secreto dentro de la dirección. */
-const sinClaveEnUrl = (v: string) => v.replace(/^(\s*[a-z][a-z0-9+.-]*:\/\/)[^\/?#\s]*@/i, "$1••••@");
+/** Lo que se enseña y se guarda de una petición: sin la llave y con el destino efectivo saneado. */
+function cuerpoVisible(herramienta: string, l: Llamada): Record<string, unknown> {
+  const body = { ...((l.body ?? {}) as Record<string, unknown>) };
+  if ("token" in body) body.token = tapar(body.token);
+  const escrita = typeof body.baseUrl === "string" ? body.baseUrl : undefined;
+  if (herramienta === "save_ai_key" && AI_PROVIDERS.includes(body.provider as AiProviderId)) {
+    body.baseUrl = baseUrlSinSecretos(baseUrlEfectiva(body.provider as AiProviderId, escrita));
+  } else if (escrita !== undefined) {
+    body.baseUrl = baseUrlSinSecretos(escrita);
+  }
+  return body;
+}
 const enTexto = (v: unknown) =>
   v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0)
     ? "(vacío)"
@@ -171,15 +184,12 @@ async function estadoActual(db: Ejecutor, s: Que, bloquear: boolean): Promise<Es
     }
   }
   if (herramienta === "save_ai_key") {
-    // Puede no haber fila todavía: se toma la del negocio para que nadie la cree en medio.
-    if (bloquear) {
-      const o = schema.organization;
-      await db.select({ id: o.id }).from(o).where(eq(o.id, organizationId)).for("update");
-    }
+    // Puede no haber fila todavía: el mismo bloqueo que toman quienes la escriben.
+    if (bloquear) await bloquearCredencialIa(db, organizationId);
     const t = schema.aiCredentials;
     const f = await fila(db.select().from(t).where(scoped(t.organizationId, organizationId)));
     if (f) {
-      detalle.push({ etiqueta: "Proveedor de IA (ahora)", valor: `${f.provider} · ${f.model}\n${sinClaveEnUrl(f.baseUrl)}\n••••${f.tokenLast4}` });
+      detalle.push({ etiqueta: "Proveedor de IA (ahora)", valor: `${f.provider} · ${f.model}\n${baseUrlSinSecretos(f.baseUrl)}\n••••${f.tokenLast4}` });
       return { detalle, sello: f.tokenIv };
     }
   }
@@ -217,6 +227,8 @@ export type Veredicto =
   | { estado: "aprobada"; precondicion: Precondicion }
   | { estado: "rechazada" }
   | { estado: "pendiente"; id: string; expira: number }
+  /** Solo al volver a pedir: hay una aprobación nueva y no se toca. */
+  | { estado: "ya_aprobada"; id: string; expira: number }
   | { estado: "saturada" }
   | { estado: "demasiado_grande" };
 
@@ -226,15 +238,25 @@ export type Entrada = {
   herramienta: string;
   titulo: string;
   llamada: Llamada;
-  /** La aprobación anterior ya no valió porque el estado cambió. */
-  cambio?: boolean;
 };
 
 type Fila = typeof schema.mcpConfirmation.$inferSelect;
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 const t = schema.mcpConfirmation;
 
-function solicitudDeFila(f: Fila): Solicitud {
+/** `null` si ya no se puede abrir (se cambió `ENCRYPTION_KEY`): vale como caducada. */
+function peticionDe(f: Fila): Peticion | null {
+  try {
+    return JSON.parse(decryptSecret({ cipher: f.requestCipher, iv: f.requestIv, tag: f.requestTag })) as Peticion;
+  } catch (err) {
+    if (err instanceof SecretoIlegibleError) return null;
+    throw err;
+  }
+}
+
+function solicitudDeFila(f: Fila): Solicitud | null {
+  const peticion = peticionDe(f);
+  if (!peticion) return null;
   return {
     id: f.id,
     organizationId: f.organizationId,
@@ -248,7 +270,7 @@ function solicitudDeFila(f: Fila): Solicitud {
     herramienta: f.tool,
     titulo: f.title,
     huella: f.fingerprint,
-    peticion: JSON.parse(decryptSecret({ cipher: f.requestCipher, iv: f.requestIv, tag: f.requestTag })) as Peticion,
+    peticion,
     estado: f.state,
     ...(f.approvedVersion ? { versionAprobada: f.approvedVersion } : {}),
     ...(f.changed ? { cambioDesdeLaVista: true } : {}),
@@ -260,12 +282,39 @@ const contar = async (tx: Tx, ...donde: Parameters<typeof scoped>) =>
   (await tx.select({ n: count() }).from(t).where(scoped(...donde)))[0]!.n;
 
 /**
+ * El reloj de Postgres en el instante de evaluarlo (`now()` es la hora en que
+ * empezó la transacción). `expires_at` no lleva zona y guarda UTC.
+ */
+const AHORA = sql`(clock_timestamp() at time zone 'UTC')`;
+const vigente = () => gt(t.expiresAt, AHORA);
+
+async function hayCupo(tx: Tx, organizationId: string, credencialId: string) {
+  return (await contar(tx, t.organizationId, organizationId, eq(t.credentialId, credencialId))) < MAX_POR_CREDENCIAL &&
+    (await contar(tx, t.organizationId, organizationId)) < MAX_EN_TOTAL;
+}
+
+/** Lo cifrado con una clave anterior no se puede aprobar ni gastar: se borra. */
+async function borrarIlegibles(tx: Tx, organizationId: string) {
+  const filas = await tx.select().from(t).where(scoped(t.organizationId, organizationId));
+  const ids = filas.filter((f) => !peticionDe(f)).map((f) => f.id);
+  if (ids.length) await tx.delete(t).where(scoped(t.organizationId, organizationId, inArray(t.id, ids)));
+}
+
+/**
  * Qué hacer con esta llamada. Una aprobación (o un rechazo) se gasta al
  * leerla: ejecutar dos veces pide dos aprobaciones. Todo va en una transacción
  * con un bloqueo por negocio, así que dos llamadas simultáneas —del mismo
  * proceso o de otro— no comparten un visto bueno ni se saltan los topes.
  */
-export async function resolverConfirmacion(input: Entrada, ahora = Date.now()): Promise<Veredicto> {
+export const resolverConfirmacion = (input: Entrada) => atender(input, true);
+
+/**
+ * Lo aprobado cambió antes de escribir: se pide otra vez SIN gastar nada. Si
+ * entretanto alguien ya aprobó una nueva, queda para la siguiente llamada.
+ */
+export const volverAPedir = (input: Entrada) => atender(input, false);
+
+async function atender(input: Entrada, consumir: boolean): Promise<Veredicto> {
   const bruto = enBruto(input.herramienta, input.llamada);
   if (JSON.stringify(bruto).length > MAX_PETICION) return { estado: "demasiado_grande" };
   const huella = huellaDe(input.herramienta, input.llamada);
@@ -273,59 +322,70 @@ export async function resolverConfirmacion(input: Entrada, ahora = Date.now()): 
 
   return getDb().transaction(async (tx): Promise<Veredicto> => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`mcp-confirmacion:${organizationId}`}, 0))`);
-    await tx.delete(t).where(scoped(t.organizationId, organizationId, lte(t.expiresAt, new Date(ahora))));
     const laMisma = scoped(
       t.organizationId, organizationId,
       eq(t.credentialId, credencial.id), eq(t.userId, userId), eq(t.fingerprint, huella),
     );
-    const [previa] = await tx.select().from(t).where(laMisma).for("update");
-    if (previa?.state === "pendiente") return { estado: "pendiente", id: previa.id, expira: previa.expiresAt.getTime() };
+    let [previa] = await tx.select().from(t).where(laMisma).for("update");
+    // Después de tomarla: la espera pudo cruzar el vencimiento.
+    const caducadas = await tx.delete(t)
+      .where(scoped(t.organizationId, organizationId, lte(t.expiresAt, AHORA))).returning({ id: t.id });
+    if (caducadas.some((c) => c.id === previa?.id)) previa = undefined;
+    const espera = (f: Fila, estado: "pendiente" | "ya_aprobada") =>
+      ({ estado, id: f.id, expira: f.expiresAt.getTime() });
+    if (previa?.state === "pendiente") return espera(previa, "pendiente");
+    if (previa && !consumir) {
+      return previa.state === "rechazada" ? { estado: "rechazada" } : espera(previa, "ya_aprobada");
+    }
     if (previa) {
-      // Consumo: solo quien borra la fila se la lleva.
-      const [gastada] = await tx.delete(t).where(scoped(t.organizationId, organizationId, eq(t.id, previa.id))).returning();
-      if (!gastada) return { estado: "saturada" };
-      if (gastada.state === "rechazada") return { estado: "rechazada" };
-      const solicitud = solicitudDeFila(gastada);
-      return {
-        estado: "aprobada",
-        precondicion: async (mutacion) => {
-          if ((await vistaDe(solicitud, mutacion, true)).version !== solicitud.versionAprobada) {
-            throw new PrecondicionIncumplida();
-          }
-        },
-      };
+      // Consumo: solo quien borra la fila se la lleva, y solo si sigue viva al borrarla.
+      const [gastada] = await tx.delete(t).where(scoped(t.organizationId, organizationId, eq(t.id, previa.id), vigente()))
+        .returning();
+      if (gastada?.state === "rechazada") return { estado: "rechazada" };
+      const solicitud = gastada ? solicitudDeFila(gastada) : null;
+      if (solicitud) {
+        return {
+          estado: "aprobada",
+          precondicion: async (mutacion) => {
+            if ((await vistaDe(solicitud, mutacion, true)).version !== solicitud.versionAprobada) {
+              throw new PrecondicionIncumplida();
+            }
+          },
+        };
+      }
+      // Caducó o ya no se puede abrir: se descarta y se pide de nuevo.
+      await tx.delete(t).where(scoped(t.organizationId, organizationId, eq(t.id, previa.id)));
     }
-    const mias = await contar(tx, t.organizationId, organizationId, eq(t.credentialId, credencial.id));
-    if (mias >= MAX_POR_CREDENCIAL || (await contar(tx, t.organizationId, organizationId)) >= MAX_EN_TOTAL) {
-      return { estado: "saturada" };
+    if (!(await hayCupo(tx, organizationId, credencial.id))) {
+      await borrarIlegibles(tx, organizationId);
+      if (!(await hayCupo(tx, organizationId, credencial.id))) return { estado: "saturada" };
     }
-    const body = { ...((input.llamada.body ?? {}) as Record<string, unknown>) };
-    if ("token" in body) body.token = tapar(body.token);
-    if (typeof body.baseUrl === "string") body.baseUrl = sinClaveEnUrl(body.baseUrl);
-    const peticion: Peticion = { params: input.llamada.params ?? {}, query: input.llamada.query ?? {}, body };
+    const peticion: Peticion = {
+      params: input.llamada.params ?? {}, query: input.llamada.query ?? {},
+      body: cuerpoVisible(input.herramienta, input.llamada),
+    };
     const cifrada = encryptSecret(JSON.stringify(peticion));
     const id = randomBytes(24).toString("base64url");
-    const expira = ahora + VIDA_CONFIRMACION_MS;
     const { alcance, method, path, moduloIa } = input.origen;
-    await tx.insert(t).values({
+    const [creada] = await tx.insert(t).values({
       id, organizationId, userId,
       credentialType: credencial.tipo, credentialId: credencial.id,
       requester: input.solicitante, tool: input.herramienta, title: input.titulo,
       fingerprint: huella, origin: { alcance, method, path, moduloIa },
       requestCipher: cifrada.cipher, requestIv: cifrada.iv, requestTag: cifrada.tag,
-      changed: input.cambio === true,
-      expiresAt: new Date(expira),
-    });
-    return { estado: "pendiente", id, expira };
+      changed: !consumir,
+      expiresAt: sql`${AHORA} + make_interval(secs => ${VIDA_CONFIRMACION_MS / 1000})`,
+    }).returning({ expiresAt: t.expiresAt });
+    return { estado: "pendiente", id, expira: creada!.expiresAt.getTime() };
   });
 }
 
-const laDe = (id: string, organizationId: string, userId: string, ahora: number) =>
-  scoped(t.organizationId, organizationId, eq(t.id, id), eq(t.userId, userId), gt(t.expiresAt, new Date(ahora)));
+const laDe = (id: string, organizationId: string, userId: string) =>
+  scoped(t.organizationId, organizationId, eq(t.id, id), eq(t.userId, userId), vigente());
 
 /** La solicitud, solo para la persona dueña de la credencial que la originó. */
-export async function solicitudDe(id: string, organizationId: string, userId: string, ahora = Date.now()) {
-  const [f] = await getDb().select().from(t).where(laDe(id, organizationId, userId, ahora)).limit(1);
+export async function solicitudDe(id: string, organizationId: string, userId: string) {
+  const [f] = await getDb().select().from(t).where(laDe(id, organizationId, userId)).limit(1);
   return f ? solicitudDeFila(f) : null;
 }
 
@@ -352,12 +412,18 @@ export async function decidir(
   if (!(await sigueVigente(s.origen))) return { resultado: "sin_acceso" };
   const cambio = vista !== null && vista.version !== version;
   const estado = aprobar ? "aprobada" : "rechazada";
-  // Una sola sentencia: nada se asigna si otra decisión (o la caducidad) llegó antes.
-  const [hecha] = await getDb()
-    .update(t)
-    .set(cambio ? { changed: true } : { state: estado, ...(vista ? { approvedVersion: vista.version } : {}) })
-    .where(scoped(t.organizationId, organizationId, laDe(id, organizationId, userId, Date.now()), eq(t.state, "pendiente")))
-    .returning({ id: t.id });
+  // Primero la fila y después el reloj: la espera pudo cruzar el vencimiento, y
+  // nada se asigna si otra decisión llegó antes.
+  const hecha = await getDb().transaction(async (tx) => {
+    const pendiente = scoped(t.organizationId, organizationId, eq(t.id, id), eq(t.userId, userId), eq(t.state, "pendiente"));
+    await tx.select({ id: t.id }).from(t).where(pendiente).for("update");
+    const [fila] = await tx
+      .update(t)
+      .set(cambio ? { changed: true } : { state: estado, ...(vista ? { approvedVersion: vista.version } : {}) })
+      .where(scoped(t.organizationId, organizationId, laDe(id, organizationId, userId), eq(t.state, "pendiente")))
+      .returning({ id: t.id });
+    return fila;
+  });
   if (!hecha) return { resultado: "no_existe" };
   return { resultado: cambio ? "cambio" : estado, herramienta: s.herramienta };
 }
