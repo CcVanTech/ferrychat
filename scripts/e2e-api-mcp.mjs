@@ -20,12 +20,14 @@
  *   7. La pantalla: crear una llave desde Ajustes → API y MCP y la
  *      documentación.
  *
- * Uso: node --env-file=<env con API_V1=on> scripts/e2e-api-mcp.mjs
+ * Uso: node --env-file=<env de .env.e2e.example> scripts/run-e2e.mjs api-mcp --aislado
+ * (sin `--aislado` el preflight no deja escribir).
  */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import postgres from "postgres";
 import { chromium } from "playwright";
+import { PreflightFallido, preflightAislado } from "./lib/e2e-preflight.mjs";
 import { apagarAgente, levantarCerebroFalso, urlDelDespacho } from "./lib/cerebro-falso.mjs";
 import { asignarPerfilSiAplica } from "./aux-permisos.mjs";
 import { primeraEntrada, temporalDe } from "./aux-primera-entrada.mjs";
@@ -121,6 +123,14 @@ async function main() {
     console.error("Falta DATABASE_URL.");
     process.exit(2);
   }
+  // Antes de escribir nada: app local con mocks y la misma base aislada.
+  try {
+    await preflightAislado({ env: process.env, base: BASE, email: EMAIL, sql });
+  } catch (err) {
+    console.error(`Preflight: no se toca nada. ${err instanceof PreflightFallido ? err.message : "no se pudo verificar"}`);
+    await sql.end({ timeout: 2 }).catch(() => {});
+    process.exit(2);
+  }
   mkdirSync(".tmp", { recursive: true });
   const cerebro = await levantarCerebroFalso({ base: BASE, botKey: BOT_KEY, url: urlDelDespacho(), responder: "todas" });
   const duena = sesion();
@@ -141,6 +151,15 @@ async function guion(cerebro, duena) {
   let r = await duena("/api/auth/sign-up/email", { method: "POST", body: JSON.stringify({ email: EMAIL, password: PASSWORD, name: "Dueña E2E" }) });
   if (!r.res.ok) r = await duena("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
   ok("login de la dueña", r.res.ok, r.texto);
+  // 2.2 — Lo de configurar el agente solo existe con el módulo activado; solo en el negocio de la cuenta E2E.
+  await sql`
+    insert into agent_module (organization_id, commercial_enabled, commercial_enabled_at, activated, activated_at, created_at, updated_at)
+    select m.organization_id, true, now(), true, now(), now(), now()
+    from member m join "user" u on u.id = m.user_id where u.email = ${EMAIL}
+    on conflict (organization_id) do update set commercial_enabled = true, activated = true, updated_at = now()`;
+  const modulo = await duena("/api/agent/profile");
+  ok("la app tiene el módulo de agente disponible (revisa AGENTE_IA en la app)", modulo.res.ok, modulo.texto);
+  if (!modulo.res.ok) return;
   await duena("/api/settings/whatsapp", { method: "PUT", body: JSON.stringify({ wabaId: "WABA-API", phoneNumberId: PN, token: "tok-api" }) });
   const mEmail = `miembro-api-${RUN}@ferrychat.test`;
   r = await duena("/api/settings/team", { method: "POST", body: JSON.stringify({ name: "Laura API", email: mEmail, password: temporalDe("password-miembro-api"), perfil: { tipo: "sistema", clave: "vendedor" } }) });
@@ -262,6 +281,108 @@ async function guion(cerebro, duena) {
   ok("un 404 de la API llega como isError, no como fallo del protocolo", t.isError && !t.error);
   r = await mcp(claude.secret, "prompts/get", { name: "configurar_ferrychat" });
   ok("prompt configurar_ferrychat", /Configurar y operar el agente de FerryChat/.test(r.json?.result?.messages?.[0]?.content?.text ?? ""));
+
+  console.log("\n== 4b · 137: confirmación humana de lo sensible ==");
+  r = await duena("/api/quick-replies", { method: "POST", body: JSON.stringify({ atajo: `e2e${RUN}`, texto: `Texto a borrar ${RUN}` }) });
+  ok("la dueña crea una respuesta rápida", r.res.status === 201, r.texto);
+  const idRapida = r.json?.respuesta?.id;
+  const sigue = async () => (await sql`select count(*)::int as n from quick_reply where id = ${idRapida ?? ""}`)[0].n === 1;
+  const borrar = () => herramienta(claude.secret, "delete_quick_reply", { quickReplyId: idRapida, confirm: true });
+  t = await borrar();
+  const enlace = t.datos?.error?.approvalUrl ?? "";
+  ok("sin aprobación no borra, aunque el modelo diga confirm", t.isError && t.datos?.error?.code === "confirmation_required" && enlace.startsWith(`${BASE}/oauth/confirmar/`) && (await sigue()), JSON.stringify(t.crudo).slice(0, 300));
+  ok("repetir la llamada no la aprueba", (await borrar()).datos?.error?.approvalUrl === enlace && (await sigue()));
+  const idConfirmacion = enlace.split("/").pop();
+  const decidir = (cookie, decision, id = idConfirmacion, origin = BASE, extra = {}, version = "") =>
+    fetch(`${BASE}/api/oauth/confirmar`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { origin, ...(cookie ? { cookie } : {}), "content-type": "application/x-www-form-urlencoded", ...extra },
+      body: new URLSearchParams({ id, decision, version }).toString(),
+    });
+  ok("la llave no abre la aprobación (401)", (await decidir(null, "aprobar", idConfirmacion, BASE, { authorization: `Bearer ${claude.secret}` })).status === 401);
+  ok("desde otro origen: 403", (await decidir(duena.cookie(), "aprobar", idConfirmacion, "https://malo.example")).status === 403);
+  ok("otra persona del equipo no puede aprobarla (404)", (await decidir(miembro.cookie(), "aprobar")).status === 404);
+  r = await miembro(`/oauth/confirmar/${idConfirmacion}`, { headers: { accept: "text/html" } });
+  ok("…ni ver qué es", !r.texto.includes(`Texto a borrar ${RUN}`), r.res.status);
+  r = await duena(`/oauth/confirmar/${idConfirmacion}`, { headers: { accept: "text/html" } });
+  ok("la dueña ve qué se va a borrar", r.res.status === 200 && r.texto.includes("confirmacion-mcp") && r.texto.includes(`Texto a borrar ${RUN}`), r.res.status);
+  ok("la pantalla dice quién lo pide", r.texto.includes(`claude ${RUN}`));
+  const version = r.texto.match(/name="version" value="([0-9a-f]{64})"/)?.[1] ?? "";
+  ok("el éxito no sale de la URL", !(await duena(`/oauth/confirmar/${idConfirmacion}?hecho=aprobada`, { headers: { accept: "text/html" } })).texto.includes("Acción aprobada"));
+  r = await decidir(duena.cookie(), "aprobar", idConfirmacion, BASE, {}, "0".repeat(64));
+  ok("aprobar algo distinto de lo visto no aprueba", r.status === 303 && (await borrar()).datos?.error?.code === "confirmation_required" && (await sigue()), r.status);
+  ok("aprobar (303)", (await decidir(duena.cookie(), "aprobar", idConfirmacion, BASE, {}, version)).status === 303);
+  t = await borrar();
+  ok("aprobada, la misma llamada se ejecuta", !t.isError && !(await sigue()), JSON.stringify(t.crudo).slice(0, 300));
+  t = await borrar();
+  ok("la aprobación sirve una sola vez", t.datos?.error?.code === "confirmation_required", JSON.stringify(t.crudo).slice(0, 300));
+  const rechazo = (t.datos?.error?.approvalUrl ?? "").split("/").pop();
+  await decidir(duena.cookie(), "rechazar", rechazo);
+  t = await borrar();
+  ok("rechazada: el modelo se entera y no se ejecuta", t.datos?.error?.code === "confirmation_rejected", JSON.stringify(t.crudo).slice(0, 300));
+
+  const efimera = await crear(`efimera ${RUN}`, ["configure"]);
+  const otraRapida = (await duena("/api/quick-replies", { method: "POST", body: JSON.stringify({ atajo: `rev${RUN}`, texto: `No mostrar ${RUN}` }) })).json?.respuesta?.id;
+  t = await herramienta(efimera.secret, "delete_quick_reply", { quickReplyId: otraRapida });
+  const deRevocada = (t.datos?.error?.approvalUrl ?? "").split("/").pop();
+  await duena(`/api/settings/api-keys/${efimera.key?.id}`, { method: "DELETE" });
+  r = await duena(`/oauth/confirmar/${deRevocada}`, { headers: { accept: "text/html" } });
+  ok("revocada la llave, la pantalla no enseña nada", r.texto.includes("Ya no se puede confirmar") && !r.texto.includes(`No mostrar ${RUN}`), r.res.status);
+  ok("…ni deja decidir (403)", (await decidir(duena.cookie(), "aprobar", deRevocada, BASE, {}, "0".repeat(64))).status === 403 && (await decidir(duena.cookie(), "rechazar", deRevocada)).status === 403);
+
+  console.log("\n== 4c · 137: lecturas comerciales ==");
+  const comercial = await crear(`comercial ${RUN}`, ["catalog_read", "stock_read", "orders_read", "promos_read"]);
+  ok("llave con lecturas comerciales", comercial.status === 201, JSON.stringify(comercial));
+  const SECRETO = `SECRETO-${RUN}`;
+  r = await duena("/api/inventory", { method: "POST", body: JSON.stringify({ sku: `SKU-${RUN}`, name: `Taladro ${RUN}`, unit: "u", priceMinor: 1500, costMinor: 777, stock: 5, minimumStock: 1 }) });
+  ok("alta de un artículo con costo", r.res.status === 201, r.texto);
+  const articulo = r.json?.item?.id;
+  r = await duena("/api/orders", { method: "POST", body: JSON.stringify({ contactId: contactoApi?.id, deliveryType: "domicilio", deliveryAddress: SECRETO, note: SECRETO, lines: [{ inventoryItemId: articulo, quantity: 2 }] }) });
+  ok("pedido borrador con dirección y nota", r.res.status === 201, r.texto);
+  const pedidoId = r.json?.order?.id;
+  r = await duena("/api/promos", { method: "POST", body: JSON.stringify({ code: `E2E${RUN}`.toUpperCase(), kind: "percent", percentBps: 500, appliesToAll: true, active: true, validFrom: "2020-01-01", validTo: "2099-12-31" }) });
+  ok("alta de una promoción vigente", r.res.status === 201, r.texto);
+  const comerciales = ["list_products", "list_categories", "list_families", "list_stock", "list_stock_movements", "list_orders", "get_order", "list_active_promotions"];
+  const deComercial = await nombres(comercial.secret);
+  ok("la llave comercial ve las 8 lecturas", comerciales.every((n) => deComercial.includes(n)), deComercial.join(","));
+  for (const [quien, cred] of [["read", lectura.secret], ["configure", claude.secret], ["operate+send", n8n.secret]]) {
+    const vistas = await nombres(cred);
+    t = await herramienta(cred, "list_orders");
+    ok(`${quien}: ni las ve ni las puede llamar`, !comerciales.some((n) => vistas.includes(n)) && t.datos?.error?.code === "insufficient_scope" && (await v1(cred, "/products")).res.status === 403);
+  }
+  const salidas = [];
+  for (const [nombreHerramienta, args] of [
+    ["list_products", { query: RUN }], ["list_stock", { query: RUN }], ["list_stock_movements", { productId: articulo }],
+    ["list_orders", { contactId: contactoApi?.id }], ["get_order", { orderId: pedidoId }], ["list_active_promotions", {}],
+    ["list_categories", {}], ["list_families", {}],
+  ]) {
+    t = await herramienta(comercial.secret, nombreHerramienta, args);
+    ok(`${nombreHerramienta} responde`, !t.isError && t.datos, JSON.stringify(t.crudo).slice(0, 300));
+    salidas.push(t.datos);
+  }
+  const todo = JSON.stringify(salidas);
+  ok("trae el producto, su precio, el pedido y la promoción", todo.includes(`Taladro ${RUN}`) && todo.includes('"priceMinor":1500') && todo.includes(pedidoId) && todo.includes(`E2E${RUN}`.toUpperCase()));
+  ok("nunca costos, direcciones ni notas", !todo.includes(SECRETO) && !/cost|address|"note"/i.test(todo) && !todo.includes("777,"), todo.slice(0, 300));
+  t = await herramienta(comercial.secret, "get_order", { orderId: "ord_no_existe" });
+  ok("un pedido que no existe: isError", t.isError && t.datos?.error?.code === "not_found");
+  ok("página fuera de rango vacía", (await v1(comercial.secret, "/orders?page=99")).json?.items?.length === 0);
+  ok("parámetro desconocido: 422", (await v1(comercial.secret, "/stock/movements?q=x")).res.status === 422);
+
+  console.log("\n== 4d · 137: más de 200 contactos ==");
+  const [{ organization_id: org }] = await sql`select organization_id from api_key where name = ${`comercial ${RUN}`}`;
+  const masivos = Array.from({ length: 205 }, (_, i) => {
+    const phone = `59390${String(Date.now() % 1e5).padStart(5, "0")}${String(i).padStart(3, "0")}`;
+    return { id: `ct_e2e_${RUN}_${i}`, organization_id: org, name: `Masivo ${RUN} ${i}`, phone, wa_identity: phone };
+  });
+  await sql`insert into contact ${sql(masivos)}`;
+  t = await herramienta(lectura.secret, "search_contacts", { query: `Masivo ${RUN}`, limit: 200 });
+  ok("el total cuenta los 205, no solo los 200", t.datos?.total === 205 && t.datos?.contacts?.length === 200 && t.datos?.nextPage === 2, JSON.stringify({ total: t.datos?.total, n: t.datos?.contacts?.length }));
+  t = await herramienta(lectura.secret, "search_contacts", { query: `Masivo ${RUN}`, limit: 200, page: 2 });
+  ok("la segunda página trae los 5 que faltan", t.datos?.contacts?.length === 5 && t.datos?.truncated === false, JSON.stringify(t.datos?.contacts?.length));
+  t = await herramienta(lectura.secret, "search_contacts", { query: `Masivo ${RUN}`, limit: 200, page: 3 });
+  ok("más allá del final: vacía", t.datos?.contacts?.length === 0 && t.datos?.total === 205);
+  await sql`delete from contact where id like ${`ct_e2e_${RUN}_%`}`;
 
   console.log("\n== 5 · simulate_conversation con el cerebro conectado ==");
   const outbox = async () => ((await (await fetch(`${BASE}/api/dev/wa-mock/outbox`)).json()).outbox ?? []).length;
@@ -385,6 +506,12 @@ async function guion(cerebro, duena) {
   const tkM = await token({ grant_type: "authorization_code", client_id: cliente.client_id, code: codeM, redirect_uri: REDIRECT, code_verifier: verM });
   ok("un miembro concede leer y operar, nunca configurar", tkM.json?.scope === "read operate", JSON.stringify(tkM.json));
 
+  // 137 — Lo comercial se ofrece sin marcar y solo se concede lo marcado.
+  const qsC = new URLSearchParams({ ...campos, scope: "read orders_read" }).toString();
+  r = await duena(`/oauth/authorize?${qsC}`, { headers: { accept: "text/html" } });
+  const casilla = r.texto.match(/<input[^>]*value="orders_read"[^>]*>/)?.[0] ?? "";
+  ok("el consentimiento ofrece «Leer pedidos» sin marcar", casilla !== "" && !/checked/.test(casilla), casilla);
+
   console.log("\n== 6b · client_id por URL (como se presenta Muse de Meta) ==");
   // La app publica su documento de metadatos en su dominio; aquí lo sirve un
   // servidor local (http de loopback solo vale con los mocks encendidos).
@@ -473,6 +600,108 @@ async function guion(cerebro, duena) {
     ok("la URL del MCP es la pública de la instancia", (await page.getByTestId("apps-conectadas").innerText()).includes(`${BASE}/api/v1/mcp`));
     await page.goto(`${BASE}/settings/api/docs`);
     ok("la documentación se dibuja del contrato", (await page.getByText("/agent/simulate").first().count()) > 0);
+    console.log("\n== 7b · 137: login de vuelta y clics reales ==");
+    const entrar = async (p) => {
+      await p.locator("#email").fill(EMAIL);
+      await p.locator("#password").fill(PASSWORD);
+      await p.getByRole("button", { name: "Entrar" }).click();
+    };
+
+    const meta = await (await fetch(`${BASE}/.well-known/oauth-authorization-server`)).json();
+    const REGRESO = "http://127.0.0.1:53999/callback";
+    const cli = await (await fetch(meta.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: `Comercial E2E ${RUN}`, redirect_uris: [REGRESO], token_endpoint_auth_method: "none" }) })).json();
+    const verificador = randomBytes(32).toString("base64url");
+    const oa = await browser.newContext();
+    const po = await oa.newPage();
+    let regreso = null;
+    await po.route("http://127.0.0.1:53999/**", (ruta) => {
+      regreso = new URL(ruta.request().url());
+      return ruta.fulfill({ status: 200, body: "ok" });
+    });
+    await po.goto(`${BASE}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: cli.client_id, redirect_uri: REGRESO, state: "c", code_challenge: createHash("sha256").update(verificador).digest("base64url"), code_challenge_method: "S256", scope: "read orders_read" })}`);
+    await po.waitForURL(/\/login\?next=/);
+    await entrar(po);
+    await po.getByTestId("consentimiento-oauth").waitFor({ timeout: 30000 });
+    const casillaPedidos = po.getByRole("checkbox", { name: /Leer pedidos/ });
+    ok("tras el login vuelve al consentimiento, con «Leer pedidos» sin marcar", !(await casillaPedidos.isChecked()));
+    await casillaPedidos.check();
+    await po.getByRole("button", { name: "Permitir" }).click();
+    for (let i = 0; i < 40 && !regreso; i++) await espera(250);
+    const canje = await (await fetch(meta.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", client_id: cli.client_id, code: regreso?.searchParams.get("code") ?? "", redirect_uri: REGRESO, code_verifier: verificador }) })).json();
+    ok("canje OAuth comercial: solo lo marcado", canje.scope === "read orders_read", JSON.stringify(canje));
+    const [{ id: pedidoReal }] = await sql`select o.id from customer_order o join api_key k on k.organization_id = o.organization_id where k.name = ${`comercial ${RUN}`} limit 1`;
+    const leidos = await herramienta(canje.access_token, "list_orders");
+    ok("el token OAuth lee el pedido de verdad", leidos.datos?.items?.some((o) => o.id === pedidoReal), JSON.stringify(leidos.crudo).slice(0, 300));
+    const negado = await herramienta(canje.access_token, "list_products");
+    ok("…y no el catálogo", negado.datos?.error?.code === "insufficient_scope" && !negado.datos?.items, JSON.stringify(negado.crudo).slice(0, 300));
+    await oa.close();
+
+    const alta = await duena("/api/quick-replies", { method: "POST", body: JSON.stringify({ atajo: `clic${RUN}`, texto: `Clic ${RUN}` }) });
+    const idClic = alta.json?.respuesta?.id;
+    const borrarClic = () => herramienta(claude.secret, "delete_quick_reply", { quickReplyId: idClic });
+    const url = (await borrarClic()).datos?.error?.approvalUrl ?? "";
+    const cc = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const pc = await cc.newPage();
+    await pc.goto(url);
+    await pc.waitForURL(/\/login\?next=/);
+    await entrar(pc);
+    await pc.getByTestId("confirmacion-mcp").waitFor({ timeout: 30000 });
+    ok("tras el login vuelve a la confirmación", pc.url() === url, pc.url());
+    const aprobarCon = async () => {
+      await pc.waitForLoadState("networkidle"); // tras recargar, esperar a que sea interactiva
+      await pc.getByRole("button", { name: "Aprobar" }).click();
+      await pc.getByRole("dialog").getByRole("button", { name: "Aprobar" }).click();
+    };
+    for (const [ancho, alto] of [[375, 812], [800, 900], [1440, 900]]) {
+      for (const tema of ["light", "dark"]) {
+        await pc.setViewportSize({ width: ancho, height: alto });
+        // El tema es de la app (cookie), no del navegador: se cambia con su botón.
+        const oscuro = await pc.evaluate(() => getComputedStyle(document.documentElement).colorScheme.includes("dark"));
+        if (oscuro !== (tema === "dark")) await pc.getByRole("button", { name: /^Tema:/ }).click();
+        await pc.mouse.move(0, 0);
+        await pc.waitForTimeout(600); // que terminen las transiciones de color
+        await pc.screenshot({ path: `.tmp/e2e-137-confirmar-${ancho}-${tema}.png`, fullPage: true });
+        const contraste = await pc.getByRole("button", { name: "Rechazar" }).evaluate((boton) => {
+          // El lienzo resuelve cualquier formato de color del navegador a RGBA.
+          const ctx2d = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const rgba = (c) => {
+            ctx2d.clearRect(0, 0, 1, 1);
+            ctx2d.fillStyle = c;
+            ctx2d.fillRect(0, 0, 1, 1);
+            return [...ctx2d.getImageData(0, 0, 1, 1).data];
+          };
+          let nodo = boton;
+          while (nodo.parentElement && rgba(getComputedStyle(nodo).backgroundColor)[3] < 250) nodo = nodo.parentElement;
+          const luz = ([r, g, b]) =>
+            [r, g, b].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+              .reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+          const a = luz(rgba(getComputedStyle(boton).color));
+          const b = luz(rgba(getComputedStyle(nodo).backgroundColor));
+          return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100;
+        });
+        ok(`${ancho} ${tema}: «Rechazar» se lee (contraste ${contraste}:1)`, contraste >= 4.5, contraste);
+        ok(`${ancho} ${tema}: sin desplazamiento horizontal`, await pc.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      }
+    }
+    await pc.setViewportSize({ width: 375, height: 812 });
+    await pc.getByRole("button", { name: "Aprobar" }).click();
+    await pc.screenshot({ path: ".tmp/e2e-137-confirmar-dialogo-375.png" });
+    const velo = await pc.getByRole("dialog").evaluate((d) => d.parentElement.getBoundingClientRect().top);
+    ok("el velo del diálogo cubre toda la pantalla", velo === 0, velo);
+    await pc.getByRole("button", { name: "Volver" }).click();
+    ok("«Volver» no aprueba", (await borrarClic()).datos?.error?.code === "confirmation_required");
+    await duena(`/api/quick-replies/${idClic}`, { method: "PATCH", body: JSON.stringify({ atajo: `clic${RUN}`, texto: `Cambiado ${RUN}` }) });
+    await aprobarCon();
+    await pc.getByText("ya no es lo que viste").waitFor({ timeout: 15000 });
+    ok("si cambió, avisa y enseña lo nuevo", (await pc.getByTestId("confirmacion-mcp").innerText()).includes(`Cambiado ${RUN}`));
+    await aprobarCon();
+    await pc.getByText("Acción aprobada").waitFor({ timeout: 15000 });
+    const quedan = async () => (await sql`select count(*)::int as n from quick_reply where id = ${idClic ?? ""}`)[0].n;
+    ok("aprobar no ejecuta por sí solo", (await quedan()) === 1);
+    const ejecutada = await borrarClic();
+    ok("aprobada con clic, la repetición borra la respuesta", !ejecutada.isError && !ejecutada.error && (await quedan()) === 0, JSON.stringify(ejecutada.crudo).slice(0, 300));
+    await cc.close();
+
     const pm = await browser.newContext();
     await pm.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: mEmail, password: "password-miembro-api" }, headers: { origin: BASE } });
     const pageM = await pm.newPage();

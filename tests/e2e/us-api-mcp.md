@@ -1,6 +1,10 @@
 # Guion E2E — 069: API pública v1, MCP y OAuth
 
-Automatizado en `scripts/e2e-api-mcp.mjs` (`pnpm e2e api-mcp`). Requiere la
+Automatizado en `scripts/e2e-api-mcp.mjs` (`pnpm e2e api-mcp --aislado`; sin
+`--aislado` el preflight aborta antes de escribir: exige la base que crea el
+runner, que la app acredite en `/api/dev/destinos` que Meta, Instagram e IA
+salen a sus mocks, y que lea esa misma base). Es una foto al empezar: un guion
+que después guarde otra credencial de IA cambiaría el destino. Requiere la
 app viva con `API_V1=on`, los mocks (`WA_MOCK_ENABLED=true`, wa-mock, ai-mock)
 y la configuración del cerebro falso de `scripts/lib/cerebro-falso.mjs`
 (`BOT_API_KEY`, `BRAIN_DISPATCH_URL`). El guion levanta el cerebro falso en su
@@ -42,6 +46,24 @@ proceso.
 8. **La pantalla.** «API y MCP» en el menú; crear una llave con «Configurar el
    agente» enseña el valor una vez y sirve; la URL del MCP es la pública; la
    documentación se dibuja del contrato; un miembro recibe 404.
+
+## 137 — Confirmación, lecturas comerciales y paginación
+
+Además de lo de arriba: `AGENTE_IA=on` (sin él, o con `off` heredado de
+`.env.local`, lo del agente responde `module_disabled`) y `PEDIDOS=on`.
+
+9. **Confirmación humana (4b).** `delete_quick_reply` responde
+   `confirmation_required` con un enlace y no borra, aunque el modelo mande
+   `confirm`; repetir no aprueba. La llave no abre la aprobación (401), otro
+   origen 403, otra persona 404 y no ve el contenido. La dueña ve qué se borra y
+   aprueba: la misma llamada se ejecuta una sola vez. Rechazada:
+   `confirmation_rejected`.
+10. **Lecturas comerciales (4c, `PEDIDOS=on`).** Las 8 herramientas solo con sus
+    alcances; `read`, `configure` y `operate`+`send` ni las ven ni las llaman
+    (403 en la v1). Devuelven producto, precio, pedido y promoción; nunca costo,
+    dirección ni nota. 404, página fuera de rango y 422.
+11. **Más de 200 contactos (4d).** Total real y segunda página.
+12. **OAuth.** Lo comercial se ofrece sin marcar.
 
 Camino infeliz con la bandera apagada (404 en toda la superficie sin mirar la
 llave): `tests/unit/api-v1.test.ts`.
