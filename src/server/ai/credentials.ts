@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import type { Precondicion } from "@/server/peticion-interna";
 import { last4, type AiProviderId, type AiStatus } from "@/lib/ai/presets";
 
 /**
@@ -108,11 +109,13 @@ export async function saveAiCredential(input: {
   baseUrl: string;
   model: string;
   token?: string;
-}, que?: Constancia): Promise<AiCredentialPublic> {
+}, que?: Constancia, antes?: Precondicion): Promise<AiCredentialPublic> {
   const now = new Date();
 
   if (input.token === undefined) {
-    const updated = await conConstancia(que, (tx) => tx
+    const updated = await conConstancia(que, async (tx) => {
+      await antes?.(tx);
+      return tx
       .update(schema.aiCredentials)
       .set({
         provider: input.provider,
@@ -121,7 +124,8 @@ export async function saveAiCredential(input: {
         updatedAt: now,
       })
       .where(scoped(schema.aiCredentials.organizationId, input.organizationId))
-      .returning());
+      .returning();
+    });
     const row = updated[0];
     if (!row) throw new AiCredentialError("sin_token");
     return toPublic(row);
@@ -141,7 +145,9 @@ export async function saveAiCredential(input: {
     statusChangedAt: now,
     updatedAt: now,
   };
-  const rows = await conConstancia(que, (tx) => tx
+  const rows = await conConstancia(que, async (tx) => {
+    await antes?.(tx);
+    return tx
     .insert(schema.aiCredentials)
     .values({
       id: newId("aiCredentials"),
@@ -152,7 +158,8 @@ export async function saveAiCredential(input: {
       target: [schema.aiCredentials.organizationId],
       set: valores,
     })
-    .returning());
+    .returning();
+  });
   const row = rows[0];
   if (!row) throw new Error("no se pudo leer la credencial recién guardada");
   return toPublic(row);

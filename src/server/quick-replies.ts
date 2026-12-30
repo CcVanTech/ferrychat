@@ -2,6 +2,7 @@ import type { ActorAuditoria } from "@/server/permisos/auditoria";
 import { dejar } from "@/server/actividad/constancia";
 import { asc, count, eq } from "drizzle-orm";
 import { z } from "zod";
+import type { Precondicion } from "@/server/peticion-interna";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -114,8 +115,11 @@ export async function editarRespuesta(
   }
 }
 
-export async function borrarRespuesta(organizationId: string, id: string, actor?: ActorAuditoria): Promise<void> {
+export async function borrarRespuesta(
+  organizationId: string, id: string, actor?: ActorAuditoria, antes?: Precondicion,
+): Promise<void> {
   const filas = await getDb().transaction(async (tx) => {
+    await antes?.(tx);
     const borradas = await tx
       .delete(schema.quickReply)
       .where(scoped(schema.quickReply.organizationId, organizationId, eq(schema.quickReply.id, id)))

@@ -4,6 +4,7 @@ import { conSesion } from "@/server/http/compartido";
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { exigirPrecondicion } from "@/server/peticion-interna";
 import { apiError, parseBody } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -44,12 +45,13 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
   return Response.json({ entry: updated[0] });
 });
 
-export const DELETE = conSesion(async (session, _req: Request, ctx: Params) => {
+export const DELETE = conSesion(async (session, req: Request, ctx: Params) => {
   const bloqueo = await bloqueoModuloAgente(session.organizationId);
   if (bloqueo) return bloqueo;
   const { id } = await ctx.params;
   const db = getDb();
   const deleted = await db.transaction(async (tx) => {
+    await exigirPrecondicion(req, tx);
     const filas = await tx
     .delete(schema.kbEntry)
     .where(

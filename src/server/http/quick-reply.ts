@@ -9,6 +9,7 @@ import {
   QuickReplyError,
   respuestaSchema,
 } from "@/server/quick-replies";
+import { exigirPrecondicion } from "@/server/peticion-interna";
 
 
 type Params = { params: Promise<{ id: string }> };
@@ -30,13 +31,13 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
 });
 
 /** Borrar: solo quien configura. */
-export const DELETE = conSesion(async (session, _req: Request, ctx: Params) => {
+export const DELETE = conSesion(async (session, req: Request, ctx: Params) => {
   if (!permite(session, "respuestas.gestionar", canConfigure(session.role))) {
     return apiError(403, "forbidden", "Solo quien administra borra respuestas rápidas");
   }
   const { id } = await ctx.params;
   try {
-    await borrarRespuesta(session.organizationId, id, actorDe(session));
+    await borrarRespuesta(session.organizationId, id, actorDe(session), (tx) => exigirPrecondicion(req, tx));
     return new Response(null, { status: 204 });
   } catch (err) {
     if (err instanceof QuickReplyError) return apiError(err.status, err.code, err.message);

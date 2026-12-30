@@ -52,8 +52,11 @@ export type MoveInput = {
   extra?: Record<string, unknown>;
 };
 
-export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
-  const db = getDb();
+/** Para mover dentro de una transacción ajena: lo posterior al commit queda en `despues`. */
+export type Dentro = { tx: Ejecutor; despues: (() => Promise<void>)[] };
+
+export async function moveLeadToStage(input: MoveInput, dentro?: Dentro): Promise<MoveResult> {
+  const db = dentro?.tx ?? getDb();
   const occurredAt = input.occurredAt ?? new Date();
 
   // 016: se anota aquí dentro y se reporta a Meta DESPUÉS del commit. Una
@@ -148,32 +151,36 @@ export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
     return { ok: true as const, lead: leadRow, changed };
   });
 
-  // 016 — Atribución: si esta instancia la tiene encendida, entrar a la etapa
-  // que el negocio marcó como "lead calificado" o a una etapa ganada se le
-  // reporta a Meta. Best-effort y ya fuera de la transacción: un fallo aquí
-  // jamás puede costar el movimiento del lead, que ya está en firme.
-  // 120 — Tras el commit, el tablero escucha el movimiento (ids mínimos).
-  if (result.ok && result.changed) {
-    publish(input.organizationId, {
-      type: "pipeline.updated",
-      data: {
-        leadId: result.lead.id,
-        stageId: result.lead.stageId,
-        contactId: result.lead.contactId,
-        motivo: "movido",
-      },
-    });
-  }
+  const despuesDelCommit = async () => {
+    // 016 — Atribución: si esta instancia la tiene encendida, entrar a la etapa
+    // que el negocio marcó como "lead calificado" o a una etapa ganada se le
+    // reporta a Meta. Best-effort y ya fuera de la transacción: un fallo aquí
+    // jamás puede costar el movimiento del lead, que ya está en firme.
+    // 120 — Tras el commit, el tablero escucha el movimiento (ids mínimos).
+    if (result.ok && result.changed) {
+      publish(input.organizationId, {
+        type: "pipeline.updated",
+        data: {
+          leadId: result.lead.id,
+          stageId: result.lead.stageId,
+          contactId: result.lead.contactId,
+          motivo: "movido",
+        },
+      });
+    }
 
-  if (result.ok && result.changed && toStageKind !== null) {
-    await reportStageChange({
-      organizationId: input.organizationId,
-      leadId: result.lead.id,
-      contactId: result.lead.contactId,
-      toStageId: result.lead.stageId,
-      toStageKind,
-    });
-  }
+    if (result.ok && result.changed && toStageKind !== null) {
+      await reportStageChange({
+        organizationId: input.organizationId,
+        leadId: result.lead.id,
+        contactId: result.lead.contactId,
+        toStageId: result.lead.stageId,
+        toStageKind,
+      });
+    }
+  };
+  if (dentro) dentro.despues.push(despuesDelCommit);
+  else await despuesDelCommit();
 
   return result;
 }
@@ -246,8 +253,8 @@ export async function relocateLeadsFromStage(input: {
   fromStageId: string;
   toStageId: string;
   actorUserId?: string | null;
-}): Promise<number> {
-  const db = getDb();
+}, dentro?: Dentro): Promise<number> {
+  const db = dentro?.tx ?? getDb();
   const leads = await db
     .select({ id: schema.lead.id })
     .from(schema.lead)
@@ -285,7 +292,7 @@ export async function relocateLeadsFromStage(input: {
       // inventar pero tampoco puede faltar: se registra lo que de verdad pasó.
       lossReason: "otro",
       lossNote: `Reubicado al eliminar la etapa "${fromName}"`,
-    });
+    }, dentro);
     if (res.ok) moved += 1;
   }
   return moved;

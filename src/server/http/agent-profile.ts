@@ -2,6 +2,7 @@ import { conConstancia, constancia } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { z } from "zod";
+import { exigirPrecondicion } from "@/server/peticion-interna";
 import { apiError, parseBody } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -53,7 +54,7 @@ export const GET = conSesion(async (session) => {
   });
 });
 
-const putSchema = z.object({
+export const putSchema = z.object({
   enabled: z.boolean().optional(),
   name: z.string().trim().min(1).max(60).optional(),
   tone: z.string().max(500).nullable().optional(),
@@ -95,15 +96,18 @@ export const PUT = conSesion(async (session, req: Request) => {
   const { tools, ...resto } = body.data;
   const updated = await conConstancia<{ id: string }[]>(
     (r) => (r.length ? constancia(session, "ajustes.cambiados", { despues: { seccion: "agente" } }) : null),
-    (tx) => tx
-    .update(schema.agentProfile)
-    .set({
-      ...resto,
-      ...(tools ? { tools: herramientasEfectivas(tools) } : {}),
-      updatedAt: new Date(),
-    })
-    .where(scoped(schema.agentProfile.organizationId, session.organizationId))
-    .returning());
+    async (tx) => {
+      await exigirPrecondicion(req, tx);
+      return tx
+        .update(schema.agentProfile)
+        .set({
+          ...resto,
+          ...(tools ? { tools: herramientasEfectivas(tools) } : {}),
+          updatedAt: new Date(),
+        })
+        .where(scoped(schema.agentProfile.organizationId, session.organizationId))
+        .returning();
+    });
   if (!updated[0]) return apiError(404, "not_found", "Perfil no encontrado");
   return Response.json({ ok: true });
 });

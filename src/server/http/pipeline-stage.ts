@@ -1,12 +1,14 @@
 import { actorDe } from "@/server/actividad/constancia";
 import { dejar } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
-import { count, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { exigirPrecondicion } from "@/server/peticion-interna";
 import { apiError, parseBody } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { relocateLeadsFromStage } from "@/server/leads/stage-history";
+import { leerBorradoDeEtapa } from "@/server/pipeline/borrado-etapa";
 
 
 type Params = { params: Promise<{ id: string }> };
@@ -46,79 +48,39 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
   return Response.json({ stage: updated[0] });
 });
 
+type Resultado = { error: [status: number, code: string, message: string] } | { movidas: number };
+
 export const DELETE = conSesion(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const url = new URL(req.url);
-  const moveTo = url.searchParams.get("moveTo");
+  const moveTo = url.searchParams.get("moveTo") ?? undefined;
 
-  const db = getDb();
-  const rows = await db
-    .select()
-    .from(schema.pipelineStage)
-    .where(
-      scoped(
-        schema.pipelineStage.organizationId,
-        session.organizationId,
-        eq(schema.pipelineStage.id, id)
-      )
-    )
-    .limit(1);
-  const stage = rows[0];
-  if (!stage) return apiError(404, "not_found", "Etapa no encontrada");
-  if (stage.kind !== "open") {
-    return apiError(
-      409,
-      "anchor_stage",
-      'Las etapas ancla ("ganado" y "perdido") no se pueden eliminar'
-    );
-  }
-
-  const leadsInStage = await db
-    .select({ n: count() })
-    .from(schema.lead)
-    .where(
-      scoped(
-        schema.lead.organizationId,
-        session.organizationId,
-        eq(schema.lead.stageId, id)
-      )
-    );
-  const n = leadsInStage[0]?.n ?? 0;
-
-  if (n > 0) {
-    if (!moveTo) {
-      return apiError(
-        409,
-        "stage_has_leads",
-        "La etapa tiene tarjetas: indica ?moveTo=<etapa destino> para reasignarlas"
+  // 137 — Comprobar, reubicar y borrar en UNA transacción con las filas
+  // tomadas: la pantalla, la API y el MCP pasan por aquí. Un rechazo no escribe.
+  const despues: (() => Promise<void>)[] = [];
+  const r = await getDb().transaction(async (tx): Promise<Resultado> => {
+    await exigirPrecondicion(req, tx);
+    const { origen, destino, tarjetas } = await leerBorradoDeEtapa(tx, session.organizationId, id, moveTo, true);
+    if (!origen) return { error: [404, "not_found", "Etapa no encontrada"] };
+    if (origen.kind !== "open") {
+      return { error: [409, "anchor_stage", 'Las etapas ancla ("ganado" y "perdido") no se pueden eliminar'] };
+    }
+    const n = tarjetas.length;
+    if (n > 0) {
+      if (!moveTo) {
+        return {
+          error: [409, "stage_has_leads", "La etapa tiene tarjetas: indica ?moveTo=<etapa destino> para reasignarlas"],
+        };
+      }
+      if (!destino || moveTo === id) return { error: [422, "invalid_move_to", "Etapa destino inválida"] };
+      // Por la puerta única, un evento por lead: el embudo debe poder explicar
+      // por qué treinta tarjetas cambiaron de columna el mismo minuto.
+      await relocateLeadsFromStage(
+        { organizationId: session.organizationId, fromStageId: id, toStageId: moveTo, actorUserId: session.userId },
+        { tx, despues },
       );
     }
-    const dest = await db
-      .select({ id: schema.pipelineStage.id })
-      .from(schema.pipelineStage)
-      .where(
-        scoped(
-          schema.pipelineStage.organizationId,
-          session.organizationId,
-          eq(schema.pipelineStage.id, moveTo)
-        )
-      )
-      .limit(1);
-    if (!dest[0] || moveTo === id) {
-      return apiError(422, "invalid_move_to", "Etapa destino inválida");
-    }
-    // Por la puerta única, un evento por lead: el embudo debe poder explicar
-    // por qué treinta tarjetas cambiaron de columna el mismo minuto.
-    await relocateLeadsFromStage({
-      organizationId: session.organizationId,
-      fromStageId: id,
-      toStageId: moveTo,
-      actorUserId: session.userId,
-    });
-  }
-
-  await db.transaction(async (tx) => {
-    await tx
+    const borradas = await tx
       .delete(schema.pipelineStage)
       .where(
         scoped(
@@ -126,8 +88,15 @@ export const DELETE = conSesion(async (session, req: Request, ctx: Params) => {
           session.organizationId,
           eq(schema.pipelineStage.id, id)
         )
-      );
+      )
+      .returning({ id: schema.pipelineStage.id });
+    // Sin exactamente una fila no hay nada que anotar: se deshace todo.
+    if (borradas.length !== 1) throw new Error("la etapa no se borró");
     await dejar(tx, actorDe(session), session.organizationId, "etapa.eliminada", "etapa", id);
+    return { movidas: n };
   });
-  return Response.json({ deleted: true, movedLeads: n });
+  if ("error" in r) return apiError(...r.error);
+  // Tablero y atribución, ya con el cambio en firme.
+  for (const efecto of despues) await efecto();
+  return Response.json({ deleted: true, movedLeads: r.movidas });
 });
