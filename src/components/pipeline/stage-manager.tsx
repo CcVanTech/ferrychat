@@ -4,10 +4,22 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { cacheEtapas } from "@/lib/cache-datos";
 import type { StageDto } from "@/lib/types";
+import { tonoDeEtapa, type TonoEtapa } from "@/lib/pipeline-colores";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { SelectorColorEtapa } from "./selector-color-etapa";
+
+/** Barra de color de la fila, mezclada con el fondo para no competir con el texto. */
+const BARRA_TONO: Record<TonoEtapa, string> = {
+  neutral: "bg-[color-mix(in_srgb,var(--text-3)_70%,transparent)]",
+  brand: "bg-[color-mix(in_srgb,var(--accent)_70%,transparent)]",
+  warning: "bg-[color-mix(in_srgb,var(--warning)_70%,transparent)]",
+  success: "bg-[color-mix(in_srgb,var(--success)_70%,transparent)]",
+  danger: "bg-[color-mix(in_srgb,var(--danger)_70%,transparent)]",
+};
 
 /** Gestión de etapas: renombrar, reordenar, agregar, eliminar (con reasignación). */
 export function StageManager({
@@ -23,6 +35,30 @@ export function StageManager({
   const [deleting, setDeleting] = useState<StageDto | null>(null);
   const [moveTo, setMoveTo] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [colorGuardando, setColorGuardando] = useState<string | null>(null);
+
+  async function cambiarColor(stage: StageDto, color: TonoEtapa) {
+    setError(null);
+    setColorGuardando(stage.id);
+    try {
+      const res = await fetch(`/api/pipeline/stages/${stage.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ color }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        const data = (await res?.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        setError(data?.error?.message ?? "No se pudo guardar el color");
+        return;
+      }
+      cacheEtapas.invalidar();
+      onChanged();
+    } finally {
+      setColorGuardando(null);
+    }
+  }
 
   async function rename(stage: StageDto, name: string) {
     if (!name.trim() || name === stage.name) return;
@@ -105,12 +141,23 @@ export function StageManager({
       >
         <h3 className="mb-4 font-semibold">Etapas del pipeline</h3>
         <ul className="space-y-2">
-          {sorted.map((s, i) => (
+          {sorted.map((s, i) => {
+            const tono = tonoDeEtapa(s, s.position);
+            return (
             <li key={s.id} className="flex items-center gap-2">
+              <span
+                aria-hidden
+                className={cn("h-7 w-1 shrink-0 rounded-full", BARRA_TONO[tono])}
+              />
               <Input
                 defaultValue={s.name}
                 onBlur={(e) => void rename(s, e.target.value)}
-                className="flex-1"
+                className="min-w-0 flex-1"
+              />
+              <SelectorColorEtapa
+                tono={tono}
+                deshabilitado={colorGuardando === s.id}
+                onElegir={(color) => void cambiarColor(s, color)}
               />
               {s.kind !== "open" ? (
                 <Badge variant={s.kind === "won" ? "success" : "secondary"}>
@@ -145,7 +192,8 @@ export function StageManager({
                 <ArrowDown className="h-4 w-4" />
               </Button>
             </li>
-          ))}
+            );
+          })}
         </ul>
 
         {deleting && (

@@ -255,7 +255,7 @@ try {
   ok("reposición: la fila muestra la fecha como 25 dic", true);
 
   console.log("\n== Promociones: vigencia ==");
-  await page.goto("/pipeline?vista=promociones", { waitUntil: "domcontentloaded" });
+  await page.goto("/promotions", { waitUntil: "domcontentloaded" });
   // b12c6879 — El alta vive en un diálogo («Nueva promoción», código por omisión).
   await page.getByRole("button", { name: "Nueva promoción", exact: true }).waitFor();
   await page.waitForTimeout(1000);

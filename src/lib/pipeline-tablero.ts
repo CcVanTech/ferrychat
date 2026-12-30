@@ -349,7 +349,7 @@ function csv(valores: readonly string[]): string | null {
   return valores.length ? valores.join(",") : null;
 }
 
-/** Parámetros de consulta para el fetch del tablero (sin `vista`). */
+/** Parámetros de consulta para el fetch del tablero. */
 export function consultaTablero(
   estado: EstadoTablero,
   orden: OrdenPipeline,
@@ -394,8 +394,8 @@ export function leerEstadoTablero(search: string): EstadoTablero {
 }
 
 /**
- * Escribe búsqueda y filtros en la URL conservando `vista=promociones` y
- * cualquier otro parámetro ajeno a la pantalla (p. ej. `?vista=promociones`).
+ * Escribe búsqueda y filtros en la URL conservando los parámetros ajenos a
+ * la pantalla (p. ej. `otro=1`).
  */
 export function escribirEstadoTablero(search: string, estado: EstadoTablero): string {
   const p = new URLSearchParams(search);
@@ -410,11 +410,6 @@ export function escribirEstadoTablero(search: string, estado: EstadoTablero): st
   if (or) p.set("origenes", or);
   if (estado.filtros.sinOrigen) p.set("sinOrigen", "1");
   return p.toString();
-}
-
-/** Estado de la URL al cambiar `vista=promociones` sin tocar búsqueda/filtros. */
-export function leerVistaTablero(search: string): "pipeline" | "promociones" {
-  return new URLSearchParams(search).get("vista") === "promociones" ? "promociones" : "pipeline";
 }
 
 /* ---------- Orden puro y totales (espejo de las reglas SQL) ---------- */

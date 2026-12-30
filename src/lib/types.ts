@@ -3,6 +3,7 @@
 import type { ReaccionDto } from "@/lib/reacciones";
 import type { Channel } from "@/lib/channels";
 import type { EsperaDto } from "@/lib/esperando";
+import type { TonoEtapa } from "@/lib/pipeline-colores";
 
 export type ConversationDto = {
   id: string;
@@ -151,6 +152,8 @@ export type StageDto = {
   name: string;
   position: number;
   kind: "open" | "won" | "lost";
+  /** 138 — color propio guardado; null/ausente ⇒ se deriva por kind y posición. */
+  color?: TonoEtapa | null;
 };
 
 /** Un dato de la ficha. Escalar a propósito: ver `server/bot/ficha`. */

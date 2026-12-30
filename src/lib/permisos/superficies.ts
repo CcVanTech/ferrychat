@@ -227,7 +227,8 @@ export function reglaCumplida(
 /** Navegación y páginas comparten estas reglas; `/orders` admite una vista solo de envíos. */
 const PAGINAS: Readonly<Record<string, Permiso | readonly Permiso[]>> = {
   "/inbox": hilos, "/contacts": "contactos.ver", "/pipeline": ventas, "/bookings": ventas,
-  "/inventory": "inventario.ver", "/results": "resultados.ver", "/agent": agente, "/lab": agente,
+  "/inventory": "inventario.ver", "/promotions": "promociones.aplicar",
+  "/results": "resultados.ver", "/agent": agente, "/lab": agente,
   "/onboarding": negocio, "/settings/agent": "equipo.perfiles", "/settings/activity": "auditoria.ver",
   "/settings/ai": integra, "/settings/api": integra, "/settings/api/docs": integra,
   "/settings/whatsapp": integra, "/settings/ads": integra, "/settings/calendar": negocio,

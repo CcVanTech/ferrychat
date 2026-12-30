@@ -15,12 +15,11 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import {
+  Clock,
   MessageSquareText,
   Plus,
   Settings2,
-  Trophy,
   X,
-  XCircle,
 } from "lucide-react";
 import type { LossReason, PriorityValue, StageDto } from "@/lib/types";
 import { DEFAULT_CURRENCY, formatMoneyCents, isCurrency } from "@/lib/money";
@@ -43,7 +42,6 @@ import {
   guardarOrden,
   leerEstadoTablero,
   leerOrdenGuardado,
-  leerVistaTablero,
   moverEnResumenes,
   totalesDeEtapa,
   type EstadoTablero,
@@ -65,12 +63,15 @@ import { PRIORITY_LABELS } from "@/server/leads/priority";
 import { StageManager } from "./stage-manager";
 import { LossReasonDialog } from "./loss-reason-dialog";
 import { AmountDialog } from "./amount-dialog";
-import { PriorityBadge } from "./priority-picker";
 import { LeadDrawer } from "./lead-drawer";
 import { FiltrosPipeline as ContenidoFiltrosPipeline } from "./filtros-pipeline";
 import { MenuOrden } from "./menu-orden";
 import { NuevoTratoDialog } from "./nuevo-trato-dialog";
-import { Promociones } from "./promociones";
+import {
+  PUNTO_PRIORIDAD,
+  SUPERFICIE_PIPELINE,
+  clasesDeTono,
+} from "./estilo-tablero";
 import { useEvents } from "@/components/use-events";
 
 export type BoardLead = {
@@ -90,8 +91,6 @@ export type BoardLead = {
   currency: string | null;
   priority: PriorityValue | null;
 };
-
-type VistaPipeline = "pipeline" | "promociones";
 
 type Columna = {
   leads: BoardLead[];
@@ -136,19 +135,14 @@ function almacenLocal(): Pick<Storage, "getItem" | "setItem"> | null {
 
 export function PipelineClient({
   pedidos = false,
-  puedeAdministrarPromos = false,
-  puedeAnalizarCostosPromos = false,
   currencyInicial,
 }: {
-  /** 094 — con PEDIDOS se ofrece la pestaña Promociones en Pipeline. */
+  /** PEDIDOS — muestra los saldos pendientes en las tarjetas del tablero. */
   pedidos?: boolean;
-  puedeAdministrarPromos?: boolean;
-  puedeAnalizarCostosPromos?: boolean;
   currencyInicial?: string;
 } = {}) {
   const saldos = useSaldosPorContacto(pedidos);
   const [inicializado, setInicializado] = useState(false);
-  const [vista, setVista] = useState<VistaPipeline>("pipeline");
   const [estado, setEstado] = useState<EstadoTablero>(ESTADO_TABLERO_VACIO);
   const [orden, setOrden] = useState<OrdenPipeline>(ORDEN_POR_DEFECTO);
   const [stages, setStages] = useState<StageDto[]>([]);
@@ -206,7 +200,7 @@ export function PipelineClient({
   const vivoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arrastrandoRef = useRef(false);
 
-  const esqueletoVisible = useDiferido(!cargado && !errorCarga && vista === "pipeline");
+  const esqueletoVisible = useDiferido(!cargado && !errorCarga);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -379,7 +373,6 @@ export function PipelineClient({
   useEffect(() => {
     setEstado(leerEstadoTablero(window.location.search));
     setOrden(leerOrdenGuardado(almacenLocal()));
-    setVista(leerVistaTablero(window.location.search));
     setInicializado(true);
   }, []);
 
@@ -390,7 +383,7 @@ export function PipelineClient({
     void cargarDesdeServidor({ limpiarMovidos: true });
   }, [inicializado, estado, orden, cargarDesdeServidor]);
 
-  // La búsqueda y los filtros viven en la URL; `vista=promociones` se conserva.
+  // La búsqueda y los filtros viven en la URL.
   useEffect(() => {
     if (!inicializado) return;
     const url = new URL(window.location.href);
@@ -402,7 +395,6 @@ export function PipelineClient({
     if (!inicializado) return;
     const alVolver = () => {
       setEstado(leerEstadoTablero(window.location.search));
-      setVista(leerVistaTablero(window.location.search));
     };
     window.addEventListener("popstate", alVolver);
     return () => window.removeEventListener("popstate", alVolver);
@@ -543,7 +535,7 @@ export function PipelineClient({
       },
       onReconnect: () => programarVivo(false),
     },
-    inicializado && vista === "pipeline"
+    inicializado
   );
 
   /* ---------- Carga por columna ---------- */
@@ -614,15 +606,6 @@ export function PipelineClient({
     setAvisosNuevo({});
     setOrden(siguiente);
     guardarOrden(almacenLocal(), siguiente);
-  }
-
-  function cambiarVista(siguiente: VistaPipeline) {
-    if (siguiente === "promociones" && !pedidos) return;
-    setVista(siguiente);
-    const url = new URL(window.location.href);
-    if (siguiente === "promociones") url.searchParams.set("vista", "promociones");
-    else url.searchParams.delete("vista");
-    window.history.replaceState(window.history.state, "", url);
   }
 
   /* ---------- Mover tarjetas ---------- */
@@ -890,52 +873,24 @@ export function PipelineClient({
   }
 
   const header = (
-    <header className="flex flex-none flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6 sm:py-4">
+    <header className="flex flex-none flex-wrap items-center justify-between gap-2 px-4 pb-1 pt-3 sm:px-6 sm:pb-1 sm:pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-[17px] font-bold tracking-tight">Pipeline</h2>
-        {pedidos && (
-          <div role="group" aria-label="Secciones de Pipeline" className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-pressed={vista === "pipeline"}
-              onClick={() => cambiarVista("pipeline")}
-              className={cn(
-                "h-9 max-sm:h-11 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                vista === "pipeline" ? "bg-brand-tint text-brand-text" : "text-text-2 hover:bg-accent"
-              )}
-            >
-              Tablero
-            </button>
-            <button
-              type="button"
-              aria-pressed={vista === "promociones"}
-              onClick={() => cambiarVista("promociones")}
-              className={cn(
-                "h-9 max-sm:h-11 rounded-full px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                vista === "promociones" ? "bg-brand-tint text-brand-text" : "text-text-2 hover:bg-accent"
-              )}
-            >
-              Promociones
-            </button>
-          </div>
-        )}
       </div>
-      {vista === "pipeline" && (
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => setCreando(true)}>
-            <Plus className="h-4 w-4" /> Nuevo trato
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
-            <Settings2 className="h-4 w-4" /> Gestionar etapas
-          </Button>
-        </div>
-      )}
+      <div className="flex items-center gap-2">
+        <Button size="sm" onClick={() => setCreando(true)}>
+          <Plus className="h-4 w-4" /> Nuevo trato
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
+          <Settings2 className="h-4 w-4" /> Gestionar etapas
+        </Button>
+      </div>
     </header>
   );
 
   if (!inicializado) {
     return (
-      <div className="flex h-full min-h-0 flex-col">
+      <div className={cn("flex h-full min-h-0 flex-col", SUPERFICIE_PIPELINE)}>
         {header}
         <div className="min-h-0 flex-1">
           <EsqueletoPipeline texto="Cargando pipeline…" />
@@ -946,20 +901,11 @@ export function PipelineClient({
 
   return (
     <SaldosDeTarjetas.Provider value={saldos.porContacto}>
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={cn("flex h-full min-h-0 flex-col", SUPERFICIE_PIPELINE)}>
       {header}
-      {saldos.error && vista === "pipeline" && <AvisoSaldosSinLeer onReintentar={saldos.recargar} />}
+      {saldos.error && <AvisoSaldosSinLeer onReintentar={saldos.recargar} />}
 
-      {vista === "promociones" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          <Promociones
-            currency={currency}
-            puedeAdministrar={puedeAdministrarPromos}
-            puedeAnalizarCostos={puedeAnalizarCostosPromos}
-          />
-        </div>
-      ) : (
-        <>
+      <>
           {!cargado && !errorCarga ? (
             <div className="min-h-0 flex-1">
               {esqueletoVisible ? <EsqueletoPipeline texto="Cargando pipeline…" /> : null}
@@ -980,7 +926,7 @@ export function PipelineClient({
             </div>
           ) : (
             <>
-              <div className="barra-contactos relative flex-none border-b bg-background px-4 pb-2 pt-3 sm:px-6 sm:pt-4">
+              <div className="barra-contactos relative flex-none px-4 pb-1 pt-2 sm:px-6 sm:pt-2">
                 <BarraListado
                   variante="contenedor"
                   buscadorLibre
@@ -1065,7 +1011,7 @@ export function PipelineClient({
               <div
                 ref={tableroScrollRef}
                 aria-busy={cargando || undefined}
-                className="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto p-3 sm:snap-none sm:p-4"
+                className="flex min-h-0 flex-1 snap-x snap-mandatory gap-[22px] overflow-x-auto scroll-px-4 px-4 pb-6 pt-2.5 sm:scroll-px-6 sm:px-6 sm:pb-[30px] sm:pt-3.5"
               >
                 <DndContext
                   sensors={sensors}
@@ -1075,7 +1021,7 @@ export function PipelineClient({
                   <div
                     inert={bloqueado ? true : undefined}
                     className={cn(
-                      "flex h-full min-h-0 w-full gap-3",
+                      "flex h-full min-h-0 w-full gap-[22px]",
                       cargando && "opacity-60"
                     )}
                   >
@@ -1198,8 +1144,7 @@ export function PipelineClient({
               )}
             </>
           )}
-        </>
-      )}
+      </>
 
       {aviso && (
         <div
@@ -1214,17 +1159,6 @@ export function PipelineClient({
     </SaldosDeTarjetas.Provider>
   );
 }
-
-/**
- * Tono → franja de color de la columna. Traduce el significado (lib) a tokens
- * de tema; nada de hex suelto. `brand` es el acento white-label del negocio.
- */
-const TONO_STRIP: Record<TonoEtapa, string> = {
-  brand: "bg-brand",
-  warning: "bg-warning",
-  success: "bg-success",
-  danger: "bg-danger",
-};
 
 function StageColumn({
   stage,
@@ -1272,6 +1206,15 @@ function StageColumn({
   const hayMas = columna?.hayMas ?? false;
   const cargandoMas = columna?.cargandoMas ?? false;
   const errorMas = columna?.errorMas ?? false;
+  const estilo = clasesDeTono(tono);
+  // 139 — El círculo muestra el número; el detalle («N de M tratos») vive en
+  // el título y la etiqueta accesible para no ensanchar la cabecera.
+  const numero = filtrosActivos ? filtrados : resumen ? cantidad : "—";
+  const detalle = resumen
+    ? filtrosActivos
+      ? `${filtrados} de ${cantidad} ${cantidad === 1 ? "trato" : "tratos"}`
+      : `${cantidad} ${cantidad === 1 ? "trato" : "tratos"}`
+    : "Sin datos";
 
   return (
     <section
@@ -1282,28 +1225,34 @@ function StageColumn({
       data-columna={stage.id}
       aria-label={`Columna ${stage.name}`}
       className={cn(
-        "relative flex h-full min-h-0 min-w-[240px] flex-1 basis-0 snap-start flex-col overflow-hidden rounded-lg border border-border-strong bg-subtle transition-[box-shadow,border-color] motion-reduce:transition-none",
-        isOver && "border-brand ring-[3px] ring-brand-soft"
+        "relative flex h-full min-h-0 min-w-[240px] flex-1 basis-0 snap-start flex-col overflow-hidden rounded-[16px] p-[14px] transition-[box-shadow,background-color] motion-reduce:transition-none",
+        estilo.fondo,
+        isOver && "ring-[3px] ring-brand-soft"
       )}
     >
-      {/* 089 — la franja da el color de la columna: deriva del tipo de etapa y
-          de su posición, sin columna nueva en la base. */}
-      <div aria-hidden className={cn("h-1 shrink-0", TONO_STRIP[tono])} />
-      <div className="flex flex-none items-center justify-between gap-2 px-3 py-2.5">
-        <span className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-bold tracking-tight">
-          {stage.kind === "won" && <Trophy className="h-3.5 w-3.5 shrink-0 text-primary" />}
-          {stage.kind === "lost" && (
-            <XCircle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      <div className="mb-4 flex flex-none items-center justify-between gap-2 px-1.5 pt-1.5">
+        <span
+          className={cn(
+            "min-w-0 truncate text-[15px] font-bold tracking-tight",
+            estilo.titulo
           )}
-          <span className="truncate">{stage.name}</span>
+        >
+          {stage.name}
         </span>
-        {/* Con filtros, «filtrados de total»: el contador no esconde que la
-            etapa sí tiene tratos, solo que el filtro no los muestra. */}
+        {/* Con filtros, el número visible es el filtrado y «filtrados de total»
+            queda en el título y la etiqueta accesible: el contador no esconde
+            que la etapa sí tiene tratos, solo que el filtro no los muestra. */}
         <span
           data-contador-etapa
-          className="shrink-0 rounded-full border border-border-strong bg-background px-2 py-0.5 font-mono text-[11px] text-text-3"
+          title={detalle}
+          aria-label={detalle}
+          className={cn(
+            "inline-grid h-7 w-7 shrink-0 place-items-center rounded-full border bg-[var(--on-color-claro)] text-[12.5px] font-bold leading-none tabular-nums",
+            estilo.bordeContador,
+            estilo.tintaContador
+          )}
         >
-          {filtrosActivos ? `${filtrados} de ${cantidad}` : resumen ? cantidad : "—"}
+          {numero}
         </span>
       </div>
 
@@ -1314,7 +1263,7 @@ function StageColumn({
             if (cuerpoLocalRef.current) cuerpoLocalRef.current.scrollTop = 0;
             onDescartarAviso();
           }}
-          className="absolute left-1/2 top-11 z-20 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-primary bg-brand-tint px-2.5 py-1 text-[11.5px] font-semibold text-brand-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute left-1/2 top-[52px] z-20 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-primary bg-brand-tint px-2.5 py-1 text-[11.5px] font-semibold text-brand-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {avisoNuevo} {avisoNuevo === 1 ? "trato nuevo" : "tratos nuevos"} ↑
         </button>
@@ -1327,7 +1276,7 @@ function StageColumn({
         }}
         data-cuerpo-columna
         onScroll={(e) => onScroll(e.currentTarget.scrollTop)}
-        className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-0.5"
       >
         {visibles.length === 0 && filtrosActivos && (
           <p className="px-1 py-3 text-center text-[11.5px] text-muted-foreground">
@@ -1398,7 +1347,7 @@ function StageFooter({
 }) {
   if (!resumen) {
     return (
-      <div className="flex-none border-t px-3 py-2 text-[11px] text-muted-foreground">
+      <div className="flex-none border-t px-1.5 py-2 text-[11px] text-muted-foreground">
         Sin datos
       </div>
     );
@@ -1408,7 +1357,7 @@ function StageFooter({
   const ocultos = cantidad - filtrados;
 
   return (
-    <div className="flex-none border-t px-3 py-2 text-[11px]">
+    <div className="flex-none border-t px-1.5 py-2 text-[11px]">
       {filtrosActivos && filtrados === 0 ? (
         <p className="text-muted-foreground">
           Sin coincidencias · {ocultos} {ocultos === 1 ? "oculto" : "ocultos"} por el filtro
@@ -1501,29 +1450,35 @@ function LeadCard({
 }) {
   const zona = useZonaNegocio();
   const deuda = useContext(SaldosDeTarjetas)[lead.contact.id];
+  const monto = lead.amountCents === null
+    ? null
+    : formatMoneyCents(lead.amountCents, lead.currency ?? currency);
   return (
     <div
       className={cn(
-        "flex h-[84px] cursor-grab flex-col justify-between rounded-md border border-border-strong bg-card p-2.5 shadow-sm transition-shadow hover:shadow-md motion-reduce:transition-none",
+        "flex cursor-grab flex-col gap-[7px] rounded-[12px] border border-border bg-[var(--bg-raised)] px-[14px] py-[13px] shadow-sm transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none",
         overlay && "rotate-2 shadow-pop"
       )}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex h-8 min-w-0 items-center gap-2">
         <ContactAvatar name={lead.contact.name} seed={lead.contact.id} size="sm" />
-        <div className="min-w-0 flex-1">
-          <div className="flex h-[18px] min-w-0 items-center gap-1">
-            <p className="min-w-0 truncate text-[13px] font-semibold leading-[18px]">{lead.contact.name}</p>
-            {lead.priority && (
-              <span className="flex h-[18px] shrink-0 items-center">
-                <PriorityBadge value={lead.priority} />
-              </span>
-            )}
-          </div>
-          <p className="truncate text-[11px] leading-4 text-muted-foreground">
-            {lead.lastActivityAt
-              ? `Actividad: ${formatTime(lead.lastActivityAt, { zona })}`
-              : "Sin actividad"}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <p className="min-w-0 truncate text-[13.5px] font-bold leading-[18px]">
+            {lead.contact.name}
           </p>
+          {/* Prioridad como punto: el significado se conserva en la etiqueta
+              accesible y el título; el chip se queda en el cajón. */}
+          {lead.priority && (
+            <span
+              role="img"
+              aria-label={`Prioridad ${PRIORITY_LABELS[lead.priority]}`}
+              title={`Prioridad ${PRIORITY_LABELS[lead.priority]}`}
+              className={cn(
+                "h-[7px] w-[7px] shrink-0 rounded-full",
+                PUNTO_PRIORIDAD[lead.priority]
+              )}
+            />
+          )}
         </div>
         {lead.conversationId && (
           <Tooltip texto="Abrir conversación">
@@ -1534,15 +1489,34 @@ function LeadCard({
                 onClick={(e) => e.stopPropagation()}
                 aria-label={`Abrir conversación con ${lead.contact.name}`}
                 aria-describedby={descrito}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-text-3 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <MessageSquareText className="h-4 w-4" aria-hidden />
+                <MessageSquareText className="h-[18px] w-[18px]" aria-hidden />
               </Link>
             )}
           </Tooltip>
         )}
       </div>
-      <div className="flex h-5 min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-1 text-[11.5px] leading-[1.3] text-text-3">
+        <Clock className="h-3 w-3 shrink-0" aria-hidden />
+        {lead.lastActivityAt ? (
+          <>
+            <span className="min-w-0 truncate">Actividad</span>
+            <span aria-hidden className="shrink-0 text-text-4">
+              ·
+            </span>
+            <time
+              dateTime={lead.lastActivityAt}
+              className="shrink-0 tabular-nums"
+            >
+              {formatTime(lead.lastActivityAt, { zona })}
+            </time>
+          </>
+        ) : (
+          <span className="min-w-0 truncate">Sin actividad</span>
+        )}
+      </div>
+      <div className="flex h-7 min-w-0 items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1">
           <ChipDeuda pedidos={deuda} />
           {movido && (
@@ -1561,19 +1535,17 @@ function LeadCard({
             }}
             aria-label={`Editar el monto del trato de ${lead.contact.name}`}
             className={cn(
-              "min-w-0 truncate rounded px-1 py-0.5 text-right text-xs tabular-nums hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              lead.amountCents === null
-                ? "text-text-3"
-                : "font-semibold text-foreground"
+              "shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              monto === null
+                ? "inline-flex h-7 items-center rounded-full border border-border px-2.5 text-[11.5px] font-bold text-text-2 transition-colors hover:border-border-strong hover:bg-accent hover:text-foreground"
+                : "min-w-0 max-w-full truncate rounded px-1 py-0.5 text-right text-[14px] font-extrabold leading-none tabular-nums text-foreground hover:bg-accent"
             )}
           >
-            {lead.amountCents === null
-              ? "+ monto"
-              : formatMoneyCents(lead.amountCents, lead.currency ?? currency)}
+            {monto ?? "+ monto"}
           </button>
-        ) : lead.amountCents !== null ? (
-          <span className="min-w-0 truncate text-right text-xs font-semibold tabular-nums">
-            {formatMoneyCents(lead.amountCents, lead.currency ?? currency)}
+        ) : monto !== null ? (
+          <span className="min-w-0 truncate text-right text-[14px] font-extrabold leading-none tabular-nums text-foreground">
+            {monto}
           </span>
         ) : null}
       </div>

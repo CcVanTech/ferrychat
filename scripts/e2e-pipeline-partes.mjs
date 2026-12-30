@@ -2,7 +2,7 @@
  * E2E 120 — Pipeline por partes.
  *
  * Carga por columnas (20 en 20), cuatro órdenes y orden recordado, búsqueda,
- * filtros, URL y `?vista=promociones`, arrastre con ratón y con el dedo sin
+ * filtros, URL, arrastre con ratón y con el dedo sin
  * bloquear el desplazamiento, Perdido (cancelar y confirmar), fallo del
  * servidor al mover, trato nuevo en vivo, cajón de 400/480/760, altos iguales,
  * comprobación automática de recortes (ayudante común `aux-recortes.mjs`) y
@@ -287,7 +287,7 @@ async function main() {
   ok("filtrar por prioridad alta actualiza la URL", await hasta(async () => new URL(page.url()).searchParams.get("prioridades") === "alta"));
   await page.keyboard.press("Escape");
   ok("se ve el chip removible de prioridad", await page.getByText("Prioridad: Alta", { exact: true }).isVisible());
-  ok("la columna muestra «N de M» con filtro", await hasta(async () => /de 26/.test(await col1.locator("[data-contador-etapa]").innerText())));
+  ok("la columna muestra «N de M» con filtro en su etiqueta", await hasta(async () => /de 26/.test((await col1.locator("[data-contador-etapa]").getAttribute("title")) ?? "")));
   ok("solo quedan tratos de prioridad alta", await hasta(async () => {
     const n = await page.locator("main [data-trato-id]").count();
     return n > 0 && n <= 4;
@@ -304,19 +304,13 @@ async function main() {
   await page.getByRole("button", { name: "Limpiar" }).click();
   ok("Limpiar deja la URL sin filtros", await hasta(async () => !new URL(page.url()).searchParams.has("sinOrigen")));
 
-  // URL directa y `vista=promociones`.
+  // URL directa con búsqueda y filtro.
   await Promise.all([
     page.waitForResponse((r) => TABLERO(r.url()) && r.ok()),
     page.goto(`${BASE}/pipeline?q=constructora&prioridades=media`, { waitUntil: "domcontentloaded" }),
   ]);
   await page.locator("main [data-trato-id]").first().waitFor();
   ok("abrir con URL trae búsqueda y filtro", (await buscar.inputValue()) === "constructora" && await page.getByText("Prioridad: Media", { exact: true }).isVisible());
-  const promo = await page.goto(`${BASE}/pipeline?vista=promociones`, { waitUntil: "domcontentloaded" });
-  const pestanaPromo = page.getByRole("button", { name: "Promociones", exact: true });
-  ok("?vista=promociones sigue funcionando", promo?.ok() && await hasta(async () => (await pestanaPromo.getAttribute("aria-pressed")) === "true"));
-  await page.getByRole("button", { name: "Tablero", exact: true }).click();
-  await page.locator("main [data-columna]").first().waitFor();
-  ok("volver a Tablero quita vista y muestra el tablero", !new URL(page.url()).searchParams.has("vista"));
 
   console.log("\n== Arrastre con ratón, «Movido ahora» y fallo del servidor ==");
   await Promise.all([
@@ -325,6 +319,15 @@ async function main() {
   ]);
   await page.locator("main [data-columna]").first().waitFor();
   const col2 = page.locator(`main [data-columna="${abiertas[1].id}"]`);
+  // Tras recargar solo vienen 20 de 26: traemos el resto para que los tratos
+  // elegidos por id existan en el DOM sin depender del desempate por id.
+  if (await col1.getByRole("button", { name: "Cargar más" }).isVisible()) {
+    await Promise.all([
+      page.waitForResponse((r) => TABLERO(r.url()) && r.url().includes("etapa=") && r.ok()),
+      col1.getByRole("button", { name: "Cargar más" }).click(),
+    ]);
+  }
+  await hasta(async () => (await col1.locator("[data-trato-id]").count()) === 26);
   async function arrastrarConRaton(leadId, destino) {
     const card = page.locator(`main [data-trato-id="${leadId}"]`);
     await card.scrollIntoViewIfNeeded();

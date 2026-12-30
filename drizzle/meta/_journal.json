@@ -435,6 +435,13 @@
       "when": 1798614143562,
       "tag": "0061_unknown_leo",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798615502430,
+      "tag": "0062_color_etapa",
+      "breakpoints": true
     }
   ]
 }

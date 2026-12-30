@@ -9,6 +9,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { relocateLeadsFromStage } from "@/server/leads/stage-history";
 import { leerBorradoDeEtapa } from "@/server/pipeline/borrado-etapa";
+import { CLAVES_TONO } from "@/lib/pipeline-colores";
 
 
 type Params = { params: Promise<{ id: string }> };
@@ -16,6 +17,8 @@ type Params = { params: Promise<{ id: string }> };
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   position: z.number().int().min(0).optional(),
+  // 138 — color propio del tema; null lo quita y vuelve a la derivación.
+  color: z.enum(CLAVES_TONO).nullable().optional(),
 });
 
 export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
@@ -32,6 +35,7 @@ export const PATCH = conSesion(async (session, req: Request, ctx: Params) => {
       ...(body.data.position !== undefined
         ? { position: body.data.position }
         : {}),
+      ...(body.data.color !== undefined ? { color: body.data.color } : {}),
     })
     .where(
       scoped(

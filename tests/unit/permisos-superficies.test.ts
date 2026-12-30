@@ -56,9 +56,17 @@ describe("098 — matriz y DTO", () => {
     }
     expect(permiteRutaV1(bodega, "/api/v1/conversations/cv_demo/messages", "POST")).toBe(false);
     expect(paginaPermitida("/orders", bodega.efectivos.permitidos)).toBe(true);
+    expect(paginaPermitida("/promotions", bodega.efectivos.permitidos)).toBe(false);
     expect(paginaPermitida("/inbox", bodega.efectivos.permitidos)).toBe(false);
     expect(PERMISO_EVENTO["message.new"]).toBe("conversaciones.ver");
     expect(PERMISO_EVENTO["lab.run"]).toBe("agente.configurar");
+  });
+
+  it("140 — /promotions exige promociones.aplicar", () => {
+    expect(paginaPermitida("/promotions", actor("pedidos.ver", "promociones.aplicar").efectivos.permitidos)).toBe(true);
+    expect(paginaPermitida("/promotions", actor("pedidos.ver").efectivos.permitidos)).toBe(false);
+    expect(paginaPermitida("/promotions", actor("promociones.aplicar").efectivos.permitidos)).toBe(true);
+    expect(paginaPermitida("/promotions")).toBe(true);
   });
 
   it("aplica todo-o-nada a campos mezclados y deniega alias codificados", () => {

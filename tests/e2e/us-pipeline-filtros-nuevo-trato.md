@@ -24,15 +24,18 @@
 ## Totales por columna
 
 6. Con filtros activos, comparar el pie de una columna.
-   ✅ El total suma solo los montos visibles en la moneda del negocio, y el
-   contador de la cabecera cuenta solo los tratos visibles.
+   ✅ El total suma solo los montos visibles en la moneda del negocio, el
+   contador circular de la cabecera muestra solo los tratos visibles y su
+   etiqueta accesible dice «N de M tratos».
 
 ## Color por columna
 
 7. Mirar las columnas.
-   ✅ Cada columna lleva una franja superior de color: «Ganado» verde,
-   «Perdido» rojo, y las abiertas alternan dos tonos por posición (la primera
-   y la tercera del mismo tono, la segunda del otro).
+   ✅ Cada columna se tiñe con su tono (9 % sobre la superficie de la
+   tarjeta), su título va en la tinta del tono y el contador es un círculo
+   claro con el número en esa tinta: «Ganado» verde, «Perdido» rojo, y las
+   abiertas alternan dos tonos por posición (la primera y la tercera del mismo
+   tono, la segunda del otro). Sin franja superior.
 
 ## «Nuevo trato» (UI)
 

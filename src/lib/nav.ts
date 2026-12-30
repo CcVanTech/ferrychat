@@ -1,4 +1,5 @@
 import {
+  BadgePercent,
   CalendarDays,
   ChartColumn,
   ClipboardList,
@@ -98,6 +99,8 @@ export function appNavGroups({
   if (pedidos) {
     comercial.push({ href: "/inventory", label: "Inventario", icon: Package });
     comercial.push({ href: "/orders", label: "Pedidos", icon: ClipboardList, badge: "saldos" });
+    // 140 — Promociones es sección propia de Gestión comercial, no pestaña de Pipeline.
+    comercial.push({ href: "/promotions", label: "Promociones", icon: BadgePercent });
   }
   // Campañas es simulación independiente de IA y de PEDIDOS: solo depende de
   // que los mocks estén habilitados fuera de producción.

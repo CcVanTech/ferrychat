@@ -8,6 +8,7 @@ import {
   SETTINGS_ITEM,
   settingsSections,
 } from "@/lib/nav";
+import { PERMISOS } from "@/lib/permisos/catalogo";
 
 /**
  * #87 — El menú agrupado y Ajustes en tres secciones. Lo que aparece y lo
@@ -77,19 +78,35 @@ describe("menú agrupado", () => {
     expect(operacion!.items.at(-1)!.href).toBe("/bookings");
   });
 
-  it("PEDIDOS añade Inventario y Pedidos antes de Resultados", () => {
+  it("PEDIDOS añade Inventario, Pedidos y Promociones antes de Resultados", () => {
     const sin = appNavGroups({ role: "member" });
     expect(hrefs(sin)).not.toContain("/inventory");
     expect(hrefs(sin)).not.toContain("/orders");
+    expect(hrefs(sin)).not.toContain("/promotions");
 
     const con = appNavGroups({ pedidos: true, role: "member" });
     const comercial = con.find((g) => g.title === "Gestión comercial")!;
     expect(comercial.items.map((i) => i.label)).toEqual([
       "Inventario",
       "Pedidos",
+      "Promociones",
       "Resultados",
     ]);
     expect(comercial.items.find((i) => i.href === "/orders")?.badge).toBe("saldos");
+    expect(comercial.items.find((i) => i.href === "/promotions")).toMatchObject({
+      label: "Promociones",
+    });
+    expect(comercial.items.find((i) => i.href === "/promotions")?.icon).toBeDefined();
+  });
+
+  it("Promociones exige promociones.aplicar cuando hay permisos efectivos; sin política basta PEDIDOS", () => {
+    const sinPermiso = PERMISOS.filter((p) => p !== "promociones.aplicar");
+    expect(hrefs(appNavGroups({ pedidos: true, permisos: sinPermiso }))).not.toContain("/promotions");
+    expect(hrefs(appNavGroups({ pedidos: true, permisos: PERMISOS }))).toContain("/promotions");
+    // Sin permisos efectivos (legado) el ítem sigue visible con PEDIDOS.
+    expect(hrefs(appNavGroups({ pedidos: true, role: "member" }))).toContain("/promotions");
+    // Sin PEDIDOS no aparece ni con todos los permisos.
+    expect(hrefs(appNavGroups({ permisos: PERMISOS }))).not.toContain("/promotions");
   });
 
   it("Campañas va en Gestión comercial antes de Resultados, aunque PEDIDOS e IA estén apagados", () => {
@@ -103,13 +120,14 @@ describe("menú agrupado", () => {
     expect(hrefs(appNavGroups({ simulacion: true }))).toContain("/campaigns");
   });
 
-  it("con PEDIDOS y Campañas: Inventario, Pedidos, Campañas y Resultados, en ese orden", () => {
+  it("con PEDIDOS y Campañas: Inventario, Pedidos, Promociones, Campañas y Resultados, en ese orden", () => {
     const comercial = appNavGroups({ pedidos: true, campanas: true }).find(
       (g) => g.title === "Gestión comercial"
     )!;
     expect(comercial.items.map((i) => i.label)).toEqual([
       "Inventario",
       "Pedidos",
+      "Promociones",
       "Campañas",
       "Resultados",
     ]);
@@ -183,7 +201,7 @@ describe("menú agrupado", () => {
     ]);
     expect(labels(groups)).toEqual([
       ["Bandeja", "Contactos", "Pipeline", "Citas"],
-      ["Inventario", "Pedidos", "Campañas", "Resultados"],
+      ["Inventario", "Pedidos", "Promociones", "Campañas", "Resultados"],
       ["Agente", "Laboratorio"],
       ["Guía de inicio", "Ajustes"],
     ]);

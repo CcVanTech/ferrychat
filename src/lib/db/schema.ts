@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { ESTADOS_EVENTO_CONSENTIMIENTO, ORIGENES_CONSENTIMIENTO } from "@/lib/consentimiento";
+import type { TonoEtapa } from "@/lib/pipeline-colores";
 
 /**
  * Tiempo: todas las columnas son `timestamp without time zone` y el marco es
@@ -320,6 +321,8 @@ export const pipelineStage = pgTable(
     kind: text("kind", { enum: ["open", "won", "lost"] })
       .notNull()
       .default("open"),
+    /** 138 — color propio del tema (CLAVES_TONO); NULL ⇒ se deriva por kind/posición */
+    color: text("color").$type<TonoEtapa>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("stage_org_pos_idx").on(t.organizationId, t.position)]

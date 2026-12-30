@@ -20,7 +20,7 @@ Arnés: `scripts/e2e-fechas.mjs` (`pnpm e2e fechas`).
 3. **Inventario → Reponer.** Pegar `20261225` deja `2026-12-25`; `2026-02-30`
    queda inválida y no guarda (el servidor tampoco recibe fecha); la fecha
    válida se ve como «Reposición: 25 dic».
-4. **Pipeline → Promociones.** Desde/hasta se teclean en `AAAA-MM-DD`; al crear
+4. **Promociones.** Desde/hasta se teclean en `AAAA-MM-DD`; al crear
    el código, la vigencia se ve «25 dic → 5 ene, 2027» (el año solo se escribe
    si no es el actual).
 5. **Cobro → Seguimiento.** Teclear `20261225` deja `2026-12-25`; `2026-02-30`
