@@ -186,7 +186,7 @@ describe.skipIf(!URL_AISLADA)("API v1, OAuth y diagnóstico sobre Postgres aisla
     const creada = await crearLlave({ organizationId: negocio, userId: usuarioId, name: "p", scopes: ["configure"] });
     if ("error" in creada) throw new Error(creada.error);
     const conLlave = () =>
-      autenticarLlave(new Request("http://localhost/api/v1/me", { headers: { authorization: `Bearer ${creada.valor}` } }), "agent.update");
+      autenticarLlave(new Request("http://localhost/api/v1/me", { headers: { authorization: `Bearer ${creada.valor}` } }), "stages.write");
 
     const cliente = await oauth.registrarCliente(negocio, "app", ["https://app.ejemplo.test/cb"]);
     const verifier = "v".repeat(64);
