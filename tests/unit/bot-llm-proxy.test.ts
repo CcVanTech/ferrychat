@@ -98,14 +98,14 @@ describe("/api/bot/llm — el reenvío", () => {
     fetchMock.mockResolvedValue(new Response('{"error":"lento"}', { status: 429 }));
     const res = await peticion({ authorization: `Bearer ${LLAVE_BOT}` });
     expect(res.status).toBe(429);
-    expect(marcarEstadoPorRespuesta).toHaveBeenCalledWith("org_1", 429, '{"error":"lento"}');
+    expect(marcarEstadoPorRespuesta).toHaveBeenCalledWith("org_1", 429);
   });
 
   it("un 401 del proveedor llega a la función que pausa la llave del negocio", async () => {
     fetchMock.mockResolvedValue(new Response('{"error":"bad key"}', { status: 401 }));
     const res = await peticion({ authorization: `Bearer ${LLAVE_BOT}` });
     expect(res.status).toBe(401);
-    expect(marcarEstadoPorRespuesta).toHaveBeenCalledWith("org_1", 401, '{"error":"bad key"}');
+    expect(marcarEstadoPorRespuesta).toHaveBeenCalledWith("org_1", 401);
   });
 
   it("con el respaldo del entorno no hay fila que pausar", async () => {

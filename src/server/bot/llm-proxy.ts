@@ -79,9 +79,7 @@ export async function pensarPorElCerebro(input: {
     // entorno no tiene fila que pausar. `.catch`: un fallo al escribir el
     // estado no convierte la respuesta del proveedor en un error.
     if (!res.ok && provider.source === "org") {
-      await marcarEstadoPorRespuesta(input.organizationId, res.status, cuerpo.slice(0, 200)).catch(
-        () => {}
-      );
+      await marcarEstadoPorRespuesta(input.organizationId, res.status).catch(() => {});
     }
 
     return {

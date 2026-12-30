@@ -30,15 +30,30 @@ export type ChatJsonResult<T> =
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 500;
 
-/** El proveedor contestó con un código HTTP de error. */
+/** El proveedor contestó con un código HTTP de error. Sin su texto (142). */
 export class ProviderHttpError extends Error {
-  constructor(
-    readonly status: number,
-    body: string
-  ) {
-    super(`proveedor respondió ${status}: ${truncate(body)}`);
+  constructor(readonly status: number) {
+    super(
+      status === 401 ? "el proveedor rechazó la llave (401)"
+      : status === 402 ? "la cuenta del proveedor no tiene saldo (402)"
+      : `proveedor respondió ${status}`
+    );
     this.name = "ProviderHttpError";
   }
+}
+
+const SIN_CONTENIDO = "respuesta del proveedor sin contenido";
+
+/**
+ * Lo que se anota de un fallo: mensajes propios. El de `fetch` puede traer la
+ * URL y el de `JSON.parse`, un trozo del cuerpo.
+ */
+function detalleDelFallo(err: unknown): string {
+  if (err instanceof ProviderHttpError || err instanceof DireccionProveedorError) return err.message;
+  if (err instanceof SyntaxError) return "la respuesta del proveedor no es JSON";
+  if (err instanceof Error && err.name === "AbortError") return "el proveedor no contestó a tiempo";
+  if (err instanceof Error && err.message === SIN_CONTENIDO) return SIN_CONTENIDO;
+  return "no se pudo hablar con el proveedor";
 }
 
 export async function chatJson<T>(
@@ -96,19 +111,20 @@ export async function chatJson<T>(
       );
       const extracted = extractJson(raw);
       if (extracted === null) {
-        lastDetail = `sin JSON extraíble (raw=${truncate(raw)})`;
+        lastDetail = `sin JSON extraíble (${raw.length} caracteres)`;
         continue;
       }
       const parsed = schema.safeParse(extracted);
       if (!parsed.success) {
+        // Ruta y código: el mensaje de Zod puede repetir lo que escribió el modelo.
         lastDetail = `no cumple el esquema: ${parsed.error.issues
-          .map((i) => i.path.join(".") + " " + i.message)
-          .join("; ")} (raw=${truncate(raw)})`;
+          .map((i) => i.path.join(".") + " " + i.code)
+          .join("; ")}`;
         continue;
       }
       return { ok: true, data: parsed.data, raw };
     } catch (err) {
-      lastDetail = err instanceof Error ? err.message : String(err);
+      lastDetail = detalleDelFallo(err);
       // Reintentar no cambia la dirección.
       if (err instanceof DireccionProveedorError) break;
       /**
@@ -128,8 +144,7 @@ export async function chatJson<T>(
       ) {
         const pausada = await marcarEstadoPorRespuesta(
           opts.organizationId,
-          err.status,
-          lastDetail
+          err.status
         ).catch(() => false);
         if (pausada) break;
       }
@@ -179,15 +194,15 @@ async function callProvider(
       signal: controller.signal,
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new ProviderHttpError(res.status, text);
+      await res.body?.cancel().catch(() => {});
+      throw new ProviderHttpError(res.status);
     }
     const json = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
     };
     const content = json.choices?.[0]?.message?.content;
     if (typeof content !== "string" || content.length === 0) {
-      throw new Error("respuesta del proveedor sin contenido");
+      throw new Error(SIN_CONTENIDO);
     }
     return content;
   } finally {
@@ -218,10 +233,6 @@ export function extractJson(raw: string): unknown | null {
     }
   }
   return null;
-}
-
-function truncate(s: string, n = 300): string {
-  return s.length > n ? `${s.slice(0, n)}…` : s;
 }
 
 function sleep(ms: number): Promise<void> {

@@ -52,6 +52,17 @@ export const AI_STATUS_LABEL: Record<AiStatus, string> = {
   paused_no_credit: "Pausado: sin saldo",
 };
 
+/**
+ * 142 — El motivo de una pausa sale SOLO del estado: el texto del proveedor
+ * puede devolver la URL que se le pidió (con lo que lleve) y no se guarda ni se
+ * enseña, tampoco el que quedó guardado antes.
+ */
+export function motivoDePausa(status: AiStatus): string | null {
+  if (status === "paused_invalid_token") return "El proveedor rechazó la llave (401)";
+  if (status === "paused_no_credit") return "La cuenta del proveedor no tiene saldo (402)";
+  return null;
+}
+
 /** A qué preset corresponde una base URL (la del entorno o una guardada). */
 export function presetDeBaseUrl(baseUrl: string): AiProviderId {
   return apiRoot(baseUrl) === apiRoot(OPENROUTER_BASE_URL)

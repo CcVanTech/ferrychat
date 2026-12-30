@@ -6,6 +6,7 @@ import {
   esElDestinoGuardado,
   last4,
   mismoDestinoIa,
+  motivoDePausa,
   problemaDeBaseUrl,
   type AiProviderId,
   type DestinoIa,
@@ -155,7 +156,7 @@ export function credencialVista(
     modelo: cred.model,
     tokenLast4: cred.tokenLast4,
     estado: cred.status,
-    motivo: cred.statusReason,
+    motivo: motivoDePausa(cred.status),
     desde: cred.statusChangedAt?.toISOString() ?? null,
     actualizado: cred.updatedAt.toISOString(),
   };

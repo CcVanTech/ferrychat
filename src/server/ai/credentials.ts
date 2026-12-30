@@ -5,7 +5,7 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import type { Precondicion } from "@/server/peticion-interna";
-import { esElDestinoGuardado, last4, mismoDestinoIa, type AiProviderId, type AiStatus, type DestinoIa } from "@/lib/ai/presets";
+import { esElDestinoGuardado, last4, mismoDestinoIa, motivoDePausa, type AiProviderId, type AiStatus, type DestinoIa } from "@/lib/ai/presets";
 
 /**
  * La credencial del proveedor de IA de la organización (puerto de
@@ -241,8 +241,7 @@ export function estadoSegunRespuesta(httpStatus: number): AiStatus | null {
 /** Aplica la pausa que dicte el proveedor. Devuelve true si pausó. */
 export async function marcarEstadoPorRespuesta(
   organizationId: string,
-  httpStatus: number,
-  detalle?: string
+  httpStatus: number
 ): Promise<boolean> {
   const nuevo = estadoSegunRespuesta(httpStatus);
   if (!nuevo) return false;
@@ -251,7 +250,7 @@ export async function marcarEstadoPorRespuesta(
     .update(schema.aiCredentials)
     .set({
       status: nuevo,
-      statusReason: detalle?.slice(0, 200) ?? null,
+      statusReason: motivoDePausa(nuevo),
       statusChangedAt: new Date(),
       updatedAt: new Date(),
     })

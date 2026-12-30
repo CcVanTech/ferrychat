@@ -228,15 +228,15 @@ describe("137 — la llave guardada no cambia de destino", () => {
 });
 
 describe("el estado según el proveedor", () => {
-  it("401 → paused_invalid_token con el detalle; 402 → paused_no_credit", async () => {
+  it("401 → paused_invalid_token con motivo propio; 402 → paused_no_credit", async () => {
     const { marcarEstadoPorRespuesta } = await import("@/server/ai/credentials");
-    expect(await marcarEstadoPorRespuesta("org_1", 401, "proveedor respondió 401")).toBe(true);
+    expect(await marcarEstadoPorRespuesta("org_1", 401)).toBe(true);
     expect(updated[0]).toMatchObject({
       status: "paused_invalid_token",
-      statusReason: "proveedor respondió 401",
+      statusReason: "El proveedor rechazó la llave (401)",
     });
     expect(await marcarEstadoPorRespuesta("org_1", 402)).toBe(true);
-    expect(updated[1]).toMatchObject({ status: "paused_no_credit", statusReason: null });
+    expect(updated[1]).toMatchObject({ status: "paused_no_credit", statusReason: "La cuenta del proveedor no tiene saldo (402)" });
   });
 
   it("429 y 500 no tocan la fila", async () => {
