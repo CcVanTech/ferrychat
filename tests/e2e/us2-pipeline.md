@@ -24,7 +24,11 @@
 ## Gestión de etapas (FR-011)
 
 6. "Gestionar etapas": renombrar una etapa, agregar "Cotizado", verificar que
-   las anclas ganado/perdido no se pueden eliminar.
+   las anclas ganado/perdido no se pueden eliminar. Reordenar: arrastrar el asa
+   de una etapa unas filas más abajo (o con teclado: enfocar el asa, Espacio,
+   ↓, Espacio) → la fila flota con sombra, queda el hueco discontinuo en su
+   sitio y al soltar se guarda el orden; recargar lo mantiene. Escape durante
+   el arrastre cancela sin cerrar el diálogo; ya no hay botones «Subir»/«Bajar».
 7. Eliminar "Cotizado" (vacía) → desaparece.
 
 ## Bitácora de etapas

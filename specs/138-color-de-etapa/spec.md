@@ -30,7 +30,9 @@ actual para las que no lo tengan.
 - `GET /api/pipeline/stages` devuelve la columna tal cual; el tablero
   (`StageDto`) incluye `color` (`null` si no hay color propio).
 - En «Gestionar etapas» cada fila muestra un selector de color «punto con
-  paleta»: un botón circular de ~28 px con el color actual y borde sutil que
+  paleta» a la izquierda del campo del nombre (después del asa de arrastre de
+  141; la fila no lleva flechas «Subir/Bajar»): un botón circular de ~28 px
+  con el color actual y borde sutil que
   abre un popover con las cinco muestras y su nombre en español (`Neutro`,
   `Azul`, `Ámbar`, `Verde`, `Rojo`), con la activa marcada con ✓. Al elegir se
   guarda por `PATCH`, se invalida la caché de etapas y se refresca el tablero;

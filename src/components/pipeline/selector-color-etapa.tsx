@@ -10,7 +10,7 @@ import {
 } from "@/lib/pipeline-colores";
 
 /** Punto de muestra por tono: solo tokens de tema, nunca hex. */
-const PUNTO_TONO: Record<TonoEtapa, string> = {
+export const PUNTO_TONO: Record<TonoEtapa, string> = {
   neutral: "bg-text-3",
   brand: "bg-brand",
   warning: "bg-warning",
