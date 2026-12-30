@@ -59,6 +59,8 @@ export async function validarAutorizacion(
   }
   const resource = p.get("resource") ?? undefined;
   if (!recursoValido(negocio.origen, resource)) return volver("invalid_target", "resource no es el MCP de este negocio");
+  const scopes = parsearScopes(p.get("scope"));
+  if (!scopes.length) return volver("invalid_scope", "Ninguno de los permisos pedidos existe o se puede conceder por OAuth");
   return {
     ok: true,
     peticion: {
@@ -66,7 +68,7 @@ export async function validarAutorizacion(
       redirectUri,
       state,
       codeChallenge: challenge,
-      scopes: parsearScopes(p.get("scope")),
+      scopes,
       resource,
     },
   };

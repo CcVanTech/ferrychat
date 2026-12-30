@@ -154,6 +154,12 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     expect(tres.scope).toBe("contacts.read");
   });
 
+  it("un scope explícito que no existe o está prohibido se rechaza, marque lo que marque", async () => {
+    for (const pide of ["messages.send", "openid", ""]) {
+      expect((await conectar(duena, pide, ["contacts.read", "messages.send"])).error, pide).toBe("invalid_scope");
+    }
+  });
+
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
     expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
   });

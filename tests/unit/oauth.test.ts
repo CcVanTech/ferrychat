@@ -44,10 +44,14 @@ describe("PKCE S256", () => {
 });
 
 describe("scopes", () => {
-  it("sin scope o con uno desconocido se ofrecen todas las operaciones, menos mandar", () => {
+  it("sin scope se ofrecen todas las operaciones, menos mandar", () => {
     expect(parsearScopes(undefined)).toEqual(OPERACIONES_OAUTH);
-    expect(parsearScopes("openid profile")).toEqual(OPERACIONES_OAUTH);
+    expect(parsearScopes(null)).toEqual(OPERACIONES_OAUTH);
     expect(OPERACIONES_OAUTH).not.toContain("messages.send");
+  });
+  it("un scope explícito desconocido, vacío o prohibido no se convierte en todo", () => {
+    for (const pedido of ["openid profile", "", "   ", "messages.send", "send"]) expect(parsearScopes(pedido), pedido).toEqual([]);
+    expect(parsearScopes("openid contacts.read messages.send")).toEqual(["contacts.read"]);
   });
   it("una operación no arrastra lectura general y un paquete anterior se expande sin ampliarse", () => {
     expect(parsearScopes("orders.read")).toEqual(["orders.read"]);

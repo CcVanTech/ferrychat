@@ -9,6 +9,8 @@
 | Paquetes anteriores aceptados en llaves, OAuth y `scope` del refresco | Sin cambio de acceso |
 | El token OAuth devuelve en `scope` las operaciones concedidas, aunque se pidieran paquetes | **Cambia la respuesta** (permitido por RFC 6749 §3.3) |
 | El consentimiento ya no trae nada marcado | Cambia la pantalla |
+| `scope` explícito sin ningún permiso concedible (desconocido, vacío, `messages.send`) redirige con `invalid_scope`; antes ofrecía todo. Omitirlo sigue ofreciendo todo | Restricción |
+| Refresco con `scope` vacío o mayor que el concedido: `invalid_request` | Restricción |
 | Un 403 `insufficient_scope` nombra la operación (`«contacts.update»`) | Cambia el texto |
 
 ## Escrituras

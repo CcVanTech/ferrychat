@@ -40,10 +40,15 @@ export function nuevoToken(prefijo: string): { valor: string; hash: string } {
   return { valor, hash: hashToken(valor) };
 }
 
-/** `scope` de la petición → operaciones, en orden. Vacío o sin ninguno conocido = todas las ofrecibles. */
+/**
+ * `scope` de la petición → operaciones, en orden. OMITIDO = todas las que se
+ * ofrecen (la persona elige). Explícito = solo lo conocido de lo pedido; si no
+ * queda nada (desconocido, vacío o `messages.send`), lista vacía y la petición
+ * se rechaza con `invalid_scope`: nunca se convierte en «todo».
+ */
 export function parsearScopes(pedido: string | null | undefined): OAuthScope[] {
-  const conocidos = normalizar((pedido ?? "").split(/\s+/));
-  return conocidos.length > 0 ? conocidos : [...OPERACIONES_OAUTH];
+  if (pedido === null || pedido === undefined) return [...OPERACIONES_OAUTH];
+  return normalizar(pedido.split(/\s+/));
 }
 
 /** Los alcances en operaciones que OAuth puede conceder; lo demás no existe. */

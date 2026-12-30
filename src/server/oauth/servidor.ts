@@ -308,13 +308,15 @@ export async function refrescar(input: {
   if (token.expiresAt.getTime() < Date.now()) return invalido("El refresh token caducó");
   // Se puede pedir menos, nunca más de lo concedido.
   let scopes: string[] = recortarAConcedido(token.scopes, grant.scopes);
-  if (input.scope) {
+  // Omitido = lo mismo que tenía; explícito y vacío no es «todo».
+  if (input.scope !== null && input.scope !== undefined) {
     const pedidos = input.scope.split(/\s+/).filter(Boolean);
     const concedidas = expandirAlcances(scopes);
     // Un paquete pide «lo que tenga de eso»; una operación, exactamente esa.
     const mayor = (s: string) => !scopes.includes(s) && (esPaquete(s)
       ? !expandirAlcances([s]).some((op) => concedidas.includes(op))
       : !concedidas.some((op) => op === s));
+    if (!pedidos.length) return { error: "invalid_request", descripcion: "scope vacío" };
     if (pedidos.some(mayor)) return { error: "invalid_request", descripcion: "scope mayor al concedido" };
     const pedidas = expandirAlcances(pedidos);
     scopes = scopes.every((s) => pedidos.includes(s)) ? scopes
