@@ -58,6 +58,7 @@ export function SettingsNav({
   messenger = false,
   tiktok = false,
   api = false,
+  misApps = false,
   pagos = false,
   envios = false,
   role = null,
@@ -71,6 +72,8 @@ export function SettingsNav({
   messenger?: boolean;
   tiktok?: boolean;
   api?: boolean;
+  /** 143 — Apps conectadas propias. */
+  misApps?: boolean;
   pagos?: boolean;
   envios?: boolean;
   role?: string | null;
@@ -81,7 +84,7 @@ export function SettingsNav({
   permisos?: readonly Permiso[];
 }) {
   const pathname = usePathname();
-  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, api, pagos, envios, role, agente, activarAgente, permisos });
+  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, api, misApps, pagos, envios, role, agente, activarAgente, permisos });
   const router = useRouter();
   const actual = sections.flatMap((s) => s.links).find((l) => pathname.startsWith(l.href))?.href ?? "";
   return (

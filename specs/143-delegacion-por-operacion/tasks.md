@@ -7,5 +7,6 @@
 - [x] Pruebas unitarias, Postgres y E2E `api-mcp`.
 - [x] Revisión visual del usuario (hito A/B).
 - [x] Escrituras comerciales, idempotencia, confirmación y constancia.
-- [ ] Correcciones de la revisión estática de A/B.
-- [ ] Cierre global (typecheck, lint, test, build) y revisión independiente.
+- [x] Correcciones de la revisión estática de A/B.
+- [ ] Revisión independiente de C y de las correcciones.
+- [ ] Cierre global (typecheck, lint, test, build, Postgres y E2E).

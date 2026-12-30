@@ -145,3 +145,11 @@ describe("123 — vista previa del menú y de los permisos", () => {
     expect(previsto("vendedor", [e])).not.toContain("abonos.anular");
   });
 });
+
+// 143 — El menú de Ajustes recibe de verdad lo que calcula el servidor.
+it("el menú de Ajustes reenvía cada argumento del servidor", async () => {
+  const { readFileSync } = await import("node:fs");
+  const fuente = readFileSync("src/components/settings/settings-nav.tsx", "utf8");
+  const llamada = fuente.match(/settingsSections\(\{([^}]*)\}\)/)![1]!;
+  for (const clave of Object.keys(argumentosDeAjustes(TODO, "member"))) expect(llamada).toContain(clave);
+});
