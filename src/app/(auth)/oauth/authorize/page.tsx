@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { leerSesion } from "@/lib/auth/leer-sesion";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
+import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import { destinoVisible, validarAutorizacion } from "@/server/oauth/autorizar";
 import { OPERACIONES_OAUTH } from "@/server/oauth/nucleo";
 import { negocioOAuth } from "@/server/oauth/puerta";
@@ -109,7 +111,8 @@ export default async function AutorizarPage({ searchParams }: Props) {
           </fieldset>
           <p className="text-xs text-text-3">
             La app actuará con tus permisos y solo sobre este negocio. Si no marcas nada no se conecta. Puedes
-            desconectarla cuando quieras en Ajustes → API.
+            desconectarla cuando quieras en Ajustes →{" "}
+            {permite(session, "integraciones.configurar", canConfigure(session.role)) ? "API y MCP" : "Apps conectadas"}.
           </p>
           <div className="flex gap-2">
             <Button type="submit" name="decision" value="permitir" className="flex-1">

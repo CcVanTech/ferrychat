@@ -28,17 +28,22 @@ function fecha(iso: string | null, zona: string) {
  * 069 — Las apps conectadas por OAuth (claude.ai, ChatGPT, Claude Code sin
  * llave). Cada una actúa como quien la autorizó; desconectarla es inmediato.
  */
-export function OAuthApps({ origen }: { origen: string }) {
+export function OAuthApps({ origen, propias = false }: {
+  origen: string;
+  /** Solo las que conectó quien mira (Mi cuenta). */
+  propias?: boolean;
+}) {
+  const api = propias ? "/api/settings/my-apps" : "/api/settings/oauth-apps";
   const zona = useZonaNegocio();
   const [apps, setApps] = useState<App[] | null>(null);
   const mcp = `${origen}/api/v1/mcp`;
   const [copiado, setCopiado] = useState(false);
 
   const cargar = useCallback(async () => {
-    const res = await fetch("/api/settings/oauth-apps").catch(() => null);
+    const res = await fetch(api).catch(() => null);
     if (!res?.ok) return;
     setApps(((await res.json()) as { apps: App[] }).apps);
-  }, []);
+  }, [api]);
 
   useEffect(() => {
     void cargar();
@@ -46,7 +51,7 @@ export function OAuthApps({ origen }: { origen: string }) {
 
   async function desconectar(a: App) {
     if (!window.confirm(`¿Desconectar «${a.clientName}»? Dejará de tener acceso de inmediato.`)) return;
-    const res = await fetch(`/api/settings/oauth-apps/${a.id}`, { method: "DELETE" }).catch(() => null);
+    const res = await fetch(`${api}/${a.id}`, { method: "DELETE" }).catch(() => null);
     if (res?.ok) void cargar();
   }
 
@@ -57,7 +62,7 @@ export function OAuthApps({ origen }: { origen: string }) {
         <CardDescription>
           Para conectar Claude (claude.ai o la app), ChatGPT o Claude Code sin pegar una llave, agrega este conector
           y acepta en la pantalla que se abre. Cada app actúa con los permisos de quien la conectó y solo ve este
-          negocio.
+          negocio.{propias && " Aquí ves y desconectas solo las tuyas."}
         </CardDescription>
         <div className="flex items-center gap-2 pt-1">
           <code className="min-w-0 flex-1 break-all rounded bg-subtle px-2 py-1.5 font-mono text-[12.5px]">

@@ -26,6 +26,7 @@ Los alcances eran paquetes (`read`, `operate`, `configure`…): no se podía dar
 - **RF-07** Compatibilidad: `read`, `operate`, `send`, `configure`, `catalog_read`, `stock_read`, `orders_read` y `promos_read` siguen valiendo y significan exactamente las operaciones que ya permitían. Una credencial anterior no gana operaciones nuevas: hay que reconectar o crear otra llave.
 - **RF-08** Consentimiento y creación de llaves usan el mismo selector: grupos con casilla de tres estados, despliegue aparte, contador, expandir/contraer todo, selección global. **Nada viene marcado.** Lo sensible no entra en bloque y se señala. Solo operaciones reales en la instancia.
 - **RF-09** Lo sensible conserva la confirmación humana de 137 en el MCP.
+- **RF-09b** Quien autoriza una app puede verla y desconectarla en Ajustes → Apps conectadas: solo las suyas, sin acceso a llaves ni a las de otras personas. Quien configura integraciones conserva la vista de todas en «API y MCP».
 
 ## Escrituras comerciales
 

@@ -125,6 +125,9 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "settings/api-keys/:id": { DELETE: integra },
   "settings/oauth-apps": { GET: integra },
   "settings/oauth-apps/:id": { DELETE: integra },
+  // 143 — Cada quien ve y desconecta las apps que conectó; el servicio filtra por persona.
+  "settings/my-apps": { GET: "gestion" },
+  "settings/my-apps/:id": { DELETE: "gestion" },
   "settings/appearance": { GET: "perfil", PUT: negocio },
   "settings/branding": { PUT: marca },
   "settings/branding/favicon": { PUT: marca, DELETE: marca },
@@ -226,7 +229,7 @@ const PAGINAS: Readonly<Record<string, Permiso | readonly Permiso[]>> = {
 export function paginaPermitida(ruta: string, permisos?: readonly Permiso[]): boolean {
   if (!permisos) return true;
   if (ruta === "/orders") return permisos.includes(pedidos) || permisos.includes("envios.operar");
-  // Apariencia y Contraseña son de cada persona.
-  if (ruta === "/settings" || ruta === "/settings/appearance" || ruta === "/settings/password") return true;
+  // Apariencia, Contraseña y las apps propias son de cada persona.
+  if (["/settings", "/settings/appearance", "/settings/password", "/settings/apps"].includes(ruta)) return true;
   return reglaCumplida(PAGINAS[ruta], (p) => permisos.includes(p), true);
 }

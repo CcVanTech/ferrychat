@@ -255,6 +255,8 @@ iniciar sesión si hace falta) y, al aceptar, se queda con un token. Las llaves
   de HOY y dejan de servir si esa persona sale del equipo.
 - **Vidas**: código 10 min y de un solo uso; acceso 1 h; refresco 30 días, rota
   en cada uso (reusar uno viejo tumba la conexión).
+- **Ajustes → Apps conectadas** (Mi cuenta): quien no configura integraciones ve
+  y desconecta las apps que él mismo conectó, y ninguna otra.
 - **Ajustes → API y MCP → Apps conectadas** lista lo conectado y permite
   desconectar al instante.
 - Implementación propia y mínima en `src/server/oauth/` (sin OIDC ni JWT:

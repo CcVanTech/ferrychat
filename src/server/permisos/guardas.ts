@@ -17,7 +17,7 @@ export function banderaAusente(ruta: string): boolean {
   if (["bookings", "calendar", "v1/bookings", "v1/calendar", "settings/google", "settings/zoom"]
     .some((p) => es(ruta, `/api/${p}`))) return !agendaEnabled();
   if (es(ruta, "/api/settings/capi")) return !atribucionEnabled();
-  if (["api-keys", "oauth-apps"].some((p) => es(ruta, `/api/settings/${p}`))) return !apiV1Enabled();
+  if (["api-keys", "oauth-apps", "my-apps"].some((p) => es(ruta, `/api/settings/${p}`))) return !apiV1Enabled();
   const canales = ["instagram", "messenger", "tiktok"] as const;
   if (es(ruta, "/api/settings/channels")) return !canales.some(isChannelEnabled);
   const canal = canales.find((c) => es(ruta, `/api/settings/${c}`));

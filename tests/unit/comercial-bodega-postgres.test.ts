@@ -160,6 +160,37 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     }
   });
 
+  it("cada persona ve y desconecta solo sus apps; nadie más, ni sus llaves", async () => {
+    const mia = await conectar(bodega, "catalog.read", ["catalog.read"]);
+    await conectar(duena, "orders.read", ["orders.read"]);
+    const { listarApps } = await import("@/server/oauth/servidor");
+    const todas = await listarApps(org);
+    const deLaDuena = todas.find((a) => a.user.email.startsWith(duena))!;
+    const ruta = await import("@/app/api/settings/my-apps/route");
+    const GET = ruta.GET as unknown as (r: Request) => Promise<Response>;
+    const { DELETE } = await import("@/app/api/settings/my-apps/[id]/route");
+    const { cargarPolitica } = await import("@/server/permisos/politica");
+    Object.assign(sesion, { userId: bodega, organizationId: org, role: "member", efectivos: await cargarPolitica(org, bodega) });
+    const pedir = (metodo: string, ruta: string) => new Request(`${BASE}/api/settings/my-apps${ruta}`, { method: metodo, headers: { origin: BASE } });
+    const listar = async () => ((await (await GET(pedir("GET", ""))).json()) as { apps: { id: string; user: { email: string } }[] }).apps;
+    const suyas = await listar();
+    expect(suyas.length).toBeGreaterThan(0);
+    expect(suyas.every((a) => a.user.email.startsWith(bodega))).toBe(true);
+    const borrar = async (id: string) =>
+      (await DELETE(pedir("DELETE", `/${id}`), { params: Promise.resolve({ id }) })).status;
+    expect(await borrar(deLaDuena.id)).toBe(404);
+    expect((await listarApps(org)).map((a) => a.id)).toContain(deLaDuena.id);
+    const { GET: llaves } = await import("@/app/api/settings/api-keys/route");
+    // La administración de siempre sigue cerrada para Bodega.
+    const pedirLlaves = llaves as unknown as (r: Request) => Promise<Response>;
+    expect((await pedirLlaves(new Request(`${BASE}/api/settings/api-keys`))).status).toBe(403);
+    for (const app of suyas) expect(await borrar(app.id)).toBe(200);
+    expect(await listar()).toEqual([]);
+    expect((await mcp(mia.tokens!.access_token, "tools/list")).status).toBe(401);
+    // La administración de siempre no cambia: la de la dueña sigue viva.
+    expect((await listarApps(org)).map((a) => a.id)).toContain(deLaDuena.id);
+  });
+
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
     expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
   });

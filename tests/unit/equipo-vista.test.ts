@@ -83,10 +83,10 @@ const ajustes = (m: ReturnType<typeof menu>) => m.ajustes.flatMap((s) => s.links
 const visibles = (m: ReturnType<typeof menu>) => ajustes(m).filter((l) => l.visible).map((l) => l.label);
 
 describe("123 — vista previa del menú y de los permisos", () => {
-  it.each(["vendedor", "supervisor", "bodega"] as const)("%s ve 2 de 21 en Ajustes: su cuenta", (clave) => {
+  it.each(["vendedor", "supervisor", "bodega"] as const)("%s ve 3 de 22 en Ajustes: su cuenta y sus apps", (clave) => {
     const m = menu(clave);
-    expect(ajustes(m)).toHaveLength(21);
-    expect(visibles(m)).toEqual(["Apariencia", "Contraseña"]);
+    expect(ajustes(m)).toHaveLength(22);
+    expect(visibles(m)).toEqual(["Apariencia", "Contraseña", "Apps conectadas"]);
   });
 
   it("Admin ve 15 de 21 y el propietario 21", () => {

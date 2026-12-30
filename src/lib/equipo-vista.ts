@@ -396,15 +396,18 @@ export function menuDePersona(
   modulos: ModulosDelMenu,
   persona: { rolBase: string; entra: boolean; permisos: readonly Permiso[]; perfil?: string | null }
 ): MenuDePersona {
-  const opciones = (role: string, permisos: readonly Permiso[], campanas: boolean) => ({
+  const opciones = (role: string, permisos: readonly Permiso[], campanas: boolean, universo = false) => ({
     barra: appNavGroups({
       agenda: modulos.agenda, pedidos: modulos.pedidos, campanas,
       agente: modulos.agente === "activado", role, permisos,
     }),
-    ajustes: settingsSections(argumentosDeAjustes(modulos, role, permisos)),
+    // En el universo entran también las entradas que el propietario no necesita («Apps conectadas»).
+    ajustes: settingsSections({
+      ...argumentosDeAjustes(modulos, role, permisos), ...(universo && { misApps: modulos.api }),
+    }),
   });
   // `modulos.campanas` es la de quien mira (solo llega aquí el propietario).
-  const todo = opciones("owner", PERMISOS, modulos.campanas);
+  const todo = opciones("owner", PERMISOS, modulos.campanas, true);
   const suyo = opciones(persona.rolBase, persona.permisos,
     modulos.campanas && puedeVerCampanas(persona.rolBase, { perfil: persona.perfil ?? "sin_asignar" }));
   const ve = new Set(
@@ -420,7 +423,10 @@ export function menuDePersona(
       entradas: g.items.map((i) => ({ ...i, visible: ve.has(i.href) })),
     })),
     ajustes: todo.ajustes
-      .map((s) => ({ titulo: s.title, links: primeroVisibles(s.links.map((l) => ({ ...l, visible: ve.has(l.href) }))) }))
+      // «Apps conectadas» sustituye a «API y MCP»: solo se enseña a quien la tendrá.
+      .map((s) => ({ titulo: s.title, links: primeroVisibles(s.links
+        .filter((l) => l.href !== "/settings/apps" || ve.has(l.href))
+        .map((l) => ({ ...l, visible: ve.has(l.href) }))) }))
       .sort((a, b) => Number(b.links.some((l) => l.visible)) - Number(a.links.some((l) => l.visible))),
   };
 }

@@ -196,16 +196,26 @@ async function emitirPar(organizationId: string, grantId: string, scopes: string
   };
 }
 
-/** Revocar una app conectada: ella y todos sus tokens dejan de servir ya. */
-export async function revocarGrant(organizationId: string, grantId: string, actor?: ActorAuditoria): Promise<boolean> {
+/**
+ * Revocar una app conectada: ella y todos sus tokens dejan de servir ya.
+ * Con `soloDe`, únicamente si la conectó esa persona.
+ */
+export async function revocarGrant(
+  organizationId: string, grantId: string, actor?: ActorAuditoria, soloDe?: string,
+): Promise<boolean> {
   return db().transaction(async (tx) => {
     const rows = await tx
       .update(schema.oauthGrant)
       .set({ revokedAt: new Date() })
       .where(
-        scoped(schema.oauthGrant.organizationId, organizationId, eq(schema.oauthGrant.id, grantId), isNull(schema.oauthGrant.revokedAt))
+        scoped(
+          schema.oauthGrant.organizationId, organizationId, eq(schema.oauthGrant.id, grantId),
+          isNull(schema.oauthGrant.revokedAt), soloDe ? eq(schema.oauthGrant.userId, soloDe) : undefined,
+        )
       )
       .returning({ id: schema.oauthGrant.id });
+    // Sin app que sea suya no se toca ningún token.
+    if (soloDe && !rows.length) return false;
     await tx
       .update(schema.oauthToken)
       .set({ revokedAt: new Date() })
@@ -412,14 +422,17 @@ function hostDe(uri: string | undefined): string {
   }
 }
 
-/** Ajustes → API → Apps conectadas: las vivas de este negocio. */
-export async function listarApps(organizationId: string): Promise<AppConectada[]> {
+/** Las apps vivas de este negocio; con `soloDe`, solo las que conectó esa persona. */
+export async function listarApps(organizationId: string, soloDe?: string): Promise<AppConectada[]> {
   const rows = await db()
     .select({ grant: schema.oauthGrant, client: schema.oauthClient, user: { name: schema.user.name, email: schema.user.email } })
     .from(schema.oauthGrant)
     .innerJoin(schema.oauthClient, eq(schema.oauthClient.id, schema.oauthGrant.clientId))
     .innerJoin(schema.user, eq(schema.user.id, schema.oauthGrant.userId))
-    .where(scoped(schema.oauthGrant.organizationId, organizationId, isNull(schema.oauthGrant.revokedAt)))
+    .where(scoped(
+      schema.oauthGrant.organizationId, organizationId, isNull(schema.oauthGrant.revokedAt),
+      soloDe ? eq(schema.oauthGrant.userId, soloDe) : undefined,
+    ))
     .orderBy(desc(schema.oauthGrant.createdAt));
   // Una app que nunca canjeó su código (la persona aceptó y el cliente no
   // terminó) no está conectada de verdad: no se lista.
