@@ -13,5 +13,5 @@
 - [x] Solo lecturas comerciales (Bodega).
 - [x] Destino de la llave de IA.
 - [x] Guion `pipeline-partes` y pruebas de Postgres en el CI.
-- [ ] Cierre: typecheck, lint, test, build, Postgres, E2E y revisión visual.
+- [x] Cierre: typecheck, lint, test, build, Postgres, E2E y revisión visual.
 - [ ] Revisión independiente.
