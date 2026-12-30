@@ -629,11 +629,12 @@ async function guion(cerebro, duena) {
   const pedidoArgs = { idempotencyKey: `e2e-pedido-${RUN}`, contactId: contactoApi?.id, lines: [{ inventoryItemId: articulo, quantity: 1 }] };
   t = await herramienta(w, "create_order_draft", pedidoArgs);
   const borrador = t.datos?.order?.id;
-  ok("crea un borrador sin contactId (no ve contactos)", !t.isError && t.datos?.order?.status === "borrador" && !("contactId" in t.datos.order), JSON.stringify(t.crudo).slice(0, 300));
+  const estadoBorrador = (await sql`select status from customer_order where id = ${borrador ?? ""}`)[0]?.status;
+  ok("crea un borrador y devuelve solo el recibo", !t.isError && estadoBorrador === "borrador" && JSON.stringify(Object.keys(t.datos.order).sort()) === '["folio","id"]' && !("lines" in t.datos), JSON.stringify(t.crudo).slice(0, 300));
   t = await herramienta(w, "create_order_draft", pedidoArgs);
   ok("repetir con la misma clave no duplica", t.datos?.order?.id === borrador);
   t = await herramienta(w, "update_order_draft", { orderId: borrador, lines: [{ inventoryItemId: articulo, quantity: 3 }] });
-  ok("edita el borrador", t.datos?.lines?.[0]?.quantity === 3, JSON.stringify(t.crudo).slice(0, 300));
+  ok("edita el borrador", !t.isError && (await sql`select quantity from customer_order_line where order_id = ${borrador ?? ""}`)[0]?.quantity === 3, JSON.stringify(t.crudo).slice(0, 300));
   ok("sin tocar existencias", (await stockDe()).stock === antesStock.stock);
   const cambiarPrecio = () => herramienta(w, "update_product_price", { productId: articulo, priceMinor: 1800 });
   t = await cambiarPrecio();

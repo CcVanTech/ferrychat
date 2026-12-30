@@ -111,10 +111,8 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
     ]);
     expect([a.status, b.status].sort()).toEqual([200, 201]);
     expect(a.json.order.id).toBe(b.json.order.id);
-    expect(a.json.order.status).toBe("borrador");
-    // Sin `contacts.read` la respuesta no dice de quién es.
-    expect(a.json.order).not.toHaveProperty("contactId");
-    expect(a.texto).not.toMatch(/cost|address|"note"/i);
+    // Sin `orders.read`, solo el recibo: ni estado, renglones, saldo, historia ni cliente.
+    for (const r of [a, b]) expect(r.json).toEqual({ order: { id: a.json.order.id, folio: expect.any(String) } });
     expect((await existencia()).stock).toBe(3);
     const { getDb, schema } = await filas();
     expect(await getDb().select().from(schema.customerOrder)).toHaveLength(1);
@@ -134,13 +132,19 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
     const { getDb, schema } = await filas();
     const [pedido] = await getDb().select().from(schema.customerOrder);
     const editar = () => pedir("todo", "PATCH", "orders/{id}", { lines: [{ inventoryItemId: item, quantity: 1 }] }, undefined, { id: pedido!.id });
-    expect((await editar()).json.lines).toEqual([expect.objectContaining({ quantity: 1 })]);
+    expect((await editar()).json).toEqual({ order: { id: pedido!.id, folio: expect.any(String) } });
+    const [linea] = await getDb().select().from(schema.customerOrderLine);
+    expect(linea!.quantity).toBe(1);
     expect((await pedir("todo", "PATCH", "orders/{id}", { modalidad: "contraentrega" }, undefined, { id: pedido!.id })).status).toBe(422);
     const promo = await pedir("todo", "POST", "promotions",
       { code: "DIEZ", kind: "percent", percentBps: 1000, appliesToAll: true }, "promo-0001");
-    expect(promo.status).toBe(201);
+    expect([promo.status, promo.json]).toEqual([201, { promotion: { id: expect.any(String) } }]);
     const aplicar = () => pedir("todo", "PUT", "orders/{id}/promo", { code: "diez" }, undefined, { id: pedido!.id });
     expect((await aplicar()).json).toEqual({ orderId: pedido!.id, code: "DIEZ" });
+    // Confirmado y con abonos, repetir el alta sigue sin contar nada de lo que pasó después.
+    await getDb().update(schema.customerOrder).set({ status: "confirmado", totalMinor: 900 }).where(eq(schema.customerOrder.id, pedido!.id));
+    const repetido = await pedir("todo", "POST", "orders", pedidoNuevo, "pedido-0001");
+    expect(repetido.json).toEqual({ order: { id: pedido!.id, folio: expect.any(String) } });
     // Un pedido confirmado no se toca por esta puerta, aunque la pantalla sí pueda cambiar su entrega.
     await getDb().update(schema.customerOrder).set({ status: "confirmado" }).where(eq(schema.customerOrder.id, pedido!.id));
     for (const r of [await editar(), await aplicar()]) {
@@ -154,17 +158,17 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
     expect((await pedir("todo", "POST", "products", { ...nuevo, stock: 5 }, "prod-0001")).status).toBe(422);
     expect((await pedir("todo", "POST", "products", { ...nuevo, costMinor: 5 }, "prod-0001")).status).toBe(422);
     const a = await pedir("todo", "POST", "products", nuevo, "prod-0001");
-    expect(a.status).toBe(201);
-    expect((await pedir("todo", "POST", "products", nuevo, "prod-0001")).json.product.id).toBe(a.json.product.id);
+    expect([a.status, a.json]).toEqual([201, { product: { id: expect.any(String) } }]);
+    expect((await pedir("todo", "POST", "products", nuevo, "prod-0001")).json).toEqual(a.json);
     expect((await pedir("todo", "POST", "products", nuevo, "prod-0002")).json.error.code).toBe("sku_exists");
     for (const extra of [{ priceMinor: 1 }, { active: false }, { stock: 9 }, { costMinor: 1 }]) {
       expect((await pedir("todo", "PATCH", "products/{id}", extra, undefined, { id: item })).status).toBe(422);
     }
-    expect((await pedir("todo", "PATCH", "products/{id}", { name: "Taladro 2" }, undefined, { id: item })).status).toBe(200);
+    const editado = await pedir("todo", "PATCH", "products/{id}", { name: "Taladro 2" }, undefined, { id: item });
+    expect([editado.status, editado.json]).toEqual([200, { product: { id: item } }]);
     expect((await pedir("todo", "PATCH", "products/{id}", { name: "x" }, undefined, { id: ajeno })).status).toBe(404);
     const precio = await pedir("todo", "PUT", "products/{id}/price", { priceMinor: 1200 }, undefined, { id: item });
-    expect(precio.json.product.priceMinor).toBe(1200);
-    expect(precio.texto).not.toMatch(/cost|777/i);
+    expect(precio.json).toEqual({ product: { id: item } });
     expect(await existencia()).toMatchObject({ priceMinor: 1200, stock: 3, costMinor: 777 });
   });
 

@@ -4,6 +4,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import type { Operacion } from "@/lib/permisos/operaciones";
 import { actorDe, anotar, type Ejecutor, type Escritura } from "@/server/actividad/constancia";
 import { getBranding } from "@/server/branding";
+import { folioPedido } from "@/lib/eventos-hilo";
 import { exigirPrecondicion } from "@/server/peticion-interna";
 import { articuloPatchSchema } from "@/server/orders/articulo-patch";
 import { esFkDeCategoria, validarCategoriaDeArticulo } from "@/server/orders/categorias";
@@ -14,13 +15,10 @@ import { patchPedidoSchema } from "@/server/orders/pedido-patch";
 import { fechaEntregaSchema } from "@/server/orders/entrega";
 import { aplicarCodigoEnBorrador } from "@/server/orders/promo";
 import { createDraftOrder, createInventoryItem, editOrder, SkuDuplicadoError, updateInventoryItem } from "@/server/orders/service";
-import { crearPromo, editarPromo, promoPorId, type ResultadoAdminPromo } from "@/server/promos";
+import { crearPromo, editarPromo, type ResultadoAdminPromo } from "@/server/promos";
 import { crearPromoSchema, editarPromoSchema, idPromoSchema } from "@/server/promos-http";
-import { getDb, schema } from "@/lib/db";
-import { scoped } from "@/lib/db/tenant";
-import { eq } from "drizzle-orm";
 import { limitado, type ApiSession } from "./handler";
-import { idSchema, personaVePrecios, promocionVisible, respuestaDePedido, rutaComercial } from "./comercial";
+import { idSchema, rutaComercial } from "./comercial";
 import { conIdempotencia } from "./idempotencia";
 
 /**
@@ -28,6 +26,9 @@ import { conIdempotencia } from "./idempotencia";
  * promociones, sobre los mismos servicios que la pantalla. No confirman,
  * cancelan, cobran, envían ni tocan existencias, y no aceptan precios de
  * pedido, costos ni modalidad de cobro.
+ *
+ * Escribir no es leer: cada respuesta es un RECIBO (ids), también al repetir con
+ * la misma clave. Precios, saldos, historia o usos exigen su operación de lectura.
  */
 
 export const ESCRITURAS_POR_MINUTO = 30;
@@ -46,6 +47,9 @@ function escrituraComercial(operacion: Operacion, handler: Manejador) {
 
 const idDe = async (ctx: Contexto) => idSchema.safeParse((await ctx.params).id);
 const noEncontrado = (que: string) => apiError(404, "not_found", `${que} no existe en este negocio`);
+
+const reciboDePedido = (id: string, status = 200) => Response.json({ order: { id, folio: folioPedido(id) } }, { status });
+const reciboDeProducto = (id: string, status = 200) => Response.json({ product: { id } }, { status });
 
 // ---------- Pedidos en borrador ----------
 
@@ -83,7 +87,7 @@ export const CREAR_PEDIDO = escrituraComercial("orders.create", async (session, 
   return conIdempotencia({
     organizationId: session.organizationId, credentialId: session.credencial!.id, operacion: "orders.create",
     req, cuerpo: body.data,
-    repetir: (id) => respuestaDePedido(session, id),
+    repetir: async (id) => reciboDePedido(id),
     crear: async (registrar) => {
       try {
         const pedido = await createDraftOrder(
@@ -96,7 +100,7 @@ export const CREAR_PEDIDO = escrituraComercial("orders.create", async (session, 
           },
         );
         if (!pedido) return apiError(422, "invalid_order", "Cliente o artículos inválidos");
-        return respuestaDePedido(session, pedido.id, 201);
+        return reciboDePedido(pedido.id, 201);
       } catch (error) {
         return errorDePedido(error);
       }
@@ -119,7 +123,7 @@ export const EDITAR_PEDIDO = escrituraComercial("orders.update", async (session,
     if (r.reason === "invalid_state") return apiError(409, "pedido_no_borrador", "Solo se puede editar un pedido en borrador");
     return apiError(r.reason === "field_locked" ? 409 : 422, r.reason, "El cambio no es válido para este pedido");
   }
-  return respuestaDePedido(session, r.orderId);
+  return reciboDePedido(r.orderId);
 });
 
 export const codigoDePedidoSchema = z.strictObject({ code: z.string().trim().min(1).max(60).nullable() });
@@ -170,20 +174,6 @@ export const productoCambiosSchema = z.strictObject({
 export const precioSchema = z.strictObject({ priceMinor: campo.priceMinor, taxRateBps: campo.taxRateBps })
   .refine(conAlgunCampo, algo);
 
-async function respuestaDeProducto(session: ApiSession, itemId: string, status = 200) {
-  const t = schema.inventoryItem;
-  const [item] = await getDb().select().from(t).where(scoped(t.organizationId, session.organizationId, eq(t.id, itemId))).limit(1);
-  if (!item) return noEncontrado("El producto");
-  const conPrecios = await personaVePrecios(session);
-  return Response.json({
-    product: {
-      id: item.id, sku: item.sku, name: item.name, unit: item.unit, description: item.description,
-      active: item.active, categoryId: item.categoryId, familyId: item.familyId, minimumStock: item.minimumStock,
-      ...(conPrecios ? { priceMinor: item.priceMinor, taxRateBps: item.taxRateBps } : {}),
-    },
-  }, { status });
-}
-
 /** Los errores de catálogo que el dominio conoce; null si es otro. */
 function errorDeProducto(error: unknown): Response | null {
   if (error instanceof FamiliaInvalidaError) return apiError(422, "familia_invalida", error.message);
@@ -207,7 +197,7 @@ export const CREAR_PRODUCTO = escrituraComercial("products.create", async (sessi
   return conIdempotencia({
     organizationId: session.organizationId, credentialId: session.credencial!.id, operacion: "products.create",
     req, cuerpo: body.data,
-    repetir: (id) => respuestaDeProducto(session, id),
+    repetir: async (id) => reciboDeProducto(id),
     crear: async (registrar) => {
       try {
         const item = await createInventoryItem(
@@ -216,7 +206,7 @@ export const CREAR_PRODUCTO = escrituraComercial("products.create", async (sessi
           { actor: actorDe(session), alEscribir: registrar },
         );
         if (!item) return apiError(409, "sku_exists", "Ya existe un artículo con ese SKU");
-        return respuestaDeProducto(session, item.id, 201);
+        return reciboDeProducto(item.id, 201);
       } catch (error) {
         const tipado = errorDeProducto(error);
         if (!tipado) throw error;
@@ -232,7 +222,7 @@ async function cambiarProducto(session: ApiSession, itemId: string, patch: z.out
       { organizationId: session.organizationId, itemId, patch, actorUserId: session.userId },
       { ...escritura, actor: actorDe(session) },
     );
-    return item ? respuestaDeProducto(session, itemId) : noEncontrado("El producto");
+    return item ? reciboDeProducto(itemId) : noEncontrado("El producto");
   } catch (error) {
     const tipado = errorDeProducto(error);
     if (!tipado) throw error;
@@ -259,10 +249,9 @@ export const CAMBIAR_PRECIO = escrituraComercial("products.price_update", async 
 
 // ---------- Promociones ----------
 
+const reciboDePromo = (id: string, status = 200) => Response.json({ promotion: { id } }, { status });
 const respuestaDePromo = (r: ResultadoAdminPromo, status = 200) =>
-  r.ok
-    ? Response.json({ promotion: { ...promocionVisible(r.promo), active: r.promo.active } }, { status })
-    : apiError(r.status, r.code, r.message);
+  r.ok ? reciboDePromo(r.promo.id, status) : apiError(r.status, r.code, r.message);
 
 export const CREAR_PROMOCION = escrituraComercial("promotions.create", async (session, req) => {
   const body = await parseBody(req, crearPromoSchema);
@@ -270,10 +259,7 @@ export const CREAR_PROMOCION = escrituraComercial("promotions.create", async (se
   return conIdempotencia({
     organizationId: session.organizationId, credentialId: session.credencial!.id, operacion: "promotions.create",
     req, cuerpo: body.data,
-    repetir: async (id) => {
-      const promo = await promoPorId(getDb(), session.organizationId, id);
-      return promo ? respuestaDePromo({ ok: true, promo }) : noEncontrado("La promoción");
-    },
+    repetir: async (id) => reciboDePromo(id),
     crear: async (registrar) => respuestaDePromo(
       await crearPromo(session.organizationId, session.userId, body.data, { actor: actorDe(session), alEscribir: registrar }),
       201,

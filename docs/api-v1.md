@@ -102,7 +102,8 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
 - **Escrituras comerciales** (143): borradores de pedido, productos (precio
   aparte) y promociones, cada una con su operación y sin paquete que las dé.
   Nunca confirman, cancelan, cobran, envían ni tocan existencias. Crear exige
-  `Idempotency-Key`; 30 escrituras por minuto. Por el MCP, precios y
+  `Idempotency-Key`; 30 escrituras por minuto. La respuesta es solo un recibo:
+  leer el resultado exige su operación de lectura. Por el MCP, precios y
   promociones piden aprobación humana.
 - **Llave de IA y destino** (137). `PUT /ai` sin `token` solo cambia el modelo.
   Cambiar de proveedor o de dirección exige enviar la llave: `422

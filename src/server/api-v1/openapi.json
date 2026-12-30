@@ -1838,10 +1838,10 @@
         },
         "responses": {
           "201": {
-            "description": "`{ product }`"
+            "description": "`{ product: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
           },
           "200": {
-            "description": "Repetición con la misma Idempotency-Key: lo ya creado"
+            "description": "Repetición con la misma Idempotency-Key: el mismo recibo"
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -2187,10 +2187,10 @@
         },
         "responses": {
           "201": {
-            "description": "`{ order, lines, history }`"
+            "description": "`{ order: { id, folio } }`. Solo el recibo: leer el resultado exige su operación de lectura."
           },
           "200": {
-            "description": "Repetición con la misma Idempotency-Key: lo ya creado"
+            "description": "Repetición con la misma Idempotency-Key: el mismo recibo"
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -2318,7 +2318,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{ order, lines, history }`"
+            "description": "`{ order: { id, folio } }`. Solo el recibo: leer el resultado exige su operación de lectura."
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -2516,10 +2516,10 @@
         },
         "responses": {
           "201": {
-            "description": "`{ promotion }`"
+            "description": "`{ promotion: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
           },
           "200": {
-            "description": "Repetición con la misma Idempotency-Key: lo ya creado"
+            "description": "Repetición con la misma Idempotency-Key: el mismo recibo"
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -2652,7 +2652,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{ product }`"
+            "description": "`{ product: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -2708,7 +2708,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{ product }`"
+            "description": "`{ product: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -2887,7 +2887,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{ promotion }`"
+            "description": "`{ promotion: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
           },
           "403": {
             "$ref": "#/components/responses/Error"
