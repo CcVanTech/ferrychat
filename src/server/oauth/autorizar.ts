@@ -23,12 +23,28 @@ export type ResultadoValidar =
   | { ok: false; mostrar: string }
   | { ok: false; redirigir: string };
 
+/**
+ * RFC 6749 §3.1: un parámetro no se repite. Elegir uno (o darlo por omitido)
+ * permitiría que un `scope` repetido acabara ofreciendo todo. `resource` sí
+ * puede repetirse (RFC 8707) y se valida cada valor.
+ */
+const UNICOS = ["response_type", "client_id", "redirect_uri", "state", "scope", "code_challenge", "code_challenge_method"];
+
 export async function validarAutorizacion(
   negocio: NegocioOAuth,
-  p: { get(nombre: string): string | null }
+  p: { get(nombre: string): unknown; getAll(nombre: string): unknown[] }
 ): Promise<ResultadoValidar> {
-  const clientId = p.get("client_id");
-  const redirectUri = p.get("redirect_uri");
+  const texto = (nombre: string) => {
+    const v = p.get(nombre);
+    return typeof v === "string" ? v : null;
+  };
+  const repetido = UNICOS.find((nombre) => p.getAll(nombre).length > 1);
+  // Con la app o el regreso repetidos no se sabe a quién devolver el error.
+  if (repetido === "client_id" || repetido === "redirect_uri") {
+    return { ok: false, mostrar: `La petición repite «${repetido}». Vuelve a conectar desde la app.` };
+  }
+  const clientId = texto("client_id");
+  const redirectUri = texto("redirect_uri");
   let client: Awaited<ReturnType<typeof clienteDe>>;
   if (esClienteUrl(clientId)) {
     // Client ID Metadata Document: la app se presenta con la URL de su documento.
@@ -47,19 +63,23 @@ export async function validarAutorizacion(
   if (!redirectUri || !redirectCoincide(client.redirectUris, redirectUri)) {
     return { ok: false, mostrar: "La dirección de regreso no coincide con la que registró la app." };
   }
-  const state = p.get("state") ?? undefined;
+  const state = texto("state") ?? undefined;
   const volver = (error: string, descripcion: string) => ({
     ok: false as const,
     redirigir: urlDeRegreso(redirectUri, { error, error_description: descripcion, state, iss: negocio.origen }),
   });
-  if (p.get("response_type") !== "code") return volver("unsupported_response_type", "Solo response_type=code");
-  const challenge = p.get("code_challenge");
-  if (!challengeValido(challenge) || p.get("code_challenge_method") !== "S256") {
+  if (repetido) return volver("invalid_request", `El parámetro ${repetido} va repetido`);
+  if (texto("response_type") !== "code") return volver("unsupported_response_type", "Solo response_type=code");
+  const challenge = texto("code_challenge");
+  if (!challengeValido(challenge) || texto("code_challenge_method") !== "S256") {
     return volver("invalid_request", "PKCE obligatorio: code_challenge con code_challenge_method=S256");
   }
-  const resource = p.get("resource") ?? undefined;
-  if (!recursoValido(negocio.origen, resource)) return volver("invalid_target", "resource no es el MCP de este negocio");
-  const scopes = parsearScopes(p.get("scope"));
+  const recursos = p.getAll("resource").map(String);
+  if (recursos.some((r) => !recursoValido(negocio.origen, r))) {
+    return volver("invalid_target", "resource no es el MCP de este negocio");
+  }
+  const resource = recursos[0];
+  const scopes = parsearScopes(texto("scope"));
   if (!scopes.length) return volver("invalid_scope", "Ninguno de los permisos pedidos existe o se puede conceder por OAuth");
   return {
     ok: true,

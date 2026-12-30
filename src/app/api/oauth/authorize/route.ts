@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     const v = form.get(n);
     return typeof v === "string" ? v : null;
   };
-  const v = await validarAutorizacion(negocio, { get: campo });
+  const v = await validarAutorizacion(negocio, form);
   if (!v.ok) return "redirigir" in v ? ver(v.redirigir) : new Response(v.mostrar, { status: 400 });
   const { peticion } = v;
 

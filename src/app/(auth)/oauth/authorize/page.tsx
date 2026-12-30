@@ -44,12 +44,12 @@ export default async function AutorizarPage({ searchParams }: Props) {
   const negocio = await negocioOAuth();
   if (!negocio) notFound();
 
-  const sp = await searchParams;
-  const valor = (n: string) => {
-    const v = sp[n];
-    return typeof v === "string" ? v : null;
-  };
-  const v = await validarAutorizacion(negocio, { get: valor });
+  // Todos los valores, también los repetidos: perderlos sería darlos por omitidos.
+  const sp = new URLSearchParams(
+    Object.entries(await searchParams).flatMap(([k, v]) => [v ?? []].flat().map((x) => [k, x])),
+  );
+  const valor = (n: string) => sp.get(n);
+  const v = await validarAutorizacion(negocio, sp);
   if (!v.ok) {
     if ("redirigir" in v) redirect(v.redirigir);
     return <Aviso titulo="No se puede conectar esta app" texto={v.mostrar} />;

@@ -191,6 +191,39 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     expect((await listarApps(org)).map((a) => a.id)).toContain(deLaDuena.id);
   });
 
+  it("un parámetro repetido se rechaza en la pantalla y en el formulario, sin ofrecer nada", async () => {
+    const { registrarCliente } = await import("@/server/oauth/servidor");
+    const { validarAutorizacion } = await import("@/server/oauth/autorizar");
+    const { POST } = await import("@/app/api/oauth/authorize/route");
+    const regreso = "http://127.0.0.1:53999/callback";
+    const cliente = await registrarCliente(org, "Repetida", [regreso]);
+    const base = {
+      response_type: "code", client_id: cliente.id, redirect_uri: regreso,
+      code_challenge: createHash("sha256").update(verificador).digest("base64url"), code_challenge_method: "S256",
+    };
+    const negocio = { id: org, name: "QA", origen: BASE };
+    for (const [extra, error] of [
+      [[["scope", "contacts.read"], ["scope", "orders.read"]], "invalid_request"],
+      [[["scope", "contacts.read"], ["resource", `${BASE}/api/v1/mcp`], ["resource", "https://otro.test"]], "invalid_target"],
+    ] as const) {
+      const query = new URLSearchParams(base);
+      for (const [k, v] of extra) query.append(k, v);
+      const r = await validarAutorizacion(negocio, query);
+      expect(r).toHaveProperty("redirigir", expect.stringContaining(`error=${error}`));
+      const form = new URLSearchParams(query);
+      form.append("decision", "permitir");
+      form.append("permiso", "contacts.read");
+      const res = await POST(new Request(`${BASE}/api/oauth/authorize`, {
+        method: "POST", headers: { origin: BASE, "content-type": "application/x-www-form-urlencoded" }, body: form.toString(),
+      }));
+      const vuelta = new URL(res.headers.get("location")!);
+      expect([vuelta.searchParams.get("error"), vuelta.searchParams.get("code")]).toEqual([error, null]);
+    }
+    const doble = new URLSearchParams(base);
+    doble.append("redirect_uri", "https://otro.test/cb");
+    expect(await validarAutorizacion(negocio, doble)).toHaveProperty("mostrar", expect.stringContaining("redirect_uri"));
+  });
+
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
     expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
   });
