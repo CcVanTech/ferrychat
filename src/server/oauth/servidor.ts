@@ -5,7 +5,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { esPaquete, expandirAlcances } from "@/lib/permisos/operaciones";
+import { esPaquete, expandirAlcances, recortarAConcedido } from "@/lib/permisos/operaciones";
 import { alcanceDePersona, debeCambiarContrasena, rolVigente } from "@/server/api-v1/acceso";
 import { cargarPolitica } from "@/server/permisos/politica";
 import {
@@ -274,7 +274,7 @@ export async function canjearCodigo(input: {
   if (token.expiresAt.getTime() < Date.now()) return invalido("El código caducó");
   // Antes de gastar: quien hoy no puede (p. ej. cambio pendiente) conserva el código.
   const scopes = await permisosVigentes(
-    grant.userId, input.organizationId, token.scopes.filter((s) => grant.scopes.includes(s)),
+    grant.userId, input.organizationId, recortarAConcedido(token.scopes, grant.scopes),
   );
   if (!scopes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
   if (!(await gastar(token.id))) return invalido("El código ya se usó");
@@ -307,7 +307,7 @@ export async function refrescar(input: {
   if (token.revokedAt || grant.revokedAt) return invalido("La autorización fue revocada");
   if (token.expiresAt.getTime() < Date.now()) return invalido("El refresh token caducó");
   // Se puede pedir menos, nunca más de lo concedido.
-  let scopes: string[] = token.scopes.filter((s) => grant.scopes.includes(s));
+  let scopes: string[] = recortarAConcedido(token.scopes, grant.scopes);
   if (input.scope) {
     const pedidos = input.scope.split(/\s+/).filter(Boolean);
     const concedidas = expandirAlcances(scopes);

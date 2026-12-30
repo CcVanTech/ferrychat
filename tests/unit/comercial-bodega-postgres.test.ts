@@ -122,6 +122,38 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     expect("scope" in nuevo && nuevo.scope).toBe("catalog.read stock.read stock_movements.read");
   });
 
+  it("un grant anterior con paquetes, reducido a una operación, sigue sirviendo sin reampliarse en dos rotaciones", async () => {
+    const c = await conectar(duena, "read", ["read"]);
+    const { getDb, schema } = await import("@/lib/db");
+    const { eq } = await import("drizzle-orm");
+    // Como quedó guardado antes de 143: el paquete, no sus operaciones.
+    const [grant] = await getDb().update(schema.oauthGrant).set({ scopes: ["read"] })
+      .where(eq(schema.oauthGrant.userId, duena)).returning();
+    await getDb().update(schema.oauthToken).set({ scopes: ["read"] }).where(eq(schema.oauthToken.grantId, grant!.id));
+    const { refrescar } = await import("@/server/oauth/servidor");
+    const rotar = (refresh: string, scope?: string) => refrescar({ organizationId: org, clientId: c.clientId!, refresh, scope });
+    const usa = async (token: string) => {
+      expect(await lista(token)).toEqual(["search_contacts", "get_contact", "whoami"].sort());
+      expect(await usar(token, "search_contacts")).toContain(NOMBRE);
+      expect(await usar(token, "list_conversations")).toContain("insufficient_scope");
+    };
+    const uno = await rotar(c.tokens!.refresh_token, "contacts.read");
+    if ("error" in uno) throw new Error(uno.descripcion);
+    expect(uno.scope).toBe("contacts.read");
+    await usa(uno.access_token);
+    for (const pide of ["conversations.read", "messages.send", "operate", "inventado"]) {
+      expect(await rotar(uno.refresh_token, pide), pide).toHaveProperty("error", "invalid_request");
+    }
+    const dos = await rotar(uno.refresh_token);
+    if ("error" in dos) throw new Error(dos.descripcion);
+    expect(dos.scope).toBe("contacts.read");
+    await usa(dos.access_token);
+    // Pedir de nuevo el paquete no devuelve lo que se dejó.
+    const tres = await rotar(dos.refresh_token, "read");
+    if ("error" in tres) throw new Error(tres.descripcion);
+    expect(tres.scope).toBe("contacts.read");
+  });
+
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
     expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
   });

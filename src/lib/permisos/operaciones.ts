@@ -250,6 +250,17 @@ export function expandirAlcances(alcances: readonly string[]): Operacion[] {
   return IDS_DE_OPERACION.filter((op) => pedidas.has(op));
 }
 
+/**
+ * Lo de un token que cabe en lo concedido a su app, comparando OPERACIONES: un
+ * paquete del token reducido a operaciones (o al revés) sigue valiendo en lo
+ * que coincide, y nunca más.
+ */
+export function recortarAConcedido(alcances: readonly string[], concedidos: readonly string[]): Alcance[] {
+  const tope = expandirAlcances(concedidos);
+  return [...new Set(alcances.flatMap((a): Alcance[] =>
+    concedidos.includes(a) ? [a as Alcance] : expandirAlcances([a]).filter((op) => tope.includes(op))))];
+}
+
 /** Configuración: decide el rol con el que corre el handler compartido. */
 export const esDeConfiguracion = (op: Operacion) =>
   definicionDeOperacion(op).requiere.some((p) => p.endsWith(".configurar") || p === "respuestas.gestionar");

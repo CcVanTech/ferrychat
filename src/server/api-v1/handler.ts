@@ -18,7 +18,7 @@ import { scoped } from "@/lib/db/tenant";
 import { esRolBase } from "@/lib/permisos/membresia";
 import type { Canal } from "@/lib/permisos/catalogo";
 import {
-  definicionDeOperacion, esDeConfiguracion, type Operacion, type Paquete,
+  definicionDeOperacion, esDeConfiguracion, recortarAConcedido, type Operacion, type Paquete,
 } from "@/lib/permisos/operaciones";
 
 /**
@@ -82,7 +82,7 @@ export async function credencialPorValor(valor: string): Promise<Credencial | nu
     organizationId: oauth.grant.organizationId,
     createdByUserId: oauth.grant.userId,
     // Lo que diga el token, sin pasar de lo que la app tiene concedido hoy.
-    scopes: oauth.token.scopes.filter((s) => oauth.grant.scopes.includes(s)),
+    scopes: recortarAConcedido(oauth.token.scopes, oauth.grant.scopes),
     name: oauth.client.name,
     prefix: "oauth",
     last4: oauth.grant.id.slice(-4),
