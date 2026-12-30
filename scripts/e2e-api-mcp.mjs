@@ -43,12 +43,17 @@ const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 
 let failures = 0;
 let checks = 0;
+/** Los diagnósticos acaban en el log: sin llaves, tokens ni códigos de autorización. */
+const sinSecretos = (texto) => texto
+  .replace(/\b(vk|vat|vrt)_[A-Za-z0-9_-]+/g, "$1_•••")
+  .replace(/("(?:secret|access_token|refresh_token|code)"\s*:\s*")[^"]*/g, "$1•••")
+  .replace(/([?&]code=)[^&\s"]+/g, "$1•••");
 function ok(name, cond, extra = "") {
   checks++;
   if (cond) console.log(`  OK  ${name}`);
   else {
     failures++;
-    console.log(`  FALLA  ${name}${extra ? ` — ${String(extra).slice(0, 400)}` : ""}`);
+    console.log(`  FALLA  ${name}${extra ? ` — ${sinSecretos(String(extra)).slice(0, 400)}` : ""}`);
   }
 }
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -240,6 +245,10 @@ async function guion(cerebro, duena) {
   ok("el cerebro se lee", r.res.ok, JSON.stringify(r.json));
   r = await v1(claude.secret, "/ai");
   ok("el estado de la IA no trae la llave", r.res.ok && !/sk-/.test(JSON.stringify(r.json)), JSON.stringify(r.json));
+  for (const baseUrl of ["https://usuario:clave@ia.test", "https://ia.test/v1?key=oculta", "https://ia.test/#f"]) {
+    r = await v1(claude.secret, "/ai", { method: "PUT", body: JSON.stringify({ provider: "openai_compatible", model: "m", token: "sk-e2e-12345678", baseUrl }) });
+    ok("una dirección del proveedor con usuario, query o fragmento es 422", r.res.status === 422, r.res.status);
+  }
   r = await fetch(`${BASE}/api/v1/openapi.json`);
   const contrato = await r.json().catch(() => null);
   ok("openapi.json sin llave, con la URL pública de la instancia", r.ok && contrato?.servers?.[0]?.url === `${BASE}/api/v1`, JSON.stringify(contrato?.servers));
@@ -379,7 +388,7 @@ async function guion(cerebro, duena) {
   const salidas = [];
   for (const [nombreHerramienta, args] of [
     ["list_products", { query: RUN }], ["list_stock", { query: RUN }], ["list_stock_movements", { productId: articulo }],
-    ["list_orders", { contactId: contactoApi?.id }], ["get_order", { orderId: pedidoId }], ["list_active_promotions", {}],
+    ["list_orders", {}], ["get_order", { orderId: pedidoId }], ["list_active_promotions", {}],
     ["list_categories", {}], ["list_families", {}],
   ]) {
     t = await herramienta(comercial.mcp, nombreHerramienta, args);
@@ -389,6 +398,21 @@ async function guion(cerebro, duena) {
   const todo = JSON.stringify(salidas);
   ok("trae el producto, su precio, el pedido y la promoción", todo.includes(`Taladro ${RUN}`) && todo.includes('"priceMinor":1500') && todo.includes(pedidoId) && todo.includes(`E2E${RUN}`.toUpperCase()));
   ok("nunca costos, direcciones ni notas", !todo.includes(SECRETO) && !/cost|address|"note"/i.test(todo) && !todo.includes("777,"), todo.slice(0, 300));
+  // Sin `read` la credencial no sabe de quién es un pedido ni puede filtrar por cliente.
+  ok("sin read: ningún pedido lleva contactId", !todo.includes("contactId") && !todo.includes(contactoApi?.id), "");
+  for (const contactId of [contactoApi?.id, "ct_no_existe"]) {
+    t = await herramienta(comercial.mcp, "list_orders", { contactId });
+    ok("sin read: filtrar por cliente es insufficient_scope (MCP)", t.datos?.error?.code === "insufficient_scope" && !JSON.stringify(t.crudo).includes(pedidoId), JSON.stringify(t.crudo).slice(0, 300));
+  }
+  r = await v1(comercial.secret, `/orders?contactId=${contactoApi?.id}`);
+  ok("sin read: filtrar por cliente es 403 (REST)", r.res.status === 403 && r.json?.error?.code === "insufficient_scope", r.res.status);
+  r = await v1(comercial.secret, `/orders/${pedidoId}`);
+  ok("sin read: el detalle sale sin contactId", r.res.ok && !("contactId" in (r.json?.order ?? {})), r.res.status);
+  const conCliente = await crear(`historial ${RUN}`, ["read", "orders_read"]);
+  t = await herramienta(conCliente.mcp, "list_orders", { contactId: contactoApi?.id });
+  ok("con read, el historial del cliente por MCP", t.datos?.items?.some((o) => o.id === pedidoId && o.contactId === contactoApi?.id), JSON.stringify(t.crudo).slice(0, 300));
+  r = await v1(conCliente.secret, `/orders?contactId=${contactoApi?.id}`);
+  ok("con read, el historial del cliente por REST", r.res.ok && r.json?.items?.some((o) => o.contactId === contactoApi?.id), r.res.status);
   t = await herramienta(comercial.mcp, "get_order", { orderId: "ord_no_existe" });
   ok("un pedido que no existe: isError", t.isError && t.datos?.error?.code === "not_found");
   ok("página fuera de rango vacía", (await v1(comercial.secret, "/orders?page=99")).json?.items?.length === 0);

@@ -62,6 +62,9 @@ Además de lo de arriba: `AGENTE_IA=on` (sin él, o con `off` heredado de
     alcances; `read`, `configure` y `operate`+`send` ni las ven ni las llaman
     (403 en la v1). Devuelven producto, precio, pedido y promoción; nunca costo,
     dirección ni nota. 404, página fuera de rango y 422.
+    Sin `read`, ningún pedido lleva `contactId` y filtrar por cliente es
+    `insufficient_scope` (MCP) y 403 (REST); con `read` sale y filtra. La dirección
+    del proveedor de IA con usuario, query o fragmento es 422.
 11. **Más de 200 contactos (4d).** Total real y segunda página.
 12. **OAuth.** Lo comercial se ofrece sin marcar.
 13. **Canales (3b).** Una llave de la API no abre el MCP y una del MCP no abre la
