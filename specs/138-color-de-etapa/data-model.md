@@ -1,4 +1,4 @@
-# 138 — Modelo de datos (`0060`)
+# 138 — Modelo de datos (`0062`)
 
 ## Tabla `pipeline_stage` (aditivo)
 
@@ -10,14 +10,14 @@ Sin `CHECK` en base: la lista cerrada se valida con `esTonoEtapa` y con
 `z.enum(CLAVES_TONO)` en el `PATCH`, para poder ampliar los tonos sin migración
 (igual que otras listas de catálogo).
 
-## Migración `0060_curious_viper`
+## Migración `0062_color_etapa`
 
 - Generada por `drizzle-kit generate` desde `src/lib/db/schema.ts`:
   ```sql
   ALTER TABLE "pipeline_stage" ADD COLUMN "color" text;
   ```
-- Archivos: `drizzle/0060_curious_viper.sql`, `drizzle/meta/0060_snapshot.json`
-  y la entrada `idx: 60` en `drizzle/meta/_journal.json`.
+- Archivos: `drizzle/0062_color_etapa.sql`, `drizzle/meta/0062_snapshot.json`
+  y la entrada `idx: 62` en `drizzle/meta/_journal.json`.
 - Reversión: quitar la columna o dejar la rama; no toca datos existentes ni
   otras tablas.
 

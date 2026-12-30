@@ -1,7 +1,7 @@
 # 138 — Tareas
 
 - [x] Añadir `color` nullable a `pipeline_stage` con `$type<TonoEtapa>()` y
-      generar la migración aditiva Drizzle (`0060_curious_viper.sql`); revisar
+      generar la migración aditiva Drizzle (`0062_color_etapa.sql`); revisar
       SQL, snapshot y journal.
 - [x] Ampliar `src/lib/pipeline-colores.ts` con `CLAVES_TONO`, `TONOS_ETAPA`
       (etiquetas en español), `esTonoEtapa`, `nombreDeTono` y `tonoDeEtapa`

@@ -17,9 +17,9 @@ interna y solo suma la llave `color` en la respuesta y el `StageDto`; el
   `src/lib/pipeline-colores.ts`; no hay ciclo de runtime porque el módulo de
   colores solo importa tipos). Sin CHECK en base: la lista cerrada se valida
   en Zod y en el helper `esTonoEtapa`, igual que otras listas ampliables.
-  Generar con `pnpm db:generate`: `drizzle/0060_curious_viper.sql`
+  Generar con `pnpm db:generate`: `drizzle/0062_color_etapa.sql`
   (`ALTER TABLE "pipeline_stage" ADD COLUMN "color" text;`), snapshot
-  `drizzle/meta/0060_snapshot.json` y entrada nueva en
+  `drizzle/meta/0062_snapshot.json` y entrada nueva en
   `drizzle/meta/_journal.json`. No se editan migraciones viejas ni se escribe
   backfill (el default `NULL` ya es el comportamiento correcto).
 - **Tipos y lógica pura (`src/lib/pipeline-colores.ts`):** definir
