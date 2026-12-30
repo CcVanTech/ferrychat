@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { count, eq, gt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { decryptSecret, encryptSecret, huellaConClave } from "@/lib/crypto";
 import { herramientasEfectivas, ROLES, type ClaveRol } from "@/lib/agent-roles";
 import type { Ejecutor } from "@/server/actividad/constancia";
 import { PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
@@ -26,8 +27,8 @@ import { sigueVigente, type Origen } from "./vigencia";
  * persona VIO: la mutación lo vuelve a leer con las filas bloqueadas, dentro de
  * su misma transacción, y si cambió no escribe nada.
  *
- * Vive en memoria (un proceso por instancia) y caduca: un reinicio la pierde y
- * hay que volver a pedirla, nunca al revés.
+ * Vive en Postgres (`mcp_confirmation`): sobrevive reinicios y sirve a varios
+ * procesos. Caduca a los 10 minutos y se borra al gastarse.
  */
 
 export const VIDA_CONFIRMACION_MS = 10 * 60_000;
@@ -91,30 +92,26 @@ export type Solicitud = {
   expira: number;
 };
 
-// En `globalThis`: la ruta del MCP y la pantalla de aprobación se compilan en
-// módulos distintos y tienen que ver las mismas solicitudes.
-const global_ = globalThis as typeof globalThis & { __ferrychatConfirmaciones?: Map<string, Solicitud> };
-const solicitudes = (global_.__ferrychatConfirmaciones ??= new Map<string, Solicitud>());
-
-function limpiar(ahora: number) {
-  for (const [id, s] of solicitudes) if (s.expira <= ahora) solicitudes.delete(id);
-}
-
 function canonico(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(canonico);
   if (!v || typeof v !== "object") return v;
   return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonico((v as Record<string, unknown>)[k])]));
 }
 
-const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(canonico(v))).digest("hex");
+const enCanonico = (v: unknown) => JSON.stringify(canonico(v));
+const sha = (v: unknown) => createHash("sha256").update(enCanonico(v)).digest("hex");
 
 const enBruto = (herramienta: string, l: Llamada) => ({
   herramienta, method: l.method, path: l.path, params: l.params ?? {}, query: l.query ?? {}, body: l.body ?? null,
 });
 
-export const huellaDe = (herramienta: string, l: Llamada): string => sha(enBruto(herramienta, l));
+/** Con clave: la petición puede llevar la llave de IA y la base no debe permitir adivinarla. */
+export const huellaDe = (herramienta: string, l: Llamada): string =>
+  huellaConClave("mcp-confirmacion", enCanonico(enBruto(herramienta, l)));
 
 const tapar = (v: unknown) => (typeof v === "string" && v.length >= 12 ? `••••${v.slice(-4)}` : "••••");
+/** `https://usuario:clave@host` lleva un secreto dentro de la dirección. */
+const sinClaveEnUrl = (v: string) => v.replace(/^(\s*[a-z][a-z0-9+.-]*:\/\/)[^\/?#\s]*@/i, "$1••••@");
 const enTexto = (v: unknown) =>
   v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0)
     ? "(vacío)"
@@ -182,7 +179,7 @@ async function estadoActual(db: Ejecutor, s: Que, bloquear: boolean): Promise<Es
     const t = schema.aiCredentials;
     const f = await fila(db.select().from(t).where(scoped(t.organizationId, organizationId)));
     if (f) {
-      detalle.push({ etiqueta: "Proveedor de IA (ahora)", valor: `${f.provider} · ${f.model}\n${f.baseUrl}\n••••${f.tokenLast4}` });
+      detalle.push({ etiqueta: "Proveedor de IA (ahora)", valor: `${f.provider} · ${f.model}\n${sinClaveEnUrl(f.baseUrl)}\n••••${f.tokenLast4}` });
       return { detalle, sello: f.tokenIv };
     }
   }
@@ -233,56 +230,108 @@ export type Entrada = {
   cambio?: boolean;
 };
 
-/**
- * Qué hacer con esta llamada. Una aprobación (o un rechazo) se gasta al
- * leerla: ejecutar dos veces pide dos aprobaciones. Todo ocurre sin esperas,
- * así que dos llamadas simultáneas no comparten un visto bueno.
- */
-export function resolverConfirmacion(input: Entrada, ahora = Date.now()): Veredicto {
-  limpiar(ahora);
-  const bruto = enBruto(input.herramienta, input.llamada);
-  if (JSON.stringify(bruto).length > MAX_PETICION) return { estado: "demasiado_grande" };
-  const huella = sha(bruto);
-  const { organizationId, userId, credencial } = input.origen;
-  const previa = [...solicitudes.values()].find((s) =>
-    s.organizationId === organizationId && s.credencialId === credencial.id && s.userId === userId && s.huella === huella);
-  if (previa?.estado === "pendiente") return { estado: "pendiente", id: previa.id, expira: previa.expira };
-  if (previa) {
-    solicitudes.delete(previa.id);
-    if (previa.estado === "rechazada") return { estado: "rechazada" };
-    return {
-      estado: "aprobada",
-      precondicion: async (tx) => {
-        if ((await vistaDe(previa, tx, true)).version !== previa.versionAprobada) throw new PrecondicionIncumplida();
-      },
-    };
-  }
-  const mias = [...solicitudes.values()].filter((s) => s.credencialId === credencial.id).length;
-  if (mias >= MAX_POR_CREDENCIAL || solicitudes.size >= MAX_EN_TOTAL) return { estado: "saturada" };
-  const body = { ...((input.llamada.body ?? {}) as Record<string, unknown>) };
-  if ("token" in body) body.token = tapar(body.token);
-  const id = randomBytes(24).toString("base64url");
-  const expira = ahora + VIDA_CONFIRMACION_MS;
-  solicitudes.set(id, {
-    id, huella, expira, estado: "pendiente",
-    organizationId, userId, credencialId: credencial.id, origen: input.origen,
-    solicitante: input.solicitante, herramienta: input.herramienta, titulo: input.titulo,
-    peticion: { params: input.llamada.params ?? {}, query: input.llamada.query ?? {}, body },
-    ...(input.cambio ? { cambioDesdeLaVista: true } : {}),
-  });
-  return { estado: "pendiente", id, expira };
+type Fila = typeof schema.mcpConfirmation.$inferSelect;
+type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+const t = schema.mcpConfirmation;
+
+function solicitudDeFila(f: Fila): Solicitud {
+  return {
+    id: f.id,
+    organizationId: f.organizationId,
+    userId: f.userId,
+    credencialId: f.credentialId,
+    origen: {
+      organizationId: f.organizationId, userId: f.userId,
+      credencial: { tipo: f.credentialType, id: f.credentialId }, ...f.origin,
+    },
+    solicitante: f.requester,
+    herramienta: f.tool,
+    titulo: f.title,
+    huella: f.fingerprint,
+    peticion: JSON.parse(decryptSecret({ cipher: f.requestCipher, iv: f.requestIv, tag: f.requestTag })) as Peticion,
+    estado: f.state,
+    ...(f.approvedVersion ? { versionAprobada: f.approvedVersion } : {}),
+    ...(f.changed ? { cambioDesdeLaVista: true } : {}),
+    expira: f.expiresAt.getTime(),
+  };
 }
 
+const contar = async (tx: Tx, ...donde: Parameters<typeof scoped>) =>
+  (await tx.select({ n: count() }).from(t).where(scoped(...donde)))[0]!.n;
+
+/**
+ * Qué hacer con esta llamada. Una aprobación (o un rechazo) se gasta al
+ * leerla: ejecutar dos veces pide dos aprobaciones. Todo va en una transacción
+ * con un bloqueo por negocio, así que dos llamadas simultáneas —del mismo
+ * proceso o de otro— no comparten un visto bueno ni se saltan los topes.
+ */
+export async function resolverConfirmacion(input: Entrada, ahora = Date.now()): Promise<Veredicto> {
+  const bruto = enBruto(input.herramienta, input.llamada);
+  if (JSON.stringify(bruto).length > MAX_PETICION) return { estado: "demasiado_grande" };
+  const huella = huellaDe(input.herramienta, input.llamada);
+  const { organizationId, userId, credencial } = input.origen;
+
+  return getDb().transaction(async (tx): Promise<Veredicto> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`mcp-confirmacion:${organizationId}`}, 0))`);
+    await tx.delete(t).where(scoped(t.organizationId, organizationId, lte(t.expiresAt, new Date(ahora))));
+    const laMisma = scoped(
+      t.organizationId, organizationId,
+      eq(t.credentialId, credencial.id), eq(t.userId, userId), eq(t.fingerprint, huella),
+    );
+    const [previa] = await tx.select().from(t).where(laMisma).for("update");
+    if (previa?.state === "pendiente") return { estado: "pendiente", id: previa.id, expira: previa.expiresAt.getTime() };
+    if (previa) {
+      // Consumo: solo quien borra la fila se la lleva.
+      const [gastada] = await tx.delete(t).where(scoped(t.organizationId, organizationId, eq(t.id, previa.id))).returning();
+      if (!gastada) return { estado: "saturada" };
+      if (gastada.state === "rechazada") return { estado: "rechazada" };
+      const solicitud = solicitudDeFila(gastada);
+      return {
+        estado: "aprobada",
+        precondicion: async (mutacion) => {
+          if ((await vistaDe(solicitud, mutacion, true)).version !== solicitud.versionAprobada) {
+            throw new PrecondicionIncumplida();
+          }
+        },
+      };
+    }
+    const mias = await contar(tx, t.organizationId, organizationId, eq(t.credentialId, credencial.id));
+    if (mias >= MAX_POR_CREDENCIAL || (await contar(tx, t.organizationId, organizationId)) >= MAX_EN_TOTAL) {
+      return { estado: "saturada" };
+    }
+    const body = { ...((input.llamada.body ?? {}) as Record<string, unknown>) };
+    if ("token" in body) body.token = tapar(body.token);
+    if (typeof body.baseUrl === "string") body.baseUrl = sinClaveEnUrl(body.baseUrl);
+    const peticion: Peticion = { params: input.llamada.params ?? {}, query: input.llamada.query ?? {}, body };
+    const cifrada = encryptSecret(JSON.stringify(peticion));
+    const id = randomBytes(24).toString("base64url");
+    const expira = ahora + VIDA_CONFIRMACION_MS;
+    const { alcance, method, path, moduloIa } = input.origen;
+    await tx.insert(t).values({
+      id, organizationId, userId,
+      credentialType: credencial.tipo, credentialId: credencial.id,
+      requester: input.solicitante, tool: input.herramienta, title: input.titulo,
+      fingerprint: huella, origin: { alcance, method, path, moduloIa },
+      requestCipher: cifrada.cipher, requestIv: cifrada.iv, requestTag: cifrada.tag,
+      changed: input.cambio === true,
+      expiresAt: new Date(expira),
+    });
+    return { estado: "pendiente", id, expira };
+  });
+}
+
+const laDe = (id: string, organizationId: string, userId: string, ahora: number) =>
+  scoped(t.organizationId, organizationId, eq(t.id, id), eq(t.userId, userId), gt(t.expiresAt, new Date(ahora)));
+
 /** La solicitud, solo para la persona dueña de la credencial que la originó. */
-export function solicitudDe(id: string, organizationId: string, userId: string, ahora = Date.now()) {
-  limpiar(ahora);
-  const s = solicitudes.get(id);
-  return s && s.organizationId === organizationId && s.userId === userId ? s : null;
+export async function solicitudDe(id: string, organizationId: string, userId: string, ahora = Date.now()) {
+  const [f] = await getDb().select().from(t).where(laDe(id, organizationId, userId, ahora)).limit(1);
+  return f ? solicitudDeFila(f) : null;
 }
 
 /** Para la pantalla: nada se lee del negocio si quien lo pidió ya no puede hacerlo. */
 export async function consultar(id: string, organizationId: string, userId: string) {
-  const s = solicitudDe(id, organizationId, userId);
+  const s = await solicitudDe(id, organizationId, userId);
   if (!s) return null;
   if (!(await sigueVigente(s.origen))) return { acceso: false as const };
   return { acceso: true as const, solicitud: s, vista: s.estado === "pendiente" ? await vistaDe(s) : null };
@@ -295,21 +344,20 @@ export async function consultar(id: string, organizationId: string, userId: stri
 export async function decidir(
   id: string, organizationId: string, userId: string, aprobar: boolean, version?: string,
 ): Promise<{ resultado: "aprobada" | "rechazada" | "cambio" | "no_existe" | "sin_acceso"; herramienta?: string }> {
-  const s = solicitudDe(id, organizationId, userId);
+  const s = await solicitudDe(id, organizationId, userId);
   if (!s || s.estado !== "pendiente") return { resultado: "no_existe" };
   if (!(await sigueVigente(s.origen))) return { resultado: "sin_acceso" };
   const vista = aprobar ? await vistaDe(s) : null;
-  // Último `await`: leer pudo tardar y quien lo pidió, perder el acceso.
+  // Leer pudo tardar y quien lo pidió, perder el acceso.
   if (!(await sigueVigente(s.origen))) return { resultado: "sin_acceso" };
-  // Desde aquí, sin esperas: nada se asigna si otra decisión (o la caducidad) llegó antes.
-  if (solicitudDe(id, organizationId, userId) !== s || s.estado !== "pendiente") return { resultado: "no_existe" };
-  if (vista) {
-    if (vista.version !== version) {
-      s.cambioDesdeLaVista = true;
-      return { resultado: "cambio", herramienta: s.herramienta };
-    }
-    s.versionAprobada = vista.version;
-  }
-  s.estado = aprobar ? "aprobada" : "rechazada";
-  return { resultado: s.estado, herramienta: s.herramienta };
+  const cambio = vista !== null && vista.version !== version;
+  const estado = aprobar ? "aprobada" : "rechazada";
+  // Una sola sentencia: nada se asigna si otra decisión (o la caducidad) llegó antes.
+  const [hecha] = await getDb()
+    .update(t)
+    .set(cambio ? { changed: true } : { state: estado, ...(vista ? { approvedVersion: vista.version } : {}) })
+    .where(scoped(t.organizationId, organizationId, laDe(id, organizationId, userId, Date.now()), eq(t.state, "pendiente")))
+    .returning({ id: t.id });
+  if (!hecha) return { resultado: "no_existe" };
+  return { resultado: cambio ? "cambio" : estado, herramienta: s.herramienta };
 }

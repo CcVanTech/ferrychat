@@ -9,7 +9,7 @@
 - [x] Segunda revisión y sus correcciones.
 - [x] Revisiones tercera a quinta.
 - [x] Separar credenciales MCP y REST.
-- [ ] Confirmaciones en Postgres.
+- [x] Confirmaciones en Postgres.
 - [ ] Solo lecturas comerciales (Bodega).
 - [ ] Destino de la llave de IA.
 - [ ] Guion `pipeline-partes` y pruebas de Postgres en el CI.

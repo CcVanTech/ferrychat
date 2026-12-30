@@ -81,4 +81,4 @@ Amplía [069](../069-api-mcp/spec.md) y [098](../098-permisos-por-perfiles/spec.
 
 ## Aceptación
 
-`tests/unit/{mcp,mcp-confirmacion,mcp-confirmacion-postgres,comercial-v1,comercial-tenants-postgres,api-v1,oauth,canal-credencial,ai-credentials}.test.ts` (las de Postgres crean y borran su propia base en el servidor local de `POSTGRES_PRUEBAS_URL`), más `etapa-borrado-postgres` y `e2e-preflight` y `scripts/e2e-api-mcp.mjs` (secciones 4b–4d y 7b; guion `tests/e2e/us-api-mcp.md`).
+`tests/unit/{mcp,mcp-confirmacion,mcp-confirmacion-postgres,mcp-confirmacion-almacen-postgres,comercial-v1,comercial-tenants-postgres,api-v1,oauth,canal-credencial,ai-credentials}.test.ts` (las de Postgres crean y borran su propia base en el servidor local de `POSTGRES_PRUEBAS_URL`), más `etapa-borrado-postgres` y `e2e-preflight` y `scripts/e2e-api-mcp.mjs` (secciones 4b–4d y 7b; guion `tests/e2e/us-api-mcp.md`).

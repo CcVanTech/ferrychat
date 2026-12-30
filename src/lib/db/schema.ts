@@ -1786,6 +1786,53 @@ export const oauthToken = pgTable(
 );
 
 /**
+ * 137 — Acciones sensibles del MCP esperando a que una persona las apruebe.
+ * Una fila vive 10 minutos como mucho y se borra al gastarse. No guarda
+ * secretos en claro: la petición va cifrada (y con la llave de IA tapada) y se
+ * reconoce por un HMAC.
+ */
+export const mcpConfirmation = pgTable(
+  "mcp_confirmation",
+  {
+    /** Aleatorio de 192 bits: va en el enlace de aprobación. */
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** La persona dueña de la credencial: la única que puede decidir. */
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    credentialType: text("credential_type", { enum: ["llave", "oauth"] }).notNull(),
+    /** id de la llave o de la app conectada. */
+    credentialId: text("credential_id").notNull(),
+    requester: text("requester").notNull(),
+    tool: text("tool").notNull(),
+    title: text("title").notNull(),
+    /** HMAC de la petición exacta. */
+    fingerprint: text("fingerprint").notNull(),
+    /** Lo que hay que volver a comprobar antes de enseñar o decidir. */
+    origin: jsonb("origin")
+      .$type<{ alcance: "configure" | "operate"; method: string; path: string; moduloIa: boolean }>()
+      .notNull(),
+    requestCipher: text("request_cipher").notNull(),
+    requestIv: text("request_iv").notNull(),
+    requestTag: text("request_tag").notNull(),
+    state: text("state", { enum: ["pendiente", "aprobada", "rechazada"] }).notNull().default("pendiente"),
+    /** Versión del detalle que la persona aprobó. */
+    approvedVersion: text("approved_version"),
+    /** Lo que se iba a tocar cambió desde que la persona lo vio. */
+    changed: boolean("changed").notNull().default(false),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("mcp_confirmation_peticion_uq").on(t.organizationId, t.credentialId, t.userId, t.fingerprint),
+    index("mcp_confirmation_org_expira_idx").on(t.organizationId, t.expiresAt),
+  ]
+);
+
+/**
  * 070 — Chats fijados arriba de la Bandeja, de CADA usuario: lo que fija una
  * persona del equipo no cambia la Bandeja de las demás. Máximo 3 por usuario
  * (lo impone `src/server/inbox/pins.ts`). Se borra con la conversación y con

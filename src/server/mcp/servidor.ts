@@ -167,8 +167,8 @@ function entradaDe(ctx: ApiSession, t: Herramienta, ll: Llamada): Entrada | null
 }
 
 /** Deja (o lee) la solicitud; con visto bueno devuelve la precondición de la mutación. */
-function pedirConfirmacion(entrada: Entrada) {
-  const v = resolverConfirmacion(entrada);
+async function pedirConfirmacion(entrada: Entrada) {
+  const v = await resolverConfirmacion(entrada);
   if (v.estado === "aprobada") return { precondicion: v.precondicion };
   const rechazo =
     v.estado === "rechazada" ? errorDe("confirmation_rejected", "La persona rechazó la acción: no se hizo nada")
@@ -257,7 +257,7 @@ async function llamarHerramienta(
     if (invalido) return { result: errorDe("invalid_body", invalido) };
     entrada = entradaDe(ctx, t, ll);
     if (!entrada) return { result: errorDe("confirmation_unavailable", "No se puede pedir confirmación para esta credencial") };
-    const c = pedirConfirmacion(entrada);
+    const c = await pedirConfirmacion(entrada);
     if (c.rechazo) return { result: c.rechazo };
     const exigir = c.precondicion!;
     precondicion = async (tx) => {
@@ -272,7 +272,7 @@ async function llamarHerramienta(
   const res = await ejecutar(req, ll, { cobrada: cuota.cobrada, precondicion });
   cuota.cobrada = true;
   // Cambió entre la aprobación y la escritura: no se escribió nada y se vuelve a preguntar.
-  if (cambio && entrada) return { result: pedirConfirmacion({ ...entrada, cambio: true }).rechazo! };
+  if (cambio && entrada) return { result: (await pedirConfirmacion({ ...entrada, cambio: true })).rechazo! };
   const cuerpo = await res.text();
   let json: unknown = null;
   try {
