@@ -424,6 +424,6 @@ export function herramientaPorNombre(nombre: string) {
  * mandar por máquina usa la API v1 con una llave que tenga `send`.
  */
 export function permitidaPara(t: Herramienta, scopes: readonly string[]) {
-  if (t.scope === "read") return true;
-  return scopes.includes(t.scope);
+  // `whoami` es de cualquiera que haya entrado; el resto pide su alcance (137).
+  return t.name === "whoami" || scopes.includes(t.scope);
 }

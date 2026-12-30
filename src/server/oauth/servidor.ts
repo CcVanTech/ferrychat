@@ -5,6 +5,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { exigeLectura } from "@/lib/permisos/catalogo";
 import { alcanceDePersona, debeCambiarContrasena, rolVigente } from "@/server/api-v1/acceso";
 import { cargarPolitica } from "@/server/permisos/politica";
 import {
@@ -245,7 +246,9 @@ async function permisosVigentes(userId: string, organizationId: string, scopes: 
   const role = efectivos ? efectivos.rolBase : await rolVigente(userId, organizationId);
   if (!role) return null;
   const vigentes = normalizar(scopes).filter((s) => scopes.includes(s) && alcanceDePersona({ role, efectivos }, s));
-  return vigentes.includes("read") ? vigentes : null;
+  // Lo que se concedió con `read` no sigue sin él; lo solo comercial vive sin él.
+  if (!vigentes.length || (exigeLectura(scopes) && !vigentes.includes("read"))) return null;
+  return vigentes;
 }
 
 const invalido = (descripcion: string): Fallo => ({ error: "invalid_grant", descripcion });

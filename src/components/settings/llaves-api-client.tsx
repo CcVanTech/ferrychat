@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatearFechaYHora } from "@/lib/fechas";
+import { exigeLectura } from "@/lib/permisos/catalogo";
 import { OAuthApps } from "./oauth-apps";
 
 type Scope = "read" | "operate" | "send" | "configure" | "catalog_read" | "stock_read" | "orders_read" | "promos_read";
@@ -26,7 +27,7 @@ type Llave = {
 };
 
 const PERMISOS: { scope: Scope; titulo: string; detalle: string }[] = [
-  { scope: "read", titulo: "Leer", detalle: "Contactos, conversaciones, embudo y citas." },
+  { scope: "read", titulo: "Leer", detalle: "Contactos, conversaciones, embudo y citas. Se puede quitar si solo das lecturas comerciales." },
   { scope: "operate", titulo: "Operar", detalle: "Crear y editar contactos, mover leads, notas y citas." },
   {
     scope: "send",
@@ -93,13 +94,13 @@ export function ApiKeysClient({ origen }: { origen: string }) {
   }, [cargar]);
 
   function alternar(s: Scope) {
-    if (s === "read") return; // leer va siempre
     setScopes((prev) => {
-      if (prev.includes(s)) {
+      const elegidos = prev.includes(s)
         // Quitar «operar» se lleva «mandar»: mandar un mensaje es operar.
-        return prev.filter((x) => x !== s && !(s === "operate" && x === "send"));
-      }
-      return s === "send" ? Array.from(new Set<Scope>([...prev, "operate", "send"])) : [...prev, s];
+        ? prev.filter((x) => x !== s && !(s === "operate" && x === "send"))
+        : s === "send" ? Array.from(new Set<Scope>([...prev, "operate", "send"])) : [...prev, s];
+      // Leer acompaña a todo lo que no sea una lectura comercial.
+      return exigeLectura(elegidos) && !elegidos.includes("read") ? ["read", ...elegidos] : elegidos;
     });
   }
 
@@ -272,7 +273,8 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                       type="checkbox"
                       className="mt-1"
                       checked={scopes.includes(p.scope)}
-                      disabled={p.scope === "read"}
+                      // Solo se puede quitar «Leer» si quedan lecturas comerciales y nada más.
+                      disabled={p.scope === "read" && exigeLectura(scopes.filter((s) => s !== "read"))}
                       onChange={() => alternar(p.scope)}
                     />
                     <span>

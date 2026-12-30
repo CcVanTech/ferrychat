@@ -68,6 +68,11 @@ const INSTRUCCIONES =
   "Las acciones sensibles (borrar, cargar un rol, guardar la llave de IA, cambiar instrucciones o encender el agente) responden confirmation_required con un enlace: dáselo a la persona y repite la misma llamada cuando lo haya aprobado. " +
   "Las horas de las citas van en UTC; la zona del negocio viene en list_bookings.";
 
+/** 137 — Para una credencial sin `read`: solo lo que puede hacer. */
+const INSTRUCCIONES_COMERCIALES =
+  "Estás conectado al CRM FerryChat de UN negocio (llama a whoami para saber cuál). Esta conexión solo consulta datos " +
+  "comerciales: usa las herramientas que tools/list enseña. No ves contactos ni conversaciones y no cambias nada.";
+
 /** Prompts del servidor: la guía de configuración, para cualquier cliente MCP. */
 const PROMPTS = [
   {
@@ -320,7 +325,9 @@ async function atender(
         protocolVersion: version,
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: SERVIDOR,
-        instructions: moduloActivo
+        instructions: !scopes.includes("read")
+          ? INSTRUCCIONES_COMERCIALES
+          : moduloActivo
           ? INSTRUCCIONES
           : "Estás conectado al CRM FerryChat de UN negocio (llama a whoami para saber cuál). Puedes buscar contactos, leer conversaciones, mover leads, dejar notas internas, agendar citas y administrar etapas y respuestas rápidas. No puedes escribirle al cliente: eso se hace desde la Bandeja.",
       });
@@ -362,7 +369,7 @@ async function atender(
 export async function responderMcp(req: Request): Promise<Response> {
   let auth: Awaited<ReturnType<typeof autenticarLlave>>;
   try {
-    auth = await autenticarLlave(req, "read", "mcp");
+    auth = await autenticarLlave(req, null, "mcp");
   } catch (err) {
     registrarErrorSeguro("[mcp] error al autenticar", err);
     return apiError(500, "internal", "Error interno");

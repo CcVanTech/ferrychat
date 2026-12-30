@@ -18,6 +18,11 @@ export function esAlcanceComercial(valor: string): valor is AlcanceComercial {
   return (ALCANCES_COMERCIALES as readonly string[]).includes(valor);
 }
 
+/** 137 — `read` va con todo, salvo con una credencial pedida solo para lecturas comerciales. */
+export function exigeLectura(alcances: readonly string[]): boolean {
+  return alcances.length === 0 || alcances.some((a) => !esAlcanceComercial(a));
+}
+
 /** 137 — La puerta que abre una credencial: la API v1 o el servidor MCP. */
 export const CANALES = ["api", "mcp"] as const;
 export type Canal = (typeof CANALES)[number];

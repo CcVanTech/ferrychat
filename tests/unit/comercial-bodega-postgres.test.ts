@@ -1,0 +1,153 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { crearBdEfimera, type BdEfimera } from "./aux-bd-efimera";
+
+/**
+ * 137 — Bodega conecta un asistente solo a lo comercial que su perfil permite:
+ * sin `read`, sin contactos y sin conversaciones. Con la política aplicada.
+ */
+const SERVIDOR = process.env.POSTGRES_PRUEBAS_URL;
+const BASE = "http://localhost:3000";
+if (SERVIDOR) {
+  Object.assign(process.env, {
+    APP_BASE_URL: BASE, API_V1: "on", PEDIDOS: "on", BETTER_AUTH_SECRET: "bodega-test-secret-123456",
+    ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"), META_WEBHOOK_VERIFY_TOKEN: "bodega-test",
+  });
+}
+const sesion = vi.hoisted(() => ({ userId: "", organizationId: "", role: "member", efectivos: null as unknown }));
+vi.mock("@/lib/auth/session", async (original) => ({
+  ...(await original<typeof import("@/lib/auth/session")>()),
+  requireSession: async () => sesion,
+}));
+
+describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
+  let bd: BdEfimera | undefined;
+  const org = `org_${randomUUID()}`;
+  const bodega = `usr_${randomUUID()}`;
+  const duena = `usr_${randomUUID()}`;
+  const NOMBRE = "ClienteSecreto";
+  const TELEFONO = "593990001122";
+
+  beforeAll(async () => {
+    bd = await crearBdEfimera(SERVIDOR!);
+    const { getDb, schema } = await import("@/lib/db");
+    const db = getDb();
+    await db.insert(schema.organization).values({ id: org, name: "Ferretería QA" });
+    for (const [userId, role, perfil] of [[duena, "owner", null], [bodega, "member", "bodega"]] as const) {
+      const memberId = `mem_${randomUUID()}`;
+      await db.insert(schema.user).values({ id: userId, name: userId, email: `${userId}@qa.test` });
+      await db.insert(schema.member).values({ id: memberId, organizationId: org, userId, role });
+      if (perfil) await db.insert(schema.memberProfile).values({ memberId, organizationId: org, systemProfile: perfil });
+    }
+    await db.insert(schema.authorizationAudit).values({
+      id: `au_${randomUUID()}`, organizationId: org, actorType: "sistema", action: "autorizacion.politica_aplicada", result: "permitido",
+    });
+    const contacto = `ct_${randomUUID()}`;
+    await db.insert(schema.contact).values({ id: contacto, organizationId: org, name: NOMBRE, phone: TELEFONO, waIdentity: TELEFONO });
+    const item = `inv_${randomUUID()}`;
+    await db.insert(schema.inventoryItem).values({ id: item, organizationId: org, sku: "SKU-1", name: "Taladro", unit: "u", priceMinor: 100, stock: 3 });
+    await db.insert(schema.customerOrder).values({ id: "ord_QA000001", organizationId: org, contactId: contacto, status: "borrador", totalMinor: 0, subtotalMinor: 0, currency: "USD" });
+  }, 90_000);
+  afterAll(async () => {
+    await bd?.borrar();
+  });
+
+  const verificador = randomBytes(32).toString("base64url");
+  async function conectar(usuario: string, pide: string, marca: string[]) {
+    // Como `requireSession`: con la política aplicada la sesión lleva los permisos efectivos.
+    const { cargarPolitica } = await import("@/server/permisos/politica");
+    Object.assign(sesion, {
+      userId: usuario, organizationId: org, role: usuario === duena ? "owner" : "member",
+      efectivos: await cargarPolitica(org, usuario),
+    });
+    const { registrarCliente, canjearCodigo } = await import("@/server/oauth/servidor");
+    const { POST } = await import("@/app/api/oauth/authorize/route");
+    const regreso = "http://127.0.0.1:53999/callback";
+    const cliente = await registrarCliente(org, "Asistente", [regreso]);
+    const form = new URLSearchParams({
+      response_type: "code", client_id: cliente.id, redirect_uri: regreso, scope: pide, decision: "permitir",
+      code_challenge: createHash("sha256").update(verificador).digest("base64url"), code_challenge_method: "S256",
+    });
+    for (const p of marca) form.append("permiso", p);
+    const res = await POST(new Request(`${BASE}/api/oauth/authorize`, {
+      method: "POST", headers: { origin: BASE, "content-type": "application/x-www-form-urlencoded" }, body: form.toString(),
+    }));
+    const vuelta = new URL(res.headers.get("location")!);
+    const code = vuelta.searchParams.get("code");
+    if (!code) return { error: vuelta.searchParams.get("error") };
+    const tokens = await canjearCodigo({ organizationId: org, clientId: cliente.id, code, redirectUri: regreso, verifier: verificador });
+    if ("error" in tokens) return { error: tokens.error };
+    return { tokens, clientId: cliente.id };
+  }
+
+  async function mcp(token: string, method: string, params?: unknown) {
+    const { resetRateLimit } = await import("@/lib/rate-limit");
+    const { responderMcp } = await import("@/server/mcp/servidor");
+    resetRateLimit();
+    const res = await responderMcp(new Request(`${BASE}/api/v1/mcp`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    }));
+    return { status: res.status, cuerpo: await res.json() };
+  }
+  const usar = async (token: string, name: string, args: Record<string, unknown> = {}) =>
+    (await mcp(token, "tools/call", { name, arguments: args })).cuerpo.result.content[0].text as string;
+  const lista = async (token: string) =>
+    ((await mcp(token, "tools/list")).cuerpo.result.tools as { name: string }[]).map((t) => t.name).sort();
+
+  it("Bodega concede catálogo y existencias, sin read, y no alcanza nada más", async () => {
+    const c = await conectar(bodega, "read operate configure catalog_read stock_read orders_read promos_read",
+      ["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
+    expect(c.tokens?.scope).toBe("catalog_read stock_read");
+    const token = c.tokens!.access_token;
+    expect(await lista(token)).toEqual(["list_categories", "list_families", "list_products", "list_stock", "list_stock_movements", "whoami"]);
+    const yo = JSON.parse(await usar(token, "whoami"));
+    expect(yo.scopes).toEqual(["catalog_read", "stock_read"]);
+    expect(yo.organization.name).toBe("Ferretería QA");
+    expect(yo).not.toHaveProperty("permissions");
+    expect((await mcp(token, "initialize", {})).cuerpo.result.instructions).toContain("solo consulta datos comerciales");
+    const stock = await usar(token, "list_stock");
+    expect(stock).toContain("Taladro");
+    // Bodega no ve precios: tampoco su asistente.
+    expect(await usar(token, "list_products")).not.toContain("priceMinor");
+    for (const herramienta of ["search_contacts", "list_conversations", "list_pipeline_stages", "list_orders"]) {
+      expect(await usar(token, herramienta), herramienta).toContain("insufficient_scope");
+    }
+    // Refrescar no le añade nada.
+    const { refrescar } = await import("@/server/oauth/servidor");
+    const nuevo = await refrescar({ organizationId: org, clientId: c.clientId!, refresh: c.tokens!.refresh_token });
+    expect("scope" in nuevo && nuevo.scope).toBe("catalog_read stock_read");
+  });
+
+  it("sin marcar nada comercial, Bodega no conecta nada", async () => {
+    expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
+  });
+
+  it("quien puede leer y pide solo lo comercial no gana read", async () => {
+    const c = await conectar(duena, "orders_read", ["orders_read"]);
+    expect(c.tokens?.scope).toBe("orders_read");
+    const token = c.tokens!.access_token;
+    for (const salida of [await usar(token, "list_orders"), await usar(token, "get_order", { orderId: "ord_QA000001" })]) {
+      expect(salida).toContain("ord_QA000001");
+      expect(salida).not.toContain(NOMBRE);
+      expect(salida).not.toContain(TELEFONO);
+    }
+    expect(await usar(token, "search_contacts")).toContain("insufficient_scope");
+  });
+
+  it("una llave solo comercial: whoami mínimo por REST y el resto cerrado", async () => {
+    const { crearLlave } = await import("@/server/api-v1/llaves");
+    const r = await crearLlave({ organizationId: org, userId: duena, name: "tablero", scopes: ["stock_read"], channel: "api" });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.llave.scopes).toEqual(["stock_read"]);
+    const pedir = async (ruta: "me" | "contacts") => {
+      const m = (await import(`@/app/api/v1/${ruta}/route`)) as { GET: (q: Request) => Promise<Response> };
+      return m.GET(new Request(`${BASE}/api/v1/${ruta}`, { headers: { authorization: `Bearer ${r.valor}` } }));
+    };
+    const yo = await pedir("me");
+    expect(yo.status).toBe(200);
+    expect(await yo.json()).not.toHaveProperty("permissions");
+    expect((await pedir("contacts")).status).toBe(403);
+  });
+});

@@ -4,7 +4,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { ALCANCES_CREDENCIAL, type Canal } from "@/lib/permisos/catalogo";
+import { ALCANCES_CREDENCIAL, exigeLectura, type Canal } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Llaves de la API pública v1 (se crean en Ajustes → API).
@@ -34,7 +34,7 @@ export function generarLlave(): { valor: string; prefix: string; last4: string; 
 
 /** `send` sin `operate` no tiene sentido: mandar un mensaje es operar. */
 export function normalizarScopes(scopes: readonly ApiScope[]): ApiScope[] {
-  const set = new Set<ApiScope>(["read", ...scopes]);
+  const set = new Set<ApiScope>(exigeLectura(scopes) ? ["read", ...scopes] : scopes);
   if (set.has("send")) set.add("operate");
   return API_SCOPES.filter((s) => set.has(s));
 }

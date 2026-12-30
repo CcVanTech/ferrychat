@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { ALCANCES_COMERCIALES } from "@/lib/permisos/catalogo";
+import { ALCANCES_COMERCIALES, exigeLectura } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Las piezas puras del OAuth del MCP: sin base de datos ni
@@ -52,9 +52,9 @@ export function parsearScopes(pedido: string | null | undefined): OAuthScope[] {
   return conocidos.length > 0 ? normalizar(conocidos) : [...OAUTH_SCOPES];
 }
 
-/** Leer va siempre: sin él no hay nada que operar ni configurar. */
+/** Leer acompaña a operar y configurar; quien pide solo lecturas comerciales no lo gana (137). */
 export function normalizar(scopes: readonly string[]): OAuthScope[] {
-  const set = new Set<string>(["read", ...scopes]);
+  const set = new Set<string>(exigeLectura(scopes) ? ["read", ...scopes] : scopes);
   return OAUTH_SCOPES.filter((s) => set.has(s));
 }
 

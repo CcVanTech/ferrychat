@@ -88,7 +88,9 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
   `stock_read`, `orders_read` y `promos_read`. `read` no las incluye y ninguna
   llave anterior las tiene. Exigen `PEDIDOS` encendido, recortan lo que la
   persona puede y nunca devuelven costos, márgenes, direcciones, notas ni datos
-  de contacto.
+  de contacto. Se pueden conceder **solas, sin `read`** (por OAuth o en una llave
+  nueva): esa credencial no ve contactos ni conversaciones, y `whoami` no le
+  enseña la lista de permisos. Así conecta un asistente quien es de Bodega.
 - **Ciudad de contactos.** Por credencial, `ciudad` llega `null` en
   `GET /contacts`.
 - **Saldos de contactos.** En `GET /contacts` el campo `saldoMinor` es opcional

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * Quién soy: la organización de la llave y lo que puede hacer. Es lo primero
  * que llama una integración (o un agente con MCP) para no adivinar.
  */
-export const GET = withApiKey("read", async (session, req: Request) => {
+export const GET = withApiKey(null, async (session, req: Request) => {
   const valor = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
   const llave = await credencialPorValor(valor);
   const [org] = await getDb()
@@ -23,7 +23,8 @@ export const GET = withApiKey("read", async (session, req: Request) => {
     credential: llave?.tipo ?? null,
     scopes: session.alcances ?? llave?.scopes ?? [],
     capabilities: session.capabilities ?? [],
-    ...(session.efectivos && { permissions: session.efectivos.permitidos }),
+    // 137 — Sin `read`, datos mínimos: la lista de permisos de la persona no sale.
+    ...(session.efectivos && session.capabilities.includes("read") && { permissions: session.efectivos.permitidos }),
     limits: { requestsPerMinute: LIMITE_POR_MINUTO, sendsPerMinute: LIMITE_ENVIOS_POR_MINUTO },
   });
 });

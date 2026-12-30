@@ -1,5 +1,6 @@
 import { log } from "@/lib/log-seguro";
 import { requireSession } from "@/lib/auth/session";
+import { exigeLectura } from "@/lib/permisos/catalogo";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { validarAutorizacion } from "@/server/oauth/autorizar";
 import { normalizar, OAUTH_SCOPES, urlDeRegreso, type OAuthScope } from "@/server/oauth/nucleo";
@@ -54,7 +55,8 @@ export async function POST(req: Request) {
   const elegidos: OAuthScope[] = normalizar(
     OAUTH_SCOPES.filter((s) => marcados.includes(s) && peticion.scopes.includes(s))
   ).filter((s) => alcanceDePersona(session, s));
-  if (!elegidos.includes("read")) {
+  // Sin `read` solo se conceden lecturas comerciales (137).
+  if (!elegidos.length || (exigeLectura(elegidos) && !elegidos.includes("read"))) {
     return ver(urlDeRegreso(peticion.redirectUri, {
       error: "access_denied",
       error_description: "Sin permisos que conceder",

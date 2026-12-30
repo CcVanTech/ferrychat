@@ -541,6 +541,36 @@ async function guion(cerebro, duena) {
   const casilla = r.texto.match(/<input[^>]*value="orders_read"[^>]*>/)?.[0] ?? "";
   ok("el consentimiento ofrece «Leer pedidos» sin marcar", casilla !== "" && !/checked/.test(casilla), casilla);
 
+  console.log("\n== 6c · 137: Bodega conecta solo lo comercial ==");
+  const bEmail = `bodega-api-${RUN}@ferrychat.test`;
+  r = await duena("/api/settings/team", { method: "POST", body: JSON.stringify({ name: "Beto Bodega", email: bEmail, password: temporalDe("password-bodega-api"), perfil: { tipo: "sistema", clave: "bodega" } }) });
+  ok("alta de una persona de Bodega", r.res.status === 201, r.texto);
+  const conPolitica = await asignarPerfilSiAplica(async (method, ruta, body) => {
+    const x = await duena(ruta, { method, body: body && JSON.stringify(body) });
+    return { status: x.res.status, json: x.json };
+  }, bEmail, "bodega");
+  ok("la instalación nueva aplica perfiles (si no, este caso no dice nada)", conPolitica);
+  const bodega = sesion();
+  await primeraEntrada(async (ruta, cuerpo) => (await bodega(ruta, { method: "POST", body: JSON.stringify(cuerpo) })).res.status, bEmail, "password-bodega-api");
+  const pide = "read operate configure catalog_read stock_read orders_read promos_read";
+  r = await bodega(`/oauth/authorize?${new URLSearchParams({ ...campos, scope: pide })}`, { headers: { accept: "text/html" } });
+  const leer = r.texto.match(/<input[^>]*name="permiso"[^>]*value="read"[^>]*>/g) ?? [];
+  ok("Bodega ve el consentimiento, con «Leer» bloqueado y sin enviarse", r.texto.includes("consentimiento-oauth") && leer.length === 1 && /disabled/.test(leer[0]) && !/checked/.test(leer[0]), leer.join(" "));
+  const formB = new URLSearchParams({ ...campos, scope: pide, state: "b" });
+  formB.append("decision", "permitir");
+  for (const p of pide.split(" ")) formB.append("permiso", p);
+  const resB = await fetch(`${BASE}/api/oauth/authorize`, { method: "POST", redirect: "manual", headers: { origin: BASE, cookie: bodega.cookie(), "content-type": "application/x-www-form-urlencoded" }, body: formB.toString() });
+  const codeB = new URL(resB.headers.get("location") ?? "http://x/").searchParams.get("code");
+  const tkB = await token({ grant_type: "authorization_code", client_id: cliente.client_id, code: codeB, redirect_uri: REDIRECT, code_verifier: verifier });
+  ok("aunque marque todo, solo concede catálogo y existencias, sin read", tkB.json?.scope === "catalog_read stock_read", JSON.stringify(tkB.json));
+  const deBodega = await nombres(tkB.json?.access_token);
+  ok("ve whoami y sus lecturas, nada de contactos ni conversaciones", deBodega.includes("whoami") && deBodega.includes("list_stock") && !deBodega.includes("search_contacts") && !deBodega.includes("list_conversations") && !deBodega.includes("list_orders"), deBodega.join(","));
+  t = await herramienta(tkB.json?.access_token, "whoami");
+  ok("whoami mínimo, sin la lista de permisos", !t.isError && t.datos?.organization?.id && !("permissions" in t.datos), JSON.stringify(t.crudo).slice(0, 300));
+  ok("y lee existencias", !(await herramienta(tkB.json?.access_token, "list_stock")).isError);
+  t = await herramienta(tkB.json?.access_token, "search_contacts");
+  ok("contactos: insufficient_scope", t.datos?.error?.code === "insufficient_scope");
+
   console.log("\n== 6b · client_id por URL (como se presenta Muse de Meta) ==");
   // La app publica su documento de metadatos en su dominio; aquí lo sirve un
   // servidor local (http de loopback solo vale con los mocks encendidos).

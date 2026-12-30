@@ -16,7 +16,7 @@ import { alcancesVigentes, cargarPolitica } from "@/server/permisos/politica";
 import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
 import { scoped } from "@/lib/db/tenant";
 import { esRolBase } from "@/lib/permisos/membresia";
-import { ALCANCES_COMERCIALES, type Canal } from "@/lib/permisos/catalogo";
+import { ALCANCES_COMERCIALES, exigeLectura, type Canal } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Puerta de `/api/v1/*`: la API pública, autenticada con llave.
@@ -101,7 +101,7 @@ function esRutaModuloIa(req: Request): boolean {
 }
 
 function capacidadesDe(scopes: readonly string[]): Capacidad[] {
-  const caps: Capacidad[] = ["read"];
+  const caps: Capacidad[] = exigeLectura(scopes) ? ["read"] : [];
   if (scopes.includes("operate")) caps.push("operate");
   if (scopes.includes("configure")) caps.push("configure");
   caps.push(...ALCANCES_COMERCIALES.filter((c) => scopes.includes(c)));
@@ -140,7 +140,8 @@ const OTRA_PUERTA: Record<Canal, string> = {
 
 export async function autenticarLlave(
   req: Request,
-  requerido: ApiScope,
+  /** null = basta con poder algo (conectarse al MCP y `whoami`). */
+  requerido: ApiScope | null,
   // Desde fuera solo el MCP dice «mcp»; sus llamadas internas van marcadas en el objeto.
   canal: Canal = llamadaDelMcp.has(req) ? "mcp" : "api"
 ): Promise<{ ctx: ApiSession; llave: Llave } | Response> {
@@ -181,6 +182,13 @@ export async function autenticarLlave(
   // El canal se decide aquí, en la puerta, no en cada ruta.
   if (llave.canal && llave.canal !== canal) return apiError(403, "wrong_channel", OTRA_PUERTA[canal]);
 
+  // Sin alcance pedido se exige `read`, salvo a la credencial solo comercial (137).
+  const exigido = requerido ?? (exigeLectura(llave.scopes) ? "read" : null);
+  const sinPermiso = () => apiError(
+    403, "insufficient_scope",
+    exigido ? `Esta llave no tiene el permiso «${exigido}»` : "Esta llave no tiene ningún permiso vigente",
+  );
+
   const efectivos = await cargarPolitica(llave.organizationId, llave.createdByUserId, llave.scopes);
   if (efectivos) {
     // Sin membresía o con un rol ilegible la llave ya no tiene dueño válido.
@@ -198,9 +206,9 @@ export async function autenticarLlave(
       credencial: identidadDe(llave),
     };
     // Con la bandera del módulo apagada responde su propio 404 en el handler.
-    if (!banderaAusente(ruta) && (!alcances.includes(requerido) ||
-      (requerido === "send" && !llave.scopes.includes("operate")) || !permiteRutaV1(ctx, ruta, req.method))) {
-      return apiError(403, "insufficient_scope", `Esta llave no tiene el permiso «${requerido}»`);
+    if (!banderaAusente(ruta) && ((exigido ? !alcances.includes(exigido) : !alcances.length) ||
+      (exigido === "send" && !llave.scopes.includes("operate")) || !permiteRutaV1(ctx, ruta, req.method))) {
+      return sinPermiso();
     }
     return { ctx, llave };
   }
@@ -225,10 +233,8 @@ export async function autenticarLlave(
 
   // `configure` solo pasa si quien creó la llave puede configurar HOY (dueño o
   // administrador): si lo bajan a miembro, su llave deja de configurar.
-  const necesita = capacidadDe(requerido);
-  if (!permitidas.includes(necesita) || (requerido === "send" && !llave.scopes.includes("send"))) {
-    return apiError(403, "insufficient_scope", `Esta llave no tiene el permiso «${requerido}»`);
-  }
+  const falta = exigido ? !permitidas.includes(capacidadDe(exigido)) : !permitidas.length;
+  if (falta || (exigido === "send" && !llave.scopes.includes("send"))) return sinPermiso();
   return { ctx, llave };
 }
 
@@ -256,7 +262,7 @@ export function limitado(): Response {
  * en reglas de negocio: la diferencia es solo quién se presenta.
  */
 export function withApiKey<Args extends unknown[]>(
-  requerido: ApiScope,
+  requerido: ApiScope | null,
   handler: (session: ApiSession, ...args: Args) => Promise<Response>
 ): (...args: Args) => Promise<Response> {
   return async (...args: Args) => {

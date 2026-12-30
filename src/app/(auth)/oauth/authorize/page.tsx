@@ -73,13 +73,15 @@ export default async function AutorizarPage({ searchParams }: Props) {
     redirect(`/login?next=${encodeURIComponent(aqui)}`);
   }
 
-  if (!alcanceDePersona(session, "read")) {
-    return <Aviso titulo="No puedes conectar esta app" texto="Tu acceso vigente no permite delegar lectura." />;
+  const permisos = OAUTH_SCOPES.filter((s) => peticion.scopes.includes(s));
+  // 137 — Basta con poder delegar `read` o alguna lectura comercial de las pedidas.
+  const puedeLeer = alcanceDePersona(session, "read");
+  if (!permisos.some((s) => (s === "read" || esAlcanceComercial(s)) && alcanceDePersona(session, s))) {
+    return <Aviso titulo="No puedes conectar esta app" texto="Tu acceso vigente no permite delegar nada de lo que pide." />;
   }
   const usuario = await leerSesion(await headers())
     .then((s) => s?.user ?? null)
     .catch(() => null);
-  const permisos = OAUTH_SCOPES.filter((s) => peticion.scopes.includes(s));
   const vuelveA = destinoVisible(peticion.redirectUri);
 
   return (
@@ -114,7 +116,7 @@ export default async function AutorizarPage({ searchParams }: Props) {
                     disabled={!puede || s === "read"}
                   />
                   {/* Un checkbox deshabilitado no viaja: leer va siempre. */}
-                  {s === "read" && <input type="hidden" name="permiso" value="read" />}
+                  {s === "read" && puede && <input type="hidden" name="permiso" value="read" />}
                   <span>
                     <span className="font-semibold">{PERMISOS_OAUTH[s].titulo}</span>
                     <span className="block text-xs text-text-3">
@@ -126,7 +128,7 @@ export default async function AutorizarPage({ searchParams }: Props) {
             })}
           </fieldset>
           <p className="text-xs text-text-3">
-            La app actuará con tus permisos y solo sobre este negocio. No puede escribirle a tus clientes. Puedes
+            {!puedeLeer && "Marca lo que quieras compartir. "}La app actuará con tus permisos y solo sobre este negocio. No puede escribirle a tus clientes. Puedes
             desconectarla cuando quieras en Ajustes → API.
           </p>
           <div className="flex gap-2">
