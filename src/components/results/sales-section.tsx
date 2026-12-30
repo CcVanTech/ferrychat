@@ -24,6 +24,7 @@ export function SalesSection({
   data,
   anterior,
   comparar,
+  onComparar,
   loading,
   error,
   currency,
@@ -32,6 +33,7 @@ export function SalesSection({
   data: SalesBlockDto | null;
   anterior: SalesBlockDto | null;
   comparar: boolean;
+  onComparar: (v: boolean) => void;
   loading: boolean;
   error: string | null;
   currency: string;
@@ -99,7 +101,7 @@ export function SalesSection({
         <h2 id="t-grafica" className="sr-only">
           Cómo se mueve el negocio
         </h2>
-        <SerieChart data={data} anterior={anterior} comparar={comparar} currency={currency} />
+        <SerieChart data={data} anterior={anterior} comparar={comparar} onComparar={onComparar} currency={currency} />
       </section>
 
       <section

@@ -1,37 +1,52 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { SalesBlockDto } from "@/lib/analytics";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { comparable, type SalesBlockDto } from "@/lib/analytics";
 import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { GrupoChipsFiltro } from "@/components/ui/chip-filtro";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip } from "@/components/ui/tooltip";
+import { Variacion } from "./kpis";
 import {
+  comparacionEnPalabras,
+  curvaMonotona,
   ejeCompacto,
   etiquetaBucket,
   indicesDeMarcas,
+  lineaRecta,
+  rangoCorto,
   techoBonito,
 } from "./resultados";
 
 type ClaveSerie = "dinero" | "prospectos" | "tratos" | "vendido" | "cobrado";
+type TipoGrafica = "linea" | "area" | "barras";
+type Curva = "recta" | "suave";
 
 /**
  * #14 — Una sola gráfica ancha con selector de serie. La serie del periodo
  * anterior (pedida aparte a `/api/analytics/sales`, solo con «Comparar»
- * activo) se pinta como línea tenue discontinua; si no hay base previa o su
+ * activo) se pinta como línea tenue discontinua (o barra gris); si no hay base previa o su
  * petición falló, no se enseña nada y el resto sigue igual.
  *
  * Puntero y teclado (← →, Inicio, Fin, Esc) recorren los puntos con su detalle;
+ * El botón de opciones elige línea, área o barras, la curva y si se compara.
  * «Ver tabla» despliega la misma serie en tabla accesible.
  */
 export function SerieChart({
   data,
   anterior,
   comparar,
+  onComparar,
   currency,
 }: {
   data: SalesBlockDto;
   /** El bloque del periodo anterior, o null si no hay base o falló. */
   anterior: SalesBlockDto | null;
   comparar: boolean;
+  onComparar: (v: boolean) => void;
   currency: string;
 }) {
   const opciones = useMemo<{ clave: ClaveSerie; label: string }[]>(() => {
@@ -50,7 +65,9 @@ export function SerieChart({
   }, [data.pedidos]);
   const [clave, setClave] = useState<ClaveSerie>(() => (data.pedidos ? "vendido" : "dinero"));
   const [idx, setIdx] = useState<number | null>(null);
-  const [tabla, setTabla] = useState(false);
+  const [tipo, setTipo] = useState<TipoGrafica>("area");
+  const [curva, setCurva] = useState<Curva>("suave");
+  const idGradiente = useId();
   const [ancho, setAncho] = useState(0);
   const caja = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -120,7 +137,10 @@ export function SerieChart({
   const piso = minNeg < 0 ? -limite : 0;
   const tope = limite;
   const rango = tope - piso;
-  const X = (i: number) => mL + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
+  const esBarras = tipo === "barras";
+  const banda = iw / Math.max(1, n);
+  const X = (i: number) =>
+    esBarras ? mL + banda * (i + 0.5) : mL + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
   const Y = (v: number) => mT + ih - ((v - piso) / rango) * ih;
 
   const fmt = (v: number) => (esDinero ? money(v) : String(v));
@@ -128,15 +148,19 @@ export function SerieChart({
   const sumaPrevia = previa ? previa.reduce((a, b) => a + b, 0) : null;
   const nombre = opciones.find((o) => o.clave === clave)?.label ?? "";
   const lista = n > 0 ? Array.from({ length: n }, (_, i) => i) : [];
-  const linea = lista.map((i) => `${i === 0 ? "M" : "L"}${X(i).toFixed(1)},${Y(actual[i] ?? 0).toFixed(1)}`).join(" ");
+  const trazar = curva === "suave" ? curvaMonotona : lineaRecta;
+  const linea = trazar(lista.map((i) => ({ x: X(i), y: Y(actual[i] ?? 0) })));
   const area = n > 0 ? `${linea} L${X(n - 1).toFixed(1)},${Y(0).toFixed(1)} L${X(0).toFixed(1)},${Y(0).toFixed(1)} Z` : "";
-  const lineaPrevia =
-    previa && previa.length > 0
-      ? previa
-          .slice(0, n)
-          .map((v, i) => `${i === 0 ? "M" : "L"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`)
-          .join(" ")
+  const lineaPrevia = previa ? trazar(previa.slice(0, n).map((v, i) => ({ x: X(i), y: Y(v) }))) : null;
+  const comparacion =
+    sumaPrevia !== null
+      ? comparacionEnPalabras(comparable(suma, sumaPrevia), { formatoAnterior: fmt })
       : null;
+  // Barras: la actual y, a su derecha, la anterior más angosta; centradas en su banda.
+  const anchoBarra = Math.max(2, Math.min(previa ? 28 : 40, banda * (previa ? 0.36 : 0.5)));
+  const anchoPrevia = previa ? Math.max(1.5, Math.min(20, banda * 0.26)) : 0;
+  const huecoBarras = previa ? Math.min(3, banda * 0.06) : 0;
+  const inicioBarra = (i: number) => X(i) - (anchoBarra + huecoBarras + anchoPrevia) / 2;
   const marcas = ancho > 0 ? indicesDeMarcas(etiquetas, iw, 10) : [];
 
   function mostrar(i: number) {
@@ -153,8 +177,7 @@ export function SerieChart({
     const r = svg.getBoundingClientRect();
     if (r.width === 0) return;
     const px = ((e.clientX - r.left) / r.width) * ancho;
-    const i = Math.round(((px - mL) / iw) * (n - 1));
-    mostrar(i);
+    mostrar(esBarras ? Math.floor((px - mL) / banda) : Math.round(((px - mL) / iw) * (n - 1)));
   }
 
   function alTeclear(e: React.KeyboardEvent<SVGSVGElement>) {
@@ -182,12 +205,13 @@ export function SerieChart({
 
   return (
     <div className="min-w-0">
-      <div className="mb-2 flex flex-wrap items-start justify-between gap-2.5">
+      <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-bold tracking-tight">Cómo se mueve el negocio</h3>
-          <p className="mt-0.5 text-xs text-text-3">
-            Cada punto es {period.granularity === "month" ? "un mes" : "un día"} · la suma da{" "}
-            <span className="font-medium text-text-2">{fmt(suma)}</span> de {nombre.toLowerCase()}
+          <h3 className="text-base font-bold leading-tight tracking-tight sm:text-[17px]">
+            Cómo se mueve el negocio
+          </h3>
+          <p className="mt-0.5 text-[12.5px] font-medium text-text-3">
+            {nombre} · {rangoCorto(period.from, period.to)}
           </p>
           {data.pedidos && data.pedidos.monedas.length > 1 && (
             <p className="mt-0.5 text-[11.5px] text-text-3">
@@ -196,61 +220,58 @@ export function SerieChart({
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Serie de la gráfica"
-            className="flex flex-wrap gap-1 rounded-full border border-border-strong bg-subtle p-1"
-          >
-            {opciones.map((o) => (
-              <button
-                key={o.clave}
-                type="button"
-                aria-pressed={clave === o.clave}
-                onClick={() => {
-                  setClave(o.clave);
-                  setIdx(null);
-                }}
-                className={cn(
-                  "h-8 rounded-full px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  clave === o.clave
-                    ? "bg-foreground text-background"
-                    : "text-text-2 hover:bg-accent hover:text-foreground"
-                )}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            aria-expanded={tabla}
-            aria-controls="tabla-serie"
-            onClick={() => setTabla((v) => !v)}
-            className="h-9 rounded-full border border-border-strong bg-card px-3 text-xs font-semibold text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {tabla ? "Ocultar tabla" : "Ver tabla"}
-          </button>
-        </div>
+        <OpcionesGrafica
+          tipo={tipo}
+          onTipo={(t) => {
+            setTipo(t);
+            setIdx(null);
+          }}
+          curva={curva}
+          onCurva={setCurva}
+          comparar={comparar}
+          onComparar={onComparar}
+        />
       </div>
 
-      <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-2">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-0.5 w-4 rounded bg-brand" aria-hidden />
-          {nombre}
-        </span>
-        {lineaPrevia && (
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              className="inline-block w-4 border-t-2 border-dashed border-text-3"
-              aria-hidden
-            />
-            Periodo anterior
-          </span>
-        )}
-        <span className="ml-auto hidden text-[11.5px] text-text-3 sm:inline">
-          Pasa el puntero o usa ← → sobre la gráfica
-        </span>
+      <div className="mb-3 mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="whitespace-nowrap text-[23px] font-extrabold leading-[1.1] tracking-[-0.025em] tabular-nums sm:text-[26px]">
+            {fmt(suma)}
+          </p>
+          {comparacion && comparacion.direccion !== "sin" && (
+            <Variacion c={comparacion} sufijo="vs. anterior" />
+          )}
+          {sumaPrevia !== null && (
+            <p className="whitespace-nowrap text-xs font-semibold text-text-3 tabular-nums">
+              Anterior {fmt(sumaPrevia)}
+            </p>
+          )}
+        </div>
+        <div
+          role="group"
+          aria-label="Serie de la gráfica"
+          className="flex flex-wrap gap-1 rounded-[22px] border border-border-strong bg-subtle p-1"
+        >
+          {opciones.map((o) => (
+            <button
+              key={o.clave}
+              type="button"
+              aria-pressed={clave === o.clave}
+              onClick={() => {
+                setClave(o.clave);
+                setIdx(null);
+              }}
+              className={cn(
+                "h-8 rounded-full px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11",
+                clave === o.clave
+                  ? "bg-foreground text-background"
+                  : "text-text-2 hover:bg-accent hover:text-foreground"
+              )}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {n === 0 ? (
@@ -267,7 +288,7 @@ export function SerieChart({
               width={ancho}
               height={alto}
               viewBox={`0 0 ${ancho} ${alto}`}
-              aria-label={`Gráfica de línea de ${nombre.toLowerCase()} en ${n} ${period.granularity === "month" ? "meses" : "días"}. Usa las flechas izquierda y derecha para recorrer los puntos.`}
+              aria-label={`Gráfica de ${tipo === "linea" ? "línea" : tipo === "area" ? "área" : "barras"} de ${nombre.toLowerCase()} en ${n} ${period.granularity === "month" ? "meses" : "días"}. Usa las flechas izquierda y derecha para recorrer los puntos.`}
               aria-describedby="voz-serie"
               onPointerMove={alMover}
               onPointerLeave={() => {
@@ -279,10 +300,10 @@ export function SerieChart({
                 if (idx === null) mostrar(n - 1);
               }}
               onBlur={ocultar}
-              className="block max-w-full touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="block max-w-full touch-pan-y overflow-visible rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {[0, 1, 2, 3, 4].map((k) => {
-                const v = piso + (rango / 4) * k;
+              {[0, 1, 2].map((k) => {
+                const v = piso + (rango / 2) * k;
                 const y = Y(v);
                 const esCero = Math.abs(v) < 1e-6;
                 return (
@@ -299,7 +320,7 @@ export function SerieChart({
                       x={mL - 8}
                       y={y + 3.5}
                       textAnchor="end"
-                      className="font-mono" style={{ fontSize: 10.5 }}
+                      className="font-semibold tabular-nums" style={{ fontSize: 11 }}
                       fill="var(--text-3)"
                     >
                       {ejeCompacto(v, esDinero)}
@@ -308,49 +329,91 @@ export function SerieChart({
                 );
               })}
 
-              {lineaPrevia && (
-                <path
-                  d={lineaPrevia}
-                  fill="none"
-                  stroke="var(--text-3)"
-                  strokeWidth={1.6}
-                  strokeDasharray="4 4"
-                  opacity={0.7}
-                />
+              {esBarras ? (
+                lista.map((i) => (
+                  <g key={i}>
+                    <Barra x={inicioBarra(i)} ancho={anchoBarra} y={Y(actual[i] ?? 0)} cero={Y(0)} color="var(--accent-ink)" />
+                    {previa && previa[i] !== undefined && (
+                      <Barra
+                        x={inicioBarra(i) + anchoBarra + huecoBarras}
+                        ancho={anchoPrevia}
+                        y={Y(previa[i]!)}
+                        cero={Y(0)}
+                        color="var(--text-3)"
+                        opacidad={0.35}
+                      />
+                    )}
+                  </g>
+                ))
+              ) : (
+                <>
+                  {tipo === "area" && (
+                    <>
+                      <defs>
+                        <linearGradient id={idGradiente} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0" stopColor="var(--accent-ink)" stopOpacity={0.22} />
+                          <stop offset="1" stopColor="var(--accent-ink)" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <path d={area} fill={`url(#${idGradiente})`} />
+                    </>
+                  )}
+                  {lineaPrevia && (
+                    <path
+                      d={lineaPrevia}
+                      fill="none"
+                      stroke="var(--text-3)"
+                      strokeWidth={1.7}
+                      strokeDasharray="5 5"
+                      strokeLinecap="round"
+                      opacity={0.76}
+                    />
+                  )}
+                  <path
+                    d={linea}
+                    fill="none"
+                    stroke="var(--accent-ink)"
+                    strokeWidth={2.4}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                  {!punto && (
+                    <circle
+                      cx={X(n - 1)}
+                      cy={Y(actual[n - 1] ?? 0)}
+                      r={5}
+                      fill="var(--accent-ink)"
+                      stroke="var(--bg)"
+                      strokeWidth={2}
+                    />
+                  )}
+                </>
               )}
-              <path d={area} fill="var(--accent)" opacity={0.07} />
-              <path
-                d={linea}
-                fill="none"
-                stroke="var(--accent)"
-                strokeWidth={2.4}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-              {lista.map((i) => (
-                <circle
-                  key={i}
-                  cx={X(i)}
-                  cy={Y(actual[i] ?? 0)}
-                  r={2.4}
-                  fill="var(--accent)"
-                />
-              ))}
 
               {marcas.map((i) => (
                 <text
                   key={i}
                   x={X(i)}
                   y={alto - 7}
-                  textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}
-                  className="font-mono" style={{ fontSize: 10.5 }}
+                  textAnchor={esBarras ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"}
+                  className="font-semibold tabular-nums" style={{ fontSize: 11 }}
                   fill="var(--text-3)"
                 >
                   {etiquetas[i]}
                 </text>
               ))}
 
-              {punto && (
+              {punto && esBarras && (
+                <rect
+                  x={mL + banda * punto.i}
+                  y={mT}
+                  width={banda}
+                  height={ih}
+                  fill="var(--text-3)"
+                  opacity={0.08}
+                />
+              )}
+              {punto && !esBarras && (
                 <>
                   <line
                     x1={X(punto.i)}
@@ -375,7 +438,7 @@ export function SerieChart({
                     cx={X(punto.i)}
                     cy={Y(punto.v)}
                     r={4.5}
-                    fill="var(--accent)"
+                    fill="var(--accent-ink)"
                     stroke="var(--bg)"
                     strokeWidth={2.5}
                   />
@@ -394,7 +457,7 @@ export function SerieChart({
               }}
               aria-hidden
             >
-              <p className="font-mono text-[10.5px] text-text-3">
+              <p className="text-[11px] font-semibold text-text-3">
                 {etiquetas[punto.i]}
               </p>
               <p className="text-text-2">
@@ -419,7 +482,31 @@ export function SerieChart({
         </div>
       )}
 
-      <div id="tabla-serie" hidden={!tabla} className="mt-3 border-t border-border pt-2.5">
+      {n > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs font-semibold text-text-2">
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className={cn("inline-block bg-brand-ink", esBarras ? "h-2.5 w-[9px] rounded-t-[3px]" : "h-[2.5px] w-4 rounded")}
+              aria-hidden
+            />
+            Actual
+          </span>
+          {previa && (
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className={cn("inline-block", esBarras ? "h-2.5 w-[9px] rounded-t-[3px] bg-text-3 opacity-35" : "w-4 border-t-2 border-dashed border-text-3")}
+                aria-hidden
+              />
+              Anterior
+            </span>
+          )}
+          <span className="ml-auto hidden text-[11.5px] font-normal text-text-3 sm:inline">
+            Pasa el puntero o usa ← → sobre la gráfica
+          </span>
+        </div>
+      )}
+
+      <SeccionPlegable titulo="Ver tabla" secundaria alRas className="mt-2 border-t border-border pt-1">
         <table className="w-full border-collapse text-[13px]">
           <caption className="sr-only">
             Serie de {nombre.toLowerCase()} por {period.granularity === "month" ? "mes" : "día"}
@@ -466,7 +553,156 @@ export function SerieChart({
             </tr>
           </tfoot>
         </table>
-      </div>
+      </SeccionPlegable>
+    </div>
+  );
+}
+
+/** Una barra desde la línea de cero, hacia arriba o hacia abajo; en cero deja una marca tenue. */
+function Barra({
+  x,
+  ancho,
+  y,
+  cero,
+  color,
+  opacidad = 1,
+}: {
+  x: number;
+  ancho: number;
+  y: number;
+  cero: number;
+  color: string;
+  opacidad?: number;
+}) {
+  const alto = Math.abs(cero - y);
+  const vacia = alto < 0.5;
+  return (
+    <rect
+      x={x}
+      y={vacia ? cero - 2 : Math.min(y, cero)}
+      width={ancho}
+      height={vacia ? 2 : alto}
+      rx={vacia ? 1 : Math.min(4, ancho / 2, alto / 2)}
+      fill={color}
+      opacity={vacia ? opacidad * 0.35 : opacidad}
+    />
+  );
+}
+
+/** Botón de opciones con su panel no modal: se cierra con Esc o tocando fuera. */
+function OpcionesGrafica({
+  tipo,
+  onTipo,
+  curva,
+  onCurva,
+  comparar,
+  onComparar,
+}: {
+  tipo: TipoGrafica;
+  onTipo: (t: TipoGrafica) => void;
+  curva: Curva;
+  onCurva: (c: Curva) => void;
+  comparar: boolean;
+  onComparar: (v: boolean) => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const idPanel = useId();
+  const raiz = useRef<HTMLDivElement>(null);
+  const boton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setAbierto(false);
+      boton.current?.focus();
+    };
+    const alTocar = (e: PointerEvent) => {
+      if (raiz.current && !raiz.current.contains(e.target as Node)) setAbierto(false);
+    };
+    document.addEventListener("keydown", alTeclear);
+    document.addEventListener("pointerdown", alTocar);
+    return () => {
+      document.removeEventListener("keydown", alTeclear);
+      document.removeEventListener("pointerdown", alTocar);
+    };
+  }, [abierto]);
+
+  const chip = "flex-1 justify-center px-2 max-sm:h-11";
+  return (
+    <div ref={raiz} className="relative shrink-0">
+      <Tooltip texto="Opciones de la gráfica" oculto={abierto}>
+        {(d) => (
+          <button
+            ref={boton}
+            type="button"
+            aria-label="Opciones de la gráfica"
+            aria-describedby={d}
+            aria-haspopup="dialog"
+            aria-expanded={abierto}
+            aria-controls={abierto ? idPanel : undefined}
+            onClick={() => setAbierto((v) => !v)}
+            className={cn(
+              "inline-flex h-10 w-10 items-center justify-center rounded-[10px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:w-11",
+              abierto
+                ? "border-primary bg-brand-tint text-brand-text"
+                : "border-border bg-background text-text-2 hover:bg-accent hover:text-foreground"
+            )}
+          >
+            <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden />
+          </button>
+        )}
+      </Tooltip>
+      {abierto && (
+        <div
+          id={idPanel}
+          role="dialog"
+          aria-label="Opciones de la gráfica"
+          className="absolute right-0 top-full z-30 mt-2 w-[284px] max-w-[calc(100vw-4rem)] space-y-3 rounded-md border border-border-strong bg-popover p-3 shadow-pop"
+        >
+          <div className="space-y-1.5">
+            <p className="kicker" aria-hidden>Tipo de gráfica</p>
+            <GrupoChipsFiltro<TipoGrafica>
+              etiqueta="Tipo de gráfica"
+              className="flex-nowrap gap-1.5"
+              chipClassName={chip}
+              opciones={[
+                { valor: "linea", etiqueta: "Línea" },
+                { valor: "area", etiqueta: "Área" },
+                { valor: "barras", etiqueta: "Barras" },
+              ]}
+              valor={tipo}
+              onCambio={(v) => v && onTipo(v)}
+            />
+          </div>
+          {tipo !== "barras" && (
+            <div className="space-y-1.5">
+              <p className="kicker" aria-hidden>Curva</p>
+              <GrupoChipsFiltro<Curva>
+                etiqueta="Curva"
+                className="flex-nowrap gap-1.5"
+                chipClassName={chip}
+                opciones={[
+                  { valor: "recta", etiqueta: "Recta" },
+                  { valor: "suave", etiqueta: "Suave" },
+                ]}
+                valor={curva}
+                onCambio={(v) => v && onCurva(v)}
+              />
+            </div>
+          )}
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-t border-border pt-2 text-[13px] font-semibold">
+            <Switch
+              size="sm"
+              checked={comparar}
+              onCheckedChange={onComparar}
+              label="Comparar periodo anterior"
+            />
+            Comparar periodo anterior
+          </label>
+        </div>
+      )}
     </div>
   );
 }

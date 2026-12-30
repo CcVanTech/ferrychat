@@ -11,6 +11,8 @@ import {
   haySerie,
   indicesDeMarcas,
   mayorCaida,
+  partesImporte,
+  rangoCorto,
   techoBonito,
   textoMuestra,
   tonoDeDelta,
@@ -50,6 +52,7 @@ describe("#14 · resultados: comparación en palabras", () => {
       formatoAnterior: (v) => `$${v}`,
     });
     expect(c?.texto).toBe("17 % más · antes $109700");
+    expect(c?.corto).toBe("+17 %");
     expect(c?.direccion).toBe("sube");
     expect(c?.tono).toBe("mejor");
   });
@@ -62,6 +65,7 @@ describe("#14 · resultados: comparación en palabras", () => {
   it("invierte mejor/peor donde bajar es bueno, sin depender del color", () => {
     const bajarMejor = comparacionEnPalabras(comparable(3, 10), { invertir: true });
     expect(bajarMejor?.texto).toBe("70 % menos · antes 10");
+    expect(bajarMejor?.corto).toBe("−70 %");
     expect(bajarMejor?.tono).toBe("mejor");
     expect(bajarMejor?.direccion).toBe("baja");
 
@@ -158,6 +162,13 @@ describe("#14 · resultados: marcas del eje y formatos", () => {
     );
   });
 
+  it("resume el rango sin repetir el mes y con año solo si cruza", () => {
+    expect(rangoCorto("2026-12-09", "2026-12-15")).toBe("9–15 dic");
+    expect(rangoCorto("2026-11-24", "2026-12-23")).toBe("24 nov – 23 dic");
+    expect(rangoCorto("2025-12-20", "2026-01-05")).toBe("20 dic 2025 – 5 ene 2026");
+    expect(rangoCorto("2026-12-09", "2026-12-09")).toBe("9 dic");
+  });
+
   it("escala y eje compacto", () => {
     expect(techoBonito(196)).toBe(200);
     expect(techoBonito(1)).toBe(4);
@@ -173,6 +184,22 @@ describe("#14 · resultados: mini gráfica", () => {
     expect(haySerie([0, 0, 5, 0])).toBe(false);
     expect(haySerie([0, 2, 5, 0])).toBe(true);
     expect(trazoMini([0, 0, 5, 0])).toBeNull();
+  });
+
+  it("la curva suave no rebasa los valores de la serie", () => {
+    const t = trazoMini([0, 0, 10, 10, 0, 4, 0], 100, 36, 3)!;
+    const ys = [...t.linea.matchAll(/,(-?[\d.]+)/g)].map((m) => Number(m[1]));
+    expect(t.linea).toContain("C");
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(33);
+  });
+
+  it("separa los decimales solo si el importe los tiene", () => {
+    expect(partesImporte("$13,560.00")).toEqual({ entero: "$13,560", decimal: ".00" });
+    expect(partesImporte("-$1.234,50")).toEqual({ entero: "-$1.234", decimal: ",50" });
+    expect(partesImporte("$13,560")).toEqual({ entero: "$13,560", decimal: "" });
+    expect(partesImporte("57")).toEqual({ entero: "57", decimal: "" });
+    expect(partesImporte("—")).toEqual({ entero: "—", decimal: "" });
   });
 
   it("alinea los puntos abajo y produce trazo y área", () => {

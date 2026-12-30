@@ -65,8 +65,7 @@ La API y los números no cambian; lo que sigue es lo observable en la pantalla
 con sesión:
 
 1. **Cabecera**: «Resultados» y una sola píldora de periodo
-   («Últimos 30 días · 24 nov – 23 dic»); al lado, «Comparar con el periodo
-   anterior». La píldora abre el menú con los cinco atajos, «Desde» y «Hasta»
+   («Últimos 30 días · 24 nov – 23 dic»). La píldora abre el menú con los cinco atajos, «Desde» y «Hasta»
    con fecha legible («24 nov 2026») y «Días en <zona>».
 2. **Calendario**: tocar «Desde» abre el mes en español (lunes primero, hoy
    marcado, posteriores a hoy deshabilitados). Elegir un día actualiza el
@@ -83,12 +82,15 @@ con sesión:
    pendientes: una línea verde.
 4. **Cifras**: Dinero ganado (principal), Tratos ganados, Prospectos nuevos y
    Tasa de cierre (con «N ganados · M perdidos»). Con base previa:
-   «12 % más · antes $…»; sin base previa no aparece comparación. Cada una
+   píldora «+12 %» con el valor anterior en su `title` y para lector de
+   pantalla; sin base previa no aparece comparación. Cada una
    pinta su mini serie si hay al menos dos días con datos.
 5. **Gráfica**: selector Dinero ganado / Prospectos / Tratos ganados; con
-   «Comparar» activo pide el periodo anterior a `/api/analytics/sales` y lo
+   «Comparar periodo anterior» activo pide el periodo anterior a `/api/analytics/sales` y lo
    pinta discontinuo; si falla o no hay base, no se muestra. Puntero y
    teclado (`← →`, Inicio, Fin, Esc); «Ver tabla» la despliega.
+   El botón de opciones cambia a línea, área o barras y a curva recta o suave
+   (sin curva en barras); Esc o tocar fuera lo cierra.
 6. **Embudo**: una fila por etapa con barra, número, «Pasan a la siguiente»
    con su muestra y «Días aquí»; una sola marca «Mayor caída» si hay tasas
    fiables. En móvil cada etapa ocupa dos líneas. Debajo, motivos de pérdida

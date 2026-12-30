@@ -19,6 +19,8 @@ export type Direccion = "sube" | "baja" | "igual" | "sin";
 export type Comparacion = {
   /** «12 % más · antes $132,400.00» */
   texto: string;
+  /** Lo que cabe en la píldora: «+12 %», «−8 %», «Igual» o «antes $100». */
+  corto: string;
   /** La dirección va también en icono y palabra: nunca solo en color. */
   direccion: Direccion;
   tono: Tono;
@@ -51,20 +53,21 @@ export function comparacionEnPalabras(
   // Pasar de positivo a negativo no se resume con un porcentaje: un -150 %
   // engaña. Se muestra el valor anterior sin porcentaje ni flecha.
   if (c.current < 0) {
-    return { texto: `antes ${antes}`, direccion: "sin", tono: "peor", variacion: 0 };
+    return { texto: `antes ${antes}`, corto: `antes ${antes}`, direccion: "sin", tono: "peor", variacion: 0 };
   }
   const variacion = d;
   if (variacion === 0) {
-    return { texto: `igual · antes ${antes}`, direccion: "igual", tono: "neutro", variacion };
+    return { texto: `igual · antes ${antes}`, corto: "Igual", direccion: "igual", tono: "neutro", variacion };
   }
   // Un 1000 % o más (o su simétrico) es más ruido que información: se muestra
   // solo el valor anterior, sin porcentaje ni flecha.
   if (Math.abs(variacion) >= 1000) {
-    return { texto: `antes ${antes}`, direccion: "sin", tono: "neutro", variacion };
+    return { texto: `antes ${antes}`, corto: `antes ${antes}`, direccion: "sin", tono: "neutro", variacion };
   }
   const palabra = variacion > 0 ? "más" : "menos";
   return {
     texto: `${Math.abs(variacion)} % ${palabra} · antes ${antes}`,
+    corto: `${variacion > 0 ? "+" : "−"}${Math.abs(variacion)} %`,
     direccion: variacion > 0 ? "sube" : "baja",
     tono: tonoDeDelta(variacion, opts.invertir),
     variacion,
@@ -73,12 +76,21 @@ export function comparacionEnPalabras(
 
 /* ── Textos y formatos ───────────────────────────────────────────── */
 
-/** Tamaño de las cifras principales de pedidos, igual para toda la fila. */
+/** Tamaño de los importes de una fila; en teléfono cabe en media pantalla. */
 export function tamanoImporteImportante(maxLongitud: number): string {
-  if (maxLongitud <= 9) return "text-[24px]";
-  if (maxLongitud <= 11) return "text-[21px]";
-  if (maxLongitud <= 12) return "text-[19px]";
-  return "text-[16px]";
+  if (maxLongitud <= 9) return "text-[21px] sm:text-[27px]";
+  if (maxLongitud <= 11) return "text-[21px] sm:text-[25px]";
+  if (maxLongitud <= 12) return "text-[21px] sm:text-[23px]";
+  return "text-[19px] sm:text-[21px]";
+}
+
+/**
+ * Separa los decimales de un importe ya formateado para pintarlos más chicos.
+ * Las monedas sin decimales (y los conteos) quedan enteros.
+ */
+export function partesImporte(texto: string): { entero: string; decimal: string } {
+  const m = /^(.*\d)([.,]\d{2})$/.exec(texto);
+  return m ? { entero: m[1]!, decimal: m[2]! } : { entero: texto, decimal: "" };
 }
 
 /** «0,5 días», «1 día», «3,2 días». Coma decimal, sin depender del locale cargado. */
@@ -108,6 +120,17 @@ export function etiquetaBucket(
   const m = Number(mes);
   const base = `${Number(dia)} ${MESES_CORTOS[m - 1] ?? ""}`;
   return Number(anio) === anioHoy ? base : `${base} ${(anio ?? "").slice(2)}`;
+}
+
+/** «9–15 dic», «24 nov – 23 dic»; el año solo aparece si el rango cruza de uno a otro. */
+export function rangoCorto(from: string, to: string): string {
+  const [a1, m1, d1] = from.split("-").map(Number) as [number, number, number];
+  const [a2, m2, d2] = to.split("-").map(Number) as [number, number, number];
+  const mes = (m: number) => MESES_CORTOS[m - 1] ?? "";
+  if (from === to) return `${d1} ${mes(m1)}`;
+  if (a1 !== a2) return `${d1} ${mes(m1)} ${a1} – ${d2} ${mes(m2)} ${a2}`;
+  if (m1 === m2) return `${d1}–${d2} ${mes(m1)}`;
+  return `${d1} ${mes(m1)} – ${d2} ${mes(m2)}`;
 }
 
 /* ── Marcas del eje ──────────────────────────────────────────────── */
@@ -178,6 +201,42 @@ export function haySerie(valores: number[]): boolean {
 
 export type Punto = { x: number; y: number };
 
+export function lineaRecta(p: Punto[]): string {
+  return p.map((q, i) => `${i === 0 ? "M" : "L"}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(" ");
+}
+
+/**
+ * Curva monótona (Fritsch–Carlson) por puntos equidistantes en x: suave, pero
+ * sin pasar nunca de los máximos y mínimos reales de la serie.
+ */
+export function curvaMonotona(p: Punto[]): string {
+  const n = p.length;
+  if (n === 0) return "";
+  const f = (v: number) => v.toFixed(1);
+  const inicio = `M${f(p[0]!.x)},${f(p[0]!.y)}`;
+  if (n === 1) return inicio;
+  if (n === 2) return `${inicio} L${f(p[1]!.x)},${f(p[1]!.y)}`;
+  // Diferencias por tramo; con paso constante no hace falta dividir entre dx.
+  const d = p.slice(1).map((q, i) => q.y - p[i]!.y);
+  const orilla = (a: number, b: number) => {
+    const t = (3 * a - b) / 2;
+    if (t * a <= 0) return 0;
+    return a * b <= 0 && Math.abs(t) > 3 * Math.abs(a) ? 3 * a : t;
+  };
+  const m = p.map((_, i) => {
+    if (i === 0) return orilla(d[0]!, d[1]!);
+    if (i === n - 1) return orilla(d[n - 2]!, d[n - 3]!);
+    const a = d[i - 1]!;
+    const b = d[i]!;
+    return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+  });
+  return p.slice(1).reduce((ruta, q, i) => {
+    const o = p[i]!;
+    const h = (q.x - o.x) / 3;
+    return `${ruta} C${f(o.x + h)},${f(o.y + m[i]! / 3)} ${f(q.x - h)},${f(q.y - m[i + 1]! / 3)} ${f(q.x)},${f(q.y)}`;
+  }, inicio);
+}
+
 /**
  * Trazo de la mini gráfica (sin ejes): valores en porcentaje del alto y del
  * ancho, alineados abajo. Devuelve `null` si no hay serie que dibujar.
@@ -200,9 +259,7 @@ export function trazoMini(
     x: n === 1 ? ancho : (i / (n - 1)) * ancho,
     y: yDe(v),
   }));
-  const linea = puntos
-    .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join(" ");
+  const linea = curvaMonotona(puntos);
   const base = yDe(0);
   const area = `${linea} L${ancho},${base.toFixed(1)} L0,${base.toFixed(1)} Z`;
   return { linea, area, puntos };

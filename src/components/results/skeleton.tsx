@@ -31,11 +31,11 @@ export function HoySkeleton() {
 export function PedidosSkeleton() {
   return (
     <SkeletonRegion texto="Cargando pedidos y cobros">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-        <Hueso className="col-span-full h-[124px] sm:col-span-1" />
-        <Hueso className="col-span-full h-[124px] sm:col-span-1" />
-        <Hueso className="h-[84px]" />
-        <Hueso className="h-[84px]" />
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 sm:gap-3 xl:gap-3.5 xl:grid-cols-4">
+        <Hueso className="col-span-full h-[120px] rounded-[18px] sm:col-span-1 sm:h-[140px]" />
+        <Hueso className="col-span-full h-[120px] rounded-[18px] sm:col-span-1 sm:h-[140px]" />
+        <Hueso className="h-[120px] rounded-[18px] sm:h-[140px]" />
+        <Hueso className="h-[120px] rounded-[18px] sm:h-[140px]" />
       </div>
     </SkeletonRegion>
   );
@@ -47,9 +47,9 @@ export function VentasSkeleton({ conPedidos = false }: { conPedidos?: boolean })
       <div className="space-y-3">
         <SkeletonRegion texto="Cargando pipeline" className="space-y-2.5">
           <Hueso className="h-5 w-24" />
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 xl:gap-3.5 xl:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
-              <Hueso key={i} className="h-[94px]" />
+              <Hueso key={i} className="h-[116px] rounded-[18px]" />
             ))}
           </div>
         </SkeletonRegion>
@@ -71,11 +71,11 @@ export function VentasSkeleton({ conPedidos = false }: { conPedidos?: boolean })
   }
   return (
     <Marco etiqueta="Cargando ventas y embudo">
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1fr]">
-        <Hueso className="h-[104px] sm:col-span-2 xl:col-span-1" />
-        <Hueso className="h-[104px]" />
-        <Hueso className="h-[104px]" />
-        <Hueso className="h-[104px]" />
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 xl:gap-3.5 xl:grid-cols-[1.35fr_1fr_1fr_1fr]">
+        <Hueso className="h-[120px] rounded-[18px] sm:h-[140px] sm:col-span-2 xl:col-span-1" />
+        <Hueso className="h-[120px] rounded-[18px] sm:h-[140px]" />
+        <Hueso className="h-[120px] rounded-[18px] sm:h-[140px]" />
+        <Hueso className="h-[120px] rounded-[18px] sm:h-[140px]" />
       </div>
       <div className="mt-6">
         <Hueso className="h-5 w-56" />

@@ -1,10 +1,11 @@
 "use client";
 
+import { Package, ReceiptText, Undo2, Wallet } from "lucide-react";
 import type { PedidosBlockDto, PedidosMonedaDto, PeriodDto } from "@/lib/analytics";
 import { esRangoMensual } from "@/lib/analytics";
 import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { ComparacionLinea, Marco, TrazoLateral } from "./kpis";
+import { Marco, Variacion } from "./kpis";
 import { comparacionEnPalabras, tamanoImporteImportante } from "./resultados";
 import { PedidosSkeleton } from "./skeleton";
 
@@ -118,7 +119,7 @@ function MonedaBloque({
       )}
       <div
         className={cn(
-          "grid gap-2.5",
+          "grid gap-2.5 sm:gap-3 xl:gap-3.5",
           cabenDosColumnas ? "grid-cols-2" : "grid-cols-1",
           "sm:grid-cols-2",
           mostrarDevolver ? "xl:grid-cols-4" : "xl:grid-cols-3"
@@ -126,87 +127,94 @@ function MonedaBloque({
       >
         <Marco
           label="Vendido"
+          icono={Package}
           valor={vendido}
           claseValor={claseValor}
-          llenarAncho
+          serie={series?.vendido}
           className="col-span-full sm:col-span-1"
-        >
-          <ComparacionLinea
-            c={comparacionEnPalabras(
-              { current: moneda.vendidoMinor, previous: moneda.vendidoAnteriorMinor },
-              { formatoAnterior: (v) => money(v) }
-            )}
-          />
-          {moneda.canceladoMinor > 0 && (
-            <Desglose
-              filas={[
-                ["Confirmado", money(moneda.confirmadoMinor)],
-                ["Cancelado", `−${money(moneda.canceladoMinor)}`],
-              ]}
-            >
-              {moneda.canceladoAntesMinor > 0 && (
-                <p className="mt-1 text-[11.5px] leading-snug text-text-3 [text-wrap:balance]">
-                  <span className="font-medium text-text-2 tabular-nums">
-                    {money(moneda.canceladoAntesMinor)}
-                  </span>{" "}
-                  {mensual ? "de meses anteriores" : "de antes del periodo"}
-                </p>
+          detalle={
+            moneda.canceladoMinor > 0 && (
+              <Desglose
+                filas={[
+                  ["Confirmado", money(moneda.confirmadoMinor)],
+                  ["Cancelado", `−${money(moneda.canceladoMinor)}`],
+                ]}
+              >
+                {moneda.canceladoAntesMinor > 0 && (
+                  <p className="mt-1 text-[11.5px] leading-snug text-text-3 [text-wrap:balance]">
+                    <span className="font-medium text-text-2 tabular-nums">
+                      {money(moneda.canceladoAntesMinor)}
+                    </span>{" "}
+                    {mensual ? "de meses anteriores" : "de antes del periodo"}
+                  </p>
+                )}
+              </Desglose>
+            )
+          }
+          pie={
+            <Variacion
+              c={comparacionEnPalabras(
+                { current: moneda.vendidoMinor, previous: moneda.vendidoAnteriorMinor },
+                { formatoAnterior: money }
               )}
-            </Desglose>
-          )}
-          {series && (
-            <div className="mt-auto flex justify-end pt-2">
-              <TrazoLateral serie={series.vendido} valor={vendido} ancho="fijo" />
-            </div>
-          )}
-        </Marco>
+            />
+          }
+        />
 
         <Marco
           label="Cobrado"
+          icono={Wallet}
           valor={cobrado}
           claseValor={claseValor}
-          llenarAncho
+          serie={series?.cobrado}
           className="col-span-full sm:col-span-1"
-        >
-          <ComparacionLinea
-            c={comparacionEnPalabras(
-              { current: moneda.cobradoMinor, previous: moneda.cobradoAnteriorMinor },
-              { formatoAnterior: (v) => money(v) }
-            )}
-          />
-          {moneda.devueltoMinor > 0 && (
-            <Desglose
-              filas={[
-                ["Recibido", money(moneda.recibidoMinor)],
-                ["Devuelto", `−${money(moneda.devueltoMinor)}`],
-              ]}
+          detalle={
+            moneda.devueltoMinor > 0 && (
+              <Desglose
+                filas={[
+                  ["Recibido", money(moneda.recibidoMinor)],
+                  ["Devuelto", `−${money(moneda.devueltoMinor)}`],
+                ]}
+              />
+            )
+          }
+          pie={
+            <Variacion
+              c={comparacionEnPalabras(
+                { current: moneda.cobradoMinor, previous: moneda.cobradoAnteriorMinor },
+                { formatoAnterior: money }
+              )}
             />
-          )}
-          {series && (
-            <div className="mt-auto flex justify-end pt-2">
-              <TrazoLateral serie={series.cobrado} valor={cobrado} ancho="fijo" />
-            </div>
-          )}
-        </Marco>
+          }
+        />
 
         <Marco
           label="Por cobrar hoy"
+          icono={ReceiptText}
           valor={porCobrar}
           claseValor={claseValor}
           className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
+          pie={<SaldoActual />}
         />
 
         {mostrarDevolver && (
           <Marco
             label="Por devolver hoy"
+            icono={Undo2}
             valor={porDevolver}
             claseValor={claseValor}
             className={cn("sm:col-span-1", !cabenDosColumnas && "col-span-full")}
+            pie={<SaldoActual />}
           />
         )}
       </div>
     </div>
   );
+}
+
+/** Los saldos son de ahora: no tienen periodo anterior ni serie. */
+function SaldoActual() {
+  return <p className="text-[11.5px] font-semibold text-text-3">Saldo actual</p>;
 }
 
 /** Confirmado/Cancelado y Recibido/Devuelto: etiqueta izquierda, importe derecha. */
@@ -219,7 +227,7 @@ function Desglose({
 }) {
   return (
     <>
-      <dl className="mt-2 space-y-0.5 text-[11.5px]">
+      <dl className="space-y-0.5 text-[11.5px]">
         {filas.map(([etiqueta, importe]) => (
           <div key={etiqueta} className="flex items-baseline justify-between gap-3">
             <dt className="text-text-3">{etiqueta}</dt>

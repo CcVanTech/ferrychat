@@ -7,7 +7,6 @@ import type {
   HygieneBlockDto,
   SalesBlockDto,
 } from "@/lib/analytics";
-import { cn } from "@/lib/utils";
 import { AdsSection } from "./ads-section";
 import { PedidosSection } from "./pedidos-section";
 import { BotSection } from "./bot-section";
@@ -63,7 +62,7 @@ async function cargar<T>(
  *
  * La serie del periodo anterior se pide APARTE a `/api/analytics/sales` con
  * las fechas `previousFrom`/`previousTo` que el bloque de Ventas ya devuelve,
- * y solo con «Comparar con el periodo anterior» activo. Si esa petición falla
+ * y solo con «Comparar periodo anterior» activo (opciones de la gráfica). Si esa petición falla
  * o no hay base, la gráfica y las cifras siguen sin comparación.
  */
 export function ResultsClient({
@@ -150,31 +149,6 @@ export function ResultsClient({
               today={today}
               timezone={timezone}
             />
-            <label className="inline-flex min-h-10 cursor-pointer select-none items-center gap-2 text-[13px] font-medium text-text-2">
-              <input
-                type="checkbox"
-                checked={comparar}
-                onChange={(e) => setComparar(e.target.checked)}
-                className="peer sr-only"
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
-                  comparar
-                    ? "border-transparent bg-foreground"
-                    : "border-border-strong bg-subtle"
-                )}
-              >
-                <span
-                  className={cn(
-                    "absolute left-0.5 h-3.5 w-3.5 rounded-full border border-border-strong bg-card transition-transform",
-                    comparar && "translate-x-4 border-transparent bg-background"
-                  )}
-                />
-              </span>
-              <span>Comparar con el periodo anterior</span>
-            </label>
           </div>
         </div>
       </header>
@@ -202,6 +176,7 @@ export function ResultsClient({
             data={sales.data}
             anterior={anterior}
             comparar={comparar}
+            onComparar={setComparar}
             loading={sales.loading}
             error={sales.error}
             currency={currency}

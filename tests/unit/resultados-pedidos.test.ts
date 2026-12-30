@@ -114,9 +114,9 @@ describe("#14 · Resultados — aritmética de pedidos por moneda", () => {
     const negativo = comparacionEnPalabras({ current: -50, previous: 100 }, { formatoAnterior: (v) => `$${v}` });
     expect(negativo?.texto).toBe("antes $100");
     expect(negativo?.texto).not.toContain("%");
-    expect(tamanoImporteImportante(7)).toBe("text-[24px]");
-    expect(tamanoImporteImportante(10)).toBe("text-[21px]");
-    expect(tamanoImporteImportante(13)).toBe("text-[16px]");
+    expect(tamanoImporteImportante(7)).toBe("text-[21px] sm:text-[27px]");
+    expect(tamanoImporteImportante(10)).toBe("text-[21px] sm:text-[25px]");
+    expect(tamanoImporteImportante(13)).toBe("text-[19px] sm:text-[21px]");
     expect(ejeCompacto(-12_000, true)).toBe("-$120");
     expect(ejeCompacto(12_000, true)).toBe("$120");
     const mini = trazoMini([-10, 5, -5]);
