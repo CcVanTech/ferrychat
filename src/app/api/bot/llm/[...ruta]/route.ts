@@ -14,7 +14,8 @@ export const maxDuration = 300;
  * Autentica como el resto de `/api/bot/*`, con `BOT_API_KEY`, que aquí llega
  * también como `Authorization: Bearer` (lo que manda el SDK). La respuesta del
  * proveedor pasa tal cual, con su código: el cliente del cerebro ya sabe leer
- * los errores de un proveedor compatible con OpenAI. Ver
+ * los errores de un proveedor compatible con OpenAI. La excepción (contrato
+ * 3.0.0): una redirección no se sigue ni se reenvía, es 502. Ver
  * `src/server/bot/llm-proxy.ts`.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ ruta: string[] }> }) {
@@ -36,5 +37,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ruta: s
     contentType: req.headers.get("content-type"),
   });
   if (!r.ok) return apiError(r.status, r.code, r.message);
-  return new Response(r.cuerpo, { status: r.status, headers: { "Content-Type": r.contentType } });
+  // Un 204 o 304 del proveedor no admite cuerpo, ni vacío.
+  const sinCuerpo = r.status === 204 || r.status === 205 || r.status === 304;
+  return new Response(sinCuerpo ? null : r.cuerpo, { status: r.status, headers: { "Content-Type": r.contentType } });
 }

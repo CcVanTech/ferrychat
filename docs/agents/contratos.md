@@ -4,14 +4,14 @@
 
 ## Contratos públicos
 
-**`/api/bot/*`** — header `X-API-Key` (o `Authorization: Bearer`, lo que manda un SDK de OpenAI) igual a `BOT_API_KEY` (mínimo 16 caracteres; sin ella todo responde 401). 1200 llamadas por minuto autenticadas; 30 fallos por minuto por IP y luego 429. Los 409 vienen tipados: `ai_paused`, `window_closed`, `sandbox_violation`, `message_limit` (022: el canal no admite más mensajes hasta que el cliente escriba). Respeta `conversation.ai_enabled` y `handoff_at`. El contrato completo está en `docs/openapi.json` (servido en `GET /api/bot/openapi.json`).
+**`/api/bot/*`** — header `X-API-Key` (o `Authorization: Bearer`, lo que manda un SDK de OpenAI) igual a `BOT_API_KEY` (mínimo 16 caracteres; sin ella todo responde 401). 1200 llamadas por minuto autenticadas; 30 fallos por minuto por IP y luego 429. Los 409 vienen tipados: `ai_paused`, `window_closed`, `sandbox_violation`, `message_limit` (022: el canal no admite más mensajes hasta que el cliente escriba). Respeta `conversation.ai_enabled` y `handoff_at`. El contrato completo está en `docs/openapi.json` (servido en `GET /api/bot/openapi.json`), con versión propia en `info.version` (3.0.0), distinta de la del producto y de la de la API v1.
 
 | Endpoint | Para qué |
 |---|---|
 | `GET /api/bot/context?waIdentity=…` | Contacto, etapa, ficha, handoff, ventana de 24 h y (con AGENDA) citas |
 | `POST /api/bot/messages` | Responder; sale por `inbox/send.ts` marcado como IA |
 | `GET /api/bot/profile` | Perfil del agente, knowledge base, `role`, `tools` y `llm` (`{path, model}`, o `null` sin IA) |
-| `POST /api/bot/llm/{ruta}` | 036 — Proxy compatible con OpenAI hacia el proveedor de Ajustes → IA; cuerpo y respuesta tal cual. 402 `sin_credencial` sin IA, 502 `direccion_del_proveedor` si redirige o la dirección lleva credenciales (no se sigue), 504 `proveedor_sin_respuesta` si no contesta |
+| `POST /api/bot/llm/{ruta}` | 036 — Proxy compatible con OpenAI hacia el proveedor de Ajustes → IA; cuerpo y respuesta tal cual, salvo las redirecciones (contrato 3.0.0, spec 142). 402 `sin_credencial` sin IA, 502 `direccion_del_proveedor` si redirige o la dirección lleva credenciales (no se sigue), 504 `proveedor_sin_respuesta` si no contesta |
 | `PUT /api/bot/ficha` | Guardar lo que el bot descubre del lead (claves libres) |
 | `POST /api/bot/stage` | 038 — Mover al lead a una etapa abierta siguiente (`lead.nextStages` del contexto), con la herramienta `etapa` encendida. 409 `etapa_no_permitida`, `herramienta_apagada`, `ai_paused` |
 | `POST /api/bot/handoff` | Devolver la conversación a un humano |

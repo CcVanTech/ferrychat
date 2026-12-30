@@ -38,6 +38,11 @@ Además:
 - La dirección del proveedor de IA ya no admite usuario, contraseña, `?` ni `#`,
   y las peticiones con la llave no siguen redirecciones: escribe la dirección
   final.
+- **Contrato del cerebro 3.0.0** (`/api/bot/openapi.json`): si tu proveedor de
+  IA redirige, `POST /api/bot/llm/{ruta}` responde `502
+  direccion_del_proveedor` en vez de seguirlo. Lo demás no cambia.
+- Los errores del proveedor de IA se muestran con un texto propio, sin repetir
+  lo que contestó.
 - Actualizar no pide pasos: las migraciones solo agregan.
 
 ### Datos del cliente (133)

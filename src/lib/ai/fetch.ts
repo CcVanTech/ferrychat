@@ -4,6 +4,9 @@
  * credenciales dentro de la URL.
  */
 
+/** Los únicos estados que `fetch` sigue, y solo si traen `Location` (Fetch, «redirect status»). */
+const REDIRECCIONES = new Set([301, 302, 303, 307, 308]);
+
 export class DireccionProveedorError extends Error {
   override name = "DireccionProveedorError";
 }
@@ -21,7 +24,8 @@ export async function fetchProveedor(
     );
   }
   const res = await fetchImpl(url, { ...init, redirect: "manual" });
-  if (res.status >= 300 && res.status < 400) {
+  // Otro 3xx (300, 304, o sin `Location`) no lleva la llave a ningún sitio: pasa como respuesta.
+  if (REDIRECCIONES.has(res.status) && res.headers.has("location")) {
     await res.body?.cancel().catch(() => {});
     throw new DireccionProveedorError(
       `El proveedor respondió con una redirección (${res.status}), que no se sigue porque la petición lleva la llave: escribe la dirección final en Ajustes → IA`,

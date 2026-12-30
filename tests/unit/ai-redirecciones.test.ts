@@ -18,13 +18,17 @@ vi.mock("@/server/ai/credentials", () => ({
 let servidor: Server;
 let base: string;
 let estado = 307;
+let conLocation = true;
 let pedidas: string[] = [];
 let filtradas: (string | undefined)[] = [];
 
 beforeAll(async () => {
   servidor = createServer((req, res) => {
     pedidas.push(req.url ?? "");
-    if (req.url?.startsWith("/v1/")) return void res.writeHead(estado, { location: "/destino" }).end();
+    if (req.url?.startsWith("/v1/")) {
+      const cabeceras = { "content-type": "application/json", ...(conLocation ? { location: "/destino" } : {}) };
+      return void res.writeHead(estado, cabeceras).end(estado === 304 ? undefined : '{"opciones":[]}');
+    }
     filtradas.push(req.headers.authorization);
     res.writeHead(200, { "content-type": "application/json" }).end('{"choices":[{"message":{"content":"{}"}}],"data":[]}');
   });
@@ -41,6 +45,7 @@ afterAll(async () => {
 beforeEach(() => {
   pedidas = [];
   filtradas = [];
+  conLocation = true;
 });
 
 describe.each([301, 302, 303, 307, 308])("redirección %i del proveedor", (codigo) => {
@@ -81,5 +86,31 @@ describe.each([301, 302, 303, 307, 308])("redirección %i del proveedor", (codig
       expect(r).toMatchObject({ ok: false, status: 502, code: "direccion_del_proveedor" });
     }
     sinSeguirla(2);
+  });
+});
+
+/** Lo que `fetch` no seguiría: se entrega como respuesta, sin convertirlo en error propio. */
+describe.each([
+  [300, false], [300, true], [301, false], [302, false], [307, false], [308, false], [304, true], [305, true],
+])("%i (Location: %s) no es una redirección", (codigo, location) => {
+  beforeEach(() => {
+    estado = codigo;
+    conLocation = location;
+  });
+
+  it("el proxy lo pasa con su código y su cuerpo, también por la ruta HTTP", async () => {
+    const { pensarPorElCerebro } = await import("@/server/bot/llm-proxy");
+    const r = await pensarPorElCerebro({
+      organizationId: "org_1", ruta: "chat/completions", contentType: "application/json", cuerpoCrudo: "{}",
+    });
+    expect(r).toMatchObject({ ok: true, status: codigo, cuerpo: codigo === 304 ? "" : '{"opciones":[]}' });
+    expect(pedidas).toEqual(["/v1/chat/completions"]);
+  });
+
+  it("la sonda lo cuenta como un fallo del proveedor, no como dirección", async () => {
+    const { probeProvider } = await import("@/lib/ai/probe");
+    expect(await probeProvider({ baseUrl: base, model: "m", token: "sk-qa-1234" }))
+      .toMatchObject({ ok: false, code: "provider_error", httpStatus: codigo });
+    expect(filtradas).toEqual([]);
   });
 });
