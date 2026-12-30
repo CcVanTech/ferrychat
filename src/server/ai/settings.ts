@@ -2,8 +2,11 @@ import { z } from "zod";
 import {
   AI_PROVIDERS,
   AI_PROVIDER_PRESETS,
+  baseUrlSinSecretos,
+  esElDestinoGuardado,
   last4,
   mismoDestinoIa,
+  problemaDeBaseUrl,
   type AiProviderId,
   type DestinoIa,
 } from "@/lib/ai/presets";
@@ -31,6 +34,10 @@ const baseUrlSchema = z
   .url()
   .refine((u) => /^https?:\/\//i.test(u), {
     message: "La base URL debe empezar por http:// o https://",
+  })
+  .superRefine((u, ctx) => {
+    const problema = problemaDeBaseUrl(u);
+    if (problema) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problema });
   });
 
 /**
@@ -104,18 +111,19 @@ export function baseUrlEfectiva(
 /**
  * La llave con la que probar o listar: la escrita, o la guardada. `null` si
  * no hay ninguna de las dos. La guardada solo se presta para su mismo
- * destino (137); hacia otro lanza `llave_requerida`.
+ * destino (137); hacia otro lanza `llave_requerida`. `baseUrl` es a dónde
+ * llamar: la guardada puede llevar partes que no se enseñan.
  */
 export async function llaveParaProbar(
   organizationId: string,
   escrita: string | undefined,
   destino: DestinoIa
-): Promise<{ token: string; guardada: boolean } | null> {
-  if (escrita) return { token: escrita, guardada: false };
+): Promise<{ token: string; guardada: boolean; baseUrl: string } | null> {
+  if (escrita) return { token: escrita, guardada: false, baseUrl: destino.baseUrl };
   const cred = await getAiCredentialSecret(organizationId);
   if (!cred) return null;
-  if (!mismoDestinoIa(cred, destino)) throw new AiCredentialError("llave_requerida");
-  return { token: cred.token, guardada: true };
+  if (!esElDestinoGuardado(cred, destino)) throw new AiCredentialError("llave_requerida");
+  return { token: cred.token, guardada: true, baseUrl: mismoDestinoIa(cred, destino) ? destino.baseUrl : cred.baseUrl };
 }
 
 export type AiSettingsView = {
@@ -143,7 +151,7 @@ export function credencialVista(
   if (!cred) return null;
   return {
     proveedor: cred.provider,
-    baseUrl: cred.baseUrl,
+    baseUrl: baseUrlSinSecretos(cred.baseUrl),
     modelo: cred.model,
     tokenLast4: cred.tokenLast4,
     estado: cred.status,
@@ -175,7 +183,7 @@ export function armarVista(
     origen: estado.activa ? estado.origen : null,
     mensaje: mensajeDeEstado(estado),
     respaldoEntorno: env
-      ? { baseUrl: env.baseUrl, modelo: env.model, tokenLast4: last4(env.token) }
+      ? { baseUrl: baseUrlSinSecretos(env.baseUrl), modelo: env.model, tokenLast4: last4(env.token) }
       : null,
   };
 }

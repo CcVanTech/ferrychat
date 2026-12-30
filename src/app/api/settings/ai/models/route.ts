@@ -37,7 +37,7 @@ export const POST = withAuth(async (session, req: Request) => {
     );
   }
 
-  const result = await listModels({ baseUrl, token: llave.token });
+  const result = await listModels({ baseUrl: llave.baseUrl, token: llave.token });
   if (result.ok) {
     return Response.json({ soportado: true, modelos: result.modelos });
   }

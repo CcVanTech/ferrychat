@@ -165,6 +165,21 @@ describe("validación del PUT /api/settings/ai", () => {
     }
   });
 
+  it("la base URL no admite usuario, contraseña, query ni fragmento", () => {
+    for (const baseUrl of [
+      "https://usuario@api.x.com", "https://u:clave@api.x.com", "https://:clave@api.x.com",
+      "https://api.x.com/v1?key=1", "https://api.x.com?", "https://api.x.com/#frag", "https://api.x.com#",
+    ]) {
+      for (const esquema of [aiSettingsPutSchema, aiProbeSchema, aiModelsSchema]) {
+        const r = esquema.safeParse({ provider: "openai_compatible", model: "m", token: "sk-12345678", baseUrl });
+        expect(r.success, baseUrl).toBe(false);
+      }
+    }
+    for (const baseUrl of ["https://api.x.com:8443/v1", "http://[::1]:11434", "https://api.x.com/a%3Fb/@c"]) {
+      expect(aiSettingsPutSchema.safeParse({ provider: "openai_compatible", model: "m", baseUrl }).success, baseUrl).toBe(true);
+    }
+  });
+
   it("«Otro compatible» exige base URL http(s); se le quita la barra final", () => {
     const sin = aiSettingsPutSchema.safeParse({
       provider: "openai_compatible",

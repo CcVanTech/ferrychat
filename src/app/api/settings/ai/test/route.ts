@@ -41,7 +41,7 @@ export const POST = withAuth(async (session, req: Request) => {
   }
 
   const result = await probeProvider({
-    baseUrl,
+    baseUrl: llave.baseUrl,
     model: body.data.model,
     token: llave.token,
   });
@@ -63,7 +63,7 @@ export const POST = withAuth(async (session, req: Request) => {
     if (
       cred &&
       cred.status !== "active" &&
-      apiRoot(cred.baseUrl) === apiRoot(baseUrl)
+      apiRoot(cred.baseUrl) === apiRoot(llave.baseUrl)
     ) {
       await marcarActiva(session.organizationId);
       reactivada = true;

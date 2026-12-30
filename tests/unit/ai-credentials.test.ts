@@ -30,6 +30,7 @@ vi.mock("@/lib/db", () => ({
       const q = { from: () => q, where: () => q, limit: () => q, for: () => Promise.resolve(filaExistente), then: (r: (f: unknown) => unknown) => r(filaExistente) };
       return q;
     },
+    execute: () => Promise.resolve([]),
     transaction(this: unknown, fn: (tx: unknown) => unknown) {
       return fn(this);
     },
@@ -190,17 +191,39 @@ describe("137 — la llave guardada no cambia de destino", () => {
     expect(updated).toHaveLength(0);
   });
 
+  it("una fila anterior con secretos en la dirección: se enseña saneada y sigue funcionando", async () => {
+    const guardada = "https://usuario:CLAVE@ia.ejemplo.test/api?key=OCULTA#f";
+    const { encryptSecret } = await import("@/lib/crypto");
+    const enc = encryptSecret("sk-guardada-1234");
+    const heredada = { ...fila, baseUrl: guardada, tokenCipher: enc.cipher, tokenIv: enc.iv, tokenTag: enc.tag };
+    const { credencialVista, llaveParaProbar } = await import("@/server/ai/settings");
+    const visible = "https://ia.ejemplo.test/api";
+    expect(credencialVista({ ...heredada, provider: "openai_compatible", status: "active" })!.baseUrl).toBe(visible);
+
+    // Cambiar solo el modelo con lo que la pantalla enseña: no pide llave ni pisa la guardada.
+    await guardar("openai_compatible", visible);
+    expect(updated.at(-1)).toMatchObject({ baseUrl: visible });
+    updated.length = 0;
+    filaExistente = [heredada];
+    const { saveAiCredential } = await import("@/server/ai/credentials");
+    await saveAiCredential({ organizationId: "org_1", provider: "openai_compatible", baseUrl: visible, model: "nuevo" });
+    expect(updated.at(-1)).toMatchObject({ baseUrl: guardada });
+
+    expect(await llaveParaProbar("org_1", undefined, { provider: "openai_compatible", baseUrl: visible }))
+      .toEqual({ token: "sk-guardada-1234", guardada: true, baseUrl: guardada });
+  });
+
   it("probar o traer modelos tampoco presta la guardada hacia otro destino", async () => {
     const { encryptSecret } = await import("@/lib/crypto");
     const enc = encryptSecret("sk-guardada-1234");
     filaExistente = [{ ...fila, tokenCipher: enc.cipher, tokenIv: enc.iv, tokenTag: enc.tag }];
     const { llaveParaProbar } = await import("@/server/ai/settings");
     const propia = { provider: "openai_compatible" as const, baseUrl: "https://ia.ejemplo.test/api/v1" };
-    expect(await llaveParaProbar("org_1", undefined, propia)).toEqual({ token: "sk-guardada-1234", guardada: true });
+    expect(await llaveParaProbar("org_1", undefined, propia)).toEqual({ token: "sk-guardada-1234", guardada: true, baseUrl: propia.baseUrl });
     await expect(llaveParaProbar("org_1", undefined, { ...propia, baseUrl: "https://atacante.test" }))
       .rejects.toMatchObject({ code: "llave_requerida" });
     expect(await llaveParaProbar("org_1", "sk-escrita-9999", { ...propia, baseUrl: "https://atacante.test" }))
-      .toEqual({ token: "sk-escrita-9999", guardada: false });
+      .toEqual({ token: "sk-escrita-9999", guardada: false, baseUrl: "https://atacante.test" });
   });
 });
 

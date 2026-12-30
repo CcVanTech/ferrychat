@@ -102,6 +102,52 @@ export function mismoDestinoIa(a: DestinoIa, b: DestinoIa): boolean {
   return a.provider === b.provider && direccionCanonica(a.baseUrl) === direccionCanonica(b.baseUrl);
 }
 
+/**
+ * 137 — Usuario, contraseña, query y fragmento de una dirección: ahí caben
+ * secretos y la llave ya tiene su campo. Se miran por componentes; si no se
+ * puede leer como URL, por forma.
+ */
+function llevaPartesSecretas(baseUrl: string): boolean {
+  if (/[?#]/.test(baseUrl)) return true;
+  try {
+    const u = new URL(baseUrl.trim());
+    return u.username !== "" || u.password !== "";
+  } catch {
+    return /^[^/]*:\/\/[^/]*@/.test(baseUrl.trim());
+  }
+}
+
+/** El motivo por el que una dirección nueva no se acepta, o `null`. */
+export function problemaDeBaseUrl(baseUrl: string): string | null {
+  return llevaPartesSecretas(baseUrl)
+    ? "La dirección no puede llevar usuario, contraseña, parámetros (?) ni fragmento (#): la llave va en su propio campo"
+    : null;
+}
+
+/** Lo que se puede enseñar de una dirección guardada antes de esa regla. */
+export function baseUrlSinSecretos(baseUrl: string): string {
+  if (!llevaPartesSecretas(baseUrl)) return baseUrl;
+  try {
+    const u = new URL(baseUrl.trim());
+    u.username = "";
+    u.password = "";
+    u.search = "";
+    u.hash = "";
+    return u.href.replace(/\/+$/, "");
+  } catch {
+    return baseUrl.trim().replace(/[?#].*$/, "").replace(/(:\/\/)[^/]*@/, "$1");
+  }
+}
+
+/**
+ * 137 — ¿Lo pedido es el destino guardado, tal cual o como se enseña (saneado)?
+ * Quien acierta sigue usando la dirección GUARDADA: la llave no cambia de sitio.
+ */
+export function esElDestinoGuardado(guardado: DestinoIa, pedido: DestinoIa): boolean {
+  return mismoDestinoIa(guardado, pedido) ||
+    mismoDestinoIa({ provider: guardado.provider, baseUrl: baseUrlSinSecretos(guardado.baseUrl) }, pedido);
+}
+
 /** Los últimos 4 del token: lo único que viaja a la UI. */
 export function last4(token: string): string {
   return token.slice(-4);
