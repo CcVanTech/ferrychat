@@ -161,7 +161,7 @@ export function ResultsClient({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto" data-resultados-scroller>
-        <section className="border-b bg-subtle px-4 py-4 sm:px-6 sm:py-5" aria-labelledby="resultados-hoy">
+        <section className="border-b bg-card px-4 py-4 sm:px-6 sm:py-5" aria-labelledby="resultados-hoy">
           <div className="mx-auto w-full max-w-[1180px] space-y-3">
             <div className="flex flex-wrap items-baseline gap-x-2.5">
               <h2 id="resultados-hoy" className="text-lg font-bold tracking-tight">Hoy</h2>
