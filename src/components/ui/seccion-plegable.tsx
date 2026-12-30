@@ -29,6 +29,7 @@ export function guardarPlegado(clave: string | undefined, abierto: boolean): voi
  */
 export function SeccionPlegable({
   titulo, icono, resumen, defaultOpen = false, clave, children, className, secundaria = false, alRas = false, resumenSoloPlegada = false, avisoPlegada,
+  abierto: controlado, onAlternar,
 }: {
   titulo: string;
   icono?: ReactNode;
@@ -45,9 +46,13 @@ export function SeccionPlegable({
   resumenSoloPlegada?: boolean;
   /** Contenido que sigue visible aunque la sección esté plegada (errores y pendientes). */
   avisoPlegada?: ReactNode;
+  /** Controlada desde fuera (p. ej. «Expandir todo»); exige `onAlternar`. */
+  abierto?: boolean;
+  onAlternar?: (abierto: boolean) => void;
 }) {
   const idCuerpo = useId();
-  const [abierto, setAbierto] = useState(defaultOpen);
+  const [propio, setAbierto] = useState(defaultOpen);
+  const abierto = controlado ?? propio;
   useEffect(() => {
     const guardado = leerPlegado(clave);
     if (guardado !== null) setAbierto(guardado);
@@ -56,6 +61,7 @@ export function SeccionPlegable({
   function alternar() {
     const siguiente = !abierto;
     setAbierto(siguiente);
+    onAlternar?.(siguiente);
     guardarPlegado(clave, siguiente);
   }
 
