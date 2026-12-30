@@ -54,6 +54,11 @@ describe("ci.yml: forma del flujo", () => {
     expect(seccion("pruebas")).not.toMatch(/\bif:/);
   });
 
+  it("Tests levanta Postgres para que las pruebas de base efímera no se salten", () => {
+    expect(seccion("pruebas")).toContain("image: postgres:16-alpine");
+    expect(seccion("pruebas")).toContain("POSTGRES_PRUEBAS_URL:");
+  });
+
   it("workflows: actionlint se corre solo si cambió un workflow", () => {
     expect(seccion("validacion")).toContain("steps.clasificar.outputs.workflows == 'true'");
     expect(seccion("validacion")).toContain("./scripts/validar-workflows.sh");

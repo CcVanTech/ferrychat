@@ -116,11 +116,27 @@ jobs:
   # bandera (`vi.stubEnv`). Corre siempre: también con solo documentación
   # (algunas pruebas leen CHANGELOG, README o docs/) y con solo workflows (las
   # pruebas de CI viven aquí).
+  # Las pruebas `*-postgres` que usan POSTGRES_PRUEBAS_URL crean, migran y borran
+  # su propia base en este servidor desechable; sin la variable se saltarían.
   pruebas:
     name: Tests
     needs: validacion
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_PRUEBAS_URL: postgres://postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/preparar
