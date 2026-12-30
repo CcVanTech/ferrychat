@@ -120,6 +120,7 @@ Sin asignar y perfil desconocido: ✘ en todo [A]. Plantillas: enviar una planti
 | `v1/agent/**`, `v1/knowledge/**`, `v1/brain` | `configure` | `agente.configurar` | — |
 | `v1/calendar/**` | `configure` | `negocio.configurar` | — |
 | `v1/ai` | `configure` | `integraciones.configurar` | — |
+| `v1/**` (137) | canal de la credencial: `api`, `mcp` o heredada | igual | OAuth por REST 403 `wrong_channel` |
 | `v1/products`, `v1/categories`, `v1/families` (137) | `catalog_read` | `inventario.ver` | Llave `read` 403 |
 | `v1/stock` · `v1/stock/movements` (137) | `stock_read` | `inventario.ver` · `.existencias` | Vendedor no lee movimientos |
 | `v1/orders/**` (137) | `orders_read` | `pedidos.ver` | Bodega 403 |

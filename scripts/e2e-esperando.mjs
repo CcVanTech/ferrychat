@@ -377,8 +377,13 @@ async function apiYMcp() {
     body: JSON.stringify({ name: `esperando ${RUN}`, scopes: ["read"] }),
   });
   const secreto = llave.json?.secret;
-  ok("una llave de lectura para la API v1 y el MCP", llave.res.status === 201 && /^vk_/.test(secreto ?? ""), llave.texto);
-  if (!secreto) return;
+  const llaveMcp = await api("/api/settings/api-keys", {
+    method: "POST",
+    body: JSON.stringify({ name: `esperando mcp ${RUN}`, scopes: ["read"], channel: "mcp" }),
+  });
+  const delMcp = llaveMcp.json?.secret;
+  ok("una llave de lectura para la API v1 y otra para el MCP", llave.res.status === 201 && llaveMcp.res.status === 201 && /^vk_/.test(secreto ?? ""), llave.texto);
+  if (!secreto || !delMcp) return;
   const bandeja = (await esperando()).map((c) => c.id);
   const r = await v1(secreto, "/conversations?filter=esperando");
   const deLaApi = (r.json?.conversations ?? []).map((c) => c.id);
@@ -397,7 +402,7 @@ async function apiYMcp() {
   );
   const malo = await v1(secreto, "/conversations?filter=otro");
   ok("API v1: un filtro desconocido responde 422", malo.res.status === 422, malo.texto);
-  const mcp = await herramienta(secreto, "list_conversations", { esperando: true });
+  const mcp = await herramienta(delMcp, "list_conversations", { esperando: true });
   const delMcp = (mcp.datos?.conversations ?? []).map((c) => c.id);
   ok(
     "MCP: list_conversations con esperando=true dice lo mismo",

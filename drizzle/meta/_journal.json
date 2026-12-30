@@ -421,6 +421,13 @@
       "when": 1798525661947,
       "tag": "0059_burly_gravity",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798613987058,
+      "tag": "0060_sticky_slyde",
+      "breakpoints": true
     }
   ]
 }

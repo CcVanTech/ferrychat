@@ -24,7 +24,7 @@ import { GUIA_CONFIGURAR } from "./guia";
 import { GUIA_PROBAR } from "./guia-probar";
 import { HERRAMIENTAS, herramientaPorNombre, permitidaPara, type Herramienta, type Llamada } from "./herramientas";
 import { argumentosInvalidos, exigeConfirmacion, resolverConfirmacion, type Entrada } from "./confirmacion";
-import { conPrecondicion, cuotaYaCobrada, PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
+import { conPrecondicion, cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
 import { moduloAgenteActivado } from "@/server/agent/estado";
 import { esAlcanceComercial } from "@/lib/permisos/catalogo";
 import { pedidosEnabled } from "@/server/orders/flag";
@@ -127,6 +127,7 @@ async function ejecutar(
     headers,
     body: ll.body === undefined ? undefined : JSON.stringify(ll.body),
   });
+  llamadaDelMcp.add(interna);
   if (interno.cobrada) cuotaYaCobrada.add(interna);
   if (interno.precondicion) conPrecondicion(interna, interno.precondicion);
   return ll.handler(interna, { params: Promise.resolve(ll.params ?? {}) });
@@ -361,7 +362,7 @@ async function atender(
 export async function responderMcp(req: Request): Promise<Response> {
   let auth: Awaited<ReturnType<typeof autenticarLlave>>;
   try {
-    auth = await autenticarLlave(req, "read");
+    auth = await autenticarLlave(req, "read", "mcp");
   } catch (err) {
     registrarErrorSeguro("[mcp] error al autenticar", err);
     return apiError(500, "internal", "Error interno");

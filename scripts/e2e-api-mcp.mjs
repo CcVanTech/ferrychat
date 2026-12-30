@@ -179,9 +179,15 @@ async function guion(cerebro, duena) {
   ok("un miembro del equipo no (403)", r.res.status === 403, r.res.status);
   r = await miembro("/api/settings/api-keys", { method: "POST", body: JSON.stringify({ name: "colada", scopes: ["configure"] }) });
   ok("ni puede crear una", r.res.status === 403, r.res.status);
-  const crear = async (name, scopes) => {
-    const x = await duena("/api/settings/api-keys", { method: "POST", body: JSON.stringify({ name, scopes }) });
+  // 137 — Una llave abre una sola puerta: `secret` es la de la API y `mcp` la del MCP.
+  const pedirLlave = async (name, scopes, channel) => {
+    const x = await duena("/api/settings/api-keys", { method: "POST", body: JSON.stringify({ name, scopes, channel }) });
     return { status: x.res.status, secret: x.json?.secret, key: x.json?.key };
+  };
+  const crear = async (name, scopes) => {
+    const api = await pedirLlave(name, scopes, "api");
+    const delMcp = await pedirLlave(`${name} mcp`, scopes.filter((s) => s !== "send"), "mcp");
+    return { ...api, status: api.status === 201 ? delMcp.status : api.status, mcp: delMcp.secret, keyMcp: delMcp.key };
   };
   const lectura = await crear(`lectura ${RUN}`, ["read"]);
   const n8n = await crear(`n8n ${RUN}`, ["operate", "send"]);
@@ -192,6 +198,8 @@ async function guion(cerebro, duena) {
   ok("la lista no trae el valor, solo prefijo y últimos 4", !JSON.stringify(lista).includes(claude.secret) && lista.some((k) => k.last4 === claude.secret.slice(-4)));
   const filas = await sql`select hash from api_key where name = ${`claude ${RUN}`}`;
   ok("en la base solo está el sha256", filas[0]?.hash === createHash("sha256").update(claude.secret).digest("hex"));
+
+  ok("«send» no se emite para el MCP (422)", (await pedirLlave(`envio mcp ${RUN}`, ["send"], "mcp")).status === 422);
 
   console.log("\n== 2 · La puerta ==");
   r = await v1(null, "/me");
@@ -258,36 +266,53 @@ async function guion(cerebro, duena) {
   r = await mcp(null, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } });
   const www = r.res.headers.get("www-authenticate") ?? "";
   ok("sin credencial: 401 con resource_metadata de esta instancia", r.res.status === 401 && www.includes(`resource_metadata="${BASE}/.well-known/oauth-protected-resource/api/v1/mcp"`), www);
-  r = await mcp(claude.secret, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } });
+  r = await mcp(claude.mcp, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } });
   ok("initialize negocia versión e instrucciones", r.json?.result?.protocolVersion === "2025-06-18" && /get_setup_status/.test(r.json?.result?.instructions ?? ""));
   const nombres = async (cred) => ((await mcp(cred, "tools/list")).json?.result?.tools ?? []).map((t) => t.name);
-  const deLectura = await nombres(lectura.secret);
-  const deClaude = await nombres(claude.secret);
-  const deN8n = await nombres(n8n.secret);
+  const deLectura = await nombres(lectura.mcp);
+  const deClaude = await nombres(claude.mcp);
+  const deN8n = await nombres(n8n.mcp);
   ok("lectura: sin configurar ni operar", !deLectura.includes("update_agent_config") && !deLectura.includes("move_lead") && deLectura.includes("search_contacts"));
   ok("claude: configurar primero (después de whoami), sin operar", deClaude[0] === "whoami" && deClaude[1] === "get_setup_status" && !deClaude.includes("move_lead"), deClaude.slice(0, 4).join(","));
   ok("n8n: opera pero nunca manda mensajes por el MCP", deN8n.includes("move_lead") && !deN8n.some((n) => n.includes("send")));
-  let t = await herramienta(claude.secret, "whoami");
+  let t = await herramienta(claude.mcp, "whoami");
   ok("tools/call whoami", t.datos?.organization?.id && !t.isError, JSON.stringify(t.crudo).slice(0, 300));
-  t = await herramienta(claude.secret, "get_setup_status");
+  t = await herramienta(claude.mcp, "get_setup_status");
   ok("tools/call get_setup_status resume", typeof t.datos?.listoParaContestar === "boolean" && Array.isArray(t.datos?.pendientes), JSON.stringify(t.crudo).slice(0, 300));
-  t = await herramienta(claude.secret, "list_knowledge");
+  t = await herramienta(claude.mcp, "list_knowledge");
   ok("tools/call list_knowledge ve lo que agregó la v1", JSON.stringify(t.datos).includes(dato));
-  t = await herramienta(claude.secret, "update_knowledge", { entryId: kbId, content: `${dato} y domingos` });
+  t = await herramienta(claude.mcp, "update_knowledge", { entryId: kbId, content: `${dato} y domingos` });
   ok("tools/call update_knowledge", !t.isError, JSON.stringify(t.crudo).slice(0, 300));
-  t = await herramienta(lectura.secret, "update_agent_config", { name: "colado" });
+  t = await herramienta(lectura.mcp, "update_agent_config", { name: "colado" });
   ok("sin permiso, la herramienta no llega a la API", t.isError && JSON.stringify(t.crudo).includes("insufficient_scope"));
-  t = await herramienta(claude.secret, "get_contact", { contactId: "ct_no_existe" });
+  t = await herramienta(claude.mcp, "get_contact", { contactId: "ct_no_existe" });
   ok("un 404 de la API llega como isError, no como fallo del protocolo", t.isError && !t.error);
-  r = await mcp(claude.secret, "prompts/get", { name: "configurar_ferrychat" });
+  r = await mcp(claude.mcp, "prompts/get", { name: "configurar_ferrychat" });
   ok("prompt configurar_ferrychat", /Configurar y operar el agente de FerryChat/.test(r.json?.result?.messages?.[0]?.content?.text ?? ""));
+
+  console.log("\n== 3b · 137: cada llave, su puerta ==");
+  r = await mcp(claude.secret, "tools/list");
+  ok("una llave de la API no abre el MCP (403 wrong_channel)", r.res.status === 403 && r.json?.error?.code === "wrong_channel", JSON.stringify(r.json));
+  r = await v1(claude.mcp, "/me");
+  ok("una llave del MCP no abre la API (403 wrong_channel)", r.res.status === 403 && r.json?.error?.code === "wrong_channel", JSON.stringify(r.json));
+  r = await v1(claude.mcp, "/agent/profile", { method: "PUT", body: JSON.stringify({ instructions: "por la puerta de atrás" }) });
+  ok("…así que lo sensible no se elude por REST", r.res.status === 403, r.res.status);
+  // Una llave anterior a los canales: sin canal en la base.
+  const vieja = `vk_${randomBytes(30).toString("base64url")}`;
+  await sql`insert into api_key (id, organization_id, name, prefix, last4, hash, scopes, created_by_user_id)
+    select ${`ak_vieja_${RUN}`}, organization_id, ${`vieja ${RUN}`}, ${vieja.slice(0, 10)}, ${vieja.slice(-4)},
+      ${createHash("sha256").update(vieja).digest("hex")}, ${["read"]}, created_by_user_id
+    from api_key where name = ${`lectura ${RUN}`}`;
+  ok("la llave heredada sigue abriendo las dos puertas", (await v1(vieja, "/me")).res.status === 200 && (await mcp(vieja, "tools/list")).res.status === 200);
+  const conHeredada = (await duena("/api/settings/api-keys")).json?.keys ?? [];
+  ok("la lista distingue canal y heredada", conHeredada.find((k) => k.name === `vieja ${RUN}`)?.channel === null && conHeredada.find((k) => k.name === `claude ${RUN}`)?.channel === "api" && conHeredada.find((k) => k.name === `claude ${RUN} mcp`)?.channel === "mcp");
 
   console.log("\n== 4b · 137: confirmación humana de lo sensible ==");
   r = await duena("/api/quick-replies", { method: "POST", body: JSON.stringify({ atajo: `e2e${RUN}`, texto: `Texto a borrar ${RUN}` }) });
   ok("la dueña crea una respuesta rápida", r.res.status === 201, r.texto);
   const idRapida = r.json?.respuesta?.id;
   const sigue = async () => (await sql`select count(*)::int as n from quick_reply where id = ${idRapida ?? ""}`)[0].n === 1;
-  const borrar = () => herramienta(claude.secret, "delete_quick_reply", { quickReplyId: idRapida, confirm: true });
+  const borrar = () => herramienta(claude.mcp, "delete_quick_reply", { quickReplyId: idRapida, confirm: true });
   t = await borrar();
   const enlace = t.datos?.error?.approvalUrl ?? "";
   ok("sin aprobación no borra, aunque el modelo diga confirm", t.isError && t.datos?.error?.code === "confirmation_required" && enlace.startsWith(`${BASE}/oauth/confirmar/`) && (await sigue()), JSON.stringify(t.crudo).slice(0, 300));
@@ -322,7 +347,7 @@ async function guion(cerebro, duena) {
   t = await borrar();
   ok("rechazada: el modelo se entera y no se ejecuta", t.datos?.error?.code === "confirmation_rejected", JSON.stringify(t.crudo).slice(0, 300));
 
-  const efimera = await crear(`efimera ${RUN}`, ["configure"]);
+  const efimera = await pedirLlave(`efimera ${RUN}`, ["configure"], "mcp");
   const otraRapida = (await duena("/api/quick-replies", { method: "POST", body: JSON.stringify({ atajo: `rev${RUN}`, texto: `No mostrar ${RUN}` }) })).json?.respuesta?.id;
   t = await herramienta(efimera.secret, "delete_quick_reply", { quickReplyId: otraRapida });
   const deRevocada = (t.datos?.error?.approvalUrl ?? "").split("/").pop();
@@ -344,12 +369,12 @@ async function guion(cerebro, duena) {
   r = await duena("/api/promos", { method: "POST", body: JSON.stringify({ code: `E2E${RUN}`.toUpperCase(), kind: "percent", percentBps: 500, appliesToAll: true, active: true, validFrom: "2020-01-01", validTo: "2099-12-31" }) });
   ok("alta de una promoción vigente", r.res.status === 201, r.texto);
   const comerciales = ["list_products", "list_categories", "list_families", "list_stock", "list_stock_movements", "list_orders", "get_order", "list_active_promotions"];
-  const deComercial = await nombres(comercial.secret);
+  const deComercial = await nombres(comercial.mcp);
   ok("la llave comercial ve las 8 lecturas", comerciales.every((n) => deComercial.includes(n)), deComercial.join(","));
-  for (const [quien, cred] of [["read", lectura.secret], ["configure", claude.secret], ["operate+send", n8n.secret]]) {
-    const vistas = await nombres(cred);
-    t = await herramienta(cred, "list_orders");
-    ok(`${quien}: ni las ve ni las puede llamar`, !comerciales.some((n) => vistas.includes(n)) && t.datos?.error?.code === "insufficient_scope" && (await v1(cred, "/products")).res.status === 403);
+  for (const [quien, cred] of [["read", lectura], ["configure", claude], ["operate+send", n8n]]) {
+    const vistas = await nombres(cred.mcp);
+    t = await herramienta(cred.mcp, "list_orders");
+    ok(`${quien}: ni las ve ni las puede llamar`, !comerciales.some((n) => vistas.includes(n)) && t.datos?.error?.code === "insufficient_scope" && (await v1(cred.secret, "/products")).res.status === 403);
   }
   const salidas = [];
   for (const [nombreHerramienta, args] of [
@@ -357,14 +382,14 @@ async function guion(cerebro, duena) {
     ["list_orders", { contactId: contactoApi?.id }], ["get_order", { orderId: pedidoId }], ["list_active_promotions", {}],
     ["list_categories", {}], ["list_families", {}],
   ]) {
-    t = await herramienta(comercial.secret, nombreHerramienta, args);
+    t = await herramienta(comercial.mcp, nombreHerramienta, args);
     ok(`${nombreHerramienta} responde`, !t.isError && t.datos, JSON.stringify(t.crudo).slice(0, 300));
     salidas.push(t.datos);
   }
   const todo = JSON.stringify(salidas);
   ok("trae el producto, su precio, el pedido y la promoción", todo.includes(`Taladro ${RUN}`) && todo.includes('"priceMinor":1500') && todo.includes(pedidoId) && todo.includes(`E2E${RUN}`.toUpperCase()));
   ok("nunca costos, direcciones ni notas", !todo.includes(SECRETO) && !/cost|address|"note"/i.test(todo) && !todo.includes("777,"), todo.slice(0, 300));
-  t = await herramienta(comercial.secret, "get_order", { orderId: "ord_no_existe" });
+  t = await herramienta(comercial.mcp, "get_order", { orderId: "ord_no_existe" });
   ok("un pedido que no existe: isError", t.isError && t.datos?.error?.code === "not_found");
   ok("página fuera de rango vacía", (await v1(comercial.secret, "/orders?page=99")).json?.items?.length === 0);
   ok("parámetro desconocido: 422", (await v1(comercial.secret, "/stock/movements?q=x")).res.status === 422);
@@ -376,11 +401,11 @@ async function guion(cerebro, duena) {
     return { id: `ct_e2e_${RUN}_${i}`, organization_id: org, name: `Masivo ${RUN} ${i}`, phone, wa_identity: phone };
   });
   await sql`insert into contact ${sql(masivos)}`;
-  t = await herramienta(lectura.secret, "search_contacts", { query: `Masivo ${RUN}`, limit: 200 });
+  t = await herramienta(lectura.mcp, "search_contacts", { query: `Masivo ${RUN}`, limit: 200 });
   ok("el total cuenta los 205, no solo los 200", t.datos?.total === 205 && t.datos?.contacts?.length === 200 && t.datos?.nextPage === 2, JSON.stringify({ total: t.datos?.total, n: t.datos?.contacts?.length }));
-  t = await herramienta(lectura.secret, "search_contacts", { query: `Masivo ${RUN}`, limit: 200, page: 2 });
+  t = await herramienta(lectura.mcp, "search_contacts", { query: `Masivo ${RUN}`, limit: 200, page: 2 });
   ok("la segunda página trae los 5 que faltan", t.datos?.contacts?.length === 5 && t.datos?.truncated === false, JSON.stringify(t.datos?.contacts?.length));
-  t = await herramienta(lectura.secret, "search_contacts", { query: `Masivo ${RUN}`, limit: 200, page: 3 });
+  t = await herramienta(lectura.mcp, "search_contacts", { query: `Masivo ${RUN}`, limit: 200, page: 3 });
   ok("más allá del final: vacía", t.datos?.contacts?.length === 0 && t.datos?.total === 205);
   await sql`delete from contact where id like ${`ct_e2e_${RUN}_%`}`;
 
@@ -389,7 +414,7 @@ async function guion(cerebro, duena) {
   const enviadosAntes = await outbox();
   const turnosAntes = cerebro.estado.recibidos.length;
   const nombreSim = `Sim ${RUN}`;
-  t = await herramienta(claude.secret, "simulate_conversation", {
+  t = await herramienta(claude.mcp, "simulate_conversation", {
     turns: [`hola, ¿qué horario tienen? ${RUN}`, "quiero hablar con un humano", "¿sigues ahí?"],
     contactName: nombreSim,
   });
@@ -405,12 +430,13 @@ async function guion(cerebro, duena) {
   ok("no deja rastro: el contacto de prueba se borró", rastro[0]?.n === 0, JSON.stringify(rastro));
   const sinRastroConv = await sql`select count(*)::int as n from conversation c join contact k on k.id = c.contact_id where k.name = ${nombreSim}`;
   ok("…ni su conversación", sinRastroConv[0]?.n === 0);
-  t = await herramienta(claude.secret, "simulate_conversation", { turns: ["a", "b", "c", "d"] });
+  t = await herramienta(claude.mcp, "simulate_conversation", { turns: ["a", "b", "c", "d"] });
   ok("más de 3 turnos por llamada se rechaza antes de llamar", t.isError && JSON.stringify(t.crudo).includes("too_many_items"));
   r = await v1(lectura.secret, "/agent/simulate", { method: "POST", body: JSON.stringify({ turns: ["hola"] }) });
   ok("simular exige configure (403)", r.res.status === 403);
 
   console.log("\n== 6 · OAuth de punta a punta ==");
+  const abre = async (cred) => (await mcp(cred, "tools/list")).res.status;
   r = await fetch(`${BASE}/.well-known/oauth-protected-resource/api/v1/mcp`);
   const recurso = await r.json().catch(() => null);
   ok("metadatos del recurso (RFC 9728)", recurso?.resource === `${BASE}/api/v1/mcp` && recurso?.authorization_servers?.[0] === BASE, JSON.stringify(recurso));
@@ -482,14 +508,17 @@ async function guion(cerebro, duena) {
   ok("tools/call con el token", t.datos?.profile?.name === nombre, JSON.stringify(t.crudo).slice(0, 200));
   const rot = await token({ grant_type: "refresh_token", client_id: cliente.client_id, refresh_token: refresco });
   ok("el refresco rota", rot.status === 200 && rot.json?.refresh_token && rot.json.refresh_token !== refresco, JSON.stringify(rot.json));
-  ok("el acceso viejo se apaga al refrescar", (await v1(acceso, "/me")).res.status === 401);
-  ok("el acceso nuevo sirve", (await v1(rot.json?.access_token, "/me")).res.ok);
+  ok("el acceso viejo se apaga al refrescar", (await abre(acceso)) === 401);
+  ok("el acceso nuevo sirve", (await abre(rot.json?.access_token)) === 200);
+  r = await v1(rot.json?.access_token, "/me");
+  ok("un token OAuth no abre la API REST (403 wrong_channel)", r.res.status === 403 && r.json?.error?.code === "wrong_channel", JSON.stringify(r.json));
+  ok("…ni para escribir", (await v1(rot.json?.access_token, "/quick-replies", { method: "POST", body: JSON.stringify({ atajo: `vat${RUN}`, texto: "no" }) })).res.status === 403);
   const apps = (await duena("/api/settings/oauth-apps")).json?.apps ?? [];
   const app = apps.find((a) => a.clientName === `Claude E2E ${RUN}`);
   ok("Ajustes → Apps conectadas la lista", Boolean(app), JSON.stringify(apps).slice(0, 300));
   r = await duena(`/api/settings/oauth-apps/${app?.id}`, { method: "DELETE" });
   ok("desconectarla…", r.res.ok);
-  ok("…apaga su token al instante", (await v1(rot.json?.access_token, "/me")).res.status === 401);
+  ok("…apaga su token al instante", (await abre(rot.json?.access_token)) === 401);
 
   // Un miembro del equipo puede conectar una app, pero no le concede configurar.
   const formM = new URLSearchParams({ ...campos, state: "m" });
@@ -559,7 +588,7 @@ async function guion(cerebro, duena) {
     const aC = await autorizarCimd(urlBuena);
     tk = await token({ grant_type: "authorization_code", client_id: urlBuena, code: aC.code, redirect_uri: REDIRECT, code_verifier: verifier });
     ok("Permitir + canje con el client_id por URL: token vat_", aC.status === 303 && /^vat_/.test(tk.json?.access_token ?? "") && tk.json?.scope === "read operate", JSON.stringify(tk.json).slice(0, 160));
-    ok("el token por URL abre la API", (await v1(tk.json?.access_token, "/me")).res.ok);
+    ok("el token por URL abre el MCP y no la API", (await abre(tk.json?.access_token)) === 200 && (await v1(tk.json?.access_token, "/me")).res.status === 403);
     const rC = await token({ grant_type: "refresh_token", client_id: urlBuena, refresh_token: tk.json?.refresh_token ?? "x" });
     ok("el refresco con client_id por URL rota el par", rC.status === 200 && /^vat_/.test(rC.json?.access_token ?? ""), JSON.stringify(rC.json).slice(0, 160));
     const appsC = (await duena("/api/settings/oauth-apps")).json?.apps ?? [];
@@ -567,7 +596,7 @@ async function guion(cerebro, duena) {
     const filasC = await sql`SELECT id FROM oauth_client WHERE name = ${NOMBRE_CIMD}`;
     ok("se guarda una sola copia local con id vcu_", filasC.length === 1 && filasC[0].id.startsWith("vcu_"), JSON.stringify(filasC));
     const revC = await fetch(`${BASE}/api/oauth/revoke`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: rC.json?.refresh_token ?? "x", client_id: urlBuena }).toString() });
-    ok("revocar con el client_id por URL desconecta la app", revC.status === 200 && (await v1(rC.json?.access_token, "/me")).res.status === 401, `${revC.status}`);
+    ok("revocar con el client_id por URL desconecta la app", revC.status === 200 && (await abre(rC.json?.access_token)) === 401, `${revC.status}`);
   } finally {
     srv.close();
   }
@@ -586,6 +615,8 @@ async function guion(cerebro, duena) {
     ok("login en el navegador", login.ok());
     const page = await ctx.newPage();
     await page.goto(`${BASE}/settings/api`);
+    await page.getByText("Heredada").first().waitFor({ timeout: 10000 });
+    ok("la llave anterior se marca «Heredada» con su aviso", (await page.getByText("las acciones sensibles no piden confirmación").count()) === 1);
     ok("Ajustes muestra «API y MCP» en el menú", (await page.getByRole("link", { name: "API y MCP" }).count()) > 0);
     await page.getByRole("button", { name: "Nueva llave" }).click();
     await page.getByLabel("Nombre").fill(`desde la pantalla ${RUN}`);
@@ -638,7 +669,7 @@ async function guion(cerebro, duena) {
 
     const alta = await duena("/api/quick-replies", { method: "POST", body: JSON.stringify({ atajo: `clic${RUN}`, texto: `Clic ${RUN}` }) });
     const idClic = alta.json?.respuesta?.id;
-    const borrarClic = () => herramienta(claude.secret, "delete_quick_reply", { quickReplyId: idClic });
+    const borrarClic = () => herramienta(claude.mcp, "delete_quick_reply", { quickReplyId: idClic });
     const url = (await borrarClic()).datos?.error?.approvalUrl ?? "";
     const cc = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pc = await cc.newPage();

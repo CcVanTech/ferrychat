@@ -7,6 +7,9 @@ import type { Ejecutor } from "@/server/actividad/constancia";
  * de ningún contrato.
  */
 
+/** La construyó el MCP para llamar a un handler v1: entra por el canal `mcp`. */
+export const llamadaDelMcp = new WeakSet<Request>();
+
 /** La cuota de esta petición ya se cobró: la puerta de la v1 no la cobra otra vez. */
 export const cuotaYaCobrada = new WeakSet<Request>();
 

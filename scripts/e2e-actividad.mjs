@@ -63,12 +63,15 @@ try {
   const cuerpo = await llave.json();
   const valor = cuerpo.value ?? cuerpo.valor ?? cuerpo.key?.value ?? Object.values(cuerpo).find((v) => typeof v === "string" && v.startsWith("vk_"));
   const auth = { authorization: `Bearer ${valor}` };
+  const llaveMcp = await dueno.api("POST", "/api/settings/api-keys", { name: "CLAVE_CENTINELA_MCP", scopes: ["configure"], channel: "mcp" });
+  assert.ok(llaveMcp.estado < 300, `crear llave MCP: ${llaveMcp.estado}`);
+  const delMcp = (await llaveMcp.json()).secret;
   const porApi = await dueno.api("POST", "/api/v1/quick-replies", { atajo: `api${sufijo}`, texto: "NOTA_CENTINELA" }, auth);
   assert.ok(porApi.estado < 300, `v1: ${porApi.estado} ${porApi.texto}`);
   const porMcp = await dueno.api("POST", "/api/v1/mcp", {
     jsonrpc: "2.0", id: 1, method: "tools/call",
     params: { name: "create_pipeline_stage", arguments: { name: `Etapa MCP ${sufijo}` } },
-  }, { ...auth, accept: "application/json, text/event-stream" });
+  }, { authorization: `Bearer ${delMcp}`, accept: "application/json, text/event-stream" });
   assert.equal(porMcp.estado, 200, porMcp.texto);
   const deApi = await (await dueno.api("GET", `/api/settings/activity?limite=100&q=${sufijo}`)).json();
   for (const trozo of [`api${sufijo}`, `Etapa MCP ${sufijo}`]) {

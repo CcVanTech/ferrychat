@@ -29,6 +29,24 @@ API_V1=on
   administrador las ve y las crea. El valor completo se ve una sola vez;
   después solo quedan el prefijo y los últimos 4. Tope: 10 llaves activas.
 
+## Canales: una credencial, una puerta
+
+Desde el contrato 1.2.0 ([ADR-0014](adr/0014-credenciales-por-canal.md)):
+
+| Credencial | `/api/v1/mcp` | resto de `/api/v1/*` |
+|---|---|---|
+| Token OAuth `vat_` | sí | `403 wrong_channel` |
+| Llave `vk_` de canal **API** | `403 wrong_channel` | sí |
+| Llave `vk_` de canal **MCP** | sí | `403 wrong_channel` |
+| Llave `vk_` **heredada** (anterior) | sí | sí |
+
+- El canal se elige al crear la llave y no se cambia: para otro, se crea otra.
+- **Con una llave heredada la confirmación humana del MCP se puede eludir**:
+  la misma llave ejecuta esas operaciones por REST sin preguntar. Ajustes las
+  marca; para cerrarlo, crea una llave de canal MCP (o API) y revoca la vieja.
+- **Actualizar**: quien usara un token OAuth contra la API REST necesita ahora
+  una llave de canal API. Las llaves existentes no cambian.
+
 ## Cómo se usa
 
 ```bash
@@ -174,9 +192,8 @@ claude mcp add --transport http ferrychat https://tu-crm.example.com/api/v1/mcp 
   rápidas, cargar un rol, guardar la llave de IA y cambiar instrucciones,
   escalado o encendido del agente responden `confirmation_required` con
   `approvalUrl`. La persona dueña de la credencial lo aprueba en el CRM y se
-  repite la misma llamada. **Solo protege las herramientas del MCP**: la misma
-  credencial, sea llave `vk_` o token OAuth `vat_`, ejecuta esas operaciones en
-  la API v1 sin confirmación
+  repite la misma llamada. Un token OAuth y una llave de canal MCP no abren la
+  API v1, así que no la eluden; **una llave heredada sí**
   ([contrato](../specs/137-mcp-permisos-y-lecturas/contracts/mcp.md)).
 - **Topes del MCP**: cuerpo de 256 KB, lotes de 20 mensajes y una unidad del
   límite por cada `tools/call`, llegue o no a la API.
@@ -195,7 +212,7 @@ En claude.ai: Ajustes → Conectores → Agregar conector personalizado →
 `https://tu-crm.example.com/api/v1/mcp`. El cliente recibe un 401, descubre el
 OAuth de la instancia, abre la pantalla de consentimiento en el CRM (pide
 iniciar sesión si hace falta) y, al aceptar, se queda con un token. Las llaves
-`vk_` siguen para n8n y scripts.
+`vk_` de canal API siguen para n8n y scripts; el token OAuth solo abre el MCP.
 
 - **El servidor de autorización es la propia instancia** (el origen de
   `APP_BASE_URL`). `/.well-known/oauth-protected-resource/api/v1/mcp`

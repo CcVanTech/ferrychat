@@ -1679,6 +1679,8 @@ export const apiKey = pgTable(
     hash: text("hash").notNull(),
     /** `read` · `operate` · `send` · `configure` (mandar mensajes y configurar van aparte de operar). */
     scopes: text("scopes").array().notNull(),
+    /** 137 — Puerta que abre: API v1 o MCP. Nulo = heredada (anterior a los canales): abre las dos. */
+    channel: text("channel", { enum: ["api", "mcp"] }),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),

@@ -11,12 +11,12 @@ import { accesoPorValor, registrarUsoGrant } from "@/server/oauth/servidor";
 import { rolPuede, rolVigente, type Capacidad } from "./acceso";
 import { apiV1DisabledResponse, apiV1Enabled } from "./flag";
 import { llavePorValor, type ApiScope } from "./llaves";
-import { cuotaYaCobrada, PrecondicionIncumplida } from "@/server/peticion-interna";
+import { cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida } from "@/server/peticion-interna";
 import { alcancesVigentes, cargarPolitica } from "@/server/permisos/politica";
 import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
 import { scoped } from "@/lib/db/tenant";
 import { esRolBase } from "@/lib/permisos/membresia";
-import { ALCANCES_COMERCIALES } from "@/lib/permisos/catalogo";
+import { ALCANCES_COMERCIALES, type Canal } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Puerta de `/api/v1/*`: la API pública, autenticada con llave.
@@ -51,6 +51,8 @@ export type Credencial = {
   name: string;
   prefix: string;
   last4: string;
+  /** null = llave heredada: abre las dos puertas. */
+  canal: Canal | null;
 };
 
 /** La credencial viva de un valor presentado, o null. No mira la organización. */
@@ -66,6 +68,7 @@ export async function credencialPorValor(valor: string): Promise<Credencial | nu
       name: llave.name,
       prefix: llave.prefix,
       last4: llave.last4,
+      canal: llave.channel ?? null,
     };
   }
   const oauth = await accesoPorValor(valor);
@@ -80,6 +83,8 @@ export async function credencialPorValor(valor: string): Promise<Credencial | nu
     name: oauth.client.name,
     prefix: "oauth",
     last4: oauth.grant.id.slice(-4),
+    // 137 — Lo concedido por OAuth solo abre el MCP.
+    canal: "mcp",
   };
 }
 
@@ -127,9 +132,17 @@ export type ApiSession = SessionContext & {
 
 const identidadDe = (l: Llave) => ({ tipo: l.tipo, id: l.id, nombre: l.name, pista: l.last4 });
 
+/** 137 — Por qué esta credencial no entra por esta puerta. */
+const OTRA_PUERTA: Record<Canal, string> = {
+  api: "Esta credencial es solo para el MCP (/api/v1/mcp). Para la API REST crea una llave de canal API en Ajustes → API y MCP.",
+  mcp: "Esta llave es solo para la API REST. Para el MCP crea una llave de canal MCP o conecta por OAuth.",
+};
+
 export async function autenticarLlave(
   req: Request,
-  requerido: ApiScope
+  requerido: ApiScope,
+  // Desde fuera solo el MCP dice «mcp»; sus llamadas internas van marcadas en el objeto.
+  canal: Canal = llamadaDelMcp.has(req) ? "mcp" : "api"
 ): Promise<{ ctx: ApiSession; llave: Llave } | Response> {
   // Con la API apagada no existe, ni siquiera para decir que falta la llave.
   if (!apiV1Enabled()) return apiV1DisabledResponse();
@@ -164,6 +177,9 @@ export async function autenticarLlave(
   if (!instancia || llave.organizationId !== instancia) {
     return apiError(401, "invalid_key", "Llave o token inválido, caducado o revocado");
   }
+
+  // El canal se decide aquí, en la puerta, no en cada ruta.
+  if (llave.canal && llave.canal !== canal) return apiError(403, "wrong_channel", OTRA_PUERTA[canal]);
 
   const efectivos = await cargarPolitica(llave.organizationId, llave.createdByUserId, llave.scopes);
   if (efectivos) {

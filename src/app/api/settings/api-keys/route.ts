@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import { withApiSettingsAuth } from "@/server/api-v1/ajustes";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
+import { CANALES } from "@/lib/permisos/catalogo";
 import {
   API_SCOPES,
   crearLlave,
@@ -25,6 +26,10 @@ export const GET = withApiSettingsAuth(async (session) => {
 const postSchema = z.object({
   name: z.string().trim().min(1).max(80),
   scopes: z.array(z.enum(API_SCOPES)).max(API_SCOPES.length).default(["read"]),
+  channel: z.enum(CANALES).default("api"),
+}).refine((b) => b.channel !== "mcp" || !b.scopes.includes("send"), {
+  path: ["scopes"],
+  message: "El MCP no le escribe al cliente: «send» solo va en llaves de la API",
 });
 
 export const POST = withApiSettingsAuth(async (session, req: Request) => {
@@ -38,6 +43,7 @@ export const POST = withApiSettingsAuth(async (session, req: Request) => {
     userId: session.userId,
     name: body.data.name,
     scopes: body.data.scopes,
+    channel: body.data.channel,
   });
   if ("error" in r) {
     return apiError(409, "limite", `Este negocio ya tiene ${MAX_LLAVES} llaves; revoca una antes de crear otra`);

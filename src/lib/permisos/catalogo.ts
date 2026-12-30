@@ -18,6 +18,10 @@ export function esAlcanceComercial(valor: string): valor is AlcanceComercial {
   return (ALCANCES_COMERCIALES as readonly string[]).includes(valor);
 }
 
+/** 137 — La puerta que abre una credencial: la API v1 o el servidor MCP. */
+export const CANALES = ["api", "mcp"] as const;
+export type Canal = (typeof CANALES)[number];
+
 export type Modulo = "pedidos" | "agenda" | "api";
 
 /** Hoy solo existe `todos` (dentro de la organización); `asignados` y `equipo` están reservados. */

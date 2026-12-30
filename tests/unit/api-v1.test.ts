@@ -52,7 +52,8 @@ vi.mock("@/server/api-v1/llaves", async (orig) => {
 });
 
 import { generarLlave, hashLlave, normalizarScopes } from "@/server/api-v1/llaves";
-import { withApiKey } from "@/server/api-v1/handler";
+import { autenticarLlave, withApiKey } from "@/server/api-v1/handler";
+import { llamadaDelMcp } from "@/server/peticion-interna";
 import { parseApiV1Flag } from "@/server/api-v1/flag";
 
 const LLAVE = "vk_" + "a".repeat(40);
@@ -108,6 +109,33 @@ describe("withApiKey", () => {
     st.usos = 0;
     st.efectivos = null;
     handler.mockClear();
+  });
+
+  it("137 — cada llave abre su puerta; la heredada, las dos", async () => {
+    const porRest = () => withApiKey("read", handler)(pedir());
+    const porMcp = async () => {
+      const r = await autenticarLlave(pedir(), "read", "mcp");
+      return r instanceof Response ? r.status : 200;
+    };
+    for (const [channel, rest, mcp] of [["api", 200, 403], ["mcp", 403, 200], [null, 200, 200]] as const) {
+      st.llave = { ...llave(["read"]), channel };
+      const res = await porRest();
+      expect([channel, res.status, await porMcp()]).toEqual([channel, rest, mcp]);
+      if (res.status === 403) expect((await res.json()).error.code).toBe("wrong_channel");
+    }
+  });
+
+  it("137 — la marca de llamada interna va en el objeto: ni cabecera ni URL la imitan", async () => {
+    st.llave = { ...llave(["read"]), channel: "mcp" };
+    const fuera = new Request("https://crm.negocio.test/api/v1/mcp?canal=mcp", {
+      headers: { authorization: `Bearer ${LLAVE}`, "x-mcp-interno": "1", "x-canal": "mcp" },
+    });
+    expect((await withApiKey("read", handler)(fuera)).status).toBe(403);
+    const interna = pedir();
+    llamadaDelMcp.add(interna);
+    expect((await withApiKey("read", handler)(interna)).status).toBe(200);
+    // Una copia de la petición ya no la lleva.
+    expect((await withApiKey("read", handler)(interna.clone())).status).toBe(403);
   });
 
   it("lee permisos vigentes en cada petición sin degradar ni elevar el rol", async () => {

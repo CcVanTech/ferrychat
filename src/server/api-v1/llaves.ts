@@ -4,7 +4,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { ALCANCES_CREDENCIAL } from "@/lib/permisos/catalogo";
+import { ALCANCES_CREDENCIAL, type Canal } from "@/lib/permisos/catalogo";
 
 /**
  * 069 — Llaves de la API pública v1 (se crean en Ajustes → API).
@@ -45,6 +45,8 @@ export type LlaveVisible = {
   prefix: string;
   last4: string;
   scopes: ApiScope[];
+  /** null = heredada. */
+  channel: Canal | null;
   createdAt: string;
   lastUsedAt: string | null;
   requestCount: number;
@@ -57,6 +59,7 @@ function visible(r: typeof schema.apiKey.$inferSelect): LlaveVisible {
     prefix: r.prefix,
     last4: r.last4,
     scopes: r.scopes.filter((s): s is ApiScope => (API_SCOPES as readonly string[]).includes(s)),
+    channel: r.channel,
     createdAt: r.createdAt.toISOString(),
     lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
     requestCount: r.requestCount,
@@ -80,6 +83,8 @@ export async function crearLlave(input: {
   userId: string;
   name: string;
   scopes: ApiScope[];
+  /** 137 — Toda llave nueva es de un canal. */
+  channel?: Canal;
 }): Promise<{ llave: LlaveVisible; valor: string } | { error: "limite" }> {
   const activas = await listarLlaves(input.organizationId);
   if (activas.length >= MAX_LLAVES) return { error: "limite" };
@@ -94,6 +99,7 @@ export async function crearLlave(input: {
       last4: g.last4,
       hash: g.hash,
       scopes: normalizarScopes(input.scopes),
+      channel: input.channel ?? "api",
       createdByUserId: input.userId,
     })
     .returning());

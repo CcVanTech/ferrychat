@@ -41,7 +41,7 @@ describe.skipIf(!SERVIDOR)("confirmación del MCP en Postgres", () => {
     await db.insert(schema.agentModule).values({ organizationId: org, commercialEnabled: true, activated: true });
     await db.insert(schema.agentProfile).values({ id: id("agp"), organizationId: org, instructions: "originales" });
     const { crearLlave } = await import("@/server/api-v1/llaves");
-    const r = await crearLlave({ organizationId: org, userId: user, name: "claude", scopes: ["configure"] });
+    const r = await crearLlave({ organizationId: org, userId: user, name: "claude", scopes: ["configure"], channel: "mcp" });
     if ("error" in r) throw new Error(r.error);
     llave = { id: r.llave.id, valor: r.valor };
   }, 90_000);
