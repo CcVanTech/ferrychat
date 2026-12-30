@@ -189,3 +189,21 @@ le pone la llave de Ajustes → IA. Con `OPENROUTER_BASE_URL` → ai-mock.
     reactiva.
 49. Sin IA configurada (o pausada) → **402** `sin_credencial`.
 50. La llave de IA no aparece en ninguna respuesta ni en el log de la app.
+
+## Redirecciones y errores del proveedor (142, contrato 3.0.0)
+
+Automatizado en `scripts/e2e-bot-api.mjs` (`pnpm e2e bot-api --aislado`). Un
+proveedor falso local se guarda en Ajustes → IA; la dirección heredada con
+secretos se siembra en la base aislada con marcadores sintéticos.
+
+51. `GET /api/bot/openapi.json` → versión `3.0.0`, con la respuesta 502 del proxy.
+52. El proveedor contesta 307/308/302 con `Location` →
+    `POST /api/bot/llm/chat/completions` responde **502**
+    `{error:{code:"direccion_del_proveedor",message}}`, sin `Location`, y el
+    proveedor recibe **una sola** petición. La llave sigue activa.
+53. 300 sin `Location`, 304 y 429 → el mismo código y cuerpo del proveedor.
+54. 401 → pasa tal cual y la llave queda pausada; el motivo en Ajustes es propio.
+55. Con la dirección heredada, «Probar conexión» y «Traer modelos» fallan con un
+    texto propio: ni respuesta, ni Ajustes, ni `status_reason` traen los
+    marcadores, aunque el proveedor los repita.
+56. Un motivo guardado antes con texto del proveedor se enseña saneado.
