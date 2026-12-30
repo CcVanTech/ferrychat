@@ -237,10 +237,10 @@ function ImporteHoy({ children }: { children: ReactNode }) {
 }
 
 function CeldaHoy({ titulo, href, principal, children }: { titulo: string; href: string; principal?: boolean; children: ReactNode }) {
-  return <Link href={href} className={`${principal ? "col-span-full sm:col-span-1" : ""} flex min-h-11 min-w-0 items-center justify-between gap-1.5 bg-popover p-3 hover:bg-accent focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-4`}>
+  return <Link href={href} className={`group ${principal ? "col-span-full sm:col-span-1" : ""} flex min-h-11 min-w-0 items-center justify-between gap-1.5 bg-popover p-3 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-4`}>
     <div className="min-w-0 space-y-0.5">
       <p className="text-xs font-semibold text-text-2">{titulo}</p>{children}
     </div>
-    <ChevronRight className="size-4 shrink-0 text-text-3" aria-hidden />
+    <ChevronRight className="size-4 shrink-0 text-text-3 group-hover:text-foreground" aria-hidden />
   </Link>;
 }
