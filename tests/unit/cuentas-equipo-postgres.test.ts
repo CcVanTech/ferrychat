@@ -428,7 +428,8 @@ describe.skipIf(!URL_AISLADA)("cuentas del equipo en Postgres aislado", () => {
     const dueno = await persona("owner");
     const otra = await persona("member", "admin");
     const token = await appDe(otra);
-    expect(await v1(token)).toEqual([200, 200]);
+    // 137 — El token OAuth abre el MCP, no la API REST (403 wrong_channel).
+    expect(await v1(token)).toEqual([403, 200]);
     const temporal = ((await llamar("contrasena", "POST", dueno, otra.memberId)).body as { contrasena: string }).contrasena;
     expect(await v1(token)).toEqual([401, 401]);
     const cookie = galletas(await entrar(otra.correo, temporal));
