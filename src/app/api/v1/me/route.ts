@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
-import { banderaAusente } from "@/server/permisos/guardas";
-import { definicionDeOperacion, expandirAlcances } from "@/lib/permisos/operaciones";
+import { operacionesOfrecibles } from "@/server/permisos/ofrecibles";
+import { expandirAlcances } from "@/lib/permisos/operaciones";
 import { credencialPorValor, LIMITE_ENVIOS_POR_MINUTO, LIMITE_POR_MINUTO, withApiKey } from "@/server/api-v1/handler";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +18,7 @@ export const GET = withApiKey(null, async (session, req: Request) => {
     .from(schema.organization)
     .where(eq(schema.organization.id, session.organizationId))
     .limit(1);
-  const operaciones = (session.alcances ?? []).filter((op) =>
-    !definicionDeOperacion(op).rutas.some(([, ruta]) => banderaAusente(`/api/${ruta}`)));
+  const operaciones = await operacionesOfrecibles(session.organizationId, session.alcances ?? []);
   return Response.json({
     organization: org ?? null,
     key: llave ? { id: llave.id, name: llave.name, prefix: llave.prefix, last4: llave.last4 } : null,

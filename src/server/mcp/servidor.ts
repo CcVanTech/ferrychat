@@ -15,7 +15,8 @@ import { log } from "@/lib/log-seguro";
 import { apiError } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { autenticarLlave, LIMITE_POR_MINUTO, limitado, type ApiSession } from "@/server/api-v1/handler";
-import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
+import { permiteRutaV1 } from "@/server/permisos/guardas";
+import { ofrecible } from "@/server/permisos/ofrecibles";
 import { permite } from "@/server/permisos/politica";
 import { registrarErrorSeguro } from "@/lib/log-seguro";
 import { urlMetadatosRecurso } from "@/server/oauth/nucleo";
@@ -34,7 +35,6 @@ import {
 import { conPrecondicion, cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
 import { moduloAgenteActivado } from "@/server/agent/estado";
 import { definicionDeOperacion, esOperacion } from "@/lib/permisos/operaciones";
-import { pedidosEnabled } from "@/server/orders/flag";
 
 /**
  * 2.2 — Herramientas de configuración del agente de IA. Con el módulo no
@@ -115,11 +115,16 @@ function descripcionPublica(t: Herramienta) {
 }
 
 function listarHerramienta(t: Herramienta, ctx: ApiSession, scopes: readonly string[], moduloActivo: boolean) {
-  if (!permitidaPara(t, scopes) || (!moduloActivo && HERRAMIENTAS_MODULO_IA.has(t.name))) return false;
-  // Módulo apagado (Agenda, Pedidos…): no se lista, haya o no política.
-  const operacion = t.armar({});
-  if (banderaAusente(operacion.path)) return false;
-  return !ctx.efectivos || permiteRutaV1(ctx, operacion.path, operacion.method);
+  if (!permitidaPara(t, scopes) || moduloApagado(t, moduloActivo)) return false;
+  const llamada = t.armar({});
+  return !ctx.efectivos || permiteRutaV1(ctx, llamada.path, llamada.method);
+}
+
+/** Módulo apagado (IA, Agenda, Pedidos): ni se lista ni se llama, haya o no política. */
+function moduloApagado(t: Herramienta, moduloActivo: boolean) {
+  if (!moduloActivo && HERRAMIENTAS_MODULO_IA.has(t.name)) return true;
+  const op = operacionDe(t);
+  return op !== null && !ofrecible(op, moduloActivo);
 }
 
 /** Las guías son de configuración: hacen falta el alcance vigente y el permiso. */
@@ -229,13 +234,8 @@ async function llamarHerramienta(
   const p = (params ?? {}) as { name?: unknown; arguments?: unknown };
   const t = typeof p.name === "string" ? herramientaPorNombre(p.name) : undefined;
   if (!t) return { error: { code: -32602, message: `Herramienta desconocida: ${String(p.name)}` } };
-  if (!moduloActivo && HERRAMIENTAS_MODULO_IA.has(t.name)) {
-    return {
-      error: {
-        code: -32001,
-        message: "El módulo de agente de IA no está habilitado en esta instancia",
-      },
-    };
+  if (moduloApagado(t, moduloActivo)) {
+    return { error: { code: -32001, message: "El módulo de esta herramienta no está habilitado en esta instancia" } };
   }
   const args = p.arguments && typeof p.arguments === "object" && !Array.isArray(p.arguments) ? (p.arguments as Record<string, unknown>) : {};
   for (const r of t.inputSchema.required ?? []) {
@@ -253,9 +253,6 @@ async function llamarHerramienta(
     }
   }
   const operacion = operacionDe(t);
-  if (operacion && definicionDeOperacion(operacion).modulo === "pedidos" && !pedidosEnabled()) {
-    return { error: { code: -32001, message: "El módulo de pedidos no está habilitado en esta instancia" } };
-  }
   if (!permitidaPara(t, scopes)) {
     return { result: textoDeError({ error: { code: "insufficient_scope", message: `Esta llave no tiene el permiso «${operacion}»` } }) };
   }
