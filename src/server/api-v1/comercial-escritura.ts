@@ -192,13 +192,14 @@ async function categoriaRechazada(organizationId: string, categoryId: string | n
 export const CREAR_PRODUCTO = escrituraComercial("products.create", async (session, req) => {
   const body = await parseBody(req, productoNuevoSchema);
   if (!body.ok) return body.response;
-  const rechazo = await categoriaRechazada(session.organizationId, body.data.categoryId);
-  if (rechazo) return rechazo;
   return conIdempotencia({
     organizationId: session.organizationId, credentialId: session.credencial!.id, operacion: "products.create",
     req, cuerpo: body.data,
     repetir: async (id) => reciboDeProducto(id),
     crear: async (registrar) => {
+      // Dentro del alta: la categoría puede cambiar y repetir no vuelve a juzgarla.
+      const rechazo = await categoriaRechazada(session.organizationId, body.data.categoryId);
+      if (rechazo) return rechazo;
       try {
         const item = await createInventoryItem(
           { ...body.data, minimumStock: body.data.minimumStock ?? 0, stock: 0, organizationId: session.organizationId },

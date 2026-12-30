@@ -172,6 +172,21 @@ describe.skipIf(!SERVIDOR)("escrituras comerciales por llave", () => {
     expect(await existencia()).toMatchObject({ priceMinor: 1200, stock: 3, costMinor: 777 });
   });
 
+  it("repetir un alta no vuelve a juzgar la categoría, y conserva permiso y conflicto", async () => {
+    const { getDb, schema } = await filas();
+    const categoria = `cat_${randomUUID()}`;
+    await getDb().insert(schema.inventoryCategory).values({ id: categoria, organizationId: org, name: "Temporal", nameKey: "temporal", position: 0 });
+    const nuevo = { sku: "C-1", name: "Con categoría", unit: "u", priceMinor: 5, categoryId: categoria };
+    const a = await pedir("todo", "POST", "products", nuevo, "prod-cat-01");
+    expect(a.status).toBe(201);
+    await getDb().update(schema.inventoryCategory).set({ active: false }).where(eq(schema.inventoryCategory.id, categoria));
+    const repetido = await pedir("todo", "POST", "products", nuevo, "prod-cat-01");
+    expect([repetido.status, repetido.json]).toEqual([200, a.json]);
+    expect((await pedir("todo", "POST", "products", { ...nuevo, name: "Otro" }, "prod-cat-01")).json.error.code).toBe("idempotency_conflict");
+    expect((await pedir("todo", "POST", "products", { ...nuevo, sku: "C-2" }, "prod-cat-02")).json.error.code).toBe("categoria_inactiva");
+    expect((await pedir("anterior", "POST", "products", nuevo, "prod-cat-01")).status).toBe(403);
+  });
+
   it("si lo aprobado cambió, el precio y la promoción no se escriben", async () => {
     const { conPrecondicion, PrecondicionIncumplida } = await import("@/server/peticion-interna");
     const { PUT } = await import("@/app/api/v1/products/[id]/price/route");
