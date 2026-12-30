@@ -3,5 +3,5 @@ import * as h from "@/server/http/conversation-messages";
 
 export const dynamic = "force-dynamic";
 
-export const GET = withApiKey("read", h.GET);
-export const POST = withApiKey("send", h.POST);
+export const GET = withApiKey("conversations.read", h.GET);
+export const POST = withApiKey("messages.send", h.POST);

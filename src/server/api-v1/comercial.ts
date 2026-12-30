@@ -14,7 +14,7 @@ import { listarPromos } from "@/server/promos";
 import { estadoDeVentana } from "@/lib/promos-fechas";
 import { folioPedido } from "@/lib/eventos-hilo";
 import { resumenDeCobro } from "@/lib/cobro";
-import type { AlcanceComercial } from "@/lib/permisos/catalogo";
+import type { Operacion } from "@/lib/permisos/operaciones";
 import { withApiKey, type ApiSession } from "./handler";
 
 /**
@@ -29,8 +29,8 @@ type Contexto = { params: Promise<Record<string, string>> };
 type Lectura = (session: ApiSession, req: Request, ctx: Contexto) => Promise<Response>;
 
 /** Con `PEDIDOS` apagado la ruta no existe, antes de mirar la llave. */
-function lecturaComercial(alcance: AlcanceComercial, handler: Lectura) {
-  const conLlave = withApiKey(alcance, handler);
+function lecturaComercial(operacion: Operacion, handler: Lectura) {
+  const conLlave = withApiKey(operacion, handler);
   return async (req: Request, ctx: Contexto) =>
     pedidosEnabled() ? conLlave(req, ctx) : pedidosDisabledResponse();
 }
@@ -70,13 +70,13 @@ async function personaVePrecios(session: ApiSession) {
   return vePrecios({ efectivos: await cargarPolitica(session.organizationId, session.userId) });
 }
 
-/** `read` vigente en la credencial y, con la política aplicada, `contactos.ver` en la persona. */
+/** `contacts.read` vigente en la credencial y, con la política aplicada, `contactos.ver` en la persona. */
 const veContactos = (session: ApiSession) =>
-  session.capabilities.includes("read") && permite(session, "contactos.ver");
+  Boolean(session.alcances?.includes("contacts.read")) && permite(session, "contactos.ver");
 
 const categoriaDe = (c: FilaInventario["categoria"]) => (c ? { id: c.id, name: c.name } : null);
 
-export const PRODUCTOS = lecturaComercial("catalog_read", async (session, req) => {
+export const PRODUCTOS = lecturaComercial("catalog.read", async (session, req) => {
   const q = leerQuery(req, {
     q: texto.optional(), categoryId: id.optional(), familyId: id.optional(),
     includeInactive: z.enum(["true", "false"]).optional(), ...paginacion,
@@ -106,7 +106,7 @@ export const PRODUCTOS = lecturaComercial("catalog_read", async (session, req) =
   });
 });
 
-export const CATEGORIAS = lecturaComercial("catalog_read", async (session) => {
+export const CATEGORIAS = lecturaComercial("catalog.read", async (session) => {
   const r = await listarCategorias(session.organizationId);
   return Response.json({
     categories: r.categories.map((c) => ({
@@ -116,14 +116,14 @@ export const CATEGORIAS = lecturaComercial("catalog_read", async (session) => {
   });
 });
 
-export const FAMILIAS = lecturaComercial("catalog_read", async (session) => {
+export const FAMILIAS = lecturaComercial("catalog.read", async (session) => {
   const familias = await listarFamilias(session.organizationId);
   return Response.json({
     families: familias.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId, itemCount: f.itemCount })),
   });
 });
 
-export const EXISTENCIAS = lecturaComercial("stock_read", async (session, req) => {
+export const EXISTENCIAS = lecturaComercial("stock.read", async (session, req) => {
   const q = leerQuery(req, {
     q: texto.optional(), availability: z.enum(["normal", "bajo", "agotado"]).optional(), ...paginacion,
   });
@@ -141,7 +141,7 @@ export const EXISTENCIAS = lecturaComercial("stock_read", async (session, req) =
   }))));
 });
 
-export const MOVIMIENTOS = lecturaComercial("stock_read", async (session, req) => {
+export const MOVIMIENTOS = lecturaComercial("stock_movements.read", async (session, req) => {
   const q = leerQuery(req, {
     productId: id.optional(), type: z.enum(["ajuste", "confirmacion", "cancelacion"]).optional(),
     from: fecha.optional(), to: fecha.optional(), ...paginacion,
@@ -181,7 +181,7 @@ function conCobro(conContacto: boolean, o: Pedido, pagadoMinor: number) {
   return { ...resumenDePedido(conContacto, o), paidMinor: cobro.pagadoMinor, balanceMinor: cobro.saldoMinor };
 }
 
-export const PEDIDOS = lecturaComercial("orders_read", async (session, req) => {
+export const PEDIDOS = lecturaComercial("orders.read", async (session, req) => {
   const q = leerQuery(req, {
     contactId: id.optional(),
     status: z.enum(["borrador", "confirmado", "preparando", "entregado", "cancelado"]).optional(),
@@ -192,7 +192,7 @@ export const PEDIDOS = lecturaComercial("orders_read", async (session, req) => {
   const conContacto = veContactos(session);
   // Antes de consultar: la respuesta no dice si ese contacto existe o compró.
   if (contactId && !conContacto) {
-    return apiError(403, "insufficient_scope", "Filtrar por cliente (contactId) exige el permiso «read» para ver contactos");
+    return apiError(403, "insufficient_scope", "Filtrar por cliente (contactId) exige el permiso «contacts.read» para ver contactos");
   }
   const r = await listarPedidosPagina({
     organizationId: session.organizationId, limite: limit, pagina: page, corte: await corteDeConsulta(),
@@ -201,7 +201,7 @@ export const PEDIDOS = lecturaComercial("orders_read", async (session, req) => {
   return Response.json(paginaDe(page, r, r.filas.map((f) => conCobro(conContacto, f.order, f.pagadoMinor))));
 });
 
-export const PEDIDO = lecturaComercial("orders_read", async (session, _req, ctx) => {
+export const PEDIDO = lecturaComercial("orders.read", async (session, _req, ctx) => {
   const { id: orderId } = await ctx.params;
   const d = await detalleDePedido(session.organizationId, orderId ?? "");
   if (!d) return apiError(404, "not_found", "Pedido no encontrado");
@@ -216,7 +216,7 @@ export const PEDIDO = lecturaComercial("orders_read", async (session, _req, ctx)
   });
 });
 
-export const PROMOCIONES = lecturaComercial("promos_read", async (session) => {
+export const PROMOCIONES = lecturaComercial("promotions.read", async (session) => {
   const [promos, { currency }] = await Promise.all([
     listarPromos(session.organizationId), getBranding(session.organizationId),
   ]);

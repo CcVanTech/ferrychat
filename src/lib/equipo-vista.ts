@@ -2,7 +2,10 @@ import type { AccionAuditoria } from "@/lib/permisos/auditoria";
 import {
   appNavGroups, argumentosDeAjustes, settingsSections, SETTINGS_ITEM, type ModulosDelMenu, type NavItem,
 } from "@/lib/nav";
-import { definicionDe, dependientesDe, esPermiso, PERMISOS, requisitosDe, type Modulo, type Permiso } from "@/lib/permisos/catalogo";
+import {
+  definicionDe, dependientesDe, esPermiso, PERMISOS, permisoDeDelegacion, requisitosDe, type Modulo, type Permiso,
+} from "@/lib/permisos/catalogo";
+import { definicionDeOperacion, GRUPOS_DE_OPERACIONES, IDS_DE_OPERACION } from "@/lib/permisos/operaciones";
 import { puedeVerCampanas } from "@/lib/permisos/campanas";
 import { evaluar, type Motivo, type Sujeto } from "@/lib/permisos/evaluar";
 import { validarExcepcion } from "@/lib/permisos/excepciones";
@@ -44,6 +47,11 @@ export const AREAS_PERMISOS: ReadonlyArray<{ area: string; permisos: readonly Pe
       "integraciones.configurar",
     ],
   },
+  // 143 — Delegar a llaves y asistentes, aparte de poder hacerlo en el CRM.
+  ...Object.entries(GRUPOS_DE_OPERACIONES).map(([grupo, titulo]) => ({
+    area: `Asistentes · ${titulo}`,
+    permisos: IDS_DE_OPERACION.filter((op) => definicionDeOperacion(op).grupo === grupo).map(permisoDeDelegacion),
+  })),
 ];
 
 export function etiquetaPermiso(permiso: string): string {

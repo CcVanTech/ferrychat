@@ -24,18 +24,21 @@ vi.mock("@/server/api-v1/handler", () => ({
   LIMITE_POR_MINUTO: 120,
   limitado: () => Response.json({ error: { code: "rate_limited" } }, { status: 429 }),
   withApiKey: (_alcance: string, handler: unknown) => handler,
-  autenticarLlave: async () =>
-    st.auth.status === "ok"
+  autenticarLlave: async () => {
+    const { expandirAlcances } = await import("@/lib/permisos/operaciones");
+    return st.auth.status === "ok"
       ? {
           ctx: {
             organizationId: "org_1",
             userId: "usr_1",
             credencial: { tipo: "llave", id: "ak_1", nombre: "n8n", pista: "aaaa" },
-            ...(st.permitidos ? { efectivos: { permitidos: st.permitidos, perfil: "personalizado", rolBase: "member" }, alcances: st.auth.scopes } : {}),
+            alcances: expandirAlcances(st.auth.scopes),
+            ...(st.permitidos ? { efectivos: { permitidos: st.permitidos, perfil: "personalizado", rolBase: "member" } } : {}),
           },
           llave: { id: "ak_1", organizationId: "org_1", scopes: st.auth.scopes },
         }
-      : Response.json({ error: { code: st.auth.status === 401 ? "invalid_key" : "insufficient_scope" } }, { status: st.auth.status }),
+      : Response.json({ error: { code: st.auth.status === 401 ? "invalid_key" : "insufficient_scope" } }, { status: st.auth.status });
+  },
 }));
 vi.mock("@/server/mcp/confirmacion", async (original) => ({
   ...(await original<typeof import("@/server/mcp/confirmacion")>()),
@@ -102,7 +105,10 @@ vi.mock("@/app/api/v1/brain/route", () => ({ GET: espia("brain") }));
 vi.mock("@/app/api/v1/ai/route", () => ({ GET: espia("ai"), PUT: espia("ai") }));
 
 import { responderMcp, VERSIONES } from "@/server/mcp/servidor";
-import { HERRAMIENTAS } from "@/server/mcp/herramientas";
+import { HERRAMIENTAS, operacionDe } from "@/server/mcp/herramientas";
+import { definicionDeOperacion, expandirAlcances } from "@/lib/permisos/operaciones";
+import type { Herramienta } from "@/server/mcp/herramientas";
+const paqueteDe = (t: Herramienta) => (t.name === "whoami" ? "read" : definicionDeOperacion(operacionDe(t)!).paquete);
 import { GUIA_CONFIGURAR } from "@/server/mcp/guia";
 import { GUIA_PROBAR } from "@/server/mcp/guia-probar";
 import { readFileSync } from "node:fs";
@@ -194,7 +200,7 @@ describe("tools/list según los permisos de la llave", () => {
     expect(vistas).toContain("search_contacts");
     expect(vistas).not.toContain("move_lead");
     expect(vistas).not.toContain("send_message");
-    expect(vistas.length).toBe(HERRAMIENTAS.filter((t) => t.scope === "read").length);
+    expect(vistas.length).toBe(HERRAMIENTAS.filter((t) => t.name === "whoami" || expandirAlcances(["read"]).includes(operacionDe(t)!)).length);
   });
 
   it("operate suma escribir; mandar al cliente no existe en el MCP ni con send", async () => {
@@ -204,7 +210,7 @@ describe("tools/list según los permisos de la llave", () => {
     const todas = await nombres();
     expect(todas).toHaveLength(HERRAMIENTAS.length);
     expect(todas).not.toContain("send_message");
-    expect(HERRAMIENTAS.some((t) => (t.scope as string) === "send")).toBe(false);
+    expect(HERRAMIENTAS.some((t) => operacionDe(t) === "messages.send")).toBe(false);
   });
 
   it("send_message no existe: error de herramienta desconocida, sin tocar la API", async () => {
@@ -357,8 +363,8 @@ describe("tools/list según los permisos de la llave", () => {
     for (const t of HERRAMIENTAS) {
       expect(t.inputSchema.type).toBe("object");
       // Leer nunca escribe; las de configuración pueden ser de lectura (get_*) con permiso configure.
-      if (t.scope === "read") expect(t.annotations.readOnlyHint).toBe(true);
-      if (t.scope === "operate") expect(t.annotations.readOnlyHint).toBe(false);
+      if (paqueteDe(t) === "read") expect(t.annotations.readOnlyHint).toBe(true);
+      if (paqueteDe(t) === "operate") expect(t.annotations.readOnlyHint).toBe(false);
       if (t.annotations.readOnlyHint) expect(t.name).toMatch(/^(whoami|get_|list_|search_|read_|check_)/);
     }
   });
@@ -453,7 +459,7 @@ describe("configurar el agente por el MCP", () => {
   it("sin configure no se ve ninguna herramienta de configuración", async () => {
     st.auth.scopes = ["read", "operate", "send"];
     const ns = await nombres();
-    for (const t of HERRAMIENTAS.filter((x) => x.scope === "configure")) expect(ns).not.toContain(t.name);
+    for (const t of HERRAMIENTAS.filter((x) => paqueteDe(x) === "configure")) expect(ns).not.toContain(t.name);
     expect(ns).toContain("move_lead");
   });
 
@@ -576,7 +582,7 @@ describe("probar el agente sin WhatsApp", () => {
 
   it("no se anuncia como de solo lectura: gasta saldo del negocio", () => {
     const t = HERRAMIENTAS.find((x) => x.name === "simulate_conversation")!;
-    expect(t.scope).toBe("configure");
+    expect(paqueteDe(t)).toBe("configure");
     expect(t.annotations.readOnlyHint).toBe(false);
     expect(t.annotations.openWorldHint).toBe(true);
     expect(t.description).toMatch(/gasta saldo/i);

@@ -22,7 +22,7 @@ vi.mock("@/server/api-v1/handler", () => ({
       st.alcances.push(alcance);
       return handler({
         organizationId: "org_1", userId: "u_1", role: "member",
-        capabilities: st.capacidades, efectivos: st.sesionEfectivos,
+        alcances: st.capacidades.includes("read") ? ["contacts.read"] : [], efectivos: st.sesionEfectivos,
       }, ...args);
     },
 }));
@@ -86,6 +86,7 @@ function pedido() {
 import * as v1 from "@/server/api-v1/comercial";
 import { paginaDeContactos } from "@/lib/contactos-paginacion";
 import { evaluar, type Sujeto } from "@/lib/permisos/evaluar";
+import { expandirAlcances } from "@/lib/permisos/operaciones";
 
 const leer = async (handler: typeof v1.PEDIDOS, query = "", id = "ord_1") => {
   const res = await handler(new Request(`https://crm.test/api/v1/x${query}`), { params: Promise.resolve({ id }) });
@@ -189,7 +190,8 @@ describe("paginación, entradas y banderas", () => {
       await leer(h);
     }
     expect(st.alcances).toEqual([
-      "catalog_read", "catalog_read", "catalog_read", "stock_read", "stock_read", "orders_read", "orders_read", "promos_read",
+      "catalog.read", "catalog.read", "catalog.read", "stock.read", "stock_movements.read", "orders.read", "orders.read",
+      "promotions.read",
     ]);
   });
 });
@@ -233,29 +235,29 @@ describe("intersección con los permisos de la persona", () => {
     membresia: { organizacionId: "org_1", rolBase: "member" },
     perfil: { tipo: "sistema", clave },
     excepciones: [],
-    credencial: { alcances },
+    credencial: { alcances: expandirAlcances(alcances) },
   });
   const instancia = { organizacionId: "org_1", modulos: { pedidos: true, agenda: false, api: true } };
-  const puede = (s: Sujeto, permiso: string, alcanceCredencial: "read" | "catalog_read" | "stock_read" | "orders_read") =>
+  const puede = (s: Sujeto, permiso: string, alcanceCredencial: "contacts.read" | "catalog.read" | "stock.read" | "stock_movements.read" | "orders.read") =>
     evaluar(s, permiso, instancia, { alcanceCredencial }).permitido;
 
   it("`read` y `configure` no abren nada comercial", () => {
     const s = sujeto("vendedor", ["read", "operate", "send", "configure"]);
     for (const permiso of ["inventario.ver", "pedidos.ver", "promociones.aplicar", "inventario.existencias"]) {
-      expect(puede(s, permiso, "read"), permiso).toBe(false);
+      expect(puede(s, permiso, "contacts.read"), permiso).toBe(false);
     }
   });
 
   it("el alcance no da lo que la persona no tiene", () => {
-    expect(puede(sujeto("vendedor", ["stock_read"]), "inventario.existencias", "stock_read")).toBe(false);
-    expect(puede(sujeto("bodega", ["stock_read"]), "inventario.existencias", "stock_read")).toBe(true);
-    expect(puede(sujeto("bodega", ["orders_read"]), "pedidos.ver", "orders_read")).toBe(false);
-    expect(puede(sujeto("vendedor", ["orders_read"]), "pedidos.ver", "orders_read")).toBe(true);
-    expect(puede(sujeto("vendedor", ["orders_read"]), "inventario.ver", "catalog_read")).toBe(false);
+    expect(puede(sujeto("vendedor", ["stock_read"]), "inventario.existencias", "stock_movements.read")).toBe(false);
+    expect(puede(sujeto("bodega", ["stock_read"]), "inventario.existencias", "stock_movements.read")).toBe(true);
+    expect(puede(sujeto("bodega", ["orders_read"]), "pedidos.ver", "orders.read")).toBe(false);
+    expect(puede(sujeto("vendedor", ["orders_read"]), "pedidos.ver", "orders.read")).toBe(true);
+    expect(puede(sujeto("vendedor", ["orders_read"]), "inventario.ver", "catalog.read")).toBe(false);
   });
 
   it("nunca el costo", () => {
     const owner: Sujeto = { ...sujeto("vendedor", ["catalog_read", "stock_read"]), membresia: { organizacionId: "org_1", rolBase: "owner" } };
-    expect(puede(owner, "inventario.costos", "catalog_read")).toBe(false);
+    expect(puede(owner, "inventario.costos", "catalog.read")).toBe(false);
   });
 });

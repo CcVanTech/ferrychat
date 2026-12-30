@@ -3,10 +3,11 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { esRolBase } from "@/lib/permisos/membresia";
 import { moduloAgenteActivado } from "@/server/agent/estado";
-import { rolPuede, rolVigente } from "@/server/api-v1/acceso";
+import { operacionDeRuta } from "@/lib/permisos/operaciones";
+import { rolVigente } from "@/server/api-v1/acceso";
 import { apiV1Enabled } from "@/server/api-v1/flag";
 import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
-import { alcancesVigentes, cargarPolitica } from "@/server/permisos/politica";
+import { cargarPolitica, operacionesVigentes, recortarPorCredencial } from "@/server/permisos/politica";
 
 /**
  * 137 — ¿Quien pidió esta acción todavía podría ejecutarla? Se pregunta antes
@@ -17,7 +18,8 @@ export type Origen = {
   organizationId: string;
   userId: string;
   credencial: { tipo: "llave" | "oauth"; id: string };
-  alcance: "configure" | "operate";
+  /** Informativo: la operación que se exige sale de `method` y `path`. */
+  alcance: string;
   method: string;
   path: string;
   moduloIa: boolean;
@@ -47,12 +49,12 @@ export async function sigueVigente(o: Origen): Promise<boolean> {
   if (!apiV1Enabled() || banderaAusente(o.path)) return false;
   if (o.moduloIa && !(await moduloAgenteActivado(o.organizationId))) return false;
   const scopes = await alcancesDeCredencial(o);
-  if (!scopes?.includes(o.alcance)) return false;
-  const efectivos = await cargarPolitica(o.organizationId, o.userId, scopes);
-  if (efectivos) {
-    return esRolBase(efectivos.rolBase ?? "") && alcancesVigentes(efectivos).includes(o.alcance) &&
-      permiteRutaV1({ efectivos }, o.path, o.method);
-  }
-  const rol = await rolVigente(o.userId, o.organizationId);
-  return rol !== null && rolPuede(rol, o.alcance);
+  const operacion = operacionDeRuta(o.path, o.method);
+  if (!scopes || !operacion) return false;
+  const efectivos = await cargarPolitica(o.organizationId, o.userId);
+  const rol = efectivos ? efectivos.rolBase : await rolVigente(o.userId, o.organizationId);
+  if (!rol || (efectivos && !esRolBase(rol))) return false;
+  const operaciones = operacionesVigentes({ role: rol, efectivos }, scopes);
+  return operaciones.includes(operacion) &&
+    (!efectivos || permiteRutaV1({ efectivos: recortarPorCredencial(efectivos, operaciones) }, o.path, o.method));
 }

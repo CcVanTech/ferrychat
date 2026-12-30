@@ -50,7 +50,8 @@ describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
   };
 
   const actor = (orgId: string, m: { userId: string }) => ({ organizationId: orgId, userId: m.userId });
-  const ordenados = (lista: string[]) => [...lista].sort();
+  // Los permisos del CRM; la delegación (143) se comprueba aparte.
+  const ordenados = (lista: string[]) => lista.filter((p) => !p.startsWith("delegar.")).sort();
   const motivoDe = (ef: { detalle: { permiso: string; motivo: string }[] }, permiso: string) =>
     ef.detalle.find((d) => d.permiso === permiso)?.motivo;
 
@@ -279,6 +280,31 @@ describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
     expect((await pedir()).permitidos).toContain("pedidos.ver");
   });
 
+  it("143 — la migración deja a los perfiles existentes delegando lo que ya podían, y es re-ejecutable", async () => {
+    const { orgId, owner, member } = await fixture();
+    const dueno = actor(orgId, owner);
+    const { operacionesVigentes } = await import("@/server/permisos/politica");
+    const profileId = `perm_${randomUUID()}`;
+    await db.insert(schema.permissionProfile).values({ id: profileId, organizationId: orgId, name: "Ventas" });
+    await db.insert(schema.permissionProfileGrant).values(
+      ["pedidos.ver", "promociones.aplicar"].map((permissionKey) => ({ organizationId: orgId, profileId, permissionKey }))
+    );
+    await gestion.asignarPerfil(dueno, member.memberId, { tipo: "personalizado", id: profileId });
+    const vigentes = async () => {
+      const efectivos = await (await import("@/server/permisos/efectivos"))
+        .cargarEfectivosDeUsuario({ organizationId: orgId, userId: member.userId });
+      return operacionesVigentes({ role: "member", efectivos }, ["orders_read", "promos_read", "catalog_read"]);
+    };
+    expect(await vigentes()).toEqual([]);
+    const { readFileSync } = await import("node:fs");
+    const { sql } = await import("drizzle-orm");
+    const migracion = readFileSync("drizzle/0063_delegacion_por_operacion.sql", "utf8");
+    await db.execute(sql.raw(migracion));
+    await db.execute(sql.raw(migracion));
+    // Sin `inventario.ver` en el perfil, delegar catálogo no lo concede.
+    expect(await vigentes()).toEqual(["orders.read", "promotions.read"]);
+  });
+
   it("recorte de credencial: solo recorta, exige módulo api y alcance admitido", async () => {
     const { orgId, owner, member } = await fixture();
     const dueno = actor(orgId, owner);
@@ -448,8 +474,8 @@ describe.skipIf(!URL)("permisos efectivos en Postgres aislado", () => {
     expect(await aplicarPoliticaRevisada(dueno)).toEqual({ activa: true, sinCambios: false });
     expect(await aplicarPoliticaRevisada(dueno)).toEqual({ activa: true, sinCambios: true });
     expect((await cargarPolitica(orgId, owner.userId))?.permitidos).toContain("equipo.perfiles");
-    expect((await cargarPolitica(orgId, member.userId, ["read"]))?.permitidos).toContain("conversaciones.ver");
+    expect((await cargarPolitica(orgId, member.userId))?.permitidos).toContain("conversaciones.ver");
     await gestion.asignarPerfil(dueno, member.memberId, { tipo: "sin_asignar" });
-    expect((await cargarPolitica(orgId, member.userId, ["read"]))?.permitidos).toEqual([]);
+    expect((await cargarPolitica(orgId, member.userId))?.permitidos).toEqual([]);
   });
 });

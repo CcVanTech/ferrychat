@@ -24,7 +24,7 @@ if (SERVIDOR) {
 const sesion = vi.hoisted(() => ({ organizationId: "" }));
 vi.mock("@/server/api-v1/handler", () => ({
   withApiKey: (_alcance: string, handler: (s: unknown, ...a: unknown[]) => Promise<Response>) =>
-    (...args: unknown[]) => handler({ organizationId: sesion.organizationId, userId: "u", role: "member", capabilities: ["read"] }, ...args),
+    (...args: unknown[]) => handler({ organizationId: sesion.organizationId, userId: "u", role: "member", alcances: ["contacts.read"] }, ...args),
 }));
 
 describe.skipIf(!SERVIDOR)("aislamiento de las lecturas comerciales", () => {

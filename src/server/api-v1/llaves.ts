@@ -4,7 +4,8 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { ALCANCES_CREDENCIAL, exigeLectura, type Canal } from "@/lib/permisos/catalogo";
+import { type Canal } from "@/lib/permisos/catalogo";
+import { ALCANCES, type Alcance } from "@/lib/permisos/operaciones";
 
 /**
  * 069 — Llaves de la API pública v1 (se crean en Ajustes → API).
@@ -14,12 +15,9 @@ import { ALCANCES_CREDENCIAL, exigeLectura, type Canal } from "@/lib/permisos/ca
  * buscar por hash exacto evita comparar contra todas las llaves.
  */
 
-/**
- * `configure` va aparte de `operate`: cambia cómo le habla el agente a TODOS
- * los clientes a la vez, así que una llave de n8n que mueve leads no lo lleva.
- */
-export const API_SCOPES = ALCANCES_CREDENCIAL;
-export type ApiScope = (typeof API_SCOPES)[number];
+/** Operaciones del catálogo (143) o los paquetes anteriores (`read`, `operate`…). */
+export const API_SCOPES = ALCANCES;
+export type ApiScope = Alcance;
 
 export const PREFIJO_LLAVE = "vk_";
 
@@ -32,10 +30,14 @@ export function generarLlave(): { valor: string; prefix: string; last4: string; 
   return { valor, prefix: valor.slice(0, 10), last4: valor.slice(-4), hash: hashLlave(valor) };
 }
 
-/** `send` sin `operate` no tiene sentido: mandar un mensaje es operar. */
+/**
+ * Los paquetes conservan sus reglas: `send` incluye operar, y operar o
+ * configurar incluyen leer. Las operaciones sueltas no arrastran nada (143).
+ */
 export function normalizarScopes(scopes: readonly ApiScope[]): ApiScope[] {
-  const set = new Set<ApiScope>(exigeLectura(scopes) ? ["read", ...scopes] : scopes);
+  const set = new Set<ApiScope>(scopes.length ? scopes : ["read"]);
   if (set.has("send")) set.add("operate");
+  if (set.has("operate") || set.has("configure")) set.add("read");
   return API_SCOPES.filter((s) => set.has(s));
 }
 

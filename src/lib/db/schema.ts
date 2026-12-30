@@ -1816,7 +1816,7 @@ export const mcpConfirmation = pgTable(
     fingerprint: text("fingerprint").notNull(),
     /** Lo que hay que volver a comprobar antes de enseñar o decidir. */
     origin: jsonb("origin")
-      .$type<{ alcance: "configure" | "operate"; method: string; path: string; moduloIa: boolean }>()
+      .$type<{ alcance: string; method: string; path: string; moduloIa: boolean }>()
       .notNull(),
     requestCipher: text("request_cipher").notNull(),
     requestIv: text("request_iv").notNull(),

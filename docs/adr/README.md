@@ -20,3 +20,4 @@ continúa a partir de ellos (0003 en adelante) para no repetir números.
 | [0012](0012-confirmacion-humana-mcp.md) | Aceptado | Confirmación humana fuera de banda para lo sensible del MCP |
 | [0014](0014-credenciales-por-canal.md) | Aceptado | Una credencial, un canal: MCP o API v1 |
 | [0015](0015-proxy-de-ia-sin-redirecciones.md) | Propuesto | El proxy de IA no sigue redirecciones |
+| [0016](0016-delegacion-por-operacion.md) | Propuesto | Delegar por operación, con permiso propio de delegación |

@@ -56,7 +56,7 @@ describe("118 — guardia compartida de privacidad", () => {
     }
     expect(puedeUsarPrivacidad({
       role: "owner",
-      efectivos: efectos({ rolBase: "owner", perfil: "propietario", credencial: { alcances: ["read", "operate", "configure"] } }),
+      efectivos: efectos({ rolBase: "owner", perfil: "propietario", credencial: { alcances: ["contacts.read", "contacts.update", "agent.update"] } }),
     })).toBe(false);
   });
 });

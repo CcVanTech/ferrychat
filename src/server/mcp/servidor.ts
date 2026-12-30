@@ -22,7 +22,9 @@ import { urlMetadatosRecurso } from "@/server/oauth/nucleo";
 import { CORS, origenInstancia } from "@/server/oauth/puerta";
 import { GUIA_CONFIGURAR } from "./guia";
 import { GUIA_PROBAR } from "./guia-probar";
-import { HERRAMIENTAS, herramientaPorNombre, permitidaPara, type Herramienta, type Llamada } from "./herramientas";
+import {
+  HERRAMIENTAS, herramientaPorNombre, operacionDe, permitidaPara, type Herramienta, type Llamada,
+} from "./herramientas";
 import type { AiProviderId } from "@/lib/ai/presets";
 import { AiCredentialError, exigeLlaveNueva } from "@/server/ai/credentials";
 import { baseUrlEfectiva } from "@/server/ai/settings";
@@ -31,7 +33,7 @@ import {
 } from "./confirmacion";
 import { conPrecondicion, cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida, type Precondicion } from "@/server/peticion-interna";
 import { moduloAgenteActivado } from "@/server/agent/estado";
-import { esAlcanceComercial } from "@/lib/permisos/catalogo";
+import { definicionDeOperacion, esOperacion } from "@/lib/permisos/operaciones";
 import { pedidosEnabled } from "@/server/orders/flag";
 
 /**
@@ -73,10 +75,10 @@ const INSTRUCCIONES =
   "Las acciones sensibles (borrar, cargar un rol, guardar la llave de IA, cambiar instrucciones o encender el agente) responden confirmation_required con un enlace: dáselo a la persona y repite la misma llamada cuando lo haya aprobado. " +
   "Las horas de las citas van en UTC; la zona del negocio viene en list_bookings.";
 
-/** 137 — Para una credencial sin `read`: solo lo que puede hacer. */
+/** 137 — Para una credencial sin contactos ni conversaciones: solo lo que puede hacer. */
 const INSTRUCCIONES_COMERCIALES =
-  "Estás conectado al CRM FerryChat de UN negocio (llama a whoami para saber cuál). Esta conexión solo consulta datos " +
-  "comerciales: usa las herramientas que tools/list enseña. No ves contactos ni conversaciones y no cambias nada.";
+  "Estás conectado al CRM FerryChat de UN negocio (llama a whoami para saber cuál). Esta conexión solo puede hacer lo " +
+  "concedido: usa las herramientas que tools/list enseña. No ves contactos ni conversaciones.";
 
 /** Prompts del servidor: la guía de configuración, para cualquier cliente MCP. */
 const PROMPTS = [
@@ -121,7 +123,7 @@ function listarHerramienta(t: Herramienta, ctx: ApiSession, scopes: readonly str
 
 /** Las guías son de configuración: hacen falta el alcance vigente y el permiso. */
 function puedeConfigurar(ctx: ApiSession, scopes: readonly string[]) {
-  return scopes.includes("configure") && permite(ctx, "agente.configurar");
+  return scopes.includes("agent.read") && permite(ctx, "agente.configurar");
 }
 
 /** Pasa una llamada de herramienta por el handler de la API v1, con la misma llave. */
@@ -165,11 +167,12 @@ const errorDe = (code: string, message: string, extra: Record<string, unknown> =
 
 function entradaDe(ctx: ApiSession, t: Herramienta, ll: Llamada): Entrada | null {
   const c = ctx.credencial;
-  if (!c || t.scope !== "configure") return null;
+  const alcance = operacionDe(t);
+  if (!c || !alcance) return null;
   return {
     origen: {
       organizationId: ctx.organizationId, userId: ctx.userId, credencial: { tipo: c.tipo, id: c.id },
-      alcance: t.scope, method: ll.method, path: ll.path, moduloIa: HERRAMIENTAS_MODULO_IA.has(t.name),
+      alcance, method: ll.method, path: ll.path, moduloIa: HERRAMIENTAS_MODULO_IA.has(t.name),
     },
     solicitante: c.tipo === "llave" ? `Llave de API «${c.nombre}» (…${c.pista})` : `App conectada «${c.nombre}»`,
     herramienta: t.name, titulo: t.title, llamada: ll,
@@ -248,11 +251,12 @@ async function llamarHerramienta(
       return { result: textoDeError({ error: { code: "too_many_items", message: `«${nombre}» acepta como máximo ${max} elementos por llamada; manda el resto en otra llamada` } }) };
     }
   }
-  if (esAlcanceComercial(t.scope) && !pedidosEnabled()) {
+  const operacion = operacionDe(t);
+  if (operacion && definicionDeOperacion(operacion).modulo === "pedidos" && !pedidosEnabled()) {
     return { error: { code: -32001, message: "El módulo de pedidos no está habilitado en esta instancia" } };
   }
   if (!permitidaPara(t, scopes)) {
-    return { result: textoDeError({ error: { code: "insufficient_scope", message: `Esta llave no tiene el permiso «${t.scope}»` } }) };
+    return { result: textoDeError({ error: { code: "insufficient_scope", message: `Esta llave no tiene el permiso «${operacion}»` } }) };
   }
 
   const ll = t.armar(args);
@@ -341,7 +345,8 @@ async function atender(
         protocolVersion: version,
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: SERVIDOR,
-        instructions: !scopes.includes("read")
+        // Sin contactos, conversaciones ni nada de configuración: instrucciones mínimas.
+        instructions: !scopes.some((s) => esOperacion(s) && !["catalogo", "pedidos", "promociones"].includes(definicionDeOperacion(s).grupo))
           ? INSTRUCCIONES_COMERCIALES
           : moduloActivo
           ? INSTRUCCIONES

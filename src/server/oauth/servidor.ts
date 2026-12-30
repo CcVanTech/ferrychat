@@ -5,7 +5,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { exigeLectura } from "@/lib/permisos/catalogo";
+import { esPaquete, expandirAlcances } from "@/lib/permisos/operaciones";
 import { alcanceDePersona, debeCambiarContrasena, rolVigente } from "@/server/api-v1/acceso";
 import { cargarPolitica } from "@/server/permisos/politica";
 import {
@@ -245,9 +245,10 @@ async function permisosVigentes(userId: string, organizationId: string, scopes: 
   const efectivos = await cargarPolitica(organizationId, userId);
   const role = efectivos ? efectivos.rolBase : await rolVigente(userId, organizationId);
   if (!role) return null;
-  const vigentes = normalizar(scopes).filter((s) => scopes.includes(s) && alcanceDePersona({ role, efectivos }, s));
-  // Lo que se concedió con `read` no sigue sin él; lo solo comercial vive sin él.
-  if (!vigentes.length || (exigeLectura(scopes) && !vigentes.includes("read"))) return null;
+  // Se conservan los nombres concedidos (paquete u operación): cada petición vuelve a recortar.
+  const vigentes = scopes.filter((s) => alcanceDePersona({ role, efectivos }, s));
+  // Un paquete concedido con `read` no sigue sin él; las operaciones sueltas sí (143).
+  if (!vigentes.length || (scopes.includes("read") && !vigentes.includes("read"))) return null;
   return vigentes;
 }
 
@@ -308,9 +309,16 @@ export async function refrescar(input: {
   // Se puede pedir menos, nunca más de lo concedido.
   let scopes: string[] = token.scopes.filter((s) => grant.scopes.includes(s));
   if (input.scope) {
-    const pedidos = input.scope.split(/\s+/);
-    if (pedidos.some((s) => !scopes.includes(s))) return { error: "invalid_request", descripcion: "scope mayor al concedido" };
-    scopes = normalizar(pedidos);
+    const pedidos = input.scope.split(/\s+/).filter(Boolean);
+    const concedidas = expandirAlcances(scopes);
+    // Un paquete pide «lo que tenga de eso»; una operación, exactamente esa.
+    const mayor = (s: string) => !scopes.includes(s) && (esPaquete(s)
+      ? !expandirAlcances([s]).some((op) => concedidas.includes(op))
+      : !concedidas.some((op) => op === s));
+    if (pedidos.some(mayor)) return { error: "invalid_request", descripcion: "scope mayor al concedido" };
+    const pedidas = expandirAlcances(pedidos);
+    scopes = scopes.every((s) => pedidos.includes(s)) ? scopes
+      : [...new Set(scopes.flatMap((s) => (pedidos.includes(s) ? [s] : expandirAlcances([s]).filter((op) => pedidas.includes(op)))))];
   }
   const vigentes = await permisosVigentes(grant.userId, input.organizationId, scopes);
   if (!vigentes) return invalido("Quien autorizó ya no tiene acceso a este negocio");

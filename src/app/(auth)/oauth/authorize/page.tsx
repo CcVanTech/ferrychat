@@ -4,9 +4,11 @@ import { getSessionOrNull } from "@/lib/auth/session";
 import { leerSesion } from "@/lib/auth/leer-sesion";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { destinoVisible, validarAutorizacion } from "@/server/oauth/autorizar";
-import { OAUTH_SCOPES, PERMISOS_OAUTH } from "@/server/oauth/nucleo";
+import { OPERACIONES_OAUTH } from "@/server/oauth/nucleo";
 import { negocioOAuth } from "@/server/oauth/puerta";
-import { esAlcanceComercial } from "@/lib/permisos/catalogo";
+import { gruposDeOperaciones } from "@/lib/permisos/operaciones";
+import { operacionesOfrecibles } from "@/server/permisos/ofrecibles";
+import { SelectorOperaciones } from "@/components/ui/selector-operaciones";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -73,10 +75,11 @@ export default async function AutorizarPage({ searchParams }: Props) {
     redirect(`/login?next=${encodeURIComponent(aqui)}`);
   }
 
-  const permisos = OAUTH_SCOPES.filter((s) => peticion.scopes.includes(s));
-  // 137 — Basta con poder delegar `read` o alguna lectura comercial de las pedidas.
-  const puedeLeer = alcanceDePersona(session, "read");
-  if (!permisos.some((s) => (s === "read" || esAlcanceComercial(s)) && alcanceDePersona(session, s))) {
+  const pedidas = await operacionesOfrecibles(
+    negocio.id, OPERACIONES_OAUTH.filter((op) => peticion.scopes.includes(op)),
+  );
+  const delegable = new Set(pedidas.filter((op) => alcanceDePersona(session, op)));
+  if (!delegable.size) {
     return <Aviso titulo="No puedes conectar esta app" texto="Tu acceso vigente no permite delegar nada de lo que pide." />;
   }
   const usuario = await leerSesion(await headers())
@@ -100,35 +103,12 @@ export default async function AutorizarPage({ searchParams }: Props) {
             const x = valor(c);
             return x === null ? null : <input key={c} type="hidden" name={c} value={x} />;
           })}
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Podrá:</legend>
-            {permisos.map((s) => {
-              const puede = alcanceDePersona(session, s);
-              return (
-                <label key={s} className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="permiso"
-                    value={s}
-                    className="mt-1"
-                    // 137 — Las lecturas comerciales se conceden marcándolas: nunca vienen puestas.
-                    defaultChecked={puede && !esAlcanceComercial(s)}
-                    disabled={!puede || s === "read"}
-                  />
-                  {/* Un checkbox deshabilitado no viaja: leer va siempre. */}
-                  {s === "read" && puede && <input type="hidden" name="permiso" value="read" />}
-                  <span>
-                    <span className="font-semibold">{PERMISOS_OAUTH[s].titulo}</span>
-                    <span className="block text-xs text-text-3">
-                      {puede ? PERMISOS_OAUTH[s].detalle : "Tu acceso vigente no permite delegar este alcance."}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-sm font-medium">Marca lo que podrá hacer:</legend>
+            <SelectorOperaciones nombre="permiso" grupos={gruposDeOperaciones(pedidas, (op) => delegable.has(op))} />
           </fieldset>
           <p className="text-xs text-text-3">
-            {!puedeLeer && "Marca lo que quieras compartir. "}La app actuará con tus permisos y solo sobre este negocio. No puede escribirle a tus clientes. Puedes
+            La app actuará con tus permisos y solo sobre este negocio. Si no marcas nada no se conecta. Puedes
             desconectarla cuando quieras en Ajustes → API.
           </p>
           <div className="flex gap-2">

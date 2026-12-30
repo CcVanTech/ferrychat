@@ -1,4 +1,5 @@
-import { ALCANCE_VIGENTE, definicionDe, esPermiso, PERMISOS, type Permiso } from "./catalogo";
+import { ALCANCE_VIGENTE, definicionDe, esPermiso, PERMISOS, permisoDeDelegacion, type Permiso } from "./catalogo";
+import { definicionDeOperacion, IDS_DE_OPERACION } from "./operaciones";
 
 /**
  * 098 — Perfiles predefinidos y reglas de los personalizados. El propietario no
@@ -15,6 +16,13 @@ export type Perfil =
   | { tipo: "sistema"; clave: ClavePerfil }
   | { tipo: "personalizado"; concesiones: readonly Concesion[] };
 
+/**
+ * 143 — Los predefinidos siguen delegando lo que ya podían (la delegación solo
+ * recorta: sin el permiso del CRM no sirve). Lo nuevo lo enciende la propietaria.
+ */
+export const DELEGACION_HEREDADA: readonly Permiso[] = IDS_DE_OPERACION
+  .filter((op) => definicionDeOperacion(op).paquete).map(permisoDeDelegacion);
+
 const VENDEDOR: Permiso[] = [
   "conversaciones.ver",
   "conversaciones.responder",
@@ -28,11 +36,14 @@ const VENDEDOR: Permiso[] = [
   "envios.operar",
   "etiquetas.ver_saldo",
   "inventario.ver",
+  ...DELEGACION_HEREDADA,
 ];
 
 const SUPERVISOR: Permiso[] = [...VENDEDOR, "inventario.existencias", "resultados.ver"];
 
-const BODEGA: Permiso[] = ["envios.operar", "etiquetas.ver_saldo", "inventario.ver", "inventario.existencias"];
+const BODEGA: Permiso[] = [
+  "envios.operar", "etiquetas.ver_saldo", "inventario.ver", "inventario.existencias", ...DELEGACION_HEREDADA,
+];
 
 /** Todo lo delegable menos marca y canales, que hoy son solo del propietario. */
 const ADMIN: Permiso[] = PERMISOS.filter((p) => {

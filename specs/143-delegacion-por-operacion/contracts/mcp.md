@@ -1,0 +1,20 @@
+# Contrato 143 — Operaciones delegables (API v1 1.3.0, MCP)
+
+## Compatibilidad
+
+| Cambio | Tipo |
+|---|---|
+| Alcances nuevos por operación, en llaves y OAuth | Aditivo |
+| `GET /me`: campo `operations` | Aditivo |
+| Paquetes anteriores aceptados en llaves, OAuth y `scope` del refresco | Sin cambio de acceso |
+| El token OAuth devuelve en `scope` las operaciones concedidas, aunque se pidieran paquetes | **Cambia la respuesta** (permitido por RFC 6749 §3.3) |
+| El consentimiento ya no trae nada marcado | Cambia la pantalla |
+| Un 403 `insufficient_scope` nombra la operación (`«contacts.update»`) | Cambia el texto |
+
+## Operaciones
+
+La tabla viva es `src/lib/permisos/operaciones.ts`; `scopes_supported` de los `.well-known` la publica junto con los paquetes. Forma: `<recurso>.<verbo>` (`contacts.read`, `notes.create`, `agent.update`, `promotions.read`…). `messages.send` no existe por OAuth ni por el MCP.
+
+`whoami.scopes` sigue devolviendo los nombres con que se concedió, recortados a lo que aún sirve; `whoami.operations`, las operaciones vigentes.
+
+`POST /api/settings/api-keys` (no publicado): `scopes` admite operaciones; `GET` añade `grupos` con lo que quien mira puede elegir.

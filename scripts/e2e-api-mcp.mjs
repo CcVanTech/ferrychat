@@ -529,7 +529,8 @@ async function guion(cerebro, duena) {
   const acceso = tk.json?.access_token;
   const refresco = tk.json?.refresh_token;
   ok("canje con PKCE: token de acceso vat_ y refresco", tk.status === 200 && /^vat_/.test(acceso ?? "") && /^vrt_/.test(refresco ?? ""), JSON.stringify(tk.json));
-  ok("con los permisos concedidos", tk.json?.scope === "read operate configure", tk.json?.scope);
+  // 143 — La app pide paquetes anteriores; lo concedido son operaciones.
+  ok("con las operaciones concedidas", tk.json?.scope?.includes("contacts.read") && tk.json.scope.includes("agent.update") && !tk.json.scope.includes("promotions.read"), tk.json?.scope);
   const conToken = await nombres(acceso);
   ok("el MCP con el token ve configurar y operar", conToken.includes("get_setup_status") && conToken.includes("move_lead"));
   t = await herramienta(acceso, "get_agent_config");
@@ -561,12 +562,12 @@ async function guion(cerebro, duena) {
   });
   const codeM = new URL(resM.headers.get("location") ?? "http://x/").searchParams.get("code");
   const tkM = await token({ grant_type: "authorization_code", client_id: cliente.client_id, code: codeM, redirect_uri: REDIRECT, code_verifier: verM });
-  ok("un miembro concede leer y operar, nunca configurar", tkM.json?.scope === "read operate", JSON.stringify(tkM.json));
+  ok("un miembro concede leer y operar, nunca configurar", tkM.json?.scope?.includes("contacts.update") && !/agent\.|knowledge\.|stages\./.test(tkM.json.scope), JSON.stringify(tkM.json));
 
   // 137 — Lo comercial se ofrece sin marcar y solo se concede lo marcado.
   const qsC = new URLSearchParams({ ...campos, scope: "read orders_read" }).toString();
   r = await duena(`/oauth/authorize?${qsC}`, { headers: { accept: "text/html" } });
-  const casilla = r.texto.match(/<input[^>]*value="orders_read"[^>]*>/)?.[0] ?? "";
+  const casilla = r.texto.match(/<input[^>]*value="orders\.read"[^>]*>/)?.[0] ?? "";
   ok("el consentimiento ofrece «Leer pedidos» sin marcar", casilla !== "" && !/checked/.test(casilla), casilla);
 
   console.log("\n== 6c · 137: Bodega conecta solo lo comercial ==");
@@ -582,15 +583,15 @@ async function guion(cerebro, duena) {
   await primeraEntrada(async (ruta, cuerpo) => (await bodega(ruta, { method: "POST", body: JSON.stringify(cuerpo) })).res.status, bEmail, "password-bodega-api");
   const pide = "read operate configure catalog_read stock_read orders_read promos_read";
   r = await bodega(`/oauth/authorize?${new URLSearchParams({ ...campos, scope: pide })}`, { headers: { accept: "text/html" } });
-  const leer = r.texto.match(/<input[^>]*name="permiso"[^>]*value="read"[^>]*>/g) ?? [];
-  ok("Bodega ve el consentimiento, con «Leer» bloqueado y sin enviarse", r.texto.includes("consentimiento-oauth") && leer.length === 1 && /disabled/.test(leer[0]) && !/checked/.test(leer[0]), leer.join(" "));
+  const leer = r.texto.match(/<input[^>]*name="permiso"[^>]*value="contacts\.read"[^>]*>/g) ?? [];
+  ok("Bodega ve el consentimiento, con «Ver contactos» bloqueado", r.texto.includes("consentimiento-oauth") && leer.length === 1 && /disabled/.test(leer[0]) && !/checked/.test(leer[0]), leer.join(" "));
   const formB = new URLSearchParams({ ...campos, scope: pide, state: "b" });
   formB.append("decision", "permitir");
   for (const p of pide.split(" ")) formB.append("permiso", p);
   const resB = await fetch(`${BASE}/api/oauth/authorize`, { method: "POST", redirect: "manual", headers: { origin: BASE, cookie: bodega.cookie(), "content-type": "application/x-www-form-urlencoded" }, body: formB.toString() });
   const codeB = new URL(resB.headers.get("location") ?? "http://x/").searchParams.get("code");
   const tkB = await token({ grant_type: "authorization_code", client_id: cliente.client_id, code: codeB, redirect_uri: REDIRECT, code_verifier: verifier });
-  ok("aunque marque todo, solo concede catálogo y existencias, sin read", tkB.json?.scope === "catalog_read stock_read", JSON.stringify(tkB.json));
+  ok("aunque marque todo, solo concede catálogo y existencias, sin read", tkB.json?.scope === "catalog.read stock.read stock_movements.read", JSON.stringify(tkB.json));
   const deBodega = await nombres(tkB.json?.access_token);
   ok("ve whoami y sus lecturas, nada de contactos ni conversaciones", deBodega.includes("whoami") && deBodega.includes("list_stock") && !deBodega.includes("search_contacts") && !deBodega.includes("list_conversations") && !deBodega.includes("list_orders"), deBodega.join(","));
   t = await herramienta(tkB.json?.access_token, "whoami");
@@ -598,6 +599,24 @@ async function guion(cerebro, duena) {
   ok("y lee existencias", !(await herramienta(tkB.json?.access_token, "list_stock")).isError);
   t = await herramienta(tkB.json?.access_token, "search_contacts");
   ok("contactos: insufficient_scope", t.datos?.error?.code === "insufficient_scope");
+
+  console.log("\n== 6d · 143: delegar es un permiso aparte y se puede retirar ==");
+  const equipo = (await duena("/api/settings/team")).json?.members ?? [];
+  const beto = equipo.find((m) => String(m.email).toLowerCase() === bEmail.toLowerCase());
+  const delegarStock = (efecto) => duena(`/api/settings/team/permisos/miembros/${beto?.id}/excepciones`, { method: "PUT", body: JSON.stringify({ permiso: "delegar.stock.read", efecto }) });
+  r = await delegarStock("denegar");
+  ok("la dueña le retira «delegar existencias»", r.res.status === 200, r.texto);
+  const sinStock = await nombres(tkB.json?.access_token);
+  ok("el token ya no la lista ni la llama, y conserva el catálogo", !sinStock.includes("list_stock") && sinStock.includes("list_products") && (await herramienta(tkB.json?.access_token, "list_stock")).datos?.error?.code === "insufficient_scope", sinStock.join(","));
+  ok("…aunque Beto siga viendo el inventario en el CRM", (await bodega("/api/inventory")).res.status === 200);
+  await delegarStock("heredar");
+  ok("restituida, vuelve", (await nombres(tkB.json?.access_token)).includes("list_stock"));
+  const soloPromos = await duena("/api/settings/api-keys", { method: "POST", body: JSON.stringify({ name: `promos ${RUN}`, scopes: ["promotions.read"], channel: "mcp" }) });
+  ok("llave de una sola operación, sin lectura general", soloPromos.res.status === 201 && JSON.stringify(soloPromos.json?.key?.scopes) === '["promotions.read"]', soloPromos.texto);
+  t = await herramienta(soloPromos.json?.secret, "whoami");
+  ok("whoami enseña las promociones concedidas", JSON.stringify(t.datos?.operations) === '["promotions.read"]', JSON.stringify(t.crudo).slice(0, 300));
+  ok("y no ve contactos ni pedidos", JSON.stringify((await nombres(soloPromos.json?.secret)).sort()) === '["list_active_promotions","whoami"]');
+  await duena(`/api/settings/api-keys/${soloPromos.json?.key?.id}`, { method: "DELETE" });
 
   console.log("\n== 6b · client_id por URL (como se presenta Muse de Meta) ==");
   // La app publica su documento de metadatos en su dominio; aquí lo sirve un
@@ -645,7 +664,7 @@ async function guion(cerebro, duena) {
 
     const aC = await autorizarCimd(urlBuena);
     tk = await token({ grant_type: "authorization_code", client_id: urlBuena, code: aC.code, redirect_uri: REDIRECT, code_verifier: verifier });
-    ok("Permitir + canje con el client_id por URL: token vat_", aC.status === 303 && /^vat_/.test(tk.json?.access_token ?? "") && tk.json?.scope === "read operate", JSON.stringify(tk.json).slice(0, 160));
+    ok("Permitir + canje con el client_id por URL: token vat_", aC.status === 303 && /^vat_/.test(tk.json?.access_token ?? "") && tk.json?.scope?.includes("contacts.update") && !tk.json.scope.includes("agent."), JSON.stringify(tk.json).slice(0, 160));
     ok("el token por URL abre el MCP y no la API", (await abre(tk.json?.access_token)) === 200 && (await v1(tk.json?.access_token, "/me")).res.status === 403);
     const rC = await token({ grant_type: "refresh_token", client_id: urlBuena, refresh_token: tk.json?.refresh_token ?? "x" });
     ok("el refresco con client_id por URL rota el par", rC.status === 200 && /^vat_/.test(rC.json?.access_token ?? ""), JSON.stringify(rC.json).slice(0, 160));
@@ -678,7 +697,10 @@ async function guion(cerebro, duena) {
     ok("Ajustes muestra «API y MCP» en el menú", (await page.getByRole("link", { name: "API y MCP" }).count()) > 0);
     await page.getByRole("button", { name: "Nueva llave" }).click();
     await page.getByLabel("Nombre").fill(`desde la pantalla ${RUN}`);
-    await page.getByTestId("form-llave").getByText("Configurar el agente", { exact: true }).click();
+    const formLlave = page.getByTestId("form-llave");
+    ok("ningún permiso viene marcado y no se puede crear sin elegir", (await formLlave.getByRole("checkbox", { checked: true }).count()) === 0 && (await page.getByRole("button", { name: "Crear llave" }).isDisabled()));
+    await formLlave.getByRole("button", { name: "Expandir todo" }).click();
+    await formLlave.getByRole("checkbox", { name: "Ver agente y conocimiento" }).check();
     await page.getByRole("button", { name: "Crear llave" }).click();
     const nueva = page.getByTestId("llave-nueva");
     await nueva.waitFor({ timeout: 10000 }).catch(() => {});
@@ -711,13 +733,14 @@ async function guion(cerebro, duena) {
     await po.waitForURL(/\/login\?next=/);
     await entrar(po);
     await po.getByTestId("consentimiento-oauth").waitFor({ timeout: 30000 });
-    const casillaPedidos = po.getByRole("checkbox", { name: /Leer pedidos/ });
-    ok("tras el login vuelve al consentimiento, con «Leer pedidos» sin marcar", !(await casillaPedidos.isChecked()));
+    await po.getByRole("button", { name: "Expandir todo" }).click();
+    const casillaPedidos = po.getByRole("checkbox", { name: "Ver pedidos" });
+    ok("tras el login vuelve al consentimiento, con «Ver pedidos» sin marcar", !(await casillaPedidos.isChecked()));
     await casillaPedidos.check();
     await po.getByRole("button", { name: "Permitir" }).click();
     for (let i = 0; i < 40 && !regreso; i++) await espera(250);
     const canje = await (await fetch(meta.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", client_id: cli.client_id, code: regreso?.searchParams.get("code") ?? "", redirect_uri: REGRESO, code_verifier: verificador }) })).json();
-    ok("canje OAuth comercial: solo lo marcado", canje.scope === "read orders_read", JSON.stringify(canje));
+    ok("canje OAuth comercial: solo lo marcado", canje.scope === "orders.read", JSON.stringify(canje));
     const [{ id: pedidoReal }] = await sql`select o.id from customer_order o join api_key k on k.organization_id = o.organization_id where k.name = ${`comercial ${RUN}`} limit 1`;
     const leidos = await herramienta(canje.access_token, "list_orders");
     ok("el token OAuth lee el pedido de verdad", leidos.datos?.items?.some((o) => o.id === pedidoReal), JSON.stringify(leidos.crudo).slice(0, 300));

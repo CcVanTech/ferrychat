@@ -71,9 +71,17 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
 - **Una instancia es un negocio.** La organización sale de la llave y tiene que
   ser la de la instancia: una llave que sobreviviera en una base copiada de
   otra instancia no sirve.
-- **Actúa como quien la creó**, recortada a sus permisos: `read`, `operate`,
-  `send` y `configure`. Si esa persona deja el equipo, la llave deja de
-  servir; si la bajan a miembro, deja de configurar.
+- **Permisos por operación** (143). Cada llave o app lleva operaciones sueltas
+  (`contacts.read`, `notes.create`, `agent.update`, `promotions.read`…; tabla en
+  `src/lib/permisos/operaciones.ts`). Ninguna arrastra otra ni exige lectura
+  general. Lo efectivo, en cada petición: lo concedido ∩ lo que quien la creó
+  puede hacer hoy ∩ lo que puede **delegar** (Ajustes → Equipo, áreas
+  «Asistentes · …») ∩ módulos encendidos. `GET /me` lo enseña en `operations`.
+  Si esa persona deja el equipo, la llave deja de servir.
+- **Paquetes anteriores.** `read`, `operate`, `send`, `configure`,
+  `catalog_read`, `stock_read`, `orders_read` y `promos_read` siguen valiendo y
+  significan exactamente lo que ya permitían. Para operaciones nuevas hay que
+  reconectar la app o crear otra llave.
 - **Configurar es un permiso aparte** (`configure`) y no arrastra operar: una
   llave para Claude que configura no mueve leads, y una de n8n que mueve leads
   no cambia cómo le habla el agente a todos los clientes.
@@ -90,7 +98,7 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
   persona puede y nunca devuelven costos, márgenes, direcciones, notas ni datos
   de contacto. Se pueden conceder **solas, sin `read`** (por OAuth o en una llave
   nueva): esa credencial no ve contactos ni conversaciones, y `whoami` no le
-  enseña la lista de permisos. Así conecta un asistente quien es de Bodega.
+  enseña la lista de permisos (sí `operations`). Así conecta un asistente quien es de Bodega.
 - **Llave de IA y destino** (137). `PUT /ai` sin `token` solo cambia el modelo.
   Cambiar de proveedor o de dirección exige enviar la llave: `422
   llave_requerida`. La guardada nunca se envía a otro destino.
@@ -233,10 +241,10 @@ iniciar sesión si hace falta) y, al aceptar, se queda con un token. Las llaves
   `/oauth/authorize` (la pantalla; PKCE S256 obligatorio), `POST /api/oauth/token`
   (código y refresco que rota) y `POST /api/oauth/revoke`. El 401 del MCP lleva
   `WWW-Authenticate: Bearer resource_metadata="…"`.
-- **Permisos**: `read`, `operate`, `configure` y las cuatro lecturas
-  comerciales, sin marcar (no hay `send`). La pantalla
-  dice qué app pide acceso, a qué negocio, a qué dirección volverá y con qué
-  permisos; `configure` solo lo concede un dueño o administrador.
+- **Permisos**: se elige operación por operación, por grupos y **sin nada
+  marcado**; lo sensible no entra en la selección en bloque (no hay
+  `messages.send`). La pantalla dice qué app pide acceso, a qué negocio y a qué
+  dirección volverá. El `scope` del token son las operaciones concedidas.
 - **Mismas reglas que una llave**: los tokens `vat_` pasan por
   `autenticarLlave`, actúan como quien los concedió recortados a sus permisos
   de HOY y dejan de servir si esa persona sale del equipo.

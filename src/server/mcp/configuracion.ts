@@ -70,7 +70,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "¿Qué le falta al agente?",
     description:
       "Empieza aquí. Dice si el agente del negocio está listo para contestar y, por cada cosa que falta (instrucciones, proveedor de IA, WhatsApp, el agente conectado, agenda…), una explicación, los ENLACES exactos donde se resuelve (la página del proveedor y la pantalla de este CRM) y, si se puede, la ruta de la API que lo resuelve. Dale esos enlaces al usuario tal cual; no inventes otros.",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(readiness.GET), method: "GET", path: "/api/v1/agent/readiness", recortar: resumenListo }),
@@ -80,7 +79,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Ver la configuración del agente",
     description:
       "Nombre, tono, instrucciones, reglas de escalado, saludo, rol, herramientas activas, si está encendido y tras cuántas horas sin el equipo vuelve sola la IA a una conversación en pausa (reactivateAfterHours; null = nunca). También dice si la IA del negocio está lista (aiConfigured, aiMensaje) y si la agenda existe en esta instancia (agendaEnabled).",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(profile.GET), method: "GET", path: "/api/v1/agent/profile" }),
@@ -90,7 +88,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Cambiar la configuración del agente",
     description:
       "Cambia solo los campos que mandes. Los datos del negocio (servicios, precios, horarios, preguntas frecuentes) van en el conocimiento (add_knowledge), no en las instrucciones. Antes de cambiar instrucciones largas, lee la configuración actual: aquí no hay historial para deshacer. Para encender el agente (enabled: true) revisa antes get_setup_status y pide el visto bueno del dueño: sin un agente conectado y sano devuelve sin_cerebro.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -136,7 +133,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     )
       .map((r) => `${r.clave} (${r.descripcion})`)
       .join("; ")}.`,
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: { role: { type: "string", enum: Object.keys(ROLES) } },
@@ -151,7 +147,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Probar el agente sin WhatsApp",
     description:
       "Le escribe al agente como si fueras un cliente y devuelve lo que contestaría, con su configuración real y el cerebro que de verdad contesta. No se manda nada por WhatsApp, la conversación de prueba se borra al terminar y las citas son de prueba; sí gasta saldo del proveedor de IA del negocio. Hasta 3 mensajes por llamada (cada uno tarda de 5 a 30 s): para conversaciones más largas encadena llamadas pasando la conversación anterior en history. Cada turno trae replies (lo que contestó), actions (traspaso a una persona, cambio de etapa, cita) y error si el agente no contestó. Funciona con el agente apagado. Sigue el prompt probar_agente.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -191,7 +186,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Ver el conocimiento",
     description:
       "Lo que el agente sabe del negocio: preguntas y respuestas (kind qa) y bloques de texto (kind block). Es lo único que puede afirmar como dato: lo que no esté aquí no debe inventarlo.",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(knowledge.GET), method: "GET", path: "/api/v1/knowledge" }),
@@ -200,7 +194,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "get_knowledge_size",
     title: "Tamaño del conocimiento",
     description: "Caracteres usados del conocimiento y desde cuántos conviene recortar (todo va en el contexto del agente). Revísalo antes de agregar textos largos.",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(knowledgeSize.GET), method: "GET", path: "/api/v1/knowledge/size" }),
@@ -210,7 +203,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Agregar al conocimiento",
     description:
       "Agrega una pregunta con su respuesta (kind qa) o un bloque de texto (kind block: servicios, precios, horarios, políticas). Solo datos que el dueño te dio o confirmó: nunca los inventes.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -234,7 +226,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "update_knowledge",
     title: "Editar el conocimiento",
     description: "Edita una entrada: question/answer en una qa, content en un block.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -259,7 +250,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "delete_knowledge",
     title: "Borrar del conocimiento",
     description: "Borra una entrada del conocimiento. No hay papelera: confirma con el dueño antes.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: { entryId: idDe("la entrada (list_knowledge)") },
@@ -279,7 +269,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Ver la agenda",
     description:
       "Horario semanal, duración de las citas, margen, anticipación, zona horaria y cómo se entrega la reunión (conector y enlace). Si la agenda no está encendida en esta instancia (AGENDA=on en el despliegue) responde 404.",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(calendarSettings.GET), method: "GET", path: "/api/v1/calendar/settings" }),
@@ -289,7 +278,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Cambiar la agenda",
     description:
       "Cambia solo lo que mandes. Después revisa con check_availability que los horarios que ofrecería el agente sean los que el dueño quiere. Conectar Zoom o Google Calendar pide credenciales: eso se hace en Ajustes → Agenda.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -321,7 +309,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Ver los horarios disponibles",
     description:
       "Los horarios que el agente ofrecería, para comprobar que la agenda quedó como se quería. Fechas AAAA-MM-DD; sin fechas, los próximos días.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -342,7 +329,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "create_pipeline_stage",
     title: "Crear una etapa del embudo",
     description: "Agrega una etapa al embudo (ver list_pipeline_stages). Para ordenarla usa update_pipeline_stage con position.",
-    scope: "configure",
     inputSchema: { type: "object", properties: { name: { type: "string", maxLength: 60 } }, required: ["name"], additionalProperties: false },
     annotations: alta,
     armar: (a) => ({ handler: h(stages.POST), method: "POST", path: "/api/v1/pipeline/stages", body: { name: a.name } }),
@@ -351,7 +337,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "update_pipeline_stage",
     title: "Renombrar u ordenar una etapa",
     description: "Cambia el nombre o la posición (0 = primera) de una etapa.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -376,7 +361,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Borrar una etapa",
     description:
       "Borra una etapa. Si tiene tarjetas, indica moveToStageId para moverlas antes. Confirma con el usuario antes de borrar.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -399,7 +383,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "list_quick_replies",
     title: "Ver las respuestas rápidas",
     description: "Los textos que el equipo inserta con /atajo en la Bandeja.",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(quickReplies.GET), method: "GET", path: "/api/v1/quick-replies" }),
@@ -408,7 +391,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "create_quick_reply",
     title: "Crear una respuesta rápida",
     description: "Un atajo (1 a 32 letras, números, - o _) y su texto.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: { atajo: { type: "string", maxLength: 32 }, texto: { type: "string", maxLength: 4000 } },
@@ -422,7 +404,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "update_quick_reply",
     title: "Editar una respuesta rápida",
     description: "Cambia el atajo y el texto (los dos van siempre).",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {
@@ -446,7 +427,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "delete_quick_reply",
     title: "Borrar una respuesta rápida",
     description: "Borra una respuesta rápida.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: { quickReplyId: idDe("la respuesta rápida") },
@@ -466,7 +446,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "¿Quién contesta?",
     description:
       "El agente (cerebro) conectado a este CRM, si contesta y por qué no si no lo hace (sin_cerebro, apagado…). El agente se conecta en el despliegue (BRAIN_DISPATCH_URL + BOT_API_KEY), no desde aquí: si falta, dale al usuario el enlace de get_setup_status.",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(brain.GET), method: "GET", path: "/api/v1/brain" }),
@@ -476,7 +455,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Estado del proveedor de IA",
     description:
       "Proveedor (OpenRouter u otro compatible con OpenAI), modelo, si hay llave guardada (solo sus últimos 4) y si funciona. La llave nunca se puede leer.",
-    scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(ai.GET), method: "GET", path: "/api/v1/ai" }),
@@ -486,7 +464,6 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     title: "Guardar la llave del proveedor de IA",
     description:
       "Guarda la llave del proveedor de IA del negocio (cifrada) y el modelo. Pídele al usuario que la cree en https://openrouter.ai/settings/keys y te la pegue; nunca la repitas en el chat. Sin token solo cambia el modelo: otro proveedor u otra baseUrl exigen la llave de ese destino.",
-    scope: "configure",
     inputSchema: {
       type: "object",
       properties: {

@@ -10,42 +10,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatearFechaYHora } from "@/lib/fechas";
-import { exigeLectura } from "@/lib/permisos/catalogo";
+import { SelectorOperaciones } from "@/components/ui/selector-operaciones";
+import type { GrupoDeOpciones } from "@/lib/permisos/operaciones";
+import { resumenDeAlcances } from "@/lib/permisos/resumen";
 import { OAuthApps } from "./oauth-apps";
 
-type Scope = "read" | "operate" | "send" | "configure" | "catalog_read" | "stock_read" | "orders_read" | "promos_read";
 type Llave = {
   id: string;
   name: string;
   prefix: string;
   last4: string;
-  scopes: Scope[];
+  scopes: string[];
   channel: Canal | null;
   createdAt: string;
   lastUsedAt: string | null;
   requestCount: number;
 };
-
-const PERMISOS: { scope: Scope; titulo: string; detalle: string }[] = [
-  { scope: "read", titulo: "Leer", detalle: "Contactos, conversaciones, embudo y citas. Se puede quitar si solo das lecturas comerciales." },
-  { scope: "operate", titulo: "Operar", detalle: "Crear y editar contactos, mover leads, notas y citas." },
-  {
-    scope: "send",
-    titulo: "Mandar mensajes",
-    detalle:
-      "Escribirle a tus clientes por WhatsApp. Pausa la IA de esa conversación, igual que contestar desde la Bandeja.",
-  },
-  {
-    scope: "configure",
-    titulo: "Configurar el agente",
-    detalle:
-      "Instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA. Cambia cómo le contesta el agente a todos tus clientes: dáselo solo a quien configura (por ejemplo, Claude con el MCP).",
-  },
-  { scope: "catalog_read", titulo: "Leer catálogo", detalle: "Productos, categorías y familias. Sin costos ni márgenes." },
-  { scope: "stock_read", titulo: "Leer existencias", detalle: "Existencias y movimientos de inventario." },
-  { scope: "orders_read", titulo: "Leer pedidos", detalle: "Pedidos, sus estados y el historial por cliente. Sin direcciones ni notas." },
-  { scope: "promos_read", titulo: "Leer promociones", detalle: "Promociones vigentes y sus condiciones." },
-];
 
 type Canal = "api" | "mcp";
 
@@ -57,6 +37,10 @@ const CANALES: { canal: Canal; titulo: string; detalle: string }[] = [
     detalle: "Asistentes de IA (Claude Code, Claude…). Lo sensible pide tu aprobación. No abre la API REST.",
   },
 ];
+
+/** El MCP no le escribe al cliente. */
+const sinEnvios = (grupos: GrupoDeOpciones[]) =>
+  grupos.map((g) => ({ ...g, opciones: g.opciones.filter((o) => o.id !== "messages.send") }));
 
 function fecha(iso: string | null, zona: string) {
   if (!iso) return "nunca";
@@ -73,7 +57,8 @@ export function ApiKeysClient({ origen }: { origen: string }) {
   const [max, setMax] = useState(10);
   const [creando, setCreando] = useState(false);
   const [nombre, setNombre] = useState("");
-  const [scopes, setScopes] = useState<Scope[]>(["read"]);
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [grupos, setGrupos] = useState<GrupoDeOpciones[]>([]);
   const [canal, setCanal] = useState<Canal>("api");
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -84,7 +69,8 @@ export function ApiKeysClient({ origen }: { origen: string }) {
   const cargar = useCallback(async () => {
     const res = await fetch("/api/settings/api-keys").catch(() => null);
     if (!res?.ok) return;
-    const d = (await res.json()) as { keys: Llave[]; max: number };
+    const d = (await res.json()) as { keys: Llave[]; max: number; grupos: GrupoDeOpciones[] };
+    setGrupos(d.grupos);
     setLista(d.keys);
     setMax(d.max);
   }, []);
@@ -92,17 +78,6 @@ export function ApiKeysClient({ origen }: { origen: string }) {
   useEffect(() => {
     void cargar();
   }, [cargar]);
-
-  function alternar(s: Scope) {
-    setScopes((prev) => {
-      const elegidos = prev.includes(s)
-        // Quitar «operar» se lleva «mandar»: mandar un mensaje es operar.
-        ? prev.filter((x) => x !== s && !(s === "operate" && x === "send"))
-        : s === "send" ? Array.from(new Set<Scope>([...prev, "operate", "send"])) : [...prev, s];
-      // Leer acompaña a todo lo que no sea una lectura comercial.
-      return exigeLectura(elegidos) && !elegidos.includes("read") ? ["read", ...elegidos] : elegidos;
-    });
-  }
 
   async function crear() {
     setGuardando(true);
@@ -124,7 +99,7 @@ export function ApiKeysClient({ origen }: { origen: string }) {
     setCopiado(false);
     setCreando(false);
     setNombre("");
-    setScopes(["read"]);
+    setScopes([]);
     setCanal("api");
     void cargar();
   }
@@ -200,7 +175,7 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                       {l.prefix}…{l.last4}
                     </p>
                     <p className="text-xs text-text-3">
-                      {l.scopes.map((s) => PERMISOS.find((p) => p.scope === s)?.titulo ?? s).join(" · ")} —
+                      {resumenDeAlcances(l.scopes)} —
                       último uso: {fecha(l.lastUsedAt, zona)} · {l.requestCount} peticiones
                     </p>
                     {!l.channel && (
@@ -255,7 +230,7 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                       checked={canal === c.canal}
                       onChange={() => {
                         setCanal(c.canal);
-                        if (c.canal === "mcp") setScopes((prev) => prev.filter((s) => s !== "send"));
+                        if (c.canal === "mcp") setScopes((prev) => prev.filter((s) => s !== "messages.send"));
                       }}
                     />
                     <span>
@@ -265,24 +240,13 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                   </label>
                 ))}
               </fieldset>
-              <fieldset className="space-y-2">
+              <fieldset className="min-w-0 space-y-2">
                 <legend className="text-sm font-medium">Permisos</legend>
-                {PERMISOS.filter((p) => canal === "api" || p.scope !== "send").map((p) => (
-                  <label key={p.scope} className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={scopes.includes(p.scope)}
-                      // Solo se puede quitar «Leer» si quedan lecturas comerciales y nada más.
-                      disabled={p.scope === "read" && exigeLectura(scopes.filter((s) => s !== "read"))}
-                      onChange={() => alternar(p.scope)}
-                    />
-                    <span>
-                      <span className="font-semibold">{p.titulo}</span>
-                      <span className="block text-xs text-text-3">{p.detalle}</span>
-                    </span>
-                  </label>
-                ))}
+                <SelectorOperaciones
+                  grupos={canal === "api" ? grupos : sinEnvios(grupos)}
+                  seleccion={scopes}
+                  onCambiar={setScopes}
+                />
               </fieldset>
               {error && (
                 <p role="alert" className="text-xs text-destructive">
@@ -290,7 +254,7 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                 </p>
               )}
               <div className="flex gap-2">
-                <Button size="sm" disabled={guardando || !nombre.trim()} onClick={() => void crear()}>
+                <Button size="sm" disabled={guardando || !nombre.trim() || !scopes.length} onClick={() => void crear()}>
                   {guardando ? "Creando…" : "Crear llave"}
                 </Button>
                 <Button size="sm" variant="outline" disabled={guardando} onClick={() => setCreando(false)}>

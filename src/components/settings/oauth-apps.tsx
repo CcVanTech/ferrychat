@@ -6,26 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatearFechaYHora } from "@/lib/fechas";
+import { resumenDeAlcances } from "@/lib/permisos/resumen";
 
 type App = {
   id: string;
   clientName: string;
   redirectHost: string;
   user: { name: string; email: string };
-  scopes: ("read" | "operate" | "configure" | "catalog_read" | "stock_read" | "orders_read" | "promos_read")[];
+  scopes: string[];
   createdAt: string;
   lastUsedAt: string | null;
   requestCount: number;
-};
-
-const TITULOS: Record<App["scopes"][number], string> = {
-  read: "Leer",
-  operate: "Operar",
-  configure: "Configurar el agente",
-  catalog_read: "Leer catálogo",
-  stock_read: "Leer existencias",
-  orders_read: "Leer pedidos",
-  promos_read: "Leer promociones",
 };
 
 function fecha(iso: string | null, zona: string) {
@@ -102,7 +93,7 @@ export function OAuthApps({ origen }: { origen: string }) {
                     Conectada por {a.user.name || a.user.email} ({a.user.email}) el {fecha(a.createdAt, zona)}
                   </p>
                   <p className="text-xs text-text-3">
-                    {a.scopes.map((s) => TITULOS[s]).join(" · ")} — último uso: {fecha(a.lastUsedAt, zona)} · {a.requestCount}{" "}
+                    {resumenDeAlcances(a.scopes)} — último uso: {fecha(a.lastUsedAt, zona)} · {a.requestCount}{" "}
                     peticiones
                   </p>
                 </div>

@@ -3,25 +3,15 @@
  * no esté aquí no concede nada. Puro: sin base de datos, sin Next, sin SDK de
  * identidad. Matriz: `docs/contratos/permisos/matriz-permisos.md`.
  */
+import { definicionDeOperacion, IDS_DE_OPERACION, type Operacion } from "./operaciones";
 
-/**
- * 137 — Lecturas comerciales para llaves y apps. Cada una se concede aparte:
- * `read` NO las incluye y ninguna credencial anterior las tiene.
- */
-export const ALCANCES_COMERCIALES = ["catalog_read", "stock_read", "orders_read", "promos_read"] as const;
-export type AlcanceComercial = (typeof ALCANCES_COMERCIALES)[number];
+/** 143 — El alcance de una credencial es una operación del catálogo (`operaciones.ts`). */
+export const ALCANCES_CREDENCIAL = IDS_DE_OPERACION;
+export type AlcanceCredencial = Operacion;
 
-export const ALCANCES_CREDENCIAL = ["read", "operate", "send", "configure", ...ALCANCES_COMERCIALES] as const;
-export type AlcanceCredencial = (typeof ALCANCES_CREDENCIAL)[number];
-
-export function esAlcanceComercial(valor: string): valor is AlcanceComercial {
-  return (ALCANCES_COMERCIALES as readonly string[]).includes(valor);
-}
-
-/** 137 — `read` va con todo, salvo con una credencial pedida solo para lecturas comerciales. */
-export function exigeLectura(alcances: readonly string[]): boolean {
-  return alcances.length === 0 || alcances.some((a) => !esAlcanceComercial(a));
-}
+/** 143 — Permiso de DELEGAR una operación a una llave o app; aparte de poder hacerla en el CRM. */
+export type PermisoDeDelegacion = `delegar.${Operacion}`;
+export const permisoDeDelegacion = (op: Operacion): PermisoDeDelegacion => `delegar.${op}`;
 
 /** 137 — La puerta que abre una credencial: la API v1 o el servidor MCP. */
 export const CANALES = ["api", "mcp"] as const;
@@ -37,8 +27,6 @@ type Definicion = {
   protegido?: true;
   /** Módulo que debe estar habilitado. */
   modulo?: Modulo;
-  /** Alcances de llave u OAuth bajo los que puede ejercerse. Sin ellos, nunca por credencial. */
-  credencial?: readonly AlcanceCredencial[];
   /** No lo incluye ningún perfil: solo una excepción sobre el perfil predefinido indicado. */
   soloPorExcepcionEn?: readonly ("admin" | "supervisor")[];
   /** Perfiles predefinidos a los que una excepción no puede concederlo. */
@@ -56,26 +44,25 @@ const pedidos = { modulo: "pedidos" } as const;
 const conPedidos = { modulo: "pedidos", requiere: ["pedidos.ver"] } as const;
 const conInventario = { modulo: "pedidos", requiere: ["inventario.ver"] } as const;
 const conHilos = ["conversaciones.ver"] as const;
-const configurar = { credencial: ["configure"] } as const;
 
-export const CATALOGO = {
+const DEL_CRM = {
   "equipo.perfiles": { protegido: true },
   "auditoria.ver": { protegido: true },
   "equipo.ver": {},
   /** El perfil Admin lo trae (se retira por excepción); ningún otro perfil, ni personalizado, puede recibirlo. */
   "equipo.alta": { soloPredefinidos: true, nuncaPorExcepcionEn: ["supervisor", "vendedor", "bodega"], requiere: ["equipo.ver"] },
-  "conversaciones.ver": { credencial: ["read"] },
-  "conversaciones.responder": { credencial: ["operate", "send"], requiere: conHilos },
+  "conversaciones.ver": { },
+  "conversaciones.responder": { requiere: conHilos },
   "conversaciones.eliminar": { requiere: conHilos },
-  "contactos.ver": { credencial: ["read"] },
-  "contactos.editar": { credencial: ["operate"], requiere: ["contactos.ver"] },
+  "contactos.ver": { },
+  "contactos.editar": { requiere: ["contactos.ver"] },
   "contactos.importar": { requiere: ["contactos.ver"] },
   /** 133 — Sacar la lista a CSV. Solo propietario y Admin de serie; nunca por credencial. */
   "contactos.exportar": { requiere: ["contactos.ver"] },
-  "ventas.operar": { credencial: ["read", "operate"] },
-  "pedidos.ver": { ...pedidos, credencial: ["orders_read"] },
+  "ventas.operar": { },
+  "pedidos.ver": { ...pedidos },
   "pedidos.operar": conPedidos,
-  "promociones.aplicar": { ...conPedidos, credencial: ["promos_read"] },
+  "promociones.aplicar": { ...conPedidos },
   /** La lista de promociones (`GET /api/promos`) exige `aplicar`. */
   "promociones.gestionar": { modulo: "pedidos", requiere: ["promociones.aplicar"] },
   /** 117 — Permiso independiente para autorizar ventas por debajo del costo: solo propietario o concesión explícita en Admin/Supervisor. */
@@ -85,21 +72,28 @@ export const CATALOGO = {
   "envios.operar": pedidos,
   /** 128 — El saldo en la etiqueta de contraentrega. Solo afecta a la etiqueta: no abre precios ni pagos. */
   "etiquetas.ver_saldo": { modulo: "pedidos", requiere: ["envios.operar"] },
-  "inventario.ver": { ...pedidos, credencial: ["catalog_read", "stock_read"] },
-  "inventario.existencias": { ...conInventario, credencial: ["stock_read"] },
+  "inventario.ver": { ...pedidos },
+  "inventario.existencias": { ...conInventario, },
   "inventario.precios": conInventario,
   "inventario.costos": conInventario,
   "inventario.catalogo": conInventario,
   "datos.exportar": {},
   "resultados.ver": {},
-  "respuestas.gestionar": { ...configurar, requiere: conHilos },
-  "agente.configurar": configurar,
-  "negocio.configurar": configurar,
+  "respuestas.gestionar": { requiere: conHilos },
+  "agente.configurar": {},
+  "negocio.configurar": {},
   /** Marca y canales Instagram/Messenger/TikTok: hoy solo del propietario. */
   "marca.configurar": {},
   "canales.configurar": {},
-  "integraciones.configurar": configurar,
+  "integraciones.configurar": {},
 } as const satisfies Record<string, Definicion>;
+
+const DE_DELEGACION = Object.fromEntries(IDS_DE_OPERACION.map((op) => {
+  const { modulo } = definicionDeOperacion(op);
+  return [permisoDeDelegacion(op), modulo ? { modulo } : {}];
+})) as Record<PermisoDeDelegacion, Definicion>;
+
+export const CATALOGO = { ...DEL_CRM, ...DE_DELEGACION };
 
 export type Permiso = keyof typeof CATALOGO;
 
@@ -109,8 +103,10 @@ export function esPermiso(valor: string): valor is Permiso {
   return Object.prototype.hasOwnProperty.call(CATALOGO, valor);
 }
 
-export function definicionDe(permiso: Permiso): Definicion {
-  return CATALOGO[permiso];
+/** Con las operaciones bajo las que una llave o app puede ejercerlo; sin ninguna, nunca por credencial. */
+export function definicionDe(permiso: Permiso): Definicion & { credencial?: readonly AlcanceCredencial[] } {
+  const credencial = IDS_DE_OPERACION.filter((op) => definicionDeOperacion(op).requiere.includes(permiso));
+  return credencial.length ? { ...CATALOGO[permiso], credencial } : CATALOGO[permiso];
 }
 
 /** ¿La clave de perfil indicada puede recibir el permiso por excepción explícita? */

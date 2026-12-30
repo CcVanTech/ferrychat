@@ -3,13 +3,13 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import {
-  ALCANCES_CREDENCIAL,
   definicionDe,
   PERMISOS,
   type AlcanceCredencial,
   type Modulo,
   type Permiso,
 } from "@/lib/permisos/catalogo";
+import { ALCANCES, expandirAlcances } from "@/lib/permisos/operaciones";
 import { evaluar, type Instancia, type Motivo, type Sujeto } from "@/lib/permisos/evaluar";
 import { resolverMembresia } from "@/lib/permisos/membresia";
 import { esPerfilSistema, type ClavePerfil, type Perfil } from "@/lib/permisos/perfiles";
@@ -32,7 +32,7 @@ type Lector = Pick<ReturnType<typeof getDb>, "select">;
 
 const idSchema = z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9_.:-]+$/);
 const credencialSchema = z
-  .object({ alcances: z.array(z.enum(ALCANCES_CREDENCIAL)).max(ALCANCES_CREDENCIAL.length) })
+  .object({ alcances: z.array(z.enum(ALCANCES)).max(ALCANCES.length) })
   .strict();
 const contextoMiembroSchema = z
   .object({
@@ -93,7 +93,7 @@ function validarCredencial(valor: unknown): { alcances: AlcanceCredencial[] } | 
   if (valor === undefined || valor === null) return undefined;
   const parsed = credencialSchema.safeParse(valor);
   if (!parsed.success) contextoInvalido();
-  return { alcances: [...new Set(parsed.data.alcances)] };
+  return { alcances: expandirAlcances(parsed.data.alcances) };
 }
 
 function validarMiembro(contexto: unknown): {
@@ -258,9 +258,7 @@ function calcular(
     modulos,
     credencial: sujeto.credencial
       ? {
-          alcances: sujeto.credencial.alcances.filter((a): a is AlcanceCredencial =>
-            (ALCANCES_CREDENCIAL as readonly string[]).includes(a)
-          ),
+          alcances: expandirAlcances(sujeto.credencial.alcances),
         }
       : null,
     permitidos: detalle.filter((d) => d.permitido).map((d) => d.permiso),

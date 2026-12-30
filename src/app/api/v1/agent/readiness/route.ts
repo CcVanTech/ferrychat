@@ -3,4 +3,4 @@ import * as h from "@/server/http/agent-readiness";
 
 export const dynamic = "force-dynamic";
 
-export const GET = withApiKey("configure", h.GET);
+export const GET = withApiKey("agent.read", h.GET);

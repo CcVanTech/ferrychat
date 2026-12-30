@@ -442,6 +442,13 @@
       "when": 1798615502430,
       "tag": "0062_color_etapa",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798657433203,
+      "tag": "0063_delegacion_por_operacion",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import {
   metadatosRecurso,
   metadatosServidor,
   normalizar,
+  OPERACIONES_OAUTH,
   nuevoToken,
   parsearScopes,
   PREFIJO_ACCESO,
@@ -16,6 +17,7 @@ import {
   urlMetadatosRecurso,
   verificarPkce,
 } from "@/server/oauth/nucleo";
+import { expandirAlcances } from "@/lib/permisos/operaciones";
 
 /**
  * 069 — Las piezas puras del OAuth del MCP. El camino completo (registro,
@@ -42,14 +44,16 @@ describe("PKCE S256", () => {
 });
 
 describe("scopes", () => {
-  it("sin scope o con uno desconocido se ofrecen todos (los comerciales, sin marcar)", () => {
-    expect(parsearScopes(undefined)).toEqual(["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
-    expect(parsearScopes("openid profile")).toEqual(["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
+  it("sin scope o con uno desconocido se ofrecen todas las operaciones, menos mandar", () => {
+    expect(parsearScopes(undefined)).toEqual(OPERACIONES_OAUTH);
+    expect(parsearScopes("openid profile")).toEqual(OPERACIONES_OAUTH);
+    expect(OPERACIONES_OAUTH).not.toContain("messages.send");
   });
-  it("leer va siempre y `send` no existe por OAuth", () => {
-    expect(parsearScopes("configure")).toEqual(["read", "configure"]);
-    expect(parsearScopes("send operate")).toEqual(["read", "operate"]);
-    expect(normalizar(["send"])).toEqual(["read"]);
+  it("una operación no arrastra lectura general y un paquete anterior se expande sin ampliarse", () => {
+    expect(parsearScopes("orders.read")).toEqual(["orders.read"]);
+    expect(parsearScopes("promos_read")).toEqual(["promotions.read"]);
+    expect(parsearScopes("send operate")).toEqual(expandirAlcances(["operate"]));
+    expect(normalizar(["send", "messages.send"])).toEqual([]);
   });
 });
 

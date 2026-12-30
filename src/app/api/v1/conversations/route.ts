@@ -3,4 +3,4 @@ import * as h from "@/server/http/conversations";
 
 export const dynamic = "force-dynamic";
 
-export const GET = withApiKey("read", h.GET);
+export const GET = withApiKey("conversations.read", h.GET);

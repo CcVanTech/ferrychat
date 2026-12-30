@@ -35,7 +35,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     title: "Ver productos",
     description:
       "Productos del catálogo con SKU, nombre, unidad, precio (si la persona lo puede ver), categoría y familia. Importes en centavos (unidades menores). Sin costos ni márgenes.",
-    scope: "catalog_read",
     inputSchema: esquema({
       query: { type: "string", description: "SKU o nombre" },
       categoryId: { type: "string", description: "Ver list_categories" },
@@ -56,7 +55,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     name: "list_categories",
     title: "Ver categorías",
     description: "Categorías del catálogo con cuántos artículos tiene cada una.",
-    scope: "catalog_read",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(categories.GET), method: "GET", path: "/api/v1/categories" }),
@@ -65,7 +63,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     name: "list_families",
     title: "Ver familias",
     description: "Árbol de familias del catálogo (parentId = familia superior).",
-    scope: "catalog_read",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(families.GET), method: "GET", path: "/api/v1/families" }),
@@ -74,7 +71,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     name: "list_stock",
     title: "Ver existencias",
     description: "Existencias actuales, mínimo, disponibilidad (normal, bajo, agotado) y fecha prevista de reposición de los artículos activos.",
-    scope: "stock_read",
     inputSchema: esquema({
       query: { type: "string", description: "SKU o nombre" },
       availability: { type: "string", enum: ["normal", "bajo", "agotado"] },
@@ -90,7 +86,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     name: "list_stock_movements",
     title: "Ver movimientos de inventario",
     description: "Movimientos de existencias, los más recientes primero. `from` es inclusivo y `to` exclusivo (fecha-hora ISO).",
-    scope: "stock_read",
     inputSchema: esquema({
       productId: { type: "string" },
       type: { type: "string", enum: ["ajuste", "confirmacion", "cancelacion"] },
@@ -109,7 +104,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     title: "Ver pedidos",
     description:
       "Pedidos con estado, totales, abonado y saldo, los más recientes primero. Con contactId es el historial de ese cliente; el cliente de cada pedido y ese filtro exigen además el permiso «read». Importes en centavos. Sin direcciones ni notas.",
-    scope: "orders_read",
     inputSchema: esquema({
       contactId: { type: "string", description: "Solo los de este cliente (exige el permiso «read»)" },
       status: { type: "string", enum: ["borrador", "confirmado", "preparando", "entregado", "cancelado"] },
@@ -127,7 +121,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     name: "get_order",
     title: "Ver pedido",
     description: "Un pedido con sus renglones y la historia de sus estados. El cliente (contactId) solo sale con el permiso «read».",
-    scope: "orders_read",
     inputSchema: esquema({ orderId: { type: "string", description: "Id del pedido (list_orders)" } }, ["orderId"]),
     annotations: lectura,
     armar: (a) => ({
@@ -139,7 +132,6 @@ export const HERRAMIENTAS_COMERCIALES: Herramienta[] = [
     title: "Ver promociones vigentes",
     description:
       "Promociones que hoy se pueden aplicar, con sus condiciones: descuento, a qué artículos, familias o categorías aplica y excluye, mínimo, cupos y vigencia.",
-    scope: "promos_read",
     inputSchema: sinArgs,
     annotations: lectura,
     armar: () => ({ handler: h(promotions.GET), method: "GET", path: "/api/v1/promotions" }),

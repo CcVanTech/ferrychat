@@ -1,9 +1,8 @@
 import { log } from "@/lib/log-seguro";
 import { requireSession } from "@/lib/auth/session";
-import { exigeLectura } from "@/lib/permisos/catalogo";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { validarAutorizacion } from "@/server/oauth/autorizar";
-import { normalizar, OAUTH_SCOPES, urlDeRegreso, type OAuthScope } from "@/server/oauth/nucleo";
+import { normalizar, urlDeRegreso } from "@/server/oauth/nucleo";
 import { mismoOrigen, negocioOAuth, noExiste } from "@/server/oauth/puerta";
 import { emitirCodigo } from "@/server/oauth/servidor";
 
@@ -50,13 +49,10 @@ export async function POST(req: Request) {
   }
 
   // Lo marcado en la pantalla, sin pasar de lo que la app pidió ni de lo que
-  // esta persona puede: configurar solo lo concede un dueño o administrador.
-  const marcados = form.getAll("permiso").filter((x): x is string => typeof x === "string");
-  const elegidos: OAuthScope[] = normalizar(
-    OAUTH_SCOPES.filter((s) => marcados.includes(s) && peticion.scopes.includes(s))
-  ).filter((s) => alcanceDePersona(session, s));
-  // Sin `read` solo se conceden lecturas comerciales (137).
-  if (!elegidos.length || (exigeLectura(elegidos) && !elegidos.includes("read"))) {
+  // esta persona puede delegar HOY (143). Nada se añade por su cuenta.
+  const marcados = normalizar(form.getAll("permiso").filter((x): x is string => typeof x === "string"));
+  const elegidos = marcados.filter((s) => peticion.scopes.includes(s) && alcanceDePersona(session, s));
+  if (!elegidos.length) {
     return ver(urlDeRegreso(peticion.redirectUri, {
       error: "access_denied",
       error_description: "Sin permisos que conceder",

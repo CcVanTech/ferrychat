@@ -80,8 +80,8 @@ describe("123 — dependencias entre permisos", () => {
   });
 
   it("a la credencial no se le pide el alcance del requisito, pero la persona sí lo necesita", () => {
-    const llave = { alcances: ["send"] };
-    const exigencia = { alcanceCredencial: "send" } as const;
+    const llave = { alcances: ["messages.send"] };
+    const exigencia = { alcanceCredencial: "messages.send" } as const;
     expect(evaluar(sujeto({ credencial: llave }), "conversaciones.responder", instancia, exigencia).permitido).toBe(true);
     expect(evaluar({ ...denegar("conversaciones.ver"), credencial: llave }, "conversaciones.responder", instancia, exigencia))
       .toEqual({ permitido: false, motivo: "requisito_ausente" });

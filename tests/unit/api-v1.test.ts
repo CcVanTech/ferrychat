@@ -55,6 +55,7 @@ import { generarLlave, hashLlave, normalizarScopes } from "@/server/api-v1/llave
 import { autenticarLlave, withApiKey } from "@/server/api-v1/handler";
 import { llamadaDelMcp } from "@/server/peticion-interna";
 import { parseApiV1Flag } from "@/server/api-v1/flag";
+import { expandirAlcances } from "@/lib/permisos/operaciones";
 
 const LLAVE = "vk_" + "a".repeat(40);
 const pedir = (auth: string | null = `Bearer ${LLAVE}`) =>
@@ -112,9 +113,9 @@ describe("withApiKey", () => {
   });
 
   it("137 — cada llave abre su puerta; la heredada, las dos", async () => {
-    const porRest = () => withApiKey("read", handler)(pedir());
+    const porRest = () => withApiKey("contacts.read", handler)(pedir());
     const porMcp = async () => {
-      const r = await autenticarLlave(pedir(), "read", "mcp");
+      const r = await autenticarLlave(pedir(), "contacts.read", "mcp");
       return r instanceof Response ? r.status : 200;
     };
     for (const [channel, rest, mcp] of [["api", 200, 403], ["mcp", 403, 200], [null, 200, 200]] as const) {
@@ -130,19 +131,19 @@ describe("withApiKey", () => {
     const fuera = new Request("https://crm.negocio.test/api/v1/mcp?canal=mcp", {
       headers: { authorization: `Bearer ${LLAVE}`, "x-mcp-interno": "1", "x-canal": "mcp" },
     });
-    expect((await withApiKey("read", handler)(fuera)).status).toBe(403);
+    expect((await withApiKey("contacts.read", handler)(fuera)).status).toBe(403);
     const interna = pedir();
     llamadaDelMcp.add(interna);
-    expect((await withApiKey("read", handler)(interna)).status).toBe(200);
+    expect((await withApiKey("contacts.read", handler)(interna)).status).toBe(200);
     // Una copia de la petición ya no la lleva.
-    expect((await withApiKey("read", handler)(interna.clone())).status).toBe(403);
+    expect((await withApiKey("contacts.read", handler)(interna.clone())).status).toBe(403);
   });
 
   it("lee permisos vigentes en cada petición sin degradar ni elevar el rol", async () => {
-    st.efectivos = { rolBase: "member", perfil: "personalizado", permitidos: ["contactos.ver"] } as Efectivos;
-    expect((await withApiKey("read", handler)(pedir())).status).toBe(200);
-    st.efectivos = { ...st.efectivos, permitidos: ["conversaciones.ver"] };
-    const rechazo = await withApiKey("read", handler)(pedir());
+    st.efectivos = { rolBase: "member", perfil: "personalizado", permitidos: ["contactos.ver", "delegar.contacts.read"] } as Efectivos;
+    expect((await withApiKey("contacts.read", handler)(pedir())).status).toBe(200);
+    st.efectivos = { ...st.efectivos, permitidos: ["contactos.ver"] };
+    const rechazo = await withApiKey("contacts.read", handler)(pedir());
     expect(rechazo.status).toBe(403);
     expect((await rechazo.json()).error.code).toBe("insufficient_scope");
     expect(handler).toHaveBeenCalledTimes(1);
@@ -150,13 +151,13 @@ describe("withApiKey", () => {
 
   it("con la bandera apagada responde 404 sin mirar la llave (no delata la ruta)", async () => {
     process.env.API_V1 = "";
-    expect((await withApiKey("read", handler)(pedir(null))).status).toBe(404);
-    expect((await withApiKey("read", handler)(pedir())).status).toBe(404);
+    expect((await withApiKey("contacts.read", handler)(pedir(null))).status).toBe(404);
+    expect((await withApiKey("contacts.read", handler)(pedir())).status).toBe(404);
     expect(handler).not.toHaveBeenCalled();
   });
 
   it("sin llave: 401 missing_key, y no llama al handler", async () => {
-    const res = await withApiKey("read", handler)(pedir(null));
+    const res = await withApiKey("contacts.read", handler)(pedir(null));
     expect(res.status).toBe(401);
     expect((await res.json()).error.code).toBe("missing_key");
     expect(handler).not.toHaveBeenCalled();
@@ -164,12 +165,12 @@ describe("withApiKey", () => {
 
   it("una cookie no autentica: solo cuenta la cabecera Authorization", async () => {
     const req = new Request("https://crm.negocio.test/api/v1/contacts", { headers: { cookie: "better-auth.session_token=x" } });
-    expect((await withApiKey("read", handler)(req)).status).toBe(401);
+    expect((await withApiKey("contacts.read", handler)(req)).status).toBe(401);
   });
 
   it("llave desconocida o revocada: 401 invalid_key", async () => {
     st.llave = null;
-    const res = await withApiKey("read", handler)(pedir());
+    const res = await withApiKey("contacts.read", handler)(pedir());
     expect(res.status).toBe(401);
     expect((await res.json()).error.code).toBe("invalid_key");
   });
@@ -177,11 +178,11 @@ describe("withApiKey", () => {
   it("muchos fallos desde la misma IP: 429", async () => {
     st.llave = null;
     st.limite = false;
-    expect((await withApiKey("read", handler)(pedir())).status).toBe(429);
+    expect((await withApiKey("contacts.read", handler)(pedir())).status).toBe(429);
   });
 
   it("la organización sale de la llave y el permiso se recorta", async () => {
-    const res = await withApiKey("read", handler)(pedir());
+    const res = await withApiKey("contacts.read", handler)(pedir());
     expect(res.status).toBe(200);
     // Sin `configure`, el handler ve a un miembro aunque quien la creó sea dueño.
     expect(await res.json()).toEqual({ org: "org_a", role: "member", caps: ["read"] });
@@ -190,34 +191,34 @@ describe("withApiKey", () => {
 
   it("una llave de otra organización (una base copiada) no sirve aquí", async () => {
     st.llave = llave(["read"], "org_b");
-    const res = await withApiKey("read", handler)(pedir());
+    const res = await withApiKey("contacts.read", handler)(pedir());
     expect(res.status).toBe(401);
     expect(handler).not.toHaveBeenCalled();
   });
 
   it("si quien la creó salió del equipo, la llave no sirve", async () => {
     st.role = null;
-    const res = await withApiKey("read", handler)(pedir());
+    const res = await withApiKey("contacts.read", handler)(pedir());
     expect(res.status).toBe(401);
     expect((await res.json()).error.code).toBe("key_owner_without_access");
   });
 
   it("una llave de lectura no opera ni manda", async () => {
-    expect((await withApiKey("operate", handler)(pedir())).status).toBe(403);
-    expect((await withApiKey("send", handler)(pedir())).status).toBe(403);
+    expect((await withApiKey("contacts.update", handler)(pedir())).status).toBe(403);
+    expect((await withApiKey("messages.send", handler)(pedir())).status).toBe(403);
   });
 
   it("operar no basta para mandar: send es un permiso aparte", async () => {
     st.llave = llave(["read", "operate"]);
-    expect((await withApiKey("operate", handler)(pedir())).status).toBe(200);
-    expect((await withApiKey("send", handler)(pedir())).status).toBe(403);
+    expect((await withApiKey("contacts.update", handler)(pedir())).status).toBe(200);
+    expect((await withApiKey("messages.send", handler)(pedir())).status).toBe(403);
     st.llave = llave(["read", "operate", "send"]);
-    expect((await withApiKey("send", handler)(pedir())).status).toBe(200);
+    expect((await withApiKey("messages.send", handler)(pedir())).status).toBe(200);
   });
 
   it("configure es un permiso aparte: ni leer ni operar lo dan", async () => {
     st.llave = llave(["read", "operate", "send"]);
-    const res = await withApiKey("configure", handler)(pedir());
+    const res = await withApiKey("agent.update", handler)(pedir());
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe("insufficient_scope");
     expect(handler).not.toHaveBeenCalled();
@@ -225,20 +226,20 @@ describe("withApiKey", () => {
 
   it("una llave configure de un dueño o administrador configura, con su rol", async () => {
     st.llave = llave(["read", "configure"]);
-    const res = await withApiKey("configure", handler)(pedir());
+    const res = await withApiKey("agent.update", handler)(pedir());
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ role: "owner", caps: ["read", "configure"] });
     st.role = "admin";
-    expect((await withApiKey("configure", handler)(pedir())).status).toBe(200);
+    expect((await withApiKey("agent.update", handler)(pedir())).status).toBe(200);
     // …y no opera: configurar no arrastra operar.
-    expect((await withApiKey("operate", handler)(pedir())).status).toBe(403);
+    expect((await withApiKey("contacts.update", handler)(pedir())).status).toBe(403);
   });
 
   it("si a quien la creó lo bajan a miembro, su llave deja de configurar", async () => {
     st.llave = llave(["read", "operate", "configure"]);
     st.role = "member";
-    expect((await withApiKey("configure", handler)(pedir())).status).toBe(403);
-    const res = await withApiKey("operate", handler)(pedir());
+    expect((await withApiKey("agent.update", handler)(pedir())).status).toBe(403);
+    const res = await withApiKey("contacts.update", handler)(pedir());
     expect(res.status).toBe(200);
     expect((await res.json()).role).toBe("member");
   });
@@ -247,30 +248,34 @@ describe("withApiKey", () => {
     const ver = vi.fn(async (ctx: { alcances?: string[] }, _req: Request) => Response.json({ alcances: ctx.alcances }));
     st.llave = llave(["read", "operate", "configure"]);
     st.role = "member";
-    expect((await (await withApiKey("read", ver)(pedir() as Request)).json()).alcances).toEqual(["read", "operate"]);
-    expect((await withApiKey("orders_read", handler)(pedir())).status).toBe(403);
+    expect((await (await withApiKey("contacts.read", ver)(pedir() as Request)).json()).alcances).toEqual(expandirAlcances(["read", "operate"]));
+    expect((await withApiKey("orders.read", handler)(pedir())).status).toBe(403);
     st.llave = llave(["read", "orders_read"]);
-    expect((await withApiKey("orders_read", handler)(pedir())).status).toBe(200);
-    expect((await withApiKey("catalog_read", handler)(pedir())).status).toBe(403);
+    expect((await withApiKey("orders.read", handler)(pedir())).status).toBe(200);
+    expect((await withApiKey("catalog.read", handler)(pedir())).status).toBe(403);
   });
 
   it("137 — `send` sigue vigente sin política si la llave lo trae, y con política si la persona responde", async () => {
     const ver = vi.fn(async (ctx: { alcances?: string[] }, _req: Request) => Response.json({ alcances: ctx.alcances }));
-    const vigentes = async () => (await (await withApiKey("read", ver)(pedir() as Request)).json()).alcances;
+    const vigentes = async () => (await (await withApiKey("contacts.read", ver)(pedir() as Request)).json()).alcances;
     st.llave = llave(["read", "operate", "send"]);
     st.role = "member";
-    expect(await vigentes()).toEqual(["read", "operate", "send"]);
+    expect(await vigentes()).toEqual(expandirAlcances(["read", "operate", "send"]));
     st.llave = llave(["read", "operate"]);
-    expect(await vigentes()).toEqual(["read", "operate"]);
+    expect(await vigentes()).toEqual(expandirAlcances(["read", "operate"]));
 
     st.llave = llave(["read", "operate", "send"]);
     const politica = (permitidos: string[]) =>
-      ({ rolBase: "member", permitidos } as unknown as Efectivos);
+      ({ rolBase: "member", perfil: "personalizado", permitidos } as unknown as Efectivos);
+    const delega = ["delegar.contacts.read", "delegar.contacts.update", "delegar.messages.send", "contactos.ver"];
     try {
-      st.efectivos = politica(["contactos.ver", "conversaciones.ver", "conversaciones.responder"]);
-      expect(await vigentes()).toEqual(["read", "operate", "send"]);
-      st.efectivos = politica(["contactos.ver", "conversaciones.ver", "contactos.editar"]);
-      expect(await vigentes()).toEqual(["read", "operate"]);
+      st.efectivos = politica([...delega, "contactos.editar", "conversaciones.responder"]);
+      expect(await vigentes()).toEqual(["contacts.read", "contacts.update", "messages.send"]);
+      st.efectivos = politica([...delega, "contactos.editar"]);
+      expect(await vigentes()).toEqual(["contacts.read", "contacts.update"]);
+      // 143 — Poder hacerlo en el CRM no basta: hay que poder delegarlo.
+      st.efectivos = politica(["contactos.ver", "contactos.editar", "delegar.contacts.read"]);
+      expect(await vigentes()).toEqual(["contacts.read"]);
     } finally {
       st.efectivos = null;
     }
@@ -278,7 +283,7 @@ describe("withApiKey", () => {
 
   it("pasado el límite: 429 con Retry-After", async () => {
     st.limite = false;
-    const res = await withApiKey("read", handler)(pedir());
+    const res = await withApiKey("contacts.read", handler)(pedir());
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(handler).not.toHaveBeenCalled();
@@ -344,7 +349,7 @@ describe("087 — PATCH /api/v1/contacts/{id} acepta `origin`", () => {
   });
   it("la ruta v1 usa el mismo handler y su esquema acepta la lista cerrada, null y rechaza lo demás", async () => {
     const fuente = readFileSync(join(process.cwd(), "src/app/api/v1/contacts/[id]/route.ts"), "utf8");
-    expect(fuente).toContain("withApiKey(\"operate\", h.PATCH)");
+    expect(fuente).toContain("withApiKey(\"contacts.update\", h.PATCH)");
     const { patchSchema } = await import("@/server/http/contact");
     for (const o of ["instagram", "facebook", "tiktok", "whatsapp", "otro", null]) expect(patchSchema.safeParse({ origin: o }).success).toBe(true);
     for (const o of ["myspace", "", 3]) expect(patchSchema.safeParse({ origin: o }).success).toBe(false);

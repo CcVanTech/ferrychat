@@ -3,6 +3,8 @@ import { apiError, parseBody } from "@/lib/api";
 import { withApiSettingsAuth } from "@/server/api-v1/ajustes";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
 import { CANALES } from "@/lib/permisos/catalogo";
+import { expandirAlcances, gruposDeOperaciones, IDS_DE_OPERACION } from "@/lib/permisos/operaciones";
+import { operacionesOfrecibles } from "@/server/permisos/ofrecibles";
 import {
   API_SCOPES,
   crearLlave,
@@ -20,14 +22,20 @@ export const dynamic = "force-dynamic";
  */
 
 export const GET = withApiSettingsAuth(async (session) => {
-  return Response.json({ keys: await listarLlaves(session.organizationId), max: MAX_LLAVES });
+  const ofrecibles = await operacionesOfrecibles(session.organizationId, IDS_DE_OPERACION);
+  return Response.json({
+    keys: await listarLlaves(session.organizationId),
+    max: MAX_LLAVES,
+    /** 143 — Lo que quien mira puede elegir al crear una llave. */
+    grupos: gruposDeOperaciones(ofrecibles, (op) => alcanceDePersona(session, op)),
+  });
 });
 
 const postSchema = z.object({
   name: z.string().trim().min(1).max(80),
   scopes: z.array(z.enum(API_SCOPES)).max(API_SCOPES.length).default(["read"]),
   channel: z.enum(CANALES).default("api"),
-}).refine((b) => b.channel !== "mcp" || !b.scopes.includes("send"), {
+}).refine((b) => b.channel !== "mcp" || !expandirAlcances(b.scopes).includes("messages.send"), {
   path: ["scopes"],
   message: "El MCP no le escribe al cliente: «send» solo va en llaves de la API",
 });

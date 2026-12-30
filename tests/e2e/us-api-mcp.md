@@ -66,14 +66,20 @@ Además de lo de arriba: `AGENTE_IA=on` (sin él, o con `off` heredado de
     `insufficient_scope` (MCP) y 403 (REST); con `read` sale y filtra. La dirección
     del proveedor de IA con usuario, query o fragmento es 422.
 11. **Más de 200 contactos (4d).** Total real y segunda página.
-12. **OAuth.** Lo comercial se ofrece sin marcar.
+12. **OAuth.** Nada viene marcado.
 13. **Canales (3b).** Una llave de la API no abre el MCP y una del MCP no abre la
     API (`403 wrong_channel`), tampoco para escribir lo sensible; una llave sin
     canal (heredada) abre las dos y Ajustes la marca. `send` no se emite para el
     MCP (422). El token `vat_` abre el MCP y recibe 403 en la API.
-14. **Bodega (6c).** Ve «Leer» bloqueado; aunque marque todo solo concede
-    catálogo y existencias; `whoami` sin `permissions`; contactos
+14. **Bodega (6c).** Ve «Ver contactos» bloqueado; aunque marque todo solo
+    concede catálogo y existencias; `whoami` sin `permissions`; contactos
     `insufficient_scope`.
+
+15. **143 (6d).** La dueña retira «delegar existencias» a Bodega: el token deja
+    de listarlo y llamarlo, Bodega sigue viendo el inventario en el CRM, y al
+    restituir vuelve. Una llave con solo `promotions.read` enseña esa operación
+    en `whoami` y no abre nada más. Crear llave en la pantalla: nada marcado y
+    el botón bloqueado hasta elegir.
 
 Camino infeliz con la bandera apagada (404 en toda la superficie sin mirar la
 llave): `tests/unit/api-v1.test.ts`.

@@ -3,4 +3,4 @@ import * as h from "@/server/http/pipeline-lead";
 
 export const dynamic = "force-dynamic";
 
-export const PATCH = withApiKey("operate", h.PATCH);
+export const PATCH = withApiKey("leads.update", h.PATCH);

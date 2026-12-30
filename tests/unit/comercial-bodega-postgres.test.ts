@@ -99,14 +99,16 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
   it("Bodega concede catálogo y existencias, sin read, y no alcanza nada más", async () => {
     const c = await conectar(bodega, "read operate configure catalog_read stock_read orders_read promos_read",
       ["read", "operate", "configure", "catalog_read", "stock_read", "orders_read", "promos_read"]);
-    expect(c.tokens?.scope).toBe("catalog_read stock_read");
+    // 143 — Se conceden operaciones, aunque la app pida los paquetes anteriores.
+    expect(c.tokens?.scope).toBe("catalog.read stock.read stock_movements.read");
     const token = c.tokens!.access_token;
     expect(await lista(token)).toEqual(["list_categories", "list_families", "list_products", "list_stock", "list_stock_movements", "whoami"]);
     const yo = JSON.parse(await usar(token, "whoami"));
-    expect(yo.scopes).toEqual(["catalog_read", "stock_read"]);
+    expect(yo.scopes).toEqual(["catalog.read", "stock.read", "stock_movements.read"]);
+    expect(yo.operations).toEqual(yo.scopes);
     expect(yo.organization.name).toBe("Ferretería QA");
     expect(yo).not.toHaveProperty("permissions");
-    expect((await mcp(token, "initialize", {})).cuerpo.result.instructions).toContain("solo consulta datos comerciales");
+    expect((await mcp(token, "initialize", {})).cuerpo.result.instructions).toContain("No ves contactos ni conversaciones");
     const stock = await usar(token, "list_stock");
     expect(stock).toContain("Taladro");
     // Bodega no ve precios: tampoco su asistente.
@@ -117,7 +119,7 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     // Refrescar no le añade nada.
     const { refrescar } = await import("@/server/oauth/servidor");
     const nuevo = await refrescar({ organizationId: org, clientId: c.clientId!, refresh: c.tokens!.refresh_token });
-    expect("scope" in nuevo && nuevo.scope).toBe("catalog_read stock_read");
+    expect("scope" in nuevo && nuevo.scope).toBe("catalog.read stock.read stock_movements.read");
   });
 
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
@@ -126,7 +128,7 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
 
   it("quien puede leer y pide solo lo comercial no gana read", async () => {
     const c = await conectar(duena, "orders_read", ["orders_read"]);
-    expect(c.tokens?.scope).toBe("orders_read");
+    expect(c.tokens?.scope).toBe("orders.read");
     const token = c.tokens!.access_token;
     const [cliente] = await (await import("@/lib/db")).getDb()
       .select({ id: (await import("@/lib/db")).schema.contact.id }).from((await import("@/lib/db")).schema.contact);

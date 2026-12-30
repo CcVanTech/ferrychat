@@ -1,4 +1,5 @@
 import type { Permiso } from "./catalogo";
+import { definicionDeOperacion, IDS_DE_OPERACION } from "./operaciones";
 
 type Regla = Permiso | readonly Permiso[] | "perfil" | "campos" | "gestion";
 type Metodos = Readonly<Partial<Record<string, Regla>>>;
@@ -161,40 +162,22 @@ export const SESION: Readonly<Record<string, Metodos>> = {
   "settings/team/permisos/revision": { POST: "gestion" },
 };
 
-export const V1: Readonly<Record<string, Metodos>> = {
-  "v1/me": { GET: "perfil" },
-  "v1/conversations": { GET: hilos },
-  "v1/conversations/:id/messages": { GET: hilos, POST: responder },
-  "v1/conversations/:id/notes": { GET: hilos, POST: responder },
-  "v1/contacts": { GET: "contactos.ver", POST: "contactos.editar" },
-  "v1/contacts/:id": { GET: "contactos.ver", PATCH: "contactos.editar" },
-  "v1/leads/:id": { PATCH: ventas },
-  "v1/bookings": { GET: ventas, POST: ventas },
-  "v1/pipeline/stages": { GET: ventas, POST: negocio },
-  "v1/pipeline/stages/:id": { PATCH: negocio, DELETE: negocio },
-  "v1/quick-replies": { GET: "respuestas.gestionar", POST: "respuestas.gestionar" },
-  "v1/quick-replies/:id": { PATCH: "respuestas.gestionar", DELETE: "respuestas.gestionar" },
-  "v1/agent/preset": { POST: agente },
-  "v1/agent/profile": { GET: agente, PUT: agente },
-  "v1/agent/readiness": { GET: agente },
-  "v1/agent/simulate": { POST: agente },
-  "v1/brain": { GET: agente },
-  "v1/ai": { GET: integra, PUT: integra },
-  "v1/knowledge": { GET: agente, POST: agente },
-  "v1/knowledge/size": { GET: agente },
-  "v1/knowledge/:id": { PATCH: agente, DELETE: agente },
-  "v1/calendar/settings": { GET: negocio, PUT: negocio },
-  "v1/calendar/availability": { GET: negocio },
-  "v1/products": { GET: "inventario.ver" },
-  "v1/categories": { GET: "inventario.ver" },
-  "v1/families": { GET: "inventario.ver" },
-  "v1/stock": { GET: "inventario.ver" },
-  "v1/stock/movements": { GET: "inventario.existencias" },
-  "v1/orders": { GET: pedidos },
-  "v1/orders/:id": { GET: pedidos },
-  "v1/promotions": { GET: "promociones.aplicar" },
-  "v1/mcp": { POST: "perfil" },
-};
+/** 143 — Las reglas v1 salen del catálogo de operaciones: una sola declaración por ruta. */
+function reglasV1() {
+  const tabla: Record<string, Record<string, Regla>> = {
+    "v1/me": { GET: "perfil" },
+    "v1/mcp": { POST: "perfil" },
+  };
+  for (const op of IDS_DE_OPERACION) {
+    const { rutas, requiere } = definicionDeOperacion(op);
+    for (const [metodo, ruta] of rutas) {
+      (tabla[ruta] ??= {})[metodo] = (requiere.length === 1 ? requiere[0]! : requiere) as Regla;
+    }
+  }
+  return tabla;
+}
+
+export const V1: Readonly<Record<string, Metodos>> = reglasV1();
 
 export function clasificarRuta(tabla: typeof SESION, pathname: string, metodo: string): Regla | undefined {
   // Las rutas protegidas solo tienen segmentos fijos o IDs opacos.
