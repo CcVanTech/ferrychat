@@ -245,4 +245,5 @@ describe.skipIf(!SERVIDOR)("confirmación del MCP en Postgres", () => {
     await db.update(schema.apiKey).set({ revokedAt: new Date() }).where(eq(schema.apiKey.id, llave.id));
     await cerrada();
   });
-});
+  // Cada caso recorre el MCP contra una base real: con la máquina cargada pasa de 5 s.
+}, 30_000);

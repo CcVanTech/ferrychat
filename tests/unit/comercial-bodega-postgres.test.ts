@@ -188,4 +188,5 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     expect(await yo.json()).not.toHaveProperty("permissions");
     expect((await pedir("contacts")).status).toBe(403);
   });
-});
+  // Cada caso recorre el MCP contra una base real: con la máquina cargada pasa de 5 s.
+}, 30_000);
