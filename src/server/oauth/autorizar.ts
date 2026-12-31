@@ -38,15 +38,19 @@ export async function validarAutorizacion(
     const v = p.get(nombre);
     return typeof v === "string" ? v : null;
   };
-  const repetido = UNICOS.find((nombre) => p.getAll(nombre).length > 1);
+  // Se miran TODOS los campos antes de decidir: el primero malo no puede tapar
+  // que la app o el regreso también lo están.
+  const repetidos = UNICOS.filter((nombre) => p.getAll(nombre).length > 1);
   // Un formulario multipart puede mandar un archivo: está PRESENTE y no es
   // texto. Tratarlo como ausente convertiría un `scope` así en «todo».
-  const noTextual = [...UNICOS, "resource"].find((nombre) => p.getAll(nombre).some((v) => typeof v !== "string"));
+  const noTextuales = [...UNICOS, "resource"].filter((nombre) => p.getAll(nombre).some((v) => typeof v !== "string"));
   // Con la app o el regreso repetidos o ilegibles no se sabe a quién devolver el error.
-  const sinDestino = [repetido, noTextual].find((n) => n === "client_id" || n === "redirect_uri");
+  const sinDestino = ["client_id", "redirect_uri"].find((n) => repetidos.includes(n) || noTextuales.includes(n));
   if (sinDestino) {
     return { ok: false, mostrar: `La petición trae mal «${sinDestino}». Vuelve a conectar desde la app.` };
   }
+  const [repetido] = repetidos;
+  const [noTextual] = noTextuales;
   const clientId = texto("client_id");
   const redirectUri = texto("redirect_uri");
   let client: Awaited<ReturnType<typeof clienteDe>>;

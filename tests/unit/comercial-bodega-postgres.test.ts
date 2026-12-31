@@ -300,6 +300,48 @@ describe.skipIf(!SERVIDOR)("credenciales solo comerciales", () => {
     expect(await concedidos()).toBe(antes + 1);
   });
 
+  it("con la app o el regreso ambiguos no se redirige, vaya primero el campo que vaya", async () => {
+    const { registrarCliente } = await import("@/server/oauth/servidor");
+    const { validarAutorizacion } = await import("@/server/oauth/autorizar");
+    const { POST } = await import("@/app/api/oauth/authorize/route");
+    const { cargarPolitica } = await import("@/server/permisos/politica");
+    const { getDb, schema } = await import("@/lib/db");
+    Object.assign(sesion, { userId: duena, organizationId: org, role: "owner", efectivos: await cargarPolitica(org, duena) });
+    const regreso = "http://127.0.0.1:53999/callback";
+    const cliente = await registrarCliente(org, "Ambigua", [regreso]);
+    const base: [string, string | Blob][] = [
+      ["response_type", "code"], ["client_id", cliente.id], ["redirect_uri", regreso], ["scope", "contacts.read"],
+      ["code_challenge", createHash("sha256").update(verificador).digest("base64url")], ["code_challenge_method", "S256"],
+      ["decision", "permitir"], ["permiso", "contacts.read"],
+    ];
+    const archivo = () => new Blob(["x"]);
+    const malos: [string, string | Blob][][] = [
+      [["response_type", "code"], ["redirect_uri", "https://otro.test/cb"]],
+      [["response_type", archivo()], ["client_id", "vc_otro"]],
+      [["scope", "orders.read"], ["client_id", archivo()]],
+      [["state", "a"], ["state", "b"], ["redirect_uri", archivo()]],
+      [["code_challenge_method", "S256"], ["scope", archivo()], ["redirect_uri", archivo()]],
+      [["resource", archivo()], ["redirect_uri", "https://otro.test/cb"]],
+      [["decision", archivo()], ["client_id", "vc_otro"]],
+    ];
+    const emitidos = async () => (await getDb().select().from(schema.oauthToken)).length;
+    const antes = await emitidos();
+    for (const extra of malos) {
+      // En el orden dado y en el inverso, con lo malo delante y detrás de lo bueno.
+      for (const campos of [[...base, ...extra], [...[...extra].reverse(), ...base]]) {
+        const form = new FormData();
+        for (const [k, v] of campos) form.append(k, v);
+        const r = await validarAutorizacion({ id: org, name: "QA", origen: BASE }, form);
+        const caso = extra.map(([k]) => k).join("+");
+        expect(r, caso).toMatchObject({ ok: false, mostrar: expect.any(String) });
+        expect(r, caso).not.toHaveProperty("redirigir");
+        const res = await POST(new Request(`${BASE}/api/oauth/authorize`, { method: "POST", headers: { origin: BASE }, body: form }));
+        expect([caso, res.status, res.headers.get("location")]).toEqual([caso, 400, null]);
+      }
+    }
+    expect(await emitidos()).toBe(antes);
+  });
+
   it("sin marcar nada comercial, Bodega no conecta nada", async () => {
     expect((await conectar(bodega, "read catalog_read", ["read"])).error).toBe("access_denied");
   });
