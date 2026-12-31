@@ -4,6 +4,7 @@ import { scoped } from "@/lib/db/tenant";
 import { digitsOnly, normalizeText } from "@/lib/search";
 import { ESTADOS_CON_COBRO } from "@/lib/cobro";
 import { serializeContact } from "@/server/contacts";
+import { buscaPorCedula } from "@/lib/datos-contacto";
 import { getBranding } from "@/server/branding";
 import { saldoPorContacto } from "@/server/contactos-saldo";
 import {
@@ -48,6 +49,14 @@ export type FiltrosDirectorio = {
   conSaldo?: boolean;
   /** 119 — false omite el importe de saldo (sin permiso para verlo). */
   incluirSaldo?: boolean;
+  /** 133 — Correo y ciudad del contacto; false por defecto. */
+  incluirDatos?: boolean;
+  /** 137 — false deja `ciudad` en null (credenciales). */
+  incluirCiudad?: boolean;
+  /** 133 — Cédula en la respuesta; false por defecto. */
+  incluirCedula?: boolean;
+  /** 133 — `q` también busca por cédula (solo quien la ve). */
+  buscarCedula?: boolean;
 };
 
 export type FiltrosDirectorioPagina = FiltrosDirectorio & {
@@ -55,6 +64,8 @@ export type FiltrosDirectorioPagina = FiltrosDirectorio & {
   pagina: number;
   /** 119 — tamaño de página; por defecto 25. */
   limite?: number;
+  /** 137 — orden por actividad reciente en vez de por prioridad. */
+  recientes?: boolean;
 };
 
 export type ContactoDirectorio = ContactDto & {
@@ -113,7 +124,7 @@ const CONTACTO_CON_SALDO = sql`exists (
 const ORDEN_PRIORIDAD = sql`case ${LEAD_PRIORIDAD}
   when 'alta' then 0 when 'media' then 1 when 'baja' then 2 else 3 end`;
 
-function condicionBusqueda(q: string | undefined) {
+function condicionBusqueda(q: string | undefined, porCedula = false) {
   if (!q) return undefined;
   const qDigits = digitsOnly(q);
   const qLike = normalizeText(q).replace(/[\\%_]/g, "\\$&");
@@ -121,6 +132,9 @@ function condicionBusqueda(q: string | undefined) {
     sql`lower(translate(${schema.contact.name}, ${UNACCENT_FROM}, ${UNACCENT_TO})) like ${`%${qLike}%`}`,
     qDigits.length >= 3
       ? sql`regexp_replace(coalesce(${schema.contact.phone}, ''), '\\D', '', 'g') like ${`%${qDigits}%`}`
+      : undefined,
+    porCedula && buscaPorCedula(q)
+      ? sql`${schema.contact.nationalId} like ${`%${qDigits}%`}`
       : undefined
   );
 }
@@ -130,7 +144,7 @@ function condicionesDeFiltro(organizationId: string, filtros: FiltrosDirectorio)
   const stage = filtros.stage?.trim();
   const prioridades = normalizarPrioridades(filtros.priority ?? []);
   const condiciones = [
-    condicionBusqueda(q || undefined),
+    condicionBusqueda(q || undefined, filtros.buscarCedula),
     stage ? sql`${LEAD_ETAPA} = ${stage}` : undefined,
     prioridades.length
       ? or(...prioridades.map((p) => p === "ninguna"
@@ -146,16 +160,18 @@ function condicionArchivado(incluirArchivados: boolean) {
   return incluirArchivados ? undefined : sql`${schema.contact.archivedAt} is null`;
 }
 
+const CIUDAD_DE_DIRECCION = sql<string | null>`(
+  select "city" from "contact_address"
+  where "contact_address"."organization_id" = "contact"."organization_id"
+    and "contact_address"."contact_id" = "contact"."id"
+    and "contact_address"."is_primary" = true
+  limit 1
+)`;
+
 function filaSeleccionada() {
   return {
     contact: schema.contact,
-    ciudad: sql<string | null>`(
-      select "city" from "contact_address"
-      where "contact_address"."organization_id" = "contact"."organization_id"
-        and "contact_address"."contact_id" = "contact"."id"
-        and "contact_address"."is_primary" = true
-      limit 1
-    )`,
+    ciudad: CIUDAD_DE_DIRECCION,
     pedidos: sql<number>`(
       select count(*)::int from "customer_order"
       where "customer_order"."organization_id" = "contact"."organization_id"
@@ -177,11 +193,12 @@ async function armarContactos(
     priority: "alta" | "media" | "baja" | null;
   }>,
   incluirSaldo: boolean,
-  db: Db
+  db: Db,
+  extras: { datos?: boolean; cedula?: boolean; ciudad?: boolean }
 ): Promise<ContactoDirectorio[]> {
   const contacts = filas.map((c) => ({
-    ...serializeContact(c.contact, c.stageName ?? null, c.priority ?? null),
-    ciudad: c.ciudad,
+    ...serializeContact(c.contact, c.stageName ?? null, c.priority ?? null, false, extras),
+    ciudad: extras.ciudad === false ? null : c.ciudad,
     pedidos: c.pedidos,
   }));
   if (!incluirSaldo) return contacts;
@@ -209,6 +226,10 @@ export async function listarDirectorio(
 ): Promise<Directorio | DirectorioPagina> {
   const baseDb = db ?? getDb();
   const incluirSaldo = filtros.incluirSaldo !== false;
+  const extras = {
+    datos: filtros.incluirDatos === true, cedula: filtros.incluirCedula === true,
+    ciudad: filtros.incluirCiudad !== false,
+  };
   const incluirArchivados = filtros.includeArchived === true;
 
   const paginado = "pagina" in filtros && filtros.pagina !== undefined ? filtros : null;
@@ -229,16 +250,19 @@ export async function listarDirectorio(
     ]);
     const total = Number(conteo?.total ?? 0);
     const totalGeneral = Number(general?.total ?? 0);
-    const posicion = paginaDeContactos(paginado.pagina, total);
+    const posicion = paginaDeContactos(paginado.pagina, total, limite);
     const filas = total === 0 ? [] : await baseDb
       .select(filaSeleccionada())
       .from(schema.contact)
       .where(scoped(schema.contact.organizationId, organizationId, where, archivado))
-      .orderBy(sql`${ORDEN_PRIORIDAD} asc`, desc(schema.contact.updatedAt), schema.contact.id)
+      .orderBy(
+        ...(paginado.recientes ? [] : [sql`${ORDEN_PRIORIDAD} asc`]),
+        desc(schema.contact.updatedAt), schema.contact.id,
+      )
       .limit(limite)
       .offset((posicion.pagina - 1) * limite);
     const [contacts, { currency }] = await Promise.all([
-      armarContactos(organizationId, filas, incluirSaldo, baseDb),
+      armarContactos(organizationId, filas, incluirSaldo, baseDb, extras),
       getBranding(organizationId),
     ]);
     return {
@@ -262,8 +286,31 @@ export async function listarDirectorio(
     .orderBy(desc(schema.contact.updatedAt))
     .limit(CONTACTOS_LIMITE_HISTORICO);
   const [contacts, { currency }] = await Promise.all([
-    armarContactos(organizationId, filas, incluirSaldo, baseDb),
+    armarContactos(organizationId, filas, incluirSaldo, baseDb, extras),
     getBranding(organizationId),
   ]);
   return { contacts, currency };
+}
+
+/**
+ * 133 — Las mismas filas que se ven con los filtros puestos, todas las páginas, y
+ * solo las columnas del CSV.
+ */
+export async function filasParaExportar(organizationId: string, filtros: FiltrosDirectorio) {
+  return getDb()
+    .select({
+      id: schema.contact.id,
+      name: schema.contact.name,
+      phone: schema.contact.phone,
+      cedula: schema.contact.nationalId,
+      email: schema.contact.email,
+      city: sql<string | null>`coalesce(${schema.contact.city}, ${CIUDAD_DE_DIRECCION})`,
+    })
+    .from(schema.contact)
+    .where(scoped(
+      schema.contact.organizationId, organizationId,
+      condicionesDeFiltro(organizationId, filtros),
+      condicionArchivado(filtros.includeArchived === true)
+    ))
+    .orderBy(schema.contact.name, schema.contact.id);
 }

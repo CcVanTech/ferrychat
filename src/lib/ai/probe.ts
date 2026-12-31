@@ -1,3 +1,4 @@
+import { DireccionProveedorError, fetchProveedor } from "@/lib/ai/fetch";
 import { chatCompletionsUrl, modelsUrl } from "@/lib/ai/presets";
 
 /**
@@ -30,7 +31,6 @@ export type ProbeResult =
     };
 
 const PROBE_TIMEOUT_MS = 20_000;
-const MAX_BODY = 2000;
 
 /** Una llamada mínima: un turno de pocos tokens con el modelo elegido. */
 export async function probeProvider(input: {
@@ -64,7 +64,7 @@ export async function probeProvider(input: {
   );
   const inicio = Date.now();
   try {
-    const res = await (input.fetchImpl ?? fetch)(url, {
+    const res = await fetchProveedor(url, {
       method: "POST",
       headers: {
         // El token jamás se loguea; solo viaja en este header.
@@ -77,7 +77,7 @@ export async function probeProvider(input: {
         max_tokens: 5,
       }),
       signal: controller.signal,
-    });
+    }, input.fetchImpl);
     if (res.ok) {
       const json = (await res.json().catch(() => null)) as {
         choices?: { message?: { content?: string } }[];
@@ -95,7 +95,10 @@ export async function probeProvider(input: {
     }
     const text = await res.text().catch(() => "");
     return clasificarFallo(res.status, text);
-  } catch {
+  } catch (err) {
+    if (err instanceof DireccionProveedorError) {
+      return { ok: false, code: "bad_url", httpStatus: null, message: err.message };
+    }
     return controller.signal.aborted
       ? {
           ok: false,
@@ -115,66 +118,27 @@ export async function probeProvider(input: {
   }
 }
 
-/** Qué significa un código del proveedor, en el idioma del dueño. */
+/**
+ * Qué significa un código del proveedor, en el idioma del dueño. El cuerpo solo
+ * se mira para clasificar: nada de su texto sale de aquí (142).
+ */
 export function clasificarFallo(
   status: number,
   body: string
 ): Extract<ProbeResult, { ok: false }> {
-  const detalle = resumenDelCuerpo(body);
+  const fallo = (code: ProbeErrorCode, message: string) =>
+    ({ ok: false as const, code, httpStatus: status, message });
   if (status === 401 || status === 403) {
-    return {
-      ok: false,
-      code: "invalid_token",
-      httpStatus: status,
-      message: `El proveedor rechazó la llave (${status})${detalle}`,
-    };
+    return fallo("invalid_token", `El proveedor rechazó la llave (${status})`);
   }
-  if (status === 402) {
-    return {
-      ok: false,
-      code: "no_credit",
-      httpStatus: status,
-      message: `La cuenta no tiene saldo (402)${detalle}`,
-    };
-  }
+  if (status === 402) return fallo("no_credit", "La cuenta no tiene saldo (402)");
   if (status === 404 || (status === 400 && /model/i.test(body))) {
-    return {
-      ok: false,
-      code: "model_not_found",
-      httpStatus: status,
-      message: `El proveedor no reconoce ese modelo (${status})${detalle}`,
-    };
+    return fallo("model_not_found", `El proveedor no reconoce ese modelo (${status})`);
   }
   if (status === 429) {
-    return {
-      ok: false,
-      code: "rate_limited",
-      httpStatus: status,
-      message: `El proveedor pide esperar (429): la llave sirve, vuelve a probar en un momento${detalle}`,
-    };
+    return fallo("rate_limited", "El proveedor pide esperar (429): la llave sirve, vuelve a probar en un momento");
   }
-  return {
-    ok: false,
-    code: "provider_error",
-    httpStatus: status,
-    message: `El proveedor respondió ${status}${detalle}`,
-  };
-}
-
-/** El `error.message` del cuerpo si lo trae, truncado; si no, nada. */
-function resumenDelCuerpo(body: string): string {
-  if (!body) return "";
-  let texto = body;
-  try {
-    const json = JSON.parse(body) as { error?: { message?: unknown } | string };
-    if (typeof json?.error === "string") texto = json.error;
-    else if (typeof json?.error?.message === "string") texto = json.error.message;
-  } catch {
-    // no era JSON: se usa el texto tal cual
-  }
-  texto = texto.replace(/\s+/g, " ").trim();
-  if (!texto) return "";
-  return `: ${texto.length > MAX_BODY ? `${texto.slice(0, MAX_BODY)}…` : texto}`;
+  return fallo("provider_error", `El proveedor respondió ${status}`);
 }
 
 export type ModelsResult =
@@ -223,14 +187,14 @@ export async function listModels(input: {
     input.timeoutMs ?? PROBE_TIMEOUT_MS
   );
   try {
-    const res = await (input.fetchImpl ?? fetch)(url, {
+    const res = await fetchProveedor(url, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${input.token}`,
         Accept: "application/json",
       },
       signal: controller.signal,
-    });
+    }, input.fetchImpl);
     if (res.status === 401 || res.status === 403) {
       return {
         ok: false,
@@ -268,7 +232,10 @@ export async function listModels(input: {
       .sort((a, b) => a.id.localeCompare(b.id))
       .slice(0, MAX_MODELS);
     return { ok: true, modelos };
-  } catch {
+  } catch (err) {
+    if (err instanceof DireccionProveedorError) {
+      return { ok: false, code: "bad_url", httpStatus: null, message: err.message };
+    }
     return controller.signal.aborted
       ? {
           ok: false,

@@ -36,14 +36,10 @@ export type ResumenConversacionesDto = {
   };
 };
 
-export async function resumenConversaciones(
-  organizationId: string,
-  ahora: Date = new Date()
-): Promise<ResumenConversacionesDto> {
-  const db = getDb();
+async function conteosConversaciones(organizationId: string) {
   const c = schema.conversation;
 
-  const [conteo] = await db
+  const [conteo] = await getDb()
     .select({
       noLeidos: sql<number>`coalesce(sum(${c.unreadCount}), 0)`.mapWith(Number),
       chatsSinLeer: sql<number>`count(*) filter (where ${c.unreadCount} > 0)`.mapWith(
@@ -54,6 +50,21 @@ export async function resumenConversaciones(
     .from(c)
     .where(scoped(c.organizationId, organizationId, eq(c.isTest, false)));
 
+  return conteo ?? { noLeidos: 0, chatsSinLeer: 0, total: 0 };
+}
+
+/** Misma insignia de Bandeja, sin consultar nombres ni esperas. */
+export async function contarMensajesSinLeer(organizationId: string): Promise<number> {
+  return (await conteosConversaciones(organizationId)).noLeidos;
+}
+
+export async function resumenConversaciones(
+  organizationId: string,
+  ahora: Date = new Date()
+): Promise<ResumenConversacionesDto> {
+  const db = getDb();
+  const c = schema.conversation;
+  const conteo = await conteosConversaciones(organizationId);
   const filasCanal = await db
     .select({
       channel: c.channel,
@@ -111,9 +122,7 @@ export async function resumenConversaciones(
   );
 
   return {
-    noLeidos: conteo?.noLeidos ?? 0,
-    chatsSinLeer: conteo?.chatsSinLeer ?? 0,
-    total: conteo?.total ?? 0,
+    ...conteo,
     porCanal,
     esperando: {
       total: clientes.length,

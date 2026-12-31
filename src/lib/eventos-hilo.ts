@@ -9,7 +9,26 @@ export type EventoHiloDto = {
   tipo: "etapa" | "traspaso" | "vuelta" | "pedido";
   texto: string;
   createdAt: string;
+  /** 135 — Solo cambios de pedido: su clase, para elegir ícono sin leer el texto. */
+  cambio?: string;
 };
+
+export type IconoDePedido = "pedido" | "abono" | "reverso" | "entrega";
+
+const ICONO_DE_CAMBIO: Record<string, IconoDePedido> = {
+  abono_registrado: "abono",
+  abono_anulado: "reverso",
+  devolucion_registrada: "reverso",
+  devolucion_anulada: "reverso",
+  direccion: "entrega",
+  fecha: "entrega",
+  tipo: "entrega",
+};
+
+/** 135 — Qué ícono lleva un evento de pedido. Sin clase (un estado) o desconocida: el del pedido. */
+export function iconoDePedido(cambio?: string | null): IconoDePedido {
+  return (cambio && Object.hasOwn(ICONO_DE_CAMBIO, cambio) && ICONO_DE_CAMBIO[cambio]) || "pedido";
+}
 
 /**
  * Por qué la IA dejó de contestar, con las palabras del panel del contacto.

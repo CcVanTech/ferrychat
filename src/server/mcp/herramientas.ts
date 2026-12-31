@@ -8,7 +8,7 @@
  * llave, el límite por minuto y la bitácora de uso; aquí solo se traduce
  * entre «argumentos de herramienta» y «petición HTTP».
  */
-import type { ApiScope } from "@/server/api-v1/llaves";
+import { operacionDeRuta, type Operacion } from "@/lib/permisos/operaciones";
 import * as bookings from "@/app/api/v1/bookings/route";
 import * as contacts from "@/app/api/v1/contacts/route";
 import * as contact from "@/app/api/v1/contacts/[id]/route";
@@ -19,6 +19,8 @@ import * as lead from "@/app/api/v1/leads/[id]/route";
 import * as me from "@/app/api/v1/me/route";
 import * as stages from "@/app/api/v1/pipeline/stages/route";
 import { HERRAMIENTAS_CONFIGURACION } from "./configuracion";
+import { HERRAMIENTAS_COMERCIALES } from "./comercial";
+import { HERRAMIENTAS_ESCRITURA } from "./escrituras";
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
 type Args = Record<string, unknown>;
@@ -31,6 +33,7 @@ export type Llamada = {
   params?: Record<string, string>;
   query?: Record<string, string | undefined>;
   body?: unknown;
+  headers?: Record<string, string>;
   /** Recorta la respuesta antes de dársela al modelo (listas largas). */
   recortar?: (json: unknown) => unknown;
 };
@@ -39,8 +42,6 @@ export type Herramienta = {
   name: string;
   title: string;
   description: string;
-  /** Permiso de llave que exige; `tools/list` oculta las que la llave no puede usar. */
-  scope: Exclude<ApiScope, "send">;
   inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
   armar: (args: Args) => Llamada;
@@ -66,7 +67,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Quién soy",
     description:
       "Devuelve la organización (negocio) a la que pertenece esta conexión, los permisos de la llave y los límites por minuto. Úsala primero si no sabes de qué negocio son los datos.",
-    scope: "read",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     armar: () => ({ handler: h(me.GET), method: "GET", path: "/api/v1/me" }),
@@ -75,15 +75,15 @@ const OPERATIVAS: Herramienta[] = [
     name: "search_contacts",
     title: "Buscar contactos",
     description:
-      "Busca contactos del CRM por nombre (sin importar acentos ni mayúsculas) o por teléfono (al menos 3 dígitos), y opcionalmente por etapa del embudo. Sin `query` lista los más recientes. Cada contacto trae su id, teléfono y etapa.",
-    scope: "read",
+      "Busca contactos del CRM por nombre (sin importar acentos ni mayúsculas) o por teléfono (al menos 3 dígitos), y opcionalmente por etapa del embudo. Sin `query` lista los más recientes. Cada contacto trae su id, teléfono y etapa. Trae `total` (todos los que coinciden) y, si hay más, `nextPage`: pídela en `page`.",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", description: "Nombre o parte del teléfono" },
         stage: { type: "string", description: "Nombre exacto de una etapa (ver list_pipeline_stages)" },
         includeArchived: { type: "boolean", description: "Incluir contactos archivados" },
-        limit: { type: "integer", minimum: 1, maximum: 200, description: "Máximo de resultados (por defecto 50)" },
+        limit: { type: "integer", minimum: 1, maximum: 200, description: "Resultados por página (por defecto 50)" },
+        page: { type: "integer", minimum: 1, description: "Página (por defecto 1)" },
       },
       additionalProperties: false,
     },
@@ -92,8 +92,11 @@ const OPERATIVAS: Herramienta[] = [
       handler: h(contacts.GET),
       method: "GET",
       path: "/api/v1/contacts",
-      query: { q: str(a.query), stage: str(a.stage), archived: a.includeArchived === true ? "true" : undefined },
-      recortar: recortarLista("contacts", limite(a.limit, 50, 200)),
+      query: {
+        q: str(a.query), stage: str(a.stage), archived: a.includeArchived === true ? "true" : undefined,
+        page: String(limite(a.page, 1, 1_000_000)), limit: String(limite(a.limit, 50, 200)), orden: "recientes",
+      },
+      recortar: paginaDeContactosMcp(limite(a.page, 1, 1_000_000)),
     }),
   },
   {
@@ -101,7 +104,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Ver contacto",
     description:
       "Ficha completa de un contacto: datos, notas, etapa del embudo, el id de su lead (para move_lead) y el anuncio del que llegó, si lo hay.",
-    scope: "read",
     inputSchema: {
       type: "object",
       properties: { contactId: id("Id del contacto (empieza con ct_)") },
@@ -116,7 +118,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Crear contacto",
     description:
       "Da de alta un contacto nuevo y su lead en el embudo. No le escribe al cliente. El teléfono va en dígitos con código de país (Ecuador: 593 + 9 dígitos, sin el 0 inicial).",
-    scope: "operate",
     inputSchema: {
       type: "object",
       properties: {
@@ -142,7 +143,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Editar contacto",
     description:
       "Cambia el nombre o las notas de un contacto, lo archiva o desarchiva, o pausa/reanuda la IA para él (aiPaused). Solo se tocan los campos que mandes.",
-    scope: "operate",
     inputSchema: {
       type: "object",
       properties: {
@@ -169,7 +169,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Listar conversaciones",
     description:
       "Conversaciones del negocio, la más reciente primero, con el contacto, la etapa, si la ventana de 24 h está abierta y si la IA está activa. Filtra por contacto con contactId. Con esperando=true, solo los clientes que esperan a una persona (la IA pasó la conversación al equipo o está en pausa, el último mensaje es del cliente y nadie del equipo le ha contestado), del que más lleva al que menos, con espera.desde y minutosEsperando.",
-    scope: "read",
     inputSchema: {
       type: "object",
       properties: {
@@ -199,7 +198,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Leer conversación",
     description:
       "Los últimos mensajes de una conversación (del cliente, del equipo y de la IA), del más viejo al más nuevo. Para contestarle al cliente, la persona lo hace desde la Bandeja del CRM.",
-    scope: "read",
     inputSchema: {
       type: "object",
       properties: {
@@ -224,7 +222,6 @@ const OPERATIVAS: Herramienta[] = [
     name: "list_notes",
     title: "Ver notas internas",
     description: "Notas internas del equipo en una conversación. El cliente no las ve.",
-    scope: "read",
     inputSchema: {
       type: "object",
       properties: { conversationId: id("Id de la conversación") },
@@ -238,7 +235,6 @@ const OPERATIVAS: Herramienta[] = [
     name: "add_note",
     title: "Escribir nota interna",
     description: "Deja una nota interna en una conversación para el equipo. El cliente no la ve.",
-    scope: "operate",
     inputSchema: {
       type: "object",
       properties: { conversationId: id("Id de la conversación"), text: { type: "string", minLength: 1 } },
@@ -258,7 +254,6 @@ const OPERATIVAS: Herramienta[] = [
     name: "list_pipeline_stages",
     title: "Etapas del embudo",
     description: "Las etapas del embudo de ventas, en orden, con su id (para move_lead y create_contact) y su tipo (kind: open, won o lost).",
-    scope: "read",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     armar: () => ({ handler: h(stages.GET), method: "GET", path: "/api/v1/pipeline/stages" }),
@@ -268,7 +263,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Mover lead de etapa",
     description:
       "Mueve el lead de un contacto a otra etapa del embudo, o cambia su monto y prioridad. El leadId sale de get_contact. Si la etapa es de tipo perdida, manda lossReason.",
-    scope: "operate",
     inputSchema: {
       type: "object",
       properties: {
@@ -296,7 +290,6 @@ const OPERATIVAS: Herramienta[] = [
     name: "list_bookings",
     title: "Ver citas",
     description: "Citas y horarios bloqueados entre dos fechas (AAAA-MM-DD, días del negocio, inclusivos, máximo 92 días). Sin fechas, las últimas 200. Trae también la zona horaria y el horario del negocio.",
-    scope: "read",
     inputSchema: {
       type: "object",
       properties: {
@@ -313,7 +306,6 @@ const OPERATIVAS: Herramienta[] = [
     title: "Agendar cita",
     description:
       "Agenda una cita con un contacto en la agenda del negocio. startUtc es fecha-hora ISO en UTC (convierte desde la zona del negocio). Falla si el horario no está disponible. Solo si la agenda está encendida en esta instancia.",
-    scope: "operate",
     inputSchema: {
       type: "object",
       properties: {
@@ -337,7 +329,6 @@ const OPERATIVAS: Herramienta[] = [
     name: "block_time",
     title: "Bloquear horario",
     description: "Bloquea un horario en la agenda para que nadie (ni la IA) agende ahí.",
-    scope: "operate",
     inputSchema: {
       type: "object",
       properties: {
@@ -357,6 +348,28 @@ const OPERATIVAS: Herramienta[] = [
     }),
   },
 ];
+
+/**
+ * El servidor lleva una página fuera de rango a la última; para un modelo eso
+ * es repetir datos, así que aquí sale vacía.
+ */
+function paginaDeContactosMcp(pedida: number) {
+  return (json: unknown) => {
+    const r = json as { contacts?: unknown[]; currency?: string; total?: number; pagina?: number; paginas?: number };
+    if (!Array.isArray(r?.contacts) || typeof r.total !== "number") return json;
+    const paginas = r.paginas ?? 1;
+    const hayMas = pedida < paginas;
+    return {
+      contacts: pedida > paginas ? [] : r.contacts,
+      currency: r.currency,
+      total: r.total,
+      page: pedida,
+      pages: paginas,
+      truncated: hayMas,
+      ...(hayMas ? { nextPage: pedida + 1 } : {}),
+    };
+  };
+}
 
 /**
  * Las listas de la API vienen completas; a un modelo le basta con un trozo.
@@ -382,20 +395,29 @@ function recortarLista(
  * «Agent first»: después de `whoami`, primero las de configuración y al
  * final las operativas. El orden es el que ve el modelo en `tools/list`.
  */
-export const HERRAMIENTAS: Herramienta[] = [OPERATIVAS[0]!, ...HERRAMIENTAS_CONFIGURACION, ...OPERATIVAS.slice(1)];
+export const HERRAMIENTAS: Herramienta[] = [
+  OPERATIVAS[0]!, ...HERRAMIENTAS_CONFIGURACION, ...OPERATIVAS.slice(1), ...HERRAMIENTAS_COMERCIALES, ...HERRAMIENTAS_ESCRITURA,
+];
 
 export function herramientaPorNombre(nombre: string) {
   return HERRAMIENTAS.find((t) => t.name === nombre);
 }
 
+/** 143 — La operación que exige una herramienta es la de la ruta v1 que llama. `whoami`, ninguna. */
+export function operacionDe(t: Herramienta): Operacion | null {
+  const ll = t.armar({});
+  return operacionDeRuta(ll.path, ll.method) ?? null;
+}
+
 /**
- * Qué herramientas puede usar una llave con estos scopes. Mandar mensajes al
- * cliente (`send`) queda FUERA del MCP a propósito: el MCP es primero para
- * configurar el agente («agent first»); quien quiera
- * mandar por máquina usa la API v1 con una llave que tenga `send`.
+ * Qué herramientas puede usar una credencial con estas operaciones. Mandar
+ * mensajes al cliente (`messages.send`) no tiene herramienta a propósito: el
+ * MCP es primero para configurar el agente («agent first»); quien quiera mandar
+ * por máquina usa la API v1.
  */
-export function permitidaPara(t: Herramienta, scopes: readonly string[]) {
-  if (t.scope === "read") return true;
-  if (t.scope === "configure") return scopes.includes("configure");
-  return scopes.includes("operate");
+export function permitidaPara(t: Herramienta, operaciones: readonly string[]) {
+  // `whoami` es de cualquiera que haya entrado; el resto pide su operación (137).
+  if (t.name === "whoami") return true;
+  const op = operacionDe(t);
+  return op !== null && operaciones.includes(op);
 }

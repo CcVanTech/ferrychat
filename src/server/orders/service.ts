@@ -1,4 +1,4 @@
-import { actorDe, anotar, type Constancia } from "@/server/actividad/constancia";
+import { actorDe, anotar, type Constancia, type Escritura } from "@/server/actividad/constancia";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
@@ -466,7 +466,7 @@ export async function createDraftOrder(input: {
   /** 111 — modalidad explícita; sin ella se copia la predeterminada del negocio. */
   modalidad?: ModalidadDeCobro;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
-}): Promise<{ id: string } | null> {
+}, escritura: Escritura = {}): Promise<{ id: string } | null> {
   /**
    * 080 — El ID corto (`newOrderId`) tiene 8 caracteres de base32: una colisión
    * es improbable pero posible. Reintentamos la transacción completa (la
@@ -477,7 +477,7 @@ export async function createDraftOrder(input: {
   const intentos = 5;
   for (let intento = 1; ; intento++) {
     try {
-      return await crearBorradorDePedido(input);
+      return await crearBorradorDePedido(input, escritura);
     } catch (error) {
       if (esDireccionBorrada(error)) throw new DireccionGuardadaInvalidaError();
       if (!esColisionDeId(error)) throw error;
@@ -500,7 +500,7 @@ async function crearBorradorDePedido(input: {
   /** 111 — modalidad explícita; sin ella se copia la predeterminada del negocio. */
   modalidad?: ModalidadDeCobro;
   lines: Array<{ inventoryItemId: string; quantity: number }>;
-}): Promise<{ id: string } | null> {
+}, escritura: Escritura): Promise<{ id: string } | null> {
   return getDb().transaction(async (tx) => {
     const contact = await tx.select({ id: schema.contact.id }).from(schema.contact).where(scoped(
       schema.contact.organizationId, input.organizationId, eq(schema.contact.id, input.contactId)
@@ -559,6 +559,7 @@ async function crearBorradorDePedido(input: {
         taxRateBps: item.taxRateBps, lineSubtotalMinor: 0, lineTaxMinor: 0,
       };
     }));
+    await escritura.alEscribir?.(tx, orderId);
     return { id: orderId };
   });
 }
@@ -600,10 +601,12 @@ const firmaDeLineas = (lines: Array<{ inventoryItemId: string; quantity: number 
  */
 export async function editOrder(input: {
   organizationId: string; orderId: string; actorUserId: string; patch: EditOrderPatch;
-}): Promise<EditOrderResult> {
+  /** 143 — Una llave o app solo edita borradores; se comprueba con la fila tomada. */
+  soloBorrador?: boolean;
+}, escritura: Escritura = {}): Promise<EditOrderResult> {
   const { patch } = input;
   try {
-    return await editarEnTransaccion(input, patch);
+    return await editarEnTransaccion(input, patch, escritura);
   } catch (error) {
     if (esDireccionBorrada(error)) return { ok: false, reason: "invalid_address" };
     throw error;
@@ -611,8 +614,9 @@ export async function editOrder(input: {
 }
 
 async function editarEnTransaccion(
-  input: { organizationId: string; orderId: string; actorUserId: string },
-  patch: EditOrderPatch
+  input: { organizationId: string; orderId: string; actorUserId: string; soloBorrador?: boolean },
+  patch: EditOrderPatch,
+  escritura: Escritura,
 ): Promise<EditOrderResult> {
   return getDb().transaction(async (tx): Promise<EditOrderResult> => {
     const [order] = await tx.select().from(schema.customerOrder).where(scoped(
@@ -620,7 +624,9 @@ async function editarEnTransaccion(
       eq(schema.customerOrder.id, input.orderId)
     )).limit(1).for("update");
     if (!order) return { ok: false, reason: "not_found" };
-    if (esSoloLectura(order.status)) return { ok: false, reason: "invalid_state" };
+    if (esSoloLectura(order.status) || (input.soloBorrador && order.status !== "borrador")) {
+      return { ok: false, reason: "invalid_state" };
+    }
     const pedidos = (["deliveryType", "deliveryAddress", "deliveryDate", "deliveryAddressId", "note", "lines"] as const)
       .filter((c): c is CampoEditable => patch[c] !== undefined);
     if (camposNoPermitidos(order.status, pedidos).length) return { ok: false, reason: "field_locked" };
@@ -703,6 +709,7 @@ async function editarEnTransaccion(
       id: newId("orderChangeEvent"), organizationId: input.organizationId,
       orderId: order.id, kind, actorUserId: input.actorUserId,
     })));
+    await escritura.alEscribir?.(tx, order.id);
     return { ok: true, orderId: order.id, changed: true };
   });
 }
@@ -891,9 +898,11 @@ const sinNulos = (d: Record<string, number | null | undefined>) =>
   Object.fromEntries(Object.entries(d).filter((e): e is [string, number] => e[1] !== null && e[1] !== undefined));
 
 /** 124 — Qué cambió de un artículo: importes aparte; del resto solo consta que se editó. */
-async function anotarEdicion(tx: Parameters<typeof anotar>[0], userId: string, antes: Articulo, despues: Articulo) {
+async function anotarEdicion(
+  tx: Parameters<typeof anotar>[0], actor: Constancia["actor"], antes: Articulo, despues: Articulo,
+) {
   const base: Omit<Constancia, "accion"> = {
-    organizationId: antes.organizationId, actor: actorDe({ userId }), objetivoTipo: "articulo", objetivoId: antes.id,
+    organizationId: antes.organizationId, actor, objetivoTipo: "articulo", objetivoId: antes.id,
   };
   const importes = (a: Articulo) => sinNulos({ precioCentavos: a.priceMinor, ivaPb: a.taxRateBps });
   if (antes.priceMinor !== despues.priceMinor || antes.taxRateBps !== despues.taxRateBps) {
@@ -918,7 +927,7 @@ async function anotarEdicion(tx: Parameters<typeof anotar>[0], userId: string, a
  */
 export async function updateInventoryItem(input: {
   organizationId: string; itemId: string; patch: ArticuloPatch; actorUserId?: string | null;
-}): Promise<typeof schema.inventoryItem.$inferSelect | null> {
+}, escritura: Escritura = {}): Promise<typeof schema.inventoryItem.$inferSelect | null> {
   const { name, sku, description, priceMinor, costMinor, taxRateBps, minimumStock, active, categoryId, familyId, icon, imageFit, imageBg } = input.patch;
   // Defensa final: la apariencia solo entra desde las listas cerradas (las rutas ya responden 422 tipado).
   if (aparienciaInvalida({ icon, imageFit, imageBg })) throw new Error("apariencia_invalida");
@@ -944,6 +953,7 @@ export async function updateInventoryItem(input: {
   );
   try {
     return await getDb().transaction(async (tx) => {
+      await escritura.antesDeEscribir?.(tx);
       if (familyId !== undefined) {
         await bloquearFamilias(tx, input.organizationId);
         await validarAsignacionFamilia(tx, input.organizationId, familyId);
@@ -969,7 +979,9 @@ export async function updateInventoryItem(input: {
         priceMinorAnterior: actual.priceMinor, costMinorAnterior: actual.costMinor,
         priceMinorNuevo: item.priceMinor, costMinorNuevo: item.costMinor,
       });
-      if (input.actorUserId) await anotarEdicion(tx, input.actorUserId, actual, item);
+      if (input.actorUserId) {
+        await anotarEdicion(tx, escritura.actor ?? actorDe({ userId: input.actorUserId }), actual, item);
+      }
       return item;
     });
   } catch (error) {
@@ -1053,7 +1065,7 @@ export async function createInventoryItem(input: {
   icon?: string | null;
   imageFit?: string;
   imageBg?: string;
-}, actorUserId?: string): Promise<{ id: string; description: string | null; familyId: string | null } | null> {
+}, actorUserId?: string, escritura: Escritura = {}): Promise<{ id: string; description: string | null; familyId: string | null } | null> {
   if (aparienciaInvalida(input)) throw new Error("apariencia_invalida");
   const id = newId("inventoryItem");
   const db = getDb();
@@ -1081,11 +1093,12 @@ export async function createInventoryItem(input: {
     }
     if (actorUserId) {
       await anotar(tx, {
-        organizationId: input.organizationId, actor: actorDe({ userId: actorUserId }),
+        organizationId: input.organizationId, actor: escritura.actor ?? actorDe({ userId: actorUserId }),
         accion: "articulo.creado", objetivoTipo: "articulo", objetivoId: id,
         despues: sinNulos({ precioCentavos: input.priceMinor, ivaPb: input.taxRateBps }),
       });
     }
+    await escritura.alEscribir?.(tx, id);
     return { id: item.id, description: item.description, familyId: item.familyId };
   });
   return result;

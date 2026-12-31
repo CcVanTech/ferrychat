@@ -18,7 +18,8 @@ automatizada de reglas y concurrencia vive en `tests/unit/promociones.test.ts`,
 
 ## Guion
 
-1. **Pipeline → Promociones.** Abrir `/pipeline`, pestaña «Promociones». Como
+1. **Promociones.** Abrir `/promotions` (también desde «Gestión comercial →
+   Promociones»; `/pipeline?vista=promociones` redirige ahí). Como
    dueño: «Nuevo código», `obra10` (se normaliza a `OBRA10`), red `Instagram`,
    porcentaje 10 %, desactivar «Todo el catálogo», marcar un nodo intermedio y un
    producto directo; desde/hasta y límite de usos; «Crear código». Verificar la
@@ -48,7 +49,8 @@ automatizada de reglas y concurrencia vive en `tests/unit/promociones.test.ts`,
    cubren la fila; un artículo con dos códigos muestra ambos (sin elegir uno) y
    uno agotado/pausado/vencido no aparece. Agotar/liberar el último uso actualiza
    la columna. Añadir el producto a un pedido no aplica ningún código.
-6. **Bandera.** Con `PEDIDOS` apagada, la pestaña no existe y las rutas
+6. **Bandera.** Con `PEDIDOS` apagada, la sección no existe (ni en el menú, y
+   `/promotions` y `/pipeline?vista=promociones` responden 404) y las rutas
    `/api/promos*`, `/api/orders/:id/promo` y el inventario nuevo responden 404.
 
 ## Resultado esperado

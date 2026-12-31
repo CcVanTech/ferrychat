@@ -5,6 +5,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { esPaquete, expandirAlcances, recortarAConcedido } from "@/lib/permisos/operaciones";
 import { alcanceDePersona, debeCambiarContrasena, rolVigente } from "@/server/api-v1/acceso";
 import { cargarPolitica } from "@/server/permisos/politica";
 import {
@@ -195,16 +196,26 @@ async function emitirPar(organizationId: string, grantId: string, scopes: string
   };
 }
 
-/** Revocar una app conectada: ella y todos sus tokens dejan de servir ya. */
-export async function revocarGrant(organizationId: string, grantId: string, actor?: ActorAuditoria): Promise<boolean> {
+/**
+ * Revocar una app conectada: ella y todos sus tokens dejan de servir ya.
+ * Con `soloDe`, únicamente si la conectó esa persona.
+ */
+export async function revocarGrant(
+  organizationId: string, grantId: string, actor?: ActorAuditoria, soloDe?: string,
+): Promise<boolean> {
   return db().transaction(async (tx) => {
     const rows = await tx
       .update(schema.oauthGrant)
       .set({ revokedAt: new Date() })
       .where(
-        scoped(schema.oauthGrant.organizationId, organizationId, eq(schema.oauthGrant.id, grantId), isNull(schema.oauthGrant.revokedAt))
+        scoped(
+          schema.oauthGrant.organizationId, organizationId, eq(schema.oauthGrant.id, grantId),
+          isNull(schema.oauthGrant.revokedAt), soloDe ? eq(schema.oauthGrant.userId, soloDe) : undefined,
+        )
       )
       .returning({ id: schema.oauthGrant.id });
+    // Sin app que sea suya no se toca ningún token.
+    if (soloDe && !rows.length) return false;
     await tx
       .update(schema.oauthToken)
       .set({ revokedAt: new Date() })
@@ -244,8 +255,11 @@ async function permisosVigentes(userId: string, organizationId: string, scopes: 
   const efectivos = await cargarPolitica(organizationId, userId);
   const role = efectivos ? efectivos.rolBase : await rolVigente(userId, organizationId);
   if (!role) return null;
-  const vigentes = normalizar(scopes).filter((s) => scopes.includes(s) && alcanceDePersona({ role, efectivos }, s));
-  return vigentes.includes("read") ? vigentes : null;
+  // Se conservan los nombres concedidos (paquete u operación): cada petición vuelve a recortar.
+  const vigentes = scopes.filter((s) => alcanceDePersona({ role, efectivos }, s));
+  // Un paquete concedido con `read` no sigue sin él; las operaciones sueltas sí (143).
+  if (!vigentes.length || (scopes.includes("read") && !vigentes.includes("read"))) return null;
+  return vigentes;
 }
 
 const invalido = (descripcion: string): Fallo => ({ error: "invalid_grant", descripcion });
@@ -270,7 +284,7 @@ export async function canjearCodigo(input: {
   if (token.expiresAt.getTime() < Date.now()) return invalido("El código caducó");
   // Antes de gastar: quien hoy no puede (p. ej. cambio pendiente) conserva el código.
   const scopes = await permisosVigentes(
-    grant.userId, input.organizationId, token.scopes.filter((s) => grant.scopes.includes(s)),
+    grant.userId, input.organizationId, recortarAConcedido(token.scopes, grant.scopes),
   );
   if (!scopes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
   if (!(await gastar(token.id))) return invalido("El código ya se usó");
@@ -303,11 +317,20 @@ export async function refrescar(input: {
   if (token.revokedAt || grant.revokedAt) return invalido("La autorización fue revocada");
   if (token.expiresAt.getTime() < Date.now()) return invalido("El refresh token caducó");
   // Se puede pedir menos, nunca más de lo concedido.
-  let scopes: string[] = token.scopes.filter((s) => grant.scopes.includes(s));
-  if (input.scope) {
-    const pedidos = input.scope.split(/\s+/);
-    if (pedidos.some((s) => !scopes.includes(s))) return { error: "invalid_request", descripcion: "scope mayor al concedido" };
-    scopes = normalizar(pedidos);
+  let scopes: string[] = recortarAConcedido(token.scopes, grant.scopes);
+  // Omitido = lo mismo que tenía; explícito y vacío no es «todo».
+  if (input.scope !== null && input.scope !== undefined) {
+    const pedidos = input.scope.split(/\s+/).filter(Boolean);
+    const concedidas = expandirAlcances(scopes);
+    // Un paquete pide «lo que tenga de eso»; una operación, exactamente esa.
+    const mayor = (s: string) => !scopes.includes(s) && (esPaquete(s)
+      ? !expandirAlcances([s]).some((op) => concedidas.includes(op))
+      : !concedidas.some((op) => op === s));
+    if (!pedidos.length) return { error: "invalid_request", descripcion: "scope vacío" };
+    if (pedidos.some(mayor)) return { error: "invalid_request", descripcion: "scope mayor al concedido" };
+    const pedidas = expandirAlcances(pedidos);
+    scopes = scopes.every((s) => pedidos.includes(s)) ? scopes
+      : [...new Set(scopes.flatMap((s) => (pedidos.includes(s) ? [s] : expandirAlcances([s]).filter((op) => pedidas.includes(op)))))];
   }
   const vigentes = await permisosVigentes(grant.userId, input.organizationId, scopes);
   if (!vigentes) return invalido("Quien autorizó ya no tiene acceso a este negocio");
@@ -399,14 +422,17 @@ function hostDe(uri: string | undefined): string {
   }
 }
 
-/** Ajustes → API → Apps conectadas: las vivas de este negocio. */
-export async function listarApps(organizationId: string): Promise<AppConectada[]> {
+/** Las apps vivas de este negocio; con `soloDe`, solo las que conectó esa persona. */
+export async function listarApps(organizationId: string, soloDe?: string): Promise<AppConectada[]> {
   const rows = await db()
     .select({ grant: schema.oauthGrant, client: schema.oauthClient, user: { name: schema.user.name, email: schema.user.email } })
     .from(schema.oauthGrant)
     .innerJoin(schema.oauthClient, eq(schema.oauthClient.id, schema.oauthGrant.clientId))
     .innerJoin(schema.user, eq(schema.user.id, schema.oauthGrant.userId))
-    .where(scoped(schema.oauthGrant.organizationId, organizationId, isNull(schema.oauthGrant.revokedAt)))
+    .where(scoped(
+      schema.oauthGrant.organizationId, organizationId, isNull(schema.oauthGrant.revokedAt),
+      soloDe ? eq(schema.oauthGrant.userId, soloDe) : undefined,
+    ))
     .orderBy(desc(schema.oauthGrant.createdAt));
   // Una app que nunca canjeó su código (la persona aceptó y el cliente no
   // terminó) no está conectada de verdad: no se lista.

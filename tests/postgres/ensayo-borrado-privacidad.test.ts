@@ -542,6 +542,8 @@ describe("118 — ensayo de borrado con pedidos conservados", () => {
           const antesB = await fotoFinanciera(tx, orgB);
           expect(antesB.ordenes.find((o) => o.currency === "USD")?.cantidad).toBe(5);
           (tx as unknown as { options: unknown }).options = (sql as unknown as { options: unknown }).options;
+          // 133 — El listado actual lee la nota de cobro; el esquema del ensayo se queda en 0054 (se revierte con todo).
+          await tx`ALTER TABLE customer_order ADD COLUMN payment_follow_up_note text`;
           const dbTx = drizzle(tx as unknown as postgres.Sql, { schema }) as unknown as ReturnType<typeof import("@/lib/db").getDb>;
           const corteServicio = "2100-01-01T00:00:00Z";
           const periodoMes = resolvePeriod({
@@ -577,13 +579,23 @@ describe("118 — ensayo de borrado con pedidos conservados", () => {
           expect(codigoAbierto).toBe("23514");
 
           // Retirar copias identificativas solo de B.
+          const centinela = () => tx`
+            UPDATE customer_order SET payment_follow_up_note='CENTINELA-NOTA'
+            WHERE organization_id=${orgB} AND (contact_id=${ctB} OR id IN (${ordBDel}, ${ordBCan}))
+            RETURNING id
+          `;
+          const conNota = () => tx`
+            SELECT id FROM customer_order WHERE organization_id=${orgB} AND payment_follow_up_note IS NOT NULL
+          `;
+          expect(await centinela()).toHaveLength(2);
           const ordTratados = await tx`
             UPDATE customer_order
-            SET contact_id=NULL, delivery_address=NULL, note=NULL, delivery_address_id=NULL
+            SET contact_id=NULL, delivery_address=NULL, note=NULL, delivery_address_id=NULL, payment_follow_up_note=NULL
             WHERE organization_id=${orgB} AND contact_id=${ctB}
             RETURNING id
           `;
           expect(ordTratados).toHaveLength(2);
+          expect(await conNota()).toHaveLength(0);
           const pagosTratados = await tx`
             UPDATE order_payment SET reference=NULL, void_reason=NULL
             WHERE organization_id=${orgB}
@@ -642,10 +654,12 @@ describe("118 — ensayo de borrado con pedidos conservados", () => {
 
           // Repetición: volver a intentar el tratamiento de B no cambia importes ni duplica.
           expect(await tx`DELETE FROM contact WHERE organization_id=${orgB} AND id=${ctB}`).toHaveLength(0);
+          expect(await centinela()).toHaveLength(2);
           await tx`
-            UPDATE customer_order SET delivery_address=NULL, note=NULL, delivery_address_id=NULL
+            UPDATE customer_order SET delivery_address=NULL, note=NULL, delivery_address_id=NULL, payment_follow_up_note=NULL
             WHERE organization_id=${orgB} AND id IN (${ordBDel}, ${ordBCan})
           `;
+          expect(await conNota()).toHaveLength(0);
           expect(await fotoFinanciera(tx, orgB)).toEqual(antesB);
           expect(await tx`SELECT count(*)::int AS total FROM customer_order WHERE organization_id=${orgB} AND contact_id IS NULL`).toEqual([{ total: 2 }]);
 

@@ -67,6 +67,13 @@ describe("el OpenAPI contra las rutas", () => {
     expect([...post["x-codigos-409"]].sort()).toEqual(enCodigo);
   });
 
+  it("142 — el contrato 3.0.0 documenta que el proxy de IA no redirige", () => {
+    expect((openapi as { info: { version: string } }).info.version).toBe("3.0.0");
+    const post = doc.paths["/api/bot/llm/{ruta}"]!.post as { description: string; responses: Record<string, { description: string }> };
+    expect(post.responses["502"]!.description).toContain("direccion_del_proveedor");
+    expect(post.description).toContain("Única excepción");
+  });
+
   it("el perfil declara role y las claves del catálogo de herramientas", () => {
     const perfil = doc.components.schemas.Perfil!.properties!.profile as {
       properties: { role: unknown; tools: { items: { enum: string[] } } };

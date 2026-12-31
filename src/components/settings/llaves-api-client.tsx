@@ -3,42 +3,44 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BookOpen, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useZonaNegocio } from "@/components/zona-negocio";
 import { formatearFechaYHora } from "@/lib/fechas";
+import { SelectorOperaciones } from "@/components/ui/selector-operaciones";
+import type { GrupoDeOpciones } from "@/lib/permisos/operaciones";
+import { resumenDeAlcances } from "@/lib/permisos/resumen";
 import { OAuthApps } from "./oauth-apps";
 
-type Scope = "read" | "operate" | "send" | "configure";
 type Llave = {
   id: string;
   name: string;
   prefix: string;
   last4: string;
-  scopes: Scope[];
+  scopes: string[];
+  channel: Canal | null;
   createdAt: string;
   lastUsedAt: string | null;
   requestCount: number;
 };
 
-const PERMISOS: { scope: Scope; titulo: string; detalle: string }[] = [
-  { scope: "read", titulo: "Leer", detalle: "Contactos, conversaciones, embudo y citas." },
-  { scope: "operate", titulo: "Operar", detalle: "Crear y editar contactos, mover leads, notas y citas." },
+type Canal = "api" | "mcp";
+
+const CANALES: { canal: Canal; titulo: string; detalle: string }[] = [
+  { canal: "api", titulo: "API REST", detalle: "Integraciones: n8n, tus scripts. No abre el MCP." },
   {
-    scope: "send",
-    titulo: "Mandar mensajes",
-    detalle:
-      "Escribirle a tus clientes por WhatsApp. Pausa la IA de esa conversación, igual que contestar desde la Bandeja.",
-  },
-  {
-    scope: "configure",
-    titulo: "Configurar el agente",
-    detalle:
-      "Instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA. Cambia cómo le contesta el agente a todos tus clientes: dáselo solo a quien configura (por ejemplo, Claude con el MCP).",
+    canal: "mcp",
+    titulo: "MCP",
+    detalle: "Asistentes de IA (Claude Code, Claude…). Lo sensible pide tu aprobación. No abre la API REST.",
   },
 ];
+
+/** El MCP no le escribe al cliente. */
+const sinEnvios = (grupos: GrupoDeOpciones[]) =>
+  grupos.map((g) => ({ ...g, opciones: g.opciones.filter((o) => o.id !== "messages.send") }));
 
 function fecha(iso: string | null, zona: string) {
   if (!iso) return "nunca";
@@ -55,7 +57,9 @@ export function ApiKeysClient({ origen }: { origen: string }) {
   const [max, setMax] = useState(10);
   const [creando, setCreando] = useState(false);
   const [nombre, setNombre] = useState("");
-  const [scopes, setScopes] = useState<Scope[]>(["read"]);
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [grupos, setGrupos] = useState<GrupoDeOpciones[]>([]);
+  const [canal, setCanal] = useState<Canal>("api");
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [recien, setRecien] = useState<{ nombre: string; secreto: string } | null>(null);
@@ -65,7 +69,8 @@ export function ApiKeysClient({ origen }: { origen: string }) {
   const cargar = useCallback(async () => {
     const res = await fetch("/api/settings/api-keys").catch(() => null);
     if (!res?.ok) return;
-    const d = (await res.json()) as { keys: Llave[]; max: number };
+    const d = (await res.json()) as { keys: Llave[]; max: number; grupos: GrupoDeOpciones[] };
+    setGrupos(d.grupos);
     setLista(d.keys);
     setMax(d.max);
   }, []);
@@ -74,24 +79,13 @@ export function ApiKeysClient({ origen }: { origen: string }) {
     void cargar();
   }, [cargar]);
 
-  function alternar(s: Scope) {
-    if (s === "read") return; // leer va siempre
-    setScopes((prev) => {
-      if (prev.includes(s)) {
-        // Quitar «operar» se lleva «mandar»: mandar un mensaje es operar.
-        return prev.filter((x) => x !== s && !(s === "operate" && x === "send"));
-      }
-      return s === "send" ? Array.from(new Set<Scope>([...prev, "operate", "send"])) : [...prev, s];
-    });
-  }
-
   async function crear() {
     setGuardando(true);
     setError(null);
     const res = await fetch("/api/settings/api-keys", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: nombre, scopes }),
+      body: JSON.stringify({ name: nombre, scopes, channel: canal }),
     }).catch(() => null);
     setGuardando(false);
     const d = (await res?.json().catch(() => null)) as
@@ -105,7 +99,8 @@ export function ApiKeysClient({ origen }: { origen: string }) {
     setCopiado(false);
     setCreando(false);
     setNombre("");
-    setScopes(["read"]);
+    setScopes([]);
+    setCanal("api");
     void cargar();
   }
 
@@ -127,8 +122,8 @@ export function ApiKeysClient({ origen }: { origen: string }) {
           <CardTitle>API</CardTitle>
           <CardDescription>
             Llaves para conectar este CRM con n8n, tus scripts o un agente de IA. Cada llave actúa con
-            tus permisos, recortados a lo que marques, y solo ve los datos de este negocio. Mándala en la
-            cabecera <span className="font-mono">Authorization: Bearer vk_…</span> a{" "}
+            tus permisos, recortados a lo que marques, y solo ve los datos de este negocio. Cada llave nueva
+            sirve para la API o para el MCP. Mándala en la cabecera <span className="font-mono">Authorization: Bearer vk_…</span> a{" "}
             <span className="break-all font-mono">{base}</span>.
           </CardDescription>
           <p className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-sm">
@@ -170,14 +165,25 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                 <li key={l.id} className="flex items-start gap-3 px-3 py-2.5">
                   <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-text-3" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold">{l.name}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                      {l.name}
+                      <Badge variant={l.channel ? "secondary" : "warning"}>
+                        {l.channel ? CANALES.find((c) => c.canal === l.channel)!.titulo : "Heredada"}
+                      </Badge>
+                    </p>
                     <p className="font-mono text-[12.5px] text-text-2">
                       {l.prefix}…{l.last4}
                     </p>
                     <p className="text-xs text-text-3">
-                      {l.scopes.map((s) => PERMISOS.find((p) => p.scope === s)?.titulo ?? s).join(" · ")} —
+                      {resumenDeAlcances(l.scopes)} —
                       último uso: {fecha(l.lastUsedAt, zona)} · {l.requestCount} peticiones
                     </p>
+                    {!l.channel && (
+                      <p className="text-xs text-warning-text">
+                        Abre la API y el MCP: por la API las acciones sensibles no piden confirmación. Para cerrarlo, crea
+                        una llave nueva y revoca esta.
+                      </p>
+                    )}
                   </div>
                   <Button variant="ghost" size="icon" aria-label={`Revocar ${l.name}`} onClick={() => void revocar(l)}>
                     <Trash2 className="h-4 w-4" />
@@ -214,22 +220,33 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                 />
               </div>
               <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Permisos</legend>
-                {PERMISOS.map((p) => (
-                  <label key={p.scope} className="flex items-start gap-2 text-sm">
+                <legend className="text-sm font-medium">Se usará en</legend>
+                {CANALES.map((c) => (
+                  <label key={c.canal} className="flex items-start gap-2 text-sm">
                     <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={scopes.includes(p.scope)}
-                      disabled={p.scope === "read"}
-                      onChange={() => alternar(p.scope)}
+                      type="radio"
+                      name="ak-canal"
+                      className="mt-1 accent-primary"
+                      checked={canal === c.canal}
+                      onChange={() => {
+                        setCanal(c.canal);
+                        if (c.canal === "mcp") setScopes((prev) => prev.filter((s) => s !== "messages.send"));
+                      }}
                     />
                     <span>
-                      <span className="font-semibold">{p.titulo}</span>
-                      <span className="block text-xs text-text-3">{p.detalle}</span>
+                      <span className="font-semibold">{c.titulo}</span>
+                      <span className="block text-xs text-text-3">{c.detalle}</span>
                     </span>
                   </label>
                 ))}
+              </fieldset>
+              <fieldset className="min-w-0 space-y-2">
+                <legend className="text-sm font-medium">Permisos</legend>
+                <SelectorOperaciones
+                  grupos={canal === "api" ? grupos : sinEnvios(grupos)}
+                  seleccion={scopes}
+                  onCambiar={setScopes}
+                />
               </fieldset>
               {error && (
                 <p role="alert" className="text-xs text-destructive">
@@ -237,7 +254,7 @@ export function ApiKeysClient({ origen }: { origen: string }) {
                 </p>
               )}
               <div className="flex gap-2">
-                <Button size="sm" disabled={guardando || !nombre.trim()} onClick={() => void crear()}>
+                <Button size="sm" disabled={guardando || !nombre.trim() || !scopes.length} onClick={() => void crear()}>
                   {guardando ? "Creando…" : "Crear llave"}
                 </Button>
                 <Button size="sm" variant="outline" disabled={guardando} onClick={() => setCreando(false)}>

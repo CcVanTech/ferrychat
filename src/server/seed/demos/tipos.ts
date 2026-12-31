@@ -1,6 +1,7 @@
 import type { Branding } from "@/lib/branding";
 import type { schema } from "@/lib/db";
 import type { EstadoPedido } from "@/lib/pedidos-transiciones";
+import type { DireccionDeContacto, ORIGENES_DE_CONTACTO } from "@/lib/negocio-ajustes";
 
 /** Tipos de los negocios de demostración (solo forma; sin lógica ni BD). */
 
@@ -32,6 +33,12 @@ export type DemoContact = {
   phone: string;
   name: string;
   notes?: string;
+  origin?: (typeof ORIGENES_DE_CONTACTO)[number];
+  email?: string;
+  /** 133 — datos ficticios del cliente. */
+  ciudad?: string;
+  cedula?: string;
+  direcciones?: DireccionDeContacto[];
   stage: string;
   thread: DemoMessage[];
   estado?: DemoEstado;
@@ -69,6 +76,10 @@ export type DemoArticulo = {
   unit: string;
   priceMinor: number;
   taxRateBps: number | null;
+  costMinor?: number;
+  familia?: string;
+  descripcion?: string;
+  reposicionEnDias?: number;
   stock: number;
   minimumStock: number;
   /** 081 — Nombre de una categoría de `categorias` de la misma demo. */
@@ -81,6 +92,17 @@ export type DemoArticulo = {
 };
 /** 081 — Categoría del catálogo demo; el orden del arreglo es su posición. */
 export type DemoCategoria = { name: string; icon: string };
+export type DemoFamilia = { name: string; madre?: string; icon: string };
+export type DemoPromo = {
+  code: string;
+  description: string;
+  network: "instagram" | "facebook" | "tiktok";
+  percentBps: number;
+  familia?: string;
+  desdeDias: number;
+  hastaDias: number;
+  maxUses: number;
+};
 /**
  * Movimiento manual de existencia de la demo (compra a proveedor, merma,
  * devolución…). Se siembra después del alta y antes de los pedidos, del más
@@ -104,6 +126,24 @@ export type DemoPedido = {
   status: EstadoPedido;
   hoursAgo: number;
   deliveryAddress?: string;
+  entrega?: {
+    tipo: "retiro" | "domicilio";
+    dia?: number;
+    despachoDia?: number;
+    enCamino?: boolean;
+  };
+  modalidad?: NonNullable<typeof schema.customerOrder.$inferInsert.collectionMode>;
+  promo?: string;
+  abonos?: Array<{
+    monto: number | "saldo";
+    metodo: "efectivo" | "transferencia" | "tarjeta";
+    referencia?: string;
+    motivoAnulacion?: string;
+  }>;
+  devolucion?: { monto: number; motivo: string };
+  seguimientoEnDias?: number;
+  /** 133 — nota interna del seguimiento (requiere fecha). */
+  notaSeguimiento?: string;
   lines: Array<{ sku: string; quantity: number }>;
 };
 /**
@@ -125,6 +165,9 @@ export type Demo = {
   quickReplies: DemoQuickReply[];
   org?: DemoOrg;
   categorias?: DemoCategoria[];
+  familias?: DemoFamilia[];
+  promos?: DemoPromo[];
+  zonaHoraria?: string;
   inventario?: DemoArticulo[];
   ajustes?: DemoAjuste[];
   pedidos?: DemoPedido[];

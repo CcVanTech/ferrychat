@@ -1,9 +1,11 @@
-import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { sumable } from "@/lib/money";
 import type { HygieneBlockDto } from "@/lib/analytics";
 import { notLabContact } from "@/server/analytics/shared";
+import { windowMsFor } from "@/server/channels/capabilities";
+import { CHANNEL_ORDER } from "@/lib/channels";
 
 /**
  * 019 — Bloque de higiene.
@@ -17,6 +19,8 @@ import { notLabContact } from "@/server/analytics/shared";
 export const SILENCIO_DIAS = 7;
 /** Cuántos leads en silencio se listan; el total viaja aparte. */
 export const MAX_SILENCIOSOS = 50;
+const AVISO_VENTANA_HORAS = 4;
+const MS_HORA = 3_600_000;
 
 export async function hygieneBlock(
   organizationId: string,
@@ -30,6 +34,8 @@ export async function hygieneBlock(
   ]);
 
   return {
+    silenceDays: SILENCIO_DIAS,
+    closingWithinHours: AVISO_VENTANA_HORAS,
     silent: silencio.lista,
     silentCount: silencio.total,
     silentAmountCents: silencio.totalCents,
@@ -89,7 +95,7 @@ async function leadsEnSilencio(organizationId: string, businessCurrency: string,
         organizationId,
         eq(schema.pipelineStage.kind, "open"),
         isNull(schema.contact.archivedAt),
-        notLabContact(schema.lead.contactId),
+        notLabContact(schema.lead.contactId, organizationId),
         // El instante va como texto con cast explícito: dentro de un
         // `coalesce` el tipo del parámetro es desconocido y el driver no sabe
         // serializar un Date contra "unknown".
@@ -111,7 +117,7 @@ async function leadsEnSilencio(organizationId: string, businessCurrency: string,
         ? r.amountCents
         : null,
     }))
-    .sort((a, b) => (b.amountCents ?? 0) - (a.amountCents ?? 0) || b.days - a.days);
+    .sort((a, b) => b.days - a.days || (b.amountCents ?? 0) - (a.amountCents ?? 0));
 
   return {
     lista,
@@ -160,22 +166,20 @@ async function mensajesFallidos(organizationId: string, now: Date) {
 }
 
 /**
- * Conversaciones donde la ventana de 24 h está por cerrarse y el negocio aún
- * no ha contestado.
- *
- * Pasada esa ventana solo se puede escribir con plantilla: es la diferencia
- * entre responder gratis y gastar una.
+ * Conversaciones donde la ventana libre del canal está por cerrarse y
+ * el negocio aún no ha contestado.
  */
 async function ventanasPorVencer(organizationId: string, now: Date) {
-  const limite = new Date(now.getTime() - 20 * 3_600_000);
-  const vencida = new Date(now.getTime() - 24 * 3_600_000);
+  const duraciones = CHANNEL_ORDER.map((canal) => sql`when ${canal} then ${windowMsFor(canal)}::bigint`);
+  const duracion = sql`case ${schema.conversation.channel} ${sql.join(duraciones, sql` `)} end`;
+  const restante = sql<number>`extract(epoch from (${schema.conversation.lastInboundAt} - ${now.toISOString()}::timestamp)) * 1000 + (${duracion})`.mapWith(Number);
 
   const rows = await getDb()
     .select({
       conversationId: schema.conversation.id,
       contactId: schema.conversation.contactId,
       name: schema.contact.name,
-      lastInboundAt: schema.conversation.lastInboundAt,
+      restante,
     })
     .from(schema.conversation)
     .innerJoin(schema.contact, eq(schema.contact.id, schema.conversation.contactId))
@@ -185,23 +189,20 @@ async function ventanasPorVencer(organizationId: string, now: Date) {
         organizationId,
         eq(schema.conversation.isTest, false),
         isNotNull(schema.conversation.lastInboundAt),
-        lt(schema.conversation.lastInboundAt, limite),
-        gt(schema.conversation.lastInboundAt, vencida),
+        sql`${restante} > 0`,
+        sql`${restante} < ${AVISO_VENTANA_HORAS * MS_HORA}`,
         // Sin respuesta nuestra posterior a lo último que dijo el cliente.
         sql`(${schema.conversation.lastMessageAt} is null or ${schema.conversation.lastMessageAt} <= ${schema.conversation.lastInboundAt})`
       )
     )
     // La que se cierra primero, arriba.
-    .orderBy(asc(schema.conversation.lastInboundAt))
+    .orderBy(asc(restante), asc(schema.conversation.id))
     .limit(20);
 
   return rows.map((r) => ({
     conversationId: r.conversationId,
     contactId: r.contactId,
     name: r.name,
-    hoursLeft:
-      Math.round(
-        ((r.lastInboundAt!.getTime() + 24 * 3_600_000 - now.getTime()) / 3_600_000) * 10
-      ) / 10,
+    hoursLeft: r.restante / MS_HORA,
   }));
 }

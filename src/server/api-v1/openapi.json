@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FerryChat · API pública v1",
-    "version": "1.0.0",
-    "description": "API para integrar el CRM de un negocio con n8n, scripts propios o agentes de IA (con el MCP en `/mcp`).\n\n**Encenderla.** La API existe solo con la variable de despliegue `API_V1=on`. Apagada, toda ruta responde 404 sin cuerpo, antes de revisar la llave.\n\n**Autenticación.** Cada petición lleva `Authorization: Bearer vk_…`. Las llaves se crean en Ajustes → API y MCP; el valor completo se muestra una sola vez. Un cliente MCP (claude.ai, ChatGPT, Claude Code) también puede conectarse por OAuth contra esta misma instancia y presenta un token `vat_…` con las mismas reglas.\n\n**Organización.** Una instancia de FerryChat es un negocio: la organización sale de la llave y tiene que ser la de esta instancia.\n\n**Permisos.** Una llave actúa con los permisos de quien la creó, recortados a los suyos: `read` (leer), `operate` (crear y editar), `send` (mandar mensajes a clientes) y `configure` (configurar el agente: instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA). `configure` solo funciona si quien creó la llave es dueño o administrador. Si quien la creó deja el equipo, la llave deja de servir.\n\n**Configuración.** Lo que falta para que el agente conteste está en `GET /agent/readiness` → `pendientes`, cada uno con su explicación y los enlaces donde se resuelve. No hay historial de versiones: lee antes de reemplazar. El agente que contesta (Nea u otro) se conecta en el despliegue (`BRAIN_DISPATCH_URL` + `BOT_API_KEY`); aquí solo se lee (`GET /brain`).\n\n**Límites.** 120 peticiones por minuto por llave y 20 envíos de mensajes por minuto. Al pasarse: 429 con `Retry-After`.\n\n**Errores.** Siempre `{ \"error\": { \"code\", \"message\" } }`. Códigos de la puerta: `missing_key`, `invalid_key`, `key_owner_without_access` (401), `insufficient_scope` (403), `rate_limited` (429)."
+    "version": "1.3.0",
+    "description": "API para integrar el CRM de un negocio con n8n, scripts propios o agentes de IA (con el MCP en `/mcp`).\n\n**Encenderla.** La API existe solo con la variable de despliegue `API_V1=on`. Apagada, toda ruta responde 404 sin cuerpo, antes de revisar la llave.\n\n**Autenticación.** Cada petición lleva `Authorization: Bearer vk_…`. Las llaves se crean en Ajustes → API y MCP; el valor completo se muestra una sola vez. **Canales (1.2.0, cambio incompatible).** Cada llave nueva abre una sola puerta: la API REST (canal `api`) o el MCP (canal `mcp`). Las llaves creadas antes no tienen canal («heredadas») y siguen abriendo las dos; por la API no piden confirmación. Un cliente MCP (claude.ai, ChatGPT, Claude Code) también puede conectarse por OAuth contra esta misma instancia: su token `vat_…` **solo abre `/mcp`**. En la puerta equivocada, 403 `wrong_channel`.\n\n**Organización.** Una instancia de FerryChat es un negocio: la organización sale de la llave y tiene que ser la de esta instancia.\n\n**Permisos (1.3.0).** Una llave o app lleva operaciones sueltas (`contacts.read`, `notes.create`, `agent.update`, `promotions.read`…); la lista completa está en `scopes_supported` de `/.well-known/oauth-authorization-server`. En cada petición se cruza con lo que quien la creó puede hacer y delegar hoy. Los paquetes anteriores (`read`, `operate`, `send`, `configure`, `catalog_read`, `stock_read`, `orders_read`, `promos_read`) siguen valiendo y significan exactamente lo que ya permitían; las operaciones nuevas no se ganan solas. Sin la operación que pide la ruta, 403 `insufficient_scope`. En las descripciones de cada ruta, «Permiso» nombra el paquete que la incluye.\n\n**Configuración.** Lo que falta para que el agente conteste está en `GET /agent/readiness` → `pendientes`, cada uno con su explicación y los enlaces donde se resuelve. No hay historial de versiones: lee antes de reemplazar. El agente que contesta (Nea u otro) se conecta en el despliegue (`BRAIN_DISPATCH_URL` + `BOT_API_KEY`); aquí solo se lee (`GET /brain`).\n\n**Límites.** 120 peticiones por minuto por llave y 20 envíos de mensajes por minuto. Al pasarse: 429 con `Retry-After`.\n\n**Errores.** Siempre `{ \"error\": { \"code\", \"message\" } }`. Códigos de la puerta: `missing_key`, `invalid_key`, `key_owner_without_access` (401), `insufficient_scope`, `wrong_channel` (403), `rate_limited` (429)."
   },
   "servers": [
     {
@@ -80,10 +80,10 @@
     "/me": {
       "get": {
         "summary": "Organización, llave, permisos y límites",
-        "description": "Permiso: read. Lo primero que conviene llamar para no adivinar.",
+        "description": "Permiso: cualquiera. Lo primero que conviene llamar para no adivinar. Sin `read` (credencial solo comercial) no lleva `permissions`.",
         "responses": {
           "200": {
-            "description": "`{ organization: {id, slug, name}, key: {id, name, prefix, last4}, scopes, capabilities, limits, permissions? }`. Con perfiles aplicados, `permissions` contiene las claves efectivas y `scopes` excluye los alcances que la persona ya no puede delegar."
+            "description": "`{ organization: {id, slug, name}, key: {id, name, prefix, last4}, scopes, capabilities, limits, permissions? }`, más `operations` (operaciones vigentes). Con perfiles aplicados, `permissions` contiene las claves efectivas y `scopes` excluye los alcances que la persona ya no puede delegar."
           },
           "401": {
             "$ref": "#/components/responses/Error"
@@ -94,7 +94,7 @@
     "/contacts": {
       "get": {
         "summary": "Listar y buscar contactos",
-        "description": "Permiso: read. `q` busca por nombre (sin acentos ni mayúsculas) o por dígitos del teléfono. Cada contacto puede incluir `saldoMinor` (opcional): sin política de permisos aplicada viaja como siempre; con la política aplicada requiere `pedidos.ver` y hoy ninguna credencial lo recibe, y filtrar con `conSaldo` sin ese permiso responde 403.",
+        "description": "Permiso: read. `q` busca por nombre (sin acentos ni mayúsculas) o por dígitos del teléfono. Cada contacto puede incluir `saldoMinor` (opcional): sin política de permisos aplicada viaja como siempre; con la política aplicada requiere `pedidos.ver` y hoy ninguna credencial lo recibe, y filtrar con `conSaldo` sin ese permiso responde 403. Por credencial, `ciudad` es `null`. Con `page`, paginación por desplazamiento: sin foto fija entre páginas.",
         "parameters": [
           {
             "name": "q",
@@ -120,6 +120,36 @@
                 "true"
               ]
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Activa la paginación; la respuesta añade total, totalGeneral, pagina, paginas, desde y hasta."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "description": "Solo con page: tamaño de página (por defecto 25)."
+          },
+          {
+            "name": "orden",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recientes"
+              ]
+            },
+            "description": "Solo con page: más recientes primero en vez de por prioridad."
           }
         ],
         "responses": {
@@ -869,7 +899,7 @@
     "/mcp": {
       "post": {
         "summary": "Servidor MCP (Model Context Protocol)",
-        "description": "Permiso: read para conectarse; las herramientas que operan exigen operate y las de configurar el agente, configure (van primero en `tools/list`). El MCP no manda mensajes al cliente, ni con `send`: para eso está `POST /conversations/{id}/messages`. Transporte Streamable HTTP sin estado: cada POST lleva un mensaje JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `ping`). El prompt `configurar_ferrychat` es la guía para configurar bien el agente y la respuesta es `application/json`. Sin flujo SSE: GET responde 405. `tools/list` solo enseña las herramientas que la llave puede usar. Para conectarlo desde Claude Code: `claude mcp add --transport http ferrychat https://tu-crm.example.com/api/v1/mcp --header \"Authorization: Bearer vk_…\"`.",
+        "description": "Permiso: read para conectarse; las herramientas que operan exigen operate y las de configurar el agente, configure (van primero en `tools/list`). El MCP no manda mensajes al cliente, ni con `send`: para eso está `POST /conversations/{id}/messages`. Se entra con un token OAuth o con una llave de canal MCP. Transporte Streamable HTTP sin estado: cada POST lleva un mensaje JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `ping`). El prompt `configurar_ferrychat` es la guía para configurar bien el agente y la respuesta es `application/json`. Sin flujo SSE: GET responde 405. `tools/list` solo enseña las herramientas que la llave puede usar. Para conectarlo desde Claude Code: `claude mcp add --transport http ferrychat https://tu-crm.example.com/api/v1/mcp --header \"Authorization: Bearer vk_…\"`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1625,7 +1655,7 @@
       },
       "put": {
         "summary": "Guardar proveedor, modelo y llave de la IA",
-        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Sin `token` solo cambia proveedor o modelo. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API.",
+        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API. Sin `token` solo cambia el modelo: con otro `provider` u otra `baseUrl`, 422 `llave_requerida`. La `baseUrl` no admite usuario, contraseña, query ni fragmento (422).",
         "requestBody": {
           "required": true,
           "content": {
@@ -1657,7 +1687,7 @@
                   "baseUrl": {
                     "type": "string",
                     "format": "uri",
-                    "description": "Obligatoria con `openai_compatible`"
+                    "description": "Obligatoria con `openai_compatible`. http(s), sin usuario, contraseña, query ni fragmento."
                   }
                 }
               }
@@ -1672,6 +1702,1214 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      }
+    },
+    "/products": {
+      "get": {
+        "summary": "Productos del catálogo",
+        "description": "Permiso: catalog_read. El precio y el IVA solo salen si quien creó la llave puede verlos. Sin costos ni márgenes. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ currency, items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      },
+      "post": {
+        "summary": "Crear producto",
+        "description": "Permiso: products.create. Sin existencias ni costo.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sku": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "minimumStock": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "categoryId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "familyId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string"
+                  },
+                  "priceMinor": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "taxRateBps": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "sku",
+                  "name",
+                  "unit",
+                  "priceMinor"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "`{ product: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
+          },
+          "200": {
+            "description": "Repetición con la misma Idempotency-Key: el mismo recibo"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "description": "Reintentar con la misma clave y datos devuelve lo ya creado (200). Con otros datos, 409 idempotency_conflict."
+          }
+        ]
+      }
+    },
+    "/categories": {
+      "get": {
+        "summary": "Categorías",
+        "description": "Permiso: catalog_read.",
+        "responses": {
+          "200": {
+            "description": "`{ categories, uncategorized }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/families": {
+      "get": {
+        "summary": "Familias",
+        "description": "Permiso: catalog_read.",
+        "responses": {
+          "200": {
+            "description": "`{ families }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/stock": {
+      "get": {
+        "summary": "Existencias",
+        "description": "Permiso: stock_read. Artículos activos. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "availability",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "bajo",
+                "agotado"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/stock/movements": {
+      "get": {
+        "summary": "Movimientos de inventario",
+        "description": "Permiso: stock_read (la persona necesita gestionar existencias si hay política de permisos). Sin motivo ni pedido. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ajuste",
+                "confirmacion",
+                "cancelacion"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      }
+    },
+    "/orders": {
+      "get": {
+        "summary": "Pedidos e historial por cliente",
+        "description": "Permiso: orders_read. Sin direcciones, notas ni datos de contacto. `contactId` (en cada pedido y como filtro) exige además el permiso read para ver contactos: sin él el campo no viene y filtrar responde 403 insufficient_scope. Paginación por desplazamiento: sin foto fija entre páginas.",
+        "parameters": [
+          {
+            "name": "contactId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "borrador",
+                "confirmado",
+                "preparando",
+                "entregado",
+                "cancelado"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ items, total, page, pages, nextPage? }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      },
+      "post": {
+        "summary": "Crear pedido en borrador",
+        "description": "Permiso: orders.create. No confirma, no descuenta existencias, no cobra ni envía. El precio es el del catálogo.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "contactId": {
+                    "type": "string"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "inventoryItemId": {
+                          "type": "string"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100000
+                        }
+                      },
+                      "required": [
+                        "inventoryItemId",
+                        "quantity"
+                      ]
+                    }
+                  },
+                  "deliveryType": {
+                    "type": "string",
+                    "enum": [
+                      "retiro",
+                      "domicilio"
+                    ]
+                  },
+                  "deliveryAddress": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  },
+                  "deliveryAddressId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "deliveryDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "contactId",
+                  "lines"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "`{ order: { id, folio } }`. Solo el recibo: leer el resultado exige su operación de lectura."
+          },
+          "200": {
+            "description": "Repetición con la misma Idempotency-Key: el mismo recibo"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "description": "Reintentar con la misma clave y datos devuelve lo ya creado (200). Con otros datos, 409 idempotency_conflict."
+          }
+        ]
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "summary": "Un pedido con renglones e historia de estados",
+        "description": "Permiso: orders_read. `order.contactId` solo viene si además se puede ver contactos (permiso read).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ order, lines, history }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Editar pedido en borrador",
+        "description": "Permiso: orders.update. Solo borradores (409 pedido_no_borrador). Sin modalidad de cobro.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "inventoryItemId": {
+                          "type": "string"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100000
+                        }
+                      },
+                      "required": [
+                        "inventoryItemId",
+                        "quantity"
+                      ]
+                    }
+                  },
+                  "deliveryType": {
+                    "type": "string",
+                    "enum": [
+                      "retiro",
+                      "domicilio"
+                    ]
+                  },
+                  "deliveryAddress": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  },
+                  "deliveryAddressId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "deliveryDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ order: { id, folio } }`. Solo el recibo: leer el resultado exige su operación de lectura."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/promotions": {
+      "get": {
+        "summary": "Promociones vigentes y sus condiciones",
+        "description": "Permiso: promos_read.",
+        "responses": {
+          "200": {
+            "description": "`{ currency, promotions }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Módulo de pedidos apagado (sin cuerpo)"
+          }
+        }
+      },
+      "post": {
+        "summary": "Crear promoción",
+        "description": "Permiso: promotions.create. Por el MCP exige aprobación humana.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "network": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "percent",
+                      "fixed"
+                    ]
+                  },
+                  "percentBps": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "fixedValueMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "currency": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "appliesToAll": {
+                    "type": "boolean"
+                  },
+                  "itemIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "familyIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "categoryIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "excludeItemIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "excludeFamilyIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "excludeCategoryIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "codigo",
+                      "automatica"
+                    ]
+                  },
+                  "fixedScope": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "global",
+                      "linea",
+                      null
+                    ]
+                  },
+                  "perCustomerLimit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "minimumEligibleMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "validFrom": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "validTo": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "timeZone": {
+                    "type": "string"
+                  },
+                  "maxUses": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "appliesToAll"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "`{ promotion: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
+          },
+          "200": {
+            "description": "Repetición con la misma Idempotency-Key: el mismo recibo"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "description": "Reintentar con la misma clave y datos devuelve lo ya creado (200). Con otros datos, 409 idempotency_conflict."
+          }
+        ]
+      }
+    },
+    "/orders/{id}/promo": {
+      "put": {
+        "summary": "Poner o quitar un código en un borrador",
+        "description": "Permiso: promotions.apply. `code: null` lo quita. El cupo se usa al confirmar.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ orderId, code }`"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/products/{id}": {
+      "patch": {
+        "summary": "Editar producto",
+        "description": "Permiso: products.update. No cambia precio, IVA, existencias ni archiva.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sku": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "minimumStock": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "categoryId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "familyId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ product: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/products/{id}/price": {
+      "put": {
+        "summary": "Cambiar precio o IVA",
+        "description": "Permiso: products.price_update. Por el MCP exige aprobación humana.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "priceMinor": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "taxRateBps": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ product: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/promotions/{id}": {
+      "patch": {
+        "summary": "Editar o pausar promoción",
+        "description": "Permiso: promotions.update. Por el MCP exige aprobación humana.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "network": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "percent",
+                      "fixed"
+                    ]
+                  },
+                  "percentBps": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "fixedValueMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "currency": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "appliesToAll": {
+                    "type": "boolean"
+                  },
+                  "itemIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "familyIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "categoryIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "excludeItemIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "excludeFamilyIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "excludeCategoryIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "codigo",
+                      "automatica"
+                    ]
+                  },
+                  "fixedScope": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "global",
+                      "linea",
+                      null
+                    ]
+                  },
+                  "perCustomerLimit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "minimumEligibleMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "validFrom": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "validTo": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "timeZone": {
+                    "type": "string"
+                  },
+                  "maxUses": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ promotion: { id } }`. Solo el recibo: leer el resultado exige su operación de lectura."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No existe en este negocio, o módulo de pedidos apagado"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
       }
     }
   }

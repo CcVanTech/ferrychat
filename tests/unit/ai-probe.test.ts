@@ -50,9 +50,9 @@ describe("probeProvider", () => {
     expect(clasificarFallo(500, "").code).toBe("provider_error");
   });
 
-  it("incluye el error.message del proveedor en el mensaje", () => {
+  it("el mensaje es propio: nada del texto del proveedor", () => {
     const r = clasificarFallo(401, '{"error":{"message":"User not found."}}');
-    expect(r.message).toContain("User not found.");
+    expect(r.message).toBe("El proveedor rechazó la llave (401)");
     expect(r.httpStatus).toBe(401);
   });
 

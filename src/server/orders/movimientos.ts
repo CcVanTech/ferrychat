@@ -1,4 +1,4 @@
-import { count, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { patronIlike } from "@/lib/listado";
@@ -61,7 +61,8 @@ export async function listarMovimientos(input: {
   if (input.desde) propios.push(gte(m.createdAt, input.desde));
   if (input.hasta) propios.push(lt(m.createdAt, input.hasta));
   const db = getDb();
-  const join = eq(item.id, m.inventoryItemId);
+  // El artículo tiene que ser del mismo negocio que el movimiento.
+  const join = and(eq(item.id, m.inventoryItemId), eq(item.organizationId, m.organizationId))!;
 
   // El conteo comparte el join: el filtro `q` mira nombre y SKU del artículo.
   const [fila] = await db

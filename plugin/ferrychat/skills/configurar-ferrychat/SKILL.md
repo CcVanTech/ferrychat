@@ -20,7 +20,7 @@ Vas a configurar y cuidar el agente que contesta el WhatsApp (y Messenger/Instag
 
 ## 0. Conexión
 
-Llama a `whoami`: dice de qué negocio son los datos y qué permisos tienes. Si no ves herramientas como `get_setup_status` o `update_agent_config`, tu conexión no tiene el permiso «Configurar el agente». Con el conector (OAuth), el dueño o un administrador lo vuelve a conectar y acepta ese permiso. Con una llave, crea otra en Ajustes → API y MCP (`/settings/api` del CRM del negocio) con ese permiso marcado.
+Llama a `whoami`: dice de qué negocio son los datos y qué permisos tienes. Si no ves herramientas como `get_setup_status` o `update_agent_config`, tu conexión no tiene el permiso «Configurar el agente». Con el conector (OAuth), el dueño o un administrador lo vuelve a conectar y acepta ese permiso. Con una llave, crea otra en Ajustes → API y MCP (`/settings/api` del CRM del negocio), de canal MCP y con ese permiso marcado.
 
 ## 1. Diagnóstico
 

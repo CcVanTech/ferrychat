@@ -5,6 +5,7 @@ import {
   COLUMNAS_CONTACTOS,
   plantillaContactos,
   PROBLEM_LABELS,
+  type ImportAviso,
   readImportFile,
   type ImportProblem,
   type ImportRow,
@@ -15,8 +16,13 @@ import { PasoPlantilla } from "@/components/ui/paso-plantilla";
 import { SelectorArchivo } from "@/components/ui/selector-archivo";
 import { AVISO_ANSI, leerArchivoCsv } from "@/lib/csv-archivo";
 
-type Preview = { valid: ImportRow[]; problems: ImportProblem[]; total: number; ansi: boolean };
-type Result = { created: number; existing: number; paused: number };
+type Preview = {
+  valid: ImportRow[]; problems: ImportProblem[]; avisos: ImportAviso[]; total: number; ansi: boolean; conCedula: boolean;
+};
+type Result = {
+  created: number; existing: number; paused: number; updated: number;
+  cedulasRepetidas?: number; skipped: ImportProblem[];
+};
 
 /**
  * Importar una lista que ya existe en otro lado (clientes, miembros de una
@@ -28,7 +34,10 @@ export function ImportContactsDialog({
   onClose,
   onImported,
   agenteIa = false,
+  puedeEditar = false,
 }: {
+  /** 133 — `contactos.editar`: cédula y actualizar existentes. */
+  puedeEditar?: boolean;
   onClose: () => void;
   onImported: () => void;
   /** 2.2 — Solo con el módulo de agente de IA activado se ofrece la pausa de IA. */
@@ -39,6 +48,7 @@ export function ImportContactsDialog({
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [aiPaused, setAiPaused] = useState(false);
+  const [actualizar, setActualizar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -58,7 +68,13 @@ export function ImportContactsDialog({
     if (!leido.ok) return setErrorArchivo(leido.error);
     const read = readImportFile(leido.texto);
     if (!read.ok) return setErrorArchivo(read.error);
-    setPreview({ valid: read.valid, problems: read.problems, total: read.total, ansi: leido.codificacion === "windows-1252" });
+    const { ok: _, valid, avisos, ...resto } = read;
+    setPreview({
+      ...resto,
+      ansi: leido.codificacion === "windows-1252",
+      valid: puedeEditar ? valid : valid.map(({ cedula: __, ...r }) => r),
+      avisos: puedeEditar ? avisos : avisos.filter((a) => !a.texto.includes("cédula")),
+    });
   }
 
   async function importar() {
@@ -68,7 +84,10 @@ export function ImportContactsDialog({
     const res = await fetch("/api/contacts/import", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ contacts: preview.valid, aiPaused: agenteIa ? aiPaused : false }),
+      body: JSON.stringify({
+        contacts: preview.valid, aiPaused: agenteIa ? aiPaused : false,
+        actualizar: puedeEditar && actualizar,
+      }),
     }).catch(() => null);
     setSaving(false);
     const data = (await res?.json().catch(() => null)) as
@@ -78,7 +97,7 @@ export function ImportContactsDialog({
       setError(data?.error?.message ?? "No se pudo importar. Revisa tu conexión.");
       return;
     }
-    setResult({ created: data.created, existing: data.existing, paused: data.paused });
+    setResult(data);
     onImported();
   }
 
@@ -94,7 +113,7 @@ export function ImportContactsDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="mb-1 font-semibold">Importar contactos</h3>
-        <p className="mb-4 text-xs text-text-3">A quien ya exista no se le duplica ni se le cambia el nombre.</p>
+        <p className="mb-4 text-xs text-text-3">A quien ya exista no se le duplica, y no se le cambia nada salvo que lo pidas.</p>
 
         {result ? (
           <div className="space-y-1 rounded-md border border-success-soft bg-success-tint px-3 py-2.5 text-[13px] text-success-text">
@@ -110,6 +129,21 @@ export function ImportContactsDialog({
               )}
               .
             </p>
+            {result.updated > 0 && (
+              <p><strong>{result.updated}</strong> {result.updated === 1 ? "actualizado" : "actualizados"}.</p>
+            )}
+            {!!result.cedulasRepetidas && (
+              <p className="text-warning-text">
+                Cédulas que están en más de un contacto: <strong>{result.cedulasRepetidas}</strong>.
+              </p>
+            )}
+            {result.skipped.length > 0 && (
+              <ul className="max-h-32 overflow-y-auto text-xs text-warning-text">
+                {result.skipped.map((p, i) => (
+                  <li key={i}>{p.name || `Renglón ${p.line}`}: {PROBLEM_LABELS[p.reason]}</li>
+                ))}
+              </ul>
+            )}
             {result.paused > 0 && (
               <p>
                 El agente quedó apagado para <strong>{result.paused}</strong>.
@@ -148,12 +182,19 @@ export function ImportContactsDialog({
                   <ul className="rounded-md border text-xs">
                     {preview.valid.slice(0, 5).map((r) => (
                       <li
-                        key={r.phone}
+                        key={r.id ?? r.phone}
                         className="flex justify-between gap-3 border-b px-3 py-1.5 last:border-b-0"
                       >
-                        <span className="truncate">{r.name}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate">{r.name}</span>
+                          {(r.cedula || r.email || r.city) && (
+                            <span className="block truncate text-text-3">
+                              {[r.cedula, r.email, r.city].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                        </span>
                         <span className="shrink-0 text-text-3">
-                          {formatPhone(r.phone)}
+                          {r.phone ? formatPhone(r.phone) : "Sin teléfono"}
                         </span>
                       </li>
                     ))}
@@ -182,6 +223,42 @@ export function ImportContactsDialog({
                       ))}
                     </ul>
                   </details>
+                )}
+
+                {!puedeEditar && preview.conCedula && (
+                  <p className="rounded-md border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
+                    La columna de cédula se ignora: tu perfil no puede editar contactos.
+                  </p>
+                )}
+
+                {preview.avisos.length > 0 && (
+                  <details className="rounded-md border border-warning-soft bg-warning-tint px-3 py-2 text-xs text-warning-text">
+                    <summary className="cursor-pointer">
+                      {preview.avisos.length} {preview.avisos.length === 1 ? "aviso sobre un dato" : "avisos sobre datos"}
+                    </summary>
+                    <ul className="mt-2 max-h-32 space-y-0.5 overflow-y-auto">
+                      {preview.avisos.map((a, i) => (
+                        <li key={i}>Renglón {a.line}{a.name ? ` (${a.name})` : ""}: {a.texto}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+
+                {puedeEditar && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={actualizar}
+                      onChange={(e) => setActualizar(e.target.checked)}
+                      className="mt-0.5 accent-primary"
+                    />
+                    <span>
+                      Actualizar también los contactos que ya existen
+                      <span className="block text-[11px] text-text-3">
+                        Cada celda con dato reemplaza el actual; una celda vacía no borra nada. El teléfono no se cambia.
+                      </span>
+                    </span>
+                  </label>
                 )}
 
                 {agenteIa && (

@@ -1,4 +1,5 @@
 import { asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { sumable } from "@/lib/money";
@@ -14,8 +15,9 @@ import {
 } from "@/lib/analytics";
 import { LOSS_REASON_LABEL, type LossReason } from "@/lib/types";
 import type { ResolvedPeriod } from "@/server/analytics/period";
-import { localDateExpr, notLabContact } from "@/server/analytics/shared";
+import { localDateExpr, notLabContact, prospectosDelPeriodo } from "@/server/analytics/shared";
 import { pedidosBlock } from "@/server/analytics/pedidos";
+import { contarMensajesSinLeer } from "@/server/inbox/resumen";
 
 /**
  * 019 — Bloque de ventas y embudo.
@@ -32,12 +34,9 @@ export async function salesBlock(
   organizationId: string,
   period: ResolvedPeriod,
   businessCurrency: string,
-  opciones: { pedidos?: boolean } = {}
+  opciones: { pedidos?: boolean; bandeja?: boolean } = {}
 ): Promise<SalesBlockDto> {
   const { start, end, previousStart, previousEnd } = period;
-  const pedidosPromise = opciones.pedidos
-    ? pedidosBlock(organizationId, period, businessCurrency)
-    : Promise.resolve(null);
 
   // El desenlace de cada lead se resuelve UNA vez y de ahí salen los
   // indicadores, la serie y los motivos de pérdida. Si cada bloque lo dedujera
@@ -49,9 +48,8 @@ export async function salesBlock(
   const cerrados = clasificarCierres(desenlaces, businessCurrency);
   const cerradosPrev = clasificarCierres(desenlacesPrev, businessCurrency);
 
-  const [nuevos, nuevosPrev, timeToWinDays, serie, embudo, tiempos, completeFrom, vivo, pedidos] =
+  const [nuevosPrev, timeToWinDays, serie, cohorte, tiempos, completeFrom, vivo, pedidos, mensajesSinLeer] =
     await Promise.all([
-      contarNuevos(organizationId, start, end),
       contarNuevos(organizationId, previousStart, previousEnd),
       diasHastaGanar(organizationId, cerrados.won),
       serieTemporal(organizationId, period, cerrados.won, businessCurrency),
@@ -59,9 +57,11 @@ export async function salesBlock(
       tiemposPorEtapa(organizationId, start, end),
       primerEventoReal(organizationId),
       pipelineVivo(organizationId, businessCurrency),
-      pedidosPromise,
+      opciones.pedidos ? pedidosBlock(organizationId, period, businessCurrency) : null,
+      opciones.bandeja ? contarMensajesSinLeer(organizationId) : null,
     ]);
 
+  const nuevos = cohorte.winRate.sample;
   const wonCount = cerrados.won.length;
   const lostCount = cerrados.lost.length;
 
@@ -85,7 +85,8 @@ export async function salesBlock(
     },
     pipeline: vivo,
     series: serie,
-    funnel: embudo,
+    funnel: cohorte.pasos,
+    cohortWinRate: cohorte.winRate,
     timing: tiempos,
     timeToWinDays,
     completeFrom,
@@ -94,6 +95,7 @@ export async function salesBlock(
     // tiene algo, y si contara un rango de 2020 nunca podría declararse vacío.
     empty: nuevos === 0 && wonCount === 0 && lostCount === 0,
     pedidos,
+    mensajesSinLeer,
   };
 }
 
@@ -106,15 +108,7 @@ async function contarNuevos(
   const rows = await getDb()
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.lead)
-    .where(
-      scoped(
-        schema.lead.organizationId,
-        organizationId,
-        gte(schema.lead.createdAt, start),
-        lt(schema.lead.createdAt, end),
-        notLabContact(schema.lead.contactId)
-      )
-    );
+    .where(prospectosDelPeriodo(organizationId, start, end));
   return rows[0]?.n ?? 0;
 }
 
@@ -166,7 +160,7 @@ async function desenlacesDelPeriodo(
         organizationId,
         gte(schema.leadStageEvent.occurredAt, start),
         lt(schema.leadStageEvent.occurredAt, end),
-        notLabContact(schema.leadStageEvent.contactId)
+        notLabContact(schema.leadStageEvent.contactId, organizationId)
       )
     )
     .orderBy(
@@ -260,15 +254,7 @@ async function serieTemporal(
         n: sql<number>`count(*)::int`,
       })
       .from(schema.lead)
-      .where(
-        scoped(
-          schema.lead.organizationId,
-          organizationId,
-          gte(schema.lead.createdAt, start),
-          lt(schema.lead.createdAt, end),
-          notLabContact(schema.lead.contactId)
-        )
-      )
+      .where(prospectosDelPeriodo(organizationId, start, end))
       // GROUP BY 1 (posición), no la expresión repetida: `localDateExpr` lleva
       // parámetros y Postgres vería dos expresiones distintas.
       .groupBy(sql`1`),
@@ -332,7 +318,8 @@ async function serieTemporal(
 
 /**
  * Embudo de COHORTE: de los prospectos que ENTRARON en el rango, cuántos
- * llegaron a cada etapa (en cualquier momento, incluso después del rango).
+ * llegaron a cada etapa abierta (incluso después del rango) y cuántos están hoy
+ * en Ganado. Partimos del lead, no del historial: el seed puede no escribirlo.
  *
  * Es la pregunta del dueño —"de cada 100 que entran, cuántos cierran"— y no la
  * mezcla de cohortes que daría contar eventos sueltos.
@@ -341,8 +328,10 @@ async function embudoCohorte(
   organizationId: string,
   start: Date,
   end: Date
-): Promise<FunnelStepDto[]> {
+) {
   const db = getDb();
+  const { lead, leadStageEvent, pipelineStage } = schema;
+  const actual = alias(pipelineStage, "etapa_actual");
 
   const [etapas, alcanzadas] = await Promise.all([
     db
@@ -352,31 +341,24 @@ async function embudoCohorte(
       .orderBy(asc(schema.pipelineStage.position)),
     db
       .select({
-        leadId: schema.leadStageEvent.leadId,
-        maxOpenPos: sql<
-          number | null
-        >`max(case when ${schema.pipelineStage.kind} = 'open' then ${schema.pipelineStage.position} end)`,
-        won: sql<number>`max(case when ${schema.leadStageEvent.toStageKind} = 'won' then 1 else 0 end)::int`,
+        maxOpenPos: sql<number | null>`greatest(
+          max(case when ${pipelineStage.kind} = 'open' then ${pipelineStage.position} end),
+          case when ${actual.kind} = 'open' then ${actual.position} end
+        )`,
+        won: sql<number>`case when ${actual.kind} = 'won' then 1 else 0 end`,
       })
-      .from(schema.leadStageEvent)
-      .innerJoin(schema.lead, eq(schema.lead.id, schema.leadStageEvent.leadId))
-      .leftJoin(
-        schema.pipelineStage,
-        eq(schema.pipelineStage.id, schema.leadStageEvent.toStageId)
-      )
-      .where(
-        scoped(
-          schema.leadStageEvent.organizationId,
-          organizationId,
-          gte(schema.lead.createdAt, start),
-          lt(schema.lead.createdAt, end),
-          notLabContact(schema.leadStageEvent.contactId)
-        )
-      )
-      .groupBy(schema.leadStageEvent.leadId),
+      .from(lead)
+      .leftJoin(actual, scoped(actual.organizationId, organizationId, eq(actual.id, lead.stageId)))
+      .leftJoin(leadStageEvent, scoped(leadStageEvent.organizationId, organizationId, eq(leadStageEvent.leadId, lead.id)))
+      .leftJoin(pipelineStage, scoped(pipelineStage.organizationId, organizationId, eq(pipelineStage.id, leadStageEvent.toStageId)))
+      .where(prospectosDelPeriodo(organizationId, start, end))
+      .groupBy(lead.id, actual.kind, actual.position),
   ]);
 
-  return armarEmbudo(etapas, alcanzadas);
+  return {
+    pasos: armarEmbudo(etapas, alcanzadas),
+    winRate: rate(alcanzadas.filter((a) => a.won === 1).length, alcanzadas.length),
+  };
 }
 
 /**
@@ -394,13 +376,13 @@ export function armarEmbudo(
   const abiertas = etapas.filter((s) => s.kind === "open");
   const ganada = etapas.find((s) => s.kind === "won");
 
-  const pasos: FunnelStepDto[] = abiertas.map((s) => ({
+  const alcanzan = (a: (typeof alcanzadas)[number], i: number) =>
+    i === 0 || (a.maxOpenPos !== null && a.maxOpenPos >= abiertas[i]!.position);
+  const pasos: FunnelStepDto[] = abiertas.map((s, i) => ({
     stageId: s.id,
     name: s.name,
     kind: s.kind,
-    reached: alcanzadas.filter(
-      (a) => a.maxOpenPos !== null && Number(a.maxOpenPos) >= s.position
-    ).length,
+    reached: alcanzadas.filter((a) => alcanzan(a, i)).length,
     advanceRate: null,
   }));
 
@@ -413,7 +395,10 @@ export function armarEmbudo(
   });
 
   for (let i = 0; i < pasos.length - 1; i++) {
-    pasos[i]!.advanceRate = rate(pasos[i + 1]!.reached, pasos[i]!.reached);
+    const avanzaron = alcanzadas.filter((a) =>
+      alcanzan(a, i) && (i + 1 === abiertas.length ? a.won === 1 : alcanzan(a, i + 1))
+    ).length;
+    pasos[i]!.advanceRate = rate(avanzaron, pasos[i]!.reached);
   }
   return pasos;
 }
@@ -444,7 +429,7 @@ async function tiemposPorEtapa(
         eq(schema.leadStageEvent.approximate, false),
         gte(schema.leadStageEvent.occurredAt, start),
         lt(schema.leadStageEvent.occurredAt, end),
-        notLabContact(schema.leadStageEvent.contactId)
+        notLabContact(schema.leadStageEvent.contactId, organizationId)
       )
     );
 
@@ -525,15 +510,16 @@ async function pipelineVivo(
       openCents: sql<string>`coalesce(sum(${schema.lead.amountCents}) filter (where ${schema.lead.amountCents} is not null and ${mismaMoneda}), 0)::bigint`,
       withoutAmount: sql<number>`count(*) filter (where ${schema.lead.amountCents} is null)::int`,
       otherCurrency: sql<number>`count(*) filter (where ${schema.lead.amountCents} is not null and not (${mismaMoneda}))::int`,
+      openCount: sql<number>`count(*)::int`,
     })
     .from(schema.lead)
-    .innerJoin(schema.pipelineStage, eq(schema.pipelineStage.id, schema.lead.stageId))
+    .innerJoin(schema.pipelineStage, scoped(schema.pipelineStage.organizationId, organizationId, eq(schema.pipelineStage.id, schema.lead.stageId)))
     .where(
       scoped(
         schema.lead.organizationId,
         organizationId,
         eq(schema.pipelineStage.kind, "open"),
-        notLabContact(schema.lead.contactId)
+        notLabContact(schema.lead.contactId, organizationId)
       )
     );
 
@@ -542,5 +528,6 @@ async function pipelineVivo(
     openCents: Number(r?.openCents ?? 0),
     withoutAmount: r?.withoutAmount ?? 0,
     otherCurrency: r?.otherCurrency ?? 0,
+    openCount: r?.openCount ?? 0,
   };
 }

@@ -27,16 +27,18 @@ export function clasesCasilla(marcada: boolean, enTarjeta = false): string {
  * estándar. `indeterminada` (casilla maestra) muestra «−». Se coloca dentro de un `<label>` que
  * da el área táctil.
  */
-export function CasillaSeleccion({ checked, indeterminada = false, onChange, etiqueta, enTarjeta, deshabilitada, className }: {
+export function CasillaSeleccion({ checked, indeterminada = false, onChange, etiqueta, enTarjeta, deshabilitada, className, nombre, valor }: {
   checked: boolean; indeterminada?: boolean; onChange: () => void; etiqueta: string;
   enTarjeta?: boolean; deshabilitada?: boolean; className?: string;
+  /** Solo para las que viajan en un formulario nativo. */
+  nombre?: string; valor?: string;
 }) {
   const campo = useRef<HTMLInputElement>(null);
   useEffect(() => { if (campo.current) campo.current.indeterminate = indeterminada; }, [indeterminada]);
   const marcada = checked || indeterminada;
   return (
     <span className={cn("relative inline-grid place-items-center", className)}>
-      <input ref={campo} type="checkbox" aria-label={etiqueta} checked={checked} disabled={deshabilitada} onChange={onChange}
+      <input ref={campo} type="checkbox" name={nombre} value={valor} aria-label={etiqueta} checked={checked} disabled={deshabilitada} onChange={onChange}
         className="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" />
       <span aria-hidden className={cn(clasesCasilla(marcada, enTarjeta),
         "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background peer-disabled:opacity-50")}>

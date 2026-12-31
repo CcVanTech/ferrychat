@@ -3,6 +3,7 @@
 import type { ReaccionDto } from "@/lib/reacciones";
 import type { Channel } from "@/lib/channels";
 import type { EsperaDto } from "@/lib/esperando";
+import type { TonoEtapa } from "@/lib/pipeline-colores";
 
 export type ConversationDto = {
   id: string;
@@ -151,6 +152,8 @@ export type StageDto = {
   name: string;
   position: number;
   kind: "open" | "won" | "lost";
+  /** 138 — color propio guardado; null/ausente ⇒ se deriva por kind y posición. */
+  color?: TonoEtapa | null;
 };
 
 /** Un dato de la ficha. Escalar a propósito: ver `server/bot/ficha`. */
@@ -182,6 +185,10 @@ export type ContactDto = {
   aiPaused?: boolean;
   /** 087 — De dónde llegó el cliente (red); null = sin dato. */
   origin?: string | null;
+  /** 133 — Solo llegan a una persona; `cedula` además exige editar contactos (ausente ≠ vacía). */
+  email?: string | null;
+  city?: string | null;
+  cedula?: string | null;
   /** 091 — Ciudad de la dirección principal del contacto; null/ausente = sin dato. */
   ciudad?: string | null;
   /** 091 — Pedidos que no son borrador ni cancelado (solo en el directorio). */

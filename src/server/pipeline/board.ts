@@ -339,6 +339,7 @@ function etapasDto(
     name: s.name,
     position: s.position,
     kind: s.kind,
+    color: s.color ?? null,
   }));
 }
 

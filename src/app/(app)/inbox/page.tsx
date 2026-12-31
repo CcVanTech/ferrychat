@@ -36,6 +36,7 @@ export default async function InboxPage() {
       canDelete={permite(session, "conversaciones.eliminar", canConfigure(session.role))}
       pedidos={pedidosEnabled() && permite(session, "pedidos.ver")}
       agenteIa={agenteIa}
+      puedeAbonar={pedidosEnabled() && permite(session, "pedidos.ver") && permite(session, "abonos.registrar")}
       puedePrivacidad={puedeUsarPrivacidad(session)}
     />
   );

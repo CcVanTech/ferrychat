@@ -1,9 +1,11 @@
-import { conConstancia, type Constancia } from "@/server/actividad/constancia";
+import { sql } from "drizzle-orm";
+import { anotar, type Constancia, type Ejecutor } from "@/server/actividad/constancia";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { last4, type AiProviderId, type AiStatus } from "@/lib/ai/presets";
+import type { Precondicion } from "@/server/peticion-interna";
+import { esElDestinoGuardado, last4, mismoDestinoIa, motivoDePausa, type AiProviderId, type AiStatus, type DestinoIa } from "@/lib/ai/presets";
 
 /**
  * La credencial del proveedor de IA de la organización (puerto de
@@ -81,13 +83,44 @@ export async function getAiCredentialSecret(
   };
 }
 
+const MENSAJES = {
+  sin_token: "No hay una llave guardada: pega la llave del proveedor para configurar la IA",
+  llave_requerida:
+    "Cambiaste el proveedor o la dirección: pega la llave de ese destino. La guardada no se envía a otro sitio",
+} as const;
+
 export class AiCredentialError extends Error {
-  constructor(readonly code: "sin_token") {
-    super(
-      "No hay una llave guardada: pega la llave del proveedor para configurar la IA"
-    );
+  constructor(readonly code: keyof typeof MENSAJES) {
+    super(MENSAJES[code]);
     this.name = "AiCredentialError";
   }
+}
+
+/** 137 — ¿Guardar ese destino sin escribir la llave reutilizaría la de otro? */
+export async function exigeLlaveNueva(organizationId: string, destino: DestinoIa): Promise<boolean> {
+  const row = await rowDe(organizationId);
+  return row !== null && !esElDestinoGuardado(row, destino);
+}
+
+/**
+ * 137 — Orden único de los escritores de la credencial: primero este bloqueo
+ * del negocio, después la fila y al final la auditoría (cuya clave foránea toca
+ * `organization`). Sirve también cuando todavía no hay fila que tomar.
+ */
+export async function bloquearCredencialIa(tx: Ejecutor, organizationId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ai-credential:${organizationId}`}, 0))`);
+}
+
+/** Siempre en transacción, con o sin constancia: los bloqueos duran hasta escribir. */
+function escribirCredencial<T>(
+  organizationId: string, que: Constancia | undefined, fn: (tx: Ejecutor) => Promise<T>,
+): Promise<T> {
+  return getDb().transaction(async (tx) => {
+    await bloquearCredencialIa(tx, organizationId);
+    const resultado = await fn(tx);
+    if (que) await anotar(tx, que);
+    return resultado;
+  });
 }
 
 /**
@@ -98,9 +131,10 @@ export class AiCredentialError extends Error {
  * pausada sería que arregla el problema y su agente sigue mudo sin motivo
  * visible.
  *
- * Sin token: solo cambia proveedor, base URL o modelo sobre la fila que ya
- * existe, con su llave y su estado tal cual. Cambiar de modelo no arregla una
- * llave rechazada, así que no se finge que sí.
+ * Sin token: solo cambia el modelo sobre la fila que ya existe, con su llave y
+ * su estado tal cual. Cambiar de modelo no arregla una llave rechazada, así
+ * que no se finge que sí. Otro proveedor u otra dirección exigen la llave
+ * (137): la guardada nunca sale hacia un destino distinto del suyo.
  */
 export async function saveAiCredential(input: {
   organizationId: string;
@@ -108,22 +142,35 @@ export async function saveAiCredential(input: {
   baseUrl: string;
   model: string;
   token?: string;
-}, que?: Constancia): Promise<AiCredentialPublic> {
+}, que?: Constancia, antes?: Precondicion): Promise<AiCredentialPublic> {
   const now = new Date();
 
   if (input.token === undefined) {
-    const updated = await conConstancia(que, (tx) => tx
-      .update(schema.aiCredentials)
-      .set({
-        provider: input.provider,
-        baseUrl: input.baseUrl,
-        model: input.model,
-        updatedAt: now,
-      })
-      .where(scoped(schema.aiCredentials.organizationId, input.organizationId))
-      .returning());
-    const row = updated[0];
-    if (!row) throw new AiCredentialError("sin_token");
+    const row = await escribirCredencial(input.organizationId, que, async (tx) => {
+      await antes?.(tx);
+      const [actual] = await tx
+        .select()
+        .from(schema.aiCredentials)
+        .where(scoped(schema.aiCredentials.organizationId, input.organizationId))
+        .limit(1)
+        .for("update");
+      // Sin fila no hay nada que actualizar: seguir alcanzaría a una creada después.
+      if (!actual) throw new AiCredentialError("sin_token");
+      if (!esElDestinoGuardado(actual, input)) throw new AiCredentialError("llave_requerida");
+      const [escrita] = await tx
+        .update(schema.aiCredentials)
+        .set({
+          provider: input.provider,
+          // Lo pedido puede ser la versión saneada: la guardada se conserva.
+          baseUrl: mismoDestinoIa(actual, input) ? input.baseUrl : actual.baseUrl,
+          model: input.model,
+          updatedAt: now,
+        })
+        .where(scoped(schema.aiCredentials.organizationId, input.organizationId))
+        .returning();
+      if (!escrita) throw new AiCredentialError("sin_token");
+      return escrita;
+    });
     return toPublic(row);
   }
 
@@ -141,18 +188,21 @@ export async function saveAiCredential(input: {
     statusChangedAt: now,
     updatedAt: now,
   };
-  const rows = await conConstancia(que, (tx) => tx
-    .insert(schema.aiCredentials)
-    .values({
-      id: newId("aiCredentials"),
-      organizationId: input.organizationId,
-      ...valores,
-    })
-    .onConflictDoUpdate({
-      target: [schema.aiCredentials.organizationId],
-      set: valores,
-    })
-    .returning());
+  const rows = await escribirCredencial(input.organizationId, que, async (tx) => {
+    await antes?.(tx);
+    return tx
+      .insert(schema.aiCredentials)
+      .values({
+        id: newId("aiCredentials"),
+        organizationId: input.organizationId,
+        ...valores,
+      })
+      .onConflictDoUpdate({
+        target: [schema.aiCredentials.organizationId],
+        set: valores,
+      })
+      .returning();
+  });
   const row = rows[0];
   if (!row) throw new Error("no se pudo leer la credencial recién guardada");
   return toPublic(row);
@@ -161,7 +211,7 @@ export async function saveAiCredential(input: {
 export async function deleteAiCredential(organizationId: string,
   que?: Constancia
 ): Promise<void> {
-  await conConstancia(que, async (tx) => {
+  await escribirCredencial(organizationId, que, async (tx) => {
     await tx
       .delete(schema.aiCredentials)
       .where(scoped(schema.aiCredentials.organizationId, organizationId));
@@ -191,8 +241,7 @@ export function estadoSegunRespuesta(httpStatus: number): AiStatus | null {
 /** Aplica la pausa que dicte el proveedor. Devuelve true si pausó. */
 export async function marcarEstadoPorRespuesta(
   organizationId: string,
-  httpStatus: number,
-  detalle?: string
+  httpStatus: number
 ): Promise<boolean> {
   const nuevo = estadoSegunRespuesta(httpStatus);
   if (!nuevo) return false;
@@ -201,7 +250,7 @@ export async function marcarEstadoPorRespuesta(
     .update(schema.aiCredentials)
     .set({
       status: nuevo,
-      statusReason: detalle?.slice(0, 200) ?? null,
+      statusReason: motivoDePausa(nuevo),
       statusChangedAt: new Date(),
       updatedAt: new Date(),
     })

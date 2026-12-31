@@ -1,7 +1,8 @@
+import { definicionDeOperacion, expandirAlcances } from "@/lib/permisos/operaciones";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { CorreoDuplicado, type PuertoIdentidad } from "@/lib/permisos/identidad";
 import { sesionDe } from "@/server/auth/sesion";
 
@@ -10,6 +11,20 @@ import { sesionDe } from "@/server/auth/sesion";
  * un doble en memoria y, si `PERMISOS_TEST_DATABASE_URL` apunta a un Postgres
  * AISLADO y ya migrado, contra el adaptador Better Auth (crea datos).
  */
+// La matriz del consentimiento corre en una organización propia: se le dice a la app que es la suya.
+const instancia = vi.hoisted(() => ({ org: null as string | null }));
+vi.mock("@/server/bot/auth", async (original) => {
+  const real = await original<typeof import("@/server/bot/auth")>();
+  return { ...real, resolveInstanceOrg: async () => instancia.org ?? real.resolveInstanceOrg() };
+});
+
+// El POST del consentimiento lee la sesión de Next; aquí se le da la de la prueba.
+const sesionDelConsentimiento = vi.hoisted(() => ({ actual: null as unknown }));
+vi.mock("@/lib/auth/session", async (original) => {
+  const real = await original<typeof import("@/lib/auth/session")>();
+  return { ...real, requireSession: async () => sesionDelConsentimiento.actual ?? real.requireSession() };
+});
+
 type Arnes = {
   proveedor: PuertoIdentidad;
   iniciarSesion(correo: string, clave: string): Promise<Headers>;
@@ -185,7 +200,7 @@ describe.skipIf(!URL_AISLADA)("API v1, OAuth y diagnóstico sobre Postgres aisla
     const creada = await crearLlave({ organizationId: negocio, userId: usuarioId, name: "p", scopes: ["configure"] });
     if ("error" in creada) throw new Error(creada.error);
     const conLlave = () =>
-      autenticarLlave(new Request("http://localhost/api/v1/me", { headers: { authorization: `Bearer ${creada.valor}` } }), "configure");
+      autenticarLlave(new Request("http://localhost/api/v1/me", { headers: { authorization: `Bearer ${creada.valor}` } }), "stages.write");
 
     const cliente = await oauth.registrarCliente(negocio, "app", ["https://app.ejemplo.test/cb"]);
     const verifier = "v".repeat(64);
@@ -193,7 +208,8 @@ describe.skipIf(!URL_AISLADA)("API v1, OAuth y diagnóstico sobre Postgres aisla
       organizationId: negocio,
       clientId: cliente.id,
       userId: usuarioId,
-      scopes: ["read", "configure"],
+      // Operaciones sin módulo: nada depende de las banderas del entorno.
+      scopes: ["contacts.read", "stages.write"],
       redirectUri: "https://app.ejemplo.test/cb",
       codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
     });
@@ -205,7 +221,7 @@ describe.skipIf(!URL_AISLADA)("API v1, OAuth y diagnóstico sobre Postgres aisla
       verifier,
     });
     if ("error" in tokens) throw new Error(tokens.descripcion);
-    expect(tokens.scope).toBe("read configure");
+    expect(tokens.scope).toBe("contacts.read stages.write");
     expect(await conLlave()).toMatchObject({ ctx: { role: "owner" } });
 
     await getDb().update(schema.member).set({ role: "owner,admin" }).where(eq(schema.member.userId, usuarioId));
@@ -220,6 +236,99 @@ describe.skipIf(!URL_AISLADA)("API v1, OAuth y diagnóstico sobre Postgres aisla
     await getDb().insert(schema.organization).values({ id: "org_anomalia", name: "Anómala" });
     expect(await diagnosticoDeMigracion()).toEqual({ precondiciones: ["varias_organizaciones"], avisos: [], destinos: [] });
     await getDb().delete(schema.organization).where(eq(schema.organization.id, "org_anomalia"));
+  });
+
+  it("el consentimiento concede según módulos, con y sin política, sin tocar marcas ajenas", async () => {
+    const a = await betterAuth(URL_AISLADA!);
+    process.env.API_V1 = "on";
+    const { getDb, schema } = await import("@/lib/db");
+    const { eq, inArray } = await import("drizzle-orm");
+    const { scoped } = await import("@/lib/db/tenant");
+    const oauth = await import("@/server/oauth/servidor");
+    const { POST } = await import("@/app/api/oauth/authorize/route");
+    const { cargarPolitica, ACCION_APLICAR_POLITICA } = await import("@/server/permisos/politica");
+    const db = getDb();
+    const auditoria = schema.authorizationAudit;
+    const [propia, ajena] = [`org_consent_${randomUUID()}`, `org_ajena_${randomUUID()}`];
+    const marca = (organizationId: string) => ({
+      id: `aud_${randomUUID()}`, organizationId, actorType: "sistema" as const,
+      action: ACCION_APLICAR_POLITICA, result: "permitido" as const,
+    });
+    /** Siempre por organización: nunca por acción a secas. */
+    const marcasDe = (org: string) => scoped(auditoria.organizationId, org, eq(auditoria.action, ACCION_APLICAR_POLITICA));
+    const leer = (org: string) => db.select().from(auditoria).where(marcasDe(org)).orderBy(auditoria.id);
+
+    const { usuarioId } = await a.proveedor.crearCuenta({
+      nombre: "Consentimiento", correo: `${randomUUID()}@ejemplo.test`, clave: "clave-de-pruebas-1",
+    });
+    try {
+      await db.delete(schema.member).where(eq(schema.member.userId, usuarioId));
+      await db.insert(schema.organization).values([{ id: propia, name: "Propia" }, { id: ajena, name: "Ajena" }]);
+      await a.agregarMembresia(usuarioId, propia, "owner");
+      // Marcas que ya estaban antes de la matriz, en la organización propia y en otra.
+      await db.insert(auditoria).values([marca(propia), marca(ajena)]);
+      const previas = { propia: await leer(propia), ajena: await leer(ajena) };
+      instancia.org = propia;
+
+      const regreso = "https://app.ejemplo.test/cb";
+      const cliente = await oauth.registrarCliente(propia, "app", [regreso]);
+      const verifier = "v".repeat(64);
+      /** Como la pantalla: POST real, que es quien filtra los módulos apagados. */
+      const consentir = async () => {
+        const form = new URLSearchParams({
+          response_type: "code", client_id: cliente.id, redirect_uri: regreso, scope: "read configure", decision: "permitir",
+          code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+        });
+        form.append("permiso", "read");
+        form.append("permiso", "configure");
+        const res = await POST(new Request("http://localhost:3000/api/oauth/authorize", {
+          method: "POST",
+          headers: { origin: "http://localhost:3000", "content-type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+        }));
+        const code = new URL(res.headers.get("location")!).searchParams.get("code")!;
+        return oauth.canjearCodigo({ organizationId: propia, clientId: cliente.id, code, redirectUri: regreso, verifier });
+      };
+
+      // Nada sale del entorno de quien corre la prueba: módulos y política se fijan aquí.
+      vi.stubEnv("AGENTE_IA", "off");
+      try {
+        for (const conPolitica of [false, true]) {
+          await db.delete(auditoria).where(marcasDe(propia));
+          if (conPolitica) await db.insert(auditoria).values(marca(propia));
+          const efectivos = await cargarPolitica(propia, usuarioId);
+          expect(efectivos !== null).toBe(conPolitica);
+          sesionDelConsentimiento.actual = { userId: usuarioId, organizationId: propia, role: "owner", efectivos };
+          for (const agenda of ["off", "on"]) {
+            vi.stubEnv("AGENDA", agenda);
+            const tokens = await consentir();
+            if ("error" in tokens) throw new Error(tokens.descripcion);
+            // 143 — Se conceden operaciones, sin las de módulos apagados.
+            const esperadas = expandirAlcances(["read", "configure"]).filter((op) => {
+              const { modulo, rutas } = definicionDeOperacion(op);
+              const deIa = rutas.some(([, ruta]) => /^v1\/(agent|ai|brain|knowledge)(\/|$)/.test(ruta));
+              return !deIa && (agenda === "on" || modulo !== "agenda");
+            });
+            expect([conPolitica, agenda, tokens.scope]).toEqual([conPolitica, agenda, esperadas.join(" ")]);
+            expect(esperadas.includes("bookings.read")).toBe(agenda === "on");
+          }
+          expect(await leer(ajena)).toEqual(previas.ajena);
+        }
+      } finally {
+        // Las mismas filas que había, también si algo falló a mitad.
+        await db.delete(auditoria).where(marcasDe(propia));
+        await db.insert(auditoria).values(previas.propia);
+        vi.unstubAllEnvs();
+        sesionDelConsentimiento.actual = null;
+        instancia.org = null;
+      }
+      expect(await leer(propia)).toEqual(previas.propia);
+      expect(await leer(ajena)).toEqual(previas.ajena);
+    } finally {
+      instancia.org = null;
+      await db.delete(schema.organization).where(inArray(schema.organization.id, [propia, ajena]));
+      await a.proveedor.eliminarCuenta(usuarioId);
+    }
   });
 
   // Organizaciones sintéticas: no es un caso de uso, comprueba que nada cruza.

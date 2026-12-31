@@ -20,6 +20,7 @@ export const GET = withAuth(async (session, req: Request) => {
     return Response.json(
       await salesBlock(session.organizationId, period, branding.currency, {
         pedidos: conPedidos,
+        bandeja: permite(session, "conversaciones.ver"),
       })
     );
   } catch (err) {

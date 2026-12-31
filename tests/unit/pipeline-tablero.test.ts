@@ -14,7 +14,6 @@ import {
   leerEstadoTablero,
   leerOrdenGuardado,
   leerParametrosTablero,
-  leerVistaTablero,
   moverEnResumenes,
   ordenarLeads,
   totalesDeEtapa,
@@ -40,6 +39,10 @@ describe("120 — parámetros del tablero (Zod)", () => {
   it("sin parámetros nuevos es el modo completo de siempre", () => {
     expect(leerParametrosTablero(url(""))).toEqual({ ok: true, parametros: { modo: "completo" } });
     expect(leerParametrosTablero(url("vista=promociones"))).toEqual({
+      ok: true,
+      parametros: { modo: "completo" },
+    });
+    expect(leerParametrosTablero(url("otro=1"))).toEqual({
       ok: true,
       parametros: { modo: "completo" },
     });
@@ -143,8 +146,8 @@ describe("120 — estado de pantalla (URL y orden recordado)", () => {
     expect(leerEstadoTablero("")).toEqual(ESTADO_TABLERO_VACIO);
   });
 
-  it("escribe en la URL conservando vista=promociones y parámetros ajenos", () => {
-    const qs = escribirEstadoTablero("?vista=promociones&otro=1&q=viejo", {
+  it("escribe en la URL conservando parámetros ajenos", () => {
+    const qs = escribirEstadoTablero("?otro=1&q=viejo", {
       q: "José",
       filtros: {
         prioridades: ["alta", "baja"],
@@ -154,15 +157,12 @@ describe("120 — estado de pantalla (URL y orden recordado)", () => {
       },
     });
     const p = new URLSearchParams(qs);
-    expect(p.get("vista")).toBe("promociones");
     expect(p.get("otro")).toBe("1");
     expect(p.get("q")).toBe("José");
     expect(p.get("prioridades")).toBe("alta,baja");
     expect(p.get("sinPrioridad")).toBe("1");
     expect(p.get("origenes")).toBe("instagram");
     expect(p.get("sinOrigen")).toBeNull();
-    expect(leerVistaTablero(`?${qs}`)).toBe("promociones");
-    expect(leerVistaTablero("?q=algo")).toBe("pipeline");
   });
 
   it("construye la consulta de página y de resumen", () => {

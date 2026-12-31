@@ -1,12 +1,21 @@
-import { and, eq, inArray } from "drizzle-orm";
-import type { getDb } from "@/lib/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { Ejecutor, getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { bloquearFamilias } from "@/server/orders/familias";
+import { familiasDeLaOrganizacion, registrarCanje } from "@/server/orders/promo";
+import { promoParaCotizarPorCodigo } from "@/server/promos";
 import { normalizeBranding, type Branding } from "@/lib/branding";
 import { DEFAULT_CURRENCY } from "@/lib/money";
 import { ivaDe } from "@/lib/pedidos";
+import { resumenDeCobro } from "@/lib/cobro";
+import { esEnvioElegible } from "@/lib/envios";
+import { bloqueoAlDespachar } from "@/lib/modalidades-cobro";
+import { seguimientoCobroElegible } from "@/lib/seguimiento-cobro";
+import { fechaLocalISO, textoDeDireccion } from "@/lib/pedidos-entrega";
+import { inicioDelDiaLocal } from "@/lib/promos-fechas";
+import { cotizarPromo } from "@/lib/promos";
 import { normalizarNombreCategoria } from "@/lib/inventario-categorias";
 import { esClaveIcono } from "@/lib/inventario-iconos";
 import {
@@ -19,6 +28,8 @@ import { AGENCIA } from "./demos/agencia";
 import { FERRETERIA } from "./demos/ferreteria";
 import { FERRETERIA_EC } from "./demos/ferreteria-ec";
 import type { Demo, DemoArticulo, DemoClave, DemoPedido } from "./demos/tipos";
+import { DEVOLUCION_DEMO, sembrarAbonos, sembrarDevolucion } from "./cobro-demo";
+import { sembrarPromos } from "./promos-demo";
 
 /**
  * Negocios de demostración (FR-075).
@@ -40,6 +51,17 @@ type Db = ReturnType<typeof getDb>;
 export type { Demo, DemoClave } from "./demos/tipos";
 
 const HOURS = 60 * 60 * 1000;
+const MINUTOS = 60_000;
+
+type ContactoSembrado = {
+  contactId: string;
+  conversationId: string;
+  direccion?: { id: string; texto: string };
+};
+
+export function fechaCivilDemo(now: number, dias: number | undefined, zona?: string): string | null {
+  return dias === undefined ? null : fechaLocalISO(new Date(now), dias, zona);
+}
 
 export const DEMOS: Record<DemoClave, Demo> = {
   ferreteria: FERRETERIA,
@@ -63,19 +85,26 @@ export function demoPorClave(clave: string | undefined): Demo {
  * `restrict` y `customer_order.contact_id` también es `restrict`, así que los
  * movimientos y los pedidos se borran antes que contactos y artículos.
  */
-async function resetDomain(db: Db, organizationId: string): Promise<void> {
+async function resetDomain(db: Ejecutor, organizationId: string): Promise<void> {
   await db.delete(schema.message).where(eq(schema.message.organizationId, organizationId));
   await db
     .delete(schema.conversationNote)
     .where(eq(schema.conversationNote.organizationId, organizationId));
   await db.delete(schema.booking).where(eq(schema.booking.organizationId, organizationId));
-  // 094 — canjes primero y luego códigos (las selecciones caen por cascade).
-  await db.delete(schema.promoRedemption).where(eq(schema.promoRedemption.organizationId, organizationId));
-  await db.delete(schema.promoCode).where(eq(schema.promoCode.organizationId, organizationId));
+  // Solo la auditoría de la devolución ficticia; no se borra la auditoría real.
+  const devolucionesDemo = db.select({ orderId: schema.orderRefund.orderId }).from(schema.orderRefund)
+    .where(scoped(schema.orderRefund.organizationId, organizationId,
+      eq(schema.orderRefund.idempotencyKey, DEVOLUCION_DEMO)));
+  await db.delete(schema.authorizationAudit).where(scoped(schema.authorizationAudit.organizationId, organizationId,
+    eq(schema.authorizationAudit.action, "devolucion.registrar"),
+    eq(schema.authorizationAudit.targetType, "pedido"),
+    inArray(schema.authorizationAudit.targetId, devolucionesDemo)));
   await db.delete(schema.inventoryMovement).where(eq(schema.inventoryMovement.organizationId, organizationId));
   await db.delete(schema.orderStatusEvent).where(eq(schema.orderStatusEvent.organizationId, organizationId));
   await db.delete(schema.customerOrderLine).where(eq(schema.customerOrderLine.organizationId, organizationId));
   await db.delete(schema.customerOrder).where(eq(schema.customerOrder.organizationId, organizationId));
+  // Canjes 094/117, cobros y devoluciones cuelgan del pedido; selecciones, del código.
+  await db.delete(schema.promoCode).where(scoped(schema.promoCode.organizationId, organizationId));
   await db
     .delete(schema.inventoryImportBackup)
     .where(eq(schema.inventoryImportBackup.organizationId, organizationId));
@@ -119,7 +148,7 @@ async function resetDomain(db: Db, organizationId: string): Promise<void> {
  * ella misma sembró antes (sus contactos siguen ahí y el nombre coincide): un
  * artículo real con el mismo SKU frena la carga antes de escribir nada.
  */
-async function exigirSkusSinArticulosReales(db: Db, organizationId: string, demo: Demo): Promise<void> {
+async function exigirSkusSinArticulosReales(db: Ejecutor, organizationId: string, demo: Demo): Promise<void> {
   const articulos = demo.inventario ?? [];
   if (!articulos.length) return;
   const coinciden = await db
@@ -151,7 +180,7 @@ async function exigirSkusSinArticulosReales(db: Db, organizationId: string, demo
  * Sin `reset` la demo rehace el conocimiento y el Laboratorio enteros: si hay
  * entradas o casos que no son de ninguna demo, no se toca nada.
  */
-async function exigirSinConocimientoReal(db: Db, organizationId: string): Promise<void> {
+async function exigirSinConocimientoReal(db: Ejecutor, organizationId: string): Promise<void> {
   const demos = Object.values(DEMOS);
   const texto = (e: { question?: string | null; content?: string | null }) => `${e.question ?? ""}|${e.content ?? ""}`;
   const deDemo = new Set(demos.flatMap((d) => d.kb.map(texto)));
@@ -171,12 +200,35 @@ async function exigirSinConocimientoReal(db: Db, organizationId: string): Promis
   }
 }
 
-export async function seedDemo(
+async function exigirComercioVacio(db: Ejecutor, org: string): Promise<void> {
+  const { contact, inventoryItem, inventoryCategory, inventoryFamily, promoCode } = schema;
+  const [fila] = await db.execute<{ ocupado: boolean }>(sql`select
+    exists(${db.select({ id: contact.id }).from(contact).where(scoped(contact.organizationId, org))}) or
+    exists(${db.select({ id: inventoryItem.id }).from(inventoryItem).where(scoped(inventoryItem.organizationId, org))}) or
+    exists(${db.select({ id: inventoryCategory.id }).from(inventoryCategory).where(scoped(inventoryCategory.organizationId, org))}) or
+    exists(${db.select({ id: inventoryFamily.id }).from(inventoryFamily).where(scoped(inventoryFamily.organizationId, org))}) or
+    exists(${db.select({ id: promoCode.id }).from(promoCode).where(scoped(promoCode.organizationId, org))}) as ocupado`);
+  if (fila?.ocupado !== false) {
+    throw new Error("Hay contactos o datos comerciales: ferreteria-ec solo se carga en vacío sin --reset.");
+  }
+}
+
+export function seedDemo(
   db: Db,
   organizationId: string,
   demo: Demo = DEMOS.ferreteria,
   opts: { reset?: boolean } = {}
-): Promise<{
+): ReturnType<typeof sembrarDemo> {
+  if (demo.clave !== "ferreteria-ec") return sembrarDemo(db, organizationId, demo, opts);
+  return db.transaction(async (tx) => {
+    await tx.select({ id: schema.organization.id }).from(schema.organization)
+      .where(eq(schema.organization.id, organizationId)).for("no key update");
+    if (!opts.reset) await exigirComercioVacio(tx, organizationId);
+    return sembrarDemo(tx, organizationId, demo, opts);
+  });
+}
+
+async function sembrarDemo(db: Ejecutor, organizationId: string, demo: Demo, opts: { reset?: boolean }): Promise<{
   contacts: number;
   kbEntries: number;
   cliente: DemoClave;
@@ -336,7 +388,7 @@ export async function seedDemo(
     .where(eq(schema.member.organizationId, organizationId));
   // Autor de las notas internas y dueño de los chats fijados.
   const autorId = (miembrosDemo.find((m) => m.role === "owner") ?? miembrosDemo[0])?.userId;
-  const porTelefono = new Map<string, { contactId: string; conversationId: string }>();
+  const porTelefono = new Map<string, ContactoSembrado>();
   for (const contacto of demo.contactos) {
     const contactId = newId("contact");
     await db.insert(schema.contact).values({
@@ -346,7 +398,23 @@ export async function seedDemo(
       waIdentity: contacto.phone,
       name: contacto.name,
       notes: contacto.notes ?? null,
+      origin: contacto.origin,
+      email: contacto.email,
+      city: contacto.ciudad,
+      nationalId: contacto.cedula,
+      ficha: contacto.email ? { email: contacto.email } : undefined,
     });
+    let direccion: ContactoSembrado["direccion"];
+    for (const [indice, fila] of (contacto.direcciones ?? []).entries()) {
+      const id = newId("contactAddress");
+      await db.insert(schema.contactAddress).values({
+        ...fila, id, organizationId, contactId, isPrimary: indice === 0,
+        createdAt: new Date(now), updatedAt: new Date(now),
+      });
+      if (indice === 0) direccion = { id, texto: textoDeDireccion({
+        street: fila.street, city: fila.city ?? null, sector: fila.sector ?? null, reference: fila.reference ?? null,
+      }) };
+    }
 
     const lastInbound = contacto.thread
       .filter((t) => t.dir === "in")
@@ -380,7 +448,7 @@ export async function seedDemo(
       unreadCount:
         estado.sinLeer ?? (contacto.thread[contacto.thread.length - 1]?.dir === "in" ? 1 : 0),
     });
-    porTelefono.set(contacto.phone, { contactId, conversationId });
+    porTelefono.set(contacto.phone, { contactId, conversationId, direccion });
 
     // wamid estable por hilo y posición: las citas apuntan a él.
     const wamidDe = (indice: number) => `wamid.demo.${contacto.phone}.${indice}`;
@@ -543,10 +611,10 @@ export async function seedDemo(
  * pruebas del servicio; si cambian, el seed debe cambiar con ellas.
  */
 async function seedComercio(
-  db: Db,
+  db: Ejecutor,
   organizationId: string,
   demo: Demo,
-  contactos: Map<string, { contactId: string; conversationId: string }>,
+  contactos: Map<string, ContactoSembrado>,
   now: number
 ): Promise<{ articulos: number; pedidos: number }> {
   const articulos = demo.inventario ?? [];
@@ -590,7 +658,7 @@ async function seedComercio(
       await db
         .update(schema.inventoryCategory)
         .set({ name: categoria.name, position: posicion, icon: categoria.icon, active: true, updatedAt: alta })
-        .where(eq(schema.inventoryCategory.id, existente.id));
+        .where(scoped(schema.inventoryCategory.organizationId, organizationId, eq(schema.inventoryCategory.id, existente.id)));
       categoriaPorNombre.set(categoria.name, existente.id);
       continue;
     }
@@ -608,6 +676,12 @@ async function seedComercio(
     categoriaPorNombre.set(categoria.name, id);
   }
 
+  const fecha = (dias?: number) => fechaCivilDemo(now, dias, demo.zonaHoraria);
+  const familias = await sembrarFamilias(db, organizationId, demo);
+  if (demo.promos?.length && !actorUserId) throw new Error("La organización no tiene miembros para sembrar promociones");
+  await sembrarPromos(db, organizationId, demo.zonaHoraria, (demo.promos ?? []).map(({ familia, ...promo }) => ({
+    ...promo, familyId: familia ? exigirFamilia(familias, familia) : null,
+  })), fecha, actorUserId, alta);
   const inventario = new Map<string, ArticuloSembrado>();
   for (const articulo of articulos) {
     const id = newId("inventoryItem");
@@ -620,6 +694,7 @@ async function seedComercio(
     if (articulo.bg !== undefined && !esFondoArticulo(articulo.bg)) {
       throw new Error(`Artículo demo ${articulo.sku}: fondo inválido (${articulo.bg})`);
     }
+    const familyId = articulo.familia ? exigirFamilia(familias, articulo.familia) : null;
     await db.insert(schema.inventoryItem).values({
       id,
       organizationId,
@@ -628,6 +703,10 @@ async function seedComercio(
       unit: articulo.unit,
       priceMinor: articulo.priceMinor,
       taxRateBps: articulo.taxRateBps,
+      costMinor: articulo.costMinor,
+      familyId,
+      description: articulo.descripcion,
+      restockDate: fecha(articulo.reposicionEnDias),
       stock: articulo.stock,
       minimumStock: articulo.minimumStock,
       categoryId: articulo.categoria ? (categoriaPorNombre.get(articulo.categoria) ?? null) : null,
@@ -651,7 +730,7 @@ async function seedComercio(
         createdAt: alta,
       });
     }
-    inventario.set(articulo.sku, { ...articulo, id, stockActual: articulo.stock });
+    inventario.set(articulo.sku, { ...articulo, id, familyId, stockActual: articulo.stock });
   }
 
   // Ajustes manuales, del más viejo al más nuevo: cada uno actualiza la
@@ -710,23 +789,48 @@ async function seedComercio(
     if (!contacto) {
       throw new Error(`El pedido demo apunta a un contacto que no existe: ${pedido.phone}`);
     }
-    await sembrarPedido(db, organizationId, contacto, inventario, pedido, currency, actorUserId!, now);
+    await sembrarPedido(db, organizationId, contacto, inventario, pedido, currency, actorUserId!, now, demo.zonaHoraria);
   }
 
   return { articulos: articulos.length, pedidos: pedidos.length };
 }
 
-type ArticuloSembrado = DemoArticulo & { id: string; stockActual: number };
+type ArticuloSembrado = DemoArticulo & { id: string; familyId: string | null; stockActual: number };
+
+function exigirFamilia(familias: Map<string, string>, nombre: string): string {
+  const id = familias.get(nombre);
+  if (!id) throw new Error(`No existe la familia de demo ${nombre}`);
+  return id;
+}
+
+async function sembrarFamilias(db: Ejecutor, organizationId: string, demo: Demo): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>();
+  if (!demo.familias?.length) return mapa;
+  return db.transaction(async (tx) => {
+    await bloquearFamilias(tx, organizationId);
+    for (const { name, madre, icon } of demo.familias ?? []) {
+      if (mapa.has(name) || !esClaveIcono(icon)) throw new Error(`Familia demo inválida: ${name}`);
+      const id = newId("inventoryFamily");
+      await tx.insert(schema.inventoryFamily).values({
+        id, organizationId, name, nameKey: normalizarNombreCategoria(name),
+        parentId: madre ? exigirFamilia(mapa, madre) : null, icon,
+      });
+      mapa.set(name, id);
+    }
+    return mapa;
+  });
+}
 
 async function sembrarPedido(
-  db: Db,
+  db: Ejecutor,
   organizationId: string,
-  contacto: { contactId: string; conversationId: string },
+  contacto: ContactoSembrado,
   inventario: Map<string, ArticuloSembrado>,
   pedido: DemoPedido,
   currency: string,
   actorUserId: string,
-  now: number
+  now: number,
+  zona?: string,
 ): Promise<void> {
   const creado = new Date(now - pedido.hoursAgo * HOURS);
   const orderId = newOrderId();
@@ -742,13 +846,16 @@ async function sembrarPedido(
     if (!Number.isSafeInteger(base)) {
       throw new Error(`Pedido demo ${pedido.phone}: el renglón ${linea.sku} se desborda`);
     }
-    return { articulo, quantity: linea.quantity, base, impuesto: ivaDe(base, articulo.taxRateBps) };
+    return { id: newId("orderLine"), articulo, quantity: linea.quantity, base };
   });
 
   const confirmado = pedido.status !== "borrador";
-  const subtotalMinor = confirmado ? lineas.reduce((suma, l) => suma + l.base, 0) : 0;
-  const taxMinor = confirmado ? lineas.reduce((suma, l) => suma + l.impuesto, 0) : 0;
-  const totalMinor = subtotalMinor + taxMinor;
+  const confirmadoEn = new Date(creado.getTime() + 5 * MINUTOS);
+  const entrega = pedido.entrega;
+  const direccion = entrega?.tipo === "domicilio" ? contacto.direccion : undefined;
+  if (entrega?.tipo === "domicilio" && !direccion) throw new Error(`Falta la dirección de ${pedido.phone}`);
+  const deliveryDate = fechaCivilDemo(now, entrega?.dia, zona);
+  const shipDate = fechaCivilDemo(now, entrega?.despachoDia, zona);
 
   await db.insert(schema.customerOrder).values({
     id: orderId,
@@ -756,7 +863,12 @@ async function sembrarPedido(
     contactId: contacto.contactId,
     conversationId: contacto.conversationId,
     status: "borrador",
-    deliveryAddress: pedido.deliveryAddress ?? null,
+    deliveryAddress: direccion?.texto ?? pedido.deliveryAddress ?? null,
+    deliveryAddressId: direccion?.id,
+    deliveryType: entrega?.tipo,
+    deliveryDate,
+    collectionMode: pedido.modalidad,
+    promoCode: pedido.promo,
     currency,
     subtotalMinor: 0,
     taxMinor: 0,
@@ -764,9 +876,40 @@ async function sembrarPedido(
     createdAt: creado,
     updatedAt: creado,
   });
+  const cotizacion = pedido.promo && confirmado ? await db.transaction(async (tx) => {
+    if (pedido.status === "cancelado") throw new Error("El fixture no modela la liberación de un canje");
+    await bloquearFamilias(tx, organizationId);
+    const promo = await promoParaCotizarPorCodigo(tx, organizationId, pedido.promo!, true);
+    if (!promo) throw new Error(`No existe el código demo ${pedido.promo}`);
+    const resultado = cotizarPromo({
+      promo, currency, ahora: confirmadoEn, familias: await familiasDeLaOrganizacion(tx, organizationId),
+      lineas: lineas.map(({ id, articulo, quantity }) => ({
+        lineId: id, inventoryItemId: articulo.id, familyId: articulo.familyId,
+        quantity, unitPriceMinor: articulo.priceMinor, taxRateBps: articulo.taxRateBps,
+      })),
+    });
+    if (!resultado.ok) throw new Error(`Código demo ${pedido.promo}: ${resultado.motivo}`);
+    await registrarCanje({
+      tx, organizationId, orderId, actorUserId, cycle: 0, promoId: promo.id, cotizacion: resultado,
+    });
+    return resultado;
+  }) : null;
+  const porLinea = new Map(cotizacion?.lines.map((linea) => [linea.lineId, linea]));
+  const snapshots = lineas.map((linea) => {
+    const promo = porLinea.get(linea.id);
+    return {
+      ...linea,
+      descuento: promo?.discountMinor ?? 0,
+      impuesto: promo?.taxMinor ?? ivaDe(linea.base, linea.articulo.taxRateBps),
+    };
+  });
+  const subtotalMinor = snapshots.reduce((suma, l) => suma + l.base, 0);
+  const discountMinor = cotizacion?.discountMinor ?? 0;
+  const taxMinor = snapshots.reduce((suma, l) => suma + l.impuesto, 0);
+  const totalMinor = subtotalMinor - discountMinor + taxMinor;
   await db.insert(schema.customerOrderLine).values(
-    lineas.map((linea) => ({
-      id: newId("orderLine"),
+    snapshots.map((linea) => ({
+      id: linea.id,
       organizationId,
       orderId,
       inventoryItemId: linea.articulo.id,
@@ -775,9 +918,11 @@ async function sembrarPedido(
       name: linea.articulo.name,
       unit: linea.articulo.unit,
       unitPriceMinor: linea.articulo.priceMinor,
+      unitCostMinor: confirmado ? linea.articulo.costMinor : null,
       taxRateBps: linea.articulo.taxRateBps,
       // En borrador el renglón no congela nada; el servicio guarda ceros.
       lineSubtotalMinor: confirmado ? linea.base : 0,
+      lineDiscountMinor: confirmado ? linea.descuento : 0,
       lineTaxMinor: confirmado ? linea.impuesto : 0,
     }))
   );
@@ -837,10 +982,16 @@ async function sembrarPedido(
       );
   };
 
-  await evento(null, "borrador", creado);
-  if (!confirmado) return;
+  // Las demos previas conservan su evento sintético. En el flujo actual
+  // crear un borrador no escribe historial; el primer evento es confirmar.
+  if (!entrega) await evento(null, "borrador", creado);
+  if (!confirmado) {
+    if (pedido.abonos?.length || shipDate || entrega?.enCamino || pedido.devolucion || pedido.seguimientoEnDias !== undefined) {
+      throw new Error(`El pedido demo borrador de ${pedido.phone} no admite cobro ni despacho`);
+    }
+    return;
+  }
 
-  const confirmadoEn = new Date(creado.getTime() + 5 * 60 * 1000);
   for (const linea of lineas) {
     linea.articulo.stockActual -= linea.quantity;
     if (linea.articulo.stockActual < 0) {
@@ -855,6 +1006,7 @@ async function sembrarPedido(
     .set({
       status: "confirmado",
       subtotalMinor,
+      discountMinor,
       taxMinor,
       totalMinor,
       confirmedAt: confirmadoEn,
@@ -867,28 +1019,58 @@ async function sembrarPedido(
       )
     );
   await evento("borrador", "confirmado", confirmadoEn);
-  if (pedido.status === "confirmado") return;
+  const accion = { organizationId, orderId, actorUserId };
+  const contraentregaPagada = pedido.status === "entregado" && pedido.modalidad === "contraentrega";
+  // Ana abonó antes de que se cancelara; nunca se registra un abono ya cancelado.
+  let abonos = contraentregaPagada ? []
+    : await sembrarAbonos(db, accion, pedido, new Date(confirmadoEn.getTime() + 15 * MINUTOS), totalMinor);
 
-  const preparandoEn = new Date(confirmadoEn.getTime() + 60 * 60 * 1000);
-  await mover("preparando", preparandoEn);
-  await evento("confirmado", "preparando", preparandoEn);
-  if (pedido.status === "preparando") return;
-
+  let ultimoEstadoEn = confirmadoEn;
+  if (pedido.status !== "confirmado") {
+    ultimoEstadoEn = new Date(confirmadoEn.getTime() + HOURS);
+    await mover("preparando", ultimoEstadoEn);
+    await evento("confirmado", "preparando", ultimoEstadoEn);
+  }
+  if (shipDate || entrega?.enCamino) {
+    const status = pedido.status === "confirmado" ? "confirmado" : "preparando";
+    const deliveryType = entrega?.tipo ?? "retiro";
+    const shipmentState = entrega?.enCamino ? "en_camino" : "pendiente";
+    if (!esEnvioElegible({ status, deliveryType }) || bloqueoAlDespachar({
+      status, deliveryType, shipmentState: "pendiente", modalidad: pedido.modalidad ?? null,
+      saldoMinor: resumenDeCobro(totalMinor, abonos).saldoMinor,
+    }, shipmentState)) throw new Error(`Envío demo inválido: ${pedido.phone}`);
+    const enviadoEn = new Date(ultimoEstadoEn.getTime() + 20 * MINUTOS);
+    await db.update(schema.customerOrder).set({ shipmentState, shipDate, updatedAt: enviadoEn })
+      .where(scoped(schema.customerOrder.organizationId, organizationId, eq(schema.customerOrder.id, orderId)));
+  }
   if (pedido.status === "entregado") {
-    const entregadoEn = new Date(preparandoEn.getTime() + 2 * 60 * 60 * 1000);
+    const mediodia = zona && deliveryDate ? inicioDelDiaLocal(deliveryDate, zona) + 12 * HOURS : 0;
+    const entregadoEn = new Date(Math.max(ultimoEstadoEn.getTime() + 2 * HOURS, mediodia));
     await mover("entregado", entregadoEn);
     await evento("preparando", "entregado", entregadoEn);
-    return;
+    if (contraentregaPagada) abonos = await sembrarAbonos(db, accion, pedido, entregadoEn, totalMinor);
+  } else if (pedido.status === "cancelado") {
+    if (entrega?.enCamino) throw new Error("No se cancela un pedido demo en camino");
+    // Cancelar después de preparar repone la existencia una sola vez.
+    const canceladoEn = new Date(ultimoEstadoEn.getTime() + 30 * MINUTOS);
+    for (const linea of lineas) {
+      linea.articulo.stockActual += linea.quantity;
+      await movimiento(linea.articulo, linea.quantity, "cancelacion", canceladoEn);
+    }
+    await mover("cancelado", canceladoEn);
+    await evento("preparando", "cancelado", canceladoEn);
+    if (pedido.devolucion) {
+      await db.transaction((tx) => sembrarDevolucion(tx, accion, pedido, abonos, new Date(canceladoEn.getTime() + 15 * MINUTOS)));
+    }
   }
-
-  // cancelado: cancelar después de preparar repone la existencia una sola vez.
-  const canceladoEn = new Date(preparandoEn.getTime() + 30 * 60 * 1000);
-  for (const linea of lineas) {
-    linea.articulo.stockActual += linea.quantity;
-    await movimiento(linea.articulo, linea.quantity, "cancelacion", canceladoEn);
+  if (pedido.seguimientoEnDias !== undefined) {
+    const cobro = resumenDeCobro(totalMinor, abonos);
+    if (!seguimientoCobroElegible(pedido.status, cobro)) throw new Error(`Seguimiento demo sin saldo: ${pedido.phone}`);
+    await db.update(schema.customerOrder).set({
+      paymentFollowUpDate: fechaCivilDemo(now, pedido.seguimientoEnDias, zona), updatedAt: new Date(now),
+      paymentFollowUpNote: pedido.notaSeguimiento ?? null,
+    }).where(scoped(schema.customerOrder.organizationId, organizationId, eq(schema.customerOrder.id, orderId)));
   }
-  await mover("cancelado", canceladoEn);
-  await evento("preparando", "cancelado", canceladoEn);
 }
 
 /**
@@ -897,7 +1079,7 @@ async function sembrarPedido(
  * se lee y se reescribe entero, como hace `saveBranding`.
  */
 async function applyBranding(
-  db: Db,
+  db: Ejecutor,
   organizationId: string,
   branding: Branding
 ): Promise<void> {

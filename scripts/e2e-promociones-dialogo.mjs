@@ -32,7 +32,7 @@ try {
   assert.equal(alta.status(), 201, await alta.text());
 
   const page = await ctx.newPage();
-  await page.goto(`${base.origin}/pipeline?vista=promociones`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${base.origin}/promotions`, { waitUntil: "domcontentloaded" });
   const lista = page.getByRole("heading", { name: "Promociones", exact: true });
   await lista.waitFor({ timeout: 30_000 });
   await page.getByText(codigo, { exact: true }).first().waitFor({ timeout: 30_000 });

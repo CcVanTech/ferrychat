@@ -1,472 +1,197 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { SalesBlockDto } from "@/lib/analytics";
-import { formatMoneyCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import {
-  ejeCompacto,
-  etiquetaBucket,
-  indicesDeMarcas,
-  techoBonito,
-} from "./resultados";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
+import { Switch } from "@/components/ui/switch";
+import { MenuGrafica, OpcionGrafica } from "./menu-grafica";
+import { curvaMonotona, etiquetaBucket, importeResultados, indicesDeMarcas, lineaRecta, rangoCorto, techoBonito } from "./resultados";
 
-type ClaveSerie = "dinero" | "prospectos" | "tratos" | "vendido" | "cobrado";
+const OPCIONES = {
+  pedidos: "Vendido y cobrado",
+  vendido: "Vendido",
+  cobrado: "Cobrado",
+  dinero: "Dinero ganado",
+  prospectos: "Prospectos",
+  tratos: "Tratos ganados",
+} as const;
+type Clave = keyof typeof OPCIONES;
+type ClaveSimple = Exclude<Clave, "pedidos">;
+type Tipo = "linea" | "area" | "barras";
+type Curva = "recta" | "suave";
 
-/**
- * #14 — Una sola gráfica ancha con selector de serie. La serie del periodo
- * anterior (pedida aparte a `/api/analytics/sales`, solo con «Comparar»
- * activo) se pinta como línea tenue discontinua; si no hay base previa o su
- * petición falló, no se enseña nada y el resto sigue igual.
- *
- * Puntero y teclado (← →, Inicio, Fin, Esc) recorren los puntos con su detalle;
- * «Ver tabla» despliega la misma serie en tabla accesible.
- */
-export function SerieChart({
-  data,
-  anterior,
-  comparar,
-  currency,
-}: {
-  data: SalesBlockDto;
-  /** El bloque del periodo anterior, o null si no hay base o falló. */
-  anterior: SalesBlockDto | null;
-  comparar: boolean;
-  currency: string;
+function valores(data: SalesBlockDto | null, moneda: string, clave: ClaveSimple): number[] {
+  if (!data) return [];
+  if (clave === "vendido" || clave === "cobrado") {
+    return data.pedidos?.seriesPorMoneda[moneda]?.map((p) => clave === "vendido" ? p.vendidoMinor : p.cobradoMinor) ?? [];
+  }
+  return data.series.map((p) => clave === "dinero" ? p.wonCents : clave === "tratos" ? p.won : p.newLeads);
+}
+
+function canales(data: SalesBlockDto, anterior: SalesBlockDto | null, moneda: string, clave: Clave) {
+  const claves: ClaveSimple[] = clave === "pedidos" ? ["vendido", "cobrado"] : [clave];
+  const actual = claves.map((k) => ({ clave: k, label: OPCIONES[k], previo: false, valores: valores(data, moneda, k) }));
+  const previo = claves.map((k) => ({ clave: k, label: `${OPCIONES[k]} anterior`, previo: true, valores: valores(anterior, moneda, k) }))
+    .filter((s) => s.valores.some((v) => v !== 0));
+  return [...actual, ...previo];
+}
+
+export function SerieChart({ data, anterior, comparar, onComparar, currency, soloPedidos = false }: {
+  data: SalesBlockDto; anterior: SalesBlockDto | null; comparar: boolean; onComparar: (v: boolean) => void;
+  currency: string; soloPedidos?: boolean;
 }) {
-  const opciones = useMemo<{ clave: ClaveSerie; label: string }[]>(() => {
-    const pista = data.pedidos ? "Ganado en Pipeline" : "Dinero ganado";
-    return [
-      ...(data.pedidos
-        ? ([
-            { clave: "vendido", label: "Vendido" },
-            { clave: "cobrado", label: "Cobrado" },
-          ] as const)
-        : []),
-      { clave: "dinero", label: pista },
-      { clave: "prospectos", label: "Prospectos" },
-      { clave: "tratos", label: "Tratos ganados" },
-    ];
-  }, [data.pedidos]);
-  const [clave, setClave] = useState<ClaveSerie>(() => (data.pedidos ? "vendido" : "dinero"));
-  const [idx, setIdx] = useState<number | null>(null);
-  const [tabla, setTabla] = useState(false);
+  const [seleccion, setSeleccion] = useState<Clave | null>(null);
+  const [tipo, setTipo] = useState<Tipo>(() => data.pedidos ? "barras" : "area");
+  const [curva, setCurva] = useState<Curva>("suave");
+  const [indice, setIndice] = useState<number | null>(null);
   const [ancho, setAncho] = useState(0);
   const caja = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-
-  const money = (cents: number) => formatMoneyCents(cents, currency) ?? "—";
-  const period = data.period;
-  const anioHoy = Number(period.to.slice(0, 4));
-
-  const actual = useMemo(() => {
-    if (clave === "vendido") return data.pedidos?.series.map((s) => s.vendidoMinor) ?? [];
-    if (clave === "cobrado") return data.pedidos?.series.map((s) => s.cobradoMinor) ?? [];
-    if (clave === "dinero") return data.series.map((s) => s.wonCents);
-    if (clave === "tratos") return data.series.map((s) => s.won);
-    return data.series.map((s) => s.newLeads);
-  }, [clave, data]);
-
-  const previa = useMemo(() => {
-    if (!comparar || !anterior) return null;
-    if ((clave === "vendido" || clave === "cobrado") && !anterior.pedidos) return null;
-    if (clave !== "vendido" && clave !== "cobrado" && anterior.empty) return null;
-    const vals =
-      clave === "vendido"
-        ? (anterior.pedidos?.series.map((s) => s.vendidoMinor) ?? [])
-        : clave === "cobrado"
-          ? (anterior.pedidos?.series.map((s) => s.cobradoMinor) ?? [])
-          : clave === "dinero"
-            ? anterior.series.map((s) => s.wonCents)
-            : clave === "tratos"
-              ? anterior.series.map((s) => s.won)
-              : anterior.series.map((s) => s.newLeads);
-    if (vals.length === 0 || vals.every((v) => v === 0)) return null;
-    return vals;
-  }, [clave, comparar, anterior]);
-
-  const etiquetas = useMemo(
-    () => data.series.map((s) => etiquetaBucket(s.bucket, period.granularity, anioHoy)),
-    [data.series, period.granularity, anioHoy]
-  );
+  const id = useId();
+  const opciones: Clave[] = [...(data.pedidos ? ["pedidos", "vendido", "cobrado"] as const : []),
+    ...(soloPedidos ? [] : ["dinero", "prospectos", "tratos"] as const)];
+  const clave = seleccion && opciones.includes(seleccion) ? seleccion : (data.pedidos ? "pedidos" : "dinero");
+  const barras = tipo === "barras";
+  const esDinero = clave !== "prospectos" && clave !== "tratos";
+  const conjunto = canales(data, comparar ? anterior : null, currency, clave);
+  const fmt = (v: number) => esDinero ? importeResultados(v, currency) : String(v);
+  const { period } = data;
+  const mes = period.granularity === "month";
+  const etiquetas = data.series.map((s) => etiquetaBucket(s.bucket, period.granularity, Number(period.to.slice(0, 4))));
+  const n = etiquetas.length;
+  const elegido = indice !== null && indice < n ? indice : null;
+  const textoPunto = elegido === null ? "" : `${etiquetas[elegido]}: ${conjunto.map((s) => `${s.label} ${s.valores[elegido] === undefined ? "—" : fmt(s.valores[elegido]!)}`).join("; ")}.`;
+  const datos = conjunto.flatMap((s) => s.valores);
+  const tope = techoBonito(Math.max(1, ...datos));
+  const piso = datos.some((v) => v < 0) ? -techoBonito(Math.max(...datos.map((v) => -v))) : 0;
+  const marcasY = [...(piso < 0 ? [piso] : []), 0, Math.round(tope / 2), tope];
+  const margen = esDinero ? Math.max(...marcasY.map((v) => fmt(v).length)) * 6.2 + 9 : 35;
+  const alto = ancho < 560 ? 220 : 248;
+  const interior = Math.max(1, ancho - margen - 12);
+  const banda = interior / Math.max(1, n);
+  const x = (i: number) => margen + (barras ? (i + 0.5) * banda : (n <= 1 ? interior / 2 : i * interior / (n - 1)));
+  const y = (v: number) => 13 + (tope - v) / (tope - piso) * (alto - 40);
+  const trazar = curva === "suave" ? curvaMonotona : lineaRecta;
+  const anchoBarra = Math.min(22, banda * 0.8 / conjunto.length);
+  const titulo = clave === "pedidos" ? `Vendido y cobrado por ${mes ? "mes" : "día"}` : clave === "dinero" || clave === "prospectos" || clave === "tratos" ? "Cómo se mueve el negocio" : `${OPCIONES[clave]} por ${mes ? "mes" : "día"}`;
 
   useEffect(() => {
     const el = caja.current;
     if (!el) return;
     const medir = () => setAncho(Math.floor(el.clientWidth));
     medir();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", medir);
-      return () => window.removeEventListener("resize", medir);
-    }
-    const ro = new ResizeObserver(medir);
-    ro.observe(el);
-    return () => ro.disconnect();
+    const observador = new ResizeObserver(medir);
+    observador.observe(el);
+    return () => observador.disconnect();
   }, []);
 
-  const n = actual.length;
-  const esDinero = clave !== "prospectos" && clave !== "tratos";
-  const alto = ancho > 0 && ancho < 560 ? 212 : 248;
-  const mL = esDinero ? 56 : 34;
-  const mR = 14;
-  const mT = 12;
-  const mB = 26;
-  const iw = Math.max(1, ancho - mL - mR);
-  const ih = alto - mT - mB;
-  const valores = previa ? actual.concat(previa) : actual;
-  const maxPos = Math.max(0, ...valores);
-  const minNeg = Math.min(0, ...valores);
-  const limite = techoBonito(Math.max(1, maxPos, Math.abs(minNeg)));
-  const piso = minNeg < 0 ? -limite : 0;
-  const tope = limite;
-  const rango = tope - piso;
-  const X = (i: number) => mL + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
-  const Y = (v: number) => mT + ih - ((v - piso) / rango) * ih;
-
-  const fmt = (v: number) => (esDinero ? money(v) : String(v));
-  const suma = actual.reduce((a, b) => a + b, 0);
-  const sumaPrevia = previa ? previa.reduce((a, b) => a + b, 0) : null;
-  const nombre = opciones.find((o) => o.clave === clave)?.label ?? "";
-  const lista = n > 0 ? Array.from({ length: n }, (_, i) => i) : [];
-  const linea = lista.map((i) => `${i === 0 ? "M" : "L"}${X(i).toFixed(1)},${Y(actual[i] ?? 0).toFixed(1)}`).join(" ");
-  const area = n > 0 ? `${linea} L${X(n - 1).toFixed(1)},${Y(0).toFixed(1)} L${X(0).toFixed(1)},${Y(0).toFixed(1)} Z` : "";
-  const lineaPrevia =
-    previa && previa.length > 0
-      ? previa
-          .slice(0, n)
-          .map((v, i) => `${i === 0 ? "M" : "L"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`)
-          .join(" ")
-      : null;
-  const marcas = ancho > 0 ? indicesDeMarcas(etiquetas, iw, 10) : [];
-
-  function mostrar(i: number) {
-    if (n === 0) return;
-    setIdx(Math.max(0, Math.min(n - 1, i)));
-  }
-  function ocultar() {
-    setIdx(null);
+  function mover(e: React.PointerEvent<SVGSVGElement>) {
+    const px = e.clientX - e.currentTarget.getBoundingClientRect().left - margen;
+    const i = barras ? Math.floor(px / banda) : Math.round(px / interior * (n - 1));
+    if (n) setIndice(Math.max(0, Math.min(n - 1, i)));
   }
 
-  function alMover(e: React.PointerEvent<SVGSVGElement>) {
-    const svg = svgRef.current;
-    if (!svg || n === 0) return;
-    const r = svg.getBoundingClientRect();
-    if (r.width === 0) return;
-    const px = ((e.clientX - r.left) / r.width) * ancho;
-    const i = Math.round(((px - mL) / iw) * (n - 1));
-    mostrar(i);
+  function teclear(e: React.KeyboardEvent<SVGSVGElement>) {
+    const i = elegido ?? n - 1;
+    const siguiente = { ArrowRight: Math.min(n - 1, i + 1), ArrowLeft: Math.max(0, i - 1), Home: 0, End: n - 1, Escape: null };
+    if (!n || !Object.hasOwn(siguiente, e.key)) return;
+    e.preventDefault();
+    setIndice(siguiente[e.key as keyof typeof siguiente]);
   }
 
-  function alTeclear(e: React.KeyboardEvent<SVGSVGElement>) {
-    if (n === 0) return;
-    const actualIdx = idx === null ? n - 1 : idx;
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      mostrar(Math.min(n - 1, actualIdx + 1));
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      mostrar(Math.max(0, actualIdx - 1));
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      mostrar(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      mostrar(n - 1);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      ocultar();
-    }
-  }
-
-  const punto = idx !== null ? { i: idx, v: actual[idx] ?? 0, prev: previa ? (previa[idx] ?? null) : null } : null;
-
-  return (
-    <div className="min-w-0">
-      <div className="mb-2 flex flex-wrap items-start justify-between gap-2.5">
-        <div className="min-w-0">
-          <h3 className="text-[15px] font-bold tracking-tight">Cómo se mueve el negocio</h3>
-          <p className="mt-0.5 text-xs text-text-3">
-            Cada punto es {period.granularity === "month" ? "un mes" : "un día"} · la suma da{" "}
-            <span className="font-medium text-text-2">{fmt(suma)}</span> de {nombre.toLowerCase()}
-          </p>
-          {data.pedidos && data.pedidos.monedas.length > 1 && (
-            <p className="mt-0.5 text-[11.5px] text-text-3">
-              Las series de pedidos usan {currency}, la moneda del negocio; las demás monedas
-              van aparte en las tarjetas.
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Serie de la gráfica"
-            className="flex flex-wrap gap-1 rounded-full border border-border-strong bg-subtle p-1"
-          >
-            {opciones.map((o) => (
-              <button
-                key={o.clave}
-                type="button"
-                aria-pressed={clave === o.clave}
-                onClick={() => {
-                  setClave(o.clave);
-                  setIdx(null);
-                }}
-                className={cn(
-                  "h-8 rounded-full px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  clave === o.clave
-                    ? "bg-foreground text-background"
-                    : "text-text-2 hover:bg-accent hover:text-foreground"
-                )}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            aria-expanded={tabla}
-            aria-controls="tabla-serie"
-            onClick={() => setTabla((v) => !v)}
-            className="h-9 rounded-full border border-border-strong bg-card px-3 text-xs font-semibold text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {tabla ? "Ocultar tabla" : "Ver tabla"}
-          </button>
-        </div>
+  return <div className="min-w-0">
+    <div className="flex items-start justify-between gap-2">
+      <div>
+        <h3 className="text-base font-bold tracking-tight">{titulo}</h3>
+        <p className="text-xs text-text-3">{clave === "pedidos" ? "Ya descontadas las cancelaciones y devoluciones" : `${OPCIONES[clave]} · ${rangoCorto(period.from, period.to)}`}</p>
       </div>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-2">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-0.5 w-4 rounded bg-brand" aria-hidden />
-          {nombre}
-        </span>
-        {lineaPrevia && (
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              className="inline-block w-4 border-t-2 border-dashed border-text-3"
-              aria-hidden
-            />
-            Periodo anterior
-          </span>
-        )}
-        <span className="ml-auto hidden text-[11.5px] text-text-3 sm:inline">
-          Pasa el puntero o usa ← → sobre la gráfica
-        </span>
-      </div>
-
-      {n === 0 ? (
-        <p className="flex h-40 items-center justify-center text-sm text-text-3">
-          Sin datos en este periodo.
-        </p>
-      ) : (
-        <div ref={caja} className="relative min-w-0" style={{ height: alto }}>
-          {ancho > 0 && (
-            <svg
-              ref={svgRef}
-              role="img"
-              tabIndex={0}
-              width={ancho}
-              height={alto}
-              viewBox={`0 0 ${ancho} ${alto}`}
-              aria-label={`Gráfica de línea de ${nombre.toLowerCase()} en ${n} ${period.granularity === "month" ? "meses" : "días"}. Usa las flechas izquierda y derecha para recorrer los puntos.`}
-              aria-describedby="voz-serie"
-              onPointerMove={alMover}
-              onPointerLeave={() => {
-                if (document.activeElement !== svgRef.current) ocultar();
-              }}
-              onPointerDown={alMover}
-              onKeyDown={alTeclear}
-              onFocus={() => {
-                if (idx === null) mostrar(n - 1);
-              }}
-              onBlur={ocultar}
-              className="block max-w-full touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {[0, 1, 2, 3, 4].map((k) => {
-                const v = piso + (rango / 4) * k;
-                const y = Y(v);
-                const esCero = Math.abs(v) < 1e-6;
-                return (
-                  <g key={k}>
-                    <line
-                      x1={mL}
-                      x2={ancho - mR}
-                      y1={y}
-                      y2={y}
-                      stroke={esCero ? "var(--border-strong)" : "var(--border)"}
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={mL - 8}
-                      y={y + 3.5}
-                      textAnchor="end"
-                      className="font-mono" style={{ fontSize: 10.5 }}
-                      fill="var(--text-3)"
-                    >
-                      {ejeCompacto(v, esDinero)}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {lineaPrevia && (
-                <path
-                  d={lineaPrevia}
-                  fill="none"
-                  stroke="var(--text-3)"
-                  strokeWidth={1.6}
-                  strokeDasharray="4 4"
-                  opacity={0.7}
-                />
-              )}
-              <path d={area} fill="var(--accent)" opacity={0.07} />
-              <path
-                d={linea}
-                fill="none"
-                stroke="var(--accent)"
-                strokeWidth={2.4}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-              {lista.map((i) => (
-                <circle
-                  key={i}
-                  cx={X(i)}
-                  cy={Y(actual[i] ?? 0)}
-                  r={2.4}
-                  fill="var(--accent)"
-                />
-              ))}
-
-              {marcas.map((i) => (
-                <text
-                  key={i}
-                  x={X(i)}
-                  y={alto - 7}
-                  textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}
-                  className="font-mono" style={{ fontSize: 10.5 }}
-                  fill="var(--text-3)"
-                >
-                  {etiquetas[i]}
-                </text>
-              ))}
-
-              {punto && (
-                <>
-                  <line
-                    x1={X(punto.i)}
-                    x2={X(punto.i)}
-                    y1={Math.min(Y(0), Y(punto.v))}
-                    y2={Math.max(Y(0), Y(punto.v))}
-                    stroke="var(--text-3)"
-                    strokeWidth={1}
-                    strokeDasharray="3 3"
-                  />
-                  {punto.prev !== null && (
-                    <circle
-                      cx={X(punto.i)}
-                      cy={Y(punto.prev)}
-                      r={3.2}
-                      fill="var(--bg)"
-                      stroke="var(--text-3)"
-                      strokeWidth={2}
-                    />
-                  )}
-                  <circle
-                    cx={X(punto.i)}
-                    cy={Y(punto.v)}
-                    r={4.5}
-                    fill="var(--accent)"
-                    stroke="var(--bg)"
-                    strokeWidth={2.5}
-                  />
-                </>
-              )}
-            </svg>
-          )}
-
-          {punto && ancho > 0 && (
-            <div
-              className="pointer-events-none absolute z-10 min-w-[132px] whitespace-nowrap rounded-lg border border-border-strong bg-popover px-2.5 py-1.5 text-xs shadow-md"
-              style={{
-                left: Math.max(72, Math.min(ancho - 72, X(punto.i))),
-                top: Y(punto.v) + (Y(punto.v) > 90 ? -12 : 16),
-                transform: `translate(-50%, ${Y(punto.v) > 90 ? "-100%" : "0"})`,
-              }}
-              aria-hidden
-            >
-              <p className="font-mono text-[10.5px] text-text-3">
-                {etiquetas[punto.i]}
-              </p>
-              <p className="text-text-2">
-                <strong className="mr-1 text-sm font-bold text-foreground tabular-nums">
-                  {fmt(punto.v)}
-                </strong>
-                {nombre.toLowerCase()}
-              </p>
-              {punto.prev !== null && (
-                <p className="text-text-3">Antes: {fmt(punto.prev)}</p>
-              )}
-            </div>
-          )}
-
-          <span id="voz-serie" className="sr-only" aria-live="polite">
-            {punto
-              ? `${etiquetas[punto.i]}: ${fmt(punto.v)} ${nombre.toLowerCase()}${
-                  punto.prev !== null ? `. Antes: ${fmt(punto.prev)}` : ""
-                }.`
-              : ""}
-          </span>
-        </div>
-      )}
-
-      <div id="tabla-serie" hidden={!tabla} className="mt-3 border-t border-border pt-2.5">
-        <table className="w-full border-collapse text-[13px]">
-          <caption className="sr-only">
-            Serie de {nombre.toLowerCase()} por {period.granularity === "month" ? "mes" : "día"}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col" className="border-b border-border py-1 pr-2 text-left text-[11.5px] font-medium text-text-3">
-                {period.granularity === "month" ? "Mes" : "Día"}
-              </th>
-              <th scope="col" className="border-b border-border py-1 pl-2 text-right text-[11.5px] font-medium text-text-3">
-                {nombre}
-              </th>
-              {lineaPrevia && (
-                <th scope="col" className="border-b border-border py-1 pl-2 text-right text-[11.5px] font-medium text-text-3">
-                  Periodo anterior
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {lista.map((i) => (
-              <tr key={i}>
-                <th scope="row" className="border-b border-border py-1 pr-2 text-left font-medium text-text-2">
-                  {etiquetas[i]}
-                </th>
-                <td className="border-b border-border py-1 pl-2 text-right tabular-nums">{fmt(actual[i] ?? 0)}</td>
-                {lineaPrevia && (
-                  <td className="border-b border-border py-1 pl-2 text-right tabular-nums">
-                    {previa && previa[i] !== undefined ? fmt(previa[i]!) : "—"}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row" className="py-1 pr-2 text-left font-semibold">Total</th>
-              <td className="py-1 pl-2 text-right font-semibold tabular-nums">{fmt(suma)}</td>
-              {lineaPrevia && (
-                <td className="py-1 pl-2 text-right font-semibold tabular-nums">
-                  {sumaPrevia !== null ? fmt(sumaPrevia) : "—"}
-                </td>
-              )}
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <OpcionesGrafica tipo={tipo} onTipo={setTipo} curva={curva} onCurva={setCurva} comparar={comparar} onComparar={onComparar}
+        clave={clave} opciones={opciones} onClave={(k) => { setSeleccion(k); setIndice(null); }} />
     </div>
-  );
+    <div ref={caja} className="relative mt-3 min-w-0">
+      {ancho > 0 && n > 0 && datos.some((v) => v !== 0) ? <>
+        <svg role="img" tabIndex={0} width={ancho} height={alto}
+          aria-label={`Gráfica de ${OPCIONES[clave].toLowerCase()} por ${mes ? "mes" : "día"}. Usa las flechas izquierda y derecha para recorrer los puntos.`}
+          onPointerMove={mover} onPointerDown={mover}
+          onPointerLeave={(e) => { if (e.currentTarget !== document.activeElement) setIndice(null); }}
+          onKeyDown={teclear} onFocus={() => setIndice((i) => i ?? n - 1)} onBlur={() => setIndice(null)}
+          className="block max-w-full touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <defs>
+            {["actual", "anterior"].map((p) => <pattern key={p} id={`${id}-${p}`} patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(35)">
+              <line x1="0" x2="0" y1="0" y2="4" stroke={p === "actual" ? "var(--success-text)" : "var(--text-3)"} strokeWidth="2" />
+            </pattern>)}
+          </defs>
+          {marcasY.map((v) => <g key={v}>
+            <line x1={margen} x2={ancho - 12} y1={y(v)} y2={y(v)} stroke={v === 0 ? "var(--border-strong)" : "var(--border)"} />
+            <text x={margen - 6} y={y(v) + 3} textAnchor="end" fill="var(--text-3)" className="text-[10px] tabular-nums">{fmt(v)}</text>
+          </g>)}
+          {elegido !== null && (barras
+            ? <rect x={margen + elegido * banda} y={13} width={banda} height={alto - 40} fill="var(--text-3)" opacity={0.1} />
+            : <line x1={x(elegido)} x2={x(elegido)} y1={13} y2={alto - 27} stroke="var(--text-3)" strokeDasharray="3 3" />)}
+          {conjunto.map((s, j) => {
+            const rayas = s.clave === "cobrado";
+            const color = s.previo ? "var(--text-3)" : rayas ? "var(--success-text)" : "var(--accent-ink)";
+            const tinta = rayas ? `url(#${id}-${s.previo ? "anterior" : "actual"})` : color;
+            const puntos = s.valores.slice(0, n);
+            if (puntos.length === 0) return null;
+            if (barras) return <g key={s.label} opacity={s.previo ? 0.45 : 1}>{puntos.map((v, i) => v !== 0 && <rect key={i}
+              x={x(i) + (j - conjunto.length / 2) * anchoBarra} width={anchoBarra * 0.89} y={Math.min(y(v), y(0))}
+              height={Math.abs(y(v) - y(0))} rx={Math.min(2, anchoBarra * 0.25)} fill={tinta}
+              stroke={rayas ? color : undefined} strokeWidth={rayas ? 1 : undefined} />)}</g>;
+            const linea = trazar(puntos.map((v, i) => ({ x: x(i), y: y(v) })));
+            return <g key={s.label} opacity={s.previo ? 0.65 : 1}>
+              {tipo === "area" && !s.previo && <path d={`${linea} L${x(puntos.length - 1)},${y(0)} L${x(0)},${y(0)} Z`} fill={tinta} opacity={0.16} />}
+              <path d={linea} fill="none" stroke={color} strokeWidth={s.previo ? 1.5 : 2.2}
+                strokeDasharray={s.previo ? (rayas ? "6 3 1 3" : "6 4") : rayas ? "2 2" : undefined} />
+              {puntos.length === 1 && <circle cx={x(0)} cy={y(puntos[0]!)} r="3" fill={color} />}
+            </g>;
+          })}
+          {indicesDeMarcas(etiquetas, interior, 10).map((i) => <text key={i} x={x(i)} y={alto - 9} textAnchor={barras ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"} fill="var(--text-3)" className="text-[10px]">{etiquetas[i]}</text>)}
+        </svg>
+        {elegido !== null && <p className="pointer-events-none absolute inset-x-0 top-0 mx-auto w-fit max-w-full rounded-lg border bg-popover p-2 text-xs shadow text-text-2" aria-hidden>{textoPunto}</p>}
+      </> : <p className="grid h-[220px] place-items-center text-center text-sm text-text-3">
+        {esDinero ? "Sin importes netos en esta serie." : "Sin movimientos para esta serie en el periodo."}
+      </p>}
+      <span className="sr-only" aria-live="polite">{textoPunto}</span>
+    </div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-2">
+      {conjunto.map((s) => <span key={s.label} className="inline-flex items-center gap-1.5">
+        <span className={cn("inline-block h-3 w-3.5 rounded-[3px]", s.clave === "cobrado" ? "border border-success-text [background:repeating-linear-gradient(135deg,transparent_0_2px,var(--success-text)_2px_3px)]" : "bg-brand-ink", s.previo && "opacity-50")} aria-hidden />
+        {s.label}{s.clave === "cobrado" && (barras ? " (a rayas)" : " (a trazos)")}
+      </span>)}
+      <span className="lg:ml-auto text-text-3">Pasa el puntero o usa ← → en la gráfica</span>
+    </div>
+    <SeccionPlegable titulo="Ver tabla" secundaria alRas className="mt-2 border-t">
+      <table className="w-full table-fixed text-right text-xs tabular-nums">
+        <caption className="sr-only">{titulo}</caption>
+        <thead><tr><th scope="col" className="py-2 text-left">{mes ? "Mes" : "Día"}</th>
+          {conjunto.map((s) => <th scope="col" key={s.label} className="break-words py-2 pl-1">{s.label}</th>)}
+        </tr></thead>
+        <tbody>{etiquetas.map((etiqueta, i) => <tr key={i} className="border-t">
+          <th scope="row" className="py-2 text-left font-normal">{etiqueta}</th>
+          {conjunto.map((s) => <td key={s.label} className="py-2 pl-1 [overflow-wrap:anywhere]">{s.valores[i] === undefined ? "—" : fmt(s.valores[i]!)}</td>)}
+        </tr>)}</tbody>
+        <tfoot><tr className="border-t font-semibold"><th scope="row" className="py-2 text-left">Total</th>
+          {conjunto.map((s) => <td key={s.label} className="py-2 pl-1 [overflow-wrap:anywhere]">{fmt(s.valores.reduce((suma, v) => suma + v, 0))}</td>)}
+        </tr></tfoot>
+      </table>
+    </SeccionPlegable>
+  </div>;
+}
+
+function OpcionesGrafica({ tipo, onTipo, curva, onCurva, comparar, onComparar, clave, opciones, onClave }: {
+  tipo: Tipo; onTipo: (t: Tipo) => void; curva: Curva; onCurva: (c: Curva) => void;
+  comparar: boolean; onComparar: (v: boolean) => void; clave: Clave; opciones: Clave[]; onClave: (k: Clave) => void;
+}) {
+  return <MenuGrafica grafica="la gráfica">
+    <OpcionGrafica<Clave> titulo="Serie" valor={clave} opciones={opciones.map((k) => ({ valor: k, etiqueta: OPCIONES[k] }))} onCambio={onClave} />
+    <OpcionGrafica<Tipo> titulo="Tipo de gráfica" valor={tipo}
+      opciones={[{ valor: "linea", etiqueta: "Línea" }, { valor: "area", etiqueta: "Área" }, { valor: "barras", etiqueta: "Barras" }]} onCambio={onTipo} />
+    {tipo !== "barras" && <OpcionGrafica<Curva> titulo="Curva" valor={curva}
+      opciones={[{ valor: "recta", etiqueta: "Recta" }, { valor: "suave", etiqueta: "Suave" }]} onCambio={onCurva} />}
+    <label className="flex min-h-11 cursor-pointer items-center gap-2 border-t text-xs font-semibold">
+      <Switch size="sm" checked={comparar} onCheckedChange={onComparar} label="Comparar periodo anterior" />
+      Comparar periodo anterior
+    </label>
+  </MenuGrafica>;
 }

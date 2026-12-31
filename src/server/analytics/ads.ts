@@ -14,7 +14,7 @@ import type { ResolvedPeriod } from "@/server/analytics/period";
 import {
   effectiveSourceExpr,
   firstAttributionIdExpr,
-  notLabContact,
+  prospectosDelPeriodo,
 } from "@/server/analytics/shared";
 
 /**
@@ -136,17 +136,9 @@ async function prospectosPorFuente(
       won: sql<number>`count(*) filter (where ${schema.pipelineStage.kind} = 'won')::int`,
     })
     .from(schema.lead)
-    .innerJoin(schema.contact, eq(schema.contact.id, schema.lead.contactId))
-    .innerJoin(schema.pipelineStage, eq(schema.pipelineStage.id, schema.lead.stageId))
-    .where(
-      scoped(
-        schema.lead.organizationId,
-        organizationId,
-        gte(schema.lead.createdAt, start),
-        lt(schema.lead.createdAt, end),
-        notLabContact(schema.lead.contactId)
-      )
-    )
+    .leftJoin(schema.contact, scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, schema.lead.contactId)))
+    .leftJoin(schema.pipelineStage, scoped(schema.pipelineStage.organizationId, organizationId, eq(schema.pipelineStage.id, schema.lead.stageId)))
+    .where(prospectosDelPeriodo(organizationId, start, end))
     .groupBy(sql`1`);
 }
 
@@ -225,7 +217,7 @@ async function prospectosPorAnuncio(
       won: sql<number>`count(*) filter (where ${schema.pipelineStage.kind} = 'won')::int`,
     })
     .from(schema.lead)
-    .innerJoin(schema.pipelineStage, eq(schema.pipelineStage.id, schema.lead.stageId))
+    .leftJoin(schema.pipelineStage, scoped(schema.pipelineStage.organizationId, organizationId, eq(schema.pipelineStage.id, schema.lead.stageId)))
     .innerJoin(
       schema.adAttribution,
       and(
@@ -237,15 +229,7 @@ async function prospectosPorAnuncio(
         )}`
       )
     )
-    .where(
-      scoped(
-        schema.lead.organizationId,
-        organizationId,
-        gte(schema.lead.createdAt, start),
-        lt(schema.lead.createdAt, end),
-        notLabContact(schema.lead.contactId)
-      )
-    )
+    .where(prospectosDelPeriodo(organizationId, start, end))
     .groupBy(llave);
 }
 

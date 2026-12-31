@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { newId } from "@/lib/db/ids";
 import { schema } from "@/lib/db";
+import { verificadorCedulaCorrecto } from "@/lib/datos-contacto";
 import { DEMOS, seedDemo } from "@/server/seed/demo";
 import { usarPostgresDePedidos } from "./fixture-pedidos";
 
@@ -89,4 +90,19 @@ it("el seed conserva un contacto de otra organización con el mismo teléfono de
   await seedDemo(db(), id, demo);
   const filas = await db().select().from(schema.contact).where(eq(schema.contact.id, contacto));
   expect(filas).toMatchObject([{ id: contacto, organizationId: otra, phone }]);
+});
+
+it("133 — ferretería-ec trae correos de ejemplo, ciudad, cédulas ficticias válidas y notas de cobro", async () => {
+  const id = await negocio();
+  await seedDemo(db(), id, DEMOS["ferreteria-ec"]);
+  const contactos = await db().select().from(schema.contact).where(eq(schema.contact.organizationId, id));
+  expect(contactos.every((c) => c.email?.endsWith("@example.com"))).toBe(true);
+  expect(contactos.filter((c) => c.city)).toHaveLength(7);
+  const cedulas = contactos.flatMap((c) => (c.nationalId ? [c.nationalId] : []));
+  expect(cedulas).toHaveLength(5);
+  for (const c of cedulas) expect(verificadorCedulaCorrecto(c.slice(0, 10))).toBe(true);
+  const pedidos = await db().select().from(schema.customerOrder).where(eq(schema.customerOrder.organizationId, id));
+  const conNota = pedidos.filter((p) => p.paymentFollowUpNote);
+  expect(conNota).toHaveLength(3);
+  expect(conNota.every((p) => p.paymentFollowUpDate)).toBe(true);
 });

@@ -7,7 +7,7 @@ import { pedidosEnabled } from "@/server/orders/flag";
 
 export const dynamic = "force-dynamic";
 
-export default async function OrdersPage() {
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ conSaldo?: string | string[] }> }) {
   if (!pedidosEnabled()) notFound();
   const sesion = await sesionParaPagina("/orders");
   if (!permite(sesion, "pedidos.ver")) {
@@ -18,5 +18,8 @@ export default async function OrdersPage() {
       </section>
     );
   }
-  return <OrdersClient puedeCrearPedido={permite(sesion, "pedidos.operar")} puedeVerEnvios={permite(sesion, "envios.operar")} />;
+  const conSaldoInicial = (await searchParams).conSaldo === "true";
+  return <OrdersClient key={conSaldoInicial ? "con-saldo" : "todos"}
+    conSaldoInicial={conSaldoInicial}
+    puedeCrearPedido={permite(sesion, "pedidos.operar")} puedeVerEnvios={permite(sesion, "envios.operar")} />;
 }

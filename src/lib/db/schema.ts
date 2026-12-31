@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { ESTADOS_EVENTO_CONSENTIMIENTO, ORIGENES_CONSENTIMIENTO } from "@/lib/consentimiento";
+import type { TonoEtapa } from "@/lib/pipeline-colores";
 
 /**
  * Tiempo: todas las columnas son `timestamp without time zone` y el marco es
@@ -179,6 +180,11 @@ export const contact = pgTable(
     /** Business-Scoped User ID si se conoce (003). */
     waUserId: text("wa_user_id"),
     name: text("name").notNull(),
+    /** 133 — Cédula (10 dígitos) o RUC (13), sin separadores. Solo la ve quien edita contactos. */
+    nationalId: text("national_id"),
+    email: text("email"),
+    /** 133 — Ciudad del contacto; si falta, la ficha muestra la de su dirección principal. */
+    city: text("city"),
     /**
      * Quién puso este nombre.
      *
@@ -236,6 +242,7 @@ export const contact = pgTable(
     ),
     index("contact_org_wa_user_id_idx").on(t.organizationId, t.waUserId),
     index("contact_org_name_idx").on(t.organizationId, t.name),
+    index("contact_org_national_id_idx").on(t.organizationId, t.nationalId),
     check(
       "contact_origin_check",
       sql`${t.origin} IS NULL OR ${t.origin} IN ('instagram', 'facebook', 'tiktok', 'whatsapp', 'otro')`
@@ -314,6 +321,8 @@ export const pipelineStage = pgTable(
     kind: text("kind", { enum: ["open", "won", "lost"] })
       .notNull()
       .default("open"),
+    /** 138 — color propio del tema (CLAVES_TONO); NULL ⇒ se deriva por kind/posición */
+    color: text("color").$type<TonoEtapa>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("stage_org_pos_idx").on(t.organizationId, t.position)]
@@ -1673,6 +1682,8 @@ export const apiKey = pgTable(
     hash: text("hash").notNull(),
     /** `read` · `operate` · `send` · `configure` (mandar mensajes y configurar van aparte de operar). */
     scopes: text("scopes").array().notNull(),
+    /** 137 — Puerta que abre: API v1 o MCP. Nulo = heredada (anterior a los canales): abre las dos. */
+    channel: text("channel", { enum: ["api", "mcp"] }),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -1774,6 +1785,53 @@ export const oauthToken = pgTable(
   (t) => [
     uniqueIndex("oauth_token_hash_uq").on(t.hash),
     index("oauth_token_grant_idx").on(t.grantId),
+  ]
+);
+
+/**
+ * 137 — Acciones sensibles del MCP esperando a que una persona las apruebe.
+ * Una fila vive 10 minutos como mucho y se borra al gastarse. No guarda
+ * secretos en claro: la petición va cifrada (y con la llave de IA tapada) y se
+ * reconoce por un HMAC.
+ */
+export const mcpConfirmation = pgTable(
+  "mcp_confirmation",
+  {
+    /** Aleatorio de 192 bits: va en el enlace de aprobación. */
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** La persona dueña de la credencial: la única que puede decidir. */
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    credentialType: text("credential_type", { enum: ["llave", "oauth"] }).notNull(),
+    /** id de la llave o de la app conectada. */
+    credentialId: text("credential_id").notNull(),
+    requester: text("requester").notNull(),
+    tool: text("tool").notNull(),
+    title: text("title").notNull(),
+    /** HMAC de la petición exacta. */
+    fingerprint: text("fingerprint").notNull(),
+    /** Lo que hay que volver a comprobar antes de enseñar o decidir. */
+    origin: jsonb("origin")
+      .$type<{ alcance: string; method: string; path: string; moduloIa: boolean }>()
+      .notNull(),
+    requestCipher: text("request_cipher").notNull(),
+    requestIv: text("request_iv").notNull(),
+    requestTag: text("request_tag").notNull(),
+    state: text("state", { enum: ["pendiente", "aprobada", "rechazada"] }).notNull().default("pendiente"),
+    /** Versión del detalle que la persona aprobó. */
+    approvedVersion: text("approved_version"),
+    /** Lo que se iba a tocar cambió desde que la persona lo vio. */
+    changed: boolean("changed").notNull().default(false),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("mcp_confirmation_peticion_uq").on(t.organizationId, t.credentialId, t.userId, t.fingerprint),
+    index("mcp_confirmation_org_expira_idx").on(t.organizationId, t.expiresAt),
   ]
 );
 
@@ -2001,6 +2059,8 @@ export const customerOrder = pgTable(
     shipmentState: text("shipment_state", { enum: ["pendiente", "en_camino"] }).notNull().default("pendiente"),
     /** 095 — fecha civil (`AAAA-MM-DD`) de seguimiento interno de cobro. NULL = sin seguimiento. */
     paymentFollowUpDate: date("payment_follow_up_date", { mode: "string" }),
+    /** 133 — nota interna del seguimiento (máx. 200). No se envía al cliente. */
+    paymentFollowUpNote: text("payment_follow_up_note"),
     /** 111 — modalidad de cobro copiada al crear el pedido. NULL = legado sin restricciones nuevas. */
     collectionMode: text("collection_mode", { enum: ["anticipado", "credito", "contraentrega"] }),
     /** 111 — responsable interno del aviso de crédito. NULL = sin responsable; nunca se infiere. */
@@ -2010,6 +2070,7 @@ export const customerOrder = pgTable(
   },
   (t) => [
     index("customer_order_org_ship_date_idx").on(t.organizationId, t.shipDate),
+    check("customer_order_payment_follow_up_note_check", sql`char_length(${t.paymentFollowUpNote}) <= 200`),
     check("customer_order_shipment_state_check", sql`${t.shipmentState} IN ('pendiente', 'en_camino')`),
     check("customer_order_collection_mode_check", sql`${t.collectionMode} IN ('anticipado', 'credito', 'contraentrega')`),
     index("customer_order_org_collection_responsible_idx").on(t.organizationId, t.collectionResponsibleMemberId),
@@ -2690,6 +2751,28 @@ export const priceCostAuthorization = pgTable(
 );
 
 /** Solo inserción y sin PII (docs/contratos/permisos/auditoria.md). Los actores y objetivos no llevan FK. */
+/**
+ * 143 — Creaciones por llave o app ya hechas: reintentar con la misma clave
+ * devuelve lo creado. Se escribe en la misma transacción que el alta.
+ */
+export const apiIdempotency = pgTable(
+  "api_idempotency",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** id de la llave o de la app conectada. */
+    credentialId: text("credential_id").notNull(),
+    operation: text("operation").notNull(),
+    key: text("idempotency_key").notNull(),
+    /** sha256 del cuerpo aceptado. */
+    fingerprint: text("fingerprint").notNull(),
+    resourceId: text("resource_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.credentialId, t.operation, t.key] })]
+);
+
 export const authorizationAudit = pgTable(
   "authorization_audit",
   {

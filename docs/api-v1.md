@@ -29,6 +29,24 @@ API_V1=on
   administrador las ve y las crea. El valor completo se ve una sola vez;
   después solo quedan el prefijo y los últimos 4. Tope: 10 llaves activas.
 
+## Canales: una credencial, una puerta
+
+Desde el contrato 1.2.0 ([ADR-0014](adr/0014-credenciales-por-canal.md)):
+
+| Credencial | `/api/v1/mcp` | resto de `/api/v1/*` |
+|---|---|---|
+| Token OAuth `vat_` | sí | `403 wrong_channel` |
+| Llave `vk_` de canal **API** | `403 wrong_channel` | sí |
+| Llave `vk_` de canal **MCP** | sí | `403 wrong_channel` |
+| Llave `vk_` **heredada** (anterior) | sí | sí |
+
+- El canal se elige al crear la llave y no se cambia: para otro, se crea otra.
+- **Con una llave heredada la confirmación humana del MCP se puede eludir**:
+  la misma llave ejecuta esas operaciones por REST sin preguntar. Ajustes las
+  marca; para cerrarlo, crea una llave de canal MCP (o API) y revoca la vieja.
+- **Actualizar**: quien usara un token OAuth contra la API REST necesita ahora
+  una llave de canal API. Las llaves existentes no cambian.
+
 ## Cómo se usa
 
 ```bash
@@ -53,9 +71,17 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
 - **Una instancia es un negocio.** La organización sale de la llave y tiene que
   ser la de la instancia: una llave que sobreviviera en una base copiada de
   otra instancia no sirve.
-- **Actúa como quien la creó**, recortada a sus permisos: `read`, `operate`,
-  `send` y `configure`. Si esa persona deja el equipo, la llave deja de
-  servir; si la bajan a miembro, deja de configurar.
+- **Permisos por operación** (143). Cada llave o app lleva operaciones sueltas
+  (`contacts.read`, `notes.create`, `agent.update`, `promotions.read`…; tabla en
+  `src/lib/permisos/operaciones.ts`). Ninguna arrastra otra ni exige lectura
+  general. Lo efectivo, en cada petición: lo concedido ∩ lo que quien la creó
+  puede hacer hoy ∩ lo que puede **delegar** (Ajustes → Equipo, áreas
+  «Asistentes · …») ∩ módulos encendidos. `GET /me` lo enseña en `operations`.
+  Si esa persona deja el equipo, la llave deja de servir.
+- **Paquetes anteriores.** `read`, `operate`, `send`, `configure`,
+  `catalog_read`, `stock_read`, `orders_read` y `promos_read` siguen valiendo y
+  significan exactamente lo que ya permitían. Para operaciones nuevas hay que
+  reconectar la app o crear otra llave.
 - **Configurar es un permiso aparte** (`configure`) y no arrastra operar: una
   llave para Claude que configura no mueve leads, y una de n8n que mueve leads
   no cambia cómo le habla el agente a todos los clientes.
@@ -66,6 +92,31 @@ curl -s -X POST https://tu-crm.example.com/api/v1/conversations/cv_xxx/notes \
   usa la UI (`src/server/http/`): una regla de negocio cambia en un solo lugar.
   Los handlers deciden «configurar» con `canConfigure(session.role)`, así que
   sin `configure` la puerta les pasa el rol `member`.
+- **Lecturas comerciales, cada una aparte** (137): `catalog_read`,
+  `stock_read`, `orders_read` y `promos_read`. `read` no las incluye y ninguna
+  llave anterior las tiene. Exigen `PEDIDOS` encendido, recortan lo que la
+  persona puede y nunca devuelven costos, márgenes, direcciones, notas ni datos
+  de contacto. Se pueden conceder **solas, sin `read`** (por OAuth o en una llave
+  nueva): esa credencial no ve contactos ni conversaciones, y `whoami` no le
+  enseña la lista de permisos (sí `operations`). Así conecta un asistente quien es de Bodega.
+- **Escrituras comerciales** (143): borradores de pedido, productos (precio
+  aparte) y promociones, cada una con su operación y sin paquete que las dé.
+  Nunca confirman, cancelan, cobran, envían ni tocan existencias. Crear exige
+  `Idempotency-Key`; 30 escrituras por minuto. La respuesta es solo un recibo:
+  leer el resultado exige su operación de lectura. Por el MCP, precios y
+  promociones piden aprobación humana.
+- **Llave de IA y destino** (137). `PUT /ai` sin `token` solo cambia el modelo.
+  Cambiar de proveedor o de dirección exige enviar la llave: `422
+  llave_requerida`. La guardada nunca se envía a otro destino.
+- **Dirección del proveedor** (137). Sin usuario, contraseña, query ni
+  fragmento (`422`). Lo guardado antes se sigue usando igual, pero se enseña sin
+  esas partes. Las peticiones con la llave **no siguen redirecciones**: hay que
+  escribir la dirección final.
+- **Cliente de un pedido** (137). `contactId` en `/orders` y `/orders/{id}`, y el
+  filtro `?contactId=`, exigen además `read` (ver contactos). Sin él el campo no
+  viene y el filtro responde `403 insufficient_scope`, exista o no el cliente.
+- **Ciudad de contactos.** Por credencial, `ciudad` llega `null` en
+  `GET /contacts`.
 - **Saldos de contactos.** En `GET /contacts` el campo `saldoMinor` es opcional
   y `conSaldo` exige `pedidos.ver`, igual que en la pantalla: con la política de
   permisos aplicada, una llave sin ese permiso no recibe el importe (hoy el
@@ -159,6 +210,22 @@ claude mcp add --transport http ferrychat https://tu-crm.example.com/api/v1/mcp 
   servidor le dicen al modelo que las siga. Una sola fuente
   (`src/server/mcp/guia.ts`, `guia-probar.ts`); el plugin de Claude Code
   (`plugin/ferrychat/`) las trae como skills y una prueba exige que digan lo mismo.
+- **Lecturas comerciales** (137): `list_products`, `list_categories`,
+  `list_families`, `list_stock`, `list_stock_movements`, `list_orders`,
+  `get_order` y `list_active_promotions`.
+- **Paginación**: `search_contacts` devuelve `total` real y `nextPage`.
+- **Confirmación humana** (137): borrar conocimiento, etapas o respuestas
+  rápidas, cargar un rol, guardar la llave de IA y cambiar instrucciones,
+  escalado o encendido del agente responden `confirmation_required` con
+  `approvalUrl`. La persona dueña de la credencial lo aprueba en el CRM y se
+  repite la misma llamada, dentro de 10 minutos. Un token OAuth y una llave de canal MCP no abren la
+  API v1, así que no la eluden; **una llave heredada sí**
+  ([contrato](../specs/137-mcp-permisos-y-lecturas/contracts/mcp.md)).
+- **Topes del MCP**: cuerpo de 256 KB, lotes de 20 mensajes y una unidad del
+  límite por cada `tools/call`, llegue o no a la API.
+- **Paginación por desplazamiento** (`page`): no es una foto fija. Si los datos
+  cambian entre una página y otra, un elemento puede repetirse o saltarse (en
+  contactos, ordenados por actividad, basta con que escriban).
 - **El MCP no le escribe al cliente**, ni con `send` («agent first»): mandar por
   máquina es `POST /conversations/{id}/messages` de la API.
 - **Cada herramienta es una llamada a la API v1**, no código aparte: aislamiento,
@@ -171,7 +238,7 @@ En claude.ai: Ajustes → Conectores → Agregar conector personalizado →
 `https://tu-crm.example.com/api/v1/mcp`. El cliente recibe un 401, descubre el
 OAuth de la instancia, abre la pantalla de consentimiento en el CRM (pide
 iniciar sesión si hace falta) y, al aceptar, se queda con un token. Las llaves
-`vk_` siguen para n8n y scripts.
+`vk_` de canal API siguen para n8n y scripts; el token OAuth solo abre el MCP.
 
 - **El servidor de autorización es la propia instancia** (el origen de
   `APP_BASE_URL`). `/.well-known/oauth-protected-resource/api/v1/mcp`
@@ -180,14 +247,17 @@ iniciar sesión si hace falta) y, al aceptar, se queda con un token. Las llaves
   `/oauth/authorize` (la pantalla; PKCE S256 obligatorio), `POST /api/oauth/token`
   (código y refresco que rota) y `POST /api/oauth/revoke`. El 401 del MCP lleva
   `WWW-Authenticate: Bearer resource_metadata="…"`.
-- **Permisos**: `read`, `operate` y `configure` (no hay `send`). La pantalla
-  dice qué app pide acceso, a qué negocio, a qué dirección volverá y con qué
-  permisos; `configure` solo lo concede un dueño o administrador.
+- **Permisos**: se elige operación por operación, por grupos y **sin nada
+  marcado**; lo sensible no entra en la selección en bloque (no hay
+  `messages.send`). La pantalla dice qué app pide acceso, a qué negocio y a qué
+  dirección volverá. El `scope` del token son las operaciones concedidas.
 - **Mismas reglas que una llave**: los tokens `vat_` pasan por
   `autenticarLlave`, actúan como quien los concedió recortados a sus permisos
   de HOY y dejan de servir si esa persona sale del equipo.
 - **Vidas**: código 10 min y de un solo uso; acceso 1 h; refresco 30 días, rota
   en cada uso (reusar uno viejo tumba la conexión).
+- **Ajustes → Apps conectadas** (Mi cuenta): quien no configura integraciones ve
+  y desconecta las apps que él mismo conectó, y ninguna otra.
 - **Ajustes → API y MCP → Apps conectadas** lista lo conectado y permite
   desconectar al instante.
 - Implementación propia y mínima en `src/server/oauth/` (sin OIDC ni JWT:

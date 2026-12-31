@@ -16,6 +16,53 @@ persona, la actividad del negocio y la imagen para servidores ARM. **Antes de
 actualizar, lee los avisos**: cambian la moneda por omisión, los permisos,
 algunos nombres de la instalación y la forma de activar el agente de IA.
 
+### API y MCP (137)
+
+**Antes de actualizar** si conectas algo a la API o al MCP:
+
+- **Los tokens OAuth (`vat_`) ya solo abren el MCP.** Si algo los usaba contra
+  la API REST, recibirá `403 wrong_channel`: créale una llave de canal API.
+- **Las llaves nuevas sirven para la API o para el MCP, no para las dos.** Las
+  que ya tienes no cambian; Ajustes las marca «Heredada». Con ellas un asistente
+  puede saltarse la confirmación usando la API: reemplázalas cuando puedas.
+
+Además:
+
+- El MCP lista solo lo que la persona puede hacer hoy y pide su aprobación en el
+  CRM para borrar, cargar un rol, guardar la llave de IA y cambiar
+  instrucciones o encender el agente.
+- Lecturas nuevas de catálogo, existencias, pedidos y promociones, cada una con
+  su permiso. Se pueden conceder solas, sin acceso a contactos (así conecta
+  Bodega).
+- Cambiar el proveedor de IA o su dirección exige pegar de nuevo la llave.
+- La dirección del proveedor de IA ya no admite usuario, contraseña, `?` ni `#`,
+  y las peticiones con la llave no siguen redirecciones: escribe la dirección
+  final.
+- **Contrato del cerebro 3.0.0** (`/api/bot/openapi.json`): si tu proveedor de
+  IA redirige, `POST /api/bot/llm/{ruta}` responde `502
+  direccion_del_proveedor` en vez de seguirlo. Lo demás no cambia.
+- Los errores del proveedor de IA se muestran con un texto propio, sin repetir
+  lo que contestó.
+- Actualizar no pide pasos: las migraciones solo agregan.
+
+### Datos del cliente (133)
+
+- Cédula/RUC, correo y ciudad en cada contacto. La cédula solo la ve y la busca
+  quien puede editar contactos; la API, el MCP y el agente no reciben ninguno.
+- Exportar contactos a CSV (permiso nuevo «Exportar contactos»: de serie, solo
+  Propietario y Admin) e importar las mismas columnas, con opción de actualizar
+  a quienes ya existen. Una celda vacía no borra.
+- Nota interna de hasta 200 caracteres en el seguimiento de cobro. No envía
+  mensajes al cliente.
+- Actualizar no pide pasos: la migración solo agrega columnas.
+
+### Bandeja y pedidos (132, 134 y 135)
+
+- Respuestas rápidas junto a «Responder» y «Nota interna».
+- Saldo pendiente visible en la lista, la conversación y el pipeline.
+- «Ver en el chat» abre el pedido en el momento en que se creó. Los eventos
+  del hilo distinguen pedidos, abonos, reversos y cambios de entrega por ícono.
+
 ### Avisos antes de actualizar
 
 - **Fija tu moneda ANTES de actualizar.** La moneda por omisión pasó de pesos
@@ -79,6 +126,12 @@ o la imagen de prueba):
   vienes de 2.12.2 no te afecta: «Equipo (transitorio)» se crea ya con él.
 
 ### Nuevo
+
+- **Bandeja:** el botón «Respuestas» abre un buscador de respuestas rápidas con
+  vista previa y las añade al borrador sin enviarlas. El atajo `/` sigue disponible.
+
+- **Saldo pendiente a la vista** (con `PEDIDOS`): «Debe $…» en la lista de chats y
+  en el Pipeline, y una franja en la conversación con «Registrar abono».
 
 - **Zona horaria**: en Ajustes se busca escribiendo (país, ciudad o «UTC-5») y se ve el desfase y la hora actual de cada zona.
 
@@ -238,8 +291,8 @@ Sin bandera:
 - **FerryChat no emite facturas electrónicas.**
 - **Las campañas son una simulación** con datos ficticios, disponible solo en
   desarrollo: en producción no aparecen y no envían nada.
-- **El MCP no incluye los módulos comerciales** (inventario, pedidos, cobros,
-  envíos ni promociones).
+- **El MCP solo lee catálogo, existencias, pedidos y promociones**: no crea ni
+  cambia nada comercial, ni ve cobros o envíos.
 - La imagen no trae la migración de permisos: se ejecuta desde una copia del
   repositorio con acceso a la base.
 - La imagen pública `ghcr.io/kevinrivm/nea-agent:2.0.2` solo trae

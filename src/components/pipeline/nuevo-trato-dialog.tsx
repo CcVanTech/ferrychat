@@ -1,5 +1,6 @@
 "use client";
 
+import { buscarContactos } from "@/lib/datos-contacto";
 import { useEffect, useId, useState } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -50,7 +51,7 @@ export function NuevoTratoDialog({
     setErrorBusqueda(false);
     const t = setTimeout(async () => {
       const q = texto.trim();
-      const res = await fetch(`/api/contacts${q ? `?q=${encodeURIComponent(q)}` : ""}`).catch(
+      const res = await buscarContactos(new URLSearchParams(q ? { q } : {})).catch(
         () => null
       );
       if (!vigente) return;

@@ -1,4 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  ALCANCES, expandirAlcances, IDS_DE_OPERACION, type Alcance,
+} from "@/lib/permisos/operaciones";
 
 /**
  * 069 — Las piezas puras del OAuth del MCP: sin base de datos ni
@@ -9,18 +12,15 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
  * que rota, revocación, registro dinámico y los dos documentos `.well-known`.
  */
 
-/** Lo que se puede conceder. `send` no existe por OAuth: el MCP no le escribe al cliente. */
-export const OAUTH_SCOPES = ["read", "operate", "configure"] as const;
-export type OAuthScope = (typeof OAUTH_SCOPES)[number];
-
-export const PERMISOS_OAUTH: Record<OAuthScope, { titulo: string; detalle: string }> = {
-  read: { titulo: "Leer", detalle: "Ver contactos, conversaciones, embudo, citas y la configuración." },
-  operate: { titulo: "Operar", detalle: "Crear y editar contactos, mover leads, dejar notas y agendar citas." },
-  configure: {
-    titulo: "Configurar el agente",
-    detalle: "Instrucciones, conocimiento, agenda, etapas, respuestas rápidas y la llave de la IA.",
-  },
-};
+/**
+ * Lo que un cliente puede pedir (143): cada operación del catálogo y, por
+ * compatibilidad, los paquetes anteriores. `send` no existe por OAuth: el MCP
+ * no le escribe al cliente. Lo que se CONCEDE son siempre operaciones.
+ */
+const FUERA_DE_OAUTH = new Set<string>(["send", "messages.send"]);
+export const OAUTH_SCOPES: readonly Alcance[] = ALCANCES.filter((s) => !FUERA_DE_OAUTH.has(s));
+export type OAuthScope = Alcance;
+export const OPERACIONES_OAUTH = IDS_DE_OPERACION.filter((op) => !FUERA_DE_OAUTH.has(op));
 
 /** Vidas: el código es de un solo uso y corto; el acceso caduca pronto; el refresco rota. */
 export const VIDA_CODIGO_MS = 10 * 60_000;
@@ -40,17 +40,20 @@ export function nuevoToken(prefijo: string): { valor: string; hash: string } {
   return { valor, hash: hashToken(valor) };
 }
 
-/** `scope` de la petición → los que existen, en orden. Vacío o sin ninguno conocido = todos. */
+/**
+ * `scope` de la petición → operaciones, en orden. OMITIDO = todas las que se
+ * ofrecen (la persona elige). Explícito = solo lo conocido de lo pedido; si no
+ * queda nada (desconocido, vacío o `messages.send`), lista vacía y la petición
+ * se rechaza con `invalid_scope`: nunca se convierte en «todo».
+ */
 export function parsearScopes(pedido: string | null | undefined): OAuthScope[] {
-  const pedidos = new Set((pedido ?? "").split(/\s+/).filter(Boolean));
-  const conocidos = OAUTH_SCOPES.filter((s) => pedidos.has(s));
-  return conocidos.length > 0 ? normalizar(conocidos) : [...OAUTH_SCOPES];
+  if (pedido === null || pedido === undefined) return [...OPERACIONES_OAUTH];
+  return normalizar(pedido.split(/\s+/));
 }
 
-/** Leer va siempre: sin él no hay nada que operar ni configurar. */
+/** Los alcances en operaciones que OAuth puede conceder; lo demás no existe. */
 export function normalizar(scopes: readonly string[]): OAuthScope[] {
-  const set = new Set<string>(["read", ...scopes]);
-  return OAUTH_SCOPES.filter((s) => set.has(s));
+  return expandirAlcances(scopes).filter((op) => !FUERA_DE_OAUTH.has(op));
 }
 
 /** PKCE S256 (RFC 7636). `plain` no se acepta. */

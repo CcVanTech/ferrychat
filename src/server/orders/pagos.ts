@@ -8,7 +8,7 @@ import { admiteCobro, ESTADOS_CON_COBRO, TOLERANCIA_RELOJ_MS, puedeAnularAbono, 
 import { puedeAnularAbonoConDevoluciones } from "@/lib/devoluciones";
 import { pagosSchema, type AjustesDePagos } from "@/lib/negocio-ajustes";
 import { folioPedido } from "@/lib/eventos-hilo";
-import { condicionContactoDelPedido, pedidoLegibleComercial } from "./historial-comercial";
+import { condicionContactoDelPedido, pedidoLegibleComercial, visibleSinLab } from "./historial-comercial";
 
 const { customerOrder: pedido, orderPayment: pago, businessSetting: ajustes, contact } = schema;
 type Transaccion = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -89,8 +89,7 @@ export async function saldosPendientes(
       and(sql`${pedido.createdAt} = ${cursor.createdAt}::timestamp`, lt(pedido.id, cursor.id))) : undefined);
   if (soloConteo) {
     const [fila] = await getDb().select({ count: sql`count(*)`.mapWith(Number) }).from(pedido)
-      .leftJoin(contact, condicionContactoDelPedido(organizationId))
-      .where(scoped(pedido.organizationId, organizationId, pedidoLegibleComercial(), filtro));
+      .where(scoped(pedido.organizationId, organizationId, visibleSinLab(organizationId), filtro));
     return { count: fila?.count ?? 0, orders: [] };
   }
   const filas = await getDb().select({

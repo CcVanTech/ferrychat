@@ -2,7 +2,10 @@ import type { AccionAuditoria } from "@/lib/permisos/auditoria";
 import {
   appNavGroups, argumentosDeAjustes, settingsSections, SETTINGS_ITEM, type ModulosDelMenu, type NavItem,
 } from "@/lib/nav";
-import { definicionDe, dependientesDe, esPermiso, PERMISOS, requisitosDe, type Modulo, type Permiso } from "@/lib/permisos/catalogo";
+import {
+  definicionDe, dependientesDe, esPermiso, PERMISOS, permisoDeDelegacion, requisitosDe, type Modulo, type Permiso,
+} from "@/lib/permisos/catalogo";
+import { definicionDeOperacion, GRUPOS_DE_OPERACIONES, IDS_DE_OPERACION } from "@/lib/permisos/operaciones";
 import { puedeVerCampanas } from "@/lib/permisos/campanas";
 import { evaluar, type Motivo, type Sujeto } from "@/lib/permisos/evaluar";
 import { validarExcepcion } from "@/lib/permisos/excepciones";
@@ -20,7 +23,7 @@ export const AREAS_PERMISOS: ReadonlyArray<{ area: string; permisos: readonly Pe
     area: "Conversaciones",
     permisos: ["conversaciones.ver", "conversaciones.responder", "conversaciones.eliminar", "respuestas.gestionar"],
   },
-  { area: "Contactos", permisos: ["contactos.ver", "contactos.editar", "contactos.importar"] },
+  { area: "Contactos", permisos: ["contactos.ver", "contactos.editar", "contactos.importar", "contactos.exportar"] },
   { area: "Pipeline y citas", permisos: ["ventas.operar"] },
   {
     area: "Pedidos y cobros",
@@ -44,6 +47,11 @@ export const AREAS_PERMISOS: ReadonlyArray<{ area: string; permisos: readonly Pe
       "integraciones.configurar",
     ],
   },
+  // 143 — Delegar a llaves y asistentes, aparte de poder hacerlo en el CRM.
+  ...Object.entries(GRUPOS_DE_OPERACIONES).map(([grupo, titulo]) => ({
+    area: `Asistentes · ${titulo}`,
+    permisos: IDS_DE_OPERACION.filter((op) => definicionDeOperacion(op).grupo === grupo).map(permisoDeDelegacion),
+  })),
 ];
 
 export function etiquetaPermiso(permiso: string): string {
@@ -122,6 +130,8 @@ const FRASES: Record<AccionAuditoria, { hecho: (n: Partes) => string; intento: s
   "autorizacion.politica_aplicada": { hecho: ({ a }) => `${a} aplicó los permisos del negocio`, intento: "aplicar los permisos" },
   "devolucion.registrar": { hecho: ({ a }) => `${a} registró una devolución`, intento: "registrar una devolución" },
   "devolucion.anular": { hecho: ({ a }) => `${a} anuló una devolución`, intento: "anular una devolución" },
+  "pedido.borrador_creado": { hecho: ({ a }) => `${a} creó un borrador de pedido`, intento: "crear un borrador de pedido" },
+  "pedido.borrador_editado": { hecho: ({ a }) => `${a} editó un borrador de pedido`, intento: "editar un borrador de pedido" },
   "pedido.autorizacion_costo": { hecho: ({ a }) => `${a} autorizó un pedido por debajo del costo`, intento: "autorizar un pedido bajo costo" },
   "precio.autorizacion_bajo_costo": { hecho: ({ a }) => `${a} autorizó un precio por debajo del costo`, intento: "autorizar un precio bajo costo" },
   "precio.autorizacion_revocada": {
@@ -352,7 +362,7 @@ export function cambiosEntre(antes: ReadonlyMap<string, string>, ahora: Readonly
 
 const DELICADOS = new Set<Permiso>([
   "abonos.anular", "pedidos.autorizar_bajo_costo", "inventario.costos", "inventario.precios",
-  "datos.exportar", "conversaciones.eliminar", "contactos.importar", "equipo.alta", "promociones.gestionar",
+  "datos.exportar", "conversaciones.eliminar", "contactos.importar", "contactos.exportar", "equipo.alta", "promociones.gestionar",
 ]);
 
 /** Aviso al permitir algo delicado, o null. */
@@ -386,15 +396,18 @@ export function menuDePersona(
   modulos: ModulosDelMenu,
   persona: { rolBase: string; entra: boolean; permisos: readonly Permiso[]; perfil?: string | null }
 ): MenuDePersona {
-  const opciones = (role: string, permisos: readonly Permiso[], campanas: boolean) => ({
+  const opciones = (role: string, permisos: readonly Permiso[], campanas: boolean, universo = false) => ({
     barra: appNavGroups({
       agenda: modulos.agenda, pedidos: modulos.pedidos, campanas,
       agente: modulos.agente === "activado", role, permisos,
     }),
-    ajustes: settingsSections(argumentosDeAjustes(modulos, role, permisos)),
+    // En el universo entran también las entradas que el propietario no necesita («Apps conectadas»).
+    ajustes: settingsSections({
+      ...argumentosDeAjustes(modulos, role, permisos), ...(universo && { misApps: modulos.api }),
+    }),
   });
   // `modulos.campanas` es la de quien mira (solo llega aquí el propietario).
-  const todo = opciones("owner", PERMISOS, modulos.campanas);
+  const todo = opciones("owner", PERMISOS, modulos.campanas, true);
   const suyo = opciones(persona.rolBase, persona.permisos,
     modulos.campanas && puedeVerCampanas(persona.rolBase, { perfil: persona.perfil ?? "sin_asignar" }));
   const ve = new Set(
@@ -410,7 +423,10 @@ export function menuDePersona(
       entradas: g.items.map((i) => ({ ...i, visible: ve.has(i.href) })),
     })),
     ajustes: todo.ajustes
-      .map((s) => ({ titulo: s.title, links: primeroVisibles(s.links.map((l) => ({ ...l, visible: ve.has(l.href) }))) }))
+      // «Apps conectadas» sustituye a «API y MCP»: solo se enseña a quien la tendrá.
+      .map((s) => ({ titulo: s.title, links: primeroVisibles(s.links
+        .filter((l) => l.href !== "/settings/apps" || ve.has(l.href))
+        .map((l) => ({ ...l, visible: ve.has(l.href) }))) }))
       .sort((a, b) => Number(b.links.some((l) => l.visible)) - Number(a.links.some((l) => l.visible))),
   };
 }

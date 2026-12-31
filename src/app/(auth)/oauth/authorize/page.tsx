@@ -3,9 +3,14 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { leerSesion } from "@/lib/auth/leer-sesion";
 import { alcanceDePersona } from "@/server/api-v1/acceso";
+import { canConfigure } from "@/lib/auth/roles";
+import { permite } from "@/server/permisos/politica";
 import { destinoVisible, validarAutorizacion } from "@/server/oauth/autorizar";
-import { OAUTH_SCOPES, PERMISOS_OAUTH } from "@/server/oauth/nucleo";
+import { OPERACIONES_OAUTH } from "@/server/oauth/nucleo";
 import { negocioOAuth } from "@/server/oauth/puerta";
+import { gruposDeOperaciones } from "@/lib/permisos/operaciones";
+import { operacionesOfrecibles } from "@/server/permisos/ofrecibles";
+import { SelectorOperaciones } from "@/components/ui/selector-operaciones";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -39,12 +44,12 @@ export default async function AutorizarPage({ searchParams }: Props) {
   const negocio = await negocioOAuth();
   if (!negocio) notFound();
 
-  const sp = await searchParams;
-  const valor = (n: string) => {
-    const v = sp[n];
-    return typeof v === "string" ? v : null;
-  };
-  const v = await validarAutorizacion(negocio, { get: valor });
+  // Todos los valores, también los repetidos: perderlos sería darlos por omitidos.
+  const sp = new URLSearchParams(
+    Object.entries(await searchParams).flatMap(([k, v]) => [v ?? []].flat().map((x) => [k, x])),
+  );
+  const valor = (n: string) => sp.get(n);
+  const v = await validarAutorizacion(negocio, sp);
   if (!v.ok) {
     if ("redirigir" in v) redirect(v.redirigir);
     return <Aviso titulo="No se puede conectar esta app" texto={v.mostrar} />;
@@ -72,13 +77,16 @@ export default async function AutorizarPage({ searchParams }: Props) {
     redirect(`/login?next=${encodeURIComponent(aqui)}`);
   }
 
-  if (!alcanceDePersona(session, "read")) {
-    return <Aviso titulo="No puedes conectar esta app" texto="Tu acceso vigente no permite delegar lectura." />;
+  const pedidas = await operacionesOfrecibles(
+    negocio.id, OPERACIONES_OAUTH.filter((op) => peticion.scopes.includes(op)),
+  );
+  const delegable = new Set(pedidas.filter((op) => alcanceDePersona(session, op)));
+  if (!delegable.size) {
+    return <Aviso titulo="No puedes conectar esta app" texto="Tu acceso vigente no permite delegar nada de lo que pide." />;
   }
   const usuario = await leerSesion(await headers())
     .then((s) => s?.user ?? null)
     .catch(() => null);
-  const permisos = OAUTH_SCOPES.filter((s) => peticion.scopes.includes(s));
   const vuelveA = destinoVisible(peticion.redirectUri);
 
   return (
@@ -97,35 +105,14 @@ export default async function AutorizarPage({ searchParams }: Props) {
             const x = valor(c);
             return x === null ? null : <input key={c} type="hidden" name={c} value={x} />;
           })}
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Podrá:</legend>
-            {permisos.map((s) => {
-              const puede = alcanceDePersona(session, s);
-              return (
-                <label key={s} className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="permiso"
-                    value={s}
-                    className="mt-1"
-                    defaultChecked={puede}
-                    disabled={!puede || s === "read"}
-                  />
-                  {/* Un checkbox deshabilitado no viaja: leer va siempre. */}
-                  {s === "read" && <input type="hidden" name="permiso" value="read" />}
-                  <span>
-                    <span className="font-semibold">{PERMISOS_OAUTH[s].titulo}</span>
-                    <span className="block text-xs text-text-3">
-                      {puede ? PERMISOS_OAUTH[s].detalle : "Tu acceso vigente no permite delegar este alcance."}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-sm font-medium">Marca lo que podrá hacer:</legend>
+            <SelectorOperaciones nombre="permiso" grupos={gruposDeOperaciones(pedidas, (op) => delegable.has(op))} />
           </fieldset>
           <p className="text-xs text-text-3">
-            La app actuará con tus permisos y solo sobre este negocio. No puede escribirle a tus clientes. Puedes
-            desconectarla cuando quieras en Ajustes → API.
+            La app actuará con tus permisos y solo sobre este negocio. Si no marcas nada no se conecta. Puedes
+            desconectarla cuando quieras en Ajustes →{" "}
+            {permite(session, "integraciones.configurar", canConfigure(session.role)) ? "API y MCP" : "Apps conectadas"}.
           </p>
           <div className="flex gap-2">
             <Button type="submit" name="decision" value="permitir" className="flex-1">

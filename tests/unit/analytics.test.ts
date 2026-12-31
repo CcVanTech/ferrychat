@@ -122,14 +122,15 @@ describe("armarEmbudo", () => {
       { maxOpenPos: null, won: 0 }, // sus etapas ya no existen
     ]);
     expect(pasos.map((p) => [p.name, p.reached])).toEqual([
-      ["Nuevo", 4],
+      ["Nuevo", 5],
       ["Interesado", 2],
       ["Cotizado", 1],
       ["Cliente", 2],
     ]);
     expect(pasos.find((p) => p.name === "Perdido")).toBeUndefined();
     // La proporción que pasa a la siguiente, con su denominador.
-    expect(pasos[0]!.advanceRate).toEqual({ value: 50, sample: 4, reliable: false });
+    expect(pasos[0]!.advanceRate).toEqual({ value: 40, sample: 5, reliable: false });
+    expect(pasos[2]!.advanceRate).toMatchObject({ value: 100, sample: 1 });
     expect(pasos.at(-1)!.advanceRate).toBeNull();
   });
 

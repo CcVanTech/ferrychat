@@ -2,7 +2,7 @@
  * E2E 120 — Pipeline por partes.
  *
  * Carga por columnas (20 en 20), cuatro órdenes y orden recordado, búsqueda,
- * filtros, URL y `?vista=promociones`, arrastre con ratón y con el dedo sin
+ * filtros, URL, arrastre con ratón y con el dedo sin
  * bloquear el desplazamiento, Perdido (cancelar y confirmar), fallo del
  * servidor al mover, trato nuevo en vivo, cajón de 400/480/760, altos iguales,
  * comprobación automática de recortes (ayudante común `aux-recortes.mjs`) y
@@ -192,6 +192,22 @@ async function main() {
   ok("el fin de la columna es claro", await col1.getByText("Fin de la columna").isVisible());
   ok("contador global «N de M»", /26 de 30|30 de 30/.test(await page.locator("main [role=status]").first().innerText()));
 
+  // La rueda horizontal pasa al tablero aun sobre las tarjetas, y la vertical
+  // sobre la cabecera de la columna mueve su lista.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const tablero = col1.locator("xpath=../..");
+  await col1.locator("[data-trato-id]").first().hover();
+  await page.mouse.wheel(400, 0);
+  ok("la rueda horizontal sobre una tarjeta mueve el tablero", await hasta(async () => (await tablero.evaluate((el) => el.scrollLeft)) > 0));
+  await tablero.evaluate((el) => { el.scrollLeft = 0; });
+  const cuerpoRueda = col1.locator("[data-cuerpo-columna]");
+  await cuerpoRueda.evaluate((el) => { el.scrollTop = 0; });
+  await col1.locator("[data-contador-etapa]").hover();
+  await page.mouse.wheel(0, 300);
+  ok("la rueda sobre la cabecera desplaza la columna", await hasta(async () => (await cuerpoRueda.evaluate((el) => el.scrollTop)) > 0));
+  await cuerpoRueda.evaluate((el) => { el.scrollTop = 0; });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // Altura fija de todas las tarjetas visibles.
   const alturas = await page.evaluate(() =>
     [...document.querySelectorAll("main [data-trato-id] > div")].map((el) => Math.round(el.getBoundingClientRect().height * 10) / 10)
@@ -287,7 +303,7 @@ async function main() {
   ok("filtrar por prioridad alta actualiza la URL", await hasta(async () => new URL(page.url()).searchParams.get("prioridades") === "alta"));
   await page.keyboard.press("Escape");
   ok("se ve el chip removible de prioridad", await page.getByText("Prioridad: Alta", { exact: true }).isVisible());
-  ok("la columna muestra «N de M» con filtro", await hasta(async () => /de 26/.test(await col1.locator("[data-contador-etapa]").innerText())));
+  ok("la columna muestra «N de M» con filtro en su etiqueta", await hasta(async () => /de 26/.test((await col1.locator("[data-contador-etapa]").getAttribute("title")) ?? "")));
   ok("solo quedan tratos de prioridad alta", await hasta(async () => {
     const n = await page.locator("main [data-trato-id]").count();
     return n > 0 && n <= 4;
@@ -304,19 +320,13 @@ async function main() {
   await page.getByRole("button", { name: "Limpiar" }).click();
   ok("Limpiar deja la URL sin filtros", await hasta(async () => !new URL(page.url()).searchParams.has("sinOrigen")));
 
-  // URL directa y `vista=promociones`.
+  // URL directa con búsqueda y filtro.
   await Promise.all([
     page.waitForResponse((r) => TABLERO(r.url()) && r.ok()),
     page.goto(`${BASE}/pipeline?q=constructora&prioridades=media`, { waitUntil: "domcontentloaded" }),
   ]);
   await page.locator("main [data-trato-id]").first().waitFor();
   ok("abrir con URL trae búsqueda y filtro", (await buscar.inputValue()) === "constructora" && await page.getByText("Prioridad: Media", { exact: true }).isVisible());
-  const promo = await page.goto(`${BASE}/pipeline?vista=promociones`, { waitUntil: "domcontentloaded" });
-  const pestanaPromo = page.getByRole("button", { name: "Promociones", exact: true });
-  ok("?vista=promociones sigue funcionando", promo?.ok() && await hasta(async () => (await pestanaPromo.getAttribute("aria-pressed")) === "true"));
-  await page.getByRole("button", { name: "Tablero", exact: true }).click();
-  await page.locator("main [data-columna]").first().waitFor();
-  ok("volver a Tablero quita vista y muestra el tablero", !new URL(page.url()).searchParams.has("vista"));
 
   console.log("\n== Arrastre con ratón, «Movido ahora» y fallo del servidor ==");
   await Promise.all([
@@ -325,6 +335,15 @@ async function main() {
   ]);
   await page.locator("main [data-columna]").first().waitFor();
   const col2 = page.locator(`main [data-columna="${abiertas[1].id}"]`);
+  // Tras recargar solo vienen 20 de 26: traemos el resto para que los tratos
+  // elegidos por id existan en el DOM sin depender del desempate por id.
+  if (await col1.getByRole("button", { name: "Cargar más" }).isVisible()) {
+    await Promise.all([
+      page.waitForResponse((r) => TABLERO(r.url()) && r.url().includes("etapa=") && r.ok()),
+      col1.getByRole("button", { name: "Cargar más" }).click(),
+    ]);
+  }
+  await hasta(async () => (await col1.locator("[data-trato-id]").count()) === 26);
   async function arrastrarConRaton(leadId, destino) {
     const card = page.locator(`main [data-trato-id="${leadId}"]`);
     await card.scrollIntoViewIfNeeded();
@@ -343,7 +362,13 @@ async function main() {
     await page.waitForTimeout(120);
     await page.mouse.up();
   }
-  const moverId = contactos[6].leadId;
+  // Sin actividad, «Más importantes» desempata por id (aleatorio): cuáles 20 de
+  // los 26 se cargan cambia en cada corrida. Se arrastra una que esté cargada.
+  await col1.locator("[data-trato-id]").nth(19).waitFor();
+  const conPrioridad = new Set([0, 1, 2, 3, 4, 5].map((i) => contactos[i].leadId));
+  const cargadas = (await col1.locator("[data-trato-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-trato-id"))))
+    .filter((id) => !conPrioridad.has(id));
+  const [moverId, falloId] = cargadas;
   async function arrastrarHastaRespuesta(leadId, destino, predicado) {
     for (let intento = 0; intento < 3; intento++) {
       const espera = page.waitForResponse(predicado, { timeout: 4000 }).catch(() => null);
@@ -370,7 +395,6 @@ async function main() {
   ok("el servidor guardó la etapa y la posición real (total de la etapa)", movidoApi?.stageId === abiertas[1].id && movidoApi?.position === 3, JSON.stringify(movidoApi));
 
   // Fallo del servidor al mover: vuelve a su sitio y avisa.
-  const falloId = contactos[7].leadId;
   await page.route(`**/api/pipeline/leads/${falloId}`, (route) =>
     route.request().method() === "PATCH" ? route.fulfill({ status: 500, body: "{}" }) : route.continue()
   );

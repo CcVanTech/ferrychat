@@ -12,6 +12,7 @@
 | Pestañas | `ui/pestanas.tsx` (`Pestanas`) | Contacto, Equipo |
 | Sección plegable | `ui/seccion-plegable.tsx` (`SeccionPlegable`) | Equipo |
 | Casilla | `ui/casilla.tsx` (`CasillaSeleccion`) | Inventario |
+| Elegir operaciones por grupos | `ui/selector-operaciones.tsx` (`SelectorOperaciones`) | Consentimiento OAuth, llaves |
 | Estado o etiqueta | `ui/chip.tsx`, `ui/badge.tsx` | Pedidos, Equipo |
 | Vacío | `ui/empty-state.tsx` (`EmptyState`) | Plantillas |
 | Carga | `ui/skeleton.tsx`, `lista/esqueletos.tsx` | Listas |

@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { sinNombreDeCampo } from "@/lib/datos-contacto";
 import { altaManualLista } from "@/lib/contacto-manual";
+import { AvisoRepetida, CamposDatosContacto, cambiosDeDatos, DATOS_VACIOS, type Repetida } from "./datos-contacto";
 
 const SOURCES: { value: SourceValue; label: string }[] = [
   { value: "referido", label: "Referido" },
@@ -25,7 +27,9 @@ export function NewContactDialog({
   onClose,
   onCreated,
   onOpenExisting,
+  conCedula = false,
 }: {
+  conCedula?: boolean;
   onClose: () => void;
   onCreated: (contact?: { id: string; name: string }) => void;
   /** Duplicado: en vez de un error seco, se ofrece ir a quien ya existe. */
@@ -37,6 +41,9 @@ export function NewContactDialog({
   const [notes, setNotes] = useState("");
   const [stages, setStages] = useState<StageDto[]>([]);
   const [stageId, setStageId] = useState("");
+  const [datosCliente, setDatosCliente] = useState(DATOS_VACIOS);
+  const [repetida, setRepetida] = useState<Repetida[]>([]);
+  const [creado, setCreado] = useState<{ id: string; name: string } | undefined>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [duplicado, setDuplicado] = useState<{ id: string; name: string } | null>(
@@ -67,6 +74,7 @@ export function NewContactDialog({
         source,
         notes: notes.trim() || undefined,
         stageId: stageId || undefined,
+        ...cambiosDeDatos(DATOS_VACIOS, datosCliente),
       }),
     }).catch(() => null);
     setSaving(false);
@@ -78,6 +86,7 @@ export function NewContactDialog({
     const data = (await res.json().catch(() => null)) as {
       error?: { message?: string };
       contact?: { id: string; name: string };
+      cedulaRepetida?: Repetida[];
     } | null;
 
     if (res.status === 409 && data?.contact) {
@@ -85,9 +94,11 @@ export function NewContactDialog({
       return;
     }
     if (!res.ok) {
-      setError(data?.error?.message ?? "No se pudo guardar el contacto");
+      setError(sinNombreDeCampo(data?.error?.message) ?? "No se pudo guardar el contacto");
       return;
     }
+    // Ya se creó: se enseña el aviso y se cierra cuando lo lea.
+    if (data?.cedulaRepetida?.length) { setRepetida(data.cedulaRepetida); setCreado(data.contact); return; }
     onCreated(data?.contact);
   }
 
@@ -103,7 +114,7 @@ export function NewContactDialog({
       <div
         role="dialog"
         aria-label="Nuevo contacto"
-        className="w-full max-w-md rounded-lg border bg-popover p-5 shadow-xl"
+        className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-lg border bg-popover p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="mb-1 font-semibold">Nuevo contacto</h3>
@@ -180,6 +191,8 @@ export function NewContactDialog({
             </div>
           </div>
 
+          <CamposDatosContacto valores={datosCliente} onCambio={setDatosCliente} conCedula={conCedula} />
+
           <div className="space-y-1.5">
             <label className="text-sm font-medium" htmlFor="nc-notes">
               Notas (opcional)
@@ -211,6 +224,12 @@ export function NewContactDialog({
           </div>
         )}
         {error && <p className="mt-3 text-xs text-danger-text">{error}</p>}
+        {creado && (
+          <div className="mt-3 space-y-2">
+            <AvisoRepetida personas={repetida} />
+            <Button size="sm" onClick={() => onCreated(creado)}>Listo</Button>
+          </div>
+        )}
         {stages.length === 0 && (
           <p className="mt-3 text-xs text-warning-text">
             Tu embudo no tiene etapas abiertas. Crea una en el Pipeline antes de
@@ -223,7 +242,7 @@ export function NewContactDialog({
             Cancelar
           </Button>
           <Button
-            disabled={!listo || saving || stages.length === 0}
+            disabled={!listo || saving || !!creado || stages.length === 0}
             onClick={() => void guardar()}
           >
             {saving ? "Guardando…" : "Crear contacto"}

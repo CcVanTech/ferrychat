@@ -2,8 +2,14 @@ import { z } from "zod";
 import {
   AI_PROVIDERS,
   AI_PROVIDER_PRESETS,
+  baseUrlSinSecretos,
+  esElDestinoGuardado,
   last4,
+  mismoDestinoIa,
+  motivoDePausa,
+  problemaDeBaseUrl,
   type AiProviderId,
+  type DestinoIa,
 } from "@/lib/ai/presets";
 import {
   envAiProvider,
@@ -12,6 +18,7 @@ import {
   type EstadoIa,
 } from "@/lib/ai/provider";
 import {
+  AiCredentialError,
   getAiCredentialPublic,
   getAiCredentialSecret,
   type AiCredentialPublic,
@@ -28,6 +35,10 @@ const baseUrlSchema = z
   .url()
   .refine((u) => /^https?:\/\//i.test(u), {
     message: "La base URL debe empezar por http:// o https://",
+  })
+  .superRefine((u, ctx) => {
+    const problema = problemaDeBaseUrl(u);
+    if (problema) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problema });
   });
 
 /**
@@ -100,15 +111,20 @@ export function baseUrlEfectiva(
 
 /**
  * La llave con la que probar o listar: la escrita, o la guardada. `null` si
- * no hay ninguna de las dos.
+ * no hay ninguna de las dos. La guardada solo se presta para su mismo
+ * destino (137); hacia otro lanza `llave_requerida`. `baseUrl` es a dónde
+ * llamar: la guardada puede llevar partes que no se enseñan.
  */
 export async function llaveParaProbar(
   organizationId: string,
-  escrita: string | undefined
-): Promise<{ token: string; guardada: boolean } | null> {
-  if (escrita) return { token: escrita, guardada: false };
+  escrita: string | undefined,
+  destino: DestinoIa
+): Promise<{ token: string; guardada: boolean; baseUrl: string } | null> {
+  if (escrita) return { token: escrita, guardada: false, baseUrl: destino.baseUrl };
   const cred = await getAiCredentialSecret(organizationId);
-  return cred ? { token: cred.token, guardada: true } : null;
+  if (!cred) return null;
+  if (!esElDestinoGuardado(cred, destino)) throw new AiCredentialError("llave_requerida");
+  return { token: cred.token, guardada: true, baseUrl: mismoDestinoIa(cred, destino) ? destino.baseUrl : cred.baseUrl };
 }
 
 export type AiSettingsView = {
@@ -136,11 +152,11 @@ export function credencialVista(
   if (!cred) return null;
   return {
     proveedor: cred.provider,
-    baseUrl: cred.baseUrl,
+    baseUrl: baseUrlSinSecretos(cred.baseUrl),
     modelo: cred.model,
     tokenLast4: cred.tokenLast4,
     estado: cred.status,
-    motivo: cred.statusReason,
+    motivo: motivoDePausa(cred.status),
     desde: cred.statusChangedAt?.toISOString() ?? null,
     actualizado: cred.updatedAt.toISOString(),
   };
@@ -168,7 +184,7 @@ export function armarVista(
     origen: estado.activa ? estado.origen : null,
     mensaje: mensajeDeEstado(estado),
     respaldoEntorno: env
-      ? { baseUrl: env.baseUrl, modelo: env.model, tokenLast4: last4(env.token) }
+      ? { baseUrl: baseUrlSinSecretos(env.baseUrl), modelo: env.model, tokenLast4: last4(env.token) }
       : null,
   };
 }

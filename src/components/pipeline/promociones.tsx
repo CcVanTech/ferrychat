@@ -74,9 +74,10 @@ function textoExclusiones(p: PromoDto, familias: readonly FamiliaDto[], categori
 }
 
 /**
- * Pipeline › Promociones (094/117): administración de promociones por código
- * y automáticas. Quien tenga el permiso efectivo `promociones.gestionar`
- * crea, edita, pausa o elimina en un diálogo modal; el resto consulta.
+ * 094/117/140 — Promociones en su sección propia: administración de
+ * promociones por código y automáticas. Quien tenga el permiso efectivo
+ * `promociones.gestionar` crea, edita, pausa o elimina en un diálogo modal;
+ * el resto consulta.
  */
 export function Promociones({ currency, puedeAdministrar, puedeAnalizarCostos = false }: { currency: string; puedeAdministrar: boolean; puedeAnalizarCostos?: boolean }) {
   const idBase = useId();
@@ -209,18 +210,14 @@ export function Promociones({ currency, puedeAdministrar, puedeAnalizarCostos = 
 
   return (
     <div className="min-w-0 space-y-5">
-      <section aria-labelledby={`${idBase}-lista`} className="min-w-0 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 id={`${idBase}-lista`} className="text-base font-semibold text-foreground">Promociones</h3>
-            <p className="mt-1 text-sm leading-snug text-text-2">Códigos que el cliente escribe y promociones automáticas que se aplican solas, sobre el subtotal antes de IVA.</p>
-          </div>
-          {puedeAdministrar && (
+      <section aria-label="Listado de promociones" className="min-w-0 space-y-4">
+        {puedeAdministrar && (
+          <div className="flex justify-end">
             <Button className="h-11 shrink-0 sm:h-9" onClick={() => setDialogo({ promo: null })}>
               <Plus className="h-4 w-4" aria-hidden /> Nueva promoción
             </Button>
-          )}
-        </div>
+          </div>
+        )}
 
         <div role="note" aria-labelledby={`${idBase}-politica`} className="rounded-xl border bg-subtle px-3.5 py-3 text-[13px] leading-snug text-text-2">
           <p id={`${idBase}-politica`} className="font-semibold text-foreground">Política de mejor precio (no acumulable)</p>

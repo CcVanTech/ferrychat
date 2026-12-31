@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FerryChat — API de servicio del cerebro",
-    "version": "2.0.0",
-    "description": "El contrato entre FerryChat y su cerebro (Nea u otro). Dos mitades: el CRM le DESPACHA a tu cerebro cada ráfaga del cliente (sección `webhooks`), y tu cerebro contesta por `/api/bot/*` (sección `paths`).\n\nRegla de versión: agregar una llave o una ruta cabe en cualquier versión; quitar o renombrar una es una versión mayor. Ignora las llaves que no conozcas.\n\nCambios de contrato de la 2.0: `POST /api/bot/llm/{ruta}` y `llm` en el perfil (036); `adOrigen` en el contexto (031); `fileName`, `location` y `contacts` en los mensajes del despacho (031); `conversation.test` en el despacho y `/api/bot/messages` guardando las respuestas de prueba (033); `role` y `tools` en el perfil (034); `POST /api/bot/stage`, `lead.nextStages` en el contexto y la herramienta `etapa` (038).\n\nCambios de la 2.10 (075, todos opcionales para el cerebro): `capabilities` y `relaunch` al final del despacho; `dispatchId` y `dropIfSuperseded` en `POST /api/bot/messages`, con el 409 `dispatch_superado`; el motivo de traspaso `sin_respuesta`.\n\nCambios de la 2.11 (076, opcional para el cerebro): `humanAttention` al final del despacho y la capacidad `atencion_humana`.\n\nLa forma exacta del despacho y del aviso de olvido está fijada byte a byte en pruebas gemelas de los dos repositorios: `tests/unit/despacho-contrato.test.ts` y `tests/unit/olvido-contrato.test.ts` aquí, `tests/test_despacho_raiz.py` y `tests/test_olvido.py` en nea-agent. Guía de migración: `docs/migrar-a-2.0.md`.",
+    "version": "3.0.0",
+    "description": "El contrato entre FerryChat y su cerebro (Nea u otro). Dos mitades: el CRM le DESPACHA a tu cerebro cada ráfaga del cliente (sección `webhooks`), y tu cerebro contesta por `/api/bot/*` (sección `paths`).\n\nRegla de versión: agregar una llave o una ruta cabe en cualquier versión; quitar o renombrar una es una versión mayor. Ignora las llaves que no conozcas.\n\nCambios de contrato de la 2.0: `POST /api/bot/llm/{ruta}` y `llm` en el perfil (036); `adOrigen` en el contexto (031); `fileName`, `location` y `contacts` en los mensajes del despacho (031); `conversation.test` en el despacho y `/api/bot/messages` guardando las respuestas de prueba (033); `role` y `tools` en el perfil (034); `POST /api/bot/stage`, `lead.nextStages` en el contexto y la herramienta `etapa` (038).\n\nCambios de la 2.10 (075, todos opcionales para el cerebro): `capabilities` y `relaunch` al final del despacho; `dispatchId` y `dropIfSuperseded` en `POST /api/bot/messages`, con el 409 `dispatch_superado`; el motivo de traspaso `sin_respuesta`.\n\nCambios de la 2.11 (076, opcional para el cerebro): `humanAttention` al final del despacho y la capacidad `atencion_humana`.\n\nLa forma exacta del despacho y del aviso de olvido está fijada byte a byte en pruebas gemelas de los dos repositorios: `tests/unit/despacho-contrato.test.ts` y `tests/unit/olvido-contrato.test.ts` aquí, `tests/test_despacho_raiz.py` y `tests/test_olvido.py` en nea-agent. Guía de migración: `docs/migrar-a-2.0.md`.\n\nCambio de la 3.0 (incompatible, 142): `POST /api/bot/llm/{ruta}` ya no sigue las redirecciones del proveedor. Responde 502 `direccion_del_proveedor`, también si la dirección guardada lleva usuario o contraseña (antes 504). Quien use una dirección que redirige debe escribir la final en Ajustes → IA.",
     "license": { "name": "MIT" }
   },
   "servers": [{ "url": "https://tu-crm.example.com" }],
@@ -55,17 +55,27 @@
     "/api/bot/llm/{ruta}": {
       "post": {
         "summary": "El CRM piensa por el cerebro (proxy compatible con OpenAI)",
-        "description": "036 — Apunta el `base_url` de tu cliente de OpenAI a `{CRM}/api/bot/llm` con `BOT_API_KEY` como llave: el SDK llama a `/api/bot/llm/chat/completions`. El CRM reenvía el cuerpo TAL CUAL al proveedor de Ajustes → IA (o `OPENROUTER_*` de respaldo) con la llave del negocio y devuelve la respuesta del proveedor tal cual, con su código. La llave de IA nunca sale del CRM. Un 401 o 402 del proveedor pausa la llave en Ajustes → IA. Usa el modelo que dice `llm.model` del perfil.",
+        "description": "036 — Apunta el `base_url` de tu cliente de OpenAI a `{CRM}/api/bot/llm` con `BOT_API_KEY` como llave: el SDK llama a `/api/bot/llm/chat/completions`. El CRM reenvía el cuerpo TAL CUAL al proveedor de Ajustes → IA (o `OPENROUTER_*` de respaldo) con la llave del negocio y devuelve la respuesta del proveedor tal cual, con su código. Única excepción (3.0): una redirección (301, 302, 303, 307 o 308 con `Location`) no se sigue ni se reenvía; responde 502 `direccion_del_proveedor` sin un segundo envío y sin pausar la llave. Los demás 3xx (p. ej. 300 o 304, o sin `Location`) pasan tal cual. La llave de IA nunca sale del CRM. Un 401 o 402 del proveedor pausa la llave en Ajustes → IA. Usa el modelo que dice `llm.model` del perfil.",
         "security": [{ "botKey": [] }, { "botBearer": [] }],
         "parameters": [
           { "name": "ruta", "in": "path", "required": true, "description": "Lo que el SDK añade a su `base_url`: `chat/completions` hoy. Comodín: puede llevar `/`.", "schema": { "type": "string" }, "examples": { "chat": { "value": "chat/completions" } } }
         ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "description": "El cuerpo de la API del proveedor (OpenAI-compatible). El CRM no lo interpreta." } } } },
         "responses": {
-          "200": { "description": "La respuesta del proveedor, tal cual. Cualquier otro código del proveedor (400, 401, 429…) también pasa tal cual." },
+          "200": { "description": "La respuesta del proveedor, tal cual. Cualquier otro código del proveedor (400, 401, 429, 3xx que no redirige…) también pasa tal cual, salvo la redirección (502)." },
           "401": { "description": "Sin `BOT_API_KEY` válida (o el proveedor rechazó la llave del negocio: la respuesta es la suya y la llave queda pausada)." },
           "402": { "description": "`sin_credencial`: no hay proveedor de IA configurado, o la llave está pausada. El cerebro no tiene con qué pensar.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "$ref": "#/components/responses/SinOrganizacion" },
+          "502": {
+            "description": "`direccion_del_proveedor`: el proveedor redirige, o la dirección guardada lleva usuario o contraseña. No se sigue y la llave no se pausa: hay que escribir la dirección final en Ajustes → IA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "504": { "description": "`proveedor_sin_respuesta`: el proveedor no contestó en 120 s o no se pudo hablar con él. No pausa la llave.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

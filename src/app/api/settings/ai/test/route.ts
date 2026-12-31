@@ -2,7 +2,7 @@ import { apiError, parseBody, withAuth } from "@/lib/api";
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { probeProvider } from "@/lib/ai/probe";
 import { apiRoot } from "@/lib/ai/presets";
-import { getAiCredentialPublic, marcarActiva } from "@/server/ai/credentials";
+import { AiCredentialError, getAiCredentialPublic, marcarActiva } from "@/server/ai/credentials";
 import {
   aiProbeSchema,
   baseUrlEfectiva,
@@ -24,7 +24,14 @@ export const POST = withAuth(async (session, req: Request) => {
   const body = await parseBody(req, aiProbeSchema);
   if (!body.ok) return body.response;
 
-  const llave = await llaveParaProbar(session.organizationId, body.data.token);
+  const baseUrl = baseUrlEfectiva(body.data.provider, body.data.baseUrl);
+  let llave: Awaited<ReturnType<typeof llaveParaProbar>>;
+  try {
+    llave = await llaveParaProbar(session.organizationId, body.data.token, { provider: body.data.provider, baseUrl });
+  } catch (err) {
+    if (err instanceof AiCredentialError) return apiError(422, err.code, err.message);
+    throw err;
+  }
   if (!llave) {
     return apiError(
       422,
@@ -33,9 +40,8 @@ export const POST = withAuth(async (session, req: Request) => {
     );
   }
 
-  const baseUrl = baseUrlEfectiva(body.data.provider, body.data.baseUrl);
   const result = await probeProvider({
-    baseUrl,
+    baseUrl: llave.baseUrl,
     model: body.data.model,
     token: llave.token,
   });
@@ -57,7 +63,7 @@ export const POST = withAuth(async (session, req: Request) => {
     if (
       cred &&
       cred.status !== "active" &&
-      apiRoot(cred.baseUrl) === apiRoot(baseUrl)
+      apiRoot(cred.baseUrl) === apiRoot(llave.baseUrl)
     ) {
       await marcarActiva(session.organizationId);
       reactivada = true;

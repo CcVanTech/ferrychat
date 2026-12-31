@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { getEnv } from "@/lib/env";
 import { ErrorDeConfiguracion } from "@/lib/log-seguro";
 
@@ -34,6 +34,16 @@ export function encryptSecret(plain: string): EncryptedValue {
     iv: iv.toString("base64"),
     tag: cipher.getAuthTag().toString("base64"),
   };
+}
+
+/**
+ * HMAC-SHA256 con una clave derivada de `ENCRYPTION_KEY`, para reconocer un
+ * valor que puede llevar secretos sin guardarlo: sin la clave no se puede
+ * probar a ciegas qué había. `uso` separa un propósito de otro.
+ */
+export function huellaConClave(uso: string, dato: string): string {
+  const clave = createHmac("sha256", getKey()).update(uso).digest();
+  return createHmac("sha256", clave).update(dato).digest("hex");
 }
 
 /**

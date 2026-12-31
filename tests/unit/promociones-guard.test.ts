@@ -9,13 +9,17 @@ import { describe, expect, it } from "vitest";
  *   `liberarCanjeActivo`): otro camino podría saltarse el bloqueo de la fila
  *   de la promo y sobrevender el cupo.
  * - Solo `server/promos.ts` administra códigos (alta/edición/baja): las rutas
- *   delegan en el servicio y respetan la bandera y el rol.
+ *   delegan en el servicio y respetan la bandera y el rol. La única excepción
+ *   es `server/seed/promos-demo.ts`: fixture que solo inserta códigos y sus
+ *   familias, consumido por el seed.
  */
 
 const SRC = path.resolve(import.meta.dirname, "..", "..", "src");
 const PUERTA_CANJES = path.join("server", "orders", "promo.ts");
 const PUERTA_PROMOS = path.join("server", "promos.ts");
 const SCHEMA = path.join("lib", "db", "schema.ts");
+const FIXTURE = path.join("server", "seed", "promos-demo.ts");
+const TABLAS_DEL_FIXTURE = ["promoCode", "promoCodeFamily"];
 
 function archivosTs(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -34,12 +38,12 @@ function aliasDeTabla(code: string, tabla: string): string[] {
   return [...alias];
 }
 
-function escribeTabla(code: string, tabla: string): boolean {
+function escribeTabla(code: string, tabla: string, operaciones = "insert|update"): boolean {
   if (!code.includes(tabla)) return false;
   // Solo altas/modificaciones: los borrados de limpieza del seed (`resetDomain`)
   // eliminan datos de dominio y no son una vía para canjear ni administrar.
   return aliasDeTabla(code, tabla).some((a) =>
-    new RegExp(`\\.(insert|update)\\(\\s*(?:schema\\.)?${a}\\b`).test(code));
+    new RegExp(`\\.(${operaciones})\\(\\s*(?:schema\\.)?${a}\\b`).test(code));
 }
 
 describe("094 — una sola puerta escribe canjes y administra códigos", () => {
@@ -56,6 +60,7 @@ describe("094 — una sola puerta escribe canjes y administra códigos", () => {
     for (const tabla of ["promoCode", "promoCodeItem", "promoCodeFamily"]) {
       const infractores = archivosTs(SRC)
         .filter((f) => !f.endsWith(PUERTA_PROMOS) && !f.endsWith(SCHEMA))
+        .filter((f) => !(f.endsWith(FIXTURE) && TABLAS_DEL_FIXTURE.includes(tabla)))
         .filter((f) => escribeTabla(readFileSync(f, "utf8"), tabla))
         .map((f) => path.relative(SRC, f));
       expect(infractores, `Escribe ${tabla} fuera de ${PUERTA_PROMOS}: ${infractores.join(", ")}`).toEqual([]);
@@ -64,5 +69,17 @@ describe("094 — una sola puerta escribe canjes y administra códigos", () => {
     expect(escribeTabla(puerta, "promoCode")).toBe(true);
     expect(escribeTabla(puerta, "promoCodeItem")).toBe(true);
     expect(escribeTabla(puerta, "promoCodeFamily")).toBe(true);
+  });
+
+  it("el fixture de la demo solo inserta y solo lo consume el sembrador", () => {
+    const fixture = readFileSync(path.join(SRC, FIXTURE), "utf8");
+    for (const tabla of TABLAS_DEL_FIXTURE) {
+      expect(escribeTabla(fixture, tabla, "update|delete"), tabla).toBe(false);
+    }
+    expect(fixture).not.toMatch(/onConflictDoUpdate|\.execute\(|\bsql`/);
+    const consumidores = archivosTs(SRC)
+      .filter((f) => /["'][^"']*\/promos-demo["']/.test(readFileSync(f, "utf8")))
+      .map((f) => path.relative(SRC, f));
+    expect(consumidores).toEqual([path.join("server", "seed", "demo.ts")]);
   });
 });

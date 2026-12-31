@@ -13,7 +13,7 @@ function Marco({ children, etiqueta }: { children: React.ReactNode; etiqueta: st
   return (
     <SkeletonRegion
       texto={etiqueta}
-      className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5"
+      className="rounded-2xl border border-border-strong bg-card p-3 sm:p-4"
     >
       {children}
     </SkeletonRegion>
@@ -22,90 +22,49 @@ function Marco({ children, etiqueta }: { children: React.ReactNode; etiqueta: st
 
 export function HoySkeleton() {
   return (
-    <SkeletonRegion texto="Cargando lo que hay que atender hoy" className="py-2">
-      <Hueso className="h-7 w-full max-w-md" />
+    <SkeletonRegion texto="Cargando lo que hay que atender hoy" className="space-y-1.5">
+      <Hueso className="h-4 w-28" />
+      {[0, 1, 2].map((i) => <Hueso key={i} className="h-12 w-full rounded-xl" />)}
     </SkeletonRegion>
   );
 }
 
 export function PedidosSkeleton() {
   return (
-    <SkeletonRegion texto="Cargando pedidos y cobros">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-        <Hueso className="col-span-full h-[124px] sm:col-span-1" />
-        <Hueso className="col-span-full h-[124px] sm:col-span-1" />
-        <Hueso className="h-[84px]" />
-        <Hueso className="h-[84px]" />
+    <SkeletonRegion texto="Cargando pedidos y cobros" className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-3">
+        {[0, 1, 2].map((i) => <Hueso key={i} className="h-[132px] rounded-2xl sm:h-[142px]" />)}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
+        <Hueso className="h-[344px] rounded-2xl" />
+        <Hueso className="h-[344px] rounded-2xl" />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Hueso className="h-[300px] rounded-2xl" />
+        <Hueso className="h-[300px] rounded-2xl" />
       </div>
     </SkeletonRegion>
   );
 }
 
 export function VentasSkeleton({ conPedidos = false }: { conPedidos?: boolean }) {
-  if (conPedidos) {
-    return (
-      <div className="space-y-3">
-        <SkeletonRegion texto="Cargando pipeline" className="space-y-2.5">
-          <Hueso className="h-5 w-24" />
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
-              <Hueso key={i} className="h-[94px]" />
-            ))}
-          </div>
-        </SkeletonRegion>
-        <Marco etiqueta="Cargando la gráfica">
-          <Hueso className="h-5 w-56" />
-          <Hueso className="mt-4 h-[212px] w-full sm:h-[248px]" />
-        </Marco>
-        <Marco etiqueta="Cargando el embudo">
-          <Hueso className="h-5 w-72" />
-          <div className="mt-4 space-y-3">
-            {[0, 1, 2, 3].map((i) => (
-              <Hueso key={i} className="h-9 w-full" />
-            ))}
-          </div>
-          <Hueso className="mt-5 h-7 w-full max-w-lg" />
-        </Marco>
-      </div>
-    );
-  }
   return (
-    <Marco etiqueta="Cargando ventas y embudo">
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1fr]">
-        <Hueso className="h-[104px] sm:col-span-2 xl:col-span-1" />
-        <Hueso className="h-[104px]" />
-        <Hueso className="h-[104px]" />
-        <Hueso className="h-[104px]" />
+    <Marco etiqueta="Cargando Pipeline">
+      <Hueso className="h-5 w-24" />
+      <div className="mt-4 grid gap-3 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => <Hueso key={i} className="h-12 lg:h-24" />)}
       </div>
-      <div className="mt-6">
-        <Hueso className="h-5 w-56" />
-        <Hueso className="mt-4 h-[212px] w-full sm:h-[248px]" />
-      </div>
-      <div className="mt-6">
-        <Hueso className="h-5 w-72" />
-        <div className="mt-4 space-y-3">
-          {[0, 1, 2, 3].map((i) => (
-            <Hueso key={i} className="h-9 w-full" />
-          ))}
-        </div>
-        <Hueso className="mt-5 h-7 w-full max-w-lg" />
-      </div>
+      <Hueso className="mt-4 h-11 w-full" />
+      {!conPedidos && <Hueso className="mt-4 h-[450px] w-full" />}
     </Marco>
   );
 }
 
 export function OrigenSkeleton() {
   return (
-    <Marco etiqueta="Cargando de dónde llegan">
-      <Hueso className="h-5 w-44" />
-      <Hueso className="mt-2 h-3.5 w-72 max-w-full" />
-      <div className="mt-5 space-y-3">
-        <Hueso className="h-6 w-full" />
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Hueso key={i} className="h-10 w-full" />
-        ))}
-      </div>
-    </Marco>
+    <SkeletonRegion texto="Cargando de dónde llegan" className="border-y py-3">
+      <Hueso className="h-5 w-64 max-w-full" />
+    </SkeletonRegion>
   );
 }
 

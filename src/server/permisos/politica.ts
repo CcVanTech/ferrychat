@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { ALCANCES_CREDENCIAL, definicionDe, type AlcanceCredencial, type Permiso } from "@/lib/permisos/catalogo";
+import { canConfigure } from "@/lib/auth/roles";
+import { definicionDe, permisoDeDelegacion, type Permiso } from "@/lib/permisos/catalogo";
+import { definicionDeOperacion, expandirAlcances, type Operacion } from "@/lib/permisos/operaciones";
 import { esRolBase } from "@/lib/permisos/membresia";
 import { cargarEfectivosDeUsuario, type Efectivos } from "./efectivos";
 
@@ -43,25 +45,36 @@ export function tienePerfil(actor: Autorizacion): boolean {
   );
 }
 
-export function esAlcance(v: string): v is AlcanceCredencial {
-  return (ALCANCES_CREDENCIAL as readonly string[]).includes(v);
+/**
+ * 143 — Lo que una credencial puede HOY: lo concedido ∩ los permisos de la
+ * persona ∩ lo que puede delegar. `efectivos` va SIN credencial. Sin política
+ * aplicada manda el rol: dueño y administrador todo; miembro solo lo que ya
+ * podía antes (nada de configuración ni operaciones nuevas).
+ */
+export function operacionesVigentes(
+  persona: Autorizacion & { role: string },
+  alcances: readonly string[],
+): Operacion[] {
+  const { efectivos, role } = persona;
+  return expandirAlcances(alcances).filter((op) => {
+    const { requiere, paquete } = definicionDeOperacion(op);
+    if (!efectivos) return canConfigure(role) || (paquete !== undefined && paquete !== "configure");
+    return tienePerfil(persona) && efectivos.permitidos.includes(permisoDeDelegacion(op)) &&
+      requiere.every((p) => efectivos.permitidos.includes(p as Permiso));
+  });
 }
 
-export function alcancesVigentes(e: Efectivos): AlcanceCredencial[] {
-  return ALCANCES_CREDENCIAL.filter((a) => e.permitidos.some((p) => definicionDe(p).credencial?.includes(a)));
+/** La vista de la persona recortada a la credencial: lo que leen los handlers compartidos. */
+export function recortarPorCredencial(efectivos: Efectivos, operaciones: readonly Operacion[]): Efectivos {
+  const permitidos = efectivos.permitidos.filter((p) =>
+    definicionDe(p).credencial?.some((op) => operaciones.includes(op)));
+  return { ...efectivos, credencial: { alcances: [...operaciones] }, permitidos };
 }
 
 /** Una instantánea por petición; los cambios del perfil y de la membresía no se mezclan. */
-export async function cargarPolitica(
-  organizationId: string,
-  userId: string,
-  alcances?: readonly string[],
-): Promise<Efectivos | null> {
+export async function cargarPolitica(organizationId: string, userId: string): Promise<Efectivos | null> {
   return getDb().transaction(async (tx) => {
     if (!(await politicaAplicada(organizationId, tx))) return null;
-    return cargarEfectivosDeUsuario({
-      organizationId, userId,
-      credencial: alcances && { alcances: [...new Set(alcances.filter(esAlcance))] },
-    }, tx);
+    return cargarEfectivosDeUsuario({ organizationId, userId }, tx);
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }

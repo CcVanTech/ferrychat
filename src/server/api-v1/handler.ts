@@ -8,13 +8,18 @@ import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { resolveInstanceOrg } from "@/server/bot/auth";
 import { moduloAgenteActivado } from "@/server/agent/estado";
 import { accesoPorValor, registrarUsoGrant } from "@/server/oauth/servidor";
-import { rolPuede, rolVigente, type Capacidad } from "./acceso";
+import { rolVigente } from "./acceso";
 import { apiV1DisabledResponse, apiV1Enabled } from "./flag";
-import { llavePorValor, type ApiScope } from "./llaves";
-import { alcancesVigentes, cargarPolitica } from "@/server/permisos/politica";
+import { llavePorValor } from "./llaves";
+import { cuotaYaCobrada, llamadaDelMcp, PrecondicionIncumplida } from "@/server/peticion-interna";
+import { cargarPolitica, operacionesVigentes, recortarPorCredencial } from "@/server/permisos/politica";
 import { banderaAusente, permiteRutaV1 } from "@/server/permisos/guardas";
 import { scoped } from "@/lib/db/tenant";
 import { esRolBase } from "@/lib/permisos/membresia";
+import type { Canal } from "@/lib/permisos/catalogo";
+import {
+  definicionDeOperacion, esDeConfiguracion, recortarAConcedido, type Operacion, type Paquete,
+} from "@/lib/permisos/operaciones";
 
 /**
  * 069 — Puerta de `/api/v1/*`: la API pública, autenticada con llave.
@@ -49,6 +54,8 @@ export type Credencial = {
   name: string;
   prefix: string;
   last4: string;
+  /** null = llave heredada: abre las dos puertas. */
+  canal: Canal | null;
 };
 
 /** La credencial viva de un valor presentado, o null. No mira la organización. */
@@ -64,6 +71,7 @@ export async function credencialPorValor(valor: string): Promise<Credencial | nu
       name: llave.name,
       prefix: llave.prefix,
       last4: llave.last4,
+      canal: llave.channel ?? null,
     };
   }
   const oauth = await accesoPorValor(valor);
@@ -74,10 +82,12 @@ export async function credencialPorValor(valor: string): Promise<Credencial | nu
     organizationId: oauth.grant.organizationId,
     createdByUserId: oauth.grant.userId,
     // Lo que diga el token, sin pasar de lo que la app tiene concedido hoy.
-    scopes: oauth.token.scopes.filter((s) => oauth.grant.scopes.includes(s)),
+    scopes: recortarAConcedido(oauth.token.scopes, oauth.grant.scopes),
     name: oauth.client.name,
     prefix: "oauth",
     last4: oauth.grant.id.slice(-4),
+    // 137 — Lo concedido por OAuth solo abre el MCP.
+    canal: "mcp",
   };
 }
 
@@ -93,20 +103,6 @@ function esRutaModuloIa(req: Request): boolean {
   }
 }
 
-function capacidadesDe(scopes: readonly string[]): Capacidad[] {
-  const caps: Capacidad[] = ["read"];
-  if (scopes.includes("operate")) caps.push("operate");
-  if (scopes.includes("configure")) caps.push("configure");
-  return caps;
-}
-
-/** La capacidad del rol que exige cada scope. `send` es `operate` + su propio permiso. */
-function capacidadDe(requerido: ApiScope): Capacidad {
-  if (requerido === "read") return "read";
-  if (requerido === "configure") return "configure";
-  return "operate";
-}
-
 /** Fallos de credencial por IP antes del 429: adivinar una llave de 240 bits no es el riesgo, inundar sí. */
 export const FALLOS_POR_MINUTO = 30;
 
@@ -117,15 +113,31 @@ export const FALLOS_POR_MINUTO = 30;
  * n8n creada por el dueño no configura aunque el dueño sí pueda.
  */
 export type ApiSession = SessionContext & {
-  capabilities: Capacidad[];
-  alcances?: ApiScope[];
+  /** Los paquetes anteriores de los que la credencial conserva algo (informativo, `/me`). */
+  capabilities: Paquete[];
+  /** 143 — Operaciones vigentes: lo concedido ∩ la persona ∩ lo que puede delegar. */
+  alcances?: Operacion[];
   /** 124 — Con qué se presentó, para anotar el tipo de actor. */
-  credencial?: { tipo: "llave" | "oauth"; id: string };
+  credencial?: { tipo: "llave" | "oauth"; id: string; nombre: string; pista: string };
+};
+
+const paquetesDe = (operaciones: readonly Operacion[]): Paquete[] =>
+  [...new Set(operaciones.flatMap((op) => definicionDeOperacion(op).paquete ?? []))];
+
+const identidadDe = (l: Llave) => ({ tipo: l.tipo, id: l.id, nombre: l.name, pista: l.last4 });
+
+/** 137 — Por qué esta credencial no entra por esta puerta. */
+const OTRA_PUERTA: Record<Canal, string> = {
+  api: "Esta credencial es solo para el MCP (/api/v1/mcp). Para la API REST crea una llave de canal API en Ajustes → API y MCP.",
+  mcp: "Esta llave es solo para la API REST. Para el MCP crea una llave de canal MCP o conecta por OAuth.",
 };
 
 export async function autenticarLlave(
   req: Request,
-  requerido: ApiScope
+  /** null = basta con poder algo (conectarse al MCP y `whoami`). */
+  requerido: Operacion | null,
+  // Desde fuera solo el MCP dice «mcp»; sus llamadas internas van marcadas en el objeto.
+  canal: Canal = llamadaDelMcp.has(req) ? "mcp" : "api"
 ): Promise<{ ctx: ApiSession; llave: Llave } | Response> {
   // Con la API apagada no existe, ni siquiera para decir que falta la llave.
   if (!apiV1Enabled()) return apiV1DisabledResponse();
@@ -161,50 +173,38 @@ export async function autenticarLlave(
     return apiError(401, "invalid_key", "Llave o token inválido, caducado o revocado");
   }
 
-  const efectivos = await cargarPolitica(llave.organizationId, llave.createdByUserId, llave.scopes);
-  if (efectivos) {
-    // Sin membresía o con un rol ilegible la llave ya no tiene dueño válido.
-    if (!esRolBase(efectivos.rolBase ?? "")) {
-      return apiError(401, "key_owner_without_access", "Quien creó esta llave ya no tiene acceso a la organización");
-    }
-    const alcances = alcancesVigentes(efectivos).filter((s) => llave.scopes.includes(s));
-    const ctx: ApiSession = {
-      userId: llave.createdByUserId,
-      organizationId: llave.organizationId,
-      role: efectivos.rolBase ?? "",
-      efectivos,
-      alcances,
-      capabilities: alcances.filter((s): s is Capacidad => s !== "send"),
-      credencial: { tipo: llave.tipo, id: llave.id },
-    };
-    // Con la bandera del módulo apagada responde su propio 404 en el handler.
-    if (!banderaAusente(ruta) && (!alcances.includes(requerido) ||
-      (requerido === "send" && !llave.scopes.includes("operate")) || !permiteRutaV1(ctx, ruta, req.method))) {
-      return apiError(403, "insufficient_scope", `Esta llave no tiene el permiso «${requerido}»`);
-    }
-    return { ctx, llave };
-  }
+  // El canal se decide aquí, en la puerta, no en cada ruta.
+  if (llave.canal && llave.canal !== canal) return apiError(403, "wrong_channel", OTRA_PUERTA[canal]);
 
-  // Actúa como quien la creó, recortado a los scopes de la llave. Fuera del
-  // equipo, la llave no sirve.
-  const role = await rolVigente(llave.createdByUserId, llave.organizationId);
-  if (!role) {
+  const efectivos = await cargarPolitica(llave.organizationId, llave.createdByUserId);
+  // Actúa como quien la creó; sin membresía o con un rol ilegible ya no tiene dueño válido.
+  const role = efectivos ? efectivos.rolBase : await rolVigente(llave.createdByUserId, llave.organizationId);
+  if (!role || (efectivos && !esRolBase(role))) {
     return apiError(401, "key_owner_without_access", "Quien creó esta llave ya no tiene acceso a la organización");
   }
-  const permitidas = capacidadesDe(llave.scopes).filter((c) => rolPuede(role, c));
+  const operaciones = operacionesVigentes({ role, efectivos }, llave.scopes);
+  // Un handler compartido decide «configurar» con el rol: solo lo conserva la
+  // credencial con `configure`, o la operación de configuración que se pide.
+  const conRol = llave.scopes.includes("configure")
+    ? operaciones.some(esDeConfiguracion)
+    : requerido !== null && esDeConfiguracion(requerido);
   const ctx: ApiSession = {
     userId: llave.createdByUserId,
     organizationId: llave.organizationId,
-    role: permitidas.includes("configure") ? role : "member",
-    capabilities: permitidas,
-    credencial: { tipo: llave.tipo, id: llave.id },
+    role: efectivos || conRol ? role : "member",
+    ...(efectivos && { efectivos: recortarPorCredencial(efectivos, operaciones) }),
+    alcances: operaciones,
+    capabilities: paquetesDe(operaciones),
+    credencial: identidadDe(llave),
   };
 
-  // `configure` solo pasa si quien creó la llave puede configurar HOY (dueño o
-  // administrador): si lo bajan a miembro, su llave deja de configurar.
-  const necesita = capacidadDe(requerido);
-  if (!permitidas.includes(necesita) || (requerido === "send" && !llave.scopes.includes("send"))) {
-    return apiError(403, "insufficient_scope", `Esta llave no tiene el permiso «${requerido}»`);
+  // Con la bandera del módulo apagada responde su propio 404 en el handler.
+  const falta = requerido ? !operaciones.includes(requerido) : !operaciones.length;
+  if (!banderaAusente(ruta) && (falta || (efectivos && !permiteRutaV1(ctx, ruta, req.method)))) {
+    return apiError(
+      403, "insufficient_scope",
+      requerido ? `Esta llave no tiene el permiso «${requerido}»` : "Esta llave no tiene ningún permiso vigente",
+    );
   }
   return { ctx, llave };
 }
@@ -233,7 +233,7 @@ export function limitado(): Response {
  * en reglas de negocio: la diferencia es solo quién se presenta.
  */
 export function withApiKey<Args extends unknown[]>(
-  requerido: ApiScope,
+  requerido: Operacion | null,
   handler: (session: ApiSession, ...args: Args) => Promise<Response>
 ): (...args: Args) => Promise<Response> {
   return async (...args: Args) => {
@@ -249,9 +249,10 @@ export function withApiKey<Args extends unknown[]>(
     if (auth instanceof Response) return auth;
     const { ctx, llave } = auth;
 
-    const general = checkRateLimit(`api_v1:${llave.id}`, { windowMs: 60_000, max: LIMITE_POR_MINUTO });
-    if (!general.allowed) return limitado();
-    if (requerido === "send") {
+    // 137 — El MCP cobra antes de gastar una confirmación y lo marca en la petición.
+    if (!cuotaYaCobrada.has(req) &&
+      !checkRateLimit(`api_v1:${llave.id}`, { windowMs: 60_000, max: LIMITE_POR_MINUTO }).allowed) return limitado();
+    if (requerido === "messages.send") {
       const envios = checkRateLimit(`api_v1_send:${llave.id}`, { windowMs: 60_000, max: LIMITE_ENVIOS_POR_MINUTO });
       if (!envios.allowed) return limitado();
     }
@@ -260,8 +261,12 @@ export function withApiKey<Args extends unknown[]>(
     try {
       res = await handler(ctx, ...args);
     } catch (err) {
-      const id = registrarErrorSeguro("[api-v1] error no controlado", err);
-      res = respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
+      if (err instanceof PrecondicionIncumplida) {
+        res = apiError(409, "estado_cambiado", err.message);
+      } else {
+        const id = registrarErrorSeguro("[api-v1] error no controlado", err);
+        res = respuestaInterna(id, () => apiError(500, "internal", "Error interno"));
+      }
     }
     await registrarUso(llave);
     log.info(

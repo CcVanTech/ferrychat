@@ -55,8 +55,8 @@ describe("plantilla de inventario", () => {
 describe("plantilla de contactos", () => {
   it("recién descargada pasa y no importa los ejemplos", async () => {
     const csv = plantillaContactos();
-    expect(csv.startsWith("\uFEFFnombre;apellido;telefono\r\n")).toBe(true);
-    expect(COLUMNAS_CONTACTOS.map((c) => c.columna)).toEqual(["nombre", "apellido", "telefono"]);
+    expect(csv.startsWith("\uFEFFnombre;apellido;telefono;cedula;correo;ciudad\r\n")).toBe(true);
+    expect(COLUMNAS_CONTACTOS.map((c) => c.columna)).toEqual(["nombre", "apellido", "telefono", "cedula", "correo", "ciudad"]);
     const r = readImportFile(await subida(csv));
     expect(r).toMatchObject({ ok: true, total: 2, valid: [] });
     expect(r.ok && r.problems.map((p) => p.reason)).toEqual(["ejemplo", "ejemplo"]);

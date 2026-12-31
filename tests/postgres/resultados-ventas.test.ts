@@ -4,7 +4,12 @@ import { schema } from "@/lib/db";
 import { newId, newOrderId } from "@/lib/db/ids";
 import { resolvePeriod } from "@/server/analytics/period";
 import { pedidosBlock, sumarSerie } from "@/server/analytics/pedidos";
-import { saldosPendientes } from "@/server/orders/pagos";
+import * as pedidosAnalytics from "@/server/analytics/pedidos";
+import * as resumenBandeja from "@/server/inbox/resumen";
+import { adsBlock } from "@/server/analytics/ads";
+import { hygieneBlock } from "@/server/analytics/hygiene";
+import { salesBlock } from "@/server/analytics/sales";
+import { guardarAjustesDePagos, saldosPendientes } from "@/server/orders/pagos";
 import { cancelOrder, confirmOrder, createDraftOrder, pasarABorrador } from "@/server/orders/service";
 import { requireSession } from "@/lib/auth/session";
 import { usarPostgresDePedidos } from "./fixture-pedidos";
@@ -77,13 +82,13 @@ async function pedido(input: {
   return id;
 }
 
-async function abono(orderId: string, amountMinor: number, paidAt: string, org = org1, voidedAt?: string) {
+async function abono(orderId: string, amountMinor: number, paidAt: string, org = org1, voidedAt?: string, method = "efectivo") {
   await db().insert(schema.orderPayment).values({
     id: newId("orderPayment"),
     organizationId: org,
     orderId,
     amountMinor,
-    method: "efectivo",
+    method,
     paidAt: new Date(paidAt),
     voidedAt: voidedAt ? new Date(voidedAt) : null,
   });
@@ -130,6 +135,9 @@ describe("#14 · Resultados — dinero desde Pedidos contra Postgres", () => {
       canceladoMinor: 10_000,
       canceladoAntesMinor: 10_000,
       cobradoMinor: 0,
+      pedidosNetos: -1,
+      ticketPromedioMinor: null,
+      productos: [{ key: null, label: "Otros", totalMinor: -10_000 }],
     });
   });
 
@@ -362,6 +370,109 @@ describe("#14 · Resultados — dinero desde Pedidos contra Postgres", () => {
     const totalPedidos = saldos.orders.reduce((a, o) => a + o.saldoMinor, 0);
     expect(mxn(bloque).porCobrarMinor).toBe(totalPedidos);
     expect(mxn(bloque).porCobrarMinor).toBe(7_000 + 7_000 + 3_000);
+    expect(bloque.pedidosPorEntregar).toBe(3); // Incluye el confirmado ya pagado; no el entregado con saldo.
+  });
+
+  it("ordena las ventanas de Hoy por vencimiento real del canal y excluye Laboratorio", async () => {
+    const ahora = new Date("2026-12-23T12:00:00Z");
+    const filas = [
+      { channel: "whatsapp", horas: 21, isTest: false },
+      { channel: "tiktok", horas: 47, isTest: false },
+      { channel: "whatsapp", horas: 47, isTest: false }, // Vencida.
+      { channel: "tiktok", horas: 47.5, isTest: true },
+    ] as const;
+    const [wa, tt] = await Promise.all(filas.map(async (f) => {
+      const id = newId("conversation");
+      await db().insert(schema.conversation).values({
+        id, organizationId: org1, contactId: await contacto(org1), channel: f.channel,
+        isTest: f.isTest, lastInboundAt: new Date(ahora.getTime() - f.horas * 3_600_000),
+      });
+      return id;
+    }));
+    const hoy = await hygieneBlock(org1, "MXN", ahora);
+    expect(hoy.closingWindows.map(({ conversationId, hoursLeft }) => [conversationId, hoursLeft])).toEqual([[tt, 1], [wa, 3]]);
+  });
+
+  it("cuadra productos, formas y deudores por moneda y la insignia no sigue al rango", async () => {
+    const fecha = "2026-12-03T12:00:00Z";
+    const ids = Array.from({ length: 7 }, () => newId("inventoryItem"));
+    const lineas = ids.map((id, i) => ({
+      organizationId: org1, id, sku: id, name: `Producto ${i}`, unit: "u", priceMinor: 1000,
+    }));
+    await db().insert(schema.inventoryItem).values(lineas);
+    const linea = async (orderId: string, indice: number, descuento = 100, iva = 50) => {
+      const { id: inventoryItemId, sku, name, unit } = lineas[indice]!;
+      await db().insert(schema.customerOrderLine).values({
+        id: `${orderId}_linea`, orderId, organizationId: org1, inventoryItemId, sku, name, unit,
+        quantity: 1, unitPriceMinor: 1000, lineSubtotalMinor: 1000, lineDiscountMinor: descuento, lineTaxMinor: iva,
+      });
+    };
+    const primera = await pedido({ status: "confirmado", confirmedAt: fecha, totalMinor: 1150 });
+    await linea(primera, 0, 0, 150);
+    await pedido({ status: "entregado", confirmedAt: fecha, totalMinor: 500 }); // sin línea
+    for (let i = 1; i <= 5; i++) {
+      const id = await pedido({ contact: await contacto(org1), status: "confirmado", confirmedAt: fecha, totalMinor: 950 });
+      await linea(id, i);
+    }
+    const vieja = await pedido({ status: "cancelado", confirmedAt: "2026-11-20T12:00:00Z", cancellationAt: fecha, totalMinor: 950 });
+    await linea(vieja, 6);
+    await pedido({ status: "confirmado", currency: "USD", confirmedAt: fecha, totalMinor: 120 });
+    const lab = await contacto(org1);
+    await db().insert(schema.conversation).values({ id: newId("conversation"), organizationId: org1, contactId: lab, isTest: true, unreadCount: 200 });
+    await pedido({ contact: lab, status: "confirmado", confirmedAt: fecha, totalMinor: 8000 });
+    await pedido({ organizationId: org2, contact: contact2, status: "confirmado", confirmedAt: fecha, totalMinor: 7000 });
+    await guardarAjustesDePagos(org1, {
+      methods: [{ key: "efectivo", label: "Caja", active: false }],
+      transfer: { bank: "", accountType: "", accountNumber: "", holder: "", holderId: "", note: "" },
+    });
+    await Promise.all([
+      abono(primera, 100, fecha), abono(primera, 33, fecha, org1, undefined, "bono_antiguo"),
+      abono(primera, 46, fecha, org1, fecha), devolucion(vieja, 25, fecha),
+    ]);
+    const bloque = await pedidosBlock(org1, periodo("2026-12-01", "2026-12-15"), "MXN");
+    const fuera = await pedidosBlock(org1, periodo("2026-10-01", "2026-10-15"), "MXN");
+    const m = mxn(bloque);
+    expect(m).toMatchObject({
+      vendidoMinor: 5450, pedidosConfirmados: 7, pedidosCancelados: 1, pedidosNetos: 6, ticketPromedioMinor: 908,
+      ticketPromedioAnteriorMinor: 950, pagosRecibidos: 2, recibidoMinor: 133, cobradoMinor: 108,
+      formasDePago: [{ key: "efectivo", label: "Caja", totalMinor: 100 }, { key: "bono_antiguo", label: "Bono antiguo", totalMinor: 33 }],
+    });
+    expect(m.productos.map((p) => p.totalMinor)).toEqual([1150, 950, 950, 950, 950, 500]);
+    expect(m.productos.at(-1)?.key).toBeNull();
+    expect(m.deudores).toMatchObject({ totalClientes: 6, otrosMinor: 950 });
+    expect(m.deudores.clientes).toHaveLength(5);
+    expect(m.deudores.clientes[0]).toMatchObject({ contactId, saldoMinor: 1517 });
+    expect(m.porCobrarMinor).toBe(6267);
+    expect(bloque.monedas[1]).toMatchObject({ currency: "USD", porCobrarMinor: 120, deudores: { totalClientes: 1 } });
+    expect(bloque.pedidosConSaldo).toBe(8);
+    expect(bloque.pedidosConSaldo).toBe((await saldosPendientes(org1, undefined, true)).count);
+    expect(fuera.pedidosConSaldo).toBe(bloque.pedidosConSaldo);
+    expect(bloque.pedidosPorEntregar).toBe(7);
+    expect(fuera.pedidosPorEntregar).toBe(bloque.pedidosPorEntregar);
+    expect(sumarSerie(bloque.seriesPorMoneda.USD!, "vendidoMinor")).toBe(120);
+    expect(mxn(fuera).deudores).toEqual(m.deudores);
+    expect(mxn(fuera)).toMatchObject({ formasDePago: [], productos: [], ticketPromedioMinor: null });
+  });
+
+  it("14 prospectos sin historial entran en la cohorte y Ganado actual no inventa cierres", async () => {
+    const ids = ["inicio", "avance", "ganado", "perdido"].map((s) => `${org1}_${s}`);
+    await db().insert(schema.pipelineStage).values((["open", "open", "won", "lost"] as const).map((kind, position) => (
+      { id: ids[position]!, name: `Etapa ${position}`, position, kind, organizationId: org1 }
+    )));
+    const etapaPorLead = [...Array<number>(8).fill(0), 1, 1, 1, 2, 2, 3];
+    const fecha = new Date("2026-12-03T12:00:00Z");
+    const contactos = await Promise.all(etapaPorLead.map(() => contacto(org1)));
+    await db().insert(schema.lead).values(contactos.map((contactId, i) => ({
+      id: newId("lead"), organizationId: org1, contactId, stageId: ids[etapaPorLead[i]!]!, createdAt: fecha,
+    })));
+    const range = periodo("2026-12-01", "2026-12-15");
+    const [ventas, origen] = await Promise.all([salesBlock(org1, range, "MXN"), adsBlock(org1, range)]);
+    expect(ventas.kpis.newLeads.current).toBe(14);
+    expect(ventas.funnel.map((s) => s.reached)).toEqual([14, 3, 2]);
+    expect(ventas.cohortWinRate).toMatchObject({ value: 14, sample: 14 });
+    expect(ventas.kpis.won.current).toBe(0);
+    expect(origen.sources.reduce((n, f) => n + f.leads, 0)).toBe(14);
+    expect(origen.sources.reduce((n, f) => n + f.won, 0)).toBe(2);
   });
 
   it("sin permiso para ver pedidos la API no devuelve las cifras (pedidos: null)", async () => {
@@ -376,8 +487,46 @@ describe("#14 · Resultados — dinero desde Pedidos contra Postgres", () => {
     const { GET } = await import("@/app/api/analytics/sales/route");
     const res = await GET(new Request("http://localhost/api/analytics/sales?from=2026-12-01&to=2026-12-31"));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { pedidos: unknown };
+    const body = (await res.json()) as { pedidos: unknown; mensajesSinLeer: unknown };
     expect(body.pedidos).toBeNull();
+    expect(body.mensajesSinLeer).toBeNull();
+  });
+
+  it("consulta pedidos y mensajes solo con sus permisos independientes y la bandera", async () => {
+    const pedidos = vi.spyOn(pedidosAnalytics, "pedidosBlock");
+    const bandeja = vi.spyOn(resumenBandeja, "contarMensajesSinLeer");
+    const { GET } = await import("@/app/api/analytics/sales/route");
+    const pedir = async (...permisos: string[]) => {
+      vi.mocked(requireSession).mockResolvedValue({
+        organizationId: org1, userId, role: "custom",
+        efectivos: { permitidos: ["resultados.ver", ...permisos] },
+      } as never);
+      const r = await GET(new Request("http://localhost/api/analytics/sales?from=2026-12-01&to=2026-12-15"));
+      expect(r.status).toBe(200);
+      return r.json();
+    };
+    try {
+      vi.stubEnv("PEDIDOS", "on");
+      expect(await pedir()).toMatchObject({ pedidos: null, mensajesSinLeer: null });
+      expect(pedidos).not.toHaveBeenCalled();
+      expect(bandeja).not.toHaveBeenCalled();
+      await db().insert(schema.conversation).values({
+        id: newId("conversation"), organizationId: org1, contactId, unreadCount: 4,
+      });
+      expect(await pedir("conversaciones.ver")).toMatchObject({ pedidos: null, mensajesSinLeer: 4 });
+      expect(pedidos).not.toHaveBeenCalled();
+      expect(bandeja).toHaveBeenCalledTimes(1);
+      expect(await pedir("pedidos.ver")).toMatchObject({ pedidos: { pedidosConSaldo: 0 }, mensajesSinLeer: null });
+      expect(pedidos).toHaveBeenCalledTimes(1);
+      expect(bandeja).toHaveBeenCalledTimes(1);
+      vi.stubEnv("PEDIDOS", "off");
+      expect(await pedir("pedidos.ver")).toMatchObject({ pedidos: null, mensajesSinLeer: null });
+      expect(pedidos).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.stubEnv("PEDIDOS", "on");
+      pedidos.mockRestore();
+      bandeja.mockRestore();
+    }
   });
 
   it("sin permiso para resultados la ruta responde 403 y con PEDIDOS apagado devuelve pedidos: null", async () => {

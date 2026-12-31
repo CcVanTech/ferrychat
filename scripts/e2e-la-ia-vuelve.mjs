@@ -251,21 +251,26 @@ async function ajuste() {
     body: JSON.stringify({ name: `claude ${RUN}`, scopes: ["configure"] }),
   });
   const secreto = llave.json?.secret;
-  ok("una llave de configuración para la API v1 y el MCP", llave.res.status === 201 && /^vk_/.test(secreto ?? ""), llave.texto);
-  if (!secreto) return;
+  const llaveMcp = await api("/api/settings/api-keys", {
+    method: "POST",
+    body: JSON.stringify({ name: `claude mcp ${RUN}`, scopes: ["configure"], channel: "mcp" }),
+  });
+  const delMcp = llaveMcp.json?.secret;
+  ok("una llave de configuración para la API v1 y otra para el MCP", llave.res.status === 201 && llaveMcp.res.status === 201 && /^vk_/.test(secreto ?? ""), llave.texto);
+  if (!secreto || !delMcp) return;
 
   const put = await v1(secreto, "/agent/profile", { method: "PUT", body: JSON.stringify({ reactivateAfterHours: 12 }) });
   const get = await v1(secreto, "/agent/profile");
   ok("API v1: PUT y GET de reactivateAfterHours", put.res.ok && get.json?.profile?.reactivateAfterHours === 12, `${put.texto} · ${get.texto}`);
 
-  const mcpPut = await herramienta(secreto, "update_agent_config", { reactivateAfterHours: 48 });
-  const mcpGet = await herramienta(secreto, "get_agent_config");
+  const mcpPut = await herramienta(delMcp, "update_agent_config", { reactivateAfterHours: 48 });
+  const mcpGet = await herramienta(delMcp, "get_agent_config");
   ok(
     "MCP: update_agent_config y get_agent_config con reactivateAfterHours",
     !mcpPut.isError && mcpGet.datos?.profile?.reactivateAfterHours === 48,
     JSON.stringify(mcpGet.crudo).slice(0, 300)
   );
-  const mcpNull = await herramienta(secreto, "update_agent_config", { reactivateAfterHours: null });
+  const mcpNull = await herramienta(delMcp, "update_agent_config", { reactivateAfterHours: null });
   ok("MCP: null = nunca", !mcpNull.isError && (await perfil())?.reactivateAfterHours === null, JSON.stringify(mcpNull.crudo).slice(0, 300));
 
   const veinticuatro = await guardarHoras(24);

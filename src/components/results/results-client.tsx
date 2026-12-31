@@ -1,19 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import type {
   AdsBlockDto,
   BotBlockDto,
   HygieneBlockDto,
   SalesBlockDto,
 } from "@/lib/analytics";
-import { cn } from "@/lib/utils";
 import { AdsSection } from "./ads-section";
-import { PedidosSection } from "./pedidos-section";
+import { PedidosSection, PulsoSkeleton } from "./pedidos-section";
 import { BotSection } from "./bot-section";
 import { HygieneSection } from "./hygiene-section";
 import { PeriodPicker, defaultRange, type Range } from "./range-picker";
 import { SalesSection } from "./sales-section";
+import { etiquetaBucket, importeResultados, rangoCorto, resumenHoy } from "./resultados";
 
 type Bloque<T> = { data: T | null; loading: boolean; error: string | null };
 
@@ -63,7 +66,7 @@ async function cargar<T>(
  *
  * La serie del periodo anterior se pide APARTE a `/api/analytics/sales` con
  * las fechas `previousFrom`/`previousTo` que el bloque de Ventas ya devuelve,
- * y solo con «Comparar con el periodo anterior» activo. Si esa petición falla
+ * y solo con «Comparar periodo anterior» activo (opciones de la gráfica). Si esa petición falla
  * o no hay base, la gráfica y las cifras siguen sin comparación.
  */
 export function ResultsClient({
@@ -73,6 +76,7 @@ export function ResultsClient({
   timezone,
   agente = false,
   pedidos = false,
+  bandeja = false,
 }: {
   currency: string;
   agenda: boolean;
@@ -83,15 +87,21 @@ export function ResultsClient({
   agente?: boolean;
   /** #14 — Con PEDIDOS y permiso para ver pedidos: tarjetas de Vendido/Cobrado. */
   pedidos?: boolean;
+  bandeja?: boolean;
 }) {
   const [range, setRange] = useState<Range>(() => defaultRange(today));
-  const [comparar, setComparar] = useState(true);
+  const [comparar, setComparar] = useState(!pedidos);
   const [sales, setSales] = useState<Bloque<SalesBlockDto>>(inicial);
   const [ads, setAds] = useState<Bloque<AdsBlockDto>>(inicial);
   const [bot, setBot] = useState<Bloque<BotBlockDto>>(inicial);
   const [hygiene, setHygiene] = useState<Bloque<HygieneBlockDto>>(inicial);
   /** Bloque del periodo anterior para la gráfica; `null` si no hay o falló. */
   const [anterior, setAnterior] = useState<SalesBlockDto | null>(null);
+  const [pulso, setPulso] = useState<Pick<SalesBlockDto, "pedidos" | "mensajesSinLeer"> | null>(null);
+
+  useEffect(() => {
+    if (sales.data) setPulso({ pedidos: sales.data.pedidos, mensajesSinLeer: sales.data.mensajesSinLeer });
+  }, [sales.data]);
 
   const cambiarRango = useCallback((r: Range) => {
     setRange((prev) => (prev.from === r.from && prev.to === r.to ? prev : r));
@@ -130,7 +140,9 @@ export function ResultsClient({
         const res = await fetch(`/api/analytics/sales?${q}`, { signal: ctl.signal });
         if (!res.ok) return;
         const body = (await res.json().catch(() => null)) as SalesBlockDto | null;
-        if (!ctl.signal.aborted && body && !body.empty) setAnterior(body);
+        // `empty` describe Pipeline: un periodo sin prospectos puede tener
+        // pedidos o abonos. La gráfica decide por los datos de cada serie.
+        if (!ctl.signal.aborted && body) setAnterior(body);
       } catch {
         // Silencio deliberado: sin base previa la pantalla sigue completa.
       }
@@ -138,81 +150,102 @@ export function ResultsClient({
     return () => ctl.abort();
   }, [comparar, sales.data]);
 
+  const anteriorDelRango = anterior?.period.from === sales.data?.period.previousFrom
+    && anterior?.period.to === sales.data?.period.previousTo ? anterior : null;
+
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b px-4 py-3 sm:px-6 sm:py-4">
-        <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-2.5">
+      <header className="border-b bg-card px-4 py-3 sm:px-6 sm:py-4">
+        <div className="mx-auto w-full max-w-[1180px]">
           <h1 className="text-[19px] font-bold tracking-tight sm:text-[20px]">Resultados</h1>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2">
-            <PeriodPicker
-              value={range}
-              onChange={cambiarRango}
-              today={today}
-              timezone={timezone}
-            />
-            <label className="inline-flex min-h-10 cursor-pointer select-none items-center gap-2 text-[13px] font-medium text-text-2">
-              <input
-                type="checkbox"
-                checked={comparar}
-                onChange={(e) => setComparar(e.target.checked)}
-                className="peer sr-only"
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
-                  comparar
-                    ? "border-transparent bg-foreground"
-                    : "border-border-strong bg-subtle"
-                )}
-              >
-                <span
-                  className={cn(
-                    "absolute left-0.5 h-3.5 w-3.5 rounded-full border border-border-strong bg-card transition-transform",
-                    comparar && "translate-x-4 border-transparent bg-background"
-                  )}
-                />
-              </span>
-              <span>Comparar con el periodo anterior</span>
-            </label>
-          </div>
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1180px] space-y-3 p-4 sm:p-6">
-          <HygieneSection
-            data={hygiene.data}
-            loading={hygiene.loading}
-            error={hygiene.error}
-            currency={currency}
-          />
-
-          {pedidos && (
-            <PedidosSection
-              data={sales.data?.pedidos ?? null}
-              period={sales.data?.period ?? null}
-              loading={sales.loading}
-              error={sales.error}
-              currency={currency}
-            />
-          )}
-
+      <div className="min-h-0 flex-1 overflow-y-auto" data-resultados-scroller>
+        <section className="border-b bg-card px-4 py-3 sm:px-6 sm:py-4" aria-label="Hoy">
+          <SeccionPlegable titulo="Hoy" encabezado defaultOpen alRas resumenSoloPlegada className="mx-auto w-full max-w-[1180px]"
+            resumen={hygiene.data ? resumenHoy(hygiene.data) : undefined}>
+            <div className="space-y-3 pt-1">
+              <p className="text-xs text-text-3">Cómo estás ahora, {etiquetaBucket(today, "day", Number(today.slice(0, 4)))}</p>
+              {pulso ? <Pulso data={pulso} /> : pedidos || bandeja ? (
+                sales.error ? <p role="status" className="text-sm text-danger-text">No se pudieron cargar los pendientes de hoy.</p>
+                  : <PulsoSkeleton pedidos={pedidos} bandeja={bandeja} />
+              ) : null}
+              <HygieneSection data={hygiene.data} loading={hygiene.loading} error={hygiene.error} currency={currency} bandeja={bandeja} />
+            </div>
+          </SeccionPlegable>
+        </section>
+        <section aria-labelledby="resultados-periodo">
+          <div className="sticky top-0 z-[35] border-b border-border bg-card px-4 py-2 sm:px-6">
+            <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-baseline gap-x-2.5">
+                <h2 id="resultados-periodo" className="text-lg font-bold tracking-tight">Ventas del periodo</h2>
+                <p className="text-xs text-text-3">{rangoCorto(range.from, range.to)}</p>
+              </div>
+              <PeriodPicker value={range} onChange={cambiarRango} today={today} timezone={timezone} />
+            </div>
+          </div>
+          <div className="mx-auto w-full max-w-[1228px] space-y-4 px-4 py-4 sm:px-6 sm:py-5">
+          {pedidos && <PedidosSection data={sales.data} anterior={anteriorDelRango} comparar={comparar} onComparar={setComparar}
+            loading={sales.loading} error={sales.error} currency={currency} />}
           <SalesSection
             data={sales.data}
-            anterior={anterior}
+            anterior={anteriorDelRango}
             comparar={comparar}
+            onComparar={setComparar}
             loading={sales.loading}
             error={sales.error}
             currency={currency}
-            pedidosHabilitados={pedidos}
+            conPedidos={pedidos}
           />
 
           <AdsSection data={ads.data} loading={ads.loading} error={ads.error} />
 
           {agente && <BotSection data={bot.data} loading={bot.loading} error={bot.error} agenda={agenda} />}
-        </div>
+          </div>
+        </section>
       </div>
     </div>
   );
+}
+
+function Pulso({ data }: { data: Pick<SalesBlockDto, "pedidos" | "mensajesSinLeer"> }) {
+  const { pedidos, mensajesSinLeer } = data;
+  if (!pedidos && mensajesSinLeer === null) return null;
+  const cobrar = pedidos?.monedas.filter((m) => m.porCobrarMinor > 0) ?? [];
+  const monedas = cobrar.length > 0 ? cobrar : pedidos?.monedas.slice(0, 1) ?? [];
+  const devolver = pedidos?.monedas.filter((m) => m.porDevolverMinor > 0) ?? [];
+  return <>
+    <div className={`grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border-strong bg-border-strong sm:grid-flow-col sm:auto-cols-fr ${pedidos && mensajesSinLeer !== null ? "sm:grid-cols-[1.25fr_1fr_1fr]" : "sm:grid-cols-none"}`}>
+      {pedidos && <CeldaHoy titulo="Por cobrar" href="/orders?conSaldo=true" principal={mensajesSinLeer !== null}>
+        {monedas.map((m) => <div key={m.currency}>
+          <ImporteHoy>{importeResultados(m.porCobrarMinor, m.currency)}</ImporteHoy>
+          <p className="text-xs text-text-3">{m.deudores.totalClientes} {m.deudores.totalClientes === 1 ? "cliente con saldo" : "clientes con saldo"}</p>
+        </div>)}
+        <p className="text-xs text-text-3">{pedidos.pedidosConSaldo} {pedidos.pedidosConSaldo === 1 ? "pedido con saldo" : "pedidos con saldo"}</p>
+      </CeldaHoy>}
+      {pedidos && <CeldaHoy titulo="Pedidos por entregar" href="/orders">
+        <ImporteHoy>{pedidos.pedidosPorEntregar}</ImporteHoy><p className="text-xs text-text-3">Sin entregar todavía</p>
+      </CeldaHoy>}
+      {mensajesSinLeer !== null && <CeldaHoy titulo="Mensajes sin leer" href="/inbox?vista=no-leidas" principal={!pedidos}>
+        <ImporteHoy>{mensajesSinLeer}</ImporteHoy><p className="text-xs text-text-3">En la bandeja</p>
+      </CeldaHoy>}
+    </div>
+    {devolver.length > 0 && <p className="flex flex-wrap gap-x-2 text-xs text-text-2">
+      Por devolver <strong>{devolver.map((m) => importeResultados(m.porDevolverMinor, m.currency)).join(" · ")}</strong>
+    </p>}
+  </>;
+}
+
+function ImporteHoy({ children }: { children: ReactNode }) {
+  return <strong className="block break-words text-[clamp(1rem,4.8vw,1.7rem)] font-extrabold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl">{children}</strong>;
+}
+
+function CeldaHoy({ titulo, href, principal, children }: { titulo: string; href: string; principal?: boolean; children: ReactNode }) {
+  return <Link href={href} className={`group ${principal ? "col-span-full sm:col-span-1" : ""} flex min-h-11 min-w-0 items-center justify-between gap-1.5 bg-popover p-3 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-4`}>
+    <div className="min-w-0 space-y-0.5">
+      <p className="text-xs font-semibold text-text-2">{titulo}</p>{children}
+    </div>
+    <ChevronRight className="size-4 shrink-0 text-text-3 group-hover:text-foreground" aria-hidden />
+  </Link>;
 }

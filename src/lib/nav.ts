@@ -1,4 +1,5 @@
 import {
+  BadgePercent,
   CalendarDays,
   ChartColumn,
   ClipboardList,
@@ -98,6 +99,8 @@ export function appNavGroups({
   if (pedidos) {
     comercial.push({ href: "/inventory", label: "Inventario", icon: Package });
     comercial.push({ href: "/orders", label: "Pedidos", icon: ClipboardList, badge: "saldos" });
+    // 140 — Promociones es sección propia de Gestión comercial, no pestaña de Pipeline.
+    comercial.push({ href: "/promotions", label: "Promociones", icon: BadgePercent });
   }
   // Campañas es simulación independiente de IA y de PEDIDOS: solo depende de
   // que los mocks estén habilitados fuera de producción.
@@ -178,6 +181,8 @@ export function argumentosDeAjustes(m: ModulosDelMenu, role: string, permisos?: 
     messenger: m.messenger,
     tiktok: m.tiktok,
     api: m.api && puede("integraciones.configurar"),
+    // 143 — Quien no configura integraciones gestiona las apps que conectó.
+    misApps: m.api && !puede("integraciones.configurar"),
     pagos: m.pedidos && configura,
     envios: m.pedidos && configura,
     role,
@@ -202,6 +207,7 @@ export function settingsSections({
   messenger = false,
   tiktok = false,
   api = false,
+  misApps = false,
   pagos = false,
   envios = false,
   role,
@@ -221,6 +227,8 @@ export function settingsSections({
   tiktok?: boolean;
   /** 069 — "API" solo con `API_V1=on` y para quien configura. */
   api?: boolean;
+  /** 143 — «Apps conectadas» propias, para quien no ve «API y MCP». */
+  misApps?: boolean;
   pagos?: boolean;
   /** 092 — «Empresa» e «Impresión» (remitente y formato de las etiquetas): con PEDIDOS y para quien configura. */
   envios?: boolean;
@@ -306,6 +314,7 @@ export function settingsSections({
     { title: "Mi cuenta", links: [
       { href: "/settings/appearance", label: "Apariencia" },
       { href: "/settings/password", label: "Contraseña" },
+      ...(misApps ? [{ href: "/settings/apps", label: "Apps conectadas" }] : []),
     ] },
   );
   // Un grupo sin enlaces no se muestra.

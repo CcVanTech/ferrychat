@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CATALOGO, PERMISOS } from "@/lib/permisos/catalogo";
+import { definicionDe, PERMISOS } from "@/lib/permisos/catalogo";
 import { evaluar, permisosDe, puedeAsignarEnAlta, type Instancia, type Sujeto } from "@/lib/permisos/evaluar";
 import {
   clonarPerfil,
@@ -41,7 +41,8 @@ describe("perfiles predefinidos (matriz §2)", () => {
   });
 
   it("Bodega solo tiene envíos y existencias", () => {
-    expect(permisosDe(sujeto("bodega"), instancia)).toEqual(["envios.operar", "etiquetas.ver_saldo", "inventario.ver", "inventario.existencias"]);
+    const propios = permisosDe(sujeto("bodega"), instancia);
+    expect(propios.filter((p) => !p.startsWith("delegar."))).toEqual(["envios.operar", "etiquetas.ver_saldo", "inventario.ver", "inventario.existencias"]);
   });
 
   it("Admin no gestiona perfiles, ni marca ni canales; las altas las trae de serie", () => {
@@ -186,24 +187,24 @@ describe("regresiones de QA", () => {
 
 describe("credenciales: solo recortan", () => {
   const llave = (s: Sujeto, alcances: string[]) => ({ ...s, credencial: { alcances } });
-  const pide = (alcanceCredencial: "read" | "operate" | "send" | "configure") => ({ alcanceCredencial });
+  const pide = (alcanceCredencial: "contacts.read" | "contacts.update" | "messages.send" | "agent.update" | "pipeline.read") => ({ alcanceCredencial });
 
   it("no dan a la persona lo que no tiene", () => {
-    const s = llave(sujeto("vendedor"), ["read", "operate", "send", "configure"]);
-    expect(motivo(s, "agente.configurar", instancia, pide("configure"))).toBe("sin_permiso");
+    const s = llave(sujeto("vendedor"), ["contacts.read", "contacts.update", "messages.send", "agent.update"]);
+    expect(motivo(s, "agente.configurar", instancia, pide("agent.update"))).toBe("sin_permiso");
   });
 
   it("exigen el alcance de la superficie y que el permiso lo admita", () => {
-    expect(motivo(llave(propietario, ["read"]), "ventas.operar", instancia, pide("operate"))).toBe("credencial_insuficiente");
-    expect(motivo(llave(propietario, ["read"]), "ventas.operar", instancia, pide("read"))).toBe("concedido");
-    expect(motivo(llave(propietario, ["read"]), "contactos.editar", instancia, pide("read"))).toBe("credencial_insuficiente");
-    expect(motivo(llave(propietario, ["read"]), "ventas.operar")).toBe("credencial_insuficiente");
+    expect(motivo(llave(propietario, ["contacts.read"]), "ventas.operar", instancia, pide("contacts.update"))).toBe("credencial_insuficiente");
+    expect(motivo(llave(propietario, ["pipeline.read"]), "ventas.operar", instancia, pide("pipeline.read"))).toBe("concedido");
+    expect(motivo(llave(propietario, ["contacts.read"]), "contactos.editar", instancia, pide("contacts.read"))).toBe("credencial_insuficiente");
+    expect(motivo(llave(propietario, ["contacts.read"]), "ventas.operar")).toBe("credencial_insuficiente");
   });
 
   it("los protegidos y lo sin alcance declarado nunca se ejercen con llave", () => {
-    const s = llave(propietario, ["read", "operate", "send", "configure"]);
-    for (const p of PERMISOS.filter((x) => !("credencial" in CATALOGO[x]))) {
-      for (const a of ["read", "operate", "send", "configure"] as const) {
+    const s = llave(propietario, ["contacts.read", "contacts.update", "messages.send", "agent.update"]);
+    for (const p of PERMISOS.filter((x) => !definicionDe(x).credencial)) {
+      for (const a of ["contacts.read", "contacts.update", "messages.send", "agent.update"] as const) {
         expect(evaluar(s, p, instancia, pide(a)).permitido, p).toBe(false);
       }
     }
@@ -211,7 +212,7 @@ describe("credenciales: solo recortan", () => {
 
   it("sin la API encendida no vale ninguna", () => {
     const sinApi = { ...instancia, modulos: { ...instancia.modulos, api: false } };
-    expect(motivo(llave(propietario, ["read"]), "contactos.ver", sinApi, pide("read"))).toBe("modulo_apagado");
+    expect(motivo(llave(propietario, ["contacts.read"]), "contactos.ver", sinApi, pide("contacts.read"))).toBe("modulo_apagado");
   });
 });
 

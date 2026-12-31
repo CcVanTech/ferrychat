@@ -1,3 +1,4 @@
+import { DireccionProveedorError, fetchProveedor } from "@/lib/ai/fetch";
 import { apiRoot } from "@/lib/ai/presets";
 import { resolveAiProvider } from "@/lib/ai/provider";
 import { marcarEstadoPorRespuesta } from "@/server/ai/credentials";
@@ -62,7 +63,7 @@ export async function pensarPorElCerebro(input: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LLM_PROXY_TIMEOUT_MS);
   try {
-    const res = await fetch(`${apiRoot(provider.baseUrl)}/${input.ruta}`, {
+    const res = await fetchProveedor(`${apiRoot(provider.baseUrl)}/${input.ruta}`, {
       method: "POST",
       headers: {
         // La llave se pone AQUÍ y solo aquí: no se loguea ni vuelve al cerebro.
@@ -78,9 +79,7 @@ export async function pensarPorElCerebro(input: {
     // entorno no tiene fila que pausar. `.catch`: un fallo al escribir el
     // estado no convierte la respuesta del proveedor en un error.
     if (!res.ok && provider.source === "org") {
-      await marcarEstadoPorRespuesta(input.organizationId, res.status, cuerpo.slice(0, 200)).catch(
-        () => {}
-      );
+      await marcarEstadoPorRespuesta(input.organizationId, res.status).catch(() => {});
     }
 
     return {
@@ -90,6 +89,9 @@ export async function pensarPorElCerebro(input: {
       contentType: res.headers.get("content-type") ?? "application/json",
     };
   } catch (err) {
+    if (err instanceof DireccionProveedorError) {
+      return { ok: false, status: 502, code: "direccion_del_proveedor", message: err.message };
+    }
     // Timeout o red: no fue el proveedor quien rechazó la llave, no se pausa.
     return {
       ok: false,

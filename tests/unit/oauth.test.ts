@@ -5,6 +5,7 @@ import {
   metadatosRecurso,
   metadatosServidor,
   normalizar,
+  OPERACIONES_OAUTH,
   nuevoToken,
   parsearScopes,
   PREFIJO_ACCESO,
@@ -16,6 +17,7 @@ import {
   urlMetadatosRecurso,
   verificarPkce,
 } from "@/server/oauth/nucleo";
+import { expandirAlcances } from "@/lib/permisos/operaciones";
 
 /**
  * 069 — Las piezas puras del OAuth del MCP. El camino completo (registro,
@@ -42,14 +44,20 @@ describe("PKCE S256", () => {
 });
 
 describe("scopes", () => {
-  it("sin scope o con uno desconocido se piden todos", () => {
-    expect(parsearScopes(undefined)).toEqual(["read", "operate", "configure"]);
-    expect(parsearScopes("openid profile")).toEqual(["read", "operate", "configure"]);
+  it("sin scope se ofrecen todas las operaciones, menos mandar", () => {
+    expect(parsearScopes(undefined)).toEqual(OPERACIONES_OAUTH);
+    expect(parsearScopes(null)).toEqual(OPERACIONES_OAUTH);
+    expect(OPERACIONES_OAUTH).not.toContain("messages.send");
   });
-  it("leer va siempre y `send` no existe por OAuth", () => {
-    expect(parsearScopes("configure")).toEqual(["read", "configure"]);
-    expect(parsearScopes("send operate")).toEqual(["read", "operate"]);
-    expect(normalizar(["send"])).toEqual(["read"]);
+  it("un scope explícito desconocido, vacío o prohibido no se convierte en todo", () => {
+    for (const pedido of ["openid profile", "", "   ", "messages.send", "send"]) expect(parsearScopes(pedido), pedido).toEqual([]);
+    expect(parsearScopes("openid contacts.read messages.send")).toEqual(["contacts.read"]);
+  });
+  it("una operación no arrastra lectura general y un paquete anterior se expande sin ampliarse", () => {
+    expect(parsearScopes("orders.read")).toEqual(["orders.read"]);
+    expect(parsearScopes("promos_read")).toEqual(["promotions.read"]);
+    expect(parsearScopes("send operate")).toEqual(expandirAlcances(["operate"]));
+    expect(normalizar(["send", "messages.send"])).toEqual([]);
   });
 });
 
@@ -114,6 +122,8 @@ describe("tokens y login", () => {
     expect(siguienteSeguro("https://evil.example")).toBeNull();
     expect(siguienteSeguro("//evil.example/oauth/authorize?")).toBeNull();
     expect(siguienteSeguro("/oauth/authorize?x=//evil")).toBeNull();
+    expect(siguienteSeguro("/oauth/confirmar/Ab_1-x")).toBe("/oauth/confirmar/Ab_1-x");
+    expect(siguienteSeguro("/oauth/confirmar/../inbox")).toBeNull();
     expect(siguienteSeguro("/inbox")).toBeNull();
     expect(siguienteSeguro(["/oauth/authorize?a"])).toBeNull();
   });

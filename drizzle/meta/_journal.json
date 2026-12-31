@@ -414,6 +414,48 @@
       "when": 1798441295294,
       "tag": "0058_fluffy_robin_chapel",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798525661947,
+      "tag": "0059_burly_gravity",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798613987058,
+      "tag": "0060_sticky_slyde",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798614143562,
+      "tag": "0061_unknown_leo",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798615502430,
+      "tag": "0062_color_etapa",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798657433203,
+      "tag": "0063_delegacion_por_operacion",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798669851392,
+      "tag": "0064_idempotencia_api",
+      "breakpoints": true
     }
   ]
 }

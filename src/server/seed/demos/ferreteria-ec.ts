@@ -1,10 +1,8 @@
 import { DEFAULT_BRANDING } from "@/lib/branding";
-import { conApariencia } from "./apariencia";
+import { FAMILIAS_EC, INVENTARIO_EC, PROMOS_EC } from "./ferreteria-ec-catalogo";
 import type {
-  Apariencia,
   Demo,
   DemoAjuste,
-  DemoArticulo,
   DemoCase,
   DemoCategoria,
   DemoContact,
@@ -14,8 +12,7 @@ import type {
 } from "./tipos";
 
 // ─────────────────────────────────────────────────────────────────────────
-// Ferretería El Martillo (Guayaquil) — misma estructura que la de México,
-// con precios en USD, teléfonos +593 y habla guayaquileña.
+// Ferretería El Martillo (Guayaquil) — precios en USD y teléfonos +593.
 //
 // Cuentas que sostienen el hilo (precios con IVA incluido, en dólares):
 //   Don Segundo: 5×8.50 + 2×4.20 + 5.50 + 3×1.40        = 60.60
@@ -29,7 +26,12 @@ import type {
 const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   {
     phone: "593991230001",
+    ciudad: "Guayaquil",
+    cedula: "0900000019",
     name: "María Fernanda López",
+    origin: "instagram",
+    email: "maria.lopez@example.com",
+    direcciones: [{ label: "Casa", street: "Av. Francisco de Orellana, Norte 34-12", city: "Guayaquil", sector: "Samanes", reference: "Portón verde, segundo pasaje" }],
     stage: "Interesado",
     notes: "Remodela su cocina; busca herramienta eléctrica.",
     thread: [
@@ -42,7 +44,12 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   },
   {
     phone: "593991230002",
+    ciudad: "Durán",
+    cedula: "0900000027",
     name: "Carlos Ramírez",
+    origin: "whatsapp",
+    email: "carlos.ramirez@example.com",
+    direcciones: [{ label: "Obra", street: "Av. Nicolás Marín, Mz. 14", city: "Durán", sector: "El Recreo", reference: "Junto a la tienda del sector" }],
     stage: "En conversación",
     thread: [
       { dir: "in", text: "Buenas, ¿cuánto el saco de cemento gris?", hoursAgo: 8 },
@@ -53,7 +60,12 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   },
   {
     phone: "593991230003",
+    ciudad: "Guayaquil",
+    cedula: "0900000035",
     name: "Gaby Cevallos",
+    origin: "facebook",
+    email: "gaby.cevallos@example.com",
+    direcciones: [{ label: "Taller", street: "Av. Rodolfo Baquerizo Nazur, etapa 9", city: "Guayaquil", sector: "Alborada", reference: "Puerta blanca con rótulo de madera" }],
     stage: "Cliente",
     notes: "Compra recurrente para su taller de carpintería.",
     thread: [
@@ -65,7 +77,11 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   },
   {
     phone: "593991230004",
+    ciudad: "Guayaquil",
     name: "Jorge Castillo",
+    origin: "tiktok",
+    email: "jorge.castillo@example.com",
+    direcciones: [{ label: "Casa", street: "Av. Casuarina y calle Los Cedros, Mz. 5", city: "Guayaquil", sector: "Guayacanes", reference: "Portón blanco" }],
     stage: "Nuevo",
     thread: [
       { dir: "in", text: "ke fue, tienen pintura latex blanka de 19 lts?", hoursAgo: 2 },
@@ -75,6 +91,9 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   {
     phone: "593991230005",
     name: "Ana Sofía Torres",
+    origin: "instagram",
+    email: "ana.torres@example.com",
+    direcciones: [{ label: "Casa", street: "Av. Benjamín Carrión y calle Los Ceibos, 12-40", city: "Guayaquil", sector: "Los Ceibos", reference: "Casa con reja negra" }],
     stage: "Interesado",
     thread: [
       { dir: "in", text: "Hola, vi su anuncio. ¿Manejan material eléctrico?", hoursAgo: 12 },
@@ -82,11 +101,17 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
       { dir: "in", text: "Necesito 100 m de cable #12 y 10 tomacorrientes dobles", hoursAgo: 11 },
       { dir: "out", text: "Te cotizo: rollo de 100 m cable #12 THHN Electrocables $78.00 + 10 tomacorrientes dobles Legrand $2.20 c/u = $100.00. ¿Te lo preparo?", hoursAgo: 11, ai: true },
       { dir: "in", text: "Déjame confirmar con el electricista y te digo", hoursAgo: 10 },
+      { dir: "in", text: "Te transferí $30.00 para separarlo, pero el electricista cambió el calibre. ¿Puedes cancelarlo?", hoursAgo: 9 },
+      { dir: "out", text: "Claro, ya cancelamos la reserva y devolvimos los $30.00 por transferencia.", hoursAgo: 8.5 },
     ],
   },
   {
     phone: "593991230006",
+    ciudad: "Durán",
     name: "Roberto Mendoza",
+    origin: "otro",
+    email: "roberto.mendoza@example.com",
+    direcciones: [{ label: "Obra", street: "Av. Santuario, Mz. 22", city: "Durán", sector: "Los Helechos", reference: "Ingreso por la calle lateral" }],
     stage: "Perdido",
     notes: "Buscaba precio por mayor que no podemos igualar.",
     thread: [
@@ -99,6 +124,9 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   {
     phone: "593991230007",
     name: "Carmita Domínguez",
+    origin: "facebook",
+    email: "carmita.dominguez@example.com",
+    direcciones: [{ label: "Casa", street: "Calle Gallegos Lara y Calle 17, SO-24", city: "Guayaquil", sector: "Suburbio", reference: "Terraza con tanque azul" }],
     stage: "En conversación",
     thread: [
       { dir: "in", text: "Hola, ¿tienen impermeabilizante? Se me llueve la terraza 😩", hoursAgo: 26 },
@@ -109,12 +137,15 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   {
     phone: "593991230008",
     name: "Don Segundo Aguilar",
+    origin: "whatsapp",
+    email: "segundo.aguilar@example.com",
+    direcciones: [{ label: "Obra", street: "Av. 9 de Octubre y Pedro Carbo", city: "Guayaquil", sector: "Centro", reference: "Ingreso por la calle lateral" }],
     stage: "Cliente",
     thread: [
       { dir: "in", text: "Joven, mándeme la lista de lo de siempre para la cuadrilla", hoursAgo: 50 },
       { dir: "out", text: "¡Con gusto Don Segundo! Su pedido habitual: 5 sacos de cemento, 2 de mortero, 1 rollo de alambre recocido y 3 kg de clavo. Total: $60.60. ¿Se lo mandamos a la obra de Av. 9 de Octubre y Pedro Carbo?", hoursAgo: 50, ai: true },
       { dir: "in", text: "De una, ahí mismo. Se paga contra entrega como siempre", hoursAgo: 49 },
-      { dir: "out", text: "Perfecto, sale en la camioneta de las 4. ¡Gracias Don Segundo!", hoursAgo: 49, ai: true },
+      { dir: "out", text: "Perfecto, sale en la próxima ruta. ¡Gracias Don Segundo!", hoursAgo: 49, ai: true },
     ],
   },
   // ── Chats de demostración para probar estados de la bandeja ──────────────
@@ -122,7 +153,15 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
     // Atendida por una persona, con ubicación, cita de un mensaje, nota interna,
     // chat fijado y un pedido confirmado: el caso «cliente grande».
     phone: "593991230009",
+    ciudad: "Guayaquil",
+    cedula: "0900000092001",
     name: "Ing. Héctor Salas (Constructora Los Pinos)",
+    origin: "facebook",
+    email: "hector.salas@example.com",
+    direcciones: [
+      { label: "Obra", street: "Vía a la Costa, km 11", city: "Guayaquil", sector: "Urbanización Los Pinos", reference: "Ingreso por garita principal" },
+      { label: "Oficina", street: "Av. Juan Tanca Marengo, Torres del Sol, piso 4", city: "Guayaquil", sector: "Norte", reference: "Recepción en planta baja" },
+    ],
     stage: "Interesado",
     priority: "alta",
     amountMinor: 20280,
@@ -142,6 +181,9 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
     // Pidió una persona: traspaso por «cliente», esperando respuesta, con nota.
     phone: "593991230010",
     name: "Valeria Ortiz",
+    origin: "whatsapp",
+    email: "valeria.ortiz@example.com",
+    direcciones: [{ label: "Casa", street: "Av. John F. Kennedy, Norte 45-08", city: "Guayaquil", sector: "Urdesa", reference: "Frente al parque" }],
     stage: "En conversación",
     priority: "alta",
     estado: { handoff: { reason: "cliente", hoursAgo: 2 }, sinLeer: 2 },
@@ -157,7 +199,12 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
   {
     // Fuera de la ventana de 24 h: solo se puede reabrir con una plantilla.
     phone: "593991230011",
+    ciudad: "Samborondón",
+    cedula: "0900000118",
     name: "Tomás Rivas",
+    origin: "facebook",
+    email: "tomas.rivas@example.com",
+    direcciones: [{ label: "Casa", street: "Av. Samborondón, km 4,5", city: "Samborondón", sector: "La Puntilla", reference: "Casa esquinera con cerco verde" }],
     stage: "En conversación",
     thread: [
       { dir: "in", text: "Buenas, ¿tienen plancha galvanizada calibre 26?", hoursAgo: 43 },
@@ -170,6 +217,9 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
     // La IA está en pausa con fecha (vuelve sola): una persona la atendió.
     phone: "593991230012",
     name: "Doña Rosa Villegas",
+    origin: "whatsapp",
+    email: "rosa.villegas@example.com",
+    direcciones: [{ label: "Casa", street: "Calle 17 y Gallegos Lara, SO-18", city: "Guayaquil", sector: "Suburbio", reference: "Casa de dos pisos, timbre a la derecha" }],
     stage: "Cliente",
     priority: "media",
     estado: { handoff: { reason: "manual_reply", hoursAgo: 5.5 }, pausaHoras: 4 },
@@ -186,6 +236,9 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
     // Recién llegado: tres mensajes sin leer y la IA todavía por contestar.
     phone: "593991230013",
     name: "Marisol Cabrera",
+    origin: "tiktok",
+    email: "marisol.cabrera@example.com",
+    direcciones: [{ label: "Casa", street: "Av. Las Aguas y calle Pepita, Mz. 3", city: "Guayaquil", sector: "Guasmo Sur", reference: "Junto a la tienda de la esquina" }],
     stage: "Nuevo",
     estado: { sinLeer: 3 },
     thread: [
@@ -198,6 +251,9 @@ const FERRETERIA_EC_CONTACTOS: DemoContact[] = [
     // El agente se retiró por hostilidad: perdido y con la política de devoluciones sin cubrir.
     phone: "593991230014",
     name: "Iván Paredes",
+    origin: "instagram",
+    email: "ivan.paredes@example.com",
+    direcciones: [{ label: "Casa", street: "Av. Los Esteros, Mz. 7", city: "Guayaquil", sector: "El Cisne", reference: "Casa con reja azul" }],
     stage: "Perdido",
     priority: "baja",
     estado: { handoff: { reason: "hostilidad", hoursAgo: 30.5 } },
@@ -231,55 +287,43 @@ const FERRETERIA_EC_KB: DemoKb[] = [
   { kind: "qa", question: "¿Qué marcas de herramienta manejan?", answer: "Stanley, Bosch, DeWalt, Makita y Ryobi en herramienta; Legrand y Electrocables en material eléctrico; Pintuco y Unidas en pintura." },
 ];
 
-/**
- * Catálogo de la ferretería de Guayaquil, en dólares (unidades menores =
- * centavos). Los precios conversan con el hilo y la KB. `taxRateBps: null`
- * porque los precios del hilo ya vienen con IVA incluido: el pedido demo no
- * debe inventar un impuesto encima.
- */
-const FERRETERIA_EC_INVENTARIO: DemoArticulo[] = [
-  { sku: "TAL-BOS-20", name: "Taladro inalámbrico Bosch 20V", unit: "pieza", priceMinor: 8990, taxRateBps: null, stock: 6, minimumStock: 2 },
-  { sku: "CEM-50", name: "Cemento gris 50 kg", unit: "saco", priceMinor: 850, taxRateBps: null, stock: 40, minimumStock: 10 },
-  { sku: "MOR-50", name: "Mortero 50 kg", unit: "saco", priceMinor: 420, taxRateBps: null, stock: 12, minimumStock: 8 },
-  { sku: "ALA-REC", name: "Alambre recocido (rollo)", unit: "rollo", priceMinor: 550, taxRateBps: null, stock: 8, minimumStock: 2 },
-  { sku: "CLAVO-3", name: "Clavo 3 pulgadas (kg)", unit: "kg", priceMinor: 140, taxRateBps: null, stock: 4, minimumStock: 5 },
-  { sku: "BAR-MAR-1", name: "Barniz marino 1 L", unit: "litro", priceMinor: 950, taxRateBps: null, stock: 12, minimumStock: 4 },
-  { sku: "LIJ-MAD", name: "Lija para madera", unit: "pieza", priceMinor: 120, taxRateBps: null, stock: 80, minimumStock: 20 },
-  { sku: "PIN-LAT-19", name: "Pintura látex blanca 19 L", unit: "caneca", priceMinor: 6200, taxRateBps: null, stock: 6, minimumStock: 2 },
-  { sku: "IMP-ACR-19", name: "Impermeabilizante acrílico 5 años 19 L", unit: "caneca", priceMinor: 8500, taxRateBps: null, stock: 5, minimumStock: 2 },
-  { sku: "CAB-12-100", name: "Cable #12 THHN (rollo 100 m)", unit: "rollo", priceMinor: 7800, taxRateBps: null, stock: 4, minimumStock: 1 },
-  { sku: "CON-DOB", name: "Tomacorriente doble Legrand", unit: "pieza", priceMinor: 220, taxRateBps: null, stock: 60, minimumStock: 15 },
-];
-
 const FERRETERIA_EC_CATEGORIAS: DemoCategoria[] = [
   { name: "Construcción", icon: "brick-wall" },
   { name: "Herramienta", icon: "hammer" },
   { name: "Pintura", icon: "paint-bucket" },
   { name: "Eléctrico", icon: "plug-zap" },
   { name: "Fijación", icon: "nut" },
+  { name: "Plomería", icon: "droplets" },
 ];
-
-const FERRETERIA_EC_APARIENCIA: Record<string, Apariencia> = {
-  "TAL-BOS-20": { categoria: "Herramienta", icon: "drill", bg: "warning" },
-  "CEM-50": { categoria: "Construcción", icon: "brick-wall", fit: "contain", bg: "neutral" },
-  "MOR-50": { categoria: "Construcción", fit: "contain", bg: "info" },
-  "ALA-REC": { categoria: "Construcción", icon: "cable", bg: "#e5e7eb" },
-  "CLAVO-3": { categoria: "Fijación", icon: "nut" },
-  "BAR-MAR-1": { categoria: "Pintura", icon: "paintbrush", bg: "brand" },
-  "LIJ-MAD": { categoria: "Herramienta", icon: "ruler", bg: "success" },
-  "PIN-LAT-19": { categoria: "Pintura", icon: "paint-bucket", bg: "danger" },
-  "IMP-ACR-19": { categoria: "Pintura", icon: "droplets", bg: "info" },
-  "CAB-12-100": { categoria: "Eléctrico", icon: "cable", fit: "contain", bg: "#fde68a" },
-  "CON-DOB": { categoria: "Eléctrico", icon: "plug-zap", bg: "warning" },
-};
 
 /** Pedidos del más viejo al más nuevo (los saldos de los movimientos dependen de ese orden). */
 const FERRETERIA_EC_PEDIDOS: DemoPedido[] = [
   {
+    phone: "593991230010", status: "entregado", hoursAgo: 14 * 24,
+    entrega: { tipo: "retiro" }, modalidad: "anticipado",
+    lines: [{ sku: "MAR-ST-16", quantity: 1 }, { sku: "FLEX-5", quantity: 1 }],
+    abonos: [
+      { monto: "saldo", metodo: "tarjeta", referencia: "DEMO-CAJA-DUP", motivoAnulacion: "Comprobante duplicado al registrar el pago" },
+      { monto: "saldo", metodo: "tarjeta", referencia: "DEMO-CAJA-OK" },
+    ],
+  },
+  {
+    phone: "593991230014", status: "entregado", hoursAgo: 7 * 24,
+    entrega: { tipo: "retiro" }, modalidad: "anticipado",
+    lines: [{ sku: "TAL-BOS-20", quantity: 1 }],
+    abonos: [{ monto: "saldo", metodo: "efectivo" }],
+  },
+  {
+    phone: "593991230006", status: "borrador", hoursAgo: 95,
+    entrega: { tipo: "retiro" },
+    lines: [{ sku: "VAR-10-T", quantity: 1 }],
+  },
+  {
     phone: "593991230008", // Don Segundo: «su pedido habitual» para la cuadrilla — $60.60
     status: "preparando",
     hoursAgo: 49,
-    deliveryAddress: "Obra Av. 9 de Octubre y Pedro Carbo, Guayaquil",
+    entrega: { tipo: "domicilio", despachoDia: -1, dia: 0, enCamino: true },
+    modalidad: "contraentrega",
     lines: [
       { sku: "CEM-50", quantity: 5 },
       { sku: "MOR-50", quantity: 2 },
@@ -288,26 +332,51 @@ const FERRETERIA_EC_PEDIDOS: DemoPedido[] = [
     ],
   },
   {
+    phone: "593991230011", status: "confirmado", hoursAgo: 37,
+    entrega: { tipo: "domicilio", despachoDia: 2, dia: 3 }, modalidad: "anticipado",
+    lines: [{ sku: "PLA-GAL-26", quantity: 3 }, { sku: "TOR-MAD-100", quantity: 1 }],
+    promo: "BIENVENIDA10",
+    abonos: [{ monto: "saldo", metodo: "transferencia", referencia: "DEMO-TRANSF-011" }],
+  },
+  {
     phone: "593991230003", // Gaby: barniz y lijas en un solo envío — $28.60
     status: "entregado",
     hoursAgo: 29,
-    deliveryAddress: "Taller de carpintería, Alborada, Guayaquil",
+    entrega: { tipo: "domicilio", despachoDia: -1, dia: -1, enCamino: true },
+    modalidad: "contraentrega",
+    abonos: [{ monto: "saldo", metodo: "efectivo" }],
     lines: [
       { sku: "BAR-MAR-1", quantity: 2 },
       { sku: "LIJ-MAD", quantity: 8 },
     ],
   },
   {
+    phone: "593991230007", status: "preparando", hoursAgo: 24,
+    entrega: { tipo: "domicilio", despachoDia: 1, dia: 1 }, modalidad: "anticipado",
+    lines: [{ sku: "IMP-ACR-19", quantity: 2 }, { sku: "ROD-9", quantity: 1 }],
+    promo: "PINTURA15",
+    abonos: [{ monto: 5000, metodo: "transferencia", referencia: "DEMO-RESERVA-007" }],
+    seguimientoEnDias: 0,
+    notaSeguimiento: "Paga el saldo al recibir el pedido en la obra.",
+  },
+  {
     phone: "593991230012", // Doña Rosa: dos canecas de impermeabilizante — $170.00
     status: "preparando",
     hoursAgo: 20,
-    deliveryAddress: "Calle 17 y Gallegos Lara, Suburbio, Guayaquil",
+    entrega: { tipo: "domicilio", despachoDia: 0, dia: 0, enCamino: true },
+    modalidad: "credito",
+    seguimientoEnDias: 1,
+    notaSeguimiento: "Quedó en transferir después de las 17h00.",
     lines: [{ sku: "IMP-ACR-19", quantity: 2 }],
   },
   {
     phone: "593991230005", // Ana Sofía: cotización que no siguió y se canceló — $100.00
     status: "cancelado",
-    hoursAgo: 11,
+    hoursAgo: 10.6,
+    entrega: { tipo: "retiro" },
+    modalidad: "anticipado",
+    abonos: [{ monto: 3000, metodo: "transferencia", referencia: "DEMO-RESERVA-005" }],
+    devolucion: { monto: 3000, motivo: "Material reservado con calibre distinto al requerido" },
     lines: [
       { sku: "CAB-12-100", quantity: 1 },
       { sku: "CON-DOB", quantity: 10 },
@@ -317,14 +386,19 @@ const FERRETERIA_EC_PEDIDOS: DemoPedido[] = [
     phone: "593991230002", // Carlos: 15 sacos a Durán — $127.50 (15 × $8.50)
     status: "confirmado",
     hoursAgo: 7,
-    deliveryAddress: "Durán, Guayas",
+    entrega: { tipo: "domicilio", despachoDia: 1, dia: 1 },
+    modalidad: "contraentrega",
     lines: [{ sku: "CEM-50", quantity: 15 }],
   },
   {
     phone: "593991230009", // Ing. Salas: 4 de mortero y 3 de látex para la obra — $202.80
     status: "confirmado",
     hoursAgo: 4,
-    deliveryAddress: "Urbanización Los Pinos, Vía a la Costa, Guayaquil",
+    entrega: { tipo: "domicilio", despachoDia: 1, dia: 1 },
+    modalidad: "credito",
+    abonos: [{ monto: 8000, metodo: "transferencia", referencia: "DEMO-ABONO-009" }],
+    seguimientoEnDias: 2,
+    notaSeguimiento: "Factura a la constructora; confirmar con contabilidad.",
     lines: [
       { sku: "MOR-50", quantity: 4 },
       { sku: "PIN-LAT-19", quantity: 3 },
@@ -334,7 +408,18 @@ const FERRETERIA_EC_PEDIDOS: DemoPedido[] = [
     phone: "593991230001", // María: «me interesa el Bosch, ¿me lo separan?» — $89.90
     status: "borrador",
     hoursAgo: 3,
+    entrega: { tipo: "retiro", dia: 1 },
     lines: [{ sku: "TAL-BOS-20", quantity: 1 }],
+  },
+  {
+    phone: "593991230004", status: "confirmado", hoursAgo: 1.5,
+    entrega: { tipo: "retiro", dia: 0 }, modalidad: "anticipado",
+    lines: [{ sku: "PIN-LAT-19", quantity: 1 }],
+  },
+  {
+    phone: "593991230013", status: "borrador", hoursAgo: 0.3,
+    entrega: { tipo: "retiro", dia: 2 },
+    lines: [{ sku: "PVC-12-3", quantity: 3 }, { sku: "COD-PVC-12", quantity: 6 }],
   },
 ];
 
@@ -428,6 +513,10 @@ const FERRETERIA_EC_RESPUESTAS: DemoQuickReply[] = [
   { atajo: "horario", texto: "Abrimos de lunes a sábado de 8:00 a 18:00, y domingo de 9:00 a 13:00." },
   { atajo: "envio", texto: "Entregamos en Guayaquil el mismo día si confirmas antes de la 1 pm. Flete $6.00, gratis desde $120. A Durán y Samborondón, en 24 h." },
   { atajo: "pago", texto: "Aceptamos transferencia bancaria, tarjeta y efectivo en tienda. Te paso los datos de la cuenta si quieres pagar por transferencia." },
+  { atajo: "direccion", texto: "Estamos en Av. Quito 245 y calle Ballén, Centro de Guayaquil. Puedes parquear en la calle lateral." },
+  { atajo: "retiro", texto: "{nombre}, te confirmo cuando tu pedido esté listo. Para retirarlo en tienda, indica tu nombre y el número de pedido en caja." },
+  { atajo: "garantia", texto: "{nombre}, ¿me envías el comprobante, el modelo y una foto del problema? El equipo revisará tu caso y te dirá cómo seguir." },
+  { atajo: "cotizacion", texto: "{nombre}, pásame la lista con medidas y cantidades, y dime si retiras en tienda o necesitas envío. Así te preparo la cotización completa." },
 ];
 
 export const FERRETERIA_EC: Demo = {
@@ -452,7 +541,10 @@ export const FERRETERIA_EC: Demo = {
     branding: { ...DEFAULT_BRANDING, currency: "USD" },
   },
   categorias: FERRETERIA_EC_CATEGORIAS,
-  inventario: conApariencia(FERRETERIA_EC_INVENTARIO, FERRETERIA_EC_APARIENCIA),
+  inventario: INVENTARIO_EC,
+  familias: FAMILIAS_EC,
+  promos: PROMOS_EC,
+  zonaHoraria: "America/Guayaquil",
   ajustes: FERRETERIA_EC_AJUSTES,
   pedidos: FERRETERIA_EC_PEDIDOS,
 };

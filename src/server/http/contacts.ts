@@ -5,7 +5,10 @@ import { apiError, parseBody } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { normalizeMx } from "@/lib/meta/client";
-import { serializeContact } from "@/server/contacts";
+import { contactosConLaCedula, serializeContact } from "@/server/contacts";
+import { extrasDeContacto, veCedula, veCiudadDeDireccion, veDatosDeContacto } from "@/server/contactos-acceso";
+import { camposDeContacto } from "@/lib/datos-contacto";
+import type { SessionContext } from "@/lib/auth/session";
 import { listarDirectorio } from "@/server/contactos-directorio";
 import { createLeadForContact } from "@/server/inbox/lead-activity";
 import { permite } from "@/server/permisos/politica";
@@ -26,6 +29,10 @@ export const consultaSchema = z.object({
   archived: z.enum(["true", "false", "1", "0"]).optional(),
   page: z.coerce.number().int().min(1).max(1_000_000).optional(),
   conSaldo: z.enum(["true", "false", "1", "0"]).optional(),
+  /** 137 — Solo con `page`: tamaño de página (el MCP y la API v1). */
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  /** 137 — Solo con `page`: los más recientes primero, como el listado sin página. */
+  orden: z.enum(["recientes"]).optional(),
   priority: z
     .string()
     .trim()
@@ -33,21 +40,22 @@ export const consultaSchema = z.object({
     .optional(),
 });
 
-function esVerdadero(valor: string | undefined): boolean {
+export function esVerdadero(valor: string | undefined): boolean {
   return valor === "true" || valor === "1";
 }
 
-export const GET = conSesion(async (session, req: Request) => {
-  const params = Object.fromEntries(new URL(req.url).searchParams);
+async function listar(session: SessionContext, params: unknown, porPost: boolean) {
   const parsed = consultaSchema.safeParse(params);
   if (!parsed.success) return apiError(422, "invalid_query", "Parámetros de contactos inválidos");
-  const { q, stage, archived, page, conSaldo, priority } = parsed.data;
+  const { q, stage, archived, page, limit, orden, conSaldo, priority } = parsed.data;
   // Con política aplicada decide `pedidos.ver`, igual que en una sesión: la API
   // v1 y el MCP pasan por este mismo handler y no reciben el saldo sin permiso
   // (ninguna credencial obtiene `pedidos.ver` porque el catálogo no le declara
   // alcance). Sin política aplicada (`efectivos` ausente/null), `permite`
   // conserva el contrato histórico y el importe viaja como antes.
-  const puedeVerSaldo = permite(session, "pedidos.ver");
+  // 137 — Ni siquiera con `orders_read`: los saldos no viajan por credencial
+  // cuando hay política (119).
+  const puedeVerSaldo = permite(session, "pedidos.ver") && !(session.efectivos && "credencial" in session);
   if (esVerdadero(conSaldo) && !puedeVerSaldo) {
     return apiError(403, "forbidden", "No tienes permiso para filtrar por saldo");
   }
@@ -58,13 +66,29 @@ export const GET = conSesion(async (session, req: Request) => {
     priority: parsearListaPrioridades(priority),
     conSaldo: esVerdadero(conSaldo),
     incluirSaldo: puedeVerSaldo,
+    // 133 — La cédula se busca solo por POST: así no queda en ninguna URL.
+    incluirDatos: veDatosDeContacto(session),
+    incluirCiudad: veCiudadDeDireccion(session),
+    incluirCedula: veCedula(session),
+    buscarCedula: porPost && veCedula(session),
   };
   if (page !== undefined) {
-    const resultado = await listarDirectorio(session.organizationId, { ...filtros, pagina: page });
+    const resultado = await listarDirectorio(session.organizationId, {
+      ...filtros, pagina: page, limite: limit, recientes: orden === "recientes",
+    });
     return Response.json(resultado);
   }
   const resultado = await listarDirectorio(session.organizationId, filtros);
   return Response.json(resultado);
+}
+
+export const GET = conSesion((session, req: Request) =>
+  listar(session, Object.fromEntries(new URL(req.url).searchParams), false));
+
+/** 133 — `POST /api/contacts/search`: los mismos parámetros, en el cuerpo. */
+export const BUSCAR = conSesion(async (session, req: Request) => {
+  const body = await parseBody(req, z.record(z.string(), z.string()));
+  return body.ok ? listar(session, body.data, true) : body.response;
 });
 
 const createSchema = z.object({
@@ -84,6 +108,7 @@ const createSchema = z.object({
   source: z.enum(["anuncio", "organico", "referido", "conocido", "otro"]).optional(),
   /** Etapa inicial del lead; si no viene, la primera abierta del tablero. */
   stageId: z.string().min(1).optional(),
+  ...camposDeContacto,
 });
 
 export const POST = conSesion(async (session, req: Request) => {
@@ -103,6 +128,10 @@ export const POST = conSesion(async (session, req: Request) => {
       waIdentity: phone,
       notes: body.data.notes ?? null,
       source: body.data.source ?? null,
+      // 133 — Por llave u OAuth se ignoran, como cualquier llave desconocida.
+      email: veDatosDeContacto(session) ? (body.data.email ?? null) : null,
+      city: veDatosDeContacto(session) ? (body.data.city ?? null) : null,
+      nationalId: veCedula(session) ? (body.data.cedula ?? null) : null,
     })
     // El canal entra en el target porque entra en el índice único desde 014
     // (`contact_org_channel_identity_uq`). Postgres exige que el ON CONFLICT
@@ -138,8 +167,14 @@ export const POST = conSesion(async (session, req: Request) => {
     );
   }
 
+  const cedula = veCedula(session) ? inserted[0].nationalId : null;
+  const repetida = cedula ? await contactosConLaCedula(session.organizationId, cedula, inserted[0].id) : [];
   return Response.json(
-    { contact: serializeContact(inserted[0]), lead: { id: lead.id } },
+    {
+      contact: serializeContact(inserted[0], null, null, false, extrasDeContacto(session)),
+      lead: { id: lead.id },
+      ...(repetida.length ? { cedulaRepetida: repetida } : {}),
+    },
     { status: 201 }
   );
 });

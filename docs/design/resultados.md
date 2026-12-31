@@ -1,65 +1,26 @@
 # Hoja de diseño — Resultados (`/results`)
 
-> Plantilla: `_plantilla.md`. Entregable de la issue 14 (rama `feat/14-resultados`). Solo UI y lógica pura de cliente: sin cambios de servidor ni de cálculo.
+**Objetivo:** saber qué atender hoy, conciliar lo que ocurrió en el periodo y entender hasta dónde llegaron los prospectos. Referencia aprobada: «Resultados · Estructura completa», variante `resultados-estructura.html`. [Spec 143](../../specs/143-resultados-estructura/spec.md).
 
-## Objetivo
-Que el dueño entienda en diez segundos cómo va el negocio y qué atender hoy: primero lo urgente, luego cuatro cifras, una gráfica ancha, el embudo y de dónde llegan. Sin depender de la bandera `PEDIDOS` (Vendido/Cobrado/Por cobrar llegan en otra entrega).
+## Orden y navegación
 
-## 3 acciones principales
-1. Leer lo que hay que atender hoy y abrir a la persona en la bandeja (`/inbox?contact=`).
-2. Cambiar el periodo con la píldora (atajos, o rango con calendario) y decidir si comparar con el periodo anterior.
-3. Recorrer la serie (puntero o teclado; «Ver tabla»), el embudo y la tabla de origen/anuncios con su filtro.
+1. **Hoy**, plegable (abierta por defecto; plegada resume «3 avisos · 1 urgente»), sobre `bg-card`. Franja enlazada: Por cobrar (saldo y clientes por divisa; los pedidos con saldo contextualizan la insignia), Pedidos por entregar (confirmados o preparando) y Mensajes sin leer (misma cifra que el menú). Abren respectivamente el filtro existente «Con saldo», el listado de pedidos (no hay filtro conjunto de esos dos estados) y «No leídas» en Bandeja. No aparecen cifras sin permiso; con una sola celda, ocupa todo el ancho. Por devolver se conserva cuando hay saldo. El calendario no altera los pendientes.
+2. **Para atender hoy**: avisos en una línea cuando caben, separados solo por espacio; toda la fila despliega. Cada aviso muestra 5 personas y el enlace «Ver las N»; el silencio se ordena por días sin contestar. Ventana libre por cerrarse: marca Urgente y tiempo de la primera; el tope se decide en el servidor según el canal. El dinero en riesgo visible sin abrir el aviso aun en móvil. Cada persona puede abrir «Responder» en Bandeja con permiso; el error del proveedor no tiene contacto. Si no hay avisos: «Sin alertas urgentes».
+3. **Ventas del periodo** lleva en una barra pegajosa el calendario (atajos, Desde/Hasta, zona del negocio, tope de 366 días). Las tres tarjetas Lienzo muestran importe, comparación y contexto; se identifica cuando no había actividad anterior. Con base cero o negativa no se inventa un porcentaje. Un ticket nulo lleva «—» y la condición para calcularlo. El ajuste concilia Confirmado − Cancelado y Recibido − Devuelto; distingue cancelaciones de confirmaciones previas. Se avisa desde 20 % por importe, incluso por encima de 100 % si corresponde. Sin confirmaciones se explica sin dividir.
+Cada gráfica tiene su botón de opciones arriba a la derecha: serie/tipo/comparación; la dona, importe o porcentaje; «Lo más vendido», 5 o 10 por importe o unidades; Pipeline, tasas o cifras. «Ver las N» y «Ver detalle» son enlaces de texto (44 px de toque en móvil).
 
-## Lo que cambió respecto de la pantalla anterior
-- **Cabecera en una línea**: «Resultados» + un único control de periodo. La píldora resume («Últimos 30 días · 24 nov – 23 dic») y abre un menú con atajos, fechas legibles («24 nov 2026»), calendario de rango y zona horaria. «Comparar con el periodo anterior» va al lado.
-- **Periodo con calendario**: «Desde» y «Hasta» abren un calendario de mes en español (semana desde lunes, flechas de mes, hoy marcado). Tocar «Desde» edita el inicio y pasa solo a «Hasta»; si el fin queda antes del inicio se intercambian. No se puede elegir después de `today` del negocio ni más de 366 días (`MAX_DIAS_RANGO`, el tope del servidor). Los datos se piden al completar el rango; los atajos aplican y cierran. Esc cierra primero el calendario y luego el menú, devolviendo el foco. Lógica pura en `src/lib/resultados-calendario.ts`; sin `type="date"` (spec 097), sin dependencias nuevas.
-- **Para atender hoy** arriba (antes «Qué se está cayendo», al final). Como mucho tres avisos con su número y lista desplegable de personas con enlace real: ventanas por cerrarse, clientes en silencio más de una semana (único aviso con dinero: `silentAmountCents`), mensajes que no llegaron (solo error y conteos; sin enlace ni «Reintentar envío» porque la API no da conversación). Sin pendientes: una línea verde y delgada.
-- **Cuatro cifras** blancas con borde fino: Dinero ganado (principal, más ancha), Tratos ganados, Prospectos nuevos, Tasa de cierre. Comparación en palabras con valor anterior real («12 % más · antes $132,400.00»); sin base previa no se pinta nada. La mitad derecha se usa con información: mini gráfica decorativa (`aria-hidden`, sin ejes) de la serie del periodo si hay al menos dos días con datos y cabe junto al número; Tasa de cierre con barra ganados/perdidos y «16 ganados · 31 perdidos». Dinero ganado añade «Ticket promedio». El tono mejor/peor nunca es solo color (flecha + «más/menos») y se invierte con `invertir` donde bajar es bueno.
-- **Gráfica ancha** con selector Dinero ganado / Prospectos / Tratos ganados; la serie anterior es una línea discontinua tenue, pedida aparte a `/api/analytics/sales` con las fechas `previousFrom`/`previousTo` del bloque solo si «Comparar» está activo; si falla o no hay base no se muestra nada. Puntero y teclado (`← →`, Inicio, Fin, Esc), anuncio `aria-live` y «Ver tabla». Las marcas del eje se reducen en móvil (`indicesDeMarcas`) y respetan `period.granularity` (día o mes).
-- **Embudo a todo el ancho** («Dónde se quedan los prospectos»): una fila por etapa con rejilla fija de cuatro columnas (Etapa · barra con el número · «Pasan a la siguiente» · «Días aquí»). El nombre trunca con `title` y texto completo en `sr-only`; los números no se parten; aguanta 8 etapas, nombres de 40 caracteres y cifras de 5 dígitos. «Mayor caída» es una marca pequeña en la columna de porcentaje de UNA fila (la tasa más baja con `reliable`; sin muestra fiable, ninguna), con el hueco reservado en todas. Las tasas llevan su muestra (`RateDto`) accesible y las de muestra chica se atenúan. Los días por etapa (`timing`) se integran en la fila. En móvil: dos líneas por etapa (nombre y número; barra y debajo «77 % pasa · 0,5 días»). Debajo, compactos: motivos de pérdida y «Del primer contacto al cierre: N días»; sin datos, una sola línea («Aún no hay tratos perdidos ni tiempos que medir»). «Hoy en el embudo» (tratos abiertos, sin monto, otra moneda, historial incompleto) queda en su tarjeta.
-- **De dónde llegan**: una sola tabla con origen y anuncio juntos (una fila por origen sin anuncio y una por anuncio; la fila agregada «Anuncio» solo se usa si no hay anuncios detallados, para no contar dos veces), filtro Todos / Con anuncio / Sin anuncio con contadores, barras dentro de la celda y notas largas en un «ⓘ» junto al encabezado. La columna antes «Ventas» se rotula «Hoy en Ganado» (prospectos del periodo que hoy están en Ganado), con explicación en «ⓘ»: es una medida distinta de «Tratos ganados» (cierres del periodo). El cálculo no cambia.
-- **Se conserva**: bloque del agente (y citas con `AGENDA`), tratos abiertos hoy, tratos sin monto, avisos de otra moneda y de historial incompleto, error por bloque, datos anteriores atenuados al recargar, descarte de respuestas tardías por `AbortSignal` y zona del negocio.
-- **Primera carga**: huecos con el alto real de cada bloque (`skeleton.tsx` de Resultados sobre `Skeleton`/`SkeletonRegion` de `src/components/ui/skeleton.tsx`, con `animate-pulse` apagado en `prefers-reduced-motion`).
-- **Tema y color**: solo tokens; blanco/borde fino; azul solo para enlaces accionables y la serie principal. Claro y oscuro.
+4. **Vendido y cobrado por día** (por mes en rangos largos): barras agrupadas por defecto; Cobrado a rayas. Las opciones conservan las series individuales y de Pipeline (en la moneda del negocio), línea, área, curva, comparación con el periodo previo y tabla. Escala incluye cero y respeta negativos, con la misma moneda que en las tarjetas. Puntero o flechas, Inicio/Fin/Esc, anuncio vivo y tabla muestran las dos cifras. Al lado, **Cómo te pagan** reparte Recibido bruto: las etiquetas, importes y porcentajes van fuera de los segmentos. No se suman monedas.
+5. Debajo, **Lo más vendido** ordena por importe neto (Otros negativo se lee sin barra) y **Quién te debe** muestra los mayores saldos, el resto y el total de hoy por moneda. Las filas abren la Bandeja del cliente si hay permiso; en otro caso, la lista de pedidos con saldo.
+6. **Pipeline** es una sola tarjeta. El ancho/espesor de cada paso representa los prospectos que lo alcanzaron; los porcentajes son `advanceRate` y `cohortWinRate` con su muestra. Un salto directo puede ensanchar el último tramo: no se calcula cuántos «se quedaron» restando barras. Tratos y dinero del periodo, días por etapa, motivos, duración del cierre e historial incompleto viven en «Detalle del Pipeline». Abiertos, sin monto y exclusiones de moneda son del momento. Sin Pedidos, Pipeline abre con su detalle y conserva su gráfica.
+7. **De dónde llegan** empieza plegado, con el total de prospectos y cuántos llegan por anuncio. Conserva la tabla, filtros, cifras y notas. «Hoy en venta» es la situación actual de la cohorte, no los cierres registrados en el periodo. El bloque del agente/citas no cambia.
 
-## Estados obligatorios
-| Estado | Qué se ve / cómo se comporta |
-|---|---|
-| Normal | Avisos → cifras → gráfica → embudo → Hoy en el embudo → origen y anuncios → agente (si aplica). |
-| Hover | Enlaces subrayados; botones/píldoras con `hover:bg-accent`; gráfica muestra el punto bajo el puntero. |
-| Focus (visible, teclado) | `focus-visible:ring-2 ring-ring` en píldora, atajos, fechas, días del calendario, selector de serie, svg de la gráfica, filtros, «ⓘ» y botones de aviso. Anillo desplazado donde hay fondo. |
-| Disabled | Días del calendario no elegibles (después de hoy o que exceden 366 días) atenuados y `disabled`; mes siguiente deshabilitado si su día 1 es posterior a hoy. |
-| Cargando (skeleton) | Primera carga por bloque: `HoySkeleton`, `VentasSkeleton`, `OrigenSkeleton`, `AgenteSkeleton`; al recargar con datos, la sección anterior se queda atenuada (`opacity-60`, `aria-busy`). |
-| Vacío (sin datos) | Ventas: «No hay prospectos ni cierres en este periodo. Prueba con un rango más amplio.»; Origen: «No empezó ninguna conversación en este periodo.»; embudo sin movimientos: línea propia; higiene limpia: línea verde. |
-| Sin resultados (filtro) | Filtro de origen sin filas: «Sin conversaciones con ese filtro en el periodo.» |
-| Error (red, 422…) | Error por bloque con el mensaje del servidor o «No se pudo cargar. Revisa tu conexión.»; los demás bloques siguen. El fallo de la serie anterior es silencioso. |
-| Calendario abierto | Menú de 360 px máx. que cabe en 390 px y hace scroll si hace falta; rejilla 7×6 con `role="grid"`, días `role="gridcell"` con `aria-selected`, `aria-current="date"` en hoy y etiqueta completa; anuncio `aria-live` del rango. |
+## Estados y accesibilidad
 
-## Teclado del calendario
-Flechas mueven día (salta los no elegibles), Inicio/Fin van al lunes/domingo de la semana, RePág/AvPág cambian de mes, Intro elige, Esc cierra primero el calendario (foco al botón «Desde»/«Hasta») y luego el menú (foco a la píldora).
+- Primera carga: esqueletos independientes que reservan la franja, tarjetas, gráfica, ranking y Pipeline. Los datos se atenúan al cambiar rango; se cancelan respuestas obsoletas. Los errores de Pedidos/Pipeline, avisos, Origen y agente conservan su bloque. La comparación de la gráfica no interrumpe la vista si falla.
+- Las tarjetas a 375 px se apilan, la franja pasa a una primera fila ancha más dos celdas inferiores, y los pasos del Pipeline pasan a barras horizontales. Los importes largos no se truncan. Se usan tokens Menta/Noche y el acento de marca configurable, sin colores fijos en Resultados.
+- Controles con foco visible, objetivos táctiles de al menos 44 px y `aria-expanded` en los desplegables. El calendario conserva las flechas, Inicio/Fin, RePág/AvPág y Esc con retorno de foco. Rayado, texto, cifra y signo distinguen series, avisos y variaciones sin depender solo del color.
+- Vacíos separados: sin alertas urgentes, sin pagos/productos/saldo, sin prospectos y sin conversaciones. Sin `PEDIDOS` o `pedidos.ver`, Pipeline ocupa el lugar principal. Monedas separadas aun en ejes y devoluciones.
 
-## Tema claro y oscuro
-Solo tokens de `globals.css`: `bg-card`, `bg-background`, `bg-subtle`, `text-foreground`, `text-text-2/3`, `border`, `border-strong`, `brand`/`brand-tint`/`brand-ink`, `success-text`, `danger-text`, `warning-tint/soft/text`. El día seleccionado del calendario usa `bg-brand text-brand-fg`; los intermedios `bg-brand-tint`. Barras y cifras con `tabular-nums`.
+## Comprobación
 
-## Densidad y escala (062)
-Los espacios internos de tarjetas usan utilidades fijas (`p-4`, `gap-3`) para no romper la rejilla fija del embudo ni las columnas de la tabla; `--hueco` y `--escala` siguen afectando al resto de la app. Pendiente: revisar a 0.93 y 1.1 si la rejilla del embudo necesita más aire.
-
-## Móvil 375–390 px y textos largos
-- Cifras: la principal a todo el ancho y las demás también apiladas; la mini gráfica solo se pinta si el valor tiene ≤ 11 caracteres (si no, la cifra ocupa el ancho). Todas las cifras `whitespace-nowrap`; el tamaño baja por longitud (`$1,234,567.89` cabe).
-- Embudo: dos líneas por etapa, nombre truncado con texto completo accesible; número, % y días sin partirse.
-- Tabla de origen: 5 columnas con `table-fixed`; cabeceras cortas en móvil («Conv.», «Prosp.») salvo «Hoy en Ganado» que se conserva; sin scroll horizontal.
-- Calendario: días de 40 px de alto (44 con el hueco), menú con scroll interno; nunca ensancha la página.
-- Áreas táctiles: ≥ 40 px en controles del calendario y ≥ 44 px equivalentes con `min-h-10` en píldora/toggle.
-
-## Archivos que toca
-- `src/components/results/results-client.tsx` — estado, carga por bloques, serie anterior, cabecera.
-- `src/components/results/range-picker.tsx` — píldora, menú de atajos, fechas y calendario; exporta `shortcuts`/`defaultRange`.
-- `src/components/results/calendario-rango.tsx` — calendario de mes reutilizable (solo aquí por ahora).
-- `src/lib/resultados-calendario.ts` — rejilla, meses, elegibilidad, intercambio y tope de 366 días.
-- `src/components/results/resultados.ts` — lógica pura: comparación en palabras, mayor caída, marcas del eje, mini gráfica, unión origen/anuncio, escalas.
-- `src/components/results/kpis.tsx`, `serie.tsx`, `funnel.tsx`, `hygiene-section.tsx`, `ads-section.tsx`, `sales-section.tsx`, `skeleton.tsx`.
-- `tests/unit/resultados-ui.test.ts` — pruebas de la lógica pura; `tests/e2e/us-resultados.md` — guion actualizado.
-- `specs/111-resultados-prioridad-y-calendario/spec.md` — spec ligera.
-
-## Cómo se verifica
-`pnpm typecheck && pnpm lint && pnpm test` y recorrido manual con `pnpm dev`: `/results` en claro y oscuro a 1440, 1024 y 390 px con datos cargados (8 etapas, nombres de 40 caracteres, 5 dígitos), con y sin «Comparar», con calendario abierto (inicio → fin → intercambio → tope 366 → después de hoy), y en una base recién sembrada (sin base previa: no aparece comparación ni línea anterior).
+Guion [E2E Resultados](../../tests/e2e/us-resultados.md) en Postgres local desechable, mock de WhatsApp y cerebro falso; incluye arnés de UI. Revisar claro/oscuro y 375/1440 px sobre datos sembrados, detalle/avisos abiertos, sin base previa, sin Pedidos y dos divisas con importe largo.

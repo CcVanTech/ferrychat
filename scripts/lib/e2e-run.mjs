@@ -425,6 +425,7 @@ export const ENTORNO_POR_GUION = {
   almacenamiento: ["MEDIA_DIR"],
   "anuncio-origen-ui": ["ATRIBUCION"],
   "api-mcp": ENTORNO_CEREBRO,
+  "bot-api": ENTORNO_CEREBRO,
   calendario: ["AGENDA"],
   canales: ["CHANNELS", "ZERNIO_BASE_URL"],
   despacho: [...ENTORNO_CEREBRO, "CHANNELS", "ZERNIO_BASE_URL", "META_APP_SECRET"],

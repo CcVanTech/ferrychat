@@ -16,7 +16,7 @@ import { totalAbonado } from "./pagos";
  */
 
 type ResultadoSeguimientoCobro =
-  | { ok: true; orderId: string; paymentFollowUpDate: string | null; changed: boolean }
+  | { ok: true; orderId: string; paymentFollowUpDate: string | null; paymentFollowUpNote: string | null; changed: boolean }
   | { ok: false; reason: "not_found" | "no_elegible" | "fecha_invalida" };
 
 const { customerOrder: pedido } = schema;
@@ -25,8 +25,12 @@ export async function fijarSeguimientoCobro(input: {
   organizationId: string;
   orderId: string;
   paymentFollowUpDate: string | null;
+  /** 133 — `undefined` conserva la nota. */
+  note?: string | null;
 }): Promise<ResultadoSeguimientoCobro> {
-  const parsed = seguimientoCobroSchema.safeParse({ paymentFollowUpDate: input.paymentFollowUpDate });
+  const parsed = seguimientoCobroSchema.safeParse({
+    paymentFollowUpDate: input.paymentFollowUpDate, note: input.note,
+  });
   if (!parsed.success) return { ok: false, reason: "fecha_invalida" };
   const fecha = parsed.data.paymentFollowUpDate;
   const { organizationId, orderId } = input;
@@ -36,6 +40,7 @@ export async function fijarSeguimientoCobro(input: {
       status: pedido.status,
       totalMinor: pedido.totalMinor,
       paymentFollowUpDate: pedido.paymentFollowUpDate,
+      paymentFollowUpNote: pedido.paymentFollowUpNote,
     }).from(pedido).where(scoped(
       pedido.organizationId, organizationId, eq(pedido.id, orderId)
     )).limit(1).for("no key update");
@@ -43,13 +48,19 @@ export async function fijarSeguimientoCobro(input: {
     const pagado = await totalAbonado(tx, organizationId, orderId);
     const cobro = resumenDeCobro(actual.totalMinor, [{ amountMinor: pagado }]);
     if (!seguimientoCobroElegible(actual.status, cobro)) return { ok: false, reason: "no_elegible" } as const;
-    if (actual.paymentFollowUpDate === fecha) {
-      return { ok: true, orderId, paymentFollowUpDate: fecha, changed: false } as const;
+    // Sin fecha previa no se hereda una nota huérfana (p. ej. de un retroceso de versión).
+    const nota = fecha === null ? null
+      : parsed.data.note !== undefined ? parsed.data.note || null
+      : actual.paymentFollowUpDate === null ? null : actual.paymentFollowUpNote;
+    const resultado = { ok: true, orderId, paymentFollowUpDate: fecha, paymentFollowUpNote: nota } as const;
+    if (actual.paymentFollowUpDate === fecha && actual.paymentFollowUpNote === nota) {
+      return { ...resultado, changed: false } as const;
     }
     await tx.update(pedido).set({
       paymentFollowUpDate: fecha,
+      paymentFollowUpNote: nota,
       updatedAt: new Date(),
     }).where(scoped(pedido.organizationId, organizationId, eq(pedido.id, orderId)));
-    return { ok: true, orderId, paymentFollowUpDate: fecha, changed: true } as const;
+    return { ...resultado, changed: true } as const;
   }, { isolationLevel: "read committed" });
 }

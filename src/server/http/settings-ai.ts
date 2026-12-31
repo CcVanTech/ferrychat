@@ -2,6 +2,7 @@ import { constancia } from "@/server/actividad/constancia";
 import { conSesion } from "@/server/http/compartido";
 import { bloqueoModuloAgente } from "@/server/agent/http";
 import { apiError, parseBody } from "@/lib/api";
+import { exigirPrecondicion } from "@/server/peticion-interna";
 import {
   AiCredentialError,
   deleteAiCredential,
@@ -40,7 +41,8 @@ export const PUT = conSesion(async (session, req: Request) => {
       baseUrl: baseUrlEfectiva(body.data.provider, body.data.baseUrl),
       model: body.data.model,
       token: body.data.token,
-    }, constancia(session, "ajustes.cambiados", { despues: { seccion: "ia" } }));
+    }, constancia(session, "ajustes.cambiados", { despues: { seccion: "ia" } }),
+    (tx) => exigirPrecondicion(req, tx));
   } catch (err) {
     if (err instanceof AiCredentialError) {
       return apiError(422, err.code, err.message);

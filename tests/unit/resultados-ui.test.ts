@@ -3,14 +3,19 @@ import { comparable, rate, type AdsBlockDto, type FunnelStepDto } from "@/lib/an
 import {
   comparacionEnPalabras,
   conteosOrigen,
-  ejeCompacto,
+  alertaCancelacion,
   etiquetaBucket,
   filasDeOrigen,
   filtrarOrigen,
   formatearDias,
   haySerie,
   indicesDeMarcas,
+  importeResultados,
   mayorCaida,
+  partesImporte,
+  rangoCorto,
+  resumenHoy,
+  topProductos,
   techoBonito,
   textoMuestra,
   tonoDeDelta,
@@ -50,6 +55,7 @@ describe("#14 · resultados: comparación en palabras", () => {
       formatoAnterior: (v) => `$${v}`,
     });
     expect(c?.texto).toBe("17 % más · antes $109700");
+    expect(c?.corto).toBe("+17 %");
     expect(c?.direccion).toBe("sube");
     expect(c?.tono).toBe("mejor");
   });
@@ -62,6 +68,7 @@ describe("#14 · resultados: comparación en palabras", () => {
   it("invierte mejor/peor donde bajar es bueno, sin depender del color", () => {
     const bajarMejor = comparacionEnPalabras(comparable(3, 10), { invertir: true });
     expect(bajarMejor?.texto).toBe("70 % menos · antes 10");
+    expect(bajarMejor?.corto).toBe("−70 %");
     expect(bajarMejor?.tono).toBe("mejor");
     expect(bajarMejor?.direccion).toBe("baja");
 
@@ -94,6 +101,7 @@ describe("#14 · resultados: mayor caída del embudo", () => {
       paso("Interesado", 3, null),
     ];
     expect(mayorCaida(pasos)).toBeNull();
+    expect(mayorCaida([{ ...pasos[0]!, advanceRate: rate(10, 10) }])).toBeNull();
   });
 
   it("con dos fiables marca solo la menor", () => {
@@ -158,13 +166,27 @@ describe("#14 · resultados: marcas del eje y formatos", () => {
     );
   });
 
-  it("escala y eje compacto", () => {
+  it("resume el rango sin repetir el mes y con año solo si cruza", () => {
+    expect(rangoCorto("2026-12-09", "2026-12-15")).toBe("9–15 dic");
+    expect(rangoCorto("2026-11-24", "2026-12-23")).toBe("24 nov – 23 dic");
+    expect(rangoCorto("2025-12-20", "2026-01-05")).toBe("20 dic 2025 – 5 ene 2026");
+    expect(rangoCorto("2026-12-09", "2026-12-09")).toBe("9 dic");
+  });
+
+  it("usa el mismo formato monetario en eje, tabla y tarjetas, con moneda explícita", () => {
     expect(techoBonito(196)).toBe(200);
     expect(techoBonito(1)).toBe(4);
-    expect(ejeCompacto(0, true)).toBe("$0");
-    expect(ejeCompacto(1_200_000, true)).toBe("$12k");
-    expect(ejeCompacto(123_456_789, true)).toBe("$1.2M");
-    expect(ejeCompacto(57, false)).toBe("57");
+    expect(importeResultados(0, "USD")).toBe("USD\u00a00.00");
+    expect(importeResultados(123_456_789, "USD")).toBe("USD\u00a01,234,567.89");
+    expect(importeResultados(-2075, "MXN")).toBe("MXN\u00a0-20.75");
+  });
+
+  it("alerta desde el 20 %, sin inventar un denominador ni limitar a 100 %", () => {
+    expect(alertaCancelacion(1000, 199)).toBeNull();
+    expect(alertaCancelacion(1000, 200)).toBe("Cancelaste el 20 % de lo confirmado");
+    expect(alertaCancelacion(1000, 1300)).toBe("Cancelaste el 130 % de lo confirmado");
+    expect(alertaCancelacion(0, 1300)).toBe("Cancelaste pedidos sin confirmar otros en este periodo.");
+    expect(alertaCancelacion(0, 0)).toBeNull();
   });
 });
 
@@ -173,6 +195,22 @@ describe("#14 · resultados: mini gráfica", () => {
     expect(haySerie([0, 0, 5, 0])).toBe(false);
     expect(haySerie([0, 2, 5, 0])).toBe(true);
     expect(trazoMini([0, 0, 5, 0])).toBeNull();
+  });
+
+  it("la curva suave no rebasa los valores de la serie", () => {
+    const t = trazoMini([0, 0, 10, 10, 0, 4, 0], 100, 36, 3)!;
+    const ys = [...t.linea.matchAll(/,(-?[\d.]+)/g)].map((m) => Number(m[1]));
+    expect(t.linea).toContain("C");
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(33);
+  });
+
+  it("separa los decimales solo si el importe los tiene", () => {
+    expect(partesImporte("$13,560.00")).toEqual({ entero: "$13,560", decimal: ".00" });
+    expect(partesImporte("-$1.234,50")).toEqual({ entero: "-$1.234", decimal: ",50" });
+    expect(partesImporte("$13,560")).toEqual({ entero: "$13,560", decimal: "" });
+    expect(partesImporte("57")).toEqual({ entero: "57", decimal: "" });
+    expect(partesImporte("—")).toEqual({ entero: "—", decimal: "" });
   });
 
   it("alinea los puntos abajo y produce trazo y área", () => {
@@ -362,5 +400,27 @@ describe("#14 · calendario de rango: elegir extremos", () => {
     const r = { from: "2026-11-24", to: "2026-12-23" };
     expect(moverFoco("2025-12-23", -1, r, "from", { hoy })).toBeNull();
     expect(moverFoco("2025-12-24", -1, r, "from", { hoy })).toBe("2025-12-23");
+  });
+});
+
+describe("resultados · ajustes de UX", () => {
+  it("resume «Hoy» plegada con avisos y urgentes", () => {
+    expect(resumenHoy({ closingWindows: [1, 2], silentCount: 7, failedMessages: [1] })).toBe("3 avisos · 1 urgente");
+    expect(resumenHoy({ closingWindows: [], silentCount: 2, failedMessages: [] })).toBe("1 aviso");
+    expect(resumenHoy({ closingWindows: [], silentCount: 0, failedMessages: [] })).toBe("Sin alertas urgentes");
+  });
+
+  it("el ranking cuadra con Vendido en cualquier orden y tamaño", () => {
+    const ranking = Array.from({ length: 12 }, (_, i) => ({ key: `p${i}`, label: `P${i}`, totalMinor: 100 + i, unidades: 20 - i }));
+    for (const orden of ["importe", "unidades"] as const) {
+      for (const n of [5, 10]) {
+        const filas = topProductos(ranking, 900, n, orden);
+        expect(filas).toHaveLength(n + 1);
+        expect(filas.reduce((s, f) => s + f.totalMinor, 0)).toBe(900);
+      }
+    }
+    expect(topProductos(ranking, 900, 5, "importe")[0]!.key).toBe("p11");
+    expect(topProductos(ranking, 900, 5, "unidades")[0]!.key).toBe("p0");
+    expect(topProductos(ranking.slice(0, 1), 100, 5, "importe")).toHaveLength(1);
   });
 });

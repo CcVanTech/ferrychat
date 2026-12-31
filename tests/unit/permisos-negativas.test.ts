@@ -1,3 +1,4 @@
+import { resetRateLimit } from "@/lib/rate-limit";
 import { readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -113,6 +114,8 @@ beforeEach(() => {
     ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"), META_WEBHOOK_VERIFY_TOKEN: "verificacion",
   })) vi.stubEnv(k, v);
   st.modulo = true;
+  // 137 — Un `tools/call` denegado también cuenta contra el límite.
+  resetRateLimit();
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -250,7 +253,9 @@ describe("098 — páginas clasificadas", () => {
       e.isDirectory() ? paginas(join(dir, e.name)) : e.name === "page.tsx" ? [join(dir, e.name)] : []);
     // Entrada, sin acceso, consentimiento OAuth (guarda propia) y la demo de campañas (solo con mocks).
     const exentas = ["page.tsx", "sin-acceso/page.tsx", "campaigns/page.tsx",
-      "(auth)/cambiar-contrasena/page.tsx", "(auth)/login/page.tsx", "(auth)/register/page.tsx", "(auth)/oauth/authorize/page.tsx"];
+      "(auth)/cambiar-contrasena/page.tsx", "(auth)/login/page.tsx", "(auth)/register/page.tsx", "(auth)/oauth/authorize/page.tsx",
+      // 137 — Como el consentimiento: valida sesión y dueño de la solicitud ella misma.
+      "(auth)/oauth/confirmar/[id]/page.tsx"];
     const sinGuarda = paginas("src/app")
       .filter((f) => !readFileSync(f, "utf8").includes("await sesionParaPagina("))
       .map((f) => relative("src/app", f));

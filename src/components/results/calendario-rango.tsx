@@ -116,7 +116,7 @@ export function CalendarioRango({
 
   return (
     <div
-      className="rounded-lg border border-border bg-background p-2.5"
+      className="rounded-lg border border-border bg-background p-2.5 max-sm:px-2"
       data-calendario=""
     >
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -124,7 +124,7 @@ export function CalendarioRango({
           type="button"
           aria-label="Mes anterior"
           onClick={() => setVista(moverMes(vista.anio, vista.mes, -1))}
-          className="flex h-10 w-10 items-center justify-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex size-11 items-center justify-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden />
         </button>
@@ -136,7 +136,7 @@ export function CalendarioRango({
           aria-label="Mes siguiente"
           disabled={!puedeAvanzar}
           onClick={() => setVista(moverMes(vista.anio, vista.mes, 1))}
-          className="flex h-10 w-10 items-center justify-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+          className="flex size-11 items-center justify-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
         >
           <ChevronRight className="h-4 w-4" aria-hidden />
         </button>
@@ -160,9 +160,9 @@ export function CalendarioRango({
             </span>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-0.5">
+        <div className="grid grid-cols-7">
           {visibles.map((dia, i) => {
-            if (!dia) return <span key={`h-${i}`} className="h-10 sm:h-9" aria-hidden />;
+            if (!dia) return <span key={`h-${i}`} className="h-11" aria-hidden />;
             const pos = posicionEnRango(rango, dia);
             const extremoDia = pos === "from" || pos === "to";
             const elegible = diaElegible(rango, extremo, dia, { hoy });
@@ -190,7 +190,7 @@ export function CalendarioRango({
                   setFoco(dia);
                 }}
                 className={cn(
-                  "flex h-10 items-center justify-center rounded-md text-[13px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9",
+                  "flex h-11 items-center justify-center rounded-md text-[13px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   extremoDia && "bg-brand font-semibold text-brand-fg hover:bg-brand-hover",
                   pos === "medio" && "bg-brand-tint text-foreground hover:bg-accent",
                   !extremoDia && pos !== "medio" && "text-foreground hover:bg-accent",

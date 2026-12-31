@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { tonoDeEtapa } from "@/lib/pipeline-colores";
+import {
+  CLAVES_TONO,
+  TONOS_ETAPA,
+  esTonoEtapa,
+  nombreDeTono,
+  tonoDeEtapa,
+  type TonoEtapa,
+} from "@/lib/pipeline-colores";
 
 describe("color de columna derivado del tipo y la posición", () => {
   it("ganada es siempre verde, sin importar la posición", () => {
@@ -33,5 +40,41 @@ describe("color de columna derivado del tipo y la posición", () => {
     const abiertas = new Set([0, 1, 2, 3, 4].map((p) => tonoDeEtapa({ kind: "open" }, p)));
     expect(abiertas.has("success")).toBe(false);
     expect(abiertas.has("danger")).toBe(false);
+  });
+});
+
+describe("138 — color propio guardado en la etapa", () => {
+  it("un color explícito válido gana sobre la derivación", () => {
+    const tonos: TonoEtapa[] = ["neutral", "brand", "warning", "success", "danger"];
+    for (const color of tonos) {
+      expect(tonoDeEtapa({ kind: "open", color }, 0)).toBe(color);
+      expect(tonoDeEtapa({ kind: "won", color }, 0)).toBe(color);
+      expect(tonoDeEtapa({ kind: "lost", color }, 1)).toBe(color);
+    }
+  });
+
+  it("neutral es un tono admitido", () => {
+    expect(CLAVES_TONO).toContain("neutral");
+    expect(esTonoEtapa("neutral")).toBe(true);
+    expect(TONOS_ETAPA.map((t) => t.id)).toEqual([...CLAVES_TONO]);
+    expect(nombreDeTono("neutral")).toBe("Neutro");
+  });
+
+  it("sin color (null, ausente o un valor inválido) se deriva como hoy", () => {
+    expect(tonoDeEtapa({ kind: "open", color: null }, 0)).toBe("brand");
+    expect(tonoDeEtapa({ kind: "open", color: null }, 1)).toBe("warning");
+    expect(tonoDeEtapa({ kind: "open", color: undefined }, 2)).toBe("brand");
+    expect(tonoDeEtapa({ kind: "won" }, 3)).toBe("success");
+    expect(tonoDeEtapa({ kind: "lost" }, 4)).toBe("danger");
+    expect(
+      tonoDeEtapa({ kind: "open", color: "morado" as TonoEtapa }, 0)
+    ).toBe("brand");
+  });
+
+  it("esTonoEtapa rechaza texto arbitrario y valores no textuales", () => {
+    expect(esTonoEtapa("morado")).toBe(false);
+    expect(esTonoEtapa("")).toBe(false);
+    expect(esTonoEtapa(null)).toBe(false);
+    expect(esTonoEtapa(3)).toBe(false);
   });
 });

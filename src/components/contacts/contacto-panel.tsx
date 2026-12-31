@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BotOff, MessageSquareText, Pencil, Plus, Shield } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
 import { formatPhone } from "@/lib/utils";
+import { avisoDeCedula } from "@/lib/datos-contacto";
 import { formatMoneyCents } from "@/lib/money";
 import { SOURCE_LABELS } from "@/server/contact-source";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
@@ -70,6 +71,21 @@ export function ContactoPanel({
         <div>
           <dt className="kicker">Teléfono</dt>
           <dd className="mt-0.5">{contacto.phone ? formatPhone(contacto.phone) : "Sin teléfono"}</dd>
+        </div>
+        {"cedula" in contacto && (
+          <div>
+            <dt className="kicker">Cédula o RUC</dt>
+            <dd className="mt-0.5 tabular-nums">{contacto.cedula || "Sin cédula"}</dd>
+            {avisoDeCedula(contacto.cedula) && <dd className="text-xs text-warning-text">{avisoDeCedula(contacto.cedula)}</dd>}
+          </div>
+        )}
+        <div className="min-w-0">
+          <dt className="kicker">Correo</dt>
+          <dd className="mt-0.5 break-all">{contacto.email || "Sin correo"}</dd>
+        </div>
+        <div>
+          <dt className="kicker">Ciudad</dt>
+          <dd className="mt-0.5">{contacto.city || contacto.ciudad || "Sin ciudad"}</dd>
         </div>
         {contacto.saldoMinor != null && contacto.saldoMinor > 0 && (
           <div>

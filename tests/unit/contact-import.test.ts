@@ -34,6 +34,7 @@ describe("detectColumns", () => {
       name: 0,
       surname: 1,
       phone: 3,
+      email: 2,
     });
   });
 
@@ -91,8 +92,10 @@ describe("readImportFile", () => {
     expect(read).toEqual({
       ok: true,
       total: 2,
-      valid: [{ name: "Ana Pérez", phone: "573001234567" }],
+      valid: [{ name: "Ana Pérez", phone: "573001234567", email: "a@x.com" }],
       problems: [{ line: 3, name: "Luis Ruiz", reason: "sin_telefono" }],
+      avisos: [],
+      conCedula: false,
     });
   });
 
