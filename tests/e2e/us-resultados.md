@@ -78,10 +78,12 @@ general de tablet y escritorio lo cubre `scripts/e2e-responsive.mjs`.
    más de 366 días se rechaza con aviso. Esc cierra primero el calendario
    (foco al botón de fecha) y luego el menú (foco a la píldora). Un atajo
    aplica y cierra.
-3. **Avisos**: la primera ventana indica tiempo y «Urgente». «Responder»
+3. **Avisos**: toda la fila despliega; con más de 5 personas se ven 5 y «Ver
+   las N». «Hoy» se pliega y resume avisos y urgentes. La primera ventana indica
+   tiempo y «Urgente». «Responder»
    abre `/inbox?contact=<id>`; los fallidos no tienen enlace. El importe en
    riesgo y «Sin alertas urgentes» se comprueban con y sin avisos.
-4. **En el periodo**: tarjetas Vendido, Cobrado y Ticket promedio, comprueba
+4. **Ventas del periodo** (la barra del rango queda pegada al desplazar): tarjetas Vendido, Cobrado y Ticket promedio, comprueba
    anterior visible y mensaje explícito sin base. Abre «Ver detalle» y
    concilia ambos netos. Repite con cancelaciones de confirmaciones previas
    (incluido 0 confirmado y más de 100 %), importe negativo y ticket nulo.

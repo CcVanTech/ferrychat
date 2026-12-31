@@ -6,8 +6,9 @@ import { CheckCircle2, ChevronDown, Clock, MessageCircle, TriangleAlert } from "
 import type { HygieneBlockDto } from "@/lib/analytics";
 import { formatearFecha } from "@/lib/fechas";
 import { cn } from "@/lib/utils";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { useZonaNegocio } from "@/components/zona-negocio";
+import { enlaceTexto } from "./menu-grafica";
 import { importeResultados } from "./resultados";
 import { HoySkeleton } from "./skeleton";
 
@@ -29,7 +30,7 @@ export function HygieneSection({
   const fallidos = data.failedMessages.reduce((a, m) => a + m.count, 0);
 
   return (
-    <section aria-busy={loading} className={cn("space-y-1", loading && "opacity-60 transition-opacity")}>
+    <section aria-busy={loading} className={cn("space-y-2", loading && "opacity-60 transition-opacity")}>
       <h3 className="text-sm font-bold">Para atender hoy</h3>
       {data.clean && <p className="flex items-center gap-2 py-2 text-sm text-success-text"><CheckCircle2 className="size-4" aria-hidden />Sin alertas urgentes</p>}
       {primera && (
@@ -38,10 +39,8 @@ export function HygieneSection({
             {primera.hoursLeft <= 0 ? "La primera se cierra ya." : `La primera, en ${tiempo(primera.hoursLeft)}.`}
             <span className="hidden sm:inline"> Se muestran las que cierran en menos de {data.closingWithinHours} h.</span>
           </>}>
-          <ul className="divide-y">
-            {data.closingWindows.map((c) => <Persona key={c.conversationId} {...c} bandeja={bandeja}
-              detalle={c.hoursLeft <= 0 ? "Se cierra ya" : `Quedan ${tiempo(c.hoursLeft)}`} />)}
-          </ul>
+          <Personas filas={data.closingWindows.map((c) => <Persona key={c.conversationId} {...c} bandeja={bandeja}
+            detalle={c.hoursLeft <= 0 ? "Se cierra ya" : `Quedan ${tiempo(c.hoursLeft)}`} />)} />
         </Aviso>
       )}
       {data.silentCount > 0 && (
@@ -50,11 +49,9 @@ export function HygieneSection({
             {data.silentAmountCents > 0 && <strong className="text-foreground">{dinero(data.silentAmountCents)} en riesgo. </strong>}
             <span className={data.silentAmountCents > 0 ? "hidden sm:inline" : undefined}>Más de {data.silenceDays} días sin contestar.</span>
           </>}>
-          <ul className="divide-y">
-            {data.silent.map((s) => <Persona key={s.leadId} {...s} bandeja={bandeja}
-              detalle={`${s.days} días${s.amountCents === null ? "" : ` · ${dinero(s.amountCents)}`}`} />)}
-          </ul>
-          {data.silentCount > data.silent.length && <p className="pt-1 text-xs text-text-3">Y {data.silentCount - data.silent.length} más.</p>}
+          <Personas restantes={data.silentCount - data.silent.length}
+            filas={data.silent.map((s) => <Persona key={s.leadId} {...s} bandeja={bandeja}
+              detalle={`${s.days} días${s.amountCents === null ? "" : ` · ${dinero(s.amountCents)}`}`} />)} />
         </Aviso>
       )}
       {fallidos > 0 && (
@@ -72,28 +69,38 @@ export function HygieneSection({
   );
 }
 
+const VISIBLES = 5;
+
+/** Las primeras 5 personas; «Ver las N» muestra el resto ya cargado. */
+function Personas({ filas, restantes = 0 }: { filas: ReactNode[]; restantes?: number }) {
+  const [todas, setTodas] = useState(false);
+  return <>
+    <ul className="divide-y">{todas ? filas : filas.slice(0, VISIBLES)}</ul>
+    {filas.length > VISIBLES && !todas
+      ? <p className="py-2 max-sm:py-3.5"><button type="button" className={enlaceTexto} onClick={() => setTodas(true)}>Ver las {filas.length}</button></p>
+      : restantes > 0 && <p className="py-1 text-xs text-text-3">Y {restantes} más.</p>}
+  </>;
+}
+
 function Aviso({ urgente, fallido, titulo, icono, detalle, children }: {
   urgente?: boolean; fallido?: boolean; titulo: string; icono: ReactNode; detalle: ReactNode; children: ReactNode;
 }) {
   const id = useId();
   const [abierto, abrir] = useState(false);
-  const accion = fallido ? "Ver errores" : "Ver personas";
   return (
-    <div className={cn("border-b border-border", urgente && "rounded-xl border-warning bg-warning-tint ring-1 ring-inset ring-warning")}>
-      <div className="flex min-h-12 items-center gap-2 px-2 py-1 sm:gap-3 sm:px-3">
+    <div className={cn("rounded-xl", urgente && "bg-warning-tint ring-1 ring-inset ring-warning")}>
+      <button type="button" aria-expanded={abierto} aria-controls={id} onClick={() => abrir(!abierto)}
+        className={cn("flex min-h-12 w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:gap-3 sm:px-3",
+          !urgente && "hover:bg-accent")}>
         <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand-ink",
           urgente && "hidden bg-warning text-[var(--on-color-oscuro)] sm:grid", fallido && "bg-danger-tint text-danger-text")} aria-hidden>{icono}</span>
         {urgente && <span className="rounded-full border border-warning-text px-2 py-0.5 text-[11px] font-bold text-warning-text">Urgente</span>}
-        <p className="min-w-0 flex-1 text-xs">
+        <span className="min-w-0 flex-1 text-xs">
           <strong className="text-sm sm:mr-2">{titulo}</strong>
           <span className={cn("block text-text-3 sm:inline", fallido && "hidden sm:inline")}>{detalle}</span>
-        </p>
-        <Button size="sm" variant="outline" className="min-h-11 min-w-11 shrink-0 rounded-lg bg-card max-sm:px-2"
-          aria-label={`${accion}: ${titulo}`} aria-expanded={abierto} aria-controls={id} onClick={() => abrir(!abierto)}>
-          <span className="hidden sm:inline">{abierto ? "Ocultar" : accion}</span>
-          <ChevronDown className={cn("size-4 transition-transform", abierto && "rotate-180")} aria-hidden />
-        </Button>
-      </div>
+        </span>
+        <ChevronDown className={cn("size-4 shrink-0 text-text-2 transition-transform", abierto && "rotate-180")} aria-hidden />
+      </button>
       <div id={id} hidden={!abierto} className="mx-2 mb-2 max-h-60 overflow-y-auto rounded-lg border bg-card px-3">
         {children}
       </div>

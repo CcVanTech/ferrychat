@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
 import type { SalesBlockDto } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { GrupoChipsFiltro } from "@/components/ui/chip-filtro";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { Switch } from "@/components/ui/switch";
+import { MenuGrafica, OpcionGrafica } from "./menu-grafica";
 import { curvaMonotona, etiquetaBucket, importeResultados, indicesDeMarcas, lineaRecta, rangoCorto, techoBonito } from "./resultados";
 
 const OPCIONES = {
@@ -185,49 +183,15 @@ function OpcionesGrafica({ tipo, onTipo, curva, onCurva, comparar, onComparar, c
   tipo: Tipo; onTipo: (t: Tipo) => void; curva: Curva; onCurva: (c: Curva) => void;
   comparar: boolean; onComparar: (v: boolean) => void; clave: Clave; opciones: Clave[]; onClave: (k: Clave) => void;
 }) {
-  const [abierto, setAbierto] = useState(false);
-  const id = useId();
-  const raiz = useRef<HTMLDivElement>(null);
-  const boton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!abierto) return;
-    const tecla = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setAbierto(false);
-      boton.current?.focus();
-    };
-    const fuera = (e: PointerEvent) => { if (!raiz.current?.contains(e.target as Node)) setAbierto(false); };
-    document.addEventListener("keydown", tecla);
-    document.addEventListener("pointerdown", fuera);
-    return () => { document.removeEventListener("keydown", tecla); document.removeEventListener("pointerdown", fuera); };
-  }, [abierto]);
-
-  return <div ref={raiz} className="relative shrink-0">
-    <Button ref={boton} variant="outline" size="icon" className="size-11 rounded-lg" aria-label="Opciones de la gráfica"
-      aria-haspopup="dialog" aria-expanded={abierto} aria-controls={id} onClick={() => setAbierto(!abierto)}>
-      <SlidersHorizontal className="size-4" aria-hidden />
-    </Button>
-    <div id={id} hidden={!abierto} role="dialog" aria-label="Opciones de la gráfica"
-      className="absolute right-0 top-full z-30 mt-2 w-[284px] max-w-[calc(100vw-5rem)] space-y-3 rounded-xl border bg-popover p-3 shadow-pop">
-      <div className="space-y-1.5">
-        <p className="kicker">Serie</p>
-        <GrupoChipsFiltro<Clave> etiqueta="Serie de la gráfica" chipClassName="min-h-11" valor={clave}
-          opciones={opciones.map((k) => ({ valor: k, etiqueta: OPCIONES[k] }))} onCambio={(v) => v && onClave(v)} />
-      </div>
-      <div className="space-y-1.5">
-        <p className="kicker">Tipo de gráfica</p>
-        <GrupoChipsFiltro<Tipo> etiqueta="Tipo de gráfica" chipClassName="min-h-11" valor={tipo}
-          opciones={[{ valor: "linea", etiqueta: "Línea" }, { valor: "area", etiqueta: "Área" }, { valor: "barras", etiqueta: "Barras" }]} onCambio={(v) => v && onTipo(v)} />
-      </div>
-      {tipo !== "barras" && <div className="space-y-1.5">
-        <p className="kicker">Curva</p>
-        <GrupoChipsFiltro<Curva> etiqueta="Curva" chipClassName="min-h-11" valor={curva}
-          opciones={[{ valor: "recta", etiqueta: "Recta" }, { valor: "suave", etiqueta: "Suave" }]} onCambio={(v) => v && onCurva(v)} />
-      </div>}
-      <label className="flex min-h-11 cursor-pointer items-center gap-2 border-t text-xs font-semibold">
-        <Switch size="sm" checked={comparar} onCheckedChange={onComparar} label="Comparar periodo anterior" />
-        Comparar periodo anterior
-      </label>
-    </div>
-  </div>;
+  return <MenuGrafica grafica="la gráfica">
+    <OpcionGrafica<Clave> titulo="Serie" valor={clave} opciones={opciones.map((k) => ({ valor: k, etiqueta: OPCIONES[k] }))} onCambio={onClave} />
+    <OpcionGrafica<Tipo> titulo="Tipo de gráfica" valor={tipo}
+      opciones={[{ valor: "linea", etiqueta: "Línea" }, { valor: "area", etiqueta: "Área" }, { valor: "barras", etiqueta: "Barras" }]} onCambio={onTipo} />
+    {tipo !== "barras" && <OpcionGrafica<Curva> titulo="Curva" valor={curva}
+      opciones={[{ valor: "recta", etiqueta: "Recta" }, { valor: "suave", etiqueta: "Suave" }]} onCambio={onCurva} />}
+    <label className="flex min-h-11 cursor-pointer items-center gap-2 border-t text-xs font-semibold">
+      <Switch size="sm" checked={comparar} onCheckedChange={onComparar} label="Comparar periodo anterior" />
+      Comparar periodo anterior
+    </label>
+  </MenuGrafica>;
 }

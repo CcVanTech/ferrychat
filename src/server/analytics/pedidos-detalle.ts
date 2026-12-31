@@ -4,6 +4,8 @@ import { pagosSchema, type AjustesDePagos } from "@/lib/negocio-ajustes";
 const METODOS_PREDETERMINADOS = pagosSchema.parse({}).methods;
 const MAX_FORMAS = 4;
 export const MAX_PRODUCTOS = 5;
+/** Cuántos candidatos del ranking viajan a la pantalla (opción «10»). */
+export const MAX_RANKING = 10;
 export const MAX_DEUDORES = 5;
 
 type Parte = PedidosMonedaDto["productos"][number];

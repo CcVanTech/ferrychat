@@ -386,3 +386,28 @@ export function alertaCancelacion(confirmado: number, cancelado: number): string
   if (parte < UMBRAL_CANCELACION) return null;
   return `Cancelaste el ${Math.round(parte * 100)} % de lo confirmado`;
 }
+
+/** Resumen de «Hoy» plegada: cuántos avisos hay y cuántos son urgentes. */
+export function resumenHoy(h: { closingWindows: unknown[]; silentCount: number; failedMessages: unknown[] }): string {
+  const urgentes = h.closingWindows.length > 0 ? 1 : 0;
+  const avisos = urgentes + Number(h.silentCount > 0) + Number(h.failedMessages.length > 0);
+  if (avisos === 0) return "Sin alertas urgentes";
+  const texto = `${avisos} ${avisos === 1 ? "aviso" : "avisos"}`;
+  return urgentes ? `${texto} · ${urgentes} urgente` : texto;
+}
+
+export type OrdenProductos = "importe" | "unidades";
+
+/** Los N primeros según el criterio y «Otros» con lo que falta para cuadrar con Vendido. */
+export function topProductos(
+  ranking: readonly { key: string; label: string; totalMinor: number; unidades: number }[],
+  vendidoMinor: number,
+  cuantos: number,
+  orden: OrdenProductos
+): { key: string | null; label: string; totalMinor: number; unidades: number | null }[] {
+  const primeros = [...ranking]
+    .sort((a, b) => (orden === "unidades" ? b.unidades - a.unidades : 0) || b.totalMinor - a.totalMinor || a.key.localeCompare(b.key))
+    .slice(0, cuantos);
+  const otros = vendidoMinor - primeros.reduce((s, p) => s + p.totalMinor, 0);
+  return otros === 0 ? primeros : [...primeros, { key: null, label: "Otros", totalMinor: otros, unidades: null }];
+}

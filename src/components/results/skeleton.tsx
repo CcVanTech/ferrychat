@@ -13,7 +13,7 @@ function Marco({ children, etiqueta }: { children: React.ReactNode; etiqueta: st
   return (
     <SkeletonRegion
       texto={etiqueta}
-      className="rounded-2xl border border-border-strong bg-card p-4 sm:p-5"
+      className="rounded-2xl border border-border-strong bg-card p-3 sm:p-4"
     >
       {children}
     </SkeletonRegion>

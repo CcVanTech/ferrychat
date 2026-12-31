@@ -7,7 +7,7 @@ import { leerAjustesDePagos, pedidoConSaldo, sumaDeAbonos } from "@/server/order
 import { datosDeDevolucionDePedidos } from "@/server/orders/devoluciones";
 import type { ResolvedPeriod } from "@/server/analytics/period";
 import { condicionContactoDelPedido, visibleSinLab } from "@/server/orders/historial-comercial";
-import { armarDeudores, armarFormasDePago, armarProductos, MAX_DEUDORES, MAX_PRODUCTOS, ticketPromedio, type FilaDeudor } from "./pedidos-detalle";
+import { armarDeudores, armarFormasDePago, armarProductos, MAX_DEUDORES, MAX_RANKING, ticketPromedio, type FilaDeudor } from "./pedidos-detalle";
 
 /**
  * #14 — El dinero de Resultados sale de Pedidos, no de los leads.
@@ -72,7 +72,7 @@ export type FilasPedidos = {
 type MovimientoAnterior = { vendidoMinor: number; cobradoMinor: number; pedidosNetos: number; huboVentasAntes?: boolean; huboCobrosAntes?: boolean };
 export type AnteriorPorMoneda = ReadonlyMap<string, MovimientoAnterior>;
 
-type FilaProducto = { currency: string; key: string; label: string; totalMinor: number };
+type FilaProducto = { currency: string; key: string; label: string; totalMinor: number; unidades: number };
 
 function porMoneda<T extends { currency: string }>(filas: readonly T[]) {
   const grupos = new Map<string, T[]>();
@@ -187,6 +187,7 @@ export function armarPedidosPorMoneda(
         ticketPromedioAnteriorMinor: previo ? ticketPromedio(previo.vendidoMinor, previo.pedidosNetos) : null,
         formasDePago: armarFormasDePago(m.abonos, detalle.metodos ?? []),
         productos: armarProductos(productos.get(currency) ?? [], vendidoMinor),
+        productosRanking: (productos.get(currency) ?? []).map(({ key, label, totalMinor, unidades }) => ({ key, label, totalMinor, unidades })),
         deudores: armarDeudores(saldos),
       };
     })
@@ -513,6 +514,8 @@ async function productosDelRango(
     label: sql<string>`min(${linea.name})`.as("etiqueta"),
     totalMinor: sql<number>`${importe}`.mapWith(Number).as("importe"),
     posicion: sql<number>`row_number() over (partition by ${pedido.currency} order by ${importe} desc, ${linea.inventoryItemId} asc)`.as("ranking"),
+    unidades: sql<number>`sum(${signo} * ${linea.quantity})`.mapWith(Number).as("unidades"),
+    posicionUnidades: sql<number>`row_number() over (partition by ${pedido.currency} order by sum(${signo} * ${linea.quantity}) desc, ${importe} desc, ${linea.inventoryItemId} asc)`.as("ranking_unidades"),
   })
     .from(pedido)
     .innerJoin(linea, scoped(linea.organizationId, organizationId, eq(linea.orderId, pedido.id)))
@@ -523,8 +526,8 @@ async function productosDelRango(
     .as("por_producto");
 
   return db.select({
-    currency: porProducto.currency, key: porProducto.key, label: porProducto.label, totalMinor: porProducto.totalMinor,
-  }).from(porProducto).where(lte(porProducto.posicion, MAX_PRODUCTOS));
+    currency: porProducto.currency, key: porProducto.key, label: porProducto.label, totalMinor: porProducto.totalMinor, unidades: porProducto.unidades,
+  }).from(porProducto).where(or(lte(porProducto.posicion, MAX_RANKING), lte(porProducto.posicionUnidades, MAX_RANKING)));
 }
 
 async function deudoresAhora(organizationId: string, sinLab: SQL, db: DbPedidos) {

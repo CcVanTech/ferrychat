@@ -14,6 +14,8 @@ import {
   mayorCaida,
   partesImporte,
   rangoCorto,
+  resumenHoy,
+  topProductos,
   techoBonito,
   textoMuestra,
   tonoDeDelta,
@@ -398,5 +400,27 @@ describe("#14 · calendario de rango: elegir extremos", () => {
     const r = { from: "2026-11-24", to: "2026-12-23" };
     expect(moverFoco("2025-12-23", -1, r, "from", { hoy })).toBeNull();
     expect(moverFoco("2025-12-24", -1, r, "from", { hoy })).toBe("2025-12-23");
+  });
+});
+
+describe("resultados · ajustes de UX", () => {
+  it("resume «Hoy» plegada con avisos y urgentes", () => {
+    expect(resumenHoy({ closingWindows: [1, 2], silentCount: 7, failedMessages: [1] })).toBe("3 avisos · 1 urgente");
+    expect(resumenHoy({ closingWindows: [], silentCount: 2, failedMessages: [] })).toBe("1 aviso");
+    expect(resumenHoy({ closingWindows: [], silentCount: 0, failedMessages: [] })).toBe("Sin alertas urgentes");
+  });
+
+  it("el ranking cuadra con Vendido en cualquier orden y tamaño", () => {
+    const ranking = Array.from({ length: 12 }, (_, i) => ({ key: `p${i}`, label: `P${i}`, totalMinor: 100 + i, unidades: 20 - i }));
+    for (const orden of ["importe", "unidades"] as const) {
+      for (const n of [5, 10]) {
+        const filas = topProductos(ranking, 900, n, orden);
+        expect(filas).toHaveLength(n + 1);
+        expect(filas.reduce((s, f) => s + f.totalMinor, 0)).toBe(900);
+      }
+    }
+    expect(topProductos(ranking, 900, 5, "importe")[0]!.key).toBe("p11");
+    expect(topProductos(ranking, 900, 5, "unidades")[0]!.key).toBe("p0");
+    expect(topProductos(ranking.slice(0, 1), 100, 5, "importe")).toHaveLength(1);
   });
 });

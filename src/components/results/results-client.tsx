@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import type {
   AdsBlockDto,
   BotBlockDto,
@@ -15,7 +16,7 @@ import { BotSection } from "./bot-section";
 import { HygieneSection } from "./hygiene-section";
 import { PeriodPicker, defaultRange, type Range } from "./range-picker";
 import { SalesSection } from "./sales-section";
-import { etiquetaBucket, importeResultados, rangoCorto } from "./resultados";
+import { etiquetaBucket, importeResultados, rangoCorto, resumenHoy } from "./resultados";
 
 type Bloque<T> = { data: T | null; loading: boolean; error: string | null };
 
@@ -161,27 +162,30 @@ export function ResultsClient({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto" data-resultados-scroller>
-        <section className="border-b bg-card px-4 py-4 sm:px-6 sm:py-5" aria-labelledby="resultados-hoy">
-          <div className="mx-auto w-full max-w-[1180px] space-y-3">
-            <div className="flex flex-wrap items-baseline gap-x-2.5">
-              <h2 id="resultados-hoy" className="text-lg font-bold tracking-tight">Hoy</h2>
+        <section className="border-b bg-card px-4 py-3 sm:px-6 sm:py-4" aria-label="Hoy">
+          <SeccionPlegable titulo="Hoy" encabezado defaultOpen alRas resumenSoloPlegada className="mx-auto w-full max-w-[1180px]"
+            resumen={hygiene.data ? resumenHoy(hygiene.data) : undefined}>
+            <div className="space-y-3 pt-1">
               <p className="text-xs text-text-3">Cómo estás ahora, {etiquetaBucket(today, "day", Number(today.slice(0, 4)))}</p>
+              {pulso ? <Pulso data={pulso} /> : pedidos || bandeja ? (
+                sales.error ? <p role="status" className="text-sm text-danger-text">No se pudieron cargar los pendientes de hoy.</p>
+                  : <PulsoSkeleton pedidos={pedidos} bandeja={bandeja} />
+              ) : null}
+              <HygieneSection data={hygiene.data} loading={hygiene.loading} error={hygiene.error} currency={currency} bandeja={bandeja} />
             </div>
-            {pulso ? <Pulso data={pulso} /> : pedidos || bandeja ? (
-              sales.error ? <p role="status" className="text-sm text-danger-text">No se pudieron cargar los pendientes de hoy.</p>
-                : <PulsoSkeleton pedidos={pedidos} bandeja={bandeja} />
-            ) : null}
-            <HygieneSection data={hygiene.data} loading={hygiene.loading} error={hygiene.error} currency={currency} bandeja={bandeja} />
-          </div>
+          </SeccionPlegable>
         </section>
-        <section aria-labelledby="resultados-periodo" className="mx-auto w-full max-w-[1228px] space-y-4 px-4 py-5 sm:px-6 sm:py-6">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <div className="flex flex-wrap items-baseline gap-x-2.5">
-              <h2 id="resultados-periodo" className="text-lg font-bold tracking-tight">En el periodo</h2>
-              <p className="text-xs text-text-3">{rangoCorto(range.from, range.to)}</p>
+        <section aria-labelledby="resultados-periodo">
+          <div className="sticky top-0 z-[35] border-b border-border bg-card px-4 py-2 sm:px-6">
+            <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-baseline gap-x-2.5">
+                <h2 id="resultados-periodo" className="text-lg font-bold tracking-tight">Ventas del periodo</h2>
+                <p className="text-xs text-text-3">{rangoCorto(range.from, range.to)}</p>
+              </div>
+              <PeriodPicker value={range} onChange={cambiarRango} today={today} timezone={timezone} />
             </div>
-            <PeriodPicker value={range} onChange={cambiarRango} today={today} timezone={timezone} />
           </div>
+          <div className="mx-auto w-full max-w-[1228px] space-y-4 px-4 py-4 sm:px-6 sm:py-5">
           {pedidos && <PedidosSection data={sales.data} anterior={anteriorDelRango} comparar={comparar} onComparar={setComparar}
             loading={sales.loading} error={sales.error} currency={currency} />}
           <SalesSection
@@ -198,6 +202,7 @@ export function ResultsClient({
           <AdsSection data={ads.data} loading={ads.loading} error={ads.error} />
 
           {agente && <BotSection data={bot.data} loading={bot.loading} error={bot.error} agenda={agenda} />}
+          </div>
         </section>
       </div>
     </div>

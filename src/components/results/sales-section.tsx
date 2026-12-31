@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import type { Comparable, SalesBlockDto } from "@/lib/analytics";
 import { formatearFecha } from "@/lib/fechas";
 import { cn } from "@/lib/utils";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { useZonaNegocio } from "@/components/zona-negocio";
+import { MenuGrafica, OpcionGrafica } from "./menu-grafica";
 import { tarjetaResultados } from "./pedidos-section";
 import { comparacionEnPalabras, formatearDias, importeResultados, mayorCaida, textoMuestra } from "./resultados";
 import { SerieChart } from "./serie";
@@ -15,6 +17,7 @@ export function SalesSection({ data, anterior, comparar, onComparar, loading, er
   loading: boolean; error: string | null; currency: string; conPedidos: boolean;
 }) {
   const zona = useZonaNegocio();
+  const [ver, setVer] = useState<"tasas" | "cifras">("tasas");
   if (!data) return error
     ? <section className={tarjetaResultados}><h3 className="text-base font-bold">Pipeline</h3><p role="status" className="py-3 text-sm text-danger-text">{error}</p></section>
     : <VentasSkeleton conPedidos={conPedidos} />;
@@ -31,10 +34,15 @@ export function SalesSection({ data, anterior, comparar, onComparar, loading, er
         <h3 id="pipeline-resultados" className="text-base font-bold tracking-tight">Pipeline</h3>
         <p className="text-xs text-text-3">Hasta dónde llegaron los {cohortWinRate.sample} prospectos del periodo</p>
       </div>
-      <div className="sm:text-right">
-        <strong className="text-2xl tabular-nums">{cohortWinRate.value === null ? "—" : `${cohortWinRate.value} %`}</strong>
-        <p className="text-xs text-text-3">Tasa de cierre de la cohorte: {ganadosCohorte} {textoMuestra(cohortWinRate, "prospectos", "prospecto")}</p>
+      <div className="order-last w-full sm:order-none sm:ml-auto sm:w-auto sm:text-right">
+        <strong className="text-2xl tabular-nums">{ver === "cifras" ? ganadosCohorte : cohortWinRate.value === null ? "—" : `${cohortWinRate.value} %`}</strong>
+        <p className="text-xs text-text-3">{ver === "cifras" ? `Ganados de ${cohortWinRate.sample} prospectos del periodo`
+          : `Tasa de cierre de la cohorte: ${ganadosCohorte} ${textoMuestra(cohortWinRate, "prospectos", "prospecto")}`}</p>
       </div>
+      <MenuGrafica grafica="Pipeline">
+        <OpcionGrafica titulo="Mostrar" valor={ver} onCambio={setVer}
+          opciones={[{ valor: "tasas", etiqueta: "Tasas" }, { valor: "cifras", etiqueta: "Cifras" }]} />
+      </MenuGrafica>
     </div>
 
     {cohortWinRate.sample > 0 ? (
@@ -55,9 +63,10 @@ export function SalesSection({ data, anterior, comparar, onComparar, loading, er
               <div className="h-full rounded-full bg-brand-ink" style={{ ...color, width: `${ancho}%` }} />
             </div>
             <p className="text-xs text-text-3 lg:mt-3">
-              {pasa && pasa.value !== null ? `${pasa.value} % pasa ${textoMuestra(pasa, "prospectos", "prospecto")}`
+              {ver === "cifras" ? `${paso.reached} de ${cohortWinRate.sample} llegaron aquí`
+                : pasa && pasa.value !== null ? `${pasa.value} % pasa ${textoMuestra(pasa, "prospectos", "prospecto")}`
                 : paso.kind === "won" ? `${paso.reached} en venta` : "Sin avance medible"}
-              {caida === i && <span className="mt-1 block font-semibold text-warning-text">Mayor caída</span>}
+              {ver === "tasas" && caida === i && <span className="mt-1 block font-semibold text-warning-text">Mayor caída</span>}
             </p>
           </li>;
         })}

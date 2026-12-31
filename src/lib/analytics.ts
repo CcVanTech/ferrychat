@@ -176,8 +176,12 @@ export type PedidosMonedaDto = {
   formasDePago: { key: string | null; label: string; totalMinor: number }[];
   /** `key: null` representa «Otros». Suma vendidoMinor. */
   productos: { key: string | null; label: string; totalMinor: number }[];
+  /** Unión de los 10 primeros por importe y por unidades netas, sin «Otros». */
+  productosRanking: ProductoRankingDto[];
   deudores: DeudoresDto;
 };
+
+export type ProductoRankingDto = { key: string; label: string; totalMinor: number; unidades: number };
 
 export type DeudoresDto = {
   totalClientes: number;

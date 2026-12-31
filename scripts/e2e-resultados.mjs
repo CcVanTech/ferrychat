@@ -619,11 +619,11 @@ async function comprobarPantalla(pedidos) {
     await page.goto(`${BASE}/results`);
     await page.getByRole("heading", { name: "Pipeline", exact: true }).waitFor();
     const selector = page.locator('[data-periodo="pill"]');
-    ok("el selector está en En el periodo, no en Hoy",
+    ok("el selector está en Ventas del periodo, no en Hoy",
       await selector.evaluate((el) => el.closest("section")?.getAttribute("aria-labelledby") === "resultados-periodo"));
     ok("mensajes sin leer usa el filtro real No leídas",
       await page.getByRole("link", { name: /Mensajes sin leer/ }).getAttribute("href") === "/inbox?vista=no-leidas");
-    const aviso = page.getByRole("button", { name: /Ver personas: .*ventana/ });
+    const aviso = page.getByRole("button", { name: /ventanas? por cerrarse/ });
     await aviso.click();
     ok("el aviso abre una acción Responder hacia el contacto",
       await aviso.getAttribute("aria-expanded") === "true" &&

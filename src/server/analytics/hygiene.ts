@@ -117,7 +117,7 @@ async function leadsEnSilencio(organizationId: string, businessCurrency: string,
         ? r.amountCents
         : null,
     }))
-    .sort((a, b) => (b.amountCents ?? 0) - (a.amountCents ?? 0) || b.days - a.days);
+    .sort((a, b) => b.days - a.days || (b.amountCents ?? 0) - (a.amountCents ?? 0));
 
   return {
     lista,
